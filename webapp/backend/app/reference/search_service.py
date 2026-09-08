@@ -1,0 +1,282 @@
+"""Searching imported reference content (#553 §5).
+
+Two rules do most of the work here, and both are about trust rather than
+relevance.
+
+**What a caller may see** is decided by the pack, not the record: active
+instance packs for the game system are visible to everyone, and a campaign's
+own active packs are visible to that campaign's members. A disabled pack
+vanishes from results entirely and immediately — that is the property #555
+depends on, because "we have taken it down" has to mean it stopped being
+findable, not that a flag changed. Records marked ``gm`` are shown only to the
+GM of the campaign in whose context the search was made; a GM searching with no
+campaign in hand is, for this purpose, a player.
+
+**Which result comes first** is name-prefix, then full-text rank, then name.
+Typing "gloom" should offer *Gloomfen Warden* before a creature whose lore
+paragraph happens to mention gloom, however well that paragraph ranks: the
+overwhelmingly common use is "I know what it is called".
+
+The one structural exception is a campaign pack that redefines something an
+instance pack already has. Those two records are kept adjacent and the
+campaign's is put first, whatever their individual ranks, because they are
+answers to the same question and a GM's own version of a monster is the one
+they meant. Both are returned rather than one replacing the other — the source
+is on every row, and silently hiding an instance record would make "why can't I
+find it" unanswerable.
+"""
+
+from __future__ import annotations
+
+import uuid
+
+from sqlalchemy import Float, Integer, and_, case, cast, func, literal, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import CampaignMember, MemberRole
+from app.models.content_pack import ContentPack
+from app.models.game_system import GameSystem
+from app.models.reference_entry import ReferenceEntry
+from app.models.user import User
+
+DEFAULT_LIMIT = 20
+MAX_LIMIT = 100
+
+
+async def resolve_system(db: AsyncSession, system_key: str) -> GameSystem | None:
+    """Return the active game system with *system_key*, or None."""
+    from app.services import game_system_service
+
+    await game_system_service.ensure_builtin_systems(db)
+    return (
+        await db.execute(
+            select(GameSystem).where(
+                GameSystem.key == system_key.strip().lower(),
+                GameSystem.is_active.is_(True),
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def campaign_standing(
+    db: AsyncSession, campaign_id: uuid.UUID | None, user: User | None
+) -> tuple[bool, bool]:
+    """Return ``(is_member, is_gm)`` for *user* in *campaign_id*."""
+    if campaign_id is None or user is None:
+        return False, False
+    role = await db.scalar(
+        select(CampaignMember.role).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == user.id,
+        )
+    )
+    if role is None:
+        return False, False
+    return True, role == MemberRole.gm
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+async def search(
+    db: AsyncSession,
+    *,
+    system_key: str,
+    q: str | None = None,
+    kind: str | None = None,
+    level_min: float | None = None,
+    level_max: float | None = None,
+    campaign_id: uuid.UUID | None = None,
+    user: User | None = None,
+    limit: int = DEFAULT_LIMIT,
+) -> list[dict]:
+    """Return matching reference entries, best first. See the module docstring."""
+    system = await resolve_system(db, system_key)
+    if system is None:
+        return []
+
+    is_member, is_gm = await campaign_standing(db, campaign_id, user)
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
+
+    pack_visible = [ContentPack.scope == "instance"]
+    if campaign_id is not None and is_member:
+        pack_visible.append(
+            and_(
+                ContentPack.scope == "campaign",
+                ContentPack.campaign_id == campaign_id,
+            )
+        )
+
+    query_text = (q or "").strip()
+    if query_text:
+        ts_query = func.websearch_to_tsquery("english", query_text)
+        rank = func.ts_rank_cd(ReferenceEntry.search_vector, ts_query)
+        prefix = func.lower(ReferenceEntry.name).like(
+            _escape_like(query_text.lower()) + "%", escape="\\"
+        )
+        prefix_rank = case((prefix, 0), else_=1)
+        text_filter = or_(prefix, ReferenceEntry.search_vector.op("@@")(ts_query))
+    else:
+        rank = literal(0.0)
+        prefix_rank = literal(0)
+        text_filter = literal(True)
+
+    conditions = [
+        ContentPack.status == "active",
+        ReferenceEntry.system_id == system.id,
+        or_(*pack_visible),
+        text_filter,
+    ]
+    if not is_gm:
+        conditions.append(ReferenceEntry.visibility == "members")
+    if kind:
+        conditions.append(ReferenceEntry.kind == kind)
+    if level_min is not None:
+        conditions.append(ReferenceEntry.level >= level_min)
+    if level_max is not None:
+        conditions.append(ReferenceEntry.level <= level_max)
+
+    base = (
+        select(
+            ReferenceEntry.id.label("id"),
+            ReferenceEntry.kind.label("kind"),
+            ReferenceEntry.slug.label("slug"),
+            ReferenceEntry.name.label("name"),
+            ReferenceEntry.level.label("level"),
+            ReferenceEntry.traits.label("traits"),
+            ReferenceEntry.summary.label("summary"),
+            ReferenceEntry.visibility.label("visibility"),
+            (ReferenceEntry.stats.is_not(None)).label("has_stats"),
+            ContentPack.id.label("pack_id"),
+            ContentPack.name.label("pack_name"),
+            ContentPack.publisher.label("publisher"),
+            ContentPack.licence.label("licence"),
+            ContentPack.scope.label("scope"),
+            cast(prefix_rank, Integer).label("prefix_rank"),
+            cast(rank, Float).label("rank"),
+            case((ContentPack.scope == "campaign", 0), else_=1).label("scope_rank"),
+        )
+        .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
+        .where(and_(*conditions))
+        .subquery()
+    )
+
+    # A campaign pack's version of a slug and the instance pack's version are
+    # answers to the same question, so they are ranked as a group and kept
+    # together; inside the group the campaign's comes first.
+    group = select(
+        base,
+        func.min(base.c.prefix_rank)
+        .over(partition_by=(base.c.kind, base.c.slug))
+        .label("group_prefix"),
+        func.max(base.c.rank)
+        .over(partition_by=(base.c.kind, base.c.slug))
+        .label("group_rank"),
+        func.min(base.c.name)
+        .over(partition_by=(base.c.kind, base.c.slug))
+        .label("group_name"),
+    ).subquery()
+
+    # The name tiebreak is on the *group's* name, not the row's. Ordering by
+    # the row's name would split a group whenever the campaign's version were
+    # titled differently from the instance's — "Gloomfen Warden (our table)"
+    # sorts after "Gloomfen Warden" — which is precisely the case the grouping
+    # exists to handle.
+    rows = (
+        await db.execute(
+            select(group)
+            .order_by(
+                group.c.group_prefix.asc(),
+                group.c.group_rank.desc(),
+                group.c.group_name.asc(),
+                group.c.scope_rank.asc(),
+                group.c.name.asc(),
+                group.c.id.asc(),
+            )
+            .limit(limit)
+        )
+    ).all()
+
+    return [
+        {
+            "id": row.id,
+            "kind": row.kind,
+            "slug": row.slug,
+            "name": row.name,
+            "level": float(row.level) if row.level is not None else None,
+            "traits": row.traits or [],
+            "summary": row.summary,
+            "visibility": row.visibility,
+            "has_stats": bool(row.has_stats),
+            "source": {
+                "pack_id": row.pack_id,
+                "pack_name": row.pack_name,
+                "publisher": row.publisher,
+                "licence": row.licence or {},
+                "scope": row.scope,
+            },
+        }
+        for row in rows
+    ]
+
+
+async def get_entry(
+    db: AsyncSession,
+    entry_id: uuid.UUID,
+    *,
+    user: User | None,
+    campaign_id: uuid.UUID | None = None,
+) -> dict | None:
+    """Return one full record if *user* may see it, else None.
+
+    Visibility is decided the same way as :func:`search`, with one addition: a
+    ``gm`` record in a *campaign* pack is visible to that pack's own campaign
+    GM without the caller having to name the campaign, because the record's
+    pack already does.
+    """
+    row = (
+        await db.execute(
+            select(ReferenceEntry, ContentPack)
+            .join(ContentPack, ContentPack.id == ReferenceEntry.pack_id)
+            .where(ReferenceEntry.id == entry_id)
+        )
+    ).first()
+    if row is None:
+        return None
+    entry, pack = row
+    if pack.status != "active":
+        return None
+
+    if pack.scope == "campaign":
+        is_member, is_gm = await campaign_standing(db, pack.campaign_id, user)
+        if not is_member:
+            return None
+    else:
+        _member, is_gm = await campaign_standing(db, campaign_id, user)
+
+    if entry.visibility == "gm" and not is_gm:
+        return None
+
+    return {
+        "id": entry.id,
+        "kind": entry.kind,
+        "slug": entry.slug,
+        "name": entry.name,
+        "level": float(entry.level) if entry.level is not None else None,
+        "traits": entry.traits or [],
+        "summary": entry.summary,
+        "body_md": entry.body_md,
+        "stats": entry.stats,
+        "extra": entry.extra or {},
+        "visibility": entry.visibility,
+        "source_ref": entry.source_ref or {},
+        "licence": entry.licence or pack.licence or {},
+        "source": {
+            "pack_id": pack.id,
+            "pack_name": pack.name,
+            "publisher": pack.publisher,
+            "licence": pack.licence or {},
+            "scope": pack.scope,
+        },
+    }

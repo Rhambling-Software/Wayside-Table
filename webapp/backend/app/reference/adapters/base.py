@@ -1,0 +1,94 @@
+"""Adapter contract for content packs (#553)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterator, Protocol
+
+KINDS = (
+    "creature",
+    "spell",
+    "item",
+    "condition",
+    "action",
+    "rule",
+    "feat",
+    "hazard",
+    "class",
+    "background",
+    "other",
+)
+
+
+@dataclass(frozen=True)
+class Licence:
+    id: (
+        str | None
+    )  # "orc", "cc-by-4.0", "ogl-1.0a", "proprietary", "custom", None if unknown
+    name: str | None  # human name, e.g. "ORC License"
+    url: str | None
+    notice: str | None  # the attribution / notice text to display, verbatim
+    redistributable: (
+        bool | None
+    )  # True only when the licence itself permits onward sharing
+
+
+@dataclass(frozen=True)
+class PackMeta:
+    key: str  # stable slug for the pack; adapters derive it from the source
+    name: str
+    version: str | None
+    system_key: str | None  # a game_systems.key ("pf2e", "dnd5e") or None when unknown
+    publisher: str | None
+    description: str | None
+    language: str  # BCP 47, default "en"
+    licence: Licence
+    source_format: str  # the adapter's format_id
+    extra: dict = field(
+        default_factory=dict
+    )  # anything the adapter wants to keep for export
+
+
+@dataclass
+class NormalizedRecord:
+    kind: str  # one of KINDS
+    slug: str  # stable within the pack and kind; ASCII, lowercase, dashes
+    name: str
+    level: float | None  # PF2e level, 5e CR as a number, or None
+    traits: list[str] = field(default_factory=list)
+    summary: str = ""  # one line, plain text, <= 200 chars
+    body_md: str = ""  # Markdown, already sanitised, <= 64 KiB
+    stats: dict | None = (
+        None  # a Quest Board stat envelope {"system","schema_version","values"} when a schema exists
+    )
+    extra: dict = field(
+        default_factory=dict
+    )  # unmapped source fields, kept for export and round-trip
+    visibility: str = "members"  # "members" | "gm"
+    source_ref: dict = field(
+        default_factory=dict
+    )  # {"format","id","path"} pointing back into the source
+    licence: Licence | None = (
+        None  # a per-record licence when the source carries one (Foundry does)
+    )
+
+
+class AdapterError(ValueError):
+    """The file is not readable as this format; the message is shown to the importer."""
+
+
+class Adapter(Protocol):
+    format_id: str  # "questboard" | "foundry" | "fivetools" | "orcbrew" | "open5e"
+    display_name: str
+    extensions: tuple[str, ...]
+
+    def sniff(self, filename: str, head: bytes) -> bool:
+        """Cheap: does this look like my format? Never raises."""
+
+    def read(
+        self, path: Path, *, system_hint: str | None
+    ) -> tuple[PackMeta, Iterator[NormalizedRecord]]:
+        """Parse the file at `path` (a single file or a zip). Raise AdapterError with a
+        message a person can act on. Records are yielded lazily; the pipeline enforces
+        limits, sanitises, validates stats and de-duplicates slugs."""

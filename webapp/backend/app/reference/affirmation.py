@@ -1,0 +1,85 @@
+"""The affirmation an importer makes, and the record kept of it (#553 §4).
+
+The text lives here, in one place, and is served to the client by
+``GET /api/content-packs/affirmation`` so that what a person reads is provably
+what the server stores the hash of. An import that does not carry the current
+version is refused with the text in ``detail``, which is what makes the refusal
+useful: the client can render exactly what needs agreeing to without having
+hard-coded it.
+
+The version is a date string rather than an integer so that a later revision of
+the wording is self-describing in an audit row that may be read years after it
+was written. Bumping it invalidates nothing already imported — the stored
+version and hash say which wording that pack's importer actually agreed to, and
+that is the point of storing them.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from datetime import datetime, timezone
+
+AFFIRMATION_VERSION = "2026-09"
+
+AFFIRMATION_TEXT = (
+    "I confirm that I am allowed to load this content into Quest Board — "
+    "because I made it, because its licence permits it, or because I am "
+    "otherwise entitled to use it here — and that I am responsible for it. "
+    "I understand that the operator of this Quest Board may remove content in "
+    "response to a rightsholder's request."
+)
+
+AFFIRMATION_TEXT_SHA256 = hashlib.sha256(AFFIRMATION_TEXT.encode("utf-8")).hexdigest()
+
+
+class AffirmationRequired(Exception):
+    """The request did not carry a current, accepted affirmation.
+
+    Carries the text so the router can put it in the 422 ``detail`` rather than
+    the caller having to look it up.
+    """
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
+
+    @property
+    def detail(self) -> dict:
+        return {
+            "message": self.reason,
+            "affirmation_version": AFFIRMATION_VERSION,
+            "affirmation_text": AFFIRMATION_TEXT,
+        }
+
+
+def current() -> dict:
+    """Return the affirmation as the API serves it."""
+    return {
+        "version": AFFIRMATION_VERSION,
+        "text": AFFIRMATION_TEXT,
+        "text_sha256": AFFIRMATION_TEXT_SHA256,
+    }
+
+
+def check(affirmed: bool | None, affirmation_version: str | None) -> None:
+    """Raise :class:`AffirmationRequired` unless the current text was accepted."""
+    if not affirmed:
+        raise AffirmationRequired(
+            "This import must be affirmed before it can be accepted."
+        )
+    if affirmation_version != AFFIRMATION_VERSION:
+        raise AffirmationRequired(
+            "The affirmation has changed since this page was loaded. "
+            "Read it again and confirm."
+        )
+
+
+def record(user_id: uuid.UUID | None) -> dict:
+    """Return the JSON stored on the pack: version, time, user, text hash."""
+    return {
+        "version": AFFIRMATION_VERSION,
+        "accepted_at": datetime.now(timezone.utc).isoformat(),
+        "user_id": str(user_id) if user_id else None,
+        "text_sha256": AFFIRMATION_TEXT_SHA256,
+    }

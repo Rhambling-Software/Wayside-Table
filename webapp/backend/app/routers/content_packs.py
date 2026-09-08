@@ -1,0 +1,831 @@
+"""Content pack and reference-lookup API routes (#553 §6).
+
+Three audiences, one router, because they are three views of the same two
+tables and splitting them across modules would put the visibility rules in
+three places:
+
+* **members** search and read. Nothing here can write.
+* **admins** own instance-scope packs, and may disable, enable or remove *any*
+  pack including a campaign's — a host has to be able to act on anything on the
+  instance when a rightsholder writes in (#555).
+* **GMs** own their own campaign's packs and nothing else. An instance pack is
+  simply not there as far as the campaign routes are concerned: they answer
+  404, not 403, because "there is no such pack in this campaign" is true and
+  403 would confirm the existence of something the GM has no business knowing
+  about from here.
+
+The import endpoint accepts either a multipart upload or a JSON ``{"url": …}``
+body, which FastAPI cannot express as one signature — ``Form`` parameters make
+a JSON body a 422 before any handler runs. The request is therefore parsed by
+hand in :func:`_read_import_request`, which is the price of the spec's single
+endpoint and is cheaper than two endpoints that must be kept in step.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import (
+    _reject_if_trashed,
+    get_current_user,
+    require_admin,
+    require_gm,
+)
+from app.database import get_db
+from app.models.campaign import CampaignMember
+from app.models.content_pack import ContentPack, utcnow
+from app.models.game_system import GameSystem
+from app.models.user import User
+from app.reference import adapters as adapter_registry
+from app.reference import affirmation as affirmation_module
+from app.reference import export_service, import_service, search_service
+from app.services import audit_service
+
+router = APIRouter()
+
+#: Starter packs are built by a repo script from a source whose licence permits
+#: redistribution and published as release assets (#553 §9). Nothing is bundled
+#: in the image, and until a release publishes the assets there is nothing to
+#: list — an empty list is the honest answer, and the endpoint exists so the
+#: client does not have to be changed when the first one ships.
+STARTERS: tuple[dict, ...] = ()
+
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
+
+
+class AffirmationResponse(BaseModel):
+    version: str
+    text: str
+    text_sha256: str
+
+
+class FormatResponse(BaseModel):
+    id: str
+    name: str
+    extensions: list[str]
+
+
+class ContentPackResponse(BaseModel):
+    id: uuid.UUID
+    scope: str
+    campaign_id: uuid.UUID | None
+    system_id: uuid.UUID
+    system_key: str | None
+    key: str
+    name: str
+    version: str | None
+    publisher: str | None
+    description: str | None
+    language: str
+    format: str
+    source: dict
+    licence: dict
+    counts: dict
+    status: str
+    status_detail: str | None
+    default_visibility: str
+    affirmation: dict
+    imported_by: uuid.UUID | None
+    imported_at: datetime
+    created_at: datetime
+    updated_at: datetime
+    disabled_at: datetime | None
+    disabled_by: uuid.UUID | None
+
+
+class ImportResponse(BaseModel):
+    pack: ContentPackResponse
+    warnings: list[str]
+    #: ``"sync"`` when the pack was imported inside this request, ``"queued"``
+    #: when it is large enough to have gone to a worker — poll the pack for
+    #: ``status`` in that case.
+    mode: str
+
+
+class ReferenceSearchResult(BaseModel):
+    id: uuid.UUID
+    kind: str
+    slug: str
+    name: str
+    level: float | None
+    traits: list[str]
+    summary: str
+    visibility: str
+    has_stats: bool
+    source: dict
+
+
+class ReferenceEntryResponse(BaseModel):
+    id: uuid.UUID
+    kind: str
+    slug: str
+    name: str
+    level: float | None
+    traits: list[str]
+    summary: str
+    body_md: str
+    stats: dict | None
+    extra: dict
+    visibility: str
+    source_ref: dict
+    licence: dict
+    source: dict
+
+
+class DisableRequest(BaseModel):
+    reason: str = ""
+
+
+class StarterResponse(BaseModel):
+    key: str
+    name: str
+    system_key: str
+    licence: dict
+    url: str
+    description: str | None = None
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+
+async def _system_keys(db: AsyncSession, packs: list[ContentPack]) -> dict:
+    if not packs:
+        return {}
+    ids = {pack.system_id for pack in packs}
+    rows = (
+        await db.execute(
+            select(GameSystem.id, GameSystem.key).where(GameSystem.id.in_(ids))
+        )
+    ).all()
+    return {row.id: row.key for row in rows}
+
+
+async def _pack_response(db: AsyncSession, pack: ContentPack) -> ContentPackResponse:
+    keys = await _system_keys(db, [pack])
+    return _build_pack_response(pack, keys)
+
+
+def _build_pack_response(pack: ContentPack, keys: dict) -> ContentPackResponse:
+    return ContentPackResponse(
+        id=pack.id,
+        scope=pack.scope,
+        campaign_id=pack.campaign_id,
+        system_id=pack.system_id,
+        system_key=keys.get(pack.system_id),
+        key=pack.key,
+        name=pack.name,
+        version=pack.version,
+        publisher=pack.publisher,
+        description=pack.description,
+        language=pack.language,
+        format=pack.format,
+        source=pack.source or {},
+        licence=pack.licence or {},
+        counts=pack.counts or {},
+        status=pack.status,
+        status_detail=pack.status_detail,
+        default_visibility=pack.default_visibility,
+        affirmation=pack.affirmation or {},
+        imported_by=pack.imported_by,
+        imported_at=pack.imported_at,
+        created_at=pack.created_at,
+        updated_at=pack.updated_at,
+        disabled_at=pack.disabled_at,
+        disabled_by=pack.disabled_by,
+    )
+
+
+async def _require_membership(
+    db: AsyncSession, campaign_id: uuid.UUID, user: User
+) -> None:
+    """Same gate the campaign-scoped routes use, for a query-parameter id."""
+    await _reject_if_trashed(db, campaign_id)
+    member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == user.id,
+        )
+    )
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of this campaign",
+        )
+
+
+def _as_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes", "on"}
+
+
+async def _read_upload(upload) -> bytes:
+    """Read an upload, refusing anything past the cap without buffering it all."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > import_service.MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=(
+                    f"That file is larger than {import_service.MAX_UPLOAD_BYTES} "
+                    "bytes."
+                ),
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+class _ImportRequest(BaseModel):
+    data: bytes | None = None
+    url: str | None = None
+    filename: str = "content-pack"
+    format: str | None = None
+    system_key: str | None = None
+    affirmed: bool = False
+    affirmation_version: str | None = None
+    default_visibility: str | None = None
+
+
+async def _read_import_request(request: Request) -> _ImportRequest:
+    """Accept either a multipart upload or a JSON body carrying a URL."""
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type == "application/json":
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The request body is not valid JSON.",
+            )
+        if not isinstance(body, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The request body must be a JSON object.",
+            )
+        return _ImportRequest(
+            url=(body.get("url") or "").strip() or None,
+            format=body.get("format"),
+            system_key=body.get("system_key"),
+            affirmed=_as_bool(body.get("affirmed")),
+            affirmation_version=body.get("affirmation_version"),
+            default_visibility=body.get("default_visibility"),
+        )
+
+    form = await request.form()
+
+    def _field(name: str) -> str | None:
+        value = form.get(name)
+        return value.strip() or None if isinstance(value, str) else None
+
+    upload = form.get("file")
+    data: bytes | None = None
+    filename = "content-pack"
+    if upload is not None and hasattr(upload, "read"):
+        data = await _read_upload(upload)
+        filename = getattr(upload, "filename", None) or filename
+    return _ImportRequest(
+        data=data,
+        url=_field("url"),
+        filename=filename,
+        format=_field("format"),
+        system_key=_field("system_key"),
+        affirmed=_as_bool(_field("affirmed")),
+        affirmation_version=_field("affirmation_version"),
+        default_visibility=_field("default_visibility"),
+    )
+
+
+async def _run_import(
+    db: AsyncSession,
+    payload: _ImportRequest,
+    *,
+    scope: str,
+    campaign_id: uuid.UUID | None,
+    user: User,
+    default_visibility: str,
+) -> ImportResponse:
+    """Shared body of the admin and GM import endpoints."""
+    if payload.default_visibility:
+        if payload.default_visibility not in ("members", "gm"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="default_visibility must be 'members' or 'gm'.",
+            )
+        default_visibility = payload.default_visibility
+
+    data = payload.data
+    if data is None:
+        if not payload.url:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Send a file or a url.",
+            )
+        # Affirmation first: nothing is fetched on behalf of an unaffirmed
+        # request, so the endpoint cannot be used as a blind URL fetcher.
+        try:
+            affirmation_module.check(payload.affirmed, payload.affirmation_version)
+        except affirmation_module.AffirmationRequired as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=exc.detail,
+            ) from exc
+        try:
+            data, filename = await import_service.fetch_pack(payload.url)
+        except import_service.PackFetchError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+    else:
+        filename = payload.filename
+
+    try:
+        pack, warnings, mode = await import_service.import_pack(
+            db,
+            data=data,
+            filename=filename,
+            url=payload.url,
+            scope=scope,
+            campaign_id=campaign_id,
+            system_key=payload.system_key,
+            format_hint=payload.format,
+            default_visibility=default_visibility,
+            user=user,
+            affirmed=payload.affirmed,
+            affirmation_version=payload.affirmation_version,
+        )
+    except affirmation_module.AffirmationRequired as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.detail
+        ) from exc
+    except import_service.PackImportError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+
+    await db.commit()
+    return ImportResponse(
+        pack=await _pack_response(db, pack), warnings=warnings, mode=mode
+    )
+
+
+async def _get_pack_or_404(db: AsyncSession, pack_id: uuid.UUID) -> ContentPack:
+    pack = await db.get(ContentPack, pack_id)
+    if pack is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Content pack not found"
+        )
+    return pack
+
+
+async def _disable(
+    db: AsyncSession, pack: ContentPack, *, reason: str, user: User
+) -> ContentPack:
+    pack.status = "disabled"
+    pack.status_detail = reason or None
+    pack.disabled_at = utcnow()
+    pack.disabled_by = user.id
+    await audit_service.log_event(
+        db,
+        event="content_pack.disable",
+        description=f"Disabled content pack '{pack.name}'"
+        + (f": {reason}" if reason else ""),
+        actor_id=user.id,
+        campaign_id=pack.campaign_id,
+        target_type="content_pack",
+        target_id=str(pack.id),
+        context={"scope": pack.scope, "key": pack.key, "reason": reason or None},
+    )
+    await db.commit()
+    return pack
+
+
+async def _enable(db: AsyncSession, pack: ContentPack, *, user: User) -> ContentPack:
+    pack.status = "active"
+    pack.status_detail = None
+    pack.disabled_at = None
+    pack.disabled_by = None
+    await audit_service.log_event(
+        db,
+        event="content_pack.enable",
+        description=f"Re-enabled content pack '{pack.name}'",
+        actor_id=user.id,
+        campaign_id=pack.campaign_id,
+        target_type="content_pack",
+        target_id=str(pack.id),
+        context={"scope": pack.scope, "key": pack.key},
+    )
+    await db.commit()
+    return pack
+
+
+async def _remove(db: AsyncSession, pack: ContentPack, *, user: User) -> None:
+    counts = pack.counts or {}
+    await audit_service.log_event(
+        db,
+        event="content_pack.remove",
+        description=(
+            f"Removed content pack '{pack.name}' "
+            f"({counts.get('records', 0)} records)"
+        ),
+        actor_id=user.id,
+        campaign_id=pack.campaign_id,
+        target_type="content_pack",
+        target_id=str(pack.id),
+        context={"scope": pack.scope, "key": pack.key, "counts": counts},
+    )
+    await db.delete(pack)
+    await db.commit()
+
+
+async def _export(db: AsyncSession, pack: ContentPack, *, user: User) -> Response:
+    payload, manifest = await export_service.export_pack(db, pack)
+    await audit_service.log_event(
+        db,
+        event="content_pack.export",
+        description=(
+            f"Exported content pack '{pack.name}' "
+            f"({manifest['counts']['records']} records, "
+            f"{len(manifest['withheld'])} withheld)"
+        ),
+        actor_id=user.id,
+        campaign_id=pack.campaign_id,
+        target_type="content_pack",
+        target_id=str(pack.id),
+        context={
+            "scope": pack.scope,
+            "key": pack.key,
+            "included": manifest["counts"]["records"],
+            "withheld": len(manifest["withheld"]),
+        },
+    )
+    await db.commit()
+    return Response(
+        content=payload,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{export_service.export_filename(pack)}"'
+            ),
+            "X-Content-Pack-Withheld": str(len(manifest["withheld"])),
+        },
+    )
+
+
+# ── Members ───────────────────────────────────────────────────────────────────
+
+
+@router.get(
+    "/content-packs/affirmation",
+    response_model=AffirmationResponse,
+    tags=["content-packs"],
+)
+async def get_affirmation(
+    _: User = Depends(get_current_user),
+) -> AffirmationResponse:
+    """The text an importer must agree to, and the hash the server records."""
+    return AffirmationResponse(**affirmation_module.current())
+
+
+@router.get(
+    "/content-packs/formats",
+    response_model=list[FormatResponse],
+    tags=["content-packs"],
+)
+async def list_formats(
+    _: User = Depends(get_current_user),
+) -> list[FormatResponse]:
+    """The formats this Quest Board can read, in detection order."""
+    return [FormatResponse(**entry) for entry in adapter_registry.list_formats()]
+
+
+@router.get(
+    "/content-packs",
+    response_model=list[ContentPackResponse],
+    tags=["content-packs"],
+)
+async def list_content_packs(
+    scope: str = Query(default="instance", pattern="^(instance|campaign)$"),
+    campaign_id: uuid.UUID | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ContentPackResponse]:
+    """List packs. Read-only; importing and removing live on the scoped routes."""
+    stmt = select(ContentPack).where(ContentPack.scope == scope)
+    if scope == "campaign":
+        if campaign_id is not None:
+            await _require_membership(db, campaign_id, current_user)
+            stmt = stmt.where(ContentPack.campaign_id == campaign_id)
+        elif not current_user.is_admin:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="campaign_id is required when listing campaign packs.",
+            )
+    packs = list((await db.execute(stmt.order_by(ContentPack.name))).scalars().all())
+    keys = await _system_keys(db, packs)
+    return [_build_pack_response(pack, keys) for pack in packs]
+
+
+@router.get(
+    "/game-systems/{system_key}/reference",
+    response_model=list[ReferenceSearchResult],
+    tags=["content-packs"],
+)
+async def search_reference(
+    system_key: str,
+    q: str | None = Query(default=None, max_length=200),
+    kind: str | None = Query(default=None, max_length=40),
+    level_min: float | None = Query(default=None),
+    level_max: float | None = Query(default=None),
+    campaign_id: uuid.UUID | None = Query(default=None),
+    limit: int = Query(default=search_service.DEFAULT_LIMIT, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ReferenceSearchResult]:
+    """Search the reference content visible to this caller for this system."""
+    if campaign_id is not None:
+        await _require_membership(db, campaign_id, current_user)
+    results = await search_service.search(
+        db,
+        system_key=system_key,
+        q=q,
+        kind=kind,
+        level_min=level_min,
+        level_max=level_max,
+        campaign_id=campaign_id,
+        user=current_user,
+        limit=limit,
+    )
+    return [ReferenceSearchResult(**row) for row in results]
+
+
+@router.get(
+    "/reference/{entry_id}",
+    response_model=ReferenceEntryResponse,
+    tags=["content-packs"],
+)
+async def get_reference_entry(
+    entry_id: uuid.UUID,
+    campaign_id: uuid.UUID | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ReferenceEntryResponse:
+    """One full record, if the caller may see it.
+
+    404 rather than 403 for a record the caller may not see: a GM-only record
+    should not be discoverable by the difference between two status codes.
+    """
+    if campaign_id is not None:
+        await _require_membership(db, campaign_id, current_user)
+    entry = await search_service.get_entry(
+        db, entry_id, user=current_user, campaign_id=campaign_id
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Reference entry not found"
+        )
+    return ReferenceEntryResponse(**entry)
+
+
+# ── Admin (instance scope, plus authority over every pack) ────────────────────
+
+
+@router.get(
+    "/admin/content-packs/starters",
+    response_model=list[StarterResponse],
+    tags=["content-packs"],
+)
+async def list_starters(
+    _: User = Depends(require_admin),
+) -> list[StarterResponse]:
+    """Starter packs an admin may fetch. Empty until a release publishes them."""
+    return [StarterResponse(**starter) for starter in STARTERS]
+
+
+@router.post(
+    "/admin/content-packs/starters/{starter_key}",
+    response_model=ImportResponse,
+    tags=["content-packs"],
+)
+async def import_starter(
+    starter_key: str,
+    request: Request,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ImportResponse:
+    """Fetch and import a starter pack. The affirmation is still required."""
+    starter = next((s for s in STARTERS if s["key"] == starter_key), None)
+    if starter is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"There is no starter pack named {starter_key!r}.",
+        )
+    payload = await _read_import_request(request)
+    payload.url = starter["url"]
+    payload.system_key = payload.system_key or starter["system_key"]
+    return await _run_import(
+        db,
+        payload,
+        scope="instance",
+        campaign_id=None,
+        user=current_user,
+        default_visibility="members",
+    )
+
+
+@router.post(
+    "/admin/content-packs",
+    response_model=ImportResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["content-packs"],
+)
+async def import_instance_pack(
+    request: Request,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ImportResponse:
+    """Import an instance-scope pack: visible to every campaign of its system."""
+    payload = await _read_import_request(request)
+    return await _run_import(
+        db,
+        payload,
+        scope="instance",
+        campaign_id=None,
+        user=current_user,
+        default_visibility="members",
+    )
+
+
+@router.get(
+    "/admin/content-packs/{pack_id}",
+    response_model=ContentPackResponse,
+    tags=["content-packs"],
+)
+async def get_pack_admin(
+    pack_id: uuid.UUID,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ContentPackResponse:
+    """One pack of any scope, including its ``status`` while it is importing."""
+    return await _pack_response(db, await _get_pack_or_404(db, pack_id))
+
+
+@router.delete(
+    "/admin/content-packs/{pack_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["content-packs"],
+)
+async def remove_pack_admin(
+    pack_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Remove a pack of any scope, and every record in it."""
+    await _remove(db, await _get_pack_or_404(db, pack_id), user=current_user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/admin/content-packs/{pack_id}/disable",
+    response_model=ContentPackResponse,
+    tags=["content-packs"],
+)
+async def disable_pack_admin(
+    pack_id: uuid.UUID,
+    body: DisableRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ContentPackResponse:
+    """Take a pack out of every search result without deleting it."""
+    pack = await _disable(
+        db,
+        await _get_pack_or_404(db, pack_id),
+        reason=(body.reason or "").strip(),
+        user=current_user,
+    )
+    return await _pack_response(db, pack)
+
+
+@router.post(
+    "/admin/content-packs/{pack_id}/enable",
+    response_model=ContentPackResponse,
+    tags=["content-packs"],
+)
+async def enable_pack_admin(
+    pack_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ContentPackResponse:
+    """Put a disabled pack back into search results."""
+    pack = await _enable(db, await _get_pack_or_404(db, pack_id), user=current_user)
+    return await _pack_response(db, pack)
+
+
+@router.get("/admin/content-packs/{pack_id}/export", tags=["content-packs"])
+async def export_pack_admin(
+    pack_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export a pack as a native ``.qbpack``. Non-redistributable records are
+    withheld and listed in the manifest."""
+    return await _export(db, await _get_pack_or_404(db, pack_id), user=current_user)
+
+
+# ── GM (campaign scope) ───────────────────────────────────────────────────────
+
+
+async def _campaign_pack_or_404(
+    db: AsyncSession, campaign_id: uuid.UUID, pack_id: uuid.UUID
+) -> ContentPack:
+    pack = await db.get(ContentPack, pack_id)
+    if pack is None or pack.scope != "campaign" or pack.campaign_id != campaign_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No such content pack in this campaign",
+        )
+    return pack
+
+
+@router.post(
+    "/campaigns/{campaign_id}/content-packs",
+    response_model=ImportResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["content-packs"],
+)
+async def import_campaign_pack(
+    campaign_id: uuid.UUID,
+    request: Request,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ImportResponse:
+    """Import a pack visible only in this campaign. GM-only by default."""
+    payload = await _read_import_request(request)
+    return await _run_import(
+        db,
+        payload,
+        scope="campaign",
+        campaign_id=campaign_id,
+        user=current_user,
+        default_visibility="gm",
+    )
+
+
+@router.get(
+    "/campaigns/{campaign_id}/content-packs/{pack_id}",
+    response_model=ContentPackResponse,
+    tags=["content-packs"],
+)
+async def get_campaign_pack(
+    campaign_id: uuid.UUID,
+    pack_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ContentPackResponse:
+    """One of this campaign's packs, including ``status`` while it imports."""
+    pack = await _campaign_pack_or_404(db, campaign_id, pack_id)
+    return await _pack_response(db, pack)
+
+
+@router.delete(
+    "/campaigns/{campaign_id}/content-packs/{pack_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["content-packs"],
+)
+async def remove_campaign_pack(
+    campaign_id: uuid.UUID,
+    pack_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Remove one of this campaign's packs, and every record in it."""
+    pack = await _campaign_pack_or_404(db, campaign_id, pack_id)
+    await _remove(db, pack, user=current_user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/campaigns/{campaign_id}/content-packs/{pack_id}/export",
+    tags=["content-packs"],
+)
+async def export_campaign_pack(
+    campaign_id: uuid.UUID,
+    pack_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export one of this campaign's packs as a native ``.qbpack``."""
+    pack = await _campaign_pack_or_404(db, campaign_id, pack_id)
+    return await _export(db, pack, user=current_user)

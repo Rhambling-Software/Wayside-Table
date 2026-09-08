@@ -39,6 +39,7 @@ celery_app = Celery(
         "app.tasks.reminder_tasks",
         "app.tasks.planning_tasks",
         "app.tasks.canary_tasks",
+        "app.tasks.content_pack_tasks",
     ],
 )
 
