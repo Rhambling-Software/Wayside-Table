@@ -291,6 +291,21 @@ def test_a_weird_value_inside_an_entity_warns_rather_than_raising(adapter, tmp_p
     assert any("':challenge' is not a number" in w for w in warnings)
 
 
+def test_windows_line_endings_parse(adapter, tmp_path):
+    """A carriage return is legal EDN whitespace but `edn_format`'s lexer
+    rejects it, so a file that has been opened and saved on Windows would fail
+    as "not EDN" for a reason that has nothing to do with its contents."""
+    path = tmp_path / "crlf.orcbrew"
+    path.write_bytes(
+        b'{:orcpub.dnd.e5/feats\r\n {:quiet-step {:name "Quiet Step"\r\n'
+        b'               :option-pack "Odds"}}}\r\n'
+    )
+    meta, records = adapter.read(path, system_hint=None)
+    (record,) = list(records)
+    assert record.name == "Quiet Step"
+    assert meta.name == "Odds"
+
+
 def test_an_entity_that_is_not_a_map_is_skipped_with_a_warning(adapter, tmp_path):
     path = tmp_path / "notamap.orcbrew"
     path.write_text(

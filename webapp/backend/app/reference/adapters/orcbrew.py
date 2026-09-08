@@ -32,13 +32,52 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Iterator
 
-from ._text import html_to_markdown, plain_text, slugify, summarise
-from .base import AdapterError, Licence, NormalizedRecord, PackMeta
+from app.reference import sanitize
+from app.reference.adapters.base import (
+    AdapterError,
+    Licence,
+    NormalizedRecord,
+    PackMeta,
+)
+from app.reference.slugs import slugify
 
 try:  # pragma: no cover - exercised only on an install without the extra
     import edn_format
 except ImportError:  # pragma: no cover
     edn_format = None
+
+
+def _markdown(value: object) -> str:
+    """Source text → safe Markdown, through the pipeline's own sanitiser.
+
+    ``.orcbrew`` descriptions are plain prose in the ordinary case, but they are
+    free text a homebrew author typed, so they are cleaned like anything else.
+
+    ``sanitize_markdown`` and not ``sanitize.to_markdown``: the latter is only
+    the markdownify half, so on its own it would run a converter over
+    unsanitised HTML — the exact hole ``nh3.clean`` is there to close — and
+    would mangle the plain prose that a description usually is.
+    """
+    if value is None:
+        return ""
+    return sanitize.sanitize_markdown(value if isinstance(value, str) else str(value))
+
+
+def _plain(value: object) -> str:
+    """*value* as one line of safe plain text — names, keywords, short scalars.
+
+    Note the 200-character cap that comes with ``sanitize_summary``: a long
+    ``:senses`` or ``:languages`` line arrives elided. That is the right trade
+    for a facet; the complete text is still in ``extra``.
+    """
+    if value is None:
+        return ""
+    return sanitize.sanitize_summary(value if isinstance(value, str) else str(value))
+
+
+def _summary(value: object) -> str:
+    """A record summary: one line of plain text, at most 200 characters."""
+    return _plain(value)
 
 
 _KIND_BY_TYPE: dict[str, str] = {
@@ -263,7 +302,7 @@ def _text(value: Any) -> str | None:
     if isinstance(value, dict):
         parts = [f"{k} {v}" for k, v in ((k, _text(v)) for k, v in value.items()) if v]
         return ", ".join(parts) or None
-    return plain_text(value) or None
+    return _plain(value) or None
 
 
 def _titled(value: Any) -> str | None:
@@ -296,9 +335,9 @@ def _paragraph(value: Any) -> str:
         name = value.get("name")
         body = _paragraph(value.get("description") or value.get("text") or "")
         if name and body:
-            return f"**{plain_text(name)}.** {body}"
-        return body or (f"**{plain_text(name)}.**" if name else "")
-    return html_to_markdown(value)
+            return f"**{_plain(name)}.** {body}"
+        return body or (f"**{_plain(name)}.**" if name else "")
+    return _markdown(value)
 
 
 def _named_entries(value: Any) -> list[str]:
@@ -310,13 +349,13 @@ def _named_entries(value: Any) -> list[str]:
     if value is None:
         return []
     if isinstance(value, str):
-        text = html_to_markdown(value)
+        text = _markdown(value)
         return [text] if text else []
     if isinstance(value, dict):
         # `{:description "…" :actions [...]}` — the legendary-actions shape.
         if "actions" in value or ("description" in value and "name" not in value):
             blocks = []
-            lead = html_to_markdown(value.get("description"))
+            lead = _markdown(value.get("description"))
             if lead:
                 blocks.append(lead)
             blocks.extend(_named_entries(value.get("actions")))
@@ -324,7 +363,7 @@ def _named_entries(value: Any) -> list[str]:
         return [b for b in (_paragraph(value),) if b]
     if isinstance(value, list):
         return [b for b in (_paragraph(item) for item in value) if b]
-    text = html_to_markdown(value)
+    text = _markdown(value)
     return [text] if text else []
 
 
@@ -379,7 +418,14 @@ class OrcbrewAdapter:
         except OSError as exc:
             raise AdapterError(f"The file could not be read: {exc}") from exc
 
-        text = raw.decode("utf-8-sig", "replace")
+        # CRLF has to go before the lexer sees it. A carriage return is legal
+        # whitespace in EDN, but `edn_format`'s lexer rejects it outright — so a
+        # `.orcbrew` that has been opened and saved on Windows, which is most of
+        # them, would otherwise fail as "not EDN" for a reason that has nothing
+        # to do with its contents.
+        text = (
+            raw.decode("utf-8-sig", "replace").replace("\r\n", "\n").replace("\r", "\n")
+        )
         if not text.strip():
             raise AdapterError("This file is empty.")
 
@@ -409,7 +455,7 @@ class OrcbrewAdapter:
         packs: Counter[str] = Counter()
         for value in data.values():
             for entity in self._entities(value):
-                label = plain_text(entity.get("option-pack"))
+                label = _plain(entity.get("option-pack"))
                 if label:
                     packs[label] += 1
         name = packs.most_common(1)[0][0] if packs else path.stem
@@ -499,9 +545,7 @@ class OrcbrewAdapter:
         warnings: list[str],
     ) -> NormalizedRecord:
         context = f"{type_name}/{entity_id}"
-        name = (
-            plain_text(entity.get("name")) or (_titled(entity_id) or entity_id).title()
-        )
+        name = _plain(entity.get("name")) or (_titled(entity_id) or entity_id).title()
 
         if kind == "creature":
             mapped = self._map_monster(entity, context, warnings)
@@ -527,7 +571,7 @@ class OrcbrewAdapter:
             name=name,
             level=mapped["level"],
             traits=mapped["traits"],
-            summary=mapped["summary"] or summarise(mapped["body_md"]),
+            summary=mapped["summary"] or _summary(mapped["body_md"]),
             body_md=mapped["body_md"],
             stats=mapped["stats"],
             extra=extra,
@@ -597,7 +641,7 @@ class OrcbrewAdapter:
         values = {k: v for k, v in values.items() if v is not None}
 
         blocks: list[str] = []
-        lead = html_to_markdown(entity.get("description"))
+        lead = _markdown(entity.get("description"))
         if lead:
             blocks.append(lead)
         details = [
@@ -623,7 +667,7 @@ class OrcbrewAdapter:
         return {
             "level": cr_number,
             "traits": _dedupe([creature_type, subtype, alignment]),
-            "summary": summarise(", ".join(summary_bits)),
+            "summary": _summary(", ".join(summary_bits)),
             "body_md": "\n\n".join(b for b in blocks if b).strip(),
             "stats": (
                 {"system": "dnd5e", "schema_version": 1, "values": values}
@@ -668,7 +712,7 @@ class OrcbrewAdapter:
     @staticmethod
     def _components(value: Any) -> str | None:
         if isinstance(value, str):
-            return plain_text(value) or None
+            return _plain(value) or None
         if not isinstance(value, dict):
             return _text(value)
         parts = []
@@ -678,7 +722,7 @@ class OrcbrewAdapter:
             parts.append("S")
         material = value.get("material")
         if material:
-            note = plain_text(material) if isinstance(material, str) else ""
+            note = _plain(material) if isinstance(material, str) else ""
             parts.append(f"M ({note})" if note else "M")
         return ", ".join(parts) or None
 
@@ -704,7 +748,7 @@ class OrcbrewAdapter:
         return {
             "level": float(level) if level is not None else None,
             "traits": traits,
-            "summary": summarise(descriptor),
+            "summary": _summary(descriptor),
             "body_md": _paragraph(entity.get("description")),
             "stats": None,
             "consumed": _SPELL_CONSUMED,
@@ -729,7 +773,7 @@ class OrcbrewAdapter:
         return {
             "level": None,
             "traits": traits,
-            "summary": summarise(descriptor),
+            "summary": _summary(descriptor),
             "body_md": _paragraph(entity.get("description")),
             "stats": None,
             "consumed": _ITEM_CONSUMED,
@@ -742,9 +786,12 @@ class OrcbrewAdapter:
         return {
             "level": None,
             "traits": [],
-            "summary": summarise(body),
+            "summary": _summary(body),
             "body_md": body,
             "stats": None,
             "consumed": _GENERIC_CONSUMED,
             "extra": {},
         }
+
+
+adapter = OrcbrewAdapter()

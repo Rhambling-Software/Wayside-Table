@@ -23,6 +23,10 @@ operator can actually act from when a rightsholder writes in.
   - [Shape 1 — a `.qbpack` zip](#shape-1--a-qbpack-zip)
   - [Shape 2 — a bare JSON array](#shape-2--a-bare-json-array)
   - [Shape 3 — a CSV](#shape-3--a-csv)
+- [Other formats it reads](#other-formats-it-reads)
+  - [Foundry VTT (`foundry`)](#foundry-vtt-foundry)
+  - [5etools homebrew (`fivetools`)](#5etools-homebrew-fivetools)
+  - [Dungeon Master's Vault / OrcPub2 (`orcbrew`)](#dungeon-masters-vault--orcpub2-orcbrew)
 - [The record fields](#the-record-fields)
 - [What happens on import](#what-happens-on-import)
 - [Searching](#searching)
@@ -247,6 +251,70 @@ Any **extra columns** you add are kept in the record's `extra` and travel with
 it through export. Slugs are derived from the name, and a repeated name is
 suffixed `-2`, `-3` rather than overwriting.
 
+## Other formats it reads
+
+Besides its own, Quest Board reads content in formats people already keep it
+in. They all follow the same rule as everything else here: a field that cannot
+be read costs that field and a warning, never the record.
+`GET /api/content-packs/formats` is the authoritative list for your instance.
+
+### Foundry VTT (`foundry`)
+
+A compendium export: the folder of document JSON, a zip of it, or the single
+JSON array people share.
+
+- **Pathfinder 2e** and **D&D 5e** are mapped in full, so creatures arrive as
+  stat blocks rather than as prose. A system with no map still imports, as text
+  records with the document's `system` block kept whole in `extra`.
+- HTML descriptions become Markdown, and an actor's own `items[]` become the
+  strikes and abilities in its entry.
+- **Licences are per record**, read from the four places Foundry keeps them —
+  `system.publication` and `system.source` for items, `system.details.publication`
+  and `system.details.source` for actors, the `source` spellings being what
+  exports made before the Pathfinder remaster use.
+
+### 5etools homebrew (`fivetools`)
+
+A `.json` file with a `_meta` block and one array per content type — the shape
+the 5etools homebrew repository uses.
+
+- `monster` → creatures, with armour class, hit points, speed, challenge
+  rating, the six ability scores, size and creature type filled in.
+  `spell` → spells, `item`/`baseitem` → items, `condition` → conditions,
+  `action` → actions, `feat` → feats, `trap`/`hazard` → hazards,
+  `variantrule` → rules, `class`/`subclass` → classes, `background` →
+  backgrounds. **Any array it does not recognise still imports**, as `other`
+  records with the original objects kept in `extra`, and says so in a warning.
+- 5etools' inline markup is rendered to plain text — `{@hit 7}` becomes
+  "+7 to hit", `{@damage 2d8+4}` becomes "2d8+4", `{@dc 14}` becomes "DC 14" —
+  because the number inside the tag is usually the only place it appears. A tag
+  Quest Board has never seen keeps its text and loses only the markup.
+- The pack's name, key, publisher and URL come from `_meta.sources[0]`. **A
+  licence is recorded only if `_meta` states one**: nothing is assumed.
+- Detection reads the first 512 bytes, so `_meta` needs to be near the top of
+  the file — where 5etools itself writes it. Otherwise name the format
+  explicitly on upload.
+
+### Dungeon Master's Vault / OrcPub2 (`orcbrew`)
+
+A `.orcbrew` file, which is EDN — the export Dungeon Master's Vault produces.
+
+- `:orcpub.dnd.e5/monsters` → creatures, `…/spells` → spells,
+  `…/magic-items`, `…/weapons`, `…/armor` → items, `…/feats` → feats,
+  `…/classes` and `…/subclasses` → classes, `…/backgrounds` → backgrounds.
+  Races, subraces, selections, languages and invocations import as `other`
+  text records, as does **any content type it does not recognise**.
+- Hit points come from `:mean` where the export has it and are otherwise
+  computed from `:die-count`/`:die`/`:modifier`, which is the figure the site
+  itself displays. A fractional `:challenge` such as `1/4` is kept as the text
+  "1/4" and as the number 0.25, so it both reads right and sorts right.
+- There is no header block in the format, so **the pack is named after the
+  most common `:option-pack` value** across its entities, falling back to the
+  filename. A file containing more than one homebrew pack imports as one pack
+  and warns that it did.
+- No licence is recorded: the format carries none, and guessing one would
+  defeat the point of the affirmation.
+
 ## The record fields
 
 | Field | Type | Notes |
@@ -379,6 +447,5 @@ as are import, re-import and export.
 | Redirects followed | 3 |
 | URL fetch timeout | 30 seconds |
 
-Formats other than `questboard` — Foundry VTT, 5etools homebrew, `.orcbrew`,
-Open5e — are added by later phases; `GET /api/content-packs/formats` always
-lists what this instance can actually read.
+Open5e is added by a later phase; `GET /api/content-packs/formats` always lists
+what this instance can actually read.

@@ -29,8 +29,51 @@ import re
 from pathlib import Path
 from typing import Any, Iterator
 
-from ._text import html_to_markdown, plain_text, slugify, summarise
-from .base import AdapterError, Licence, NormalizedRecord, PackMeta
+from app.reference import sanitize
+from app.reference.adapters.base import (
+    AdapterError,
+    Licence,
+    NormalizedRecord,
+    PackMeta,
+)
+from app.reference.slugs import slugify
+
+
+def _markdown(value: object) -> str:
+    """Source text → safe Markdown, through the pipeline's own sanitiser.
+
+    ``sanitize_markdown`` and not ``sanitize.to_markdown``: the latter is only
+    the markdownify half, so on its own it would run a converter over
+    unsanitised HTML — the exact hole ``nh3.clean`` is there to close — and
+    would mangle the plain prose that most of a 5etools entry actually is.
+
+    Applied to each fragment a body is assembled from rather than to the
+    finished body, so what ``entries_to_markdown`` joins together is already
+    markup-free. The pipeline sanitises the assembled body again on the way to
+    the database; that second pass is then a no-op, instead of an HTML
+    converter running over Markdown this module wrote.
+    """
+    if value is None:
+        return ""
+    return sanitize.sanitize_markdown(value if isinstance(value, str) else str(value))
+
+
+def _plain(value: object) -> str:
+    """*value* as one line of safe plain text — names, codes, short scalars.
+
+    Note the 200-character cap that comes with ``sanitize_summary``: a field
+    that runs longer than that arrives elided. That is the right trade for a
+    facet; anything that has to be complete belongs in ``body_md`` or ``extra``.
+    """
+    if value is None:
+        return ""
+    return sanitize.sanitize_summary(value if isinstance(value, str) else str(value))
+
+
+def _summary(value: object) -> str:
+    """A record summary: one line of plain text, at most 200 characters."""
+    return _plain(value)
+
 
 # ── The arrays we know about ─────────────────────────────────────────────────
 #
@@ -328,7 +371,7 @@ def render_tags(text: str) -> str:
 
 def _clean(value: object) -> str:
     """Source text → plain Markdown-safe text: HTML stripped, 5etools tags rendered."""
-    return render_tags(html_to_markdown(value))
+    return render_tags(_markdown(value))
 
 
 # ── `entries` → Markdown ─────────────────────────────────────────────────────
@@ -540,7 +583,7 @@ def _hit_points(hp: Any) -> tuple[int | None, str | None]:
     figure the source never stated. It survives in ``extra``.
     """
     if isinstance(hp, dict):
-        special = plain_text(hp.get("special")) or None
+        special = _plain(hp.get("special")) or None
         return _as_int(hp.get("average")), special
     return _as_int(hp), None
 
@@ -552,7 +595,7 @@ def _speed_string(speed: Any) -> str | None:
     if speed is None:
         return None
     if isinstance(speed, str):
-        return plain_text(speed) or None
+        return _plain(speed) or None
     if isinstance(speed, (int, float)) and not isinstance(speed, bool):
         return f"{int(speed)} ft."
     if not isinstance(speed, dict):
@@ -569,7 +612,7 @@ def _speed_string(speed: Any) -> str | None:
         value = speed[key]
         condition = ""
         if isinstance(value, dict):
-            condition = plain_text(value.get("condition") or "")
+            condition = _plain(value.get("condition") or "")
             value = value.get("number")
         amount = _as_int(value)
         if amount is None:
@@ -596,7 +639,7 @@ def _challenge_rating(cr: Any) -> tuple[str | None, float | None]:
     if isinstance(cr, (int, float)):
         text = str(int(cr)) if float(cr).is_integer() else str(cr)
         return text, float(cr)
-    text = plain_text(cr)
+    text = _plain(cr)
     return (text or None), _as_float(text)
 
 
@@ -616,22 +659,20 @@ def _size_label(size: Any) -> str | None:
 def _creature_type(type_: Any) -> tuple[str | None, list[str]]:
     """``(base type, tags)`` from a string or ``{"type": …, "tags": [...]}``."""
     if isinstance(type_, str):
-        return plain_text(type_) or None, []
+        return _plain(type_) or None, []
     if not isinstance(type_, dict):
         return None, []
     base = type_.get("type")
     if isinstance(base, dict):
         choices = base.get("choose")
         base = choices[0] if isinstance(choices, list) and choices else None
-    base_text = plain_text(base) or None if base is not None else None
+    base_text = _plain(base) or None if base is not None else None
     tags: list[str] = []
     for tag in type_.get("tags") or []:
         if isinstance(tag, dict):
-            text = " ".join(
-                plain_text(tag.get(k)) for k in ("prefix", "tag") if tag.get(k)
-            )
+            text = " ".join(_plain(tag.get(k)) for k in ("prefix", "tag") if tag.get(k))
         else:
-            text = plain_text(tag)
+            text = _plain(tag)
         if text:
             tags.append(text.strip())
     return base_text, tags
@@ -641,14 +682,14 @@ def _alignment_string(alignment: Any) -> str | None:
     if alignment is None:
         return None
     if isinstance(alignment, str):
-        return _ALIGNMENTS.get(alignment.upper(), plain_text(alignment)) or None
+        return _ALIGNMENTS.get(alignment.upper(), _plain(alignment)) or None
     if not isinstance(alignment, list):
         return None
     words: list[str] = []
     for item in alignment:
         if isinstance(item, dict):
             if item.get("special"):
-                words.append(plain_text(item["special"]))
+                words.append(_plain(item["special"]))
                 continue
             nested = _alignment_string(item.get("alignment"))
             if nested:
@@ -664,7 +705,7 @@ def _alignment_string(alignment: Any) -> str | None:
 
 def _pipe_head(value: Any) -> str | None:
     """``"M|PHB"`` → ``"M"``: 5etools appends the defining source after a pipe."""
-    text = plain_text(value)
+    text = _plain(value)
     return text.split("|")[0].strip() or None if text else None
 
 
@@ -728,7 +769,7 @@ def _map_monster(obj: dict) -> dict:
 
     traits = [t for t in ([creature_type] + type_tags + [alignment]) if t]
     for environment in obj.get("environment") or []:
-        text = plain_text(environment)
+        text = _plain(environment)
         if text:
             traits.append(text)
 
@@ -765,7 +806,7 @@ def _map_monster(obj: dict) -> dict:
     return {
         "level": cr_value,
         "traits": _dedupe(traits),
-        "summary": summarise(" · ".join(summary_bits)),
+        "summary": _summary(" · ".join(summary_bits)),
         "body_md": _monster_body(obj),
         "stats": _stats_envelope(values),
         "consumed": _MONSTER_CONSUMED,
@@ -779,15 +820,15 @@ def _spell_time(time: Any) -> str | None:
     for item in items:
         if isinstance(item, dict):
             number = _as_int(item.get("number"))
-            unit = plain_text(item.get("unit"))
+            unit = _plain(item.get("unit"))
             piece = " ".join(str(p) for p in (number, unit) if p)
-            condition = plain_text(item.get("condition"))
+            condition = _plain(item.get("condition"))
             if condition:
                 piece = f"{piece}, {condition}"
             if piece:
                 parts.append(piece)
         elif item is not None:
-            text = plain_text(item)
+            text = _plain(item)
             if text:
                 parts.append(text)
     return ", ".join(parts) or None
@@ -796,17 +837,17 @@ def _spell_time(time: Any) -> str | None:
 def _spell_distance(distance: Any) -> str | None:
     if isinstance(distance, dict):
         amount = _as_int(distance.get("amount"))
-        unit = plain_text(distance.get("type")) or ""
+        unit = _plain(distance.get("type")) or ""
         if amount is not None:
             return f"{amount} {unit}".strip()
         return unit.capitalize() or None
-    return plain_text(distance) or None
+    return _plain(distance) or None
 
 
 def _spell_range(rng: Any) -> str | None:
     if not isinstance(rng, dict):
-        return plain_text(rng) or None
-    rtype = plain_text(rng.get("type"))
+        return _plain(rng) or None
+    rtype = _plain(rng.get("type"))
     distance = _spell_distance(rng.get("distance"))
     if rtype in ("point", ""):
         return distance
@@ -820,21 +861,21 @@ def _spell_duration(duration: Any) -> str | None:
     parts: list[str] = []
     for item in items:
         if not isinstance(item, dict):
-            text = plain_text(item)
+            text = _plain(item)
             if text:
                 parts.append(text)
             continue
-        dtype = plain_text(item.get("type"))
+        dtype = _plain(item.get("type"))
         if dtype == "instant":
             parts.append("Instantaneous")
             continue
         if dtype == "permanent":
-            ends = ", ".join(plain_text(e) for e in item.get("ends") or [])
+            ends = ", ".join(_plain(e) for e in item.get("ends") or [])
             parts.append(f"Until {ends}" if ends else "Permanent")
             continue
         inner = item.get("duration")
         amount = _as_int(inner.get("amount")) if isinstance(inner, dict) else None
-        unit = plain_text(inner.get("type")) if isinstance(inner, dict) else ""
+        unit = _plain(inner.get("type")) if isinstance(inner, dict) else ""
         text = f"{amount} {unit}".strip() if amount is not None else (unit or dtype)
         if item.get("concentration"):
             text = f"Concentration, up to {text}"
@@ -863,7 +904,7 @@ def _map_spell(obj: dict) -> dict:
     level = _as_int(obj.get("level"))
     school = _SCHOOLS.get(
         (obj.get("school") or "").upper() if isinstance(obj.get("school"), str) else "",
-        plain_text(obj.get("school")) or None,
+        _plain(obj.get("school")) or None,
     )
     traits = [
         value
@@ -895,7 +936,7 @@ def _map_spell(obj: dict) -> dict:
     return {
         "level": float(level) if level is not None else None,
         "traits": _dedupe(traits),
-        "summary": summarise(descriptor),
+        "summary": _summary(descriptor),
         "body_md": "\n\n".join(b for b in blocks if b).strip(),
         "stats": None,
         "consumed": _SPELL_CONSUMED,
@@ -913,7 +954,7 @@ def _map_item(obj: dict) -> dict:
     type_name = _ITEM_TYPES.get(code.upper(), code) if code else None
     if obj.get("wondrous") and not type_name:
         type_name = "wondrous item"
-    rarity = plain_text(obj.get("rarity")) or None
+    rarity = _plain(obj.get("rarity")) or None
     attune = obj.get("reqAttune")
     traits = [t for t in (type_name, rarity) if t and t != "none"]
     if attune:
@@ -921,7 +962,7 @@ def _map_item(obj: dict) -> dict:
 
     descriptor = ", ".join(t for t in (type_name, rarity) if t)
     if attune:
-        note = plain_text(attune) if isinstance(attune, str) else ""
+        note = _plain(attune) if isinstance(attune, str) else ""
         descriptor += (
             f" (requires attunement{'' if note in ('', 'true') else ' ' + note})"
         )
@@ -929,7 +970,7 @@ def _map_item(obj: dict) -> dict:
     return {
         "level": None,
         "traits": _dedupe(traits),
-        "summary": summarise(descriptor),
+        "summary": _summary(descriptor),
         "body_md": entries_to_markdown(obj.get("entries")),
         "stats": None,
         "consumed": _ITEM_CONSUMED,
@@ -963,7 +1004,7 @@ def _map_generic(obj: dict, array_key: str) -> dict:
     return {
         "level": None,
         "traits": _dedupe(traits),
-        "summary": summarise(body or ", ".join(traits)),
+        "summary": _summary(body or ", ".join(traits)),
         "body_md": body,
         "stats": None,
         "consumed": _GENERIC_CONSUMED,
@@ -1071,19 +1112,19 @@ class FiveToolsAdapter:
             warnings.append("_meta.sources[0] is not an object; pack details ignored.")
             source = {}
 
-        source_key = plain_text(source.get("json")) or None
-        name = plain_text(source.get("full")) or source_key or path.stem
+        source_key = _plain(source.get("json")) or None
+        name = _plain(source.get("full")) or source_key or path.stem
         authors = source.get("authors")
         if isinstance(authors, list):
-            publisher = ", ".join(plain_text(a) for a in authors if plain_text(a))
+            publisher = ", ".join(_plain(a) for a in authors if _plain(a))
         else:
-            publisher = plain_text(authors) or None
+            publisher = _plain(authors) or None
 
         extra = {
             "warnings": warnings,
-            "abbreviation": plain_text(source.get("abbreviation")) or None,
-            "url": plain_text(source.get("url")) or None,
-            "edition": plain_text(meta_block.get("edition")) or None,
+            "abbreviation": _plain(source.get("abbreviation")) or None,
+            "url": _plain(source.get("url")) or None,
+            "edition": _plain(meta_block.get("edition")) or None,
             "date_added": meta_block.get("dateAdded"),
             "source_key": source_key,
         }
@@ -1091,10 +1132,10 @@ class FiveToolsAdapter:
         return PackMeta(
             key=slugify(source_key or name or path.stem, fallback="fivetools-pack"),
             name=name or "5etools homebrew",
-            version=plain_text(source.get("version")) or None,
+            version=_plain(source.get("version")) or None,
             system_key=system_hint or "dnd5e",
             publisher=publisher or None,
-            description=plain_text(meta_block.get("description")) or None,
+            description=_plain(meta_block.get("description")) or None,
             language="en",
             licence=self._licence(meta_block, source),
             source_format=self.format_id,
@@ -1109,16 +1150,15 @@ class FiveToolsAdapter:
                 value = block.get(key)
                 if isinstance(value, dict):
                     return Licence(
-                        id=plain_text(value.get("id")) or None,
-                        name=plain_text(value.get("name")) or None,
-                        url=plain_text(value.get("url")) or None,
-                        notice=plain_text(value.get("notice") or value.get("text"))
-                        or None,
+                        id=_plain(value.get("id")) or None,
+                        name=_plain(value.get("name")) or None,
+                        url=_plain(value.get("url")) or None,
+                        notice=_plain(value.get("notice") or value.get("text")) or None,
                         redistributable=None,
                     )
-                text = plain_text(value)
+                text = _plain(value)
                 if text:
-                    url = plain_text(block.get("licenseUrl") or block.get("licenceUrl"))
+                    url = _plain(block.get("licenseUrl") or block.get("licenceUrl"))
                     return Licence(
                         id=None,
                         name=text,
@@ -1165,7 +1205,7 @@ class FiveToolsAdapter:
                 except Exception as exc:  # noqa: BLE001 - one bad entity is not a bad file
                     warnings.append(
                         f"{array_key}[{index}] "
-                        f"({plain_text(obj.get('name')) or 'unnamed'}) could not be "
+                        f"({_plain(obj.get('name')) or 'unnamed'}) could not be "
                         f"mapped and was skipped: {exc}"
                     )
 
@@ -1179,14 +1219,14 @@ class FiveToolsAdapter:
         pack_source: str,
         warnings: list[str],
     ) -> NormalizedRecord:
-        name = plain_text(obj.get("name")) or f"{array_key} {index + 1}"
-        source = plain_text(obj.get("source")) or pack_source
+        name = _plain(obj.get("name")) or f"{array_key} {index + 1}"
+        source = _plain(obj.get("source")) or pack_source
 
         if not known:
             mapped = {
                 "level": None,
                 "traits": [],
-                "summary": summarise(entries_to_markdown(obj.get("entries"))),
+                "summary": _summary(entries_to_markdown(obj.get("entries"))),
                 "body_md": entries_to_markdown(obj.get("entries")),
                 "stats": None,
                 "consumed": frozenset(),
@@ -1209,7 +1249,7 @@ class FiveToolsAdapter:
             if leftover:
                 extra["fivetools"] = _jsonable(leftover)
 
-        summary = mapped["summary"] or summarise(mapped["body_md"])
+        summary = mapped["summary"] or _summary(mapped["body_md"])
         return NormalizedRecord(
             kind=kind,
             slug=slugify(name, fallback=f"{array_key}-{index + 1}"),
@@ -1228,3 +1268,6 @@ class FiveToolsAdapter:
             },
             licence=None,
         )
+
+
+adapter = FiveToolsAdapter()

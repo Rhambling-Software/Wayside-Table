@@ -20,6 +20,9 @@ from sqlalchemy import select
 
 from app.models.content_pack import ContentPack
 from app.models.reference_entry import ReferenceEntry
+from app.reference import import_service
+from app.reference.adapters import ADAPTERS, DETECT_ORDER
+from app.reference.adapters.base import Licence, PackMeta
 from app.reference.affirmation import (
     AFFIRMATION_TEXT,
     AFFIRMATION_TEXT_SHA256,
@@ -446,6 +449,93 @@ async def test_duplicate_slugs_are_suffixed_rather_than_dropped(
     assert slugs == ["gloomfen-warden", "gloomfen-warden-2"]
 
 
+async def test_a_warning_raised_by_the_adapter_reaches_the_importer(
+    admin_client: AsyncClient, game_systems, db
+):
+    """What the *adapter* could not read has to surface too, not just what the
+    pipeline could not.
+
+    The pipeline only sees normalised records, so it can warn about a bad kind
+    or a duplicate slug and nothing else. Only the adapter knows that this
+    monster's armour class was the words "as tough as a door" — and a GM who is
+    never told will spend a session wondering where the AC went. The `.orcbrew`
+    below is invented for this test; the extension also exercises format
+    detection reaching a lane-3 adapter.
+    """
+    brew = (
+        "{:orcpub.dnd.e5/monsters\n"
+        ' {:door-thing {:name "Door Thing"\n'
+        '               :option-pack "Odds and Ends"\n'
+        "               :size :medium\n"
+        "               :type :construct\n"
+        "               :hit-points 40\n"
+        '               :armor-class "as tough as a door"}}}\n'
+    ).encode("utf-8")
+
+    resp = await admin_client.post(
+        "/api/admin/content-packs",
+        files=upload_files(brew, "odds-and-ends.orcbrew"),
+        data={"system_key": "dnd5e", **AFFIRMED},
+    )
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+
+    assert body["pack"]["format"] == "orcbrew"
+    assert body["pack"]["counts"]["warnings"] >= 1
+    assert any("':armor-class' is not a number" in w for w in body["warnings"])
+
+    # ...and the record imported anyway, with the fields that could be read.
+    entry = (await db.execute(select(ReferenceEntry))).scalar_one()
+    assert entry.name == "Door Thing"
+    assert entry.stats["values"]["hit_points"] == 40
+    assert "armor_class" not in entry.stats["values"]
+
+
+def _meta_reporting(*warnings: str) -> PackMeta:
+    """A minimal PackMeta carrying *warnings* on the adapter's channel."""
+    return PackMeta(
+        key="odds",
+        name="Odds and Ends",
+        version=None,
+        system_key="dnd5e",
+        publisher=None,
+        description=None,
+        language="en",
+        licence=Licence(
+            id=None, name=None, url=None, notice=None, redistributable=None
+        ),
+        source_format="orcbrew",
+        extra={"warnings": list(warnings)},
+    )
+
+
+def test_adapter_warnings_are_de_duplicated():
+    """Tested directly, because a file cannot easily produce the same adapter
+    warning twice: they are mostly per-content-type, and a repeat is noise."""
+    meta = _meta_reporting("said once", "said once", "   ", "already known")
+    outcome = import_service.NormalisedPack(meta=meta)
+    outcome.warnings.append("already known")
+    outcome.warning_count = 1
+
+    import_service._collect_adapter_warnings(outcome, meta)
+
+    assert outcome.warnings == ["already known", "said once"]
+    assert outcome.warning_count == 2
+
+
+def test_adapter_warnings_respect_the_stored_warning_cap():
+    """A pathological pack must not be able to return ten thousand warnings;
+    the count still tells the truth about how many there were."""
+    limit = import_service.MAX_WARNINGS
+    meta = _meta_reporting(*(f"warning {i}" for i in range(limit + 5)))
+    outcome = import_service.NormalisedPack(meta=meta)
+
+    import_service._collect_adapter_warnings(outcome, meta)
+
+    assert len(outcome.warnings) == limit
+    assert outcome.warning_count == limit + 5
+
+
 # ── Re-import ─────────────────────────────────────────────────────────────────
 
 
@@ -759,15 +849,36 @@ async def test_polling_a_pack_that_does_not_exist_is_a_404(
 async def test_the_formats_endpoint_lists_the_registered_adapters(
     gm_client: AsyncClient,
 ):
+    """Written against the registry rather than against today's roster of
+    formats, so that a lane adding an adapter never has to edit this test —
+    and so that what it checks is the wiring rather than the roster.
+    """
     resp = await gm_client.get("/api/content-packs/formats")
     assert resp.status_code == 200
     formats = resp.json()
-    # Whatever is registered, in DETECT_ORDER — not import order (#553 §2).
-    # Lanes 3 and 4 append fivetools, orcbrew and open5e to this list.
-    assert [entry["id"] for entry in formats] == ["questboard", "foundry"]
-    by_id = {entry["id"]: entry for entry in formats}
-    assert ".qbpack" in by_id["questboard"]["extensions"]
-    assert ".zip" in by_id["foundry"]["extensions"]
+    ids = [entry["id"] for entry in formats]
+
+    # Every registered adapter is served. An adapter registered under an id
+    # DETECT_ORDER does not mention would otherwise vanish from this endpoint
+    # with nothing anywhere saying so — `list_formats` walks DETECT_ORDER and
+    # skips what it cannot find.
+    assert set(ids) == set(ADAPTERS)
+    assert len(ids) == len(set(ids))
+
+    # ...in DETECT_ORDER, which is the point of that tuple: registration order
+    # is import order, and import order must not be able to decide detection.
+    assert ids == [format_id for format_id in DETECT_ORDER if format_id in ADAPTERS]
+
+    # ...and the native reader is asked first. Not cosmetic: `detect` takes the
+    # first yes, so whichever adapter leads decides what the rest ever see.
+    assert ids[0] == "questboard"
+    assert ".qbpack" in formats[0]["extensions"]
+
+    # Each entry is its adapter's own answer rather than a copy that can drift.
+    for entry in formats:
+        adapter = ADAPTERS[entry["id"]]
+        assert entry["name"] == adapter.display_name
+        assert entry["extensions"] == list(adapter.extensions)
 
 
 async def test_listing_instance_packs(admin_client: AsyncClient, game_systems):

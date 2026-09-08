@@ -23,8 +23,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   permits it — the rest are listed in the export with the reason they were
   withheld. This first slice reads Quest Board's own format in three shapes: a
   `.qbpack` archive, a plain JSON array of records, and a CSV you can write in a
-  spreadsheet (`kind,name,level,traits,summary,body`). Readers for Foundry VTT,
-  5etools homebrew, `.orcbrew` and Open5e follow. A campaign's own version of a
+  spreadsheet (`kind,name,level,traits,summary,body`). A reader for Open5e
+  follows. A campaign's own version of a
   creature ranks above the instance-wide one of the same name and both are
   shown, each saying which pack it came from; a GM's records stay GM-only until
   they say otherwise. **Operators:** an administrator can disable any pack on
@@ -37,6 +37,39 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `markdownify`. Full format reference in `docs/CONTENT-PACKS.md`. The screens
   that drive it land with the v4.4.0 interface work; the API is documented in
   `docs/API.md` in the meantime.
+
+- **[webapp] Import a Foundry VTT compendium export** (#553). Upload the folder,
+  a zip of it, or the single JSON array people share — Quest Board reads the
+  documents either way. Pathfinder 2e and D&D 5e are mapped in full, so their
+  creatures arrive as stat blocks rather than as prose, and a system Quest Board
+  has no map for still imports as searchable text with its `system` block kept
+  intact for export. HTML descriptions become Markdown, and an actor's own items
+  become the strikes and abilities in its entry. Foundry keeps a document's
+  publication and licence in four different places depending on whether it is an
+  item or an actor and whether the export predates the Pathfinder remaster; all
+  four are read, because a creature that imports with no licence is the one
+  failure a content pack cannot afford.
+
+- **[webapp] Import the D&D 5e homebrew you already have, from 5etools or
+  Dungeon Master's Vault** (#553). Two more readers for the content-pack
+  importer, so people with homebrew in the two places most of it lives do not
+  have to convert it by hand. A **5etools homebrew `.json`** brings in its
+  monsters as full stat blocks — armour class, hit points, speed, challenge
+  rating, ability scores, size and type — along with its spells, items,
+  conditions, feats, traps, variant rules, classes and backgrounds; 5etools'
+  inline markup is rendered to readable text rather than left as `{@hit 7}`, so
+  what you search is what you would read. A **`.orcbrew`** export from Dungeon
+  Master's Vault or OrcPub2 brings in its monsters, spells, magic items, feats
+  and character options, computes a monster's hit points from its hit dice when
+  the file does not state them, and takes the pack's name from the homebrew pack
+  the entries belong to, since the format has no header to read it from.
+  Neither format records a licence unless the file itself declares one —
+  Quest Board does not guess on your behalf. Content in either file that
+  Quest Board does not recognise is imported as searchable text with the
+  original kept for export, and it tells you what it did rather than dropping
+  it quietly; anything it genuinely could not read is reported as a warning on
+  the import, alongside the ones the importer itself raises. Adds one backend
+  dependency, `edn-format`, for reading `.orcbrew`.
 
 **Fixed**
 
