@@ -18,7 +18,11 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.reference.adapters import ADAPTERS, detect
 from app.reference.adapters.base import AdapterError
+from app.reference.adapters.open5e import (
+    adapter as open5e_adapter,
+)
 from app.reference.adapters.open5e import (
     SRD_2014_NOTICE,
     SRD_2024_NOTICE,
@@ -65,6 +69,21 @@ def mixed_zip(tmp_path: Path, mixed_dir: Path) -> Path:
         for child in sorted(mixed_dir.iterdir()):
             handle.write(child, arcname=f"open5e-export/{child.name}")
     return archive
+
+
+# ── registry ──────────────────────────────────────────────────────────────────
+
+
+def test_the_adapter_is_registered_and_wins_detection_for_open5e_json():
+    assert ADAPTERS["open5e"] is open5e_adapter
+    head = (FIXTURES / "creatures_page.json").read_bytes()[:1024]
+    # questboard is asked first and declines a JSON object, so open5e gets it.
+    assert detect("creatures.json", head) is open5e_adapter
+
+
+def test_the_registry_still_gives_a_bare_json_array_to_questboard():
+    """The order in DETECT_ORDER is load-bearing, not decoration."""
+    assert detect("homebrew.json", b'[{"name": "Something"}]').format_id == "questboard"
 
 
 # ── sniff ─────────────────────────────────────────────────────────────────────
@@ -309,6 +328,97 @@ def test_licence_table_covers_the_documents_we_know():
 
     for key in ("wz", "tdcs", "a5e-mm"):
         assert licence_for_document(key).id == "ogl-1.0a", key
+
+
+def test_adapter_warnings_are_handed_to_the_pipeline_via_meta_extra():
+    """A mixed-licence page is imported, and says why it is odd, not refused."""
+    meta, _ = read_records(FIXTURES / "creatures_page.json")
+    warnings = meta.extra["warnings"]
+    assert any("mixes more than one licence" in w for w in warnings)
+    assert any("cc-by-4.0" in w and "ogl-1.0a" in w for w in warnings)
+
+
+def test_an_unrecognised_document_warns_rather_than_guessing(tmp_path: Path):
+    page = tmp_path / "creatures.json"
+    page.write_text(
+        json.dumps(
+            {
+                "results": [
+                    {
+                        "key": "invented-zine_thing",
+                        "name": "Thing",
+                        "document__key": "invented-zine",
+                        "desc": "An invented condition from an unknown source.",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    meta, records = read_records(page)
+
+    assert meta.licence.id is None
+    assert records[0].licence is None
+    assert any(
+        "invented-zine" in w and "no licence record" in w
+        for w in meta.extra["warnings"]
+    )
+
+
+def test_a_record_with_no_name_is_skipped_and_counted(tmp_path: Path):
+    page = tmp_path / "creatures.json"
+    page.write_text(
+        json.dumps(
+            {
+                "results": [
+                    {"key": "srd-2024_nameless", "document__key": "srd-2024"},
+                    {
+                        "key": "srd-2024_named",
+                        "name": "Named",
+                        "document__key": "srd-2024",
+                        "desc": "An invented condition.",
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    meta, records = read_records(page)
+
+    assert [record.name for record in records] == ["Named"]
+    assert any("no usable name" in w for w in meta.extra["warnings"])
+
+
+def test_html_in_a_description_becomes_markdown_and_loses_the_script(
+    tmp_path: Path,
+):
+    """Open5e is mostly Markdown, but some documents carry HTML."""
+    page = tmp_path / "conditions.json"
+    page.write_text(
+        json.dumps(
+            {
+                "results": [
+                    {
+                        "key": "srd-2024_scorched",
+                        "name": "Scorched",
+                        "document__key": "srd-2024",
+                        "desc": (
+                            "<p>A scorched creature takes <strong>1d4</strong> "
+                            "fire damage.</p><script>alert(1)</script>"
+                        ),
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    _, records = read_records(page)
+    body = records[0].body_md
+
+    assert "**1d4**" in body
+    assert "<p>" not in body
+    assert "script" not in body
+    assert "alert" not in body
 
 
 def test_unknown_and_missing_documents_get_no_licence():

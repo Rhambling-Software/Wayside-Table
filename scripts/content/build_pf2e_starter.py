@@ -40,6 +40,7 @@ from _qbpack import (
     build_manifest,
     extract_zip,
     md_table,
+    provenance_line,
     render_sources_md,
     report,
     resolve_created_at,
@@ -75,6 +76,8 @@ ORC_NOTICE = (
 )
 
 ORC_URL = "https://paizo.com/orclicense"
+
+UPSTREAM = "https://github.com/foundryvtt/pf2e"
 
 DEFAULT_KEY = "pf2e-orc"
 DEFAULT_NAME = "Pathfinder 2e core reference (ORC)"
@@ -641,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
                 "Creatures, conditions, actions and spells from the Pathfinder "
                 "Second Edition remaster, taken from the Foundry VTT pf2e "
                 "system under the ORC License. Creature flavour text is "
-                "excluded as Reserved Material."
+                "excluded as Reserved Material. " + provenance_line(UPSTREAM, args.pin)
             ),
             licence=licence,
             created_at=created_at,
@@ -649,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
             records=records,
             withheld=withheld,
             source={
-                "upstream": "https://github.com/foundryvtt/pf2e",
+                "upstream": UPSTREAM,
                 "input": str(args.source),
                 "pin": args.pin,
                 "packs": list(PACKS),

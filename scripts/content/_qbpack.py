@@ -216,12 +216,21 @@ def build_manifest(
     withheld: Sequence[dict],
     source: dict | None = None,
 ) -> dict:
-    """The `manifest.json` body, with the spec's keys plus `source`.
+    """The `manifest.json` body: the spec's keys, plus `source`.
 
-    `withheld` here is aggregate — `{"reason", "count"}` — not the per-record
-    form the export endpoint writes. A starter build drops thousands of
-    records for two reasons; naming each one would bloat the manifest without
-    telling a reader anything the counts do not.
+    Checked against the reader that has to accept it,
+    `app/reference/adapters/questboard.py`. `_meta_from_manifest` there
+    validates `format` and `format_version`, copies `created_at`, `generator`,
+    `counts` and `withheld` into `PackMeta.extra` verbatim, and ignores every
+    other key. So:
+
+    - `withheld` may stay aggregate — `{"reason", "count"}` — rather than the
+      per-record form the export endpoint writes. A starter build drops
+      thousands of records for two reasons; naming each one would bloat the
+      manifest without telling a reader anything the counts do not.
+    - `source` is safe to include but is *dropped* on import, so the pin and
+      the upstream are also folded into `description` by
+      :func:`provenance_line`, which does survive onto the pack row.
     """
     manifest = {
         "format": PACK_FORMAT,
@@ -248,6 +257,17 @@ def build_manifest(
     if source is not None:
         manifest["source"] = source
     return manifest
+
+
+def provenance_line(upstream: str, pin: str | None) -> str:
+    """A sentence naming the upstream and pin, for the pack `description`.
+
+    The manifest's `source` block is richer but the importer discards unknown
+    manifest keys, and "which commit is this pack from" is the first question
+    anyone asks of a pack they did not build.
+    """
+    at = f" at {pin}" if pin else " (unpinned)"
+    return f"Built from {upstream}{at}."
 
 
 def _write_member(archive: zipfile.ZipFile, name: str, data: bytes) -> None:

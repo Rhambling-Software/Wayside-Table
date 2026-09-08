@@ -28,7 +28,14 @@ import zipfile
 from pathlib import Path
 from typing import Any, Iterator
 
-from .base import AdapterError, Licence, NormalizedRecord, PackMeta
+from app.reference import sanitize
+from app.reference.adapters.base import (
+    AdapterError,
+    Licence,
+    NormalizedRecord,
+    PackMeta,
+)
+from app.reference.slugs import slugify
 
 FORMAT_ID = "open5e"
 
@@ -158,8 +165,6 @@ def document_publisher(key: str) -> str | None:
 
 # ── Small helpers ─────────────────────────────────────────────────────────────
 
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
-
 _ABILITIES = (
     "strength",
     "dexterity",
@@ -176,11 +181,6 @@ _SIZE_LOOKUP = {size.lower(): size for size in _SIZES}
 
 _SPEED_ORDER = ("walk", "burrow", "climb", "fly", "swim")
 _SPEED_IGNORE = {"unit", "units"}
-
-
-def slugify(value: str) -> str:
-    """ASCII, lowercase, dash-separated; empty string when nothing survives."""
-    return _SLUG_RE.sub("-", (value or "").strip().lower()).strip("-")
 
 
 def _key_from_url(url: str) -> str | None:
@@ -300,6 +300,19 @@ def _size_choice(value: Any) -> str | None:
     """An Open5e size mapped onto the dnd5e schema's enum, or None."""
     text = _text_of(value)
     return _SIZE_LOOKUP.get(text.strip().lower()) if text else None
+
+
+def _markdown(value: Any) -> str:
+    """Source prose as safe Markdown.
+
+    Open5e usually ships Markdown or plain text, but some documents carry
+    HTML in `desc`, and `sanitize.sanitize_markdown` is the one code path
+    that tells the two apart — it cleans and runs `sanitize.to_markdown`
+    over anything tag-shaped and leaves tag-free Markdown alone, which is
+    what a rule's `desc` needs. The pipeline sanitises again on the way in;
+    doing it here as well means the pack a script builds is already clean.
+    """
+    return sanitize.sanitize_markdown(value if isinstance(value, str) else None)
 
 
 def _first_sentence(text: str, limit: int = 200) -> str:
@@ -472,7 +485,7 @@ def _record_slug(record: dict) -> str:
     for field in ("key", "slug", "name"):
         value = record.get(field)
         if isinstance(value, str) and value.strip():
-            slug = slugify(value)
+            slug = slugify(value, fallback="")
             if slug:
                 return slug
     return ""
@@ -484,13 +497,14 @@ def _named_entries(value: Any) -> list[tuple[str, str]]:
         return entries
     for item in value:
         if isinstance(item, str):
-            if item.strip():
-                entries.append(("", item.strip()))
+            text = _markdown(item)
+            if text:
+                entries.append(("", text))
             continue
         if not isinstance(item, dict):
             continue
         name = str(item.get("name") or "").strip()
-        desc = str(item.get("desc") or item.get("description") or "").strip()
+        desc = _markdown(item.get("desc") or item.get("description"))
         if name or desc:
             entries.append((name, desc))
     return entries
@@ -707,8 +721,10 @@ _PROSE_CONSUMED = {
 def _description(record: dict) -> str:
     for field in ("desc", "description", "benefits"):
         value = record.get(field)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
+        if isinstance(value, str):
+            text = _markdown(value)
+            if text:
+                return text
         entries = _named_entries(value)
         if entries:
             return "\n\n".join(
@@ -947,14 +963,28 @@ class Open5eAdapter:
         documents: list[str] = []
         seen: set[str] = set()
         licences: set[Licence | None] = set()
+        unlicensed: dict[str, int] = {}
+        unnamed = 0
+        unrecognised = 0
         for record, _ in raw:
             key = _document_key(record)
             if key and key not in seen:
                 seen.add(key)
                 documents.append(key)
-            licences.add(licence_for_document(key))
+            licence = licence_for_document(key)
+            licences.add(licence)
+            if licence is None:
+                label = key or "(no document)"
+                unlicensed[label] = unlicensed.get(label, 0) + 1
+            if not str(record.get("name") or "").strip() or not _record_slug(record):
+                unnamed += 1
+            elif detect_resource(record) is None:
+                unrecognised += 1
 
         meta = _pack_meta(Path(path), sorted(documents), licences)
+        warnings = _warnings(unlicensed, unnamed, unrecognised, licences)
+        if warnings:
+            meta.extra["warnings"] = warnings
         return meta, _iter_records(raw)
 
 
@@ -963,6 +993,47 @@ def _iter_records(raw: list[tuple[dict, str]]) -> Iterator[NormalizedRecord]:
         mapped = map_record(record, path=where)
         if mapped is not None:
             yield mapped
+
+
+def _warnings(
+    unlicensed: dict[str, int],
+    unnamed: int,
+    unrecognised: int,
+    licences: set[Licence | None],
+) -> list[str]:
+    """Adapter-side warnings, handed to the pipeline via ``meta.extra``.
+
+    Everything here is a thing the importer should be told but that must not
+    stop an import: an unrecognised document is imported without a licence
+    rather than refused, and a record whose shape we cannot place is imported
+    as ``other`` rather than dropped.
+    """
+    messages: list[str] = []
+    for key, count in sorted(unlicensed.items()):
+        messages.append(
+            f"{count} record(s) come from the Open5e document {key!r}, which "
+            "Quest Board has no licence record for; they import without a "
+            "licence and are withheld from export."
+        )
+    if len({licence for licence in licences if licence is not None}) > 1:
+        ids = sorted(
+            {licence.id or "unknown" for licence in licences if licence is not None}
+        )
+        messages.append(
+            "This pack mixes more than one licence ("
+            + ", ".join(ids)
+            + "); the pack declares none and each record carries its own."
+        )
+    if unnamed:
+        messages.append(
+            f"{unnamed} record(s) had no usable name or key and were skipped."
+        )
+    if unrecognised:
+        messages.append(
+            f"{unrecognised} record(s) did not match a known Open5e resource "
+            "and import as 'other'."
+        )
+    return messages
 
 
 def _pack_meta(
@@ -999,3 +1070,7 @@ def _pack_meta(
         source_format=FORMAT_ID,
         extra={"documents": documents},
     )
+
+
+#: The registry instance (see ``app/reference/adapters/__init__.py``).
+adapter = Open5eAdapter()

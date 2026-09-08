@@ -31,6 +31,7 @@ from _qbpack import (
     add_common_args,
     build_manifest,
     md_table,
+    provenance_line,
     render_sources_md,
     report,
     resolve_created_at,
@@ -66,6 +67,8 @@ SRD_COMBINED_NOTICE = (
 )
 
 _NOTICES = {"srd-2014": SRD_2014_NOTICE, "srd-2024": SRD_2024_NOTICE}
+
+UPSTREAM = "https://github.com/open5e/open5e-api"
 
 DEFAULT_KEY = "open5e-srd"
 DEFAULT_NAME = "D&D 5e SRD (Open5e)"
@@ -162,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             description=(
                 "Creatures, spells, conditions and rules from the D&D 5e "
                 "System Reference Document, via Open5e. Redistributed under "
-                "CC-BY-4.0."
+                "CC-BY-4.0. " + provenance_line(UPSTREAM, args.pin)
             ),
             licence=licence,
             created_at=created_at,
@@ -170,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
             records=kept,
             withheld=withheld,
             source={
-                "upstream": "https://github.com/open5e/open5e-api",
+                "upstream": UPSTREAM,
                 "input": str(args.source),
                 "pin": args.pin,
                 "documents": documents,

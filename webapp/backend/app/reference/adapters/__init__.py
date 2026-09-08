@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from app.reference.adapters import fivetools
 from app.reference.adapters import foundry
+from app.reference.adapters import open5e
 from app.reference.adapters import orcbrew
 from app.reference.adapters import questboard
 from app.reference.adapters.base import (
@@ -109,3 +110,4 @@ register(questboard.adapter)
 register(foundry.adapter)
 register(fivetools.adapter)
 register(orcbrew.adapter)
+register(open5e.adapter)

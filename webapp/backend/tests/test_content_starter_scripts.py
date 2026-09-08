@@ -17,9 +17,13 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.reference_entry import ReferenceEntry
 from app.services import game_system_service
+from tests.content_pack_support import AFFIRMED, upload_files
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS_DIR = REPO_ROOT / "scripts" / "content"
@@ -298,3 +302,103 @@ def test_pf2e_starter_fails_cleanly_when_no_packs_are_present(
     with pytest.raises(SystemExit) as excinfo:
         run(build_pf2e_starter, empty, out_dir / "pack.qbpack")
     assert "none of the expected packs" in str(excinfo.value)
+
+
+# ── end to end: a script-built pack imports through the real pipeline ─────────
+
+
+async def test_a_script_built_5e_pack_imports_end_to_end(
+    admin_client: AsyncClient, game_systems, db: AsyncSession, out_dir: Path
+):
+    """The point of the whole lane: what the script writes, the app can read.
+
+    Not a substitute for the unit tests above — this is the seam where the
+    script's manifest meets `questboard.py`'s manifest reader, and neither
+    side can check that on its own.
+    """
+    out = out_dir / "open5e-srd.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, out, "--pin", "v9.9.9") == 0
+
+    resp = await admin_client.post(
+        "/api/admin/content-packs",
+        files=upload_files(out.read_bytes(), out.name),
+        data={"system_key": "dnd5e", **AFFIRMED},
+    )
+    assert resp.status_code == 201, resp.text
+    pack = resp.json()["pack"]
+
+    assert pack["key"] == "open5e-srd"
+    assert pack["format"] == "questboard"
+    assert pack["status"] == "active"
+    assert pack["version"] == "v9.9.9"
+    # The manifest's `source` block is dropped by the importer, so the pin has
+    # to survive somewhere a person will actually see it.
+    assert "v9.9.9" in pack["description"]
+    assert "open5e-api" in pack["description"]
+    assert pack["counts"] == {
+        "records": 3,
+        "by_kind": {"creature": 2, "rule": 1},
+        "warnings": 0,
+    }
+    assert pack["licence"]["id"] == "cc-by-4.0"
+    assert pack["licence"]["redistributable"] is True
+    assert "System Reference Document 5.1" in pack["licence"]["notice"]
+    assert "System Reference Document 5.2.1" in pack["licence"]["notice"]
+
+    names = set((await db.execute(select(ReferenceEntry.name))).scalars().all())
+    assert names == {
+        "Hollow Tallow Golem",
+        "Quillmoss Strider",
+        "Holding Your Breath",
+    }
+    golem = (
+        await db.execute(
+            select(ReferenceEntry).where(
+                ReferenceEntry.slug == "srd-2014-hollow-tallow-golem"
+            )
+        )
+    ).scalar_one()
+    # The stats passed the real validator rather than being demoted to `extra`.
+    assert golem.stats["values"]["armor_class"] == 14
+    assert golem.stats["values"]["challenge_rating"] == "3"
+    assert "unvalidated_stats" not in golem.extra
+
+
+async def test_a_script_built_pf2e_pack_imports_end_to_end(
+    admin_client: AsyncClient, game_systems, db: AsyncSession, out_dir: Path
+):
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out, "--pin", "v7.7.7") == 0
+
+    resp = await admin_client.post(
+        "/api/admin/content-packs",
+        files=upload_files(out.read_bytes(), out.name),
+        data={"system_key": "pf2e", **AFFIRMED},
+    )
+    assert resp.status_code == 201, resp.text
+    pack = resp.json()["pack"]
+
+    assert pack["key"] == "pf2e-orc"
+    assert pack["counts"]["records"] == 3
+    assert pack["counts"]["warnings"] == 0
+    assert pack["licence"]["id"] == "orc"
+    assert "TX 9-307-067" in pack["licence"]["notice"]
+    assert "Paizo Inc." in pack["licence"]["notice"]
+
+    rows = (await db.execute(select(ReferenceEntry))).scalars().all()
+    assert {row.slug for row in rows} == {
+        "emberhollow-stalker",
+        "bewildered",
+        "kindle-cairn",
+    }
+    # The reserved-material rule holds all the way into the database.
+    stored = json.dumps(
+        [[row.name, row.summary, row.body_md, row.extra] for row in rows]
+    )
+    for sentinel in FLAVOUR_SENTINELS:
+        assert sentinel not in stored
+
+    stalker = next(row for row in rows if row.slug == "emberhollow-stalker")
+    assert stalker.stats["values"]["armor_class"] == 27
+    assert stalker.stats["values"]["creature_level"] == 8
+    assert "### Ashen Roar" in stalker.body_md
