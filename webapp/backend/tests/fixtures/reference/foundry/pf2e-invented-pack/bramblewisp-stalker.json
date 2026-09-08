@@ -1,0 +1,91 @@
+{
+  "_id": "invpf2ecreature01",
+  "name": "Bramblewisp Stalker",
+  "type": "npc",
+  "img": "systems/pf2e/icons/default-icons/npc.svg",
+  "folder": null,
+  "system": {
+    "abilities": {
+      "str": { "mod": 2 },
+      "dex": { "mod": 5 },
+      "con": { "mod": 3 },
+      "int": { "mod": 0 },
+      "wis": { "mod": 4 },
+      "cha": { "mod": 1 }
+    },
+    "attributes": {
+      "ac": { "value": 21, "details": "" },
+      "hp": { "value": 58, "max": 58, "temp": 0, "details": "" },
+      "speed": {
+        "value": 25,
+        "otherSpeeds": [{ "type": "fly", "value": 30 }]
+      },
+      "allSaves": { "value": "" }
+    },
+    "perception": { "mod": 11, "senses": [{ "type": "low-light-vision" }] },
+    "details": {
+      "level": { "value": 4 },
+      "blurb": "A hedge that learned to follow.",
+      "publicNotes": "<p>Bramblewisp stalkers grow in the seams between a hedgerow and a footpath, where two territories argue. They keep the shape of a shrub until a traveller is three paces past, then unwind.</p><p>They bargain in stolen buttons and will not cross running water they did not choose.</p>",
+      "languages": { "value": ["sylvan"] }
+    },
+    "traits": {
+      "value": ["fey", "plant"],
+      "rarity": "uncommon",
+      "size": { "value": "sm" }
+    },
+    "publication": {
+      "title": "Invented Bestiary of the Tangle",
+      "license": "ORC",
+      "remaster": true,
+      "authors": "Quest Board fixtures"
+    },
+    "resources": { "focus": { "value": 0, "max": 0 } }
+  },
+  "items": [
+    {
+      "_id": "invpf2estrike01",
+      "name": "Thorn Lash",
+      "type": "melee",
+      "system": {
+        "bonus": { "value": 13 },
+        "damageRolls": {
+          "primary": { "damage": "1d8+6", "damageType": "piercing" },
+          "secondary": { "damage": "1d6", "damageType": "bleed" }
+        },
+        "weaponType": { "value": "melee" },
+        "traits": { "value": ["reach-15", "finesse"] },
+        "description": { "value": "" }
+      }
+    },
+    {
+      "_id": "invpf2eaction01",
+      "name": "Bramble Veil",
+      "type": "action",
+      "system": {
+        "actionType": { "value": "reaction" },
+        "actions": { "value": null },
+        "description": {
+          "value": "<p><strong>Trigger</strong> A creature the stalker can see ends its turn adjacent to it.</p><p>The stalker folds a curtain of thorns between them; the triggering creature becomes @UUID[Compendium.invented.conditionitems.Item.invconcealed]{Concealed} until the start of its next turn.</p><script>alert('not a spell component')</script>"
+        }
+      }
+    },
+    {
+      "_id": "invpf2elore01",
+      "name": "Hedgecraft",
+      "type": "lore",
+      "system": { "mod": { "value": 12 }, "description": { "value": "" } }
+    },
+    {
+      "_id": "invpf2espell01",
+      "name": "Veil of Brackish Light",
+      "type": "spell",
+      "system": {
+        "level": { "value": 2 },
+        "description": { "value": "<p>See the spell entry.</p>" }
+      }
+    }
+  ],
+  "flags": {},
+  "effects": []
+}

@@ -1,0 +1,578 @@
+"""Tests for the Foundry VTT content-pack adapter (#553).
+
+Every fixture under ``tests/fixtures/reference/foundry/`` is invented — the
+creatures, the rules text, the numbers and the book titles are all written for
+these tests. Nothing is copied from a published book or from the real Foundry
+system packs (see the fixtures policy in CLAUDE.md).
+
+The stat assertions deliberately go through the *real* schema
+(``game_system_service.get_active_schema`` on a live database) rather than a
+hand-written copy of the field keys. A map that drifts from
+``app/game_systems/*/schema_v1.json`` produces a record that imports with
+``stats = None`` and a warning, which is exactly the silent degradation these
+tests exist to catch.
+"""
+
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.reference.adapters import foundry
+from app.reference.adapters.base import AdapterError, NormalizedRecord, PackMeta
+from app.reference.adapters.foundry import FoundryAdapter
+from app.services import game_system_service
+from app.services.game_system_service import validate_stats_values
+
+FIXTURES = Path(__file__).parent / "fixtures" / "reference" / "foundry"
+PF2E_PACK = FIXTURES / "pf2e-invented-pack"
+DND5E_PACK = FIXTURES / "dnd5e-invented-pack"
+MALFORMED_PACK = FIXTURES / "malformed-pack"
+UNKNOWN_PACK = FIXTURES / "unknown-system-pack"
+
+adapter = FoundryAdapter()
+
+
+# ── helpers ─────────────────────────────────────────────────────────────────
+
+
+def read_all(path: Path, **kwargs) -> tuple[PackMeta, list[NormalizedRecord]]:
+    meta, records = adapter.read(path, **kwargs)
+    return meta, list(records)
+
+
+def by_name(records: list[NormalizedRecord]) -> dict[str, NormalizedRecord]:
+    return {record.name: record for record in records}
+
+
+def zip_of(folder: Path, destination: Path) -> Path:
+    """Zip *folder* the way a Foundry pack arrives: nested under a directory."""
+    with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+        for source in sorted(folder.glob("*.json")):
+            archive.write(source, arcname=f"packs/invented/{source.name}")
+    return destination
+
+
+def array_of(folder: Path, destination: Path) -> Path:
+    documents = [
+        json.loads(source.read_text(encoding="utf-8"))
+        for source in sorted(folder.glob("*.json"))
+    ]
+    destination.write_text(json.dumps(documents), encoding="utf-8")
+    return destination
+
+
+def shape(record: NormalizedRecord) -> tuple:
+    """Everything about a record except where in the container it came from."""
+    return (
+        record.kind,
+        record.slug,
+        record.name,
+        record.level,
+        record.traits,
+        record.summary,
+        record.body_md,
+        record.stats,
+        record.extra,
+        record.visibility,
+        record.source_ref.get("id"),
+        record.licence,
+    )
+
+
+# ── sniff ───────────────────────────────────────────────────────────────────
+
+
+def test_sniff_accepts_a_foundry_document():
+    head = (PF2E_PACK / "bramblewisp-stalker.json").read_bytes()[:2048]
+    assert adapter.sniff("bramblewisp-stalker.json", head) is True
+
+
+def test_sniff_accepts_a_document_from_an_unknown_system():
+    head = (UNKNOWN_PACK / "tessellated-adversary.json").read_bytes()
+    assert adapter.sniff("tessellated-adversary.json", head) is True
+
+
+def test_sniff_accepts_a_zip_of_documents(tmp_path):
+    archive = zip_of(PF2E_PACK, tmp_path / "invented.zip")
+    assert adapter.sniff("invented.zip", archive.read_bytes()) is True
+
+
+def test_sniff_accepts_a_zip_from_its_head_alone(tmp_path):
+    """The central directory lives at the *end*; only the head is available."""
+    archive = zip_of(PF2E_PACK, tmp_path / "invented.zip")
+    head = archive.read_bytes()[:256]
+    assert adapter.sniff("invented.zip", head) is True
+
+
+def test_sniff_rejects_json_without_a_system_block():
+    head = json.dumps(
+        {"_meta": {"sources": []}, "monster": [{"name": "Invented Thing"}]}
+    ).encode()
+    assert adapter.sniff("homebrew.json", head) is False
+
+
+def test_sniff_rejects_a_non_json_extension():
+    head = (PF2E_PACK / "snarl-touched.json").read_bytes()
+    assert adapter.sniff("notes.txt", head) is False
+
+
+@pytest.mark.parametrize(
+    "filename, head",
+    [
+        ("broken.json", b"\xff\xfe\x00not json at all"),
+        ("empty.json", b""),
+        ("nope.zip", b"PK\x03\x04truncated"),
+        ("", b"{}"),
+    ],
+)
+def test_sniff_never_raises(filename, head):
+    assert adapter.sniff(filename, head) in (True, False)
+
+
+# ── pack metadata and system inference ──────────────────────────────────────
+
+
+def test_pf2e_folder_reads_as_a_pf2e_pack():
+    meta, records = read_all(PF2E_PACK)
+    assert meta.key == "pf2e-invented-pack"
+    assert meta.name == "Pf2e Invented Pack"
+    assert meta.system_key == "pf2e"
+    assert meta.source_format == "foundry"
+    assert meta.language == "en"
+    assert meta.extra["container"] == "directory"
+    # 3 documents + a two-page journal.
+    assert meta.extra["documents"] == 4
+    assert len(records) == 5
+
+
+def test_pack_licence_is_the_most_common_record_licence():
+    meta, _ = read_all(PF2E_PACK)
+    assert meta.licence is not None
+    assert meta.licence.id == "orc"
+    assert meta.licence.name == "ORC License"
+    assert meta.licence.redistributable is True
+    # Two of the three ORC records name the Bestiary; the vote picks it.
+    assert meta.licence.notice == "Invented Bestiary of the Tangle"
+
+
+def test_dnd5e_folder_reads_as_a_dnd5e_pack():
+    meta, records = read_all(DND5E_PACK)
+    assert meta.system_key == "dnd5e"
+    assert meta.licence is not None
+    assert meta.licence.id == "ogl-1.0a"
+    assert meta.licence.redistributable is True
+    assert len(records) == 2
+
+
+def test_system_hint_overrides_the_inferred_system():
+    """An explicit hint wins: the importer asked, the shapes only guessed."""
+    meta, records = read_all(PF2E_PACK, system_hint="dnd5e")
+    assert meta.system_key == "dnd5e"
+    assert meta.extra["detected_systems"] == {"pf2e": 3}
+    creature = by_name(records)["Bramblewisp Stalker"]
+    # Read through the wrong map only what the two systems genuinely share
+    # survives (AC and HP live at the same path and mean the same thing). The
+    # pf2e-shaped fields — modifiers under `.mod`, the creature level, the
+    # nested size — are absent rather than silently mis-read as 5e scores.
+    assert creature.stats["system"] == "dnd5e"
+    assert creature.stats["values"] == {"armor_class": 21, "hit_points": 58}
+    assert creature.level is None
+    assert creature.traits == []
+
+
+def test_unknown_system_pack_has_no_system_key():
+    meta, _ = read_all(UNKNOWN_PACK)
+    assert meta.system_key is None
+    assert meta.licence is None
+    assert meta.extra["detected_systems"] == {}
+
+
+# ── pf2e records ────────────────────────────────────────────────────────────
+
+
+def test_pf2e_creature_maps_to_a_creature_record():
+    _, records = read_all(PF2E_PACK)
+    creature = by_name(records)["Bramblewisp Stalker"]
+
+    assert creature.kind == "creature"
+    assert creature.slug == "bramblewisp-stalker"
+    assert creature.level == 4.0
+    assert creature.traits == ["fey", "plant", "uncommon"]
+    assert creature.visibility == "members"
+    assert creature.source_ref == {
+        "format": "foundry",
+        "id": "invpf2ecreature01",
+        "path": "bramblewisp-stalker.json",
+    }
+    assert creature.licence is not None
+    assert creature.licence.id == "orc"
+    assert creature.licence.notice == "Invented Bestiary of the Tangle"
+    assert creature.summary.startswith("Bramblewisp stalkers grow in the seams")
+    assert len(creature.summary) <= 200
+
+
+def test_pf2e_creature_stats_use_the_schema_field_keys():
+    _, records = read_all(PF2E_PACK)
+    creature = by_name(records)["Bramblewisp Stalker"]
+
+    assert creature.stats == {
+        "system": "pf2e",
+        "schema_version": 1,
+        "values": {
+            "armor_class": 21,
+            "hit_points": 58,
+            "creature_level": 4,
+            "perception": 11,
+            "speed": "25 feet, fly 30 feet",
+            "size": "Small",
+            "strength": 2,
+            "dexterity": 5,
+            "constitution": 3,
+            "intelligence": 0,
+            "wisdom": 4,
+            "charisma": 1,
+        },
+    }
+
+
+def test_pf2e_creature_body_carries_the_embedded_items():
+    _, records = read_all(PF2E_PACK)
+    body = by_name(records)["Bramblewisp Stalker"].body_md
+
+    assert body.startswith("Bramblewisp stalkers grow in the seams")
+    assert "## Strikes" in body
+    assert "**Thorn Lash** +13, damage 1d8+6 piercing plus 1d6 bleed" in body
+    assert "## Abilities" in body
+    assert "**Bramble Veil** (reaction)" in body
+    assert "**Trigger** A creature the stalker can see" in body
+    assert "## Spells" in body
+    assert "**Veil of Brackish Light** (rank 2)" in body
+    # A "lore" item is a skill, not a stat-block entry: no section of its own.
+    assert "Hedgecraft" not in body
+
+
+def test_pf2e_creature_body_is_sanitised_and_de_enriched():
+    _, records = read_all(PF2E_PACK)
+    body = by_name(records)["Bramblewisp Stalker"].body_md
+
+    assert "<script" not in body
+    assert "alert(" not in body
+    assert "not a spell component" not in body
+    # @UUID[...]{Concealed} keeps the label a reader needs and drops the link.
+    assert "Concealed until the start of its next turn" in body
+    assert "@UUID" not in body
+    assert "Compendium." not in body
+
+
+def test_pf2e_creature_extra_keeps_the_unmapped_source():
+    _, records = read_all(PF2E_PACK)
+    extra = by_name(records)["Bramblewisp Stalker"].extra
+
+    assert extra["foundry_type"] == "npc"
+    assert extra["publication"]["license"] == "ORC"
+    assert extra["publication"]["remaster"] is True
+    assert extra["traits"]["rarity"] == "uncommon"
+    assert extra["img"].endswith("npc.svg")
+    # The unmapped sub-blocks survive for export; the description does not get
+    # stored twice.
+    assert extra["system"]["details"]["languages"] == {"value": ["sylvan"]}
+    assert extra["system"]["resources"]["focus"] == {"value": 0, "max": 0}
+    assert "publication" not in extra["system"]
+
+
+def test_pf2e_condition_maps_to_a_condition_record():
+    _, records = read_all(PF2E_PACK)
+    condition = by_name(records)["Snarl-Touched"]
+
+    assert condition.kind == "condition"
+    assert condition.slug == "snarl-touched"
+    assert condition.level is None
+    assert condition.stats is None
+    # "common" is the unmarked default in PF2e, so it is not indexed as a trait.
+    assert condition.traits == ["mental"]
+    assert "status penalty" in condition.body_md
+    assert "- The condition ends when you spend a full minute" in condition.body_md
+
+
+def test_pf2e_spell_maps_to_a_spell_record_with_a_rank():
+    _, records = read_all(PF2E_PACK)
+    spell = by_name(records)["Veil of Brackish Light"]
+
+    assert spell.kind == "spell"
+    assert spell.level == 3.0
+    assert spell.traits == ["illusion", "light", "visual", "uncommon"]
+    assert spell.stats is None
+    assert "dc:22" in spell.body_md
+    assert "@Check" not in spell.body_md
+    assert spell.extra["system"]["range"] == {"value": "30 feet"}
+
+
+def test_journal_yields_one_record_per_page():
+    _, records = read_all(PF2E_PACK)
+    pages = [record for record in records if record.kind == "rule"]
+
+    assert [page.name for page in pages] == [
+        "Bargains and Boons",
+        "Tokens of Safe Passage",
+    ]
+    assert [page.slug for page in pages] == [
+        "rules-of-the-tangle-court-bargains-and-boons",
+        "rules-of-the-tangle-court-tokens-of-safe-passage",
+    ]
+    first = pages[0]
+    assert first.stats is None
+    assert first.level is None
+    assert first.extra["journal"] == "Rules of the Tangle Court"
+    assert first.source_ref["id"] == "invpf2epage0001"
+    assert first.source_ref["parent_id"] == "invpf2ejournal01"
+    assert "## Bargains" in first.body_md
+    assert "binds until both parties have eaten" in first.body_md
+
+
+# ── dnd5e records ───────────────────────────────────────────────────────────
+
+
+def test_dnd5e_creature_maps_to_a_creature_record():
+    _, records = read_all(DND5E_PACK)
+    creature = by_name(records)["Hollowvane Sentinel"]
+
+    assert creature.kind == "creature"
+    assert creature.slug == "hollowvane-sentinel"
+    assert creature.level == 5.0
+    assert creature.traits == ["construct", "weathervane"]
+    assert creature.licence is not None
+    assert creature.licence.id == "ogl-1.0a"
+    assert creature.licence.notice == "Invented Almanac of Quiet Hours"
+
+
+def test_dnd5e_creature_stats_use_the_schema_field_keys():
+    _, records = read_all(DND5E_PACK)
+    creature = by_name(records)["Hollowvane Sentinel"]
+
+    assert creature.stats == {
+        "system": "dnd5e",
+        "schema_version": 1,
+        "values": {
+            # `attributes.ac.value` is absent on this actor; `.flat` is the
+            # fallback the 5e system writes for a natural-armour NPC.
+            "armor_class": 16,
+            "hit_points": 97,
+            "speed": "30 ft., climb 20 ft.",
+            "challenge_rating": "5",
+            "size": "Large",
+            "creature_type": "Construct",
+            "strength": 18,
+            "dexterity": 9,
+            "constitution": 16,
+            "intelligence": 5,
+            "wisdom": 12,
+            "charisma": 6,
+        },
+    }
+
+
+def test_dnd5e_creature_body_carries_the_embedded_items():
+    _, records = read_all(DND5E_PACK)
+    body = by_name(records)["Hollowvane Sentinel"].body_md
+
+    assert body.startswith("A sentinel is a rooftop weathervane")
+    assert "## Attacks" in body
+    assert "**Vane Slam** +8, damage 2d8 + 4 bludgeoning plus 1d6 cold" in body
+    assert "## Features" in body
+    assert "**Rattling Hum** (reaction)" in body
+    assert "## Spells" in body
+    assert "**Lantern of Quiet Hours** (level 2)" in body
+
+
+def test_dnd5e_spell_maps_to_a_spell_record():
+    _, records = read_all(DND5E_PACK)
+    spell = by_name(records)["Lantern of Quiet Hours"]
+
+    assert spell.kind == "spell"
+    assert spell.traits == ["evocation"]
+    # A 5e spell level is not a challenge rating, so it does not fill `level`:
+    # the search filter is one number and mixing the two axes makes it lie.
+    assert spell.level is None
+    assert spell.stats is None
+    assert "casts no shadow the caster can see" in spell.body_md
+
+
+# ── the unknown system ──────────────────────────────────────────────────────
+
+
+def test_unknown_system_imports_as_text_keeping_the_raw_system_block():
+    _, records = read_all(UNKNOWN_PACK)
+    assert len(records) == 1
+    record = records[0]
+
+    assert record.kind == "other"
+    assert record.name == "Tessellated Adversary"
+    assert record.slug == "tessellated-adversary"
+    assert record.level is None
+    assert record.stats is None
+    assert record.licence is None
+    assert "assembled from the reflections" in record.body_md
+
+    raw = json.loads(
+        (UNKNOWN_PACK / "tessellated-adversary.json").read_text(encoding="utf-8")
+    )
+    assert record.extra["system"] == raw["system"]
+    assert record.extra["foundry_type"] == "adversary"
+
+
+# ── stats validate against the real, active schemas ─────────────────────────
+
+
+async def test_pf2e_creature_stats_pass_the_active_schema(db: AsyncSession):
+    await game_system_service.ensure_builtin_schemas(db)
+    schema = await game_system_service.get_active_schema(
+        db, game_system_service.PF2E_SYSTEM_ID
+    )
+    assert schema is not None
+
+    _, records = read_all(PF2E_PACK)
+    creature = by_name(records)["Bramblewisp Stalker"]
+    assert creature.stats["schema_version"] == schema.version
+    validate_stats_values(schema.definition, "creature", creature.stats["values"])
+
+
+async def test_dnd5e_creature_stats_pass_the_active_schema(db: AsyncSession):
+    await game_system_service.ensure_builtin_schemas(db)
+    schema = await game_system_service.get_active_schema(
+        db, game_system_service.DND5E_SYSTEM_ID
+    )
+    assert schema is not None
+
+    _, records = read_all(DND5E_PACK)
+    creature = by_name(records)["Hollowvane Sentinel"]
+    assert creature.stats["schema_version"] == schema.version
+    validate_stats_values(schema.definition, "creature", creature.stats["values"])
+
+
+# ── containers: folder, zip and array agree ─────────────────────────────────
+
+
+def test_zip_and_array_yield_the_same_records_as_the_folder(tmp_path):
+    _, from_folder = read_all(PF2E_PACK)
+    _, from_zip = read_all(zip_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.zip"))
+    _, from_array = read_all(array_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.json"))
+
+    assert [shape(record) for record in from_zip] == [
+        shape(record) for record in from_folder
+    ]
+    assert [shape(record) for record in from_array] == [
+        shape(record) for record in from_folder
+    ]
+
+
+def test_every_container_shape_gives_the_same_pack_key(tmp_path):
+    folder_meta, _ = adapter.read(PF2E_PACK)
+    zip_meta, _ = adapter.read(zip_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.zip"))
+    array_meta, _ = adapter.read(
+        array_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.json")
+    )
+
+    assert folder_meta.key == zip_meta.key == array_meta.key == "pf2e-invented-pack"
+    assert zip_meta.extra["container"] == "zip"
+    assert array_meta.extra["container"] == "file"
+    assert zip_meta.system_key == array_meta.system_key == "pf2e"
+
+
+def test_source_ref_path_points_back_into_the_container(tmp_path):
+    _, from_zip = read_all(zip_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.zip"))
+    creature = by_name(from_zip)["Bramblewisp Stalker"]
+    assert creature.source_ref["path"] == "packs/invented/bramblewisp-stalker.json"
+
+
+def test_a_single_document_file_reads_as_a_one_record_pack():
+    meta, records = read_all(PF2E_PACK / "veil-of-brackish-light.json")
+    assert meta.key == "veil-of-brackish-light"
+    assert meta.system_key == "pf2e"
+    assert [record.name for record in records] == ["Veil of Brackish Light"]
+
+
+def test_records_are_yielded_lazily():
+    """The contract says lazily; a materialised list would break large packs."""
+    _, records = adapter.read(PF2E_PACK)
+    assert not isinstance(records, list)
+    assert next(iter(records)).name == "Bramblewisp Stalker"
+
+
+# ── malformed input ─────────────────────────────────────────────────────────
+
+
+def test_malformed_document_raises_an_actionable_adapter_error():
+    with pytest.raises(AdapterError) as caught:
+        read_all(MALFORMED_PACK)
+    message = str(caught.value)
+    assert "half-a-document.json" in message
+    assert "not valid JSON" in message
+    assert "line" in message
+
+
+def test_malformed_document_fails_before_any_record_is_yielded():
+    """`read` itself raises, so the pipeline never writes a half pack."""
+    with pytest.raises(AdapterError):
+        adapter.read(MALFORMED_PACK / "half-a-document.json")
+
+
+def test_a_folder_without_json_raises(tmp_path):
+    (tmp_path / "empty-pack").mkdir()
+    (tmp_path / "empty-pack" / "readme.md").write_text("nothing here", encoding="utf-8")
+    with pytest.raises(AdapterError) as caught:
+        read_all(tmp_path / "empty-pack")
+    assert "No .json files" in str(caught.value)
+
+
+def test_a_json_scalar_is_not_a_document(tmp_path):
+    path = tmp_path / "scalar.json"
+    path.write_text("42", encoding="utf-8")
+    with pytest.raises(AdapterError) as caught:
+        read_all(path)
+    assert "not a Foundry document" in str(caught.value)
+
+
+def test_an_array_of_scalars_names_the_offending_entry(tmp_path):
+    path = tmp_path / "mixed.json"
+    path.write_text(json.dumps([{"name": "ok", "system": {}}, 7]), encoding="utf-8")
+    with pytest.raises(AdapterError) as caught:
+        read_all(path)
+    assert "entry 1" in str(caught.value)
+
+
+def test_a_file_named_zip_that_is_not_a_zip_raises(tmp_path):
+    path = tmp_path / "pack.zip"
+    path.write_bytes(b"not really an archive")
+    with pytest.raises(AdapterError) as caught:
+        read_all(path)
+    assert "not a readable zip archive" in str(caught.value)
+
+
+def test_a_zip_without_json_entries_raises(tmp_path):
+    path = tmp_path / "pack.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("readme.md", "nothing here")
+    with pytest.raises(AdapterError) as caught:
+        read_all(path)
+    assert "no .json files" in str(caught.value)
+
+
+def test_a_missing_path_raises():
+    with pytest.raises(AdapterError) as caught:
+        read_all(FIXTURES / "no-such-pack")
+    assert "does not exist" in str(caught.value)
+
+
+def test_an_oversized_zip_entry_is_refused_before_it_is_decompressed(
+    tmp_path, monkeypatch
+):
+    """A 50 MiB upload can still expand without bound; the guard is the size
+    the archive *declares*, checked before anything is read."""
+    archive_path = zip_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.zip")
+    monkeypatch.setattr(foundry, "_MAX_ENTRY_BYTES", 32)
+    with pytest.raises(AdapterError) as caught:
+        read_all(archive_path)
+    assert "limit for a single document file" in str(caught.value)

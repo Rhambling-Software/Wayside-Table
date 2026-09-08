@@ -1,0 +1,28 @@
+{
+  "_id": "invpf2ejournal01",
+  "name": "Rules of the Tangle Court",
+  "folder": null,
+  "pages": [
+    {
+      "_id": "invpf2epage0001",
+      "name": "Bargains and Boons",
+      "type": "text",
+      "title": { "show": true, "level": 1 },
+      "text": {
+        "format": 1,
+        "content": "<h2>Bargains</h2><p>A bargain struck in the Tangle Court binds until both parties have eaten in the same room again. Write the terms down; the court remembers the written version, not the spoken one.</p><p>A character who breaks a bargain takes a -2 circumstance penalty to Diplomacy with any fey who heard of it, which is all of them.</p>"
+      }
+    },
+    {
+      "_id": "invpf2epage0002",
+      "name": "Tokens of Safe Passage",
+      "type": "text",
+      "title": { "show": true, "level": 1 },
+      "text": {
+        "format": 1,
+        "content": "<p>A token is any object the court has been paid with twice. Carrying one lets you walk the hedge roads at dusk without being counted as trespass.</p><p>Tokens go quiet after a season and must be paid with again.</p>"
+      }
+    }
+  ],
+  "flags": {}
+}

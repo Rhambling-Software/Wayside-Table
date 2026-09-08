@@ -1,0 +1,24 @@
+{
+  "_id": "inv5espelldoc01",
+  "name": "Lantern of Quiet Hours",
+  "type": "spell",
+  "img": "icons/svg/light.svg",
+  "system": {
+    "level": 2,
+    "school": "evo",
+    "description": {
+      "value": "<p>You call up a hand-sized light that gives no glare and casts no shadow the caster can see. Within 20 feet of it, whispered speech carries perfectly and shouted speech carries no further than a whisper.</p><p>The light goes out early if anyone within its radius raises a weapon in anger.</p>"
+    },
+    "materials": { "value": "a wick that has never been lit", "consumed": false },
+    "components": { "vocal": false, "somatic": true, "material": true, "ritual": true },
+    "duration": { "value": 10, "units": "minute" },
+    "range": { "value": 60, "units": "ft" },
+    "source": {
+      "book": "Invented Almanac of Quiet Hours",
+      "page": "112",
+      "license": "OGL",
+      "custom": ""
+    }
+  },
+  "flags": {}
+}

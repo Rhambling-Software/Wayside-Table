@@ -1,0 +1,23 @@
+{
+  "_id": "invpf2espelldoc1",
+  "name": "Veil of Brackish Light",
+  "type": "spell",
+  "img": "systems/pf2e/icons/spells/invented.webp",
+  "system": {
+    "level": { "value": 3 },
+    "description": {
+      "value": "<p>A skin of dim green light settles over the target, the colour of a pond that has not been stirred since spring. Creatures looking at the target see it a hand's width from where it stands.</p><p>The target must attempt a @Check[type:will|dc:22] save; on a failure it is unsure which of its own limbs it is looking at.</p>"
+    },
+    "traits": { "value": ["illusion", "light", "visual"], "rarity": "uncommon" },
+    "publication": {
+      "title": "Invented Grimoire of Still Water",
+      "license": "ORC",
+      "remaster": true
+    },
+    "time": { "value": "2" },
+    "range": { "value": "30 feet" },
+    "target": { "value": "1 creature" },
+    "duration": { "value": "1 minute" }
+  },
+  "flags": {}
+}
