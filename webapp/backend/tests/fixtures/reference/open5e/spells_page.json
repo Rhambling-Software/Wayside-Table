@@ -1,0 +1,20 @@
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "url": "https://api.open5e.com/v2/spells/srd-2014_whisper-of-ash/",
+      "key": "srd-2014_whisper-of-ash",
+      "name": "Whisper of Ash",
+      "document": "https://api.open5e.com/v2/documents/srd-2014/",
+      "level": 2,
+      "school": { "key": "evocation", "name": "Evocation" },
+      "desc": "You breathe a cinder into your cupped hands. Until the spell ends, the cinder sheds dim light in a 10-foot radius and any creature that touches it takes 1d4 fire damage.",
+      "higher_level": "When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d4 for each slot level above 2nd.",
+      "range_text": "Self",
+      "duration": "1 minute",
+      "concentration": true
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "_id": "emberhollowstalk1",
+  "name": "Emberhollow Stalker",
+  "type": "npc",
+  "img": "systems/pf2e/icons/default-icons/npc.svg",
+  "system": {
+    "abilities": {
+      "str": { "mod": 6 },
+      "dex": { "mod": 4 },
+      "con": { "mod": 5 },
+      "int": { "mod": -2 },
+      "wis": { "mod": 3 },
+      "cha": { "mod": 0 }
+    },
+    "attributes": {
+      "ac": { "value": 27 },
+      "hp": { "value": 140, "max": 140, "temp": 0, "details": "" },
+      "speed": { "value": 30, "otherSpeeds": [{ "type": "climb", "value": 20 }] },
+      "immunities": [{ "type": "fire" }],
+      "weaknesses": [{ "type": "cold", "value": 10 }]
+    },
+    "details": {
+      "level": { "value": 8 },
+      "blurb": "",
+      "languages": { "value": ["common", "draconic"] },
+      "publicNotes": "<p>PUBLICFLAVOURSENTINEL The stalker is said to have crawled out of a burning wood long before any of the invented duchies were founded.</p>",
+      "privateNotes": "<p>PRIVATEFLAVOURSENTINEL It answers to a patron the party has not met.</p>",
+      "publication": {
+        "title": "Pathfinder Monster Core",
+        "authors": "",
+        "license": "ORC",
+        "remaster": true
+      }
+    },
+    "perception": {
+      "mod": 18,
+      "senses": [{ "type": "darkvision" }, { "type": "scent", "range": 30 }]
+    },
+    "saves": {
+      "fortitude": { "value": 19 },
+      "reflex": { "value": 15 },
+      "will": { "value": 17 }
+    },
+    "skills": { "acrobatics": { "base": 16 }, "stealth": { "base": 19 } },
+    "traits": { "value": ["beast", "fire"], "rarity": "uncommon", "size": { "value": "lg" } },
+    "slug": "emberhollow-stalker"
+  },
+  "items": [
+    {
+      "_id": "ashenroar0000001",
+      "name": "Ashen Roar",
+      "type": "action",
+      "system": {
+        "description": {
+          "value": "<p>The stalker roars. Each creature in a @Template[emanation|distance:30] must attempt a @Check[fortitude|dc:26|basic:true] save, taking @Damage[(4d6)[fire]] damage on a failure. See @UUID[Compendium.pf2e.conditions-item.Item.Frightened]{Frightened}.</p>"
+        },
+        "actionType": { "value": "action" },
+        "actions": { "value": 2 },
+        "publication": { "title": "Pathfinder Monster Core", "license": "ORC" }
+      }
+    },
+    {
+      "_id": "claw000000000001",
+      "name": "Claw",
+      "type": "melee",
+      "system": {
+        "bonus": { "value": 20 },
+        "damageRolls": { "a1b2": { "damage": "2d10+8", "damageType": "slashing" } },
+        "weaponType": { "value": "melee" }
+      }
+    }
+  ]
+}

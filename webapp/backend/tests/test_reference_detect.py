@@ -24,6 +24,7 @@ REFERENCE_FIXTURES = Path(__file__).parent / "fixtures" / "reference"
 FOUNDRY_FIXTURES = REFERENCE_FIXTURES / "foundry"
 FIVETOOLS_HOMEBREW = REFERENCE_FIXTURES / "fivetools" / "hollow-fen-homebrew.json"
 ORCBREW_EXPORT = REFERENCE_FIXTURES / "orcbrew" / "thornhollow-reaches.orcbrew"
+OPEN5E_FIXTURES = REFERENCE_FIXTURES / "open5e"
 
 
 def foundry_array_bytes() -> bytes:
@@ -76,8 +77,13 @@ def test_a_native_array_of_several_records_is_still_native():
 
 
 def test_objects_with_a_name_but_no_kind_are_nobodys():
-    """The Open5e page shape: a name and prose, no ``kind``. Until that lane
-    lands, the honest answer is "no adapter" — not a silent native import."""
+    """A name and prose, no ``kind``, and nothing that names a format.
+
+    ``document__slug`` is Open5e's *v1* field name; the Open5e adapter reads v2
+    and declines this on purpose rather than claiming a file whose document key
+    it would then be unable to look up. So the honest answer is still "no
+    adapter", which beats a silent native import of empty records.
+    """
     payload = json.dumps(
         [
             {
@@ -179,17 +185,15 @@ def test_a_native_record_that_buries_kind_is_refused_rather_than_guessed():
 # ── other people's bare arrays ──────────────────────────────────────────────
 
 
-def test_an_open5e_style_array_is_not_native_however_long_its_first_record():
-    """The bug this rule closes, from the other side.
+def test_an_open5e_array_goes_to_open5e_however_long_its_first_record():
+    """The bug the closed rule fixes, from the other side.
 
     An Open5e v2 record carries no ``_id``, so the old rule — which only
     declined on *someone else's* positive signal — kept every bare-array
     creature export and imported it as empty `other` records. Real records are
-    kilobytes, so the truncated case is the only case that occurs.
-
-    On this branch nothing claims it, which is already the right answer; when
-    lane 4's adapter is registered it claims it by its own ``key`` /
-    ``document__key`` signal, and this assertion becomes `== "open5e"`.
+    kilobytes, so the truncated case is the only case that occurs. Now the
+    native reader declines it and the Open5e adapter claims it on its own
+    ``document__key`` signal, which is the whole chain working.
     """
     record = {
         "key": "invented_cairnlight-warden",
@@ -201,10 +205,11 @@ def test_an_open5e_style_array_is_not_native_however_long_its_first_record():
     }
     payload = json.dumps([record]).encode()
     assert len(json.dumps(record)) > 512  # the head really is a fragment
-    assert detected(payload, "creatures.json") != "questboard"
+    assert detected(payload, "creatures.json") == "open5e"
 
 
-def test_a_short_open5e_style_array_is_not_native_either():
+def test_a_short_open5e_array_goes_to_open5e_too():
+    """Same answer by a different route: short enough for a real parse."""
     record = {
         "key": "invented_snarl-touched",
         "name": "Snarl-Touched",
@@ -213,7 +218,26 @@ def test_a_short_open5e_style_array_is_not_native_either():
     }
     payload = json.dumps([record]).encode()
     assert len(payload) < 512  # this one is judged by a real parse
-    assert detected(payload, "conditions.json") != "questboard"
+    assert detected(payload, "conditions.json") == "open5e"
+
+
+def test_a_saved_v2_page_goes_to_the_open5e_adapter():
+    """The shape people actually save: ``{"count", "next", "results": [...]}``.
+
+    An object, not an array, so the native reader's bare-array gate never
+    applies however long the first record runs — which is the case that
+    matters, because a real creature record is kilobytes.
+    """
+    payload = (OPEN5E_FIXTURES / "creatures_page.json").read_bytes()
+    first = json.dumps(json.loads(payload)["results"][0])
+    assert len(first) > 512  # the head really does cut the first record short
+    assert detected(payload, "creatures.json") == "open5e"
+
+
+def test_a_zip_is_open5e_only_when_its_name_says_so():
+    """A zip's first bytes say nothing, so the name is the only cheap evidence."""
+    assert detected(b"PK\x03\x04", "open5e-export.zip") == "open5e"
+    assert detected(b"PK\x03\x04", "some-compendium.zip") != "open5e"
 
 
 # ── the other shapes are unchanged ──────────────────────────────────────────
