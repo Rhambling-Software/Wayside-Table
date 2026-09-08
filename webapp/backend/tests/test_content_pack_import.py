@@ -222,7 +222,7 @@ async def test_an_unknown_format_is_refused_by_name(
         (b"PK\x03\x04 not really a zip", "broken.qbpack", "not a zip"),
         (b"[]", "empty.json", "no records"),
         (b"\x00\x01\x02 binary", "mystery.bin", "Could not tell what format"),
-        (b'[{"level": 3}]', "nameless.json", "has no name"),
+        (b'[{"level": 3}]', "nameless.json", "Could not tell what format"),
     ],
 )
 async def test_a_malformed_file_fails_with_a_message_and_leaves_no_pack(
@@ -235,6 +235,23 @@ async def test_a_malformed_file_fails_with_a_message_and_leaves_no_pack(
     )
     assert resp.status_code == 400, resp.text
     assert expected in resp.json()["detail"]
+    assert (await db.execute(select(ContentPack))).scalars().first() is None
+
+
+async def test_a_nameless_record_fails_by_name_when_the_format_is_declared(
+    admin_client: AsyncClient, game_systems, db
+):
+    """`[{"level": 3}]` carries no evidence of being a native pack — no kind,
+    no name — so nothing detects it (see tests/test_reference_detect.py). Say
+    which format it is and the reader still complains about the record itself
+    rather than about the file."""
+    resp = await admin_client.post(
+        "/api/admin/content-packs",
+        files=upload_files(b'[{"level": 3}]', "nameless.json"),
+        data={"system_key": "dnd5e", "format": "questboard", **AFFIRMED},
+    )
+    assert resp.status_code == 400, resp.text
+    assert "has no name" in resp.json()["detail"]
     assert (await db.execute(select(ContentPack))).scalars().first() is None
 
 

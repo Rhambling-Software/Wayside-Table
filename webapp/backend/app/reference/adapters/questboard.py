@@ -30,6 +30,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zipfile
 from pathlib import Path
 from typing import Iterator
@@ -361,6 +362,89 @@ def _read_csv(
     return meta, _records()
 
 
+# ── Telling a native array from someone else's ──────────────────────────────
+#
+# `sniff` is given the first 512 bytes and nothing else, so the first element
+# of a bare array is usually cut off mid-object and cannot be parsed. These
+# match the keys that tell the shapes apart in whatever text did arrive.
+_KEY_KIND = re.compile(rb'"kind"\s*:')
+_KEY_ID = re.compile(rb'"_id"\s*:')
+
+
+def _first_array_element(head: bytes) -> bytes | None:
+    """Return the bytes of the array's first element, or None if there is none.
+
+    Scans braces rather than parsing, because the head is usually truncated —
+    the result is the complete first object when it fits and everything that
+    did arrive of it when it does not, which is what the caller needs to tell
+    those two cases apart.
+    """
+    start = head.find(b"{")
+    if start < 0:
+        return None
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(head)):
+        char = head[index : index + 1]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == b"\\":
+                escaped = True
+            elif char == b'"':
+                in_string = False
+            continue
+        if char == b'"':
+            in_string = True
+        elif char == b"{":
+            depth += 1
+        elif char == b"}":
+            depth -= 1
+            if depth == 0:
+                return head[start : index + 1]
+    return head[start:]
+
+
+def _array_starts_with_a_native_record(prefix: bytes) -> bool:
+    """Does this bare JSON array hold Quest Board records rather than someone else's?
+
+    Three answers, because the evidence comes in three strengths:
+
+    - **The first element arrived whole.** Decide on its keys: a native record
+      has ``kind`` and ``name``; a Foundry document has ``_id`` and ``system``;
+      an Open5e page has ``name`` and no ``kind``. Only the first is ours.
+    - **The first element is truncated.** Its keys cannot be enumerated, so a
+      missing ``kind`` proves nothing — it may simply be past byte 512. Only a
+      positive signal decides: ``_id`` without ``kind`` is someone else's
+      document. Anything else stays here, because a file that gives no
+      evidence either way is better served by the native reader's specific
+      complaint ("not valid JSON", "record 1 has no name") than by "could not
+      tell what format".
+    - **An empty array.** Nobody's format in particular, so it stays here,
+      where the importer is told it contains no records.
+    """
+    if not prefix.startswith(b"["):
+        return False
+    element = _first_array_element(prefix)
+    if element is None:
+        # `[]` (or a truncated `[`) is ours; an array of scalars is not.
+        return prefix[1:].lstrip()[:1] in (b"", b"]")
+
+    try:
+        parsed = json.loads(element)
+    except ValueError:
+        pass  # truncated; fall through to the textual check
+    else:
+        if not isinstance(parsed, dict):
+            return False
+        if "_id" in parsed:
+            return False
+        return "kind" in parsed and "name" in parsed
+
+    return not (_KEY_ID.search(element) and not _KEY_KIND.search(element))
+
+
 class QuestboardAdapter:
     """Reads the three native shapes."""
 
@@ -369,24 +453,31 @@ class QuestboardAdapter:
     extensions = (".qbpack", ".json", ".csv")
 
     def sniff(self, filename: str, head: bytes) -> bool:
-        """Claim ``.qbpack``, a JSON file that starts an array, and a CSV header.
+        """Claim ``.qbpack``, a JSON array of *native records*, and a CSV header.
 
         Deliberately does *not* claim a bare ``.zip``: a zip could equally be a
         Foundry export, and this adapter is asked first, so claiming them all
         would starve every later adapter of the one shape they read.
+
+        For the same reason a bare JSON array is no longer claimed on the
+        strength of its opening bracket. Foundry exports an array of documents,
+        Open5e exports an array of pages, and this adapter is asked first: it
+        used to swallow both and import them as empty ``other`` records, with
+        no error anywhere. :func:`_array_starts_with_a_native_record` is the
+        gate.
         """
         lowered = (filename or "").lower()
         if lowered.endswith(".qbpack"):
             return True
         prefix = head[:512].lstrip()
         if lowered.endswith(".json"):
-            return prefix.startswith(b"[")
+            return _array_starts_with_a_native_record(prefix)
         if lowered.endswith(".csv"):
             first_line = prefix.split(b"\n", 1)[0].lower()
             return b"name" in first_line and b"," in first_line
         if not lowered or "." not in lowered:
             # No usable filename (a URL with no extension). Fall back to shape.
-            return prefix.startswith(b"[")
+            return _array_starts_with_a_native_record(prefix)
         return False
 
     def read(

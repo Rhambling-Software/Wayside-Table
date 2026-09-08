@@ -445,6 +445,10 @@ class FoundryAdapter:
                 return _sniff_zip(raw)
             if name.endswith(".json"):
                 return _sniff_json(raw)
+            if not name or "." not in name:
+                # A URL with no extension; judge it on shape, as the native
+                # adapter does, rather than refusing everything fetched by URL.
+                return _sniff_json(raw)
             return False
         except Exception:  # sniffing must never raise — the caller tries others
             return False
