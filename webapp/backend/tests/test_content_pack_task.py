@@ -111,7 +111,11 @@ async def test_a_malformed_pack_leaves_the_row_failed_with_its_reason(
 ):
     pack = await _importing_pack(task_db, game_systems)
     staged = tmp_path / "pack.json"
-    staged.write_bytes(b'[{"name": "Truncated"')
+    # `kind` leads, so detection recognises the file as ours and the failure
+    # under test is the *parse*. Without it the array is nobody's format since
+    # a14783a closed that rule, and the row would fail with "could not tell what
+    # format this is" — a different failure, and one the test above covers.
+    staged.write_bytes(b'[{"kind": "creature", "name": "Truncated"')
 
     # See the module docstring: in production the pack row was committed before
     # the task started, so the rollback cannot reach it. Here it would.

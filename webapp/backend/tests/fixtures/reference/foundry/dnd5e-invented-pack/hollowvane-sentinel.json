@@ -7,7 +7,7 @@
     "abilities": {
       "str": { "value": 18, "proficient": 0 },
       "dex": { "value": 9, "proficient": 0 },
-      "con": { "value": 16, "proficient": 0 },
+      "con": { "value": 16, "proficient": 1 },
       "int": { "value": 5, "proficient": 0 },
       "wis": { "value": 12, "proficient": 1 },
       "cha": { "value": 6, "proficient": 0 }
@@ -23,7 +23,19 @@
         "walk": 30,
         "units": "ft.",
         "hover": false
+      },
+      "senses": {
+        "darkvision": 60,
+        "blindsight": 0,
+        "tremorsense": 30,
+        "truesight": 0,
+        "units": "ft.",
+        "special": "cannot see through its own vanes"
       }
+    },
+    "skills": {
+      "prc": { "value": 1 },
+      "ste": { "value": 2 }
     },
     "details": {
       "cr": 5,
@@ -36,7 +48,10 @@
     },
     "traits": {
       "size": "lg",
-      "di": { "value": ["poison"] },
+      "di": { "value": ["poison"], "custom": "", "bypasses": [] },
+      "dr": { "value": ["bludgeoning"], "custom": "", "bypasses": ["ada"] },
+      "dv": { "value": ["thunder"], "custom": "", "bypasses": [] },
+      "ci": { "value": ["exhaustion", "frightened"], "custom": "" },
       "languages": { "value": [], "custom": "understands the tongue of its builder" }
     },
     "source": {

@@ -166,6 +166,20 @@ def stats_values(doc: dict, kind: str) -> dict | None:
 
 
 def body_sections(doc: dict, kind: str) -> list[tuple[str, list[dict]]]:
+    """Return ``[(heading, rows)]`` — the stat block, then the embedded items.
+
+    The same two headings as the pf2e map, for the same reason: senses,
+    languages, damage immunities and condition immunities have no schema field
+    and would otherwise survive only in ``extra["system"]``, where nothing
+    renders them.
+
+    Saves and skills are the one place this map cannot match its pf2e
+    counterpart. The 5e system stores *proficiency* (``proficient: 1``, or a
+    skill's 0/1/2 multiplier), not the computed bonus, so printing "Dex +5"
+    would mean deriving the proficiency bonus from the challenge rating and
+    inventing a number the file does not contain. The rows therefore name the
+    proficiencies and say that is what they are.
+    """
     if kind != "creature":
         return []
     attacks: list[dict] = []
@@ -179,7 +193,13 @@ def body_sections(doc: dict, kind: str) -> list[tuple[str, list[dict]]]:
             features.append(_feature_row(item))
         elif kind_of_item == "spell":
             spells.append(_spell_row(item))
-    return [("Attacks", attacks), ("Features", features), ("Spells", spells)]
+    return [
+        ("Statistics", _statistics_rows(doc)),
+        ("Defences", _defence_rows(doc)),
+        ("Attacks", attacks),
+        ("Features", features),
+        ("Spells", spells),
+    ]
 
 
 def extra(doc: dict, kind: str) -> dict:
@@ -199,6 +219,129 @@ def extra(doc: dict, kind: str) -> dict:
     if isinstance(block, dict):
         out["traits"] = block
     return out
+
+
+# ── The stat block ──────────────────────────────────────────────────────────
+
+_ABILITY_NAMES = {
+    "str": "Strength",
+    "dex": "Dexterity",
+    "con": "Constitution",
+    "int": "Intelligence",
+    "wis": "Wisdom",
+    "cha": "Charisma",
+}
+
+_SKILL_NAMES = {
+    "acr": "Acrobatics",
+    "ani": "Animal Handling",
+    "arc": "Arcana",
+    "ath": "Athletics",
+    "dec": "Deception",
+    "his": "History",
+    "ins": "Insight",
+    "itm": "Intimidation",
+    "inv": "Investigation",
+    "med": "Medicine",
+    "nat": "Nature",
+    "prc": "Perception",
+    "prf": "Performance",
+    "per": "Persuasion",
+    "rel": "Religion",
+    "slt": "Sleight of Hand",
+    "ste": "Stealth",
+    "sur": "Survival",
+}
+
+_SENSE_KEYS = ("darkvision", "blindsight", "tremorsense", "truesight")
+
+#: What the `bypasses` codes on a damage trait stand for.
+_MATERIALS = {"ada": "adamantine", "mgc": "magical", "sil": "silvered"}
+
+
+def _statistics_rows(doc: dict) -> list[dict]:
+    system = doc.get("system") if isinstance(doc.get("system"), dict) else {}
+    rows = [
+        ("Save Proficiencies", _proficient_saves(system)),
+        ("Skill Proficiencies", _proficient_skills(system)),
+        ("Senses", _senses_text(system)),
+        ("Languages", _trait_list_text(dig(system, "traits", "languages"))),
+    ]
+    return [{"name": name, "meta": text} for name, text in rows if text]
+
+
+def _defence_rows(doc: dict) -> list[dict]:
+    system = doc.get("system") if isinstance(doc.get("system"), dict) else {}
+    rows = [
+        ("Damage Immunities", _trait_list_text(dig(system, "traits", "di"))),
+        ("Damage Resistances", _trait_list_text(dig(system, "traits", "dr"))),
+        ("Damage Vulnerabilities", _trait_list_text(dig(system, "traits", "dv"))),
+        ("Condition Immunities", _trait_list_text(dig(system, "traits", "ci"))),
+    ]
+    return [{"name": name, "meta": text} for name, text in rows if text]
+
+
+def _proficient_saves(system: dict) -> str | None:
+    abilities = system.get("abilities")
+    if not isinstance(abilities, dict):
+        return None
+    names = [
+        label
+        for key, label in _ABILITY_NAMES.items()
+        if as_int(dig(abilities, key, "proficient"))
+    ]
+    return ", ".join(names) or None
+
+
+def _proficient_skills(system: dict) -> str | None:
+    skills = system.get("skills")
+    if not isinstance(skills, dict):
+        return None
+    labels: list[str] = []
+    for key, entry in skills.items():
+        value = as_int(entry.get("value")) if isinstance(entry, dict) else as_int(entry)
+        if not value:
+            continue
+        label = _SKILL_NAMES.get(key.lower(), key.title())
+        labels.append(f"{label} (expertise)" if value >= 2 else label)
+    return ", ".join(sorted(labels)) or None
+
+
+def _senses_text(system: dict) -> str | None:
+    senses = dig(system, "attributes", "senses", default={})
+    if isinstance(senses, str):
+        return as_text(senses)
+    if not isinstance(senses, dict):
+        return None
+    units = as_text(senses.get("units")) or "ft."
+    parts = []
+    for key in _SENSE_KEYS:
+        distance = as_int(senses.get(key))
+        if distance:
+            parts.append(f"{key} {distance} {units}")
+    special = as_text(senses.get("special"))
+    if special:
+        parts.append(special)
+    return ", ".join(parts) or None
+
+
+def _trait_list_text(block: Any) -> str | None:
+    """``poison, cold (bypassed by adamantine); not from its own vanes``."""
+    if not isinstance(block, dict):
+        values = [value.replace("-", " ") for value in string_list(block)]
+        return ", ".join(values) or None
+    values = [value.replace("-", " ") for value in string_list(block.get("value"))]
+    text = ", ".join(values)
+    bypasses = [
+        _MATERIALS.get(code.lower(), code.replace("-", " "))
+        for code in string_list(block.get("bypasses"))
+    ]
+    if text and bypasses:
+        text = f"{text} (bypassed by {', '.join(bypasses)})"
+    custom = as_text(block.get("custom"))
+    if custom:
+        return f"{text}; {custom}" if text else custom
+    return text or None
 
 
 # ── Row builders ────────────────────────────────────────────────────────────

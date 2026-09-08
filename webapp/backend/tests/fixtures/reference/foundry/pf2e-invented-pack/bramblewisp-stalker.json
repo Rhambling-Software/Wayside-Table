@@ -20,9 +20,30 @@
         "value": 25,
         "otherSpeeds": [{ "type": "fly", "value": 30 }]
       },
-      "allSaves": { "value": "" }
+      "allSaves": { "value": "+1 status to all saves against fire" },
+      "immunities": [{ "type": "sleep" }],
+      "weaknesses": [{ "type": "fire", "value": 5 }],
+      "resistances": [
+        { "type": "piercing", "value": 5, "exceptions": ["cold-iron"] }
+      ]
     },
-    "perception": { "mod": 11, "senses": [{ "type": "low-light-vision" }] },
+    "saves": {
+      "fortitude": { "value": 12, "saveDetail": "" },
+      "reflex": { "value": 14, "saveDetail": "" },
+      "will": { "value": 9, "saveDetail": "+2 against sleep" }
+    },
+    "skills": {
+      "acrobatics": { "base": 12 },
+      "stealth": { "base": 14 },
+      "nature": { "base": 8 }
+    },
+    "perception": {
+      "mod": 11,
+      "senses": [
+        { "type": "low-light-vision" },
+        { "type": "scent", "acuity": "imprecise", "range": 30 }
+      ]
+    },
     "details": {
       "level": { "value": 4 },
       "blurb": "A hedge that learned to follow.",
@@ -66,7 +87,7 @@
         "actionType": { "value": "reaction" },
         "actions": { "value": null },
         "description": {
-          "value": "<p><strong>Trigger</strong> A creature the stalker can see ends its turn adjacent to it.</p><p>The stalker folds a curtain of thorns between them; the triggering creature becomes @UUID[Compendium.invented.conditionitems.Item.invconcealed]{Concealed} until the start of its next turn.</p><script>alert('not a spell component')</script>"
+          "value": "<p><strong>Trigger</strong> A creature the stalker can see ends its turn adjacent to it.</p><p>The stalker folds a curtain of thorns between them; the triggering creature becomes @UUID[Compendium.invented.conditionitems.Item.invconcealed]{Concealed} until the start of its next turn.</p><p>Thorns fill a @Template[emanation|distance:30]. Each creature in the area attempts a @Check[fortitude|dc:26|basic:true] save, taking @Damage[(4d6)[piercing]] on a failure, and a creature that tries to push through rolls a @Check[flat|dc:11] first. The stalker's own vines strike at [[/r 1d20+17]]{+17}.</p><script>alert('not a spell component')</script>"
         }
       }
     },

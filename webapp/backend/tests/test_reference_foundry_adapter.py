@@ -360,6 +360,38 @@ def test_pf2e_creature_body_carries_the_embedded_items():
     assert "Hedgecraft" not in body
 
 
+def test_pf2e_creature_body_carries_the_stat_block():
+    """Saves, skills, senses, languages and IWR reach the reader.
+
+    They have no schema field, so before this they survived only inside
+    `extra["system"]` — which nothing renders — and a GM looking up an
+    imported creature saw its strikes but not what it was immune to.
+    """
+    _, records = read_all(PF2E_PACK)
+    body = by_name(records)["Bramblewisp Stalker"].body_md
+
+    assert "## Statistics" in body
+    assert "**Perception** +11; low-light vision, scent (imprecise) 30 feet" in body
+    assert "**Languages** Sylvan" in body
+    assert "**Skills** Acrobatics +12, Nature +8, Stealth +14" in body
+
+    assert "## Defences" in body
+    assert (
+        "**AC** 21; Fort +12, Ref +14, Will +9 (+2 against sleep) "
+        "(+1 status to all saves against fire)" in body
+    )
+    assert (
+        "**HP** 58; Immunities sleep; Weaknesses fire 5; "
+        "Resistances piercing 5 (except cold iron)" in body
+    )
+    # The stat block comes before the strikes, as it does in the book.
+    assert (
+        body.index("## Statistics")
+        < body.index("## Defences")
+        < body.index("## Strikes")
+    )
+
+
 def test_pf2e_creature_body_is_sanitised_and_de_enriched():
     _, records = read_all(PF2E_PACK)
     body = by_name(records)["Bramblewisp Stalker"].body_md
@@ -371,6 +403,47 @@ def test_pf2e_creature_body_is_sanitised_and_de_enriched():
     assert "Concealed until the start of its next turn" in body
     assert "@UUID" not in body
     assert "Compendium." not in body
+
+
+def test_pf2e_enrichers_read_as_prose_in_a_real_description():
+    _, records = read_all(PF2E_PACK)
+    body = by_name(records)["Bramblewisp Stalker"].body_md
+
+    assert "Thorns fill a 30-foot emanation." in body
+    assert "attempts a DC 26 basic Fortitude save" in body
+    assert "taking 4d6 piercing on a failure" in body
+    assert "rolls a DC 11 flat check first" in body
+    assert "strike at +17" in body
+    assert "@" not in body
+    assert "[[" not in body
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("@Check[fortitude|dc:26|basic:true]", "DC 26 basic Fortitude"),
+        ("@Check[type:will|dc:22]", "DC 22 Will"),
+        ("@Check[flat|dc:11]", "DC 11 flat check"),
+        ("@Check[reflex]", "Reflex"),
+        ("@Template[emanation|distance:30]", "30-foot emanation"),
+        ("@Template[burst]", "burst"),
+        ("@Damage[(4d6)[fire]]", "4d6 fire"),
+        ("@Damage[2d10+9[slashing]]", "2d10+9 slashing"),
+        ("@Healing[2d8]", "2d8"),
+        ("@UUID[Compendium.pf2e.conditionitems.Item.Off-Guard]", "Off Guard"),
+        ("@UUID[Compendium.pf2e.anything.Item.X]{Dazzled}", "Dazzled"),
+        ("[[/r 1d20+17]]{+17}", "+17"),
+        ("[[/r 2d6+4]]", "2d6+4"),
+        ("[[/br 1d4 #persistent fire]]", "1d4"),
+        ("@Unknown[something|else:1]", "something"),
+        ("@Check[unterminated", "@Check[unterminated"),
+    ],
+)
+def test_each_enricher_form_reads_as_prose(source, expected):
+    """PF2e ability text is mostly enrichers, so rendering them as their own
+    arguments — "fortitude, dc:26, basic:true" — turns every stat block into
+    something that reads like a config file."""
+    assert foundry._strip_enrichers(source) == expected
 
 
 def test_pf2e_creature_extra_keeps_the_unmapped_source():
@@ -438,8 +511,16 @@ def test_pf2e_actor_stats_survive_the_details_shaped_document():
     assert warden.stats["values"]["size"] == "Medium"
     assert warden.stats["values"]["intelligence"] == -2
     assert warden.stats["values"]["speed"] == "20 feet"
-    # No embedded items: the body is the description and nothing else.
-    assert "##" not in warden.body_md
+    # No embedded items, so no Strikes — but the stat block is built from the
+    # actor itself and does not depend on `items[]` being there.
+    assert "## Strikes" not in warden.body_md
+    assert "## Statistics" in warden.body_md
+    assert "**Perception** +14; tremorsense" in warden.body_md
+    # Nothing invented for what the fixture does not carry: no saves, no
+    # skills and no languages means no rows for them.
+    assert "**Skills**" not in warden.body_md
+    assert "**Languages**" not in warden.body_md
+    assert "**AC** 23" in warden.body_md
 
 
 def test_pf2e_condition_maps_to_a_condition_record():
@@ -466,7 +547,9 @@ def test_pf2e_spell_maps_to_a_spell_record_with_a_rank():
     assert spell.level == 3.0
     assert spell.traits == ["illusion", "light", "visual", "uncommon"]
     assert spell.stats is None
-    assert "dc:22" in spell.body_md
+    # `@Check[type:will|dc:22]` — the pre-remaster spelling, with the statistic
+    # written as `type:will`.
+    assert "must attempt a DC 22 Will save" in spell.body_md
     assert "@Check" not in spell.body_md
     assert spell.extra["system"]["range"] == {"value": "30 feet"}
 
@@ -546,6 +629,36 @@ def test_dnd5e_creature_body_carries_the_embedded_items():
     assert "**Rattling Hum** (reaction)" in body
     assert "## Spells" in body
     assert "**Lantern of Quiet Hours** (level 2)" in body
+
+
+def test_dnd5e_creature_body_carries_the_stat_block():
+    _, records = read_all(DND5E_PACK)
+    body = by_name(records)["Hollowvane Sentinel"].body_md
+
+    assert "## Statistics" in body
+    assert (
+        "**Senses** darkvision 60 ft., tremorsense 30 ft., "
+        "cannot see through its own vanes" in body
+    )
+    assert "**Languages** understands the tongue of its builder" in body
+
+    assert "## Defences" in body
+    assert "**Damage Immunities** poison" in body
+    assert "**Damage Resistances** bludgeoning (bypassed by adamantine)" in body
+    assert "**Damage Vulnerabilities** thunder" in body
+    assert "**Condition Immunities** exhaustion, frightened" in body
+
+
+def test_dnd5e_proficiencies_are_named_as_proficiencies():
+    """The 5e system stores `proficient: 1` and a skill's 0/1/2 multiplier, not
+    the computed bonus. Printing "Dexterity +5" would mean deriving the
+    proficiency bonus from the challenge rating — a number the file does not
+    contain — so the rows say what they actually know."""
+    _, records = read_all(DND5E_PACK)
+    body = by_name(records)["Hollowvane Sentinel"].body_md
+
+    assert "**Save Proficiencies** Constitution, Wisdom" in body
+    assert "**Skill Proficiencies** Perception, Stealth (expertise)" in body
 
 
 def test_dnd5e_spell_maps_to_a_spell_record():

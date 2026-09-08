@@ -366,7 +366,8 @@ def _read_csv(
 #
 # `sniff` is given the first 512 bytes and nothing else, so the first element
 # of a bare array is usually cut off mid-object and cannot be parsed. These
-# match the keys that tell the shapes apart in whatever text did arrive.
+# find, in whatever text did arrive, the key that says the array is ours —
+# and the one key that says it certainly is not.
 _KEY_KIND = re.compile(rb'"kind"\s*:')
 _KEY_ID = re.compile(rb'"_id"\s*:')
 
@@ -414,15 +415,31 @@ def _array_starts_with_a_native_record(prefix: bytes) -> bool:
     - **The first element arrived whole.** Decide on its keys: a native record
       has ``kind`` and ``name``; a Foundry document has ``_id`` and ``system``;
       an Open5e page has ``name`` and no ``kind``. Only the first is ours.
-    - **The first element is truncated.** Its keys cannot be enumerated, so a
-      missing ``kind`` proves nothing — it may simply be past byte 512. Only a
-      positive signal decides: ``_id`` without ``kind`` is someone else's
-      document. Anything else stays here, because a file that gives no
-      evidence either way is better served by the native reader's specific
-      complaint ("not valid JSON", "record 1 has no name") than by "could not
-      tell what format".
-    - **An empty array.** Nobody's format in particular, so it stays here,
-      where the importer is told it contains no records.
+    - **The first element is truncated** — the common case, because ``sniff``
+      is given 512 bytes and a stat block is longer than that. Then the only
+      question asked is *ours or not*: is ``kind`` in the window? Nothing about
+      anyone else's format is consulted.
+    - **An empty array.** No element to judge, and no other format's bare
+      shape is an empty array either, so it stays here and the importer is
+      told it contains no records.
+
+    **The constraint that makes the truncated case work: a native record must
+    carry ``kind`` within the first 512 bytes of the array.** Everything Quest
+    Board writes does — :func:`app.reference.export_service._record_json` emits
+    ``kind`` first, and the documented hand-written shape leads with it — so
+    this is a promise about our own format rather than a guess about someone
+    else's.
+
+    That direction matters. Deciding by the *absence* of another format's tell
+    is what shipped two silent-import bugs: a Foundry export was claimed here
+    because arrays start with ``[``, and then an Open5e export was claimed
+    because its records, unlike Foundry's, carry no ``_id``. Every new format
+    would need another negative signal added here, and would be imported as a
+    pack of empty ``other`` records until someone noticed. A positive rule
+    about our own shape cannot fail that way; its worst case is a hand-written
+    array that buries ``kind`` past byte 512, which is refused loudly ("could
+    not tell what format") and fixed by naming ``format=questboard`` on the
+    upload.
     """
     if not prefix.startswith(b"["):
         return False
@@ -442,7 +459,9 @@ def _array_starts_with_a_native_record(prefix: bytes) -> bool:
             return False
         return "kind" in parsed and "name" in parsed
 
-    return not (_KEY_ID.search(element) and not _KEY_KIND.search(element))
+    if _KEY_ID.search(element):
+        return False
+    return bool(_KEY_KIND.search(element))
 
 
 class QuestboardAdapter:

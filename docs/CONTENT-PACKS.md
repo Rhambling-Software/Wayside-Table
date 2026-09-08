@@ -216,6 +216,15 @@ from the filename, so `Marsh Notes.json` becomes the pack `marsh-notes`.
 ]
 ```
 
+**Put `kind` first, as the example does.** Format detection reads the first
+512 bytes, and a bare array is recognised as Quest Board's own by finding
+`kind` in the first record — that is what stops a Foundry or Open5e export,
+which also starts with `[`, from being read as native records and imported
+empty. A hand-written array whose first record buries `kind` after a long
+`body_md` is refused with "could not tell what format"; adding `format`
+(`questboard`) to the upload imports it anyway. Everything Quest Board exports
+already leads with `kind`.
+
 An object with a `records` array and manifest fields alongside it is accepted
 too, which is the obvious thing to write by hand:
 
@@ -266,8 +275,18 @@ JSON array people share.
 - **Pathfinder 2e** and **D&D 5e** are mapped in full, so creatures arrive as
   stat blocks rather than as prose. A system with no map still imports, as text
   records with the document's `system` block kept whole in `extra`.
-- HTML descriptions become Markdown, and an actor's own `items[]` become the
-  strikes and abilities in its entry.
+- HTML descriptions become Markdown, and the rest of the stat block follows
+  them under headings: **Statistics** (perception and senses, languages,
+  skills — for 5e, the save and skill *proficiencies*, since that is what the
+  file stores rather than a computed bonus), **Defences** (armour class with
+  the saves, hit points with immunities, weaknesses and resistances; for 5e
+  the damage and condition immunities), and then the actor's own `items[]` as
+  its **Strikes**/**Attacks**, **Abilities**/**Features** and **Spells**.
+- Foundry's own markup is rendered into prose rather than left as arguments:
+  `@Check[fortitude|dc:26|basic:true]` reads "DC 26 basic Fortitude",
+  `@Template[emanation|distance:30]` reads "30-foot emanation",
+  `@Damage[(4d6)[fire]]` reads "4d6 fire", and a link with a label
+  (`@UUID[…]{Dazzled}`) keeps the label its author chose.
 - **Licences are per record**, read from the four places Foundry keeps them —
   `system.publication` and `system.source` for items, `system.details.publication`
   and `system.details.source` for actors, the `source` spellings being what

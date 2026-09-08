@@ -17,8 +17,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from app.reference.adapters import detect
 from tests.content_pack_support import creature, json_array_bytes
 
@@ -104,31 +102,118 @@ def test_an_array_of_scalars_is_nobodys():
 # ── shapes that must keep reaching the native reader ────────────────────────
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [
-        pytest.param(b"[]", id="empty-array"),
-        pytest.param(b'[{"name": "Truncated"', id="truncated-first-object"),
-    ],
-)
-def test_shapes_with_no_evidence_either_way_stay_with_the_native_reader(payload):
-    """A file that says nothing about its format is better served by the
-    native reader's specific complaint than by "could not tell what format"."""
-    assert detected(payload, "notes.json") == "questboard"
+def test_an_empty_array_stays_with_the_native_reader():
+    """No element to judge, and no other format's bare shape is an empty array
+    either — so it stays here and the importer is told it has no records."""
+    assert detected(b"[]", "notes.json") == "questboard"
+
+
+def test_a_truncated_first_object_is_judged_on_kind_alone():
+    """`kind` inside the window is the whole test, both ways round."""
+    assert detected(b'[{"kind": "creature", "name": "Truncated"', "a.json") == (
+        "questboard"
+    )
+    assert detected(b'[{"name": "Truncated"', "a.json") is None
 
 
 def test_a_truncated_foundry_document_is_still_recognised():
-    """The head cuts the first document in half; ``_id`` is the tell."""
+    """The head cuts the first document in half; there is no ``kind`` in it."""
     payload = foundry_array_bytes()
     assert len(payload) > 512  # the parse below really is of a fragment
     assert detected(payload, "invented-pack.json") == "foundry"
 
 
 def test_a_long_native_record_survives_truncation():
-    """`kind` is inside the head, and nothing in a native record looks foreign."""
+    """`kind` is inside the head because every native writer puts it first."""
     payload = json_array_bytes([creature(body_md="Reeds. " * 400)])
     assert len(payload) > 512
     assert detected(payload, "emberhollow.json") == "questboard"
+
+
+# ── the constraint that closed rule rests on ────────────────────────────────
+
+
+def test_the_native_writer_puts_kind_first():
+    """The guarantee `_array_starts_with_a_native_record` relies on.
+
+    A truncated first element is judged on whether ``kind`` reached the
+    512-byte sniff window. That is only safe while everything Quest Board
+    writes leads with it, so the export writer is asserted here rather than
+    trusted: if a future edit reorders `_record_json`, this fails long before
+    a self-hoster's re-import of their own export stops being detected.
+    """
+    from app.reference.export_service import _record_json
+
+    class _Entry:
+        kind = "creature"
+        slug = "gloomfen-warden"
+        name = "Gloomfen Warden"
+        level = None
+        traits: list[str] = []
+        summary = ""
+        body_md = ""
+        stats = None
+        extra: dict = {}
+        visibility = "members"
+        source_ref: dict = {}
+        licence = None
+
+    assert next(iter(_record_json(_Entry()))) == "kind"
+
+
+def test_a_native_record_that_buries_kind_is_refused_rather_than_guessed():
+    """The cost of the closed rule, pinned so it is a decision and not a
+    surprise: a hand-written array whose first record pushes ``kind`` past the
+    512-byte window is refused loudly, and `format=questboard` fixes it."""
+    record = {
+        "name": "Buried Kind",
+        "summary": "The kind field is last, after a very long body.",
+        "body_md": "Reeds. " * 200,
+        "kind": "creature",
+    }
+    payload = json.dumps([record]).encode()
+    assert payload.index(b'"kind"') > 512
+    assert detected(payload, "emberhollow.json") is None
+
+
+# ── other people's bare arrays ──────────────────────────────────────────────
+
+
+def test_an_open5e_style_array_is_not_native_however_long_its_first_record():
+    """The bug this rule closes, from the other side.
+
+    An Open5e v2 record carries no ``_id``, so the old rule — which only
+    declined on *someone else's* positive signal — kept every bare-array
+    creature export and imported it as empty `other` records. Real records are
+    kilobytes, so the truncated case is the only case that occurs.
+
+    On this branch nothing claims it, which is already the right answer; when
+    lane 4's adapter is registered it claims it by its own ``key`` /
+    ``document__key`` signal, and this assertion becomes `== "open5e"`.
+    """
+    record = {
+        "key": "invented_cairnlight-warden",
+        "name": "Cairnlight Warden",
+        "document__key": "invented-open",
+        "size": "Medium",
+        "type": "construct",
+        "desc": "A watchpost that kept its post. " * 20,
+    }
+    payload = json.dumps([record]).encode()
+    assert len(json.dumps(record)) > 512  # the head really is a fragment
+    assert detected(payload, "creatures.json") != "questboard"
+
+
+def test_a_short_open5e_style_array_is_not_native_either():
+    record = {
+        "key": "invented_snarl-touched",
+        "name": "Snarl-Touched",
+        "document__key": "invented-open",
+        "desc": "An invented condition.",
+    }
+    payload = json.dumps([record]).encode()
+    assert len(payload) < 512  # this one is judged by a real parse
+    assert detected(payload, "conditions.json") != "questboard"
 
 
 # ── the other shapes are unchanged ──────────────────────────────────────────

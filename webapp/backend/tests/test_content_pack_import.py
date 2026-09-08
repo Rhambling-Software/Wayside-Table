@@ -221,7 +221,9 @@ async def test_an_unknown_format_is_refused_by_name(
 @pytest.mark.parametrize(
     ("payload", "filename", "expected"),
     [
-        (b'[{"name": "Truncated"', "broken.json", "not valid JSON"),
+        # `kind` inside the 512-byte sniff window is what makes this file ours
+        # to complain about; without it nothing claims it (test_reference_detect).
+        (b'[{"kind": "creature", "name": "Truncated"', "broken.json", "not valid JSON"),
         (b"PK\x03\x04 not really a zip", "broken.qbpack", "not a zip"),
         (b"[]", "empty.json", "no records"),
         (b"\x00\x01\x02 binary", "mystery.bin", "Could not tell what format"),
