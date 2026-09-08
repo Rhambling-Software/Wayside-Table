@@ -80,10 +80,8 @@ def test_the_adapter_is_registered_and_wins_detection_for_open5e_json():
     # questboard is asked first and declines a JSON object, so open5e gets it.
     assert detect("creatures.json", head) is open5e_adapter
 
-
-def test_the_registry_still_gives_a_bare_json_array_to_questboard():
-    """The order in DETECT_ORDER is load-bearing, not decoration."""
-    assert detect("homebrew.json", b'[{"name": "Something"}]').format_id == "questboard"
+    # The rest of the ordering contract lives in `tests/test_reference_detect.py`,
+    # which pins every format's boundary in one place.
 
 
 # ── sniff ─────────────────────────────────────────────────────────────────────

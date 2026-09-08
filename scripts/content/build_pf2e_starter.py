@@ -6,18 +6,26 @@
         --out dist/pf2e-orc.qbpack
 
 Reads only the six packs listed in :data:`PACKS`, keeps only records whose
-`system.publication.license` is `"ORC"`, and **drops creature flavour text**
+publication licence is `"ORC"`, and **drops creature flavour text**
 (`system.details.publicNotes` and `privateNotes`) before mapping. That last
 rule is not cosmetic: the ORC License covers mechanics but excludes Reserved
 Material — proper nouns, deities, nations, plots — and on a Pathfinder stat
 block that material lives almost entirely in the flavour paragraphs. Mechanics
 in, prose about Golarion out.
 
-Mapping note (#553, lane 4): the creature mapping below is deliberately small
-and duplicates what lane 2's `app/reference/adapters/foundry.py` will do
-properly. It exists because the two lanes were built in parallel. **At merge,
-reconcile the two and have this script call the adapter.** The script warns on
-stderr when the adapter has landed.
+**The mapping is not this script's.** Foundry document → `NormalizedRecord` is
+`app.reference.adapters.foundry`, the same reader an admin's own Foundry export
+goes through; a starter pack that mapped its own way would drift from what the
+app does with the same file. What this script owns is the release policy: which
+packs, which licence, what counts as Reserved Material, and the ORC Notice and
+attribution the pack has to carry.
+
+Because the flavour rule has to apply *before* the adapter sees a document —
+the adapter reads `details.publicNotes` as a creature's description, and keeps
+the whole `system` block in `extra` — the filtering is done by staging cleaned
+copies of the kept documents in a temporary tree and pointing the adapter at
+that. The staging tree mirrors `packs/<pack>/<file>.json` so each record's
+`source_ref["path"]` still names where it came from upstream.
 
 Running it for real is a release step; nothing it produces is committed.
 """
@@ -26,12 +34,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Iterator
 
 # `_qbpack` puts webapp/backend on sys.path as a side effect of import, so it
 # must be imported before anything under `app.`.
@@ -50,10 +57,13 @@ from _qbpack import (
     write_qbpack,
     write_sources_md,
 )
-from _foundry_text import html_to_markdown
 from app.reference.adapters.base import Licence, NormalizedRecord
+from app.reference.adapters.foundry import FoundryAdapter
+from app.reference.adapters.foundry_maps import pf2e as pf2e_map
 
 GENERATOR = "scripts/content/build_pf2e_starter.py"
+
+UPSTREAM = "https://github.com/foundryvtt/pf2e"
 
 #: The Foundry pf2e packs we take. Remaster bestiaries plus the rules glossary
 #: packs; everything else in that repo is either pre-remaster (OGL) or a
@@ -77,63 +87,15 @@ ORC_NOTICE = (
 
 ORC_URL = "https://paizo.com/orclicense"
 
-UPSTREAM = "https://github.com/foundryvtt/pf2e"
-
 DEFAULT_KEY = "pf2e-orc"
 DEFAULT_NAME = "Pathfinder 2e core reference (ORC)"
 PUBLISHER = "Paizo Inc."
 
-#: The flavour fields dropped from every creature before mapping.
+#: The flavour fields dropped from every actor before the adapter sees it.
+#: `privateNotes` is not read by the adapter either, but it *is* kept in
+#: `extra["system"]`, so removing it here is what actually keeps it out of the
+#: pack.
 FLAVOUR_FIELDS = ("publicNotes", "privateNotes")
-
-_SIZES = {
-    "tiny": "Tiny",
-    "sm": "Small",
-    "med": "Medium",
-    "lg": "Large",
-    "huge": "Huge",
-    "grg": "Gargantuan",
-}
-
-_ABILITIES = {
-    "str": "strength",
-    "dex": "dexterity",
-    "con": "constitution",
-    "int": "intelligence",
-    "wis": "wisdom",
-    "cha": "charisma",
-}
-
-_ACTOR_KINDS = {
-    "npc": "creature",
-    "familiar": "creature",
-    "character": "creature",
-    "hazard": "hazard",
-    "vehicle": "other",
-    "army": "other",
-}
-
-_ITEM_KINDS = {
-    "condition": "condition",
-    "action": "action",
-    "spell": "spell",
-    "feat": "feat",
-    "effect": "other",
-    "background": "background",
-    "class": "class",
-    "ancestry": "other",
-    "heritage": "other",
-    "lore": "other",
-    "campaignFeature": "other",
-    "equipment": "item",
-    "weapon": "item",
-    "armor": "item",
-    "shield": "item",
-    "consumable": "item",
-    "treasure": "item",
-    "backpack": "item",
-    "kit": "item",
-}
 
 
 def orc_attribution(products: list[str]) -> str:
@@ -148,6 +110,13 @@ def orc_attribution(products: list[str]) -> str:
 
 
 def orc_licence(products: list[str]) -> Licence:
+    """The pack's licence, and every record's.
+
+    The adapter gives each record a licence built from its own publication
+    block, whose "notice" is the product title — right for an admin importing
+    their own export, wrong for a pack we publish, which has to carry the ORC
+    Notice and the attribution. So the records are re-stamped with this one.
+    """
     return Licence(
         id="orc",
         name="ORC License",
@@ -181,8 +150,13 @@ def find_packs_dir(root: Path) -> Path:
     )
 
 
-def iter_documents(packs_dir: Path):
-    """Yield `(pack, relative_path, document)` for every JSON document."""
+def iter_pack_files(packs_dir: Path) -> Iterator[tuple[str, str, list[dict]]]:
+    """Yield ``(pack, relative path, documents)`` for every JSON file we read.
+
+    Per *file*, not per document, because the staging tree writes one file back
+    for one file read — a pack directory that holds arrays would otherwise have
+    several documents competing for one path.
+    """
     for pack in PACKS:
         pack_dir = packs_dir / pack
         if not pack_dir.is_dir():
@@ -197,343 +171,103 @@ def iter_documents(packs_dir: Path):
                 raise SystemExit(f"error: {path} is not valid JSON: {exc}") from exc
             documents = payload if isinstance(payload, list) else [payload]
             relative = f"packs/{pack}/{path.relative_to(pack_dir).as_posix()}"
-            for document in documents:
-                if isinstance(document, dict):
-                    yield pack, relative, document
+            yield pack, relative, [d for d in documents if isinstance(d, dict)]
 
 
-# ── Mapping (see the "reconcile at merge" note in the module docstring) ───────
+def is_orc(document: dict) -> tuple[bool, str | None]:
+    """Is this record ORC-licensed, and which product is it from?
 
-
-def _dig(source: Any, *path: str) -> Any:
-    for key in path:
-        if not isinstance(source, dict):
-            return None
-        source = source.get(key)
-    return source
-
-
-def _as_int(value: Any) -> int | None:
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float):
-        return int(value) if value == int(value) else None
-    if isinstance(value, str):
-        match = re.match(r"^\s*(-?\d+)", value)
-        if match:
-            return int(match.group(1))
-    return None
-
-
-def _publication(document: dict) -> dict:
-    """The record's publication block, wherever this pf2e version keeps it.
-
-    Items carry `system.publication`; actors carry `system.details.publication`.
-    The spec names the former, but filtering on it alone would silently drop
-    every creature — the one thing this pack exists to ship — so both are
-    consulted, `system.publication` first.
+    The publication block is read with the adapter's own
+    :func:`foundry_maps.pf2e.licence_block`, which knows all four places the
+    pf2e system has kept it (items at ``system.publication``, actors at
+    ``system.details.publication``, and the pre-remaster ``source`` name for
+    both). Reading only one of them silently drops every creature.
     """
-    system = document.get("system") or {}
-    for candidate in (
-        system.get("publication"),
-        _dig(system, "details", "publication"),
-    ):
-        if isinstance(candidate, dict) and candidate:
-            return candidate
-    return {}
+    block = pf2e_map.licence_block(document) or {}
+    declared = str(block.get("license") or block.get("licence") or "").strip()
+    title = str(block.get("title") or block.get("book") or "").strip() or None
+    return declared.upper() == REQUIRED_LICENSE, title
 
 
-def _first_int(*values: Any) -> int | None:
-    for value in values:
-        number = _as_int(value)
-        if number is not None:
-            return number
-    return None
+def strip_flavour(document: dict) -> bool:
+    """Remove an actor's flavour prose in place. True when there was any."""
+    details = (document.get("system") or {}).get("details")
+    if not isinstance(details, dict):
+        return False
+    found = False
+    for field in FLAVOUR_FIELDS:
+        if str(details.get(field) or "").strip():
+            found = True
+        details.pop(field, None)
+    return found
 
 
-def summarise(text: str, limit: int = 200) -> str:
-    flat = " ".join(re.sub(r"[#*_`>\[\]]", "", text or "").split())
-    if not flat:
-        return ""
-    match = re.search(r"(?<=[.!?])\s", flat)
-    if match and match.start() < limit:
-        flat = flat[: match.start()]
-    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+class Staged:
+    """What the staging pass learned, alongside the tree it wrote."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.by_pack: dict[str, int] = {pack: 0 for pack in PACKS}
+        self.products: set[str] = set()
+        self.non_orc = 0
+        self.flavour_dropped = 0
+        self.files = 0
 
 
-def render_speed(speed: Any) -> str | None:
-    if isinstance(speed, str):
-        return speed.strip() or None
-    if not isinstance(speed, dict):
-        return None
-    parts: list[str] = []
-    base = _as_int(speed.get("value"))
-    if base is not None:
-        parts.append(f"{base} feet")
-    for other in speed.get("otherSpeeds") or []:
-        if not isinstance(other, dict):
-            continue
-        movement = str(other.get("type") or "").strip()
-        distance = _as_int(other.get("value"))
-        if movement and distance is not None:
-            parts.append(f"{movement} {distance} feet")
-    return ", ".join(parts) or None
-
-
-def creature_stats(system: dict) -> dict | None:
-    """The pf2e stat envelope: AC, HP, level, perception, speed, mods, size."""
-    values: dict[str, Any] = {}
-    armor_class = _first_int(_dig(system, "attributes", "ac", "value"))
-    if armor_class is not None:
-        values["armor_class"] = armor_class
-    hit_points = _first_int(
-        _dig(system, "attributes", "hp", "max"),
-        _dig(system, "attributes", "hp", "value"),
-    )
-    if hit_points is not None:
-        values["hit_points"] = hit_points
-    level = _first_int(_dig(system, "details", "level", "value"))
-    if level is not None:
-        values["creature_level"] = level
-    perception = _first_int(
-        _dig(system, "perception", "mod"),
-        _dig(system, "attributes", "perception", "value"),
-    )
-    if perception is not None:
-        values["perception"] = perception
-    speed = render_speed(_dig(system, "attributes", "speed"))
-    if speed:
-        values["speed"] = speed
-    abilities = _dig(system, "abilities") or {}
-    for short, long in _ABILITIES.items():
-        modifier = _first_int(_dig(abilities, short, "mod"))
-        if modifier is not None:
-            values[long] = modifier
-    size = _SIZES.get(str(_dig(system, "traits", "size", "value") or "").lower())
-    if size:
-        values["size"] = size
-    if not values:
-        return None
-    return {"system": "pf2e", "schema_version": 1, "values": values}
-
-
-def _bonus_list(entries: Any, key: str = "base") -> str | None:
-    if not isinstance(entries, dict):
-        return None
-    parts = []
-    for name in sorted(entries):
-        entry = entries[name]
-        bonus = _first_int(
-            _dig(entry, key),
-            _dig(entry, "value"),
-            None if isinstance(entry, dict) else entry,
-        )
-        if bonus is not None:
-            parts.append(f"{name.replace('-', ' ').title()} {bonus:+d}")
-    return ", ".join(parts) or None
-
-
-def _iva_list(entries: Any) -> str | None:
-    """Immunities / weaknesses / resistances, which share a shape."""
-    if not isinstance(entries, list):
-        return None
-    parts = []
-    for entry in entries:
-        if isinstance(entry, str):
-            parts.append(entry)
-            continue
-        if not isinstance(entry, dict):
-            continue
-        label = str(entry.get("type") or "").strip()
-        amount = _as_int(entry.get("value"))
-        if label:
-            parts.append(f"{label} {amount}" if amount is not None else label)
-    return ", ".join(parts) or None
-
-
-def _senses(system: dict) -> str | None:
-    senses = _dig(system, "perception", "senses") or _dig(system, "traits", "senses")
-    if isinstance(senses, str):
-        return senses.strip() or None
-    if not isinstance(senses, list):
-        return None
-    parts = []
-    for sense in senses:
-        if isinstance(sense, str):
-            parts.append(sense)
-        elif isinstance(sense, dict):
-            label = str(sense.get("type") or "").strip()
-            distance = _as_int(_dig(sense, "range"))
-            if label:
-                parts.append(f"{label} {distance} feet" if distance else label)
-    return ", ".join(parts) or None
-
-
-def _strike_line(item: dict) -> str:
-    system = item.get("system") or {}
-    bonus = _as_int(_dig(system, "bonus", "value"))
-    pieces = []
-    if bonus is not None:
-        pieces.append(f"{bonus:+d}")
-    damage = []
-    rolls = _dig(system, "damageRolls") or {}
-    if isinstance(rolls, dict):
-        for key in sorted(rolls):
-            roll = rolls[key]
-            if not isinstance(roll, dict):
+def stage_orc_documents(packs_dir: Path, staging: Path) -> Staged:
+    """Write ORC-only, flavour-free copies of the six packs into *staging*."""
+    staged = Staged(staging)
+    for pack, relative, documents in iter_pack_files(packs_dir):
+        kept: list[dict] = []
+        for document in documents:
+            orc, title = is_orc(document)
+            if not orc:
+                staged.non_orc += 1
                 continue
-            formula = str(roll.get("damage") or "").strip()
-            kind = str(roll.get("damageType") or "").strip()
-            if formula:
-                damage.append(f"{formula} {kind}".strip())
-    if damage:
-        pieces.append("Damage " + ", ".join(damage))
-    return "; ".join(pieces)
+            if title:
+                staged.products.add(title)
+            if strip_flavour(document):
+                staged.flavour_dropped += 1
+            kept.append(document)
+        if not kept:
+            continue
+        target = staging / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(kept[0] if len(kept) == 1 else kept, ensure_ascii=False),
+            encoding="utf-8",
+            newline="\n",
+        )
+        staged.by_pack[pack] += len(kept)
+        staged.files += 1
+    return staged
 
 
-def creature_body(system: dict, items: list) -> str:
-    blocks: list[str] = []
-    languages = _dig(system, "details", "languages", "value")
-    if isinstance(languages, list) and languages:
-        blocks.append("**Languages** " + ", ".join(str(x) for x in languages))
-    senses = _senses(system)
-    if senses:
-        blocks.append(f"**Senses** {senses}")
-    skills = _bonus_list(_dig(system, "skills"))
-    if skills:
-        blocks.append(f"**Skills** {skills}")
-    saves = _bonus_list(_dig(system, "saves"), key="value")
-    if saves:
-        blocks.append(f"**Saves** {saves}")
-    for label, field in (
-        ("Immunities", "immunities"),
-        ("Weaknesses", "weaknesses"),
-        ("Resistances", "resistances"),
-    ):
-        line = _iva_list(_dig(system, "attributes", field))
-        if line:
-            blocks.append(f"**{label}** {line}")
-
-    strikes = [item for item in items if item.get("type") == "melee"]
-    actions = [item for item in items if item.get("type") == "action"]
-    spells = [item for item in items if item.get("type") == "spell"]
-
-    if actions:
-        blocks.append("## Abilities")
-        for item in sorted(actions, key=lambda i: str(i.get("name") or "")):
-            blocks.append(f"### {item.get('name') or 'Ability'}")
-            body = html_to_markdown(_dig(item, "system", "description", "value"))
-            if body:
-                blocks.append(body)
-    if strikes:
-        blocks.append("## Strikes")
-        for item in sorted(strikes, key=lambda i: str(i.get("name") or "")):
-            blocks.append(f"### {item.get('name') or 'Strike'}")
-            line = _strike_line(item)
-            if line:
-                blocks.append(line)
-    if spells:
-        blocks.append("## Spells")
-        names = sorted({str(item.get("name") or "").strip() for item in spells} - {""})
-        blocks.append("\n".join(f"- {name}" for name in names))
-    return "\n\n".join(block for block in blocks if block).strip()
+# ── Post-processing the adapter's records ─────────────────────────────────────
 
 
-def creature_traits(system: dict) -> list[str]:
-    traits = [
-        str(trait).strip().lower()
-        for trait in (_dig(system, "traits", "value") or [])
-        if str(trait).strip()
-    ]
-    rarity = str(_dig(system, "traits", "rarity") or "").strip().lower()
-    if rarity and rarity != "common":
-        traits.insert(0, rarity)
-    size = _SIZES.get(str(_dig(system, "traits", "size", "value") or "").lower())
-    if size:
-        traits.append(size.lower())
-    seen: set[str] = set()
-    return [t for t in traits if not (t in seen or seen.add(t))]
+def headline(record: NormalizedRecord) -> str:
+    """A one-line summary for a creature whose description we removed.
+
+    The adapter summarises from the opening paragraph of the description, which
+    for a Pathfinder actor is exactly the flavour paragraph this script deletes
+    — so without this a creature's summary would be the first heading of its
+    strikes table. The gap is caused by our rule, not by the adapter, so it is
+    filled here.
+    """
+    level = "" if record.level is None else f"Level {int(record.level)} "
+    traits = ", ".join(record.traits[:4])
+    text = f"{level}{record.kind}"
+    return f"{text} ({traits})" if traits else text
 
 
-def document_slug(document: dict, relative: str) -> str:
-    for candidate in (
-        _dig(document, "system", "slug"),
-        Path(relative).stem,
-        document.get("name"),
-    ):
-        if isinstance(candidate, str) and candidate.strip():
-            slug = re.sub(r"[^a-z0-9]+", "-", candidate.strip().lower()).strip("-")
-            if slug:
-                return slug
-    return ""
-
-
-def map_document(
-    document: dict, relative: str, licence: Licence
-) -> tuple[NormalizedRecord | None, bool]:
-    """Map one Foundry document. Returns `(record, dropped_flavour)`."""
-    name = document.get("name")
-    slug = document_slug(document, relative)
-    if not isinstance(name, str) or not name.strip() or not slug:
-        return None, False
-
-    system = dict(document.get("system") or {})
-    doc_type = str(document.get("type") or "")
-    items = [item for item in (document.get("items") or []) if isinstance(item, dict)]
-    is_actor = doc_type in _ACTOR_KINDS and "items" in document
-
-    dropped_flavour = False
-    if is_actor:
-        details = dict(system.get("details") or {})
-        for field in FLAVOUR_FIELDS:
-            if str(details.get(field) or "").strip():
-                dropped_flavour = True
-            details.pop(field, None)
-        system["details"] = details
-
-    if is_actor:
-        kind = _ACTOR_KINDS[doc_type]
-        stats = creature_stats(system)
-        body = creature_body(system, items)
-        traits = creature_traits(system)
-        level = _first_int(_dig(system, "details", "level", "value"))
-        summary = f"Level {level} {kind}" if level is not None else kind.title()
-        if traits:
-            summary += " (" + ", ".join(traits[:4]) + ")"
-    else:
-        kind = _ITEM_KINDS.get(doc_type, "other")
-        stats = None
-        body = html_to_markdown(_dig(system, "description", "value"))
-        traits = creature_traits(system)
-        level = _first_int(_dig(system, "level", "value"))
-        summary = summarise(body)
-
-    return (
-        NormalizedRecord(
-            kind=kind,
-            slug=slug,
-            name=name.strip(),
-            level=float(level) if level is not None else None,
-            traits=traits,
-            summary=summarise(summary),
-            body_md=body,
-            stats=stats,
-            extra={
-                "foundry_type": doc_type,
-                "publication": _publication(document),
-            },
-            visibility="members",
-            source_ref={
-                "format": "foundry",
-                "id": document.get("_id"),
-                "path": relative,
-            },
-            licence=licence,
-        ),
-        dropped_flavour,
-    )
+def finalise(records: list[NormalizedRecord], licence: Licence) -> None:
+    """Re-stamp the licence and repair summaries, in place."""
+    for record in records:
+        record.licence = licence
+        summary = (record.summary or "").strip()
+        if record.kind == "creature" and (not summary or summary.startswith("#")):
+            record.summary = headline(record)
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -549,21 +283,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _warn_if_foundry_adapter_landed() -> None:
-    try:
-        import app.reference.adapters.foundry  # noqa: F401
-    except ImportError:
-        return
-    report(
-        "warning: app.reference.adapters.foundry exists. This script still "
-        "uses its own creature mapping (see the module docstring) — reconcile "
-        "the two before the next release build."
-    )
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    _warn_if_foundry_adapter_landed()
     workdir = Path(tempfile.mkdtemp(prefix="qb-pf2e-starter-"))
     try:
         source = resolve_source(args.source, workdir)
@@ -571,57 +292,41 @@ def main(argv: list[str] | None = None) -> int:
             source = extract_zip(source, workdir)
         packs_dir = find_packs_dir(source)
 
-        products: set[str] = set()
-        by_pack: dict[str, int] = {pack: 0 for pack in PACKS}
-        non_orc = 0
-        flavour_dropped = 0
-        pending: list[tuple[str, dict, str]] = []
+        staging = workdir / "orc-only"
+        staging.mkdir(parents=True, exist_ok=True)
+        staged = stage_orc_documents(packs_dir, staging)
 
-        for pack, relative, document in iter_documents(packs_dir):
-            publication = _publication(document)
-            if publication.get("license") != REQUIRED_LICENSE:
-                non_orc += 1
-                continue
-            title = str(publication.get("title") or "").strip()
-            if title:
-                products.add(title)
-            pending.append((pack, document, relative))
-
-        licence = orc_licence(sorted(products))
-
-        records = []
-        for pack, document, relative in pending:
-            record, dropped = map_document(document, relative, licence)
-            if record is None:
-                continue
-            if dropped:
-                flavour_dropped += 1
-            by_pack[pack] += 1
-            records.append(record)
-
-        records = sort_records(records)
-        if args.limit is not None:
-            records = records[: args.limit]
-
-        if not records:
+        if not staged.files:
             report(
                 f"error: no ORC-licensed records were found under {packs_dir}. "
                 "Nothing to build."
             )
             return 1
 
+        licence = orc_licence(sorted(staged.products))
+        meta, stream = FoundryAdapter().read(staging, system_hint="pf2e")
+        records = sort_records(stream)
+        finalise(records, licence)
+        if args.limit is not None:
+            records = records[: args.limit]
+
+        # Drained above, so the adapter has finished appending to this list.
+        adapter_warnings = list(meta.extra.get("warnings") or [])
+        for message in adapter_warnings:
+            report(f"warning: {message}")
+
         withheld = []
-        if non_orc:
+        if staged.non_orc:
             withheld.append(
                 {
                     "reason": (
-                        'system.publication.license is not "ORC"; only ORC '
+                        'the publication licence is not "ORC"; only ORC '
                         "material may be redistributed"
                     ),
-                    "count": non_orc,
+                    "count": staged.non_orc,
                 }
             )
-        if flavour_dropped:
+        if staged.flavour_dropped:
             withheld.append(
                 {
                     "reason": (
@@ -629,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
                         "(system.details.publicNotes, privateNotes) removed; "
                         "mechanics kept"
                     ),
-                    "count": flavour_dropped,
+                    "count": staged.flavour_dropped,
                 }
             )
 
@@ -651,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
             generator=GENERATOR,
             records=records,
             withheld=withheld,
+            warnings=adapter_warnings,
             source={
                 "upstream": UPSTREAM,
                 "input": str(args.source),
@@ -663,8 +369,8 @@ def main(argv: list[str] | None = None) -> int:
         summary = (
             f"{counts['records']} records "
             f"({', '.join(f'{k} {v}' for k, v in counts['by_kind'].items())}); "
-            f"{non_orc} non-ORC withheld, {flavour_dropped} flavour "
-            + ("block" if flavour_dropped == 1 else "blocks")
+            f"{staged.non_orc} non-ORC withheld, {staged.flavour_dropped} flavour "
+            + ("block" if staged.flavour_dropped == 1 else "blocks")
             + " dropped"
         )
         if args.dry_run:
@@ -688,13 +394,13 @@ def main(argv: list[str] | None = None) -> int:
                         "Packs read",
                         md_table(
                             ["pack", "records kept"],
-                            [[f"`{pack}`", by_pack[pack]] for pack in PACKS],
+                            [[f"`{pack}`", staged.by_pack[pack]] for pack in PACKS],
                         ),
                     ),
                     (
                         "Products",
-                        "\n".join(f"- {title}" for title in sorted(products))
-                        or "_(none named in system.publication.title)_",
+                        "\n".join(f"- {title}" for title in sorted(staged.products))
+                        or "_(none named in the publication block)_",
                     ),
                     (
                         "Records by kind",
@@ -710,6 +416,11 @@ def main(argv: list[str] | None = None) -> int:
                         )
                         if withheld
                         else "Nothing was withheld.",
+                    ),
+                    (
+                        "Adapter warnings",
+                        "\n".join(f"- {message}" for message in adapter_warnings)
+                        or "None.",
                     ),
                 ],
             ),

@@ -13,8 +13,11 @@ That side effect lives here rather than in each script so the scripts contain
 only ordinary top-of-file imports (no `sys.path` juggling between them, which
 would trip E402).
 
-Standard library only, plus `httpx` — imported lazily, and only when a source
-is a URL, so the tests never need it.
+Dependencies: the standard library, `httpx` (imported lazily, and only when a
+source is a URL, so the tests never need it), and — through the adapters the
+scripts call — `nh3` and `markdownify`. All three are already in
+`webapp/backend/requirements.txt`, so a release build runs in the backend's own
+environment.
 """
 
 from __future__ import annotations
@@ -214,6 +217,7 @@ def build_manifest(
     generator: str,
     records: Sequence[Any],
     withheld: Sequence[dict],
+    warnings: Sequence[str] = (),
     source: dict | None = None,
 ) -> dict:
     """The `manifest.json` body: the spec's keys, plus `source`.
@@ -231,6 +235,9 @@ def build_manifest(
     - `source` is safe to include but is *dropped* on import, so the pin and
       the upstream are also folded into `description` by
       :func:`provenance_line`, which does survive onto the pack row.
+    - `warnings` is a *count* in `counts.warnings`, which is where the spec
+      puts it and the only place the reader looks. The messages themselves go
+      in SOURCES.md, where a release engineer will actually read them.
     """
     manifest = {
         "format": PACK_FORMAT,
@@ -250,7 +257,7 @@ def build_manifest(
         "counts": {
             "records": len(records),
             "by_kind": count_by_kind(records),
-            "warnings": 0,
+            "warnings": len(warnings),
         },
         "withheld": list(withheld),
     }

@@ -84,13 +84,28 @@ def test_5e_starter_keeps_only_the_srd_documents(out_dir: Path):
     assert "Saltglass Revenant" not in names
     assert "Tidewalking" not in names
 
-    assert manifest["counts"] == {
-        "records": 3,
-        "by_kind": {"creature": 2, "rule": 1},
-        "warnings": 0,
-    }
+    assert manifest["counts"]["records"] == 3
+    assert manifest["counts"]["by_kind"] == {"creature": 2, "rule": 1}
     assert manifest["withheld"][0]["count"] == 2
     assert manifest["withheld"][0]["documents"] == {"tob": 2}
+
+
+def test_5e_starter_carries_the_adapter_warnings_as_a_count(out_dir: Path):
+    """The fixture export mixes SRD 5.1, SRD 5.2.1 and a third-party document.
+
+    The adapter says so — it cannot name one licence for the whole source — and
+    the build records the number. The messages themselves go in SOURCES.md,
+    where they are labelled as being about the source rather than the pack the
+    script then declares.
+    """
+    out = out_dir / "open5e-srd.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, out) == 0
+    manifest, _ = read_pack(out)
+
+    assert manifest["counts"]["warnings"] >= 1
+    sources = (out_dir / "SOURCES.md").read_text(encoding="utf-8")
+    assert "Adapter notes (about the source, before filtering)" in sources
+    assert "mixes more than one licence" in sources
 
 
 def test_5e_starter_manifest_carries_the_srd_attribution(out_dir: Path):
@@ -194,15 +209,25 @@ def test_pf2e_starter_drops_creature_flavour_text(out_dir: Path):
 
     _, records = read_pack(out)
     stalker = next(r for r in records if r["name"] == "Emberhollow Stalker")
-    # Mechanics survive the flavour cull.
-    assert "### Ashen Roar" in stalker["body_md"]
-    assert "### Claw" in stalker["body_md"]
-    assert "**Saves** Fortitude +19, Reflex +15, Will +17" in stalker["body_md"]
-    assert "**Weaknesses** cold 10" in stalker["body_md"]
-    # Foundry enrichers are rendered as prose, not left as @Check[...].
-    assert "@Check[" not in stalker["body_md"]
-    assert "DC 26 basic Fortitude" in stalker["body_md"]
-    assert "Frightened" in stalker["body_md"]
+    body = stalker["body_md"]
+
+    # Mechanics survive the flavour cull, in the Foundry adapter's rendering.
+    assert "## Strikes" in body
+    assert "**Claw** +20, damage 2d10+8 slashing" in body
+    assert "## Abilities" in body
+    assert "**Ashen Roar** (two actions)" in body
+    # Foundry enrichers are rendered as text, not left as @Check[...].
+    assert "@Check[" not in body
+    assert "@UUID[" not in body
+    assert "Frightened" in body
+    # The headline the script supplies, because the paragraph the adapter would
+    # have summarised is exactly what the reserved-material rule removes.
+    assert stalker["summary"] == "Level 8 creature (beast, fire, uncommon)"
+    # The stat block keeps the numbers the pf2e schema has fields for; the rest
+    # (saves, skills, immunities) survives only in `extra`, which is the
+    # adapter's shape, not this script's.
+    assert stalker["stats"]["values"]["perception"] == 18
+    assert "saves" in stalker["extra"]["system"]
 
 
 def test_pf2e_starter_manifest_carries_the_orc_notice(out_dir: Path):
@@ -401,4 +426,4 @@ async def test_a_script_built_pf2e_pack_imports_end_to_end(
     stalker = next(row for row in rows if row.slug == "emberhollow-stalker")
     assert stalker.stats["values"]["armor_class"] == 27
     assert stalker.stats["values"]["creature_level"] == 8
-    assert "### Ashen Roar" in stalker.body_md
+    assert "**Ashen Roar** (two actions)" in stalker.body_md

@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     workdir = Path(tempfile.mkdtemp(prefix="qb-5e-starter-"))
     try:
         source = resolve_source(args.source, workdir)
-        _, stream = Open5eAdapter().read(source, system_hint="dnd5e")
+        meta, stream = Open5eAdapter().read(source, system_hint="dnd5e")
 
         kept = []
         dropped = 0
@@ -134,6 +134,11 @@ def main(argv: list[str] | None = None) -> int:
                 by_document[key] = by_document.get(key, 0) + 1
 
         documents = sorted(by_document)
+        # Drained above, so the adapter has finished with this list.
+        adapter_warnings = list(meta.extra.get("warnings") or [])
+        for message in adapter_warnings:
+            report(f"warning: {message}")
+
         if not kept:
             report(
                 "error: no srd-2014 or srd-2024 records were found in "
@@ -172,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
             generator=GENERATOR,
             records=kept,
             withheld=withheld,
+            warnings=adapter_warnings,
             source={
                 "upstream": UPSTREAM,
                 "input": str(args.source),
@@ -233,6 +239,15 @@ def main(argv: list[str] | None = None) -> int:
                         )
                         if withheld
                         else "Nothing was withheld.",
+                    ),
+                    (
+                        # The adapter reads the whole export, so these are
+                        # about the *source*, including documents this build
+                        # then dropped. The pack's own licence is declared
+                        # above and is not one of them.
+                        "Adapter notes (about the source, before filtering)",
+                        "\n".join(f"- {message}" for message in adapter_warnings)
+                        or "None.",
                     ),
                 ],
             ),
