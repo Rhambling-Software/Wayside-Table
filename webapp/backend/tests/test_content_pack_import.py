@@ -63,9 +63,14 @@ async def test_import_without_the_affirmation_is_refused_with_the_text(
         data={"system_key": "dnd5e"},
     )
     assert resp.status_code == 422
-    detail = resp.json()["detail"]
-    assert detail["affirmation_version"] == AFFIRMATION_VERSION
-    assert detail["affirmation_text"] == AFFIRMATION_TEXT
+    body = resp.json()
+    # `detail` is a string, like every other error body in Quest Board — a
+    # client that shows `detail` shows a sentence, not "[object Object]". The
+    # wording to agree to travels beside it, not inside it.
+    assert isinstance(body["detail"], str)
+    assert "affirmed" in body["detail"]
+    assert body["affirmation"]["version"] == AFFIRMATION_VERSION
+    assert body["affirmation"]["text"] == AFFIRMATION_TEXT
 
     assert (await db.execute(select(ContentPack))).scalars().first() is None
 
@@ -83,7 +88,12 @@ async def test_import_with_a_stale_affirmation_version_is_refused(
         },
     )
     assert resp.status_code == 422
-    assert "changed" in resp.json()["detail"]["message"]
+    body = resp.json()
+    assert "changed" in body["detail"]
+    # The *current* wording comes back, which is what lets a client re-ask
+    # without hard-coding the text or reloading the page.
+    assert body["affirmation"]["version"] == AFFIRMATION_VERSION
+    assert body["affirmation"]["text"] == AFFIRMATION_TEXT
 
 
 async def test_the_affirmation_is_recorded_with_version_hash_user_and_time(

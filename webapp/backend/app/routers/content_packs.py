@@ -28,6 +28,7 @@ from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -316,8 +317,14 @@ async def _run_import(
     campaign_id: uuid.UUID | None,
     user: User,
     default_visibility: str,
-) -> ImportResponse:
-    """Shared body of the admin and GM import endpoints."""
+) -> ImportResponse | JSONResponse:
+    """Shared body of the admin and GM import endpoints.
+
+    Returns a :class:`JSONResponse` rather than raising for the missing-or-stale
+    affirmation, because that one refusal carries a second key beside ``detail``
+    and ``HTTPException`` can only put things *inside* it. Everything else here
+    is an ordinary ``HTTPException`` with a string.
+    """
     if payload.default_visibility:
         if payload.default_visibility not in ("members", "gm"):
             raise HTTPException(
@@ -338,10 +345,10 @@ async def _run_import(
         try:
             affirmation_module.check(payload.affirmed, payload.affirmation_version)
         except affirmation_module.AffirmationRequired as exc:
-            raise HTTPException(
+            return JSONResponse(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=exc.detail,
-            ) from exc
+                content=exc.payload,
+            )
         try:
             data, filename = await import_service.fetch_pack(payload.url)
         except import_service.PackFetchError as exc:
@@ -367,9 +374,9 @@ async def _run_import(
             affirmation_version=payload.affirmation_version,
         )
     except affirmation_module.AffirmationRequired as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=exc.detail
-        ) from exc
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content=exc.payload
+        )
     except import_service.PackImportError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
@@ -624,7 +631,7 @@ async def import_starter(
     request: Request,
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-) -> ImportResponse:
+) -> ImportResponse | JSONResponse:
     """Fetch and import a starter pack. The affirmation is still required."""
     starter = next((s for s in STARTERS if s["key"] == starter_key), None)
     if starter is None:
@@ -655,7 +662,7 @@ async def import_instance_pack(
     request: Request,
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-) -> ImportResponse:
+) -> ImportResponse | JSONResponse:
     """Import an instance-scope pack: visible to every campaign of its system."""
     payload = await _read_import_request(request)
     return await _run_import(
@@ -770,7 +777,7 @@ async def import_campaign_pack(
     request: Request,
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
-) -> ImportResponse:
+) -> ImportResponse | JSONResponse:
     """Import a pack visible only in this campaign. GM-only by default."""
     payload = await _read_import_request(request)
     return await _run_import(

@@ -32,6 +32,8 @@ export const WIKI_HOME = "Wiki home";
 export const QUESTS = "Quests";
 /** Approved session quotes. Formerly the "Quote Board". */
 export const HIGHLIGHTS = "Highlights";
+/** Imported rules and bestiary reference material (#553). Never "library". */
+export const CONTENT_PACKS = "Content packs";
 
 // ── Things the app produces ───────────────────────────────────────────────────
 

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import CampaignDetail from "./CampaignDetail.jsx";
@@ -73,6 +73,26 @@ vi.mock("../api/planning.js", () => ({
 
 vi.mock("../api/gameSystems.js", () => ({
   fetchGameSystems: vi.fn(),
+}));
+
+// The GM-only content packs panel (#553). Covered in ContentPacks.test.jsx;
+// here it only has to resolve, so a player's page and a GM's both render.
+vi.mock("../api/contentPacks.js", () => ({
+  affirmationFromError: vi.fn(() => null),
+  deletePack: vi.fn(),
+  disablePack: vi.fn(),
+  enablePack: vi.fn(),
+  exportPackUrl: vi.fn(() => "/api/campaigns/campaign-1/content-packs/p1/export"),
+  fetchAffirmation: vi.fn(() =>
+    Promise.resolve({ version: "2026-09", text: "I confirm…", text_sha256: "x" }),
+  ),
+  fetchFormats: vi.fn(() => Promise.resolve([])),
+  getPack: vi.fn(),
+  importCampaignPack: vi.fn(),
+  importInstancePack: vi.fn(),
+  importStarter: vi.fn(),
+  listPacks: vi.fn(() => Promise.resolve([])),
+  listStarters: vi.fn(),
 }));
 
 vi.mock("../api/campaigns.js", () => ({
@@ -289,6 +309,35 @@ describe("CampaignDetail", () => {
     expect(
       await screen.findByText("No upcoming sessions. Create one above.")
     ).toBeInTheDocument();
+  });
+
+  // ── Content packs panel (#553) ─────────────────────────────────────────────
+  //
+  // Importing content is a GM action and the API says so; a player seeing the
+  // panel would be an import form that answers 403.
+
+  it("gives the GM a content packs panel for this campaign", async () => {
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    expect(
+      await screen.findByRole("heading", { name: "Content packs" }),
+    ).toBeInTheDocument();
+    const packsApi = await import("../api/contentPacks.js");
+    expect(packsApi.listPacks).toHaveBeenCalledWith(
+      { scope: "campaign", campaignId: "campaign-1" },
+      expect.anything(),
+    );
+  });
+
+  it("does not show the content packs panel to players", async () => {
+    await renderPage({}, [{ user_id: "user-1", role: "player", display_name: "Player" }]);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(
+      screen.queryByRole("heading", { name: "Content packs" }),
+    ).not.toBeInTheDocument();
+    const packsApi = await import("../api/contentPacks.js");
+    expect(packsApi.listPacks).not.toHaveBeenCalled();
   });
 
   // ── Reversible session transitions (#416) ──────────────────────────────────
@@ -839,7 +888,10 @@ describe("CampaignDetail - game system selector (#135)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Edit" }));
 
-    const select = await screen.findByLabelText(/Game system/);
+    // Scoped to the edit form: the content-packs panel (#553) has a game
+    // system control of its own, for the pack rather than the campaign.
+    const form = (await screen.findByRole("button", { name: "Save" })).closest("form");
+    const select = within(form).getByLabelText(/Game system/);
     // The registry list arrives asynchronously; the select only reflects the
     // preselected value once its matching <option> exists.
     await waitFor(() => expect(select).toHaveValue("sys-dnd5e"));
@@ -868,9 +920,13 @@ describe("CampaignDetail - game system selector (#135)", () => {
     await renderPage({ game_system: "", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
 
     await user.click(await screen.findByRole("button", { name: "Edit" }));
-    const select = await screen.findByLabelText("Game system");
-    // Wait for the registry options to arrive before selecting one.
-    await waitFor(() => expect(screen.getByRole("option", { name: "PF2e" })).toBeInTheDocument());
+    const form = (await screen.findByRole("button", { name: "Save" })).closest("form");
+    const select = within(form).getByLabelText("Game system");
+    // Wait for the registry options to arrive before selecting one. Scoped to
+    // the form: the content-packs panel (#553) lists the same registry.
+    await waitFor(() =>
+      expect(within(form).getByRole("option", { name: "PF2e" })).toBeInTheDocument(),
+    );
     await user.selectOptions(select, "sys-pf2e");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -911,8 +967,10 @@ describe("CampaignDetail - suggested game system match nudge (#135)", () => {
   it("shows the nudge when the free-text game system matches a registry alias", async () => {
     await renderPage({ game_system: "5e", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
 
-    expect(await screen.findByText(/looks like/)).toBeInTheDocument();
-    expect(screen.getByText("D&D 5e")).toBeInTheDocument();
+    // Scoped to the nudge: the GM's content-packs panel (#553) lists the same
+    // registry, so "D&D 5e" is also an <option> elsewhere on the page.
+    const nudge = await screen.findByText(/looks like/);
+    expect(within(nudge).getByText("D&D 5e")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Link it" })).toBeInTheDocument();
   });
 

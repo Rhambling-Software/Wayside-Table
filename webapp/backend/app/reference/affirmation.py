@@ -36,8 +36,13 @@ AFFIRMATION_TEXT_SHA256 = hashlib.sha256(AFFIRMATION_TEXT.encode("utf-8")).hexdi
 class AffirmationRequired(Exception):
     """The request did not carry a current, accepted affirmation.
 
-    Carries the text so the router can put it in the 422 ``detail`` rather than
-    the caller having to look it up.
+    Carries the wording so the router can put it *beside* the message rather
+    than the caller having to look it up — but beside it, not inside it.
+    Every error body in Quest Board is ``{"detail": "<human-readable>"}``
+    (CLAUDE.md, "Error response format"), and clients rely on that: the web
+    client's shared fetch wrapper puts ``detail`` straight into an ``Error``'s
+    message, so an object there reads as "[object Object]" on screen. The text
+    to agree to therefore travels as a sibling key.
     """
 
     def __init__(self, reason: str) -> None:
@@ -45,11 +50,23 @@ class AffirmationRequired(Exception):
         super().__init__(reason)
 
     @property
-    def detail(self) -> dict:
+    def detail(self) -> str:
+        """The message, and only the message: this is the 422's ``detail``."""
+        return self.reason
+
+    @property
+    def payload(self) -> dict:
+        """The whole 422 body — the message, and the wording beside it.
+
+        Assembled here rather than at the two router call sites, so the shape
+        cannot drift between the URL path and the upload path.
+        """
         return {
-            "message": self.reason,
-            "affirmation_version": AFFIRMATION_VERSION,
-            "affirmation_text": AFFIRMATION_TEXT,
+            "detail": self.reason,
+            "affirmation": {
+                "version": AFFIRMATION_VERSION,
+                "text": AFFIRMATION_TEXT,
+            },
         }
 
 

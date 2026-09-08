@@ -2466,7 +2466,14 @@ written yet. Poll `GET /api/admin/content-packs/{id}`.
 - `400` — Neither a file nor a URL; unreadable file; unknown format or system key; the URL was refused
 - `403` — Caller is not an admin
 - `413` — The upload is larger than 50 MiB
-- `422` — Missing or stale affirmation. `detail` carries `{message, affirmation_version, affirmation_text}`
+- `422` — Missing or stale affirmation. `detail` is the message, as everywhere
+  else; the wording to agree to is beside it under `affirmation`:
+  ```json
+  {
+    "detail": "The affirmation has changed since this page was loaded. Read it again and confirm.",
+    "affirmation": { "version": "2026-09", "text": "I confirm that I am allowed to load…" }
+  }
+  ```
 
 ---
 
