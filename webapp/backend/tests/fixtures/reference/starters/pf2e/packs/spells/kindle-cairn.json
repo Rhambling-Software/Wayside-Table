@@ -1,0 +1,19 @@
+{
+  "_id": "kindlecairn00001",
+  "name": "Kindle Cairn",
+  "type": "spell",
+  "system": {
+    "description": {
+      "value": "<p>You stack a small cairn of glowing stones. It sheds bright light in a 20-foot radius for 1 hour.</p>"
+    },
+    "level": { "value": 1 },
+    "traits": { "value": ["fire", "light"], "rarity": "common" },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    },
+    "slug": "kindle-cairn"
+  }
+}

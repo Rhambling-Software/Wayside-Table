@@ -1,0 +1,14 @@
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "url": "https://api.open5e.com/v2/conditions/srd-2024_bewildered/",
+      "key": "srd-2024_bewildered",
+      "name": "Bewildered",
+      "document": "https://api.open5e.com/v2/documents/srd-2024/",
+      "desc": "A bewildered creature cannot take reactions. At the end of each of its turns it may repeat the saving throw, ending the condition on a success."
+    }
+  ]
+}

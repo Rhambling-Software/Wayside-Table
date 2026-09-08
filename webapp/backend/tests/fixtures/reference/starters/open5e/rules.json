@@ -1,0 +1,18 @@
+[
+  {
+    "key": "srd-2024_holding-your-breath",
+    "name": "Holding Your Breath",
+    "document__key": "srd-2024",
+    "ruleset": "Environment",
+    "initialHeaderLevel": 2,
+    "desc": "A creature can hold its breath for a number of minutes equal to 1 + its Constitution modifier, to a minimum of 30 seconds."
+  },
+  {
+    "key": "tob_tidewalking",
+    "name": "Tidewalking",
+    "document__key": "tob",
+    "ruleset": "Environment",
+    "initialHeaderLevel": 2,
+    "desc": "An invented third-party rule that must not reach the starter pack."
+  }
+]

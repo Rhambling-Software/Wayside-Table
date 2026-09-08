@@ -1,0 +1,300 @@
+"""Tests for the starter-pack build scripts (#553).
+
+The scripts live at the repo root (`scripts/content/`) rather than in the
+backend package, so they are loaded here by path. Their fixtures — an Open5e
+export and a Foundry pf2e pack tree under
+`tests/fixtures/reference/starters/` — are entirely invented, per the fixtures
+policy in CLAUDE.md; the licence keys and field names are real because that is
+what the scripts filter on, but no published text was copied.
+
+Nothing here touches the network: both scripts take a local `--source`.
+"""
+
+import importlib
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.services import game_system_service
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPTS_DIR = REPO_ROOT / "scripts" / "content"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+# `import_module` rather than a plain import so the sys.path line above can run
+# first without tripping E402.
+build_5e_starter = importlib.import_module("build_5e_starter")
+build_pf2e_starter = importlib.import_module("build_pf2e_starter")
+
+STARTERS = Path(__file__).parent / "fixtures" / "reference" / "starters"
+OPEN5E_SOURCE = STARTERS / "open5e"
+PF2E_SOURCE = STARTERS / "pf2e"
+
+#: Markers planted in the pf2e creature's flavour fields. If either reaches a
+#: built pack, the reserved-material rule has been broken.
+FLAVOUR_SENTINELS = ("PUBLICFLAVOURSENTINEL", "PRIVATEFLAVOURSENTINEL")
+
+
+def read_pack(path: Path) -> tuple[dict, list[dict]]:
+    with zipfile.ZipFile(path) as archive:
+        assert sorted(archive.namelist()) == ["manifest.json", "records.jsonl"]
+        manifest = json.loads(archive.read("manifest.json"))
+        lines = archive.read("records.jsonl").decode("utf-8").splitlines()
+    return manifest, [json.loads(line) for line in lines if line.strip()]
+
+
+def run(module, source: Path, out: Path, *extra: str) -> int:
+    return module.main(["--source", str(source), "--out", str(out), *extra])
+
+
+@pytest.fixture
+def out_dir(tmp_path: Path) -> Path:
+    target = tmp_path / "dist"
+    target.mkdir()
+    return target
+
+
+# ── build_5e_starter ──────────────────────────────────────────────────────────
+
+
+def test_5e_starter_keeps_only_the_srd_documents(out_dir: Path):
+    out = out_dir / "open5e-srd.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, out, "--pin", "v9.9.9") == 0
+
+    manifest, records = read_pack(out)
+    documents = {record["extra"]["document_key"] for record in records}
+    assert documents == {"srd-2014", "srd-2024"}
+
+    names = {record["name"] for record in records}
+    assert names == {
+        "Hollow Tallow Golem",
+        "Quillmoss Strider",
+        "Holding Your Breath",
+    }
+    # The two third-party (`tob`) records in the fixture are gone.
+    assert "Saltglass Revenant" not in names
+    assert "Tidewalking" not in names
+
+    assert manifest["counts"] == {
+        "records": 3,
+        "by_kind": {"creature": 2, "rule": 1},
+        "warnings": 0,
+    }
+    assert manifest["withheld"][0]["count"] == 2
+    assert manifest["withheld"][0]["documents"] == {"tob": 2}
+
+
+def test_5e_starter_manifest_carries_the_srd_attribution(out_dir: Path):
+    out = out_dir / "open5e-srd.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, out, "--pin", "v9.9.9") == 0
+    manifest, _ = read_pack(out)
+
+    assert manifest["format"] == "questboard-pack"
+    assert manifest["format_version"] == 1
+    assert manifest["system_key"] == "dnd5e"
+    assert manifest["version"] == "v9.9.9"
+    assert manifest["publisher"] == "Wizards of the Coast LLC"
+    assert manifest["source"]["pin"] == "v9.9.9"
+
+    licence = manifest["licence"]
+    assert licence["id"] == "cc-by-4.0"
+    assert licence["redistributable"] is True
+    notice = licence["notice"]
+    assert notice == build_5e_starter.SRD_COMBINED_NOTICE
+    for fragment in (
+        "System Reference Document 5.1",
+        "System Reference Document 5.2.1",
+        "Wizards of the Coast LLC",
+        "https://www.dndbeyond.com/srd",
+        "Creative Commons Attribution 4.0 International License",
+    ):
+        assert fragment in notice
+
+
+def test_5e_starter_writes_sources_md(out_dir: Path):
+    out = out_dir / "open5e-srd.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, out, "--pin", "abc1234") == 0
+
+    sources = (out_dir / "SOURCES.md").read_text(encoding="utf-8")
+    assert "`srd-2014`" in sources
+    assert "`srd-2024`" in sources
+    assert "System Reference Document 5.1" in sources
+    assert "abc1234" in sources
+    assert "| creature | 2 |" in sources
+
+
+def test_5e_starter_is_byte_identical_across_runs(out_dir: Path):
+    first = out_dir / "first" / "pack.qbpack"
+    second = out_dir / "second" / "pack.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, first, "--pin", "v1") == 0
+    assert run(build_5e_starter, OPEN5E_SOURCE, second, "--pin", "v1") == 0
+    assert first.read_bytes() == second.read_bytes()
+
+
+def test_5e_starter_limit_truncates_deterministically(out_dir: Path):
+    out = out_dir / "pack.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, out, "--limit", "1") == 0
+    _, records = read_pack(out)
+    assert len(records) == 1
+    # Sorted by (kind, slug, name), so the first creature wins over the rule.
+    assert records[0]["name"] == "Hollow Tallow Golem"
+
+
+def test_5e_starter_dry_run_writes_nothing(out_dir: Path, capsys):
+    out = out_dir / "open5e-srd.qbpack"
+    assert run(build_5e_starter, OPEN5E_SOURCE, out, "--dry-run") == 0
+    assert not out.exists()
+    assert not (out_dir / "SOURCES.md").exists()
+    assert "3 records" in capsys.readouterr().out
+
+
+# ── build_pf2e_starter ────────────────────────────────────────────────────────
+
+
+def test_pf2e_starter_keeps_only_orc_records(out_dir: Path):
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out, "--pin", "v7.7.7") == 0
+
+    manifest, records = read_pack(out)
+    names = {record["name"] for record in records}
+    assert names == {"Emberhollow Stalker", "Bewildered", "Kindle Cairn"}
+    # The OGL creature in the same pack directory is dropped.
+    assert "Rimebound Howler" not in names
+
+    assert {record["kind"] for record in records} == {
+        "creature",
+        "condition",
+        "spell",
+    }
+    assert manifest["counts"]["records"] == 3
+
+    reasons = {item["reason"]: item["count"] for item in manifest["withheld"]}
+    assert any('not "ORC"' in reason for reason in reasons)
+    assert sum(reasons.values()) == 2  # one non-ORC record, one flavour block
+
+
+def test_pf2e_starter_drops_creature_flavour_text(out_dir: Path):
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out) == 0
+
+    with zipfile.ZipFile(out) as archive:
+        blob = archive.read("records.jsonl").decode("utf-8")
+        blob += archive.read("manifest.json").decode("utf-8")
+    for sentinel in FLAVOUR_SENTINELS:
+        assert sentinel not in blob
+
+    _, records = read_pack(out)
+    stalker = next(r for r in records if r["name"] == "Emberhollow Stalker")
+    # Mechanics survive the flavour cull.
+    assert "### Ashen Roar" in stalker["body_md"]
+    assert "### Claw" in stalker["body_md"]
+    assert "**Saves** Fortitude +19, Reflex +15, Will +17" in stalker["body_md"]
+    assert "**Weaknesses** cold 10" in stalker["body_md"]
+    # Foundry enrichers are rendered as prose, not left as @Check[...].
+    assert "@Check[" not in stalker["body_md"]
+    assert "DC 26 basic Fortitude" in stalker["body_md"]
+    assert "Frightened" in stalker["body_md"]
+
+
+def test_pf2e_starter_manifest_carries_the_orc_notice(out_dir: Path):
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out, "--pin", "v7.7.7") == 0
+    manifest, _ = read_pack(out)
+
+    assert manifest["system_key"] == "pf2e"
+    assert manifest["publisher"] == "Paizo Inc."
+    licence = manifest["licence"]
+    assert licence["id"] == "orc"
+    assert licence["redistributable"] is True
+
+    notice = licence["notice"]
+    assert notice.startswith(build_pf2e_starter.ORC_NOTICE)
+    assert "TX 9-307-067" in notice
+    # The attribution names the licensor and the products actually included.
+    assert "Paizo Inc." in notice
+    assert "Pathfinder Monster Core" in notice
+    assert "Pathfinder Player Core" in notice
+    # …and not the OGL book that was filtered out.
+    assert "Invented Legacy Bestiary" not in notice
+
+
+def test_pf2e_starter_record_licences_match_the_pack(out_dir: Path):
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out) == 0
+    manifest, records = read_pack(out)
+    for record in records:
+        assert record["licence"] == manifest["licence"]
+
+
+def test_pf2e_starter_is_byte_identical_across_runs(out_dir: Path):
+    first = out_dir / "first" / "pack.qbpack"
+    second = out_dir / "second" / "pack.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, first, "--pin", "v1") == 0
+    assert run(build_pf2e_starter, PF2E_SOURCE, second, "--pin", "v1") == 0
+    assert first.read_bytes() == second.read_bytes()
+
+
+def test_pf2e_starter_writes_sources_md(out_dir: Path):
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out, "--pin", "v7.7.7") == 0
+
+    sources = (out_dir / "SOURCES.md").read_text(encoding="utf-8")
+    assert "`pathfinder-monster-core`" in sources
+    assert "- Pathfinder Monster Core" in sources
+    assert "TX 9-307-067" in sources
+    for sentinel in FLAVOUR_SENTINELS:
+        assert sentinel not in sources
+
+
+def test_pf2e_starter_dry_run_writes_nothing(out_dir: Path, capsys):
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out, "--dry-run") == 0
+    assert not out.exists()
+    assert not (out_dir / "SOURCES.md").exists()
+    assert "[dry-run]" in capsys.readouterr().out
+
+
+def test_pf2e_starter_accepts_a_zip_of_the_packs(out_dir: Path, tmp_path: Path):
+    archive = tmp_path / "pf2e-packs.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for path in sorted(PF2E_SOURCE.rglob("*.json")):
+            handle.write(path, arcname=str(path.relative_to(PF2E_SOURCE.parent)))
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, archive, out) == 0
+    _, records = read_pack(out)
+    assert len(records) == 3
+
+
+async def test_pf2e_creature_stats_validate_against_the_pf2e_schema(
+    db: AsyncSession, out_dir: Path
+):
+    """The mapping has to satisfy the real validator, not just look right."""
+    out = out_dir / "pf2e-orc.qbpack"
+    assert run(build_pf2e_starter, PF2E_SOURCE, out) == 0
+    _, records = read_pack(out)
+
+    schemas = await game_system_service.ensure_builtin_schemas(db)
+    definition = schemas["pf2e"].definition
+
+    creatures = [r for r in records if r["kind"] == "creature"]
+    assert creatures
+    for creature in creatures:
+        assert creature["stats"]["system"] == "pf2e"
+        game_system_service.validate_stats_values(
+            definition, "creature", creature["stats"]["values"]
+        )
+
+
+def test_pf2e_starter_fails_cleanly_when_no_packs_are_present(
+    out_dir: Path, tmp_path: Path
+):
+    empty = tmp_path / "not-a-checkout"
+    (empty / "packs").mkdir(parents=True)
+    with pytest.raises(SystemExit) as excinfo:
+        run(build_pf2e_starter, empty, out_dir / "pack.qbpack")
+    assert "none of the expected packs" in str(excinfo.value)

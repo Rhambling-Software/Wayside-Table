@@ -1,0 +1,10 @@
+{
+  "_id": "AbCdEf0123456789",
+  "name": "Not An Open5e Record",
+  "type": "npc",
+  "system": {
+    "details": { "level": { "value": 3 } },
+    "publication": { "title": "Invented Book", "license": "ORC" }
+  },
+  "items": []
+}

@@ -1,0 +1,17 @@
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "url": "https://api.open5e.com/v2/rules/srd-2024_scrambling-and-wading/",
+      "key": "srd-2024_scrambling-and-wading",
+      "name": "Scrambling and Wading",
+      "document": "https://api.open5e.com/v2/documents/srd-2024/",
+      "ruleset": "Movement",
+      "initialHeaderLevel": 2,
+      "index": 4,
+      "desc": "## Scrambling\n\nEach foot of movement over loose scree costs 1 extra foot.\n\n## Wading\n\nMoving through water deeper than your knees costs 1 extra foot per foot moved."
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "_id": "bewildered000001",
+  "name": "Bewildered",
+  "type": "condition",
+  "system": {
+    "description": {
+      "value": "<p>You are unsure of your footing and take a &ndash;1 status penalty to Reflex saves.</p><ul><li>The condition ends when you @Check[flat|dc:11] succeed.</li></ul>"
+    },
+    "publication": {
+      "title": "Pathfinder Player Core",
+      "authors": "",
+      "license": "ORC",
+      "remaster": true
+    },
+    "traits": { "value": [], "rarity": "common" },
+    "rules": [],
+    "slug": "bewildered"
+  }
+}

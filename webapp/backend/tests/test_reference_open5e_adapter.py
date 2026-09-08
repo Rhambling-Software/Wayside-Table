@@ -1,0 +1,378 @@
+"""Tests for the Open5e content-pack adapter (#553).
+
+Every fixture under `tests/fixtures/reference/open5e/` is invented — invented
+creatures, invented spells, invented rules — per the fixtures policy in
+CLAUDE.md. No SRD text, no third-party text. The document *keys* are real
+(`srd-2014`, `srd-2024`, `tob`) because the licence lookup is keyed on them,
+but nothing behind those keys was copied.
+
+The mixed zip and the mixed directory are assembled at test time from the
+committed pages rather than committed as binaries, so a reviewer reads the
+JSON and the archive shape is not something anyone has to trust.
+"""
+
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.reference.adapters.base import AdapterError
+from app.reference.adapters.open5e import (
+    SRD_2014_NOTICE,
+    SRD_2024_NOTICE,
+    Open5eAdapter,
+    cr_to_float,
+    detect_resource,
+    licence_for_document,
+)
+from app.services import game_system_service
+
+FIXTURES = Path(__file__).parent / "fixtures" / "reference" / "open5e"
+
+PAGES = {
+    "creatures.json": "creatures_page.json",
+    "spells.json": "spells_page.json",
+    "conditions.json": "conditions_page.json",
+    "rules.json": "rules_page.json",
+}
+
+
+def read_records(path: Path):
+    meta, stream = Open5eAdapter().read(path, system_hint=None)
+    return meta, list(stream)
+
+
+def by_slug(records):
+    return {record.slug: record for record in records}
+
+
+@pytest.fixture
+def mixed_dir(tmp_path: Path) -> Path:
+    """A folder of one file per resource, the shape a data export has."""
+    target = tmp_path / "open5e-export"
+    target.mkdir()
+    for name, fixture in PAGES.items():
+        (target / name).write_bytes((FIXTURES / fixture).read_bytes())
+    return target
+
+
+@pytest.fixture
+def mixed_zip(tmp_path: Path, mixed_dir: Path) -> Path:
+    archive = tmp_path / "open5e-export.zip"
+    with zipfile.ZipFile(archive, "w") as handle:
+        for child in sorted(mixed_dir.iterdir()):
+            handle.write(child, arcname=f"open5e-export/{child.name}")
+    return archive
+
+
+# ── sniff ─────────────────────────────────────────────────────────────────────
+
+
+def test_sniff_accepts_a_saved_v2_page():
+    head = (FIXTURES / "creatures_page.json").read_bytes()[:1024]
+    assert Open5eAdapter().sniff("creatures.json", head) is True
+
+
+def test_sniff_accepts_a_data_export_without_the_api_url():
+    head = json.dumps(
+        {"results": [{"document__key": "srd-2024", "name": "X"}]}
+    ).encode()
+    assert Open5eAdapter().sniff("creatures.json", head) is True
+
+
+def test_sniff_rejects_a_foundry_document():
+    head = (FIXTURES / "not_open5e.json").read_bytes()[:1024]
+    assert Open5eAdapter().sniff("aboleth.json", head) is False
+
+
+def test_sniff_rejects_a_non_json_extension_and_binary_head():
+    adapter = Open5eAdapter()
+    assert adapter.sniff("bestiary.db", b"\x00\x01\x02\xff") is False
+    assert adapter.sniff("notes.txt", b"api.open5e.com") is False
+
+
+def test_sniff_uses_the_name_for_zips_and_never_raises():
+    adapter = Open5eAdapter()
+    assert adapter.sniff("open5e-export.zip", b"PK\x03\x04") is True
+    assert adapter.sniff("foundry-pf2e.zip", b"PK\x03\x04") is False
+    # A head that is not decodable, and a missing filename, must not explode.
+    assert adapter.sniff("", b"\xff\xfe\x00") is False
+
+
+# ── resource detection ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "record,expected",
+    [
+        (
+            {
+                "challenge_rating": "1",
+                "ability_scores": {},
+                "armor_class": 12,
+                "hit_points": 10,
+            },
+            "creatures",
+        ),
+        ({"level": 3, "school": "evocation"}, "spells"),
+        ({"ruleset": "Movement", "initialHeaderLevel": 2, "desc": "x"}, "rules"),
+        ({"desc": "x"}, "conditions"),
+        ({"category": "Weapon", "desc": "x"}, "items"),
+        ({"prerequisite": "Str 13", "desc": "x"}, "feats"),
+        ({"benefits": [], "desc": "x"}, "backgrounds"),
+        ({"is_subrace": False, "desc": "x"}, "species"),
+        ({"hit_dice": "1d8", "caster_type": "full", "desc": "x"}, "classes"),
+        ({"name": "mystery"}, None),
+    ],
+)
+def test_detect_resource(record, expected):
+    assert detect_resource(record) == expected
+
+
+# ── reading ───────────────────────────────────────────────────────────────────
+
+
+def test_reads_a_creature_page():
+    meta, records = read_records(FIXTURES / "creatures_page.json")
+
+    assert meta.system_key == "dnd5e"
+    assert meta.source_format == "open5e"
+    assert meta.key == "open5e-srd-2024-tob"
+    assert meta.extra["documents"] == ["srd-2024", "tob"]
+    # Two documents under two different licences: the pack itself claims none.
+    assert meta.licence.id is None
+    assert meta.licence.redistributable is None
+
+    slugs = by_slug(records)
+    assert set(slugs) == {"srd-2024-gloamfen-lurker", "tob-cinderquill-drakeling"}
+
+    lurker = slugs["srd-2024-gloamfen-lurker"]
+    assert lurker.kind == "creature"
+    assert lurker.name == "Gloamfen Lurker"
+    assert lurker.level == 4.0
+    assert lurker.traits == [
+        "aberration",
+        "bog dweller",
+        "chaotic neutral",
+        "swamp",
+        "underdark",
+    ]
+    assert lurker.summary == "Large aberration, chaotic neutral (CR 4)"
+    assert lurker.visibility == "members"
+    assert lurker.source_ref == {
+        "format": "open5e",
+        "id": "srd-2024_gloamfen-lurker",
+        "path": "creatures_page.json",
+    }
+    # Unmapped source fields survive for export / round-trip.
+    assert lurker.extra["hit_dice"] == "9d10+27"
+    assert lurker.extra["document_key"] == "srd-2024"
+
+
+def test_creature_body_has_the_expected_sections():
+    _, records = read_records(FIXTURES / "creatures_page.json")
+    body = by_slug(records)["srd-2024-gloamfen-lurker"].body_md
+
+    assert "**Saving Throws** CON +5, WIS +3" in body
+    assert "**Skills** Perception +5, Stealth +6" in body
+    assert "**Senses** darkvision 60 ft., passive Perception 15" in body
+    assert "**Languages** Deep Speech" in body
+    assert "## Traits" in body
+    assert "### Murk Cloak" in body
+    assert "## Actions" in body
+    assert "### Tendril" in body
+    assert "### Silt Spray" in body
+
+
+def test_creature_stats_are_mapped_onto_the_dnd5e_field_keys():
+    _, records = read_records(FIXTURES / "creatures_page.json")
+    stats = by_slug(records)["srd-2024-gloamfen-lurker"].stats
+
+    assert stats["system"] == "dnd5e"
+    assert stats["schema_version"] == 1
+    assert stats["values"] == {
+        "armor_class": 15,
+        "hit_points": 76,
+        "speed": "walk 20 ft., swim 40 ft.",
+        "challenge_rating": "4",
+        "strength": 18,
+        "dexterity": 12,
+        "constitution": 16,
+        "intelligence": 7,
+        "wisdom": 13,
+        "charisma": 6,
+        "size": "Large",
+        "creature_type": "aberration",
+    }
+
+
+def test_expanded_document_and_size_objects_are_read_by_key_not_title():
+    _, records = read_records(FIXTURES / "creatures_page.json")
+    drakeling = by_slug(records)["tob-cinderquill-drakeling"]
+
+    # `document` here is {"key": "tob", "name": "Invented Third-Party
+    # Bestiary"} — the key is what the licence table is keyed on.
+    assert drakeling.extra["document_key"] == "tob"
+    assert drakeling.licence.id == "ogl-1.0a"
+    assert drakeling.stats["values"]["size"] == "Small"
+    assert drakeling.level == 0.25
+    assert drakeling.stats["values"]["challenge_rating"] == "1/4"
+
+
+def test_reads_a_spell_page():
+    meta, records = read_records(FIXTURES / "spells_page.json")
+    spell = records[0]
+
+    assert meta.key == "open5e-srd-2014"
+    assert meta.licence.id == "cc-by-4.0"
+    assert meta.licence.notice == SRD_2014_NOTICE
+    assert spell.kind == "spell"
+    assert spell.slug == "srd-2014-whisper-of-ash"
+    assert spell.level == 2.0
+    assert spell.traits == ["evocation"]
+    assert spell.body_md.startswith("You breathe a cinder")
+    assert spell.extra["duration"] == "1 minute"
+
+
+def test_reads_a_condition_page():
+    meta, records = read_records(FIXTURES / "conditions_page.json")
+    condition = records[0]
+
+    assert meta.key == "open5e-srd-2024"
+    assert meta.name == "Open5e: System Reference Document 5.2.1"
+    assert meta.publisher == "Wizards of the Coast LLC"
+    assert meta.licence.notice == SRD_2024_NOTICE
+    assert condition.kind == "condition"
+    assert condition.level is None
+    assert condition.summary.startswith("A bewildered creature cannot take")
+
+
+def test_reads_a_rules_page():
+    _, records = read_records(FIXTURES / "rules_page.json")
+    rule = records[0]
+
+    assert rule.kind == "rule"
+    assert rule.slug == "srd-2024-scrambling-and-wading"
+    assert rule.traits == ["movement"]
+    # `desc` is Markdown already and is passed through unchanged.
+    assert rule.body_md.startswith("## Scrambling")
+    assert "## Wading" in rule.body_md
+
+
+def test_reads_a_folder_of_resource_files(mixed_dir: Path):
+    meta, records = read_records(mixed_dir)
+
+    assert {record.kind for record in records} == {
+        "creature",
+        "spell",
+        "condition",
+        "rule",
+    }
+    assert meta.key == "open5e-srd-2014-srd-2024-tob"
+    assert meta.licence.id is None
+
+
+def test_reads_a_mixed_zip(mixed_zip: Path):
+    _, records = read_records(mixed_zip)
+
+    assert len(records) == 5
+    assert {record.kind for record in records} == {
+        "creature",
+        "spell",
+        "condition",
+        "rule",
+    }
+    paths = {record.source_ref["path"] for record in records}
+    assert paths == {f"open5e-export/{name}" for name in PAGES}
+
+
+# ── licences ──────────────────────────────────────────────────────────────────
+
+
+def test_licence_table_covers_the_documents_we_know():
+    srd_2014 = licence_for_document("srd-2014")
+    assert srd_2014.id == "cc-by-4.0"
+    assert srd_2014.redistributable is True
+    assert "System Reference Document 5.1" in srd_2014.notice
+    assert "https://www.dndbeyond.com/srd" in srd_2014.notice
+
+    assert licence_for_document("srd-2024").notice == SRD_2024_NOTICE
+    assert licence_for_document("bfrd").id == "cc-by-4.0"
+
+    for key in ("tob", "tob2", "tob3", "ccdx", "kp", "deepm", "vom", "toh"):
+        licence = licence_for_document(key)
+        assert licence.id == "ogl-1.0a", key
+        assert licence.redistributable is True, key
+        assert "Kobold Press" in licence.notice, key
+
+    for key in ("wz", "tdcs", "a5e-mm"):
+        assert licence_for_document(key).id == "ogl-1.0a", key
+
+
+def test_unknown_and_missing_documents_get_no_licence():
+    assert licence_for_document("invented-homebrew-zine") is None
+    assert licence_for_document(None) is None
+    assert licence_for_document("") is None
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [("1/8", 0.125), ("1/4", 0.25), ("10", 10.0), (3, 3.0), ("", None), ("x", None)],
+)
+def test_cr_to_float(value, expected):
+    assert cr_to_float(value) == expected
+
+
+# ── stats validate against the real schema ────────────────────────────────────
+
+
+async def test_creature_stats_validate_against_the_dnd5e_schema(db: AsyncSession):
+    """The point of the mapping: a mapped creature passes the real validator."""
+    schemas = await game_system_service.ensure_builtin_schemas(db)
+    definition = schemas["dnd5e"].definition
+
+    _, records = read_records(FIXTURES / "creatures_page.json")
+    creatures = [record for record in records if record.kind == "creature"]
+    assert creatures
+
+    for creature in creatures:
+        assert creature.stats is not None, creature.slug
+        game_system_service.validate_stats_values(
+            definition, "creature", creature.stats["values"]
+        )
+        game_system_service.validate_stats_values(
+            definition, "npc", creature.stats["values"]
+        )
+
+
+# ── malformed input ───────────────────────────────────────────────────────────
+
+
+def test_malformed_json_raises_adapter_error_with_a_usable_message():
+    with pytest.raises(AdapterError) as excinfo:
+        read_records(FIXTURES / "malformed.json")
+    message = str(excinfo.value)
+    assert "malformed.json" in message
+    assert "not valid JSON" in message
+    assert "line" in message
+
+
+def test_a_page_with_no_records_raises_adapter_error():
+    with pytest.raises(AdapterError) as excinfo:
+        read_records(FIXTURES / "empty_page.json")
+    assert "No Open5e records were found" in str(excinfo.value)
+
+
+def test_a_missing_path_raises_adapter_error(tmp_path: Path):
+    with pytest.raises(AdapterError) as excinfo:
+        read_records(tmp_path / "nope.json")
+    assert "No such file or directory" in str(excinfo.value)
+
+
+def test_a_folder_without_json_raises_adapter_error(tmp_path: Path):
+    (tmp_path / "readme.txt").write_text("nothing here", encoding="utf-8")
+    with pytest.raises(AdapterError) as excinfo:
+        read_records(tmp_path)
+    assert "no .json files" in str(excinfo.value)
