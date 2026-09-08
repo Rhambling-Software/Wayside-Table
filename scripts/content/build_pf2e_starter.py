@@ -251,9 +251,11 @@ def headline(record: NormalizedRecord) -> str:
 
     The adapter summarises from the opening paragraph of the description, which
     for a Pathfinder actor is exactly the flavour paragraph this script deletes
-    — so without this a creature's summary would be the first heading of its
-    strikes table. The gap is caused by our rule, not by the adapter, so it is
-    filled here.
+    — so without this a creature's summary would be `## Statistics`, the first
+    heading of the rendered stat block. Still true after the adapter grew its
+    Statistics and Defences sections: the first paragraph is a heading either
+    way. The gap is caused by our rule, not by the adapter, so it is filled
+    here.
     """
     level = "" if record.level is None else f"Level {int(record.level)} "
     traits = ", ".join(record.traits[:4])

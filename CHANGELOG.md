@@ -69,6 +69,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the import, alongside the ones the importer itself raises. Adds one backend
   dependency, `edn-format`, for reading `.orcbrew`.
 
+- **[webapp] Import Open5e data, and build the two starter packs we are allowed
+  to publish** (#553). The last of the five readers takes an Open5e v2 export in
+  whichever shape you saved it — a single API page, a plain array of records, or
+  a folder or zip with one file per resource — and brings in its creatures as
+  full stat blocks alongside its spells, conditions, rules, items, feats and
+  character options. An Open5e record carries no licence of its own: the licence
+  belongs to the *document* it came from, so the reader looks each one up. The
+  two SRDs and the Black Flag reference document are CC-BY-4.0, the Kobold Press
+  books and the other known third-party documents are OGL 1.0a, and a document
+  Quest Board does not recognise gets no licence at all rather than a guess — it
+  still imports, and the exporter withholds it. Alongside the reader, two build
+  scripts under `scripts/content/` produce the starter packs an administrator
+  can fetch on request: `build_5e_starter.py` takes an Open5e export and keeps
+  only the `srd-2014` and `srd-2024` documents, and `build_pf2e_starter.py`
+  takes a Foundry Pathfinder 2e checkout and keeps only the records the ORC
+  License covers, dropping creature flavour text because that is where the
+  Reserved Material the licence excludes lives. Each writes a `.qbpack` carrying
+  the notice its licence requires — the SRD's Creative Commons attribution to
+  Wizards of the Coast, or the ORC Notice with Paizo Inc. named as the licensor
+  of the products the pack drew on — and a `SOURCES.md` beside it listing the
+  documents, the counts, and everything withheld with the reason.
+  **Operators:** these packs are published as release assets and fetched on
+  request, never bundled in the image, so an operator who wants neither ships
+  neither. Each build is pinned to an upstream commit and is byte-identical when
+  re-run from the same source, so a content update arrives as a diff someone can
+  read rather than as an opaque new blob.
+
 - **[webapp] Load the rules and bestiary content you already have, and look it
   up without leaving Quest Board** (#553). Quest Board still ships no game
   content of its own — bundling a monster manual would make every operator a
@@ -80,20 +107,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   permits it — the rest are listed in the export with the reason they were
   withheld. This first slice reads Quest Board's own format in three shapes: a
   `.qbpack` archive, a plain JSON array of records, and a CSV you can write in a
-  spreadsheet (`kind,name,level,traits,summary,body`). A reader for Open5e
-  follows. A campaign's own version of a creature ranks above the instance-wide
-  one of the same name and both are shown, each saying which pack it came from;
-  a GM's records stay GM-only until they say otherwise. **Operators:** an
-  administrator can disable any pack on the instance — a campaign's included —
-  which removes it from every search immediately while keeping the rows, and can
-  remove it outright; both actions, and every import and export, are written to
-  the audit log. Descriptions imported as HTML are sanitised before they are
-  stored, so nothing executable survives an import. New migration
-  `1c2d3e4f5a6b` adds `content_packs` and `reference_entries`; the backend gains
-  two dependencies, `nh3` and `markdownify`. Full format reference in
-  `docs/CONTENT-PACKS.md`. The screen that drives it is the next entry; the
-  player-facing search lands with the v4.4.0 interface work, and the API is
-  documented in `docs/API.md`.
+  spreadsheet (`kind,name,level,traits,summary,body`). A campaign's own version
+  of a creature ranks above the instance-wide one of the same name and both are
+  shown, each saying which pack it came from; a GM's records stay GM-only until
+  they say otherwise. **Operators:** an administrator can disable any pack on
+  the instance — a campaign's included — which removes it from every search
+  immediately while keeping the rows, and can remove it outright; both actions,
+  and every import and export, are written to the audit log. Descriptions
+  imported as HTML are sanitised before they are stored, so nothing executable
+  survives an import. New migration `1c2d3e4f5a6b` adds `content_packs` and
+  `reference_entries`; the backend gains two dependencies, `nh3` and
+  `markdownify`. Full format reference in `docs/CONTENT-PACKS.md`. The screen
+  that drives it is the next entry; the player-facing search lands with the
+  v4.4.0 interface work, and the API is documented in `docs/API.md`.
 
 - **[webapp] A screen for loading content packs, and for the promise you make
   when you do** (#553). Administrators get a **Content packs** tab in Admin for

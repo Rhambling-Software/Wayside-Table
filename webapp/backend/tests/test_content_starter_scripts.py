@@ -211,23 +211,33 @@ def test_pf2e_starter_drops_creature_flavour_text(out_dir: Path):
     stalker = next(r for r in records if r["name"] == "Emberhollow Stalker")
     body = stalker["body_md"]
 
-    # Mechanics survive the flavour cull, in the Foundry adapter's rendering.
+    # The whole stat block survives the flavour cull, in the Foundry adapter's
+    # rendering: the book's order, statistics and defences before the strikes.
+    assert "## Statistics" in body
+    assert "**Perception** +18; darkvision, scent 30 feet" in body
+    assert "**Languages** Common, Draconic" in body
+    assert "**Skills** Acrobatics +16, Stealth +19" in body
+    assert "## Defences" in body
+    assert "**AC** 27; Fort +19, Ref +15, Will +17" in body
+    assert "**HP** 140; Immunities fire; Weaknesses cold 10" in body
     assert "## Strikes" in body
     assert "**Claw** +20, damage 2d10+8 slashing" in body
     assert "## Abilities" in body
     assert "**Ashen Roar** (two actions)" in body
-    # Foundry enrichers are rendered as text, not left as @Check[...].
+
+    # Foundry enrichers read as prose, not as the config lines they are.
     assert "@Check[" not in body
     assert "@UUID[" not in body
+    assert "@Template[" not in body
+    assert "DC 26 basic Fortitude" in body
+    assert "30-foot emanation" in body
+    assert "4d6 fire" in body
     assert "Frightened" in body
+
     # The headline the script supplies, because the paragraph the adapter would
     # have summarised is exactly what the reserved-material rule removes.
     assert stalker["summary"] == "Level 8 creature (beast, fire, uncommon)"
-    # The stat block keeps the numbers the pf2e schema has fields for; the rest
-    # (saves, skills, immunities) survives only in `extra`, which is the
-    # adapter's shape, not this script's.
     assert stalker["stats"]["values"]["perception"] == 18
-    assert "saves" in stalker["extra"]["system"]
 
 
 def test_pf2e_starter_manifest_carries_the_orc_notice(out_dir: Path):
@@ -426,4 +436,6 @@ async def test_a_script_built_pf2e_pack_imports_end_to_end(
     stalker = next(row for row in rows if row.slug == "emberhollow-stalker")
     assert stalker.stats["values"]["armor_class"] == 27
     assert stalker.stats["values"]["creature_level"] == 8
+    assert "**AC** 27; Fort +19, Ref +15, Will +17" in stalker.body_md
     assert "**Ashen Roar** (two actions)" in stalker.body_md
+    assert stalker.summary == "Level 8 creature (beast, fire, uncommon)"
