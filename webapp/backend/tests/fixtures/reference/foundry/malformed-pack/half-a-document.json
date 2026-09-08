@@ -1,0 +1,6 @@
+{
+  "_id": "invbroken000001",
+  "name": "Half a Document",
+  "type": "npc",
+  "system": {
+    "details": { "level": { "value": 2 } },

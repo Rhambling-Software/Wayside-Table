@@ -1,0 +1,20 @@
+{
+  "_id": "invpf2econdition1",
+  "name": "Snarl-Touched",
+  "type": "condition",
+  "img": "systems/pf2e/icons/conditions/invented.webp",
+  "system": {
+    "description": {
+      "value": "<p>Your thoughts keep catching on the same thorn. While snarl-touched, you take a -1 status penalty to checks that require you to change your mind: Deception, Diplomacy, and any check to Recall Knowledge about a plan you made yourself.</p><ul><li>The condition ends when you spend a full minute doing nothing but untangling something.</li></ul>"
+    },
+    "traits": { "value": ["mental"], "rarity": "common" },
+    "publication": {
+      "title": "Invented Bestiary of the Tangle",
+      "license": "ORC",
+      "remaster": true
+    },
+    "group": "attitudes",
+    "value": { "isValued": false, "value": null }
+  },
+  "flags": {}
+}

@@ -1,0 +1,90 @@
+{
+  "_id": "inv5ecreature001",
+  "name": "Hollowvane Sentinel",
+  "type": "npc",
+  "img": "icons/svg/mystery-man.svg",
+  "system": {
+    "abilities": {
+      "str": { "value": 18, "proficient": 0 },
+      "dex": { "value": 9, "proficient": 0 },
+      "con": { "value": 16, "proficient": 0 },
+      "int": { "value": 5, "proficient": 0 },
+      "wis": { "value": 12, "proficient": 1 },
+      "cha": { "value": 6, "proficient": 0 }
+    },
+    "attributes": {
+      "ac": { "flat": 16, "calc": "natural", "formula": "" },
+      "hp": { "value": 97, "max": 97, "temp": 0, "formula": "13d10 + 26" },
+      "movement": {
+        "burrow": 0,
+        "climb": 20,
+        "fly": 0,
+        "swim": 0,
+        "walk": 30,
+        "units": "ft.",
+        "hover": false
+      }
+    },
+    "details": {
+      "cr": 5,
+      "type": { "value": "construct", "subtype": "weathervane", "swarm": "" },
+      "alignment": "Unaligned",
+      "biography": {
+        "value": "<p>A sentinel is a rooftop weathervane that was asked, once, to keep watch, and never told to stop. It steps down from its spindle when the wind changes without a storm behind it.</p>",
+        "public": ""
+      }
+    },
+    "traits": {
+      "size": "lg",
+      "di": { "value": ["poison"] },
+      "languages": { "value": [], "custom": "understands the tongue of its builder" }
+    },
+    "source": {
+      "book": "Invented Almanac of Quiet Hours",
+      "page": "41",
+      "license": "OGL",
+      "custom": "",
+      "rules": "2014"
+    }
+  },
+  "items": [
+    {
+      "_id": "inv5eweapon0001",
+      "name": "Vane Slam",
+      "type": "weapon",
+      "system": {
+        "attack": { "bonus": 8, "flat": true },
+        "damage": {
+          "parts": [
+            ["2d8 + 4", "bludgeoning"],
+            ["1d6", "cold"]
+          ]
+        },
+        "description": { "value": "<p><em>Melee Weapon Attack</em>, reach 10 ft., one target.</p>" }
+      }
+    },
+    {
+      "_id": "inv5efeat000001",
+      "name": "Rattling Hum",
+      "type": "feat",
+      "system": {
+        "activation": { "type": "reaction", "cost": 1 },
+        "description": {
+          "value": "<p>When a creature the sentinel can see moves out of its reach, the sentinel's vanes sound a flat note and that creature must succeed on a DC 14 Constitution save or be deafened until the end of its next turn.</p>"
+        }
+      }
+    },
+    {
+      "_id": "inv5espell000001",
+      "name": "Lantern of Quiet Hours",
+      "type": "spell",
+      "system": { "level": 2, "description": { "value": "<p>See the spell entry.</p>" } }
+    }
+  ],
+  "_stats": {
+    "systemId": "dnd5e",
+    "systemVersion": "3.3.1",
+    "coreVersion": "12.331"
+  },
+  "flags": {}
+}

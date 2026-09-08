@@ -1,0 +1,20 @@
+{
+  "_id": "invunknown00001",
+  "name": "Tessellated Adversary",
+  "type": "adversary",
+  "img": "icons/svg/mystery-man.svg",
+  "system": {
+    "description": {
+      "value": "<p>A figure assembled from the reflections a room has left over. It moves only when two of its faces agree.</p>"
+    },
+    "threat": { "tier": 3, "escalation": "mirror" },
+    "resolve": { "current": 9, "ceiling": 9 },
+    "tags": ["invented", "mirror", "assembled"]
+  },
+  "_stats": {
+    "systemId": "mirrorwright",
+    "systemVersion": "0.4.0",
+    "coreVersion": "12.331"
+  },
+  "flags": {}
+}
