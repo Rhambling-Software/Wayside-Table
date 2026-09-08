@@ -262,6 +262,11 @@ async def test_an_unaffirmed_url_import_never_makes_the_request(
     )
     assert resp.status_code == 422
     assert called["n"] == 0
+    # Same body as the upload path: a sentence under `detail`, the wording to
+    # agree to beside it.
+    body = resp.json()
+    assert isinstance(body["detail"], str)
+    assert body["affirmation"]["text"]
 
 
 async def test_a_refused_url_reaches_the_caller_as_a_400(

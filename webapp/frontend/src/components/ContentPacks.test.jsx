@@ -82,26 +82,16 @@ function buildPack(overrides = {}) {
   };
 }
 
-/** A 422 shaped as the backend sends it: `detail` is an object, not a string. */
+/** A 422 shaped as the backend sends it: the message in `detail`, the wording
+ *  to agree to beside it under `affirmation`. */
 function affirmationError(text, version = "2027-01") {
-  const err = Object.assign(new Error("[object Object]"), {
+  const message = "The affirmation has changed since this page was loaded.";
+  const err = Object.assign(new Error(message), {
     status: 422,
-    body: {
-      detail: {
-        message: "The affirmation has changed since this page was loaded.",
-        affirmation_version: version,
-        affirmation_text: text,
-      },
-    },
+    body: { detail: message, affirmation: { version, text } },
   });
   packsApi.affirmationFromError.mockImplementation((thrown) =>
-    thrown === err
-      ? {
-          version,
-          text,
-          message: "The affirmation has changed since this page was loaded.",
-        }
-      : null,
+    thrown === err ? { version, text, message } : null,
   );
   return err;
 }

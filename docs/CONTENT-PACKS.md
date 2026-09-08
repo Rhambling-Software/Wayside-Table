@@ -82,9 +82,11 @@ server records the hash of. Version `2026-09` reads:
 > operator of this Quest Board may remove content in response to a
 > rightsholder's request.
 
-An import without it is refused with `422`, and the response body carries the
-text so a client can show exactly what needs agreeing to. What is stored on the
-pack is the version, the time, the user id and the SHA-256 of the text:
+An import without it is refused with `422`. The message is in `detail`, as in
+every other error Quest Board returns, and the wording to agree to comes back
+beside it under `affirmation` (`{version, text}`) — so a client can show exactly
+what needs agreeing to without hard-coding the text. What is stored on the pack
+is the version, the time, the user id and the SHA-256 of the text:
 
 ```json
 {

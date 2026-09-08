@@ -16,10 +16,10 @@
  *
  * The affirmation travels with *every* import, including a starter pack: an
  * import that does not carry the current version is refused with a 422 whose
- * `detail` is `{message, affirmation_version, affirmation_text}` rather than a
- * string. That is the one place `err.message` is useless (the shared client
- * puts `detail` in it, and `String({})` is "[object Object]"), so callers read
- * `err.body.detail` — see `affirmationFromError` below.
+ * `detail` is the message, as everywhere else in this API, and whose
+ * `affirmation` key carries the wording to agree to. `err.message` is therefore
+ * the sentence to show and `err.body.affirmation` is the text to re-render —
+ * see `affirmationFromError` below.
  */
 
 import { request, requestUpload } from "./client.js";
@@ -178,16 +178,19 @@ export const importStarter = (starterKey, { affirmed, affirmationVersion } = {})
 /**
  * The affirmation carried by a 422, or null for any other failure.
  *
- * The server refuses a stale or missing affirmation with the *current* text in
- * the body, which is what lets the form re-arm with wording nobody had to
- * hard-code here.
+ * The server refuses a stale or missing affirmation with the *current* wording
+ * beside the message — `{detail, affirmation: {version, text}}` — which is what
+ * lets the form re-arm with text nobody had to hard-code here. `detail` is an
+ * ordinary string, so `err.message` is already the sentence to show.
  */
 export function affirmationFromError(err) {
-  const detail = err?.status === 422 ? err?.body?.detail : null;
-  if (!detail || typeof detail !== "object" || !detail.affirmation_text) return null;
+  const affirmation = err?.status === 422 ? err?.body?.affirmation : null;
+  if (!affirmation || typeof affirmation !== "object" || !affirmation.text) {
+    return null;
+  }
   return {
-    version: detail.affirmation_version,
-    text: detail.affirmation_text,
-    message: detail.message || "Read the affirmation again and confirm.",
+    version: affirmation.version,
+    text: affirmation.text,
+    message: err.message || "Read the affirmation again and confirm.",
   };
 }

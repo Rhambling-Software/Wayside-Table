@@ -182,19 +182,20 @@ describe("pack actions", () => {
 });
 
 describe("affirmationFromError", () => {
-  // The 422's `detail` is an object, so the shared client's `err.message` is
-  // "[object Object]" — the text has to come out of the body.
+  // The 422 keeps the project's one error shape — a string in `detail`, which
+  // the shared client has already put in `err.message` — and carries the
+  // wording to agree to beside it.
   it("pulls the new wording out of a 422", () => {
-    const err = Object.assign(new Error("[object Object]"), {
-      status: 422,
-      body: {
-        detail: {
-          message: "The affirmation has changed since this page was loaded.",
-          affirmation_version: "2027-01",
-          affirmation_text: "New wording.",
+    const err = Object.assign(
+      new Error("The affirmation has changed since this page was loaded."),
+      {
+        status: 422,
+        body: {
+          detail: "The affirmation has changed since this page was loaded.",
+          affirmation: { version: "2027-01", text: "New wording." },
         },
       },
-    });
+    );
 
     expect(affirmationFromError(err)).toEqual({
       version: "2027-01",
@@ -203,7 +204,7 @@ describe("affirmationFromError", () => {
     });
   });
 
-  it("is null for any other failure, including a 422 with a plain detail", () => {
+  it("is null for any other failure, including a 422 with no affirmation", () => {
     expect(affirmationFromError(new Error("network down"))).toBeNull();
     expect(
       affirmationFromError(
@@ -212,7 +213,10 @@ describe("affirmationFromError", () => {
     ).toBeNull();
     expect(
       affirmationFromError(
-        Object.assign(new Error("too big"), { status: 413, body: {} }),
+        Object.assign(new Error("too big"), {
+          status: 413,
+          body: { detail: "too big" },
+        }),
       ),
     ).toBeNull();
   });
