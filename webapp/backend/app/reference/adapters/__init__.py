@@ -14,7 +14,7 @@ lane's bug should not stop the four other formats from importing.
 
 from __future__ import annotations
 
-from app.reference.adapters import questboard
+from app.reference.adapters import foundry, questboard
 from app.reference.adapters.base import (
     Adapter,
     AdapterError,
@@ -100,3 +100,4 @@ def list_formats() -> list[dict]:
 # ── Registrations ────────────────────────────────────────────────────────────
 # One line per format. Lanes 2-4 append theirs here.
 register(questboard.adapter)
+register(foundry.adapter)

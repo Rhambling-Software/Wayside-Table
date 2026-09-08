@@ -27,10 +27,11 @@ gives the *same* records whether a pack arrives as a folder, a zip or one JSON
 array — a property the tests assert, and the one that makes re-import replace
 records instead of duplicating them. The ``_id`` is kept in ``source_ref``.
 
-**Sanitisation is local for now.** ``_html_to_md`` is a minimal nh3 + markdownify
-pass so this lane does not depend on lane 1's file existing; at merge it should
-be replaced by ``app.reference.sanitize``, which the import pipeline applies to
-every adapter's output anyway.
+**Descriptions are sanitised here as well as in the pipeline.** HTML goes
+through ``app.reference.sanitize`` on the way out of this module, after a
+Foundry-specific pass that turns ``@UUID[...]{Label}`` enrichers back into
+readable text. The import pipeline sanitises again before writing the row —
+that is its job, not a reason for an adapter to hand it unsafe text.
 """
 
 from __future__ import annotations
@@ -38,14 +39,10 @@ from __future__ import annotations
 import io
 import json
 import re
-import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterator
-
-import nh3
-from markdownify import markdownify as _markdownify
 
 from app.reference.adapters.base import (
     AdapterError,
@@ -57,6 +54,8 @@ from app.reference.adapters.foundry_maps import dnd5e as dnd5e_map
 from app.reference.adapters.foundry_maps import generic as generic_map
 from app.reference.adapters.foundry_maps import pf2e as pf2e_map
 from app.reference.adapters.foundry_maps.common import as_text, dig
+from app.reference.sanitize import sanitize_markdown, sanitize_summary
+from app.reference.slugs import slugify
 
 # The stat-envelope version this adapter writes. The built-in schemas are v1
 # (app/game_systems/*/schema_v1.json); the import pipeline is free to re-stamp
@@ -67,7 +66,11 @@ SCHEMA_VERSION = 1
 # without this a small zip could still expand to gigabytes.
 _MAX_ENTRY_BYTES = 32 * 1024 * 1024
 
-_MAX_SUMMARY_CHARS = 200
+#: Adapter-side warnings kept in ``PackMeta.extra["warnings"]``. Deliberately
+#: well under the pipeline's own cap (``import_service.MAX_WARNINGS``, 200):
+#: these are one class of problem, and a pack that produces fifty of them has
+#: said everything it has to say.
+MAX_WARNINGS = 50
 
 _MAPS: dict[str, Any] = {"pf2e": pf2e_map, "dnd5e": dnd5e_map}
 
@@ -82,41 +85,6 @@ _SYSTEM_ALIASES = {
     "dnd-5e": "dnd5e",
     "dnd": "dnd5e",
 }
-
-_ALLOWED_TAGS = {
-    "p",
-    "br",
-    "hr",
-    "strong",
-    "b",
-    "em",
-    "i",
-    "u",
-    "s",
-    "ul",
-    "ol",
-    "li",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "blockquote",
-    "code",
-    "pre",
-    "table",
-    "thead",
-    "tbody",
-    "tfoot",
-    "tr",
-    "th",
-    "td",
-    "a",
-    "span",
-    "div",
-}
-_ALLOWED_ATTRIBUTES = {"a": {"href", "title"}}
 
 # Foundry text enrichers: @UUID[...]{Label}, @Check[type:reflex|dc:22],
 # @Damage[2d6[fire]]. One level of nesting is allowed inside the brackets.
@@ -149,11 +117,17 @@ _KNOWN_LICENCES: dict[str, tuple[str, str, str | None, bool]] = {
 }
 
 
-# ── Text helpers (replace with app.reference.sanitize at merge) ─────────────
+# ── Text ────────────────────────────────────────────────────────────────────
 
 
 def _strip_enrichers(html: str) -> str:
-    """Turn Foundry's ``@Xyz[...]{Label}`` enrichers into readable text."""
+    """Turn Foundry's ``@Xyz[...]{Label}`` enrichers into readable text.
+
+    Runs *before* the shared sanitiser, on the raw HTML, for two reasons: the
+    enrichers are plain text carrying no markup of their own, and markdownify
+    escapes ``[`` — so after conversion the brackets this matches on are no
+    longer there to match.
+    """
     text = _ENRICHER_LABELLED.sub(lambda match: match.group(2), html)
     return _ENRICHER_BARE.sub(
         lambda match: match.group(1)
@@ -164,50 +138,36 @@ def _strip_enrichers(html: str) -> str:
     )
 
 
-def _html_to_md(html: str) -> str:
-    """Sanitise HTML to an allowlist and convert it to Markdown.
+def _to_markdown(html: str) -> str:
+    """Foundry enrichers out, then ``app.reference.sanitize``.
 
-    nh3 drops the *content* of script and style outright (ammonia's default
-    ``clean_content_tags``), so an injected ``<script>`` leaves nothing behind
-    rather than leaking its source as text.
+    ``sanitize.sanitize_markdown`` — not ``sanitize.to_markdown``, which is
+    markdownify alone without the nh3 allowlist in front of it. Descriptions
+    are third-party HTML and this is the point at which a ``<script>`` in one
+    stops existing; the import pipeline sanitises again on the way to the row,
+    but an adapter should not be the reason that second pass matters.
     """
     if not isinstance(html, str) or not html.strip():
         return ""
-    cleaned = nh3.clean(
-        _strip_enrichers(html),
-        tags=_ALLOWED_TAGS,
-        attributes=_ALLOWED_ATTRIBUTES,
-    )
-    markdown = _markdownify(cleaned, heading_style="ATX", bullets="-")
-    return _collapse(markdown)
+    return _collapse(sanitize_markdown(_strip_enrichers(html)))
 
 
 def _collapse(markdown: str) -> str:
+    """Layout only: trailing spaces off, never more than one blank line."""
     lines = [line.rstrip() for line in markdown.splitlines()]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-def _plain(markdown: str) -> str:
-    text = re.sub(r"[*_`>#]|\[|\]|\(|\)", " ", markdown)
-    return re.sub(r"\s+", " ", text).strip()
-
-
 def _summarise(markdown: str) -> str:
-    """One plain-text line, <= 200 chars, from the first paragraph."""
+    """One line from the *first paragraph*, capped by the shared sanitiser.
+
+    Deliberately not ``sanitize_summary`` over the whole body: that flattens
+    everything into one line and would fill a creature's summary with the
+    first two hundred characters of its strikes table. The opening paragraph
+    is the description someone wrote.
+    """
     paragraph = next((part for part in markdown.split("\n\n") if part.strip()), "")
-    text = _plain(paragraph)
-    if len(text) <= _MAX_SUMMARY_CHARS:
-        return text
-    cut = text[: _MAX_SUMMARY_CHARS - 1]
-    if " " in cut:
-        cut = cut[: cut.rindex(" ")]
-    return cut.rstrip(" ,;:.") + "…"
-
-
-def _slugify(value: str) -> str:
-    folded = unicodedata.normalize("NFKD", value or "")
-    ascii_only = folded.encode("ascii", "ignore").decode("ascii").lower()
-    return re.sub(r"[^a-z0-9]+", "-", ascii_only).strip("-")
+    return sanitize_summary(paragraph)
 
 
 def _humanise(value: str) -> str:
@@ -446,7 +406,7 @@ def _render_row(row: dict) -> str:
     detail = as_text(row.get("detail"))
     if detail:
         line = f"{line}, {detail}" if line else detail
-    body = _html_to_md(row.get("html") or "")
+    body = _to_markdown(row.get("html") or "")
     if body:
         return f"{line}\n\n{body}" if line else body
     return line
@@ -525,12 +485,21 @@ class FoundryAdapter:
                 "from Foundry and upload the folder, a zip of it, or the JSON array."
             )
 
-        system_key = _normalise_system_hint(system_hint)
+        hint = _normalise_system_hint(system_hint)
+        system_key = hint
         if system_key is None and systems:
             system_key = systems.most_common(1)[0][0]
 
+        # One list, shared with the record generator: `read` fills in what the
+        # scan learned, the iterator appends what each document costs, and the
+        # pipeline reads it after draining. Appending through `meta.extra` is
+        # why the list is built here rather than returned separately — PackMeta
+        # is frozen, but the dict it holds is not.
+        warnings: list[str] = []
+        _pack_warnings(warnings, hint=hint, systems=systems, documents=documents)
+
         meta = PackMeta(
-            key=_slugify(stem) or "foundry-pack",
+            key=slugify(stem, fallback="foundry-pack"),
             name=_humanise(stem),
             version=None,
             system_key=system_key,
@@ -543,19 +512,54 @@ class FoundryAdapter:
                 "container": container,
                 "documents": documents,
                 "detected_systems": dict(systems),
-                "system_hint": _normalise_system_hint(system_hint),
+                "system_hint": hint,
+                "warnings": warnings,
             },
         )
-        return meta, self._iter_records(path, system_key)
+        return meta, self._iter_records(path, system_key, warnings)
 
     # ── records ─────────────────────────────────────────────────────────────
 
     def _iter_records(
-        self, path: Path, system_key: str | None
+        self, path: Path, system_key: str | None, warnings: list[str]
     ) -> Iterator[NormalizedRecord]:
         mapping = _map_for(system_key)
         for label, doc in _iter_documents(path):
-            yield from _records_for_document(doc, label, mapping)
+            yield from _records_for_document(doc, label, mapping, warnings)
+
+
+def _pack_warnings(
+    warnings: list[str], *, hint: str | None, systems: Counter[str], documents: int
+) -> None:
+    """Say what the whole-pack scan found that a person would want to know."""
+    if hint is None and not systems:
+        _warn(
+            warnings,
+            f"No Foundry game system could be identified, so all {documents} "
+            "documents import as text with no stats. Choose the system "
+            "explicitly if you know it.",
+        )
+    elif len(systems) > 1:
+        seen = ", ".join(f"{key}: {count}" for key, count in systems.most_common())
+        _warn(
+            warnings,
+            f"This pack mixes game systems ({seen}); all of it was read with "
+            f"the {hint or systems.most_common(1)[0][0]} map.",
+        )
+    elif hint is not None and systems and hint not in systems:
+        _warn(
+            warnings,
+            f"Imported as {hint} because that is what was asked for, but the "
+            f"documents look like {systems.most_common(1)[0][0]}.",
+        )
+
+
+def _warn(warnings: list[str], message: str) -> None:
+    """Append *message*, keeping the list to a length a person can read."""
+    if len(warnings) < MAX_WARNINGS:
+        warnings.append(message)
+    elif len(warnings) == MAX_WARNINGS:
+        warnings.append(f"More than {MAX_WARNINGS} warnings; the rest were not listed.")
 
 
 def _licence_block(doc: dict, system_key: str | None) -> dict | None:
@@ -563,22 +567,27 @@ def _licence_block(doc: dict, system_key: str | None) -> dict | None:
 
 
 def _records_for_document(
-    doc: dict, label: str, mapping: Any
+    doc: dict, label: str, mapping: Any, warnings: list[str]
 ) -> Iterator[NormalizedRecord]:
     pages = doc.get("pages")
     if isinstance(pages, list) and pages:
-        yield from _journal_records(doc, pages, label)
+        yield from _journal_records(doc, pages, label, warnings)
         return
-    yield _document_record(doc, label, mapping)
+    yield _document_record(doc, label, mapping, warnings)
 
 
-def _document_record(doc: dict, label: str, mapping: Any) -> NormalizedRecord:
+def _document_record(
+    doc: dict, label: str, mapping: Any, warnings: list[str]
+) -> NormalizedRecord:
     kind = mapping.kind_for(doc)
-    name = as_text(doc.get("name")) or "Untitled"
+    name = as_text(doc.get("name"))
     doc_id = as_text(doc.get("_id"))
-    slug = _slugify(name) or _slugify(doc_id or "") or "entry"
+    if name is None:
+        name = "Untitled"
+        _warn(warnings, f"'{label}' has no name; imported as 'Untitled'.")
+    slug = slugify(name, fallback=slugify(doc_id, fallback="entry"))
 
-    intro = _html_to_md(mapping.description_html(doc, kind))
+    intro = _to_markdown(mapping.description_html(doc, kind))
     body_md = _render_body(intro, mapping.body_sections(doc, kind))
 
     values = mapping.stats_values(doc, kind)
@@ -610,7 +619,9 @@ def _document_record(doc: dict, label: str, mapping: Any) -> NormalizedRecord:
     )
 
 
-def _journal_records(doc: dict, pages: list, label: str) -> Iterator[NormalizedRecord]:
+def _journal_records(
+    doc: dict, pages: list, label: str, warnings: list[str]
+) -> Iterator[NormalizedRecord]:
     """One ``rule`` record per journal page.
 
     A JournalEntry has no ``type`` and no ``system`` block — the text lives on
@@ -619,20 +630,24 @@ def _journal_records(doc: dict, pages: list, label: str) -> Iterator[NormalizedR
     is only their binder.
     """
     journal_name = as_text(doc.get("name")) or "Journal"
-    journal_slug = _slugify(journal_name) or "journal"
+    journal_slug = slugify(journal_name, fallback="journal")
     journal_id = as_text(doc.get("_id"))
 
     for index, page in enumerate(pages):
         if not isinstance(page, dict):
+            _warn(
+                warnings,
+                f"'{label}' page {index + 1} is not an object; it was skipped.",
+            )
             continue
         page_name = as_text(page.get("name")) or f"{journal_name} page {index + 1}"
-        page_slug = _slugify(page_name) or f"page-{index + 1}"
+        page_slug = slugify(page_name, fallback=f"page-{index + 1}")
         slug = (
             page_slug
             if page_slug.startswith(journal_slug)
-            else f"{journal_slug}-{page_slug}"
+            else slugify(f"{journal_slug}-{page_slug}")
         )
-        body_md = _html_to_md(as_text(dig(page, "text", "content")) or "")
+        body_md = _to_markdown(as_text(dig(page, "text", "content")) or "")
         yield NormalizedRecord(
             kind="rule",
             slug=slug,
@@ -694,3 +709,6 @@ def _first_zip_entry_name(head: bytes, suffix: str) -> str | None:
     except UnicodeDecodeError:
         return None
     return name if name.lower().endswith(suffix) else None
+
+
+adapter = FoundryAdapter()

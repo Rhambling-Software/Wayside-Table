@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.reference.adapters import foundry
+from app.reference.adapters import ADAPTERS, detect, foundry, get_adapter
 from app.reference.adapters.base import AdapterError, NormalizedRecord, PackMeta
 from app.reference.adapters.foundry import FoundryAdapter
 from app.services import game_system_service
@@ -80,6 +80,23 @@ def shape(record: NormalizedRecord) -> tuple:
         record.source_ref.get("id"),
         record.licence,
     )
+
+
+# ── registration ────────────────────────────────────────────────────────────
+
+
+def test_the_adapter_is_registered():
+    assert ADAPTERS["foundry"] is foundry.adapter
+    assert get_adapter("foundry").format_id == "foundry"
+    assert isinstance(foundry.adapter, FoundryAdapter)
+
+
+def test_detect_routes_a_foundry_zip_here_not_to_the_native_reader(tmp_path):
+    """A zip of documents must not be claimed by the adapter asked first."""
+    archive = zip_of(PF2E_PACK, tmp_path / "invented.zip")
+    chosen = detect("invented.zip", archive.read_bytes()[:512])
+    assert chosen is not None
+    assert chosen.format_id == "foundry"
 
 
 # ── sniff ───────────────────────────────────────────────────────────────────
@@ -191,6 +208,92 @@ def test_unknown_system_pack_has_no_system_key():
     # must not assume the dataclass is always present.
     assert meta.licence is None
     assert meta.extra["detected_systems"] == {}
+
+
+# ── warnings the pipeline reads after draining ──────────────────────────────
+
+
+def test_a_clean_pack_warns_about_nothing():
+    meta, records = adapter.read(PF2E_PACK)
+    list(records)
+    assert meta.extra["warnings"] == []
+
+
+def test_an_unidentifiable_system_is_warned_about():
+    meta, _ = read_all(UNKNOWN_PACK)
+    assert any(
+        "No Foundry game system could be identified" in warning
+        for warning in meta.extra["warnings"]
+    )
+
+
+def test_a_hint_that_contradicts_the_documents_is_warned_about():
+    meta, _ = read_all(PF2E_PACK, system_hint="dnd5e")
+    assert any("look like pf2e" in warning for warning in meta.extra["warnings"])
+
+
+def test_a_mixed_pack_is_warned_about(tmp_path):
+    mixed = tmp_path / "mixed-pack"
+    mixed.mkdir()
+    for source in list(PF2E_PACK.glob("*.json")) + list(DND5E_PACK.glob("*.json")):
+        (mixed / source.name).write_bytes(source.read_bytes())
+    meta, _ = read_all(mixed)
+    assert meta.system_key == "pf2e"  # 4 documents to 2
+    assert any("mixes game systems" in warning for warning in meta.extra["warnings"])
+
+
+def test_the_iterator_appends_its_own_warnings_to_the_same_list(tmp_path):
+    """The list on `meta.extra` is the one the generator holds, so a warning
+    raised while mapping the last document is still visible afterwards."""
+    path = tmp_path / "nameless.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "_id": "invnameless0001",
+                    "type": "npc",
+                    "system": {"details": {"publication": {"license": "ORC"}}},
+                },
+                {
+                    "_id": "invjournal00001",
+                    "name": "Invented Journal",
+                    "pages": [{"name": "Page", "type": "text", "text": {}}, 7],
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta, records = adapter.read(path)
+    assert meta.extra["warnings"] == []  # nothing known until it is drained
+
+    drained = list(records)
+    assert [record.name for record in drained] == ["Untitled", "Page"]
+    assert meta.extra["warnings"] == [
+        "'nameless.json' has no name; imported as 'Untitled'.",
+        "'nameless.json' page 2 is not an object; it was skipped.",
+    ]
+
+
+def test_the_warning_list_is_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr(foundry, "MAX_WARNINGS", 3)
+    path = tmp_path / "nameless.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "_id": f"invnameless{n:04d}",
+                    "system": {"details": {"publication": {"license": "ORC"}}},
+                }
+                for n in range(20)
+            ]
+        ),
+        encoding="utf-8",
+    )
+    meta, records = adapter.read(path)
+    list(records)
+    warnings = meta.extra["warnings"]
+    assert len(warnings) == 4
+    assert warnings[-1] == "More than 3 warnings; the rest were not listed."
 
 
 # ── pf2e records ────────────────────────────────────────────────────────────
@@ -350,7 +453,9 @@ def test_pf2e_condition_maps_to_a_condition_record():
     # "common" is the unmarked default in PF2e, so it is not indexed as a trait.
     assert condition.traits == ["mental"]
     assert "status penalty" in condition.body_md
-    assert "- The condition ends when you spend a full minute" in condition.body_md
+    # `*` not `-`: the bullet character is markdownify's default and belongs to
+    # `app.reference.sanitize`, which every adapter's text now goes through.
+    assert "* The condition ends when you spend a full minute" in condition.body_md
 
 
 def test_pf2e_spell_maps_to_a_spell_record_with_a_rank():

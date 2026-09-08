@@ -745,8 +745,12 @@ async def test_the_formats_endpoint_lists_the_registered_adapters(
     resp = await gm_client.get("/api/content-packs/formats")
     assert resp.status_code == 200
     formats = resp.json()
-    assert [entry["id"] for entry in formats] == ["questboard"]
-    assert ".qbpack" in formats[0]["extensions"]
+    # Whatever is registered, in DETECT_ORDER — not import order (#553 §2).
+    # Lanes 3 and 4 append fivetools, orcbrew and open5e to this list.
+    assert [entry["id"] for entry in formats] == ["questboard", "foundry"]
+    by_id = {entry["id"]: entry for entry in formats}
+    assert ".qbpack" in by_id["questboard"]["extensions"]
+    assert ".zip" in by_id["foundry"]["extensions"]
 
 
 async def test_listing_instance_packs(admin_client: AsyncClient, game_systems):
