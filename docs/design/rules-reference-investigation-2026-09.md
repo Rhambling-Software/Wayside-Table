@@ -8,6 +8,20 @@ says why.
 
 ## Summary
 
+> **Direction change, 2026-09-08 (owner's decision).** After reviewing this
+> report the owner chose an **importer-first** design: Quest Board ships no
+> game content; people load content they have, in formats already in use
+> (Foundry VTT documents for every system they play, 5etools JSON, Dungeon
+> Master's Vault `.orcbrew`, Open5e JSON, and a native Quest Board format that
+> doubles as the export format), affirming at import that they may. Starter
+> packs built from ORC and CC-BY sources are published as release assets and
+> fetched on request, never bundled. A host can act on rightsholder notices
+> (#555). Sections 3.1 and 4 below are superseded by
+> **`content-packs-spec.md`**, which is the contract for phase 1; everything
+> else here (what exists, the licence findings, the surfaces, the search
+> design, "ask the rules") stands.
+
+
 - **Bundle a licensed snapshot; search it locally; never depend on a third
   party at the table.** Pathfinder 2e's remaster line is under the ORC
   licence and D&D's SRD 5.1 and 5.2.1 are under CC-BY-4.0. Both allow
