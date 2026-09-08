@@ -61,8 +61,12 @@ def kind_for(doc: dict) -> str:
 
 
 def licence_block(doc: dict) -> dict | None:
-    for key in ("publication", "source"):
-        block = dig(doc, "system", key)
+    # Both places the pf2e system uses (items at the top of `system`, actors
+    # under `details`) are checked here too: a document whose system we failed
+    # to recognise may still declare a licence, and losing it is worse than
+    # looking in one extra place.
+    for path in (("publication",), ("details", "publication"), ("source",)):
+        block = dig(doc, "system", *path)
         if isinstance(block, dict):
             return block
     return None

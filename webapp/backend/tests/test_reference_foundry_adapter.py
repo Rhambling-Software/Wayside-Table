@@ -143,9 +143,9 @@ def test_pf2e_folder_reads_as_a_pf2e_pack():
     assert meta.source_format == "foundry"
     assert meta.language == "en"
     assert meta.extra["container"] == "directory"
-    # 3 documents + a two-page journal.
-    assert meta.extra["documents"] == 4
-    assert len(records) == 5
+    # 4 documents + a two-page journal.
+    assert meta.extra["documents"] == 5
+    assert len(records) == 6
 
 
 def test_pack_licence_is_the_most_common_record_licence():
@@ -154,7 +154,7 @@ def test_pack_licence_is_the_most_common_record_licence():
     assert meta.licence.id == "orc"
     assert meta.licence.name == "ORC License"
     assert meta.licence.redistributable is True
-    # Two of the three ORC records name the Bestiary; the vote picks it.
+    # Two of the four ORC records name the Bestiary; the vote picks it.
     assert meta.licence.notice == "Invented Bestiary of the Tangle"
 
 
@@ -171,7 +171,7 @@ def test_system_hint_overrides_the_inferred_system():
     """An explicit hint wins: the importer asked, the shapes only guessed."""
     meta, records = read_all(PF2E_PACK, system_hint="dnd5e")
     assert meta.system_key == "dnd5e"
-    assert meta.extra["detected_systems"] == {"pf2e": 3}
+    assert meta.extra["detected_systems"] == {"pf2e": 4}
     creature = by_name(records)["Bramblewisp Stalker"]
     # Read through the wrong map only what the two systems genuinely share
     # survives (AC and HP live at the same path and mean the same thing). The
@@ -186,6 +186,9 @@ def test_system_hint_overrides_the_inferred_system():
 def test_unknown_system_pack_has_no_system_key():
     meta, _ = read_all(UNKNOWN_PACK)
     assert meta.system_key is None
+    # A pack that declares nothing gets licence=None rather than an invented
+    # "unknown" Licence — the import pipeline stores it as a null jsonb, so it
+    # must not assume the dataclass is always present.
     assert meta.licence is None
     assert meta.extra["detected_systems"] == {}
 
@@ -281,6 +284,59 @@ def test_pf2e_creature_extra_keeps_the_unmapped_source():
     assert extra["system"]["details"]["languages"] == {"value": ["sylvan"]}
     assert extra["system"]["resources"]["focus"] == {"value": 0, "max": 0}
     assert "publication" not in extra["system"]
+
+
+def test_pf2e_actor_declares_its_licence_under_details():
+    """An actor keeps `publication` at ``system.details.publication``; only an
+    item keeps it at the top of ``system``. Reading just the item shape leaves
+    every creature in a Monster Core-style pack with no licence, which is the
+    one field a content pack cannot afford to lose."""
+    _, records = read_all(PF2E_PACK)
+    warden = by_name(records)["Cairnlight Warden"]
+
+    assert warden.kind == "creature"
+    assert warden.level == 6.0
+    assert warden.licence is not None
+    assert warden.licence.id == "orc"
+    assert warden.licence.name == "ORC License"
+    assert warden.licence.redistributable is True
+    assert warden.licence.notice == "Invented Codex of Standing Stones"
+    assert warden.extra["publication"]["license"] == "ORC"
+
+
+def test_pf2e_actor_publication_under_details_is_pf2e_evidence(tmp_path):
+    """The same block is also what identifies the system, so a bare actor with
+    no other pf2e-shaped field is still recognised."""
+    path = tmp_path / "bare.json"
+    path.write_text(
+        json.dumps(
+            {
+                "_id": "invbareactor001",
+                "name": "Bare Warden",
+                "type": "npc",
+                "system": {
+                    "details": {"publication": {"title": "Invented", "license": "ORC"}}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    meta, records = read_all(path)
+    assert meta.system_key == "pf2e"
+    assert records[0].licence.id == "orc"
+
+
+def test_pf2e_actor_stats_survive_the_details_shaped_document():
+    _, records = read_all(PF2E_PACK)
+    warden = by_name(records)["Cairnlight Warden"]
+
+    assert warden.stats["values"]["armor_class"] == 23
+    assert warden.stats["values"]["creature_level"] == 6
+    assert warden.stats["values"]["size"] == "Medium"
+    assert warden.stats["values"]["intelligence"] == -2
+    assert warden.stats["values"]["speed"] == "20 feet"
+    # No embedded items: the body is the description and nothing else.
+    assert "##" not in warden.body_md
 
 
 def test_pf2e_condition_maps_to_a_condition_record():

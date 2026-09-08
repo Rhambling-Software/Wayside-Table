@@ -67,9 +67,23 @@ def kind_for(doc: dict) -> str:
 
 
 def licence_block(doc: dict) -> dict | None:
-    """Return the block carrying the per-record licence declaration."""
-    for key in ("publication", "source"):
-        block = dig(doc, "system", key)
+    """Return the block carrying the per-record licence declaration.
+
+    The pf2e system does not put it in one place. **Items** carry it at
+    ``system.publication``; **actors** carry it at
+    ``system.details.publication`` — so reading only the item shape leaves
+    every creature in a Monster Core-style pack with no licence at all, which
+    is the one field a content pack cannot afford to lose. The pre-remaster
+    name for both was ``source``, kept here because a self-hoster's export may
+    predate it.
+    """
+    for path in (
+        ("publication",),
+        ("details", "publication"),
+        ("source",),
+        ("details", "source"),
+    ):
+        block = dig(doc, "system", *path)
         if isinstance(block, dict):
             return block
     return None

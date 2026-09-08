@@ -289,7 +289,10 @@ def _detect_system(doc: dict) -> str | None:
 
     if isinstance(details.get("level"), dict) and "rarity" in traits:
         return "pf2e"
-    if isinstance(system.get("publication"), dict):
+    # Items declare it at the top of `system`, actors under `details`.
+    if isinstance(system.get("publication"), dict) or isinstance(
+        details.get("publication"), dict
+    ):
         return "pf2e"
     if "publicNotes" in details or isinstance(system.get("perception"), dict):
         return "pf2e"

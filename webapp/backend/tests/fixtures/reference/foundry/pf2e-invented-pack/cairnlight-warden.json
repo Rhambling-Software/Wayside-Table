@@ -1,0 +1,40 @@
+{
+  "_id": "invpf2ecreature02",
+  "name": "Cairnlight Warden",
+  "type": "npc",
+  "img": "systems/pf2e/icons/default-icons/npc.svg",
+  "system": {
+    "abilities": {
+      "str": { "mod": 4 },
+      "dex": { "mod": 1 },
+      "con": { "mod": 5 },
+      "int": { "mod": -2 },
+      "wis": { "mod": 3 },
+      "cha": { "mod": 0 }
+    },
+    "attributes": {
+      "ac": { "value": 23, "details": "" },
+      "hp": { "value": 95, "max": 95, "temp": 0, "details": "" },
+      "speed": { "value": 20, "otherSpeeds": [] }
+    },
+    "perception": { "mod": 14, "senses": [{ "type": "tremorsense" }] },
+    "details": {
+      "level": { "value": 6 },
+      "publicNotes": "<p>A warden is the light a cairn keeps for the people who built it. It stands where the stones stand and steps down only when one is moved.</p>",
+      "publication": {
+        "title": "Invented Codex of Standing Stones",
+        "license": "ORC",
+        "remaster": true,
+        "authors": "Quest Board fixtures"
+      },
+      "languages": { "value": [] }
+    },
+    "traits": {
+      "value": ["earth", "spirit"],
+      "rarity": "common",
+      "size": { "value": "med" }
+    }
+  },
+  "items": [],
+  "flags": {}
+}
