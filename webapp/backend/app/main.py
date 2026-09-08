@@ -35,6 +35,7 @@ from app.routers import (
     bot,
     calendar,
     campaigns,
+    content_notices,
     content_packs,
     game_systems,
     invites,
@@ -168,6 +169,7 @@ app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
 # and the campaign-scoped routes are three segments deep where that router's
 # widest pattern is two.
 app.include_router(content_packs.router, prefix="/api")
+app.include_router(content_notices.router, prefix="/api")
 app.include_router(sessions.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 app.include_router(series.router, prefix="/api", tags=["series"])

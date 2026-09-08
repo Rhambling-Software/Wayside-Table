@@ -32,8 +32,15 @@ def _scripts() -> ScriptDirectory:
 
 
 def test_there_is_exactly_one_head():
+    """Whatever the head is, there is one of it.
+
+    The identity of the head moves every time a migration lands — ``#555``
+    chained ``2d3e4f5a6b7c`` onto this one — so what this asserts is the
+    property that actually matters, that no two branches introduced a second.
+    ``tests/test_content_notices.py`` pins the current tip.
+    """
     heads = list(_scripts().get_heads())
-    assert heads == ["1c2d3e4f5a6b"], heads
+    assert len(heads) == 1, heads
 
 
 def test_the_content_packs_migration_chains_on_the_previous_head():

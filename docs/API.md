@@ -29,6 +29,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Calendar](#calendar)
 - [Admin](#admin)
 - [Content Packs](#content-packs)
+- [Rightsholder Notices](#rightsholder-notices)
 - [Bot API](#bot-api)
 - [Health](#health)
 - [Error Responses](#error-responses)
@@ -2583,6 +2584,207 @@ Export one of this campaign's packs as a native `.qbpack`. **GM only.**
 Withholding works exactly as for the admin export.
 
 **Response `200`:** `application/zip`.
+
+---
+
+## Rightsholder Notices
+
+The operator's file of claims made about imported content, and the actions
+taken on them (#555). Quest Board records and applies; it decides nothing. No
+endpoint here disables anything by itself, none judges a claim or a
+counter-notice, and applying an action does not close a notice. See
+**docs/OPERATIONS.md → Handling a rightsholder notice** for what an operator
+does with these.
+
+Everything under `/api/admin/content-notices` is **admin only** — a notice
+carries the reporter's name and contact details. The one open route is
+`GET /api/content-packs/notice-contact`.
+
+A `Notice` object:
+
+```json
+{
+  "id": "uuid",
+  "reporter_name": "string",
+  "reporter_organisation": "string | null",
+  "reporter_contact": "string",
+  "claim": "string",
+  "targets": { "pack_ids": ["uuid"], "record_ids": ["uuid"], "text": "string" },
+  "received_at": "datetime",
+  "status": "received | reviewing | actioned | rejected | counter-noticed",
+  "reviewer_id": "uuid | null",
+  "actioned_at": "datetime | null",
+  "actions_taken": [ { "op": "disable", "pack_id": "uuid", "pack_name": "string", "scope": "instance", "campaign_id": null, "imported_by": "uuid | null", "records_removed": 0, "status_detail": "string | null", "at": "datetime", "actor_id": "uuid | null", "notice_id": "uuid" } ],
+  "notes": "string | null",
+  "counter_notice": { "received_at": "datetime | null", "from": "string", "body": "string" },
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+`targets` is free-form on purpose: the ids in it are **not** checked against the
+tables, because a notice may name content that has already gone and refusing to
+file it would be the wrong answer to a letter that has already arrived.
+
+---
+
+### `GET /api/content-packs/notice-contact`
+
+Where a rightsholder should write about content on this instance. Readable by
+**any authenticated user**, so a licences page can print it.
+
+**Response `200`:**
+```json
+{
+  "name": "The operator of this Quest Board",
+  "email": "notices@example.org",
+  "url": "https://example.org/licences",
+  "postal_address": "",
+  "instructions": "Say which pack, and how we can check.",
+  "is_set": true
+}
+```
+
+Every field is `""` and `is_set` is `false` until an administrator publishes
+one. Quest Board never sends mail here and never validates it; it is a string
+the operator chose to publish.
+
+---
+
+### `PUT /api/admin/content-notices/contact`
+
+Publish the notice contact. **Admin only.** Sending `{}` withdraws it.
+
+**Request body:** any of `name`, `email`, `url`, `postal_address`,
+`instructions`. Missing fields are stored empty — this is a replace, not a
+merge.
+
+**Response `200`:** As `GET /api/content-packs/notice-contact`.
+
+---
+
+### `POST /api/admin/content-notices`
+
+File a notice. **Admin only.** Recording it commits the operator to nothing —
+no content changes and no status moves.
+
+**Request body:**
+```json
+{
+  "reporter_name": "string",
+  "reporter_organisation": "string | null",
+  "reporter_contact": "string",
+  "claim": "string",
+  "targets": { "pack_ids": [], "record_ids": [], "text": "string" },
+  "received_at": "datetime | null",
+  "notes": "string | null"
+}
+```
+
+`received_at` defaults to now; a value without a UTC offset is read as UTC.
+
+**Response `201`:** A `Notice` with `status: "received"` and `actions_taken: []`.
+
+---
+
+### `GET /api/admin/content-notices`
+
+Notices, most recently received first. **Admin only.**
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `status` | string | No | One of the five statuses |
+| `limit` | integer | No | 1–500, default 200 |
+
+**Response `200`:** Array of `Notice`.
+
+**Error responses:**
+- `400` — `status` is not one of the five
+
+---
+
+### `GET /api/admin/content-notices/{notice_id}`
+
+One notice, with everything done about it so far. **Admin only.**
+
+**Response `200`:** A `Notice`.
+
+---
+
+### `PATCH /api/admin/content-notices/{notice_id}`
+
+Move a notice along. **Admin only.** Only the fields actually sent are applied:
+`null` clears a field, an absent key leaves it alone.
+
+**Request body:** any of `status`, `notes`, `counter_notice`, `reviewer_id`.
+
+No transition is validated. There is no order for `reviewing`, `rejected` and
+`counter-noticed` that would hold in every jurisdiction, so the software does
+not impose one.
+
+**Response `200`:** The updated `Notice`.
+
+**Error responses:**
+- `400` — `status` is not one of the five, or `reviewer_id` names no user
+
+---
+
+### `POST /api/admin/content-notices/{notice_id}/actions`
+
+Act on a notice, across **every scope on the instance** — an instance pack, a
+campaign's pack in any campaign, or individual records in either. **Admin
+only.**
+
+**Request body:**
+```json
+{
+  "actions": [
+    { "op": "disable", "pack_id": "uuid" },
+    { "op": "remove_records", "pack_id": "uuid", "record_ids": ["uuid"] }
+  ]
+}
+```
+
+| `op` | Effect |
+|---|---|
+| `disable` | Takes the pack out of every search result and record fetch immediately. Reversible. |
+| `enable` | Puts a disabled pack back. |
+| `remove_pack` | Deletes the pack and every record in it. **Final.** |
+| `remove_records` | Deletes the named records and recounts the pack. **Final.** |
+
+`remove_records` takes at most 1000 ids in one action, and they must all belong
+to one pack; a `pack_id` alongside them is checked as a guard, not applied as a
+filter.
+
+Three things happen for every action:
+
+- an **audit row** is written carrying `notice_id`, the pack's scope, key,
+  `imported_by` and the affirmation version — so the log answers "why did this
+  go?" after the pack itself no longer exists;
+- the pack's **`status_detail`** is set to a message naming the notice and the
+  affirmation that importer made, e.g. *"Disabled on 2026-09-08 following
+  rightsholder notice 0f3b…. The affirmation you made at import (version
+  2026-09) noted that the operator may remove content on such a request."*
+  `remove_pack` is the exception: there is no row left to carry a message;
+- the notice's `actions_taken` grows and `actioned_at` is set.
+
+The notice's **`status` is not changed.** Whether having acted answers the
+claim is the operator's judgement, made with a `PATCH`.
+
+The batch is **all-or-nothing**: if any action fails, none of them is applied.
+
+**Response `200`:**
+```json
+{ "notice": { "…": "the updated Notice" }, "results": [ { "…": "one entry per applied action" } ] }
+```
+
+**Error responses:**
+- `400` — unknown `op`, a missing `pack_id`, no record ids, more than 1000 of
+  them, or records spanning more than one pack
+- `404` — the notice, a named pack, or every named record does not exist
+- `422` — `actions` is empty
 
 ---
 
