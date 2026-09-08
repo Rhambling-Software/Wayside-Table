@@ -462,11 +462,42 @@ async def normalise(
         )
         outcome.by_kind[kind] = outcome.by_kind.get(kind, 0) + 1
 
+    _collect_adapter_warnings(outcome, meta)
+
     if not outcome.rows:
         raise PackImportError(
             "This file was read successfully but contains no records."
         )
     return outcome
+
+
+def _collect_adapter_warnings(outcome: NormalisedPack, meta: PackMeta) -> None:
+    """Fold the adapter's own warnings into *outcome*'s.
+
+    An adapter reports what it could not map — a 5etools array it has no kind
+    for, an ``.orcbrew`` monster whose armour class is a sentence — by appending
+    to ``meta.extra["warnings"]``. That list is the *same object* the record
+    iterator appends to as it is consumed, which is why this runs after the walk
+    above and not before: called earlier it would collect whatever the adapter
+    had noticed while reading the header, which is usually nothing.
+
+    De-duplicated because the interesting adapter warnings are per-content-type
+    rather than per-record, and a file with the same defect in two arrays should
+    say so once. The de-duplication is best-effort: past
+    :data:`MAX_WARNINGS` the stored list is no longer the full set, so a
+    repeat of a message that was counted but not kept will be stored again.
+    That is the harmless direction to be wrong in.
+    """
+    reported = meta.extra.get("warnings") if isinstance(meta.extra, dict) else None
+    if not isinstance(reported, (list, tuple)):
+        return
+    seen = set(outcome.warnings)
+    for message in reported:
+        text = str(message).strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        _warn(outcome, text)
 
 
 def _warn(outcome: NormalisedPack, message: str) -> None:

@@ -1,0 +1,142 @@
+{
+  "_meta": {
+    "sources": [
+      {
+        "json": "HollowFen",
+        "abbreviation": "HF",
+        "full": "The Hollow Fen Compendium",
+        "version": "1.2.0",
+        "url": "https://example.invalid/hollow-fen",
+        "authors": ["Nell Ardwick", "Piet Vossberg"]
+      }
+    ],
+    "dateAdded": 1710000000,
+    "edition": "classic"
+  },
+  "monster": [
+    {
+      "name": "Fen Lurker",
+      "source": "HollowFen",
+      "size": ["L"],
+      "type": { "type": "aberration", "tags": ["reed-born"] },
+      "alignment": ["C", "E"],
+      "ac": [{ "ac": 15, "from": ["knotted reed plate"] }],
+      "hp": { "average": 76, "formula": "9d10 + 27" },
+      "speed": {
+        "walk": 20,
+        "swim": 40,
+        "climb": { "number": 20, "condition": "on reed stalks only" }
+      },
+      "str": 18,
+      "dex": 12,
+      "con": 17,
+      "int": 6,
+      "wis": 13,
+      "cha": 5,
+      "cr": "5",
+      "environment": ["swamp"],
+      "senses": ["tremorsense 30 ft."],
+      "trait": [
+        {
+          "name": "Reed Shroud",
+          "entries": [
+            "While the lurker is in reeds or standing water it can take the Hide action even when only lightly obscured."
+          ]
+        }
+      ],
+      "action": [
+        {
+          "name": "Drag Under",
+          "entries": [
+            "{@atk mw} {@hit 7} to hit, reach 10 ft., one target. {@h}13 ({@damage 2d8+4}) bludgeoning damage, and the target must succeed on a {@dc 14} Strength saving throw or be {@condition grappled}."
+          ]
+        }
+      ],
+      "bonus": [
+        {
+          "name": "Sink",
+          "entries": [
+            "The lurker sinks into soft ground, gaining half cover until the start of its next turn."
+          ]
+        }
+      ],
+      "reaction": [
+        {
+          "name": "Reed Snap",
+          "entries": [
+            "When a creature the lurker can see ends its move within 10 feet, the lurker may push it 5 feet."
+          ]
+        }
+      ],
+      "legendary": [
+        {
+          "name": "Silt Cloud",
+          "entries": [
+            "The water within 15 feet of the lurker becomes heavily obscured until the end of its next turn."
+          ]
+        }
+      ]
+    }
+  ],
+  "spell": [
+    {
+      "name": "Marsh Cinder",
+      "source": "HollowFen",
+      "level": 2,
+      "school": "V",
+      "time": [{ "number": 1, "unit": "action" }],
+      "range": { "type": "point", "distance": { "type": "feet", "amount": 60 } },
+      "components": { "v": true, "s": true, "m": "a scrap of dried peat" },
+      "duration": [{ "type": "timed", "duration": { "type": "round", "amount": 1 } }],
+      "entries": [
+        "A knot of smouldering peat streaks to a point you can see within range. Each creature within 5 feet of that point takes {@damage 3d6} fire damage, or half as much on a successful {@dc 13} Dexterity saving throw.",
+        {
+          "type": "entries",
+          "name": "Damp Ground",
+          "entries": [
+            "On waterlogged ground the damage is reduced by {@dice 1d6} before the saving throw is rolled."
+          ]
+        }
+      ],
+      "entriesHigherLevel": [
+        {
+          "type": "entries",
+          "name": "At Higher Levels",
+          "entries": [
+            "When you cast this spell using a slot of 3rd level or higher, the damage increases by {@damage 1d6} for each slot level above 2nd."
+          ]
+        }
+      ]
+    }
+  ],
+  "item": [
+    {
+      "name": "Bogwright Lantern",
+      "source": "HollowFen",
+      "type": "G|HollowFen",
+      "rarity": "uncommon",
+      "reqAttune": true,
+      "weight": 2,
+      "entries": [
+        "While this lantern is lit it sheds dim green light in a 20-foot radius, and creatures that have been submerged within the last hour are outlined by it."
+      ]
+    }
+  ],
+  "variantrule": [
+    {
+      "name": "Sinking Ground",
+      "source": "HollowFen",
+      "ruleType": "V",
+      "entries": [
+        "Fen ground gives way under weight. Any square of open mire counts as difficult terrain, and a creature that ends its turn there begins to sink.",
+        {
+          "type": "list",
+          "items": [
+            "A sinking creature is restrained until it spends half its movement to climb clear.",
+            "A creature that starts its turn restrained this way drops one step further and cannot take reactions."
+          ]
+        }
+      ]
+    }
+  ]
+}

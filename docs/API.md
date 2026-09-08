@@ -2284,8 +2284,15 @@ The formats this instance can read, in detection order.
 
 **Response `200`:**
 ```json
-[ { "id": "questboard", "name": "Quest Board pack", "extensions": [".qbpack", ".json", ".csv"] } ]
+[
+  { "id": "questboard", "name": "Quest Board pack", "extensions": [".qbpack", ".json", ".csv"] },
+  { "id": "foundry", "name": "Foundry VTT", "extensions": [".json", ".zip"] },
+  { "id": "fivetools", "name": "5etools homebrew (JSON)", "extensions": [".json"] },
+  { "id": "orcbrew", "name": "Dungeon Master's Vault homebrew (.orcbrew)", "extensions": [".orcbrew"] }
+]
 ```
+
+The list grows as adapter lanes land; read it rather than hard-coding it.
 
 ---
 

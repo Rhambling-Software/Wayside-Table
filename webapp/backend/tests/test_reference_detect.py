@@ -22,7 +22,10 @@ import pytest
 from app.reference.adapters import detect
 from tests.content_pack_support import creature, json_array_bytes
 
-FOUNDRY_FIXTURES = Path(__file__).parent / "fixtures" / "reference" / "foundry"
+REFERENCE_FIXTURES = Path(__file__).parent / "fixtures" / "reference"
+FOUNDRY_FIXTURES = REFERENCE_FIXTURES / "foundry"
+FIVETOOLS_HOMEBREW = REFERENCE_FIXTURES / "fivetools" / "hollow-fen-homebrew.json"
+ORCBREW_EXPORT = REFERENCE_FIXTURES / "orcbrew" / "thornhollow-reaches.orcbrew"
 
 
 def foundry_array_bytes() -> bytes:
@@ -49,6 +52,20 @@ def detected(payload: bytes, filename: str) -> str | None:
 
 def test_a_foundry_array_goes_to_the_foundry_adapter():
     assert detected(foundry_array_bytes(), "invented-pack.json") == "foundry"
+
+
+def test_a_5etools_homebrew_file_goes_to_the_fivetools_adapter():
+    """A JSON *object* with `_meta`, not an array — but the Foundry reader is
+    asked first and also claims `.json`, so the boundary is worth pinning."""
+    assert detected(FIVETOOLS_HOMEBREW.read_bytes(), "hollow-fen-homebrew.json") == (
+        "fivetools"
+    )
+
+
+def test_an_orcbrew_export_goes_to_the_orcbrew_adapter():
+    assert detected(ORCBREW_EXPORT.read_bytes(), "thornhollow-reaches.orcbrew") == (
+        "orcbrew"
+    )
 
 
 def test_a_native_array_still_goes_to_the_native_adapter():

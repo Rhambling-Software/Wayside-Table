@@ -14,7 +14,10 @@ lane's bug should not stop the four other formats from importing.
 
 from __future__ import annotations
 
-from app.reference.adapters import foundry, questboard
+from app.reference.adapters import fivetools
+from app.reference.adapters import foundry
+from app.reference.adapters import orcbrew
+from app.reference.adapters import questboard
 from app.reference.adapters.base import (
     Adapter,
     AdapterError,
@@ -98,6 +101,11 @@ def list_formats() -> list[dict]:
 
 
 # ── Registrations ────────────────────────────────────────────────────────────
-# One line per format. Lanes 2-4 append theirs here.
+# One line per format, in DETECT_ORDER so the file reads the way detection
+# runs. The order here does not actually decide anything — `detect` and
+# `list_formats` both walk DETECT_ORDER — which is what lets a lane add its
+# line without reasoning about the lines around it.
 register(questboard.adapter)
 register(foundry.adapter)
+register(fivetools.adapter)
+register(orcbrew.adapter)

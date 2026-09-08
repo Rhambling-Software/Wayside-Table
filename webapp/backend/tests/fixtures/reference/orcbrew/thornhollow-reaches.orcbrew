@@ -1,0 +1,68 @@
+{:orcpub.dnd.e5/monsters
+ {:mire-warden
+  {:name "Mire Warden"
+   :option-pack "Thornhollow Reaches"
+   :size :large
+   :type :plant
+   :alignment "neutral"
+   :armor-class 16
+   :hit-points {:die-count 11 :die 10 :modifier 33 :mean 93}
+   :speed "20 ft., swim 30 ft."
+   :str 19
+   :dex 9
+   :con 17
+   :int 5
+   :wis 14
+   :cha 6
+   :challenge 6
+   :saving-throws {:con 6 :wis 5}
+   :skills {:perception 5}
+   :senses "darkvision 60 ft., passive Perception 15"
+   :languages "understands Sylvan but does not speak"
+   :description "A knot of black roots and fen water that stands where a drowned coppice used to be."
+   :traits [{:name "Rooted Stance"
+             :description "The warden cannot be knocked prone while it stands in mud or shallow water."}
+            {:name "Silt Bloom"
+             :description "When the warden takes cold damage, the water within 5 feet of it clouds until the end of its next turn."}]
+   :actions [{:name "Bough Sweep"
+              :description "Melee Weapon Attack: +7 to hit, reach 10 ft., one target. Hit: 15 (2d10 + 4) bludgeoning damage."}
+             {:name "Draw Down"
+              :description "The warden pulls one creature it has grappled 10 feet toward the nearest open water."}]
+   :legendary-actions {:description "The warden can take 2 legendary actions, choosing from the options below."
+                       :actions [{:name "Creep"
+                                  :description "The warden moves up to half its speed without provoking opportunity attacks."}]}}}
+
+ :orcpub.dnd.e5/spells
+ {:lantern-of-silt
+  {:name "Lantern of Silt"
+   :option-pack "Thornhollow Reaches"
+   :level 3
+   :school "conjuration"
+   :casting-time "1 action"
+   :range "90 feet"
+   :duration "Concentration, up to 1 minute"
+   :components {:verbal true :somatic true :material "a thimble of river silt"}
+   :description "A cold green light gathers at a point you choose within range and hangs there, drifting with the current. Creatures that end their turn within 10 feet of the light have their speed halved until the start of their next turn."}}
+
+ :orcpub.dnd.e5/magic-items
+ {:silt-warded-buckler
+  {:name "Silt-Warded Buckler"
+   :option-pack "Thornhollow Reaches"
+   :type "Shield"
+   :rarity "rare"
+   :attunement true
+   :description "While you hold this buckler you may breathe silted water as though it were clean air, and you ignore the effects of shallow mire on your movement."}}
+
+ :orcpub.dnd.e5/feats
+ {:fen-footed
+  {:name "Fen-Footed"
+   :option-pack "Thornhollow Reaches"
+   :description "You ignore difficult terrain created by mud, silt or standing water no deeper than your knee, and you have advantage on checks made to keep your footing on a wet slope."}}
+
+ :orcpub.dnd.e5/races
+ {:thornhollow-kesh
+  {:name "Thornhollow Kesh"
+   :option-pack "Thornhollow Reaches"
+   :size :medium
+   :speed 30
+   :description "A lineage of fen-dwellers with grey, water-shedding skin and a habit of counting aloud when nervous."}}}

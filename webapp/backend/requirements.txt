@@ -47,3 +47,7 @@ python-magic==0.4.27
 # ── Observability ──────────────────────────────────────────────────────────────
 prometheus-client==0.26.0
 sentry-sdk==2.68.1
+
+# ── Content packs ──────────────────────────────────────────────────────────────
+# EDN (Clojure data) parsing, for Dungeon Master's Vault `.orcbrew` imports (#553).
+edn-format==0.8.0
