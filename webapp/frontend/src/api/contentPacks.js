@@ -1,0 +1,193 @@
+/**
+ * Content pack API client (#553, backend in `routers/content_packs.py`).
+ *
+ * Three route families for what is one screen: the reads any signed-in user
+ * may make (`/api/content-packs/…`), the admin's authority over every pack on
+ * the instance (`/api/admin/content-packs/…`), and a GM's authority over their
+ * own campaign's (`/api/campaigns/{id}/content-packs/…`). Which family a call
+ * belongs to is decided here, from `campaignId`, so the component never builds
+ * a path.
+ *
+ * Two shapes of the same import endpoint, and the choice is not cosmetic: a
+ * file goes as multipart (the browser must stream the bytes) and a URL goes as
+ * JSON. The backend parses the request by hand precisely so both are one
+ * endpoint — see `_read_import_request`. Form fields are strings, so `affirmed`
+ * is `"true"` on the multipart path and a real boolean on the JSON one.
+ *
+ * The affirmation travels with *every* import, including a starter pack: an
+ * import that does not carry the current version is refused with a 422 whose
+ * `detail` is `{message, affirmation_version, affirmation_text}` rather than a
+ * string. That is the one place `err.message` is useless (the shared client
+ * puts `detail` in it, and `String({})` is "[object Object]"), so callers read
+ * `err.body.detail` — see `affirmationFromError` below.
+ */
+
+import { request, requestUpload } from "./client.js";
+
+const BASE = "/api/content-packs";
+const ADMIN_BASE = "/api/admin/content-packs";
+
+const campaignBase = (campaignId) => `/api/campaigns/${campaignId}/content-packs`;
+
+/** Admin route for an instance pack, campaign route for a campaign's own. */
+const packBase = (campaignId) => (campaignId ? campaignBase(campaignId) : ADMIN_BASE);
+
+// ── Reads ─────────────────────────────────────────────────────────────────────
+
+/** `{version, text, text_sha256}` — the exact text the server hashes. */
+export const fetchAffirmation = (options = {}) =>
+  request(`${BASE}/affirmation`, options);
+
+/** `[{id, name, extensions}]`, in detection order. */
+export const fetchFormats = (options = {}) => request(`${BASE}/formats`, options);
+
+/** Packs in one scope. `campaignId` is required for campaign scope. */
+export const listPacks = ({ scope = "instance", campaignId = null } = {}, options = {}) => {
+  const params = new URLSearchParams({ scope });
+  if (campaignId) params.set("campaign_id", campaignId);
+  return request(`${BASE}?${params.toString()}`, options);
+};
+
+/**
+ * One pack, including `status` while it is importing.
+ *
+ * Uncached by default, unlike every other read here: this exists to be polled
+ * every 3 s while an import runs, and the shared client's 15 s GET cache would
+ * hand back the same "importing" for five polls running.
+ */
+export const getPack = (packId, { campaignId = null } = {}, options = {}) =>
+  request(`${packBase(campaignId)}/${packId}`, { cache: false, ...options });
+
+// ── Import ────────────────────────────────────────────────────────────────────
+
+/**
+ * The multipart body. `file` is the only field that has to go this way, so it
+ * is the only thing that decides the encoding.
+ */
+function importForm({
+  file,
+  systemKey,
+  format,
+  defaultVisibility,
+  affirmed,
+  affirmationVersion,
+}) {
+  const form = new FormData();
+  form.append("file", file);
+  // Omitted rather than sent empty: the backend reads "" as absent anyway, and
+  // an absent `format` is what asks it to detect.
+  if (systemKey) form.append("system_key", systemKey);
+  if (format) form.append("format", format);
+  if (defaultVisibility) form.append("default_visibility", defaultVisibility);
+  form.append("affirmed", affirmed ? "true" : "false");
+  if (affirmationVersion) form.append("affirmation_version", affirmationVersion);
+  return form;
+}
+
+function importJson({
+  url,
+  systemKey,
+  format,
+  defaultVisibility,
+  affirmed,
+  affirmationVersion,
+}) {
+  const body = { affirmed: Boolean(affirmed) };
+  if (url) body.url = url;
+  if (systemKey) body.system_key = systemKey;
+  if (format) body.format = format;
+  if (defaultVisibility) body.default_visibility = defaultVisibility;
+  if (affirmationVersion) body.affirmation_version = affirmationVersion;
+  return JSON.stringify(body);
+}
+
+/** POST an import to `path`: multipart for a file, JSON for a URL. */
+function postImport(path, params) {
+  if (params.file) {
+    return requestUpload(path, importForm(params), {
+      errorMessage: "Import failed",
+    });
+  }
+  return request(path, {
+    method: "POST",
+    body: importJson(params),
+    errorMessage: "Import failed",
+  });
+}
+
+/** Import an instance-scope pack. Admin only. Returns `{pack, warnings, mode}`. */
+export const importInstancePack = (params) => postImport(ADMIN_BASE, params);
+
+/** Import a pack visible only in one campaign. That campaign's GM only. */
+export const importCampaignPack = (campaignId, params) =>
+  postImport(campaignBase(campaignId), params);
+
+// ── Pack actions ──────────────────────────────────────────────────────────────
+
+export const deletePack = (packId, { campaignId = null } = {}) =>
+  request(`${packBase(campaignId)}/${packId}`, {
+    method: "DELETE",
+    responseType: "none",
+  });
+
+/**
+ * Take a pack out of every search result, keeping its rows and recording why.
+ *
+ * Admin only, and admin-routed for a campaign pack too — there is deliberately
+ * no GM-scoped disable: this is the answer to a rightsholder's notice, and the
+ * host is who answers it.
+ */
+export const disablePack = (packId, reason = "") =>
+  request(`${ADMIN_BASE}/${packId}/disable`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+
+export const enablePack = (packId) =>
+  request(`${ADMIN_BASE}/${packId}/enable`, { method: "POST" });
+
+/**
+ * The export URL, not the bytes.
+ *
+ * A download has to be a navigation: the response is a zip with a
+ * `Content-Disposition` filename, and fetching it into memory to re-offer it
+ * as a blob would throw that filename away and buffer up to 50 MiB for
+ * nothing.
+ */
+export const exportPackUrl = (packId, { campaignId = null } = {}) =>
+  `${packBase(campaignId)}/${packId}/export`;
+
+// ── Starters ──────────────────────────────────────────────────────────────────
+
+/** `[{key, name, system_key, licence, url, description}]`. Empty is normal. */
+export const listStarters = (options = {}) => request(`${ADMIN_BASE}/starters`, options);
+
+/** Fetch and import a starter. The affirmation is still required. */
+export const importStarter = (starterKey, { affirmed, affirmationVersion } = {}) =>
+  request(`${ADMIN_BASE}/starters/${encodeURIComponent(starterKey)}`, {
+    method: "POST",
+    body: JSON.stringify({
+      affirmed: Boolean(affirmed),
+      affirmation_version: affirmationVersion ?? null,
+    }),
+    errorMessage: "Import failed",
+  });
+
+// ── Errors ────────────────────────────────────────────────────────────────────
+
+/**
+ * The affirmation carried by a 422, or null for any other failure.
+ *
+ * The server refuses a stale or missing affirmation with the *current* text in
+ * the body, which is what lets the form re-arm with wording nobody had to
+ * hard-code here.
+ */
+export function affirmationFromError(err) {
+  const detail = err?.status === 422 ? err?.body?.detail : null;
+  if (!detail || typeof detail !== "object" || !detail.affirmation_text) return null;
+  return {
+    version: detail.affirmation_version,
+    text: detail.affirmation_text,
+    message: detail.message || "Read the affirmation again and confirm.",
+  };
+}

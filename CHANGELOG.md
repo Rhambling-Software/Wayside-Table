@@ -81,19 +81,39 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   withheld. This first slice reads Quest Board's own format in three shapes: a
   `.qbpack` archive, a plain JSON array of records, and a CSV you can write in a
   spreadsheet (`kind,name,level,traits,summary,body`). A reader for Open5e
-  follows. A campaign's own version of a
-  creature ranks above the instance-wide one of the same name and both are
-  shown, each saying which pack it came from; a GM's records stay GM-only until
-  they say otherwise. **Operators:** an administrator can disable any pack on
-  the instance — a campaign's included — which removes it from every search
-  immediately while keeping the rows, and can remove it outright; both actions,
-  and every import and export, are written to the audit log. Descriptions
-  imported as HTML are sanitised before they are stored, so nothing executable
-  survives an import. New migration `1c2d3e4f5a6b` adds `content_packs` and
-  `reference_entries`; the backend gains two dependencies, `nh3` and
-  `markdownify`. Full format reference in `docs/CONTENT-PACKS.md`. The screens
-  that drive it land with the v4.4.0 interface work; the API is documented in
-  `docs/API.md` in the meantime.
+  follows. A campaign's own version of a creature ranks above the instance-wide
+  one of the same name and both are shown, each saying which pack it came from;
+  a GM's records stay GM-only until they say otherwise. **Operators:** an
+  administrator can disable any pack on the instance — a campaign's included —
+  which removes it from every search immediately while keeping the rows, and can
+  remove it outright; both actions, and every import and export, are written to
+  the audit log. Descriptions imported as HTML are sanitised before they are
+  stored, so nothing executable survives an import. New migration
+  `1c2d3e4f5a6b` adds `content_packs` and `reference_entries`; the backend gains
+  two dependencies, `nh3` and `markdownify`. Full format reference in
+  `docs/CONTENT-PACKS.md`. The screen that drives it is the next entry; the
+  player-facing search lands with the v4.4.0 interface work, and the API is
+  documented in `docs/API.md`.
+
+- **[webapp] A screen for loading content packs, and for the promise you make
+  when you do** (#553). Administrators get a **Content packs** tab in Admin for
+  the packs the whole instance can search; a GM gets a **Content packs** panel
+  on their campaign page for that campaign's own. Both take a file or a URL,
+  let you name the game system and the format (or leave it to detect), and say
+  who imported each pack, when, what is in it, and under what licence — with
+  the licence's own notice one click away, because that text is attribution the
+  licence requires be carried. The affirmation you agree to is fetched from the
+  server and shown word for word rather than copied into the app, the box is
+  unticked again after every import because affirming is per pack and not per
+  visit, and if the wording changes while the page is open the server sends the
+  new text back and the box asks again. A pack too large to import in one
+  request reports its progress with a clock on it and updates itself when it
+  finishes; warnings from an import are shown rather than counted. Export is a
+  download link, and removing a pack asks first and names how many records go
+  with it. **Operators:** disabling and re-enabling a pack stay administrator
+  actions on both scopes — a GM can see that one of their packs was disabled
+  and why, and can remove it, but putting it back is the host's call, since
+  disabling is how a rightsholder's notice gets answered.
 
 **Fixed**
 

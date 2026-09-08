@@ -13,6 +13,7 @@ import { Link, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import AdminAiUsage from "../components/AdminAiUsage.jsx";
 import AdminHardwareProfile from "../components/AdminHardwareProfile.jsx";
+import ContentPacks from "../components/ContentPacks.jsx";
 import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../api/auth.js";
 import { importCampaign } from "../api/campaigns.js";
 import {
@@ -36,6 +37,7 @@ import {
   updateRetentionPolicy,
 } from "../api/sessions.js";
 import { fetchAiCapabilities, fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
+import { CONTENT_PACKS } from "../vocabulary.js";
 
 function fmt(iso) {
   if (!iso) return "Never";
@@ -2178,7 +2180,15 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "retention" | "recordings" | "backup" | "lore" | "import" | "auditlog"
+  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "retention" | "recordings" | "backup" | "lore" | "packs" | "import" | "auditlog"
+
+  // Who imported a content pack, by id (#553). The pack API returns
+  // `imported_by` as a bare uuid, and this page has already fetched every
+  // account on the instance — so the names are free here, and would be a
+  // second request anywhere else.
+  const importerNames = Object.fromEntries(
+    users.map((u) => [u.id, u.effective_display_name]),
+  );
 
   // Delete user (#117)
   const [deleteTarget, setDeleteTarget] = useState(null); // user obj or null
@@ -2266,7 +2276,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Wiki pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Wiki pipeline"], ["packs", CONTENT_PACKS], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -2415,6 +2425,14 @@ export default function Admin() {
         {activeTab === "lore" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <LorePipelineSection />
+          </div>
+        )}
+
+        {/* Content packs tab (#553) — instance scope: the packs every campaign
+            on this instance can search. A campaign's own are on its page. */}
+        {activeTab === "packs" && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <ContentPacks scope="instance" isAdmin importerNames={importerNames} />
           </div>
         )}
 

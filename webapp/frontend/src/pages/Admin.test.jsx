@@ -67,6 +67,31 @@ vi.mock("../api/users.js", () => ({
   testWhisper: vi.fn(),
 }));
 
+// The Content packs tab (#553). Its own behaviour is covered in
+// ContentPacks.test.jsx; here the module only has to resolve, or opening the
+// tab fails inside an unrelated component.
+vi.mock("../api/contentPacks.js", () => ({
+  affirmationFromError: vi.fn(() => null),
+  deletePack: vi.fn(),
+  disablePack: vi.fn(),
+  enablePack: vi.fn(),
+  exportPackUrl: vi.fn(() => "/api/admin/content-packs/pack-1/export"),
+  fetchAffirmation: vi.fn(() =>
+    Promise.resolve({ version: "2026-09", text: "I confirm…", text_sha256: "x" }),
+  ),
+  fetchFormats: vi.fn(() => Promise.resolve([])),
+  getPack: vi.fn(),
+  importCampaignPack: vi.fn(),
+  importInstancePack: vi.fn(),
+  importStarter: vi.fn(),
+  listPacks: vi.fn(() => Promise.resolve([])),
+  listStarters: vi.fn(() => Promise.resolve([])),
+}));
+
+vi.mock("../api/gameSystems.js", () => ({
+  fetchGameSystems: vi.fn(() => Promise.resolve([])),
+}));
+
 function buildUser(overrides = {}) {
   return {
     id: "user-2",
@@ -214,6 +239,27 @@ describe("Admin", () => {
 
     expect(await screen.findByText(/sole GM of: Lost Mines/)).toBeInTheDocument();
     expect(screen.getByText("alice@example.com")).toBeInTheDocument();
+  });
+
+  // ── Content packs tab (#553) ───────────────────────────────────────────────
+
+  it("opens instance-scope content packs, starters included", async () => {
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Content packs" }));
+
+    const packsApi = await import("../api/contentPacks.js");
+    expect(packsApi.listPacks).toHaveBeenCalledWith(
+      { scope: "instance", campaignId: null },
+      expect.anything(),
+    );
+    // Starters are an instance action, so they belong on this tab and nowhere
+    // else. Empty is the normal state until a release publishes one.
+    expect(await screen.findByText("Starter packs")).toBeInTheDocument();
+    expect(
+      screen.getByText("No starter packs are available yet."),
+    ).toBeInTheDocument();
   });
 
   // ── Wiki pipeline tab ──────────────────────────────────────────────────────

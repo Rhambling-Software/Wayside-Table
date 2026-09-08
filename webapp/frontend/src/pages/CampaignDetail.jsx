@@ -56,6 +56,7 @@ import QuestLog from "../components/QuestLog.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import GameSystemSelect from "../components/GameSystemSelect.jsx";
 import CampaignAiSettings from "../components/CampaignAiSettings.jsx";
+import ContentPacks from "../components/ContentPacks.jsx";
 import FirstRunChecklist from "../components/FirstRunChecklist.jsx";
 import InvitePanel from "../components/InvitePanel.jsx";
 import {
@@ -332,6 +333,11 @@ export default function CampaignDetail() {
   const [actionError, setActionError] = useState(null);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+  // Members by id, so the content-pack panel can name whoever imported a pack:
+  // the pack API returns `imported_by` as a bare uuid (#553).
+  const memberNames = Object.fromEntries(
+    members.map((m) => [m.user_id, m.display_name]),
+  );
   const [aiOverridesAllowed, setAiOverridesAllowed] = useState(false);
 
   // ── UI state ───────────────────────────────────────────────────────────────
@@ -2640,6 +2646,21 @@ export default function CampaignDetail() {
                     ))}
                   </div>
                 )}
+              </section>
+            )}
+
+            {/* ── Content packs (#553) — GM-only, this campaign's own ────────── */}
+            {isGm && (
+              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4">
+                <ContentPacks
+                  scope="campaign"
+                  campaignId={id}
+                  // Disable and enable are admin routes on purpose — they are
+                  // the answer to a rightsholder's notice, which the host
+                  // answers, not the GM. A GM who is also an admin gets them.
+                  isAdmin={Boolean(user?.is_admin)}
+                  importerNames={memberNames}
+                />
               </section>
             )}
 
