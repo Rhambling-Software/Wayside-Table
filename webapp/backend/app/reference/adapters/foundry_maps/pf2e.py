@@ -58,6 +58,11 @@ CONSUMED_SYSTEM_KEYS = frozenset({"description", "publication"})
 
 _ACTION_COUNT_WORDS = {1: "one action", 2: "two actions", 3: "three actions"}
 
+#: Sense types whose printed form is not just the code with its hyphens
+#: opened out. Only one so far: "greater-darkvision" is printed "greater
+#: darkvision", but "low-light vision" keeps the first hyphen.
+_SENSE_LABELS = {"low-light-vision": "low-light vision"}
+
 
 def kind_for(doc: dict) -> str:
     raw = as_text(doc.get("type"))
@@ -171,7 +176,23 @@ def stats_values(doc: dict, kind: str) -> dict | None:
 
 
 def body_sections(doc: dict, kind: str) -> list[tuple[str, list[dict]]]:
-    """Return ``[(heading, rows)]`` for the actor's embedded items."""
+    """Return ``[(heading, rows)]`` — the stat block, then the embedded items.
+
+    Two headings before the strikes, in the order Monster Core prints them:
+    *Statistics* (Perception and senses, languages, skills) and *Defences*
+    (AC with the saves, HP with immunities, weaknesses and resistances).
+
+    They are here rather than in ``stats_values`` because there is no schema
+    field for a save or an immunity and inventing one would not help — the
+    stat envelope covers what the UI renders as numbers, and everything else
+    only reaches a GM through ``body_md``. Before this, a creature imported
+    from Foundry showed its strikes but neither its saves nor what it was
+    immune to; the data was in ``extra["system"]``, which nothing renders.
+
+    AC and HP are repeated here even though they are in the envelope, because
+    a defence block that lists Fort/Ref/Will but not the AC they sit beside
+    reads as though something went missing.
+    """
     if kind not in ("creature", "hazard"):
         return []
     strikes: list[dict] = []
@@ -185,7 +206,13 @@ def body_sections(doc: dict, kind: str) -> list[tuple[str, list[dict]]]:
             abilities.append(_action_row(item))
         elif kind_of_item == "spell":
             spells.append(_spell_row(item))
-    return [("Strikes", strikes), ("Abilities", abilities), ("Spells", spells)]
+    return [
+        ("Statistics", _statistics_rows(doc)),
+        ("Defences", _defence_rows(doc)),
+        ("Strikes", strikes),
+        ("Abilities", abilities),
+        ("Spells", spells),
+    ]
 
 
 def extra(doc: dict, kind: str) -> dict:
@@ -206,6 +233,194 @@ def extra(doc: dict, kind: str) -> dict:
     if isinstance(block, dict):
         out["traits"] = block
     return out
+
+
+# ── The stat block ──────────────────────────────────────────────────────────
+
+
+def _statistics_rows(doc: dict) -> list[dict]:
+    system = doc.get("system") if isinstance(doc.get("system"), dict) else {}
+    rows = [
+        ("Perception", _perception_text(system)),
+        ("Languages", _languages_text(system)),
+        ("Skills", _skills_text(system)),
+    ]
+    return [{"name": name, "meta": text} for name, text in rows if text]
+
+
+def _defence_rows(doc: dict) -> list[dict]:
+    system = doc.get("system") if isinstance(doc.get("system"), dict) else {}
+    rows = [
+        ("AC", _armour_text(system)),
+        ("HP", _hit_points_text(system)),
+    ]
+    return [{"name": name, "meta": text} for name, text in rows if text]
+
+
+def _perception_text(system: dict) -> str | None:
+    """``+11; low-light vision, scent (imprecise) 30 feet``."""
+    modifier = as_int(dig(system, "perception", "mod"))
+    if modifier is None:
+        modifier = as_int(dig(system, "attributes", "perception", "value"))
+    senses = _senses_text(system)
+    if modifier is None:
+        return senses
+    return f"{signed(modifier)}; {senses}" if senses else signed(modifier)
+
+
+def _sense_label(code: str) -> str:
+    return _SENSE_LABELS.get(code.lower(), code.replace("-", " "))
+
+
+def _senses_text(system: dict) -> str | None:
+    senses = dig(system, "perception", "senses")
+    if senses is None:
+        senses = dig(system, "traits", "senses")
+    if isinstance(senses, str):
+        return as_text(senses)
+    if isinstance(senses, dict):
+        senses = list(senses.values())
+    if not isinstance(senses, list):
+        return None
+    parts: list[str] = []
+    for sense in senses:
+        if isinstance(sense, str):
+            label = as_text(sense)
+            if label:
+                parts.append(_sense_label(label))
+            continue
+        if not isinstance(sense, dict):
+            continue
+        label = as_text(sense.get("type"))
+        if not label:
+            continue
+        label = _sense_label(label)
+        acuity = as_text(sense.get("acuity"))
+        # "precise" is the unmarked default; the book only names the others.
+        if acuity and acuity.lower() != "precise":
+            label = f"{label} ({acuity})"
+        distance = as_int(sense.get("range"))
+        if distance:
+            label = f"{label} {distance} feet"
+        parts.append(label)
+    return ", ".join(parts) or None
+
+
+def _languages_text(system: dict) -> str | None:
+    block = dig(system, "details", "languages", default={})
+    if isinstance(block, dict):
+        values = string_list(block.get("value"))
+        details = as_text(block.get("details"))
+    else:
+        values = string_list(block)
+        details = None
+    text = ", ".join(value.replace("-", " ").title() for value in values)
+    if details:
+        return f"{text}; {details}" if text else details
+    return text or None
+
+
+def _skills_text(system: dict) -> str | None:
+    skills = system.get("skills")
+    if not isinstance(skills, dict):
+        return None
+    parts: list[str] = []
+    for key in sorted(skills):
+        entry = skills[key]
+        if not isinstance(entry, dict):
+            continue
+        # The remaster stores the modifier as `base`; older actors used `value`.
+        value = as_int(entry.get("base"))
+        if value is None:
+            value = as_int(entry.get("value"))
+        if value is None:
+            continue
+        parts.append(f"{key.replace('-', ' ').title()} {signed(value)}")
+    return ", ".join(parts) or None
+
+
+def _saves_text(system: dict) -> str | None:
+    saves = system.get("saves")
+    if not isinstance(saves, dict):
+        return None
+    parts: list[str] = []
+    for key, label in (("fortitude", "Fort"), ("reflex", "Ref"), ("will", "Will")):
+        entry = saves.get(key)
+        detail = None
+        if isinstance(entry, dict):
+            value = as_int(entry.get("value"))
+            detail = as_text(entry.get("saveDetail"))
+        else:
+            value = as_int(entry)
+        if value is None:
+            continue
+        text = f"{label} {signed(value)}"
+        parts.append(f"{text} ({detail})" if detail else text)
+    return ", ".join(parts) or None
+
+
+def _armour_text(system: dict) -> str | None:
+    """``21; Fort +12, Ref +14, Will +9``."""
+    pieces: list[str] = []
+    armour_class = as_int(dig(system, "attributes", "ac", "value"))
+    if armour_class is not None:
+        pieces.append(str(armour_class))
+    saves = _saves_text(system)
+    if saves:
+        pieces.append(saves)
+    text = "; ".join(pieces)
+    note = as_text(dig(system, "attributes", "allSaves", "value"))
+    if note:
+        return f"{text} ({note})" if text else note
+    return text or None
+
+
+def _hit_points_text(system: dict) -> str | None:
+    """``58; Immunities poison; Weaknesses cold iron 5``."""
+    pieces: list[str] = []
+    hit_points = as_int(dig(system, "attributes", "hp", "max"))
+    if hit_points is not None:
+        details = as_text(dig(system, "attributes", "hp", "details"))
+        pieces.append(f"{hit_points} ({details})" if details else str(hit_points))
+    for label, key in (
+        ("Immunities", "immunities"),
+        ("Weaknesses", "weaknesses"),
+        ("Resistances", "resistances"),
+    ):
+        text = _adjustments_text(dig(system, "attributes", key))
+        if text:
+            pieces.append(f"{label} {text}")
+    return "; ".join(pieces) or None
+
+
+def _adjustments_text(entries: Any) -> str | None:
+    """``cold iron 5, physical 5 (except adamantine)`` from an IWR list."""
+    if isinstance(entries, dict):
+        entries = list(entries.values())
+    if not isinstance(entries, list):
+        return None
+    parts: list[str] = []
+    for entry in entries:
+        if isinstance(entry, str):
+            label = as_text(entry)
+            if label:
+                parts.append(label.replace("-", " "))
+            continue
+        if not isinstance(entry, dict):
+            continue
+        label = as_text(entry.get("type"))
+        if not label:
+            continue
+        label = label.replace("-", " ")
+        value = as_int(entry.get("value"))
+        if value is not None:
+            label = f"{label} {value}"
+        exceptions = string_list(entry.get("exceptions"))
+        if exceptions:
+            named = ", ".join(item.replace("-", " ") for item in exceptions)
+            label = f"{label} (except {named})"
+        parts.append(label)
+    return ", ".join(parts) or None
 
 
 # ── Row builders ────────────────────────────────────────────────────────────

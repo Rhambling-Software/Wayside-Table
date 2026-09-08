@@ -86,11 +86,15 @@ _SYSTEM_ALIASES = {
     "dnd": "dnd5e",
 }
 
-# Foundry text enrichers: @UUID[...]{Label}, @Check[type:reflex|dc:22],
-# @Damage[2d6[fire]]. One level of nesting is allowed inside the brackets.
-_BRACKET = r"\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
-_ENRICHER_LABELLED = re.compile(r"@[A-Za-z]+" + _BRACKET + r"\{([^{}]*)\}")
-_ENRICHER_BARE = re.compile(r"@[A-Za-z]+" + _BRACKET)
+# Foundry text enrichers — @UUID[…]{Label}, @Check[fortitude|dc:26|basic:true],
+# @Damage[(4d6)[fire]], @Template[emanation|distance:30] — and inline rolls,
+# [[/r 1d20+17]]{+17}. Brackets nest, so the spans are read by counting rather
+# than matched by a regex; these only find where one starts.
+_ENRICHER_HEAD = re.compile(r"@([A-Za-z]+)\[")
+_INLINE_ROLL = re.compile(r"\[\[(.*?)\]\](?!\])(?:\{(.*?)\})?", re.S)
+_DAMAGE_TYPE = re.compile(r"\[([^\[\]]*)\]")
+_ROLL_COMMAND = re.compile(r"^/(?:[a-z]+)\s+")
+_ROLL_COMMENT = re.compile(r"#.*$")
 
 # Licence declarations Foundry packs carry, keyed by the upper-cased token in
 # `system.publication.license` (pf2e) or `system.source.license` (dnd5e).
@@ -120,22 +124,127 @@ _KNOWN_LICENCES: dict[str, tuple[str, str, str | None, bool]] = {
 # ── Text ────────────────────────────────────────────────────────────────────
 
 
+def _read_balanced(
+    text: str, start: int, opener: str, closer: str
+) -> tuple[str | None, int]:
+    """Read a balanced ``opener…closer`` span beginning at *start*.
+
+    Returns ``(inner, index_after_closer)``, or ``(None, start)`` when the span
+    is unterminated. Counting is not optional here: Foundry nests brackets, and
+    ``@Damage[(4d6)[fire]]`` defeats any non-greedy regex.
+    """
+    if start >= len(text) or text[start] != opener:
+        return None, start
+    depth = 0
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == opener:
+            depth += 1
+        elif char == closer:
+            depth -= 1
+            if depth == 0:
+                return text[start + 1 : index], index + 1
+    return None, start
+
+
+def _clean_formula(inner: str) -> str:
+    """``(2d6)[fire]`` → ``2d6 fire``; ``1d20+17`` → ``1d20+17``."""
+    text = _DAMAGE_TYPE.sub(lambda match: f" {match.group(1)}", inner)
+    return " ".join(text.replace("(", "").replace(")", "").split())
+
+
+def _enricher_text(name: str, inner: str) -> str:
+    """What an *unlabelled* enricher should read as in prose.
+
+    Most PF2e ability text is made of these, so rendering them as their
+    arguments — "fortitude, dc:26, basic:true" — turns every stat block into
+    something that reads like a config file. Each form has a phrasing the book
+    itself uses; anything unrecognised falls back to its first argument, which
+    is the part a reader would have wanted.
+    """
+    parts = [part.strip() for part in inner.split("|") if part.strip()]
+    if not parts:
+        return ""
+    if name == "UUID":
+        # Compendium.pf2e.conditionitems.Item.Frightened → Frightened
+        return parts[0].rsplit(".", 1)[-1].replace("-", " ").strip()
+    if name == "Check":
+        options = {
+            key.strip().lower(): value.strip()
+            for key, _, value in (part.partition(":") for part in parts[1:])
+            if value
+        }
+        statistic = parts[0]
+        # Pre-remaster packs write the statistic as `type:will`.
+        if ":" in statistic:
+            key, _, value = statistic.partition(":")
+            if key.strip().lower() == "type":
+                statistic = value.strip()
+        dc = options.get("dc")
+        if statistic.lower() == "flat":
+            return f"DC {dc} flat check" if dc else "flat check"
+        label = statistic.replace("-", " ").title()
+        basic = "basic " if options.get("basic", "").lower() == "true" else ""
+        return f"DC {dc} {basic}{label}" if dc else f"{basic}{label}"
+    if name in ("Damage", "Healing"):
+        return _clean_formula(parts[0])
+    if name == "Template":
+        distance = next(
+            (
+                part.partition(":")[2]
+                for part in parts[1:]
+                if part.lower().startswith("distance:")
+            ),
+            "",
+        )
+        return f"{distance}-foot {parts[0]}" if distance else parts[0]
+    return _clean_formula(parts[0])
+
+
 def _strip_enrichers(html: str) -> str:
-    """Turn Foundry's ``@Xyz[...]{Label}`` enrichers into readable text.
+    """Replace Foundry enrichers and inline rolls with their plain reading.
 
     Runs *before* the shared sanitiser, on the raw HTML, for two reasons: the
     enrichers are plain text carrying no markup of their own, and markdownify
-    escapes ``[`` — so after conversion the brackets this matches on are no
-    longer there to match.
+    escapes ``[`` — so after conversion the brackets this reads are no longer
+    there to read.
+
+    An explicit label always wins: ``@UUID[…]{Dazzled}`` is what the author
+    chose to call it, and no amount of inference beats that.
     """
-    text = _ENRICHER_LABELLED.sub(lambda match: match.group(2), html)
-    return _ENRICHER_BARE.sub(
-        lambda match: match.group(1)
-        .replace("|", ", ")
-        .replace("[", " ")
-        .replace("]", ""),
-        text,
-    )
+    out: list[str] = []
+    index = 0
+    while index < len(html):
+        match = _ENRICHER_HEAD.search(html, index)
+        if match is None:
+            out.append(html[index:])
+            break
+        out.append(html[index : match.start()])
+        inner, after = _read_balanced(html, match.end() - 1, "[", "]")
+        if inner is None:
+            # An unterminated `@Word[` — leave it as written rather than
+            # swallowing the rest of the description.
+            out.append(html[match.start() : match.end()])
+            index = match.end()
+            continue
+        label = None
+        if after < len(html) and html[after] == "{":
+            label, after_label = _read_balanced(html, after, "{", "}")
+            if label is not None:
+                after = after_label
+        out.append(
+            label if label is not None else _enricher_text(match.group(1), inner)
+        )
+        index = after
+
+    def _roll(match: re.Match[str]) -> str:
+        label = match.group(2)
+        if label:
+            return label
+        formula = _ROLL_COMMENT.sub("", match.group(1))
+        return _clean_formula(_ROLL_COMMAND.sub("", formula.strip()))
+
+    return _INLINE_ROLL.sub(_roll, "".join(out))
 
 
 def _to_markdown(html: str) -> str:
