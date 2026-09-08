@@ -26,59 +26,83 @@ lanes build against. Where it and the investigation report differ, this wins.
 
 ## 2. The normalised record and the adapter contract
 
-Every adapter produces the same Python objects. Lanes implement against this
-code verbatim; the foundation lane owns the file
-`webapp/backend/app/reference/adapters/base.py`.
+Every adapter produces the same Python objects. The code below is the file as merged (`webapp/backend/app/reference/adapters/base.py`, ruff-formatted; CI enforces the formatter, so a verbatim copy of an unformatted block fails the format gate). `PackMeta.licence` is optional: a pack that declares nothing carries `None`, never an invented licence.
 
 ```python
 """Adapter contract for content packs (#553)."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Protocol
 
-KINDS = ("creature", "spell", "item", "condition", "action", "rule", "feat",
-         "hazard", "class", "background", "other")
+KINDS = (
+    "creature",
+    "spell",
+    "item",
+    "condition",
+    "action",
+    "rule",
+    "feat",
+    "hazard",
+    "class",
+    "background",
+    "other",
+)
 
 
 @dataclass(frozen=True)
 class Licence:
-    id: str | None            # "orc", "cc-by-4.0", "ogl-1.0a", "proprietary", "custom", None if unknown
-    name: str | None          # human name, e.g. "ORC License"
+    id: (
+        str | None
+    )  # "orc", "cc-by-4.0", "ogl-1.0a", "proprietary", "custom", None if unknown
+    name: str | None  # human name, e.g. "ORC License"
     url: str | None
-    notice: str | None        # the attribution / notice text to display, verbatim
-    redistributable: bool | None  # True only when the licence itself permits onward sharing
+    notice: str | None  # the attribution / notice text to display, verbatim
+    redistributable: (
+        bool | None
+    )  # True only when the licence itself permits onward sharing
 
 
 @dataclass(frozen=True)
 class PackMeta:
-    key: str                  # stable slug for the pack; adapters derive it from the source
+    key: str  # stable slug for the pack; adapters derive it from the source
     name: str
     version: str | None
-    system_key: str | None    # a game_systems.key ("pf2e", "dnd5e") or None when unknown
+    system_key: str | None  # a game_systems.key ("pf2e", "dnd5e") or None when unknown
     publisher: str | None
     description: str | None
-    language: str             # BCP 47, default "en"
+    language: str  # BCP 47, default "en"
     licence: Licence
-    source_format: str        # the adapter's format_id
-    extra: dict = field(default_factory=dict)   # anything the adapter wants to keep for export
+    source_format: str  # the adapter's format_id
+    extra: dict = field(
+        default_factory=dict
+    )  # anything the adapter wants to keep for export
 
 
 @dataclass
 class NormalizedRecord:
-    kind: str                 # one of KINDS
-    slug: str                 # stable within the pack and kind; ASCII, lowercase, dashes
+    kind: str  # one of KINDS
+    slug: str  # stable within the pack and kind; ASCII, lowercase, dashes
     name: str
-    level: float | None       # PF2e level, 5e CR as a number, or None
+    level: float | None  # PF2e level, 5e CR as a number, or None
     traits: list[str] = field(default_factory=list)
-    summary: str = ""         # one line, plain text, <= 200 chars
-    body_md: str = ""         # Markdown, already sanitised, <= 64 KiB
-    stats: dict | None = None # a Quest Board stat envelope {"system","schema_version","values"} when a schema exists
-    extra: dict = field(default_factory=dict)  # unmapped source fields, kept for export and round-trip
+    summary: str = ""  # one line, plain text, <= 200 chars
+    body_md: str = ""  # Markdown, already sanitised, <= 64 KiB
+    stats: dict | None = (
+        None  # a Quest Board stat envelope {"system","schema_version","values"} when a schema exists
+    )
+    extra: dict = field(
+        default_factory=dict
+    )  # unmapped source fields, kept for export and round-trip
     visibility: str = "members"  # "members" | "gm"
-    source_ref: dict = field(default_factory=dict)  # {"format","id","path"} pointing back into the source
-    licence: Licence | None = None  # a per-record licence when the source carries one (Foundry does)
+    source_ref: dict = field(
+        default_factory=dict
+    )  # {"format","id","path"} pointing back into the source
+    licence: Licence | None = (
+        None  # a per-record licence when the source carries one (Foundry does)
+    )
 
 
 class AdapterError(ValueError):
@@ -86,14 +110,16 @@ class AdapterError(ValueError):
 
 
 class Adapter(Protocol):
-    format_id: str            # "questboard" | "foundry" | "fivetools" | "orcbrew" | "open5e"
+    format_id: str  # "questboard" | "foundry" | "fivetools" | "orcbrew" | "open5e"
     display_name: str
     extensions: tuple[str, ...]
 
     def sniff(self, filename: str, head: bytes) -> bool:
         """Cheap: does this look like my format? Never raises."""
 
-    def read(self, path: Path, *, system_hint: str | None) -> tuple[PackMeta, Iterator[NormalizedRecord]]:
+    def read(
+        self, path: Path, *, system_hint: str | None
+    ) -> tuple[PackMeta, Iterator[NormalizedRecord]]:
         """Parse the file at `path` (a single file or a zip). Raise AdapterError with a
         message a person can act on. Records are yielded lazily; the pipeline enforces
         limits, sanitises, validates stats and de-duplicates slugs."""
@@ -112,6 +138,18 @@ warning, never a rejection. Kinds without a schema import as text.
 
 **Slugs.** Derived from the source's own id where it has one, otherwise from
 the name; the pipeline suffixes duplicates (`-2`, `-3`) rather than dropping.
+
+
+**Conventions settled during the build (2026-09-08).**
+
+- **Registry.** `app/reference/adapters/__init__.py` exposes `register(adapter)`, `ADAPTERS`, `detect()` and a fixed `DETECT_ORDER` independent of registration order. Each adapter module exposes a module-level instance `adapter = XAdapter()` and is registered with one line under the "Registrations" banner.
+- **Warnings.** An adapter reports non-fatal problems by appending strings to `meta.extra["warnings"]` (the record iterator may append as it goes, so the list is complete only after the iterator is drained); the pipeline merges that list into the import's warnings after draining, de-duplicated and capped.
+- **Text.** Adapters convert source HTML with `app.reference.sanitize.to_markdown`; Foundry's enricher syntax (`@UUID[...]{Label}`, `@Check[...]`) is stripped before that call because the converter escapes brackets. The pipeline sanitises again on write.
+- **Publication blocks in Foundry data.** Items carry `system.publication`; actors carry `system.details.publication`; pre-remaster exports use `source` in both places. An adapter reads all four.
+- **`system.json` creates, never updates.** A pack may add a game system and its first stat schema; it may not redefine an existing one, because a schema is shared by every campaign and every validated stat block on the instance. Campaign-scope imports ignore `system.json`.
+- **Assets are recorded, not stored,** in phase 1: `assets/` entries are listed on the pack, their bytes are not kept. Storing them is a later phase.
+- **Search visibility.** A GM searching without naming a campaign sees members-only records; GM-only records require `campaign_id` naming a campaign the caller runs.
+- **Starter manifests** may carry an aggregate `withheld` (`[{reason, count}]`) and a `source` block; the native adapter ignores keys it does not know.
 
 ## 3. Data model (one migration, chained on `0b1c2d3e4f5a`)
 
