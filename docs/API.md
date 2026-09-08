@@ -28,6 +28,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Recording](#recording)
 - [Calendar](#calendar)
 - [Admin](#admin)
+- [Content Packs](#content-packs)
 - [Bot API](#bot-api)
 - [Health](#health)
 - [Error Responses](#error-responses)
@@ -2245,6 +2246,336 @@ Caps".
 
 **Error responses:**
 - `503` — Redis is unreachable, so the queue cannot be described
+
+---
+
+## Content Packs
+
+Imported rules and bestiary reference material. Quest Board ships no game
+content of its own — see **docs/CONTENT-PACKS.md** for the file formats, the
+affirmation, and what export withholds.
+
+Three audiences: any authenticated user may search and read; administrators own
+instance-scope packs and may disable, enable or remove **any** pack including a
+campaign's; GMs own their own campaign's packs. Campaign-scoped routes answer
+`404` for a pack that is not in that campaign — including an instance pack —
+because the pack genuinely is not there.
+
+### `GET /api/content-packs/affirmation`
+
+The affirmation an importer must agree to, and the hash the server records.
+Served from one place so what the client shows is provably what the server
+stores the hash of.
+
+**Response `200`:**
+```json
+{
+  "version": "2026-09",
+  "text": "I confirm that I am allowed to load this content into Quest Board — …",
+  "text_sha256": "…"
+}
+```
+
+---
+
+### `GET /api/content-packs/formats`
+
+The formats this instance can read, in detection order.
+
+**Response `200`:**
+```json
+[ { "id": "questboard", "name": "Quest Board pack", "extensions": [".qbpack", ".json", ".csv"] } ]
+```
+
+---
+
+### `GET /api/content-packs`
+
+List packs. Read-only — importing and removing live on the scoped routes below.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `scope` | `instance` \| `campaign` | No | Default `instance` |
+| `campaign_id` | uuid | No | Required with `scope=campaign` unless the caller is an admin; membership is checked |
+
+**Response `200`:** Array of `ContentPack` objects:
+```json
+[
+  {
+    "id": "uuid",
+    "scope": "instance | campaign",
+    "campaign_id": "uuid | null",
+    "system_id": "uuid",
+    "system_key": "dnd5e",
+    "key": "emberhollow-bestiary",
+    "name": "Emberhollow Bestiary",
+    "version": "1.0",
+    "publisher": "string | null",
+    "description": "string | null",
+    "language": "en",
+    "format": "questboard",
+    "source": { "filename": "emberhollow.qbpack", "sha256": "…", "bytes": 20481 },
+    "licence": { "id": "cc-by-4.0", "name": "…", "url": "…", "notice": "…", "redistributable": true },
+    "counts": { "records": 142, "by_kind": { "creature": 120, "spell": 22 }, "warnings": 3 },
+    "status": "importing | active | failed | disabled",
+    "status_detail": "string | null",
+    "default_visibility": "members | gm",
+    "affirmation": { "version": "2026-09", "accepted_at": "datetime", "user_id": "uuid", "text_sha256": "…" },
+    "imported_by": "uuid | null",
+    "imported_at": "datetime",
+    "created_at": "datetime",
+    "updated_at": "datetime",
+    "disabled_at": "datetime | null",
+    "disabled_by": "uuid | null"
+  }
+]
+```
+
+**Error responses:**
+- `400` — `scope=campaign` with no `campaign_id`, from a non-admin
+- `403` — Caller is not a member of `campaign_id`
+
+---
+
+### `GET /api/game-systems/{system_key}/reference`
+
+Search the reference content visible to the caller for one game system.
+
+Considers active instance packs for that system, plus the campaign's own active
+packs when `campaign_id` is given and the caller is a member. Records with
+`visibility: "gm"` are returned only to that campaign's GM. Ordered
+name-prefix first, then full-text rank, then name; where a campaign pack and an
+instance pack define the same kind and slug, both are returned adjacently with
+the campaign's first.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `q` | string | No | Free text, ≤ 200 chars. Omitted returns entries in name order |
+| `kind` | string | No | One of the record kinds |
+| `level_min` / `level_max` | number | No | Inclusive. Entries with no level are excluded when either is set |
+| `campaign_id` | uuid | No | Adds that campaign's packs. Membership is checked |
+| `limit` | integer | No | Default 20, max 100 |
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "kind": "creature",
+    "slug": "gloomfen-warden",
+    "name": "Gloomfen Warden",
+    "level": 4.0,
+    "traits": ["aberration", "bog"],
+    "summary": "A patient fen-dweller that drowns what it catches.",
+    "visibility": "members",
+    "has_stats": true,
+    "source": {
+      "pack_id": "uuid",
+      "pack_name": "Emberhollow Bestiary",
+      "publisher": "string | null",
+      "licence": { "…": "…" },
+      "scope": "instance | campaign"
+    }
+  }
+]
+```
+
+An unknown `system_key` returns `[]`, not a 404 — the answer to "what PF2e
+content is there for a system this instance does not have" is "none".
+
+**Error responses:**
+- `403` — Caller is not a member of `campaign_id`
+
+---
+
+### `GET /api/reference/{entry_id}`
+
+One full record: `body_md`, `stats`, the per-record `licence` (falling back to
+the pack's) and its `source`.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `campaign_id` | uuid | No | Supplies GM context for a `gm`-visibility record in an instance pack |
+
+**Response `200`:**
+```json
+{
+  "id": "uuid", "kind": "creature", "slug": "gloomfen-warden", "name": "Gloomfen Warden",
+  "level": 4.0, "traits": ["aberration", "bog"],
+  "summary": "A patient fen-dweller that drowns what it catches.",
+  "body_md": "The warden waits under the reeds…",
+  "stats": { "system": "dnd5e", "schema_version": 1, "values": { "armor_class": 15 } },
+  "extra": {}, "visibility": "members",
+  "source_ref": { "format": "questboard", "id": "gloomfen-warden", "path": "records.jsonl" },
+  "licence": { "…": "…" },
+  "source": { "pack_id": "uuid", "pack_name": "…", "publisher": null, "licence": {}, "scope": "instance" }
+}
+```
+
+**Error responses:**
+- `404` — No such entry, its pack is not active, or the caller may not see it.
+  Deliberately not `403`: a GM-only record must not be discoverable by the
+  difference between two status codes
+
+---
+
+### `POST /api/admin/content-packs`
+
+Import an instance-scope pack. **Admin only.**
+
+Accepts either a **multipart** upload or a **JSON** body carrying a URL.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `file` | file | one of | The pack. ≤ 50 MiB |
+| `url` | string | one of | Fetched server-side: `http`/`https`, ≤ 3 redirects each re-checked, 30 s, ≤ 50 MiB, content type JSON/zip/octet-stream, private and loopback addresses refused |
+| `affirmed` | boolean | Yes | Must be `true` |
+| `affirmation_version` | string | Yes | Must equal the current version |
+| `system_key` | string | No | Overrides the pack's own `system_key`. Required when the pack does not declare one |
+| `format` | string | No | Overrides format detection |
+| `default_visibility` | `members` \| `gm` | No | Default `members` for instance scope |
+
+**Response `201`:**
+```json
+{
+  "pack": { "…ContentPack fields…" },
+  "warnings": ["Hollow King: 'Armor Class' must be at most 40; its numbers were kept as data only"],
+  "mode": "sync | queued"
+}
+```
+
+`mode: "queued"` means the pack exceeded 2 MiB and went to a worker: the pack
+row exists with `status: "importing"` and its real `key`, and no records are
+written yet. Poll `GET /api/admin/content-packs/{id}`.
+
+**Error responses:**
+- `400` — Neither a file nor a URL; unreadable file; unknown format or system key; the URL was refused
+- `403` — Caller is not an admin
+- `413` — The upload is larger than 50 MiB
+- `422` — Missing or stale affirmation. `detail` carries `{message, affirmation_version, affirmation_text}`
+
+---
+
+### `GET /api/admin/content-packs/{pack_id}`
+
+One pack of any scope, including `status` and `status_detail` while it imports.
+**Admin only.**
+
+**Response `200`:** A `ContentPack` object.
+
+---
+
+### `DELETE /api/admin/content-packs/{pack_id}`
+
+Remove a pack of **any** scope, and every record in it. **Admin only.**
+
+**Response `204`:** No content.
+
+---
+
+### `POST /api/admin/content-packs/{pack_id}/disable`
+
+Take a pack of **any** scope out of every search result and record fetch,
+without deleting it. **Admin only.**
+
+**Request body:**
+```json
+{ "reason": "Notice received from the rightsholder." }
+```
+
+**Response `200`:** The `ContentPack`, with `status: "disabled"`, the reason in
+`status_detail`, and `disabled_at` / `disabled_by` set.
+
+---
+
+### `POST /api/admin/content-packs/{pack_id}/enable`
+
+Put a disabled pack back into search results. **Admin only.**
+
+**Response `200`:** The `ContentPack`, with `status: "active"`.
+
+---
+
+### `GET /api/admin/content-packs/{pack_id}/export`
+
+Export a pack of any scope as a native `.qbpack`. **Admin only.**
+
+Records are included only when their own licence, or the manifest licence of a
+`questboard`-format pack, says `redistributable: true`; everything else is
+listed in the archive's `manifest.json` under `withheld` with a reason.
+
+**Response `200`:** `application/zip` with
+`Content-Disposition: attachment; filename="<key>.qbpack"` and an
+`X-Content-Pack-Withheld` header giving the withheld count.
+
+---
+
+### `GET /api/admin/content-packs/starters`
+
+Starter packs an administrator may fetch — packs built by a repo script from a
+source whose licence permits redistribution and published as release assets.
+Nothing is bundled in the image. **Admin only.**
+
+**Response `200`:** Array of `{key, name, system_key, licence, url, description}`.
+Empty until a release publishes them.
+
+---
+
+### `POST /api/admin/content-packs/starters/{starter_key}`
+
+Fetch and import a starter pack. The affirmation is still required — the
+administrator affirms the starter's licence terms. **Admin only.**
+
+**Response `201`:** As `POST /api/admin/content-packs`.
+
+**Error responses:**
+- `404` — No starter pack with that key
+
+---
+
+### `POST /api/campaigns/{campaign_id}/content-packs`
+
+Import a pack visible only in this campaign. **GM only.**
+
+Same fields as `POST /api/admin/content-packs`, except `default_visibility`
+defaults to `gm`, and a bundled `system.json` is ignored with a warning
+(adding a game system is an administrator's action).
+
+**Response `201`:** As `POST /api/admin/content-packs`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/content-packs/{pack_id}`
+
+One of this campaign's packs, including `status` while it imports. **GM only.**
+
+**Response `200`:** A `ContentPack` object.
+
+**Error responses:**
+- `404` — The pack is not a campaign pack of this campaign
+
+---
+
+### `DELETE /api/campaigns/{campaign_id}/content-packs/{pack_id}`
+
+Remove one of this campaign's packs, and every record in it. **GM only.**
+
+**Response `204`:** No content.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/content-packs/{pack_id}/export`
+
+Export one of this campaign's packs as a native `.qbpack`. **GM only.**
+Withholding works exactly as for the admin export.
+
+**Response `200`:** `application/zip`.
 
 ---
 

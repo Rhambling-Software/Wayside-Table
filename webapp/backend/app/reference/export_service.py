@@ -1,0 +1,194 @@
+"""Writing a native ``.qbpack`` back out (#553 §6, §7).
+
+Export is not a backup. It answers "may I take this somewhere else", and the
+answer is decided per record, from the licence the source declared:
+
+* a record carrying its own licence with ``redistributable = True`` goes in
+  (Foundry's pf2e packs mark ORC content this way, per record);
+* a record in a ``questboard``-format pack whose *pack* licence is
+  redistributable goes in, because a native pack is authored rather than
+  extracted and its manifest is the author's own declaration;
+* everything else is **withheld** and listed in the manifest with the reason.
+
+The default is to withhold. A pack whose licence is unknown — which is what an
+uploaded JSON array with no manifest always is — exports as a manifest full of
+reasons and no records, and that is the correct outcome: Quest Board has no
+basis on which to hand that content to someone else, and quietly including it
+would make the export a laundering step.
+
+Every licence notice attached to anything included is copied into the manifest
+verbatim, so a pack that leaves here carries the attribution its licence
+requires with it.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.content_pack import ContentPack
+from app.models.game_system import GameSystem
+from app.models.reference_entry import ReferenceEntry
+from app.reference.adapters.questboard import (
+    MANIFEST_FORMAT,
+    MANIFEST_FORMAT_VERSION,
+    MANIFEST_NAME,
+    RECORDS_NAME,
+)
+from app.version import APP_VERSION
+
+WITHHELD_NO_LICENCE = (
+    "the source declared no licence, so there is no basis for redistributing it"
+)
+WITHHELD_NOT_REDISTRIBUTABLE = "its licence does not permit redistribution"
+WITHHELD_UNKNOWN = "its licence does not say whether it may be redistributed"
+
+
+def _redistributable(licence: dict | None) -> bool | None:
+    if not isinstance(licence, dict):
+        return None
+    value = licence.get("redistributable")
+    return value if isinstance(value, bool) else None
+
+
+def decide(entry: ReferenceEntry, pack: ContentPack) -> tuple[bool, str | None]:
+    """Return ``(include, reason_if_withheld)`` for one record."""
+    own = _redistributable(entry.licence)
+    if own is True:
+        return True, None
+    if own is False:
+        return False, WITHHELD_NOT_REDISTRIBUTABLE
+
+    pack_licence = _redistributable(pack.licence)
+    if pack.format == "questboard" and pack_licence is True:
+        return True, None
+    if pack_licence is False:
+        return False, WITHHELD_NOT_REDISTRIBUTABLE
+    if pack_licence is None and not (pack.licence or {}):
+        return False, WITHHELD_NO_LICENCE
+    if pack.format != "questboard" and pack_licence is True:
+        # The pack says it may be shared, but this record came out of somebody
+        # else's file and carries no licence of its own. The pack's word does
+        # not extend to it.
+        return False, WITHHELD_UNKNOWN
+    return False, WITHHELD_UNKNOWN
+
+
+def _notice(licence: dict | None) -> dict | None:
+    if not isinstance(licence, dict):
+        return None
+    if not licence.get("notice") and not licence.get("name"):
+        return None
+    return {
+        "id": licence.get("id"),
+        "name": licence.get("name"),
+        "url": licence.get("url"),
+        "notice": licence.get("notice"),
+    }
+
+
+def _record_json(entry: ReferenceEntry) -> dict:
+    return {
+        "kind": entry.kind,
+        "slug": entry.slug,
+        "name": entry.name,
+        "level": float(entry.level) if entry.level is not None else None,
+        "traits": entry.traits or [],
+        "summary": entry.summary,
+        "body_md": entry.body_md,
+        "stats": entry.stats,
+        "extra": entry.extra or {},
+        "visibility": entry.visibility,
+        "source_ref": entry.source_ref or {},
+        "licence": entry.licence,
+    }
+
+
+def export_filename(pack: ContentPack) -> str:
+    return f"{pack.key}.qbpack"
+
+
+async def export_pack(db: AsyncSession, pack: ContentPack) -> tuple[bytes, dict]:
+    """Build the ``.qbpack`` for *pack*. Returns ``(zip_bytes, manifest)``."""
+    entries = list(
+        (
+            await db.execute(
+                select(ReferenceEntry)
+                .where(ReferenceEntry.pack_id == pack.id)
+                .order_by(ReferenceEntry.kind, ReferenceEntry.slug)
+            )
+        ).scalars()
+    )
+
+    included: list[ReferenceEntry] = []
+    withheld: list[dict] = []
+    for entry in entries:
+        keep, reason = decide(entry, pack)
+        if keep:
+            included.append(entry)
+        else:
+            withheld.append(
+                {
+                    "kind": entry.kind,
+                    "slug": entry.slug,
+                    "name": entry.name,
+                    "reason": reason,
+                }
+            )
+
+    notices: list[dict] = []
+    seen: set[str] = set()
+    for licence in [pack.licence] + [entry.licence for entry in included]:
+        notice = _notice(licence)
+        if notice is None:
+            continue
+        marker = json.dumps(notice, sort_keys=True)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        notices.append(notice)
+
+    by_kind: dict[str, int] = {}
+    for entry in included:
+        by_kind[entry.kind] = by_kind.get(entry.kind, 0) + 1
+
+    manifest = {
+        "format": MANIFEST_FORMAT,
+        "format_version": MANIFEST_FORMAT_VERSION,
+        "key": pack.key,
+        "name": pack.name,
+        "version": pack.version,
+        "system_key": None,
+        "publisher": pack.publisher,
+        "description": pack.description,
+        "language": pack.language,
+        "licence": pack.licence or {},
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "generator": f"Quest Board {APP_VERSION}",
+        "counts": {"records": len(included), "by_kind": dict(sorted(by_kind.items()))},
+        "withheld": withheld,
+        "notices": notices,
+    }
+
+    manifest["system_key"] = await db.scalar(
+        select(GameSystem.key).where(GameSystem.id == pack.system_id)
+    )
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            MANIFEST_NAME, json.dumps(manifest, indent=2, ensure_ascii=False)
+        )
+        archive.writestr(
+            RECORDS_NAME,
+            "\n".join(
+                json.dumps(_record_json(entry), ensure_ascii=False)
+                for entry in included
+            ),
+        )
+    return buffer.getvalue(), manifest

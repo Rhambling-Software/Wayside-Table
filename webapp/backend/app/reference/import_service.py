@@ -1,0 +1,921 @@
+"""The content-pack import pipeline (#553 §4).
+
+Receive → affirm → detect → read → normalise → write, in that order, and every
+one of those steps can refuse with a message a person can act on.
+
+Two properties are worth stating plainly because everything else follows from
+them.
+
+**Nothing is half-imported.** The pack row, its records and the audit entry are
+written in one transaction. A failure part-way through leaves either the
+previous contents of that pack (on a re-import) or no pack at all — never a
+bestiary missing its second half with nothing saying so. On the asynchronous
+path the row exists with ``status = 'importing'`` before the work starts, so
+the failure has somewhere to be recorded, and a failure sets
+``status = 'failed'`` with the reason and deletes whatever records it had
+written.
+
+**The uploaded file is not kept.** ``source`` records the filename or URL, the
+sha256 and the byte count and nothing else. A large upload is staged on the
+volume the worker shares with the backend only for as long as the import runs,
+and is deleted whether it succeeded or failed. Quest Board is not a file host,
+and holding a copy of everyone's licensed PDF-adjacent JSON is exactly the
+liability the affirmation model exists to avoid.
+
+The sync/async split is by size: at or below :data:`SYNC_IMPORT_BYTES` the
+import happens in the request, because a GM uploading forty homebrew monsters
+should see the result, not a spinner and a poll loop. Above it the request only
+reads the *metadata* — which is cheap for all three native shapes, since a zip's
+central directory is indexed and the other two shapes carry no manifest at all —
+so the pack row can be created with its real key before the records are handed
+to Celery.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import logging
+import socket
+import tempfile
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterable, Iterator
+from urllib.parse import urlsplit
+
+import httpx
+from sqlalchemy import delete, insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.models.content_pack import ContentPack, utcnow
+from app.models.game_system import GameSystem
+from app.models.reference_entry import ReferenceEntry
+from app.models.user import User
+from app.reference import adapters as adapter_registry
+from app.reference import affirmation as affirmation_module
+from app.reference import sanitize
+from app.reference.adapters.base import (
+    KINDS,
+    Adapter,
+    AdapterError,
+    NormalizedRecord,
+    PackMeta,
+)
+from app.reference.slugs import slugify, suffixed
+from app.services import audit_service, game_system_service
+
+logger = logging.getLogger(__name__)
+
+#: Hard cap on an upload or a fetched body.
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+#: At or below this, the import runs inside the request.
+SYNC_IMPORT_BYTES = 2 * 1024 * 1024
+
+#: Records per pack. A full 5e bestiary is a few thousand.
+MAX_RECORDS = 20_000
+
+#: Warnings kept on the pack row. The count in ``counts.warnings`` is the true
+#: total; this bounds what is stored and shown.
+MAX_WARNINGS = 200
+
+FETCH_TIMEOUT_SECONDS = 30.0
+MAX_REDIRECTS = 3
+
+#: Content types a fetched pack may declare (#553 §4). Deliberately narrow: an
+#: HTML error page served with a 200 is the single most common way a "URL
+#: import" turns into a confusing parse failure, and refusing it by type gives
+#: a better message than any adapter could.
+ALLOWED_CONTENT_TYPES = frozenset(
+    {
+        "application/json",
+        "application/zip",
+        "application/octet-stream",
+        "application/x-zip-compressed",
+        "text/json",
+    }
+)
+
+#: Where a large upload waits for the worker. Under the audio volume because
+#: that is the one filesystem the backend and the worker both mount; the name
+#: is deliberately not a UUID, which is what keeps the orphan-directory sweep
+#: (#406) from ever considering it — that task ignores any directory whose name
+#: does not parse as a session id, and says so.
+STAGING_DIRNAME = "_content_pack_staging"
+
+
+class PackImportError(Exception):
+    """The import cannot proceed; the message is shown to the importer."""
+
+
+class PackFetchError(PackImportError):
+    """The URL could not be fetched, or is not one we are willing to fetch."""
+
+
+@dataclass
+class NormalisedPack:
+    """The outcome of reading and normalising a source file."""
+
+    meta: PackMeta
+    rows: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    warning_count: int = 0
+    by_kind: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def counts(self) -> dict:
+        return {
+            "records": len(self.rows),
+            "by_kind": dict(sorted(self.by_kind.items())),
+            "warnings": self.warning_count,
+        }
+
+
+# ── 1. Receive ────────────────────────────────────────────────────────────────
+
+
+def _is_private_host(hostname: str) -> bool:
+    """True when *hostname* resolves anywhere we refuse to send a request.
+
+    Resolution happens here and the request is then made by hostname, so this
+    does not defend against a DNS rebind between the two — that needs a pinned
+    connection, which httpx does not offer. It does defend against the case
+    that actually happens: an operator or an attacker handing the importer
+    ``http://169.254.169.254/…`` or a hostname whose A record is 10.x.
+    """
+    try:
+        resolved = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        raise PackFetchError(f"Could not resolve {hostname}.")
+    for family, _type, _proto, _canon, sockaddr in resolved:
+        try:
+            addr = ipaddress.ip_address(sockaddr[0])
+        except ValueError:
+            continue
+        if (
+            addr.is_private
+            or addr.is_loopback
+            or addr.is_link_local
+            or addr.is_multicast
+            or addr.is_reserved
+            or addr.is_unspecified
+        ):
+            return True
+    return False
+
+
+def _check_fetch_target(url: str) -> str:
+    """Validate one URL in a redirect chain; return its hostname."""
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https"):
+        raise PackFetchError("A content pack URL must use http or https.")
+    if parsed.username or parsed.password:
+        raise PackFetchError("A content pack URL must not embed credentials.")
+    hostname = (parsed.hostname or "").lower()
+    if not hostname:
+        raise PackFetchError("A content pack URL must include a hostname.")
+    if hostname == "localhost" or hostname.endswith(".localhost"):
+        raise PackFetchError(
+            "That address is on this server's own network, so it is refused."
+        )
+    if _is_private_host(hostname):
+        raise PackFetchError(
+            "That address is on this server's own network, so it is refused."
+        )
+    return hostname
+
+
+def _filename_from_url(url: str) -> str:
+    path = urlsplit(url).path
+    name = path.rsplit("/", 1)[-1] if path else ""
+    return name or "content-pack"
+
+
+async def fetch_pack(
+    url: str, *, client: httpx.AsyncClient | None = None
+) -> tuple[bytes, str]:
+    """Fetch a pack from *url*, returning ``(data, filename)``.
+
+    Redirects are followed by hand rather than by httpx so every hop is checked
+    against :func:`_check_fetch_target`; letting the client follow them would
+    mean a public URL that 302s to ``127.0.0.1`` is fetched anyway, which is
+    the whole of the SSRF here.
+    """
+    owns_client = client is None
+    if client is None:
+        client = httpx.AsyncClient(
+            timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False
+        )
+    try:
+        current = url
+        for _hop in range(MAX_REDIRECTS + 1):
+            _check_fetch_target(current)
+            try:
+                async with client.stream("GET", current) as response:
+                    if response.is_redirect:
+                        location = response.headers.get("location")
+                        if not location:
+                            raise PackFetchError(
+                                "That URL redirected without saying where to."
+                            )
+                        current = str(response.url.join(location))
+                        continue
+                    if response.status_code >= 400:
+                        raise PackFetchError(
+                            f"That URL answered {response.status_code}."
+                        )
+                    content_type = (
+                        response.headers.get("content-type", "")
+                        .split(";")[0]
+                        .strip()
+                        .lower()
+                    )
+                    if content_type and content_type not in ALLOWED_CONTENT_TYPES:
+                        raise PackFetchError(
+                            f"That URL served {content_type}; a content pack must "
+                            "be JSON, a zip, or an octet-stream."
+                        )
+                    declared = response.headers.get("content-length")
+                    if (
+                        declared
+                        and declared.isdigit()
+                        and int(declared) > MAX_UPLOAD_BYTES
+                    ):
+                        raise PackFetchError(
+                            f"That file is {int(declared)} bytes; the limit is "
+                            f"{MAX_UPLOAD_BYTES}."
+                        )
+                    chunks: list[bytes] = []
+                    total = 0
+                    async for chunk in response.aiter_bytes():
+                        total += len(chunk)
+                        if total > MAX_UPLOAD_BYTES:
+                            raise PackFetchError(
+                                f"That file is larger than {MAX_UPLOAD_BYTES} "
+                                "bytes, so the download was stopped."
+                            )
+                        chunks.append(chunk)
+                    return b"".join(chunks), _filename_from_url(current)
+            except httpx.HTTPError as exc:
+                raise PackFetchError(f"Could not fetch that URL: {exc}") from exc
+        raise PackFetchError(f"That URL redirected more than {MAX_REDIRECTS} times.")
+    finally:
+        if owns_client:
+            await client.aclose()
+
+
+def staging_root() -> Path:
+    """The directory a large upload waits in. Created on first use."""
+    root = Path(settings.audio_temp_dir).resolve() / STAGING_DIRNAME
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def stage(data: bytes, filename: str) -> Path:
+    """Write *data* to the shared staging directory; return its path."""
+    suffix = Path(filename or "").suffix[:16]
+    path = staging_root() / f"{uuid.uuid4()}{suffix}"
+    path.write_bytes(data)
+    return path
+
+
+def unstage(path: str | Path | None) -> None:
+    """Delete a staged file, tolerating one that is already gone."""
+    if not path:
+        return
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:  # pragma: no cover - a staging volume that will not delete
+        logger.warning("Could not remove staged content pack %s", path)
+
+
+def source_record(*, filename: str | None, url: str | None, data: bytes) -> dict:
+    """The ``source`` JSON: where it came from, its hash, its size. Not the bytes."""
+    record: dict = {
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": len(data),
+    }
+    if url:
+        record["url"] = url
+    if filename:
+        record["filename"] = filename
+    return record
+
+
+# ── 3. Detect and read ────────────────────────────────────────────────────────
+
+
+def resolve_adapter(*, filename: str, head: bytes, format_hint: str | None) -> Adapter:
+    """Return the adapter to read with, honouring an explicit *format_hint*."""
+    if format_hint:
+        adapter = adapter_registry.get_adapter(format_hint)
+        if adapter is None:
+            known = ", ".join(adapter_registry.ADAPTERS) or "none"
+            raise PackImportError(
+                f"There is no importer for format {format_hint!r}. "
+                f"Known formats: {known}."
+            )
+        return adapter
+    adapter = adapter_registry.detect(filename, head)
+    if adapter is None:
+        raise PackImportError(
+            "Could not tell what format this file is. Choose one explicitly, "
+            "or check the file is what you meant to upload."
+        )
+    return adapter
+
+
+def read_pack(
+    path: Path, *, filename: str, format_hint: str | None, system_hint: str | None
+) -> tuple[Adapter, PackMeta, Iterator[NormalizedRecord]]:
+    """Detect the format and open the pack. Raises :class:`PackImportError`."""
+    head = path.read_bytes()[:512]
+    adapter = resolve_adapter(filename=filename, head=head, format_hint=format_hint)
+    try:
+        meta, records = adapter.read(path, system_hint=system_hint)
+    except AdapterError as exc:
+        raise PackImportError(str(exc)) from exc
+    return adapter, meta, records
+
+
+def read_meta(
+    path: Path, *, filename: str, format_hint: str | None, system_hint: str | None
+) -> tuple[Adapter, PackMeta]:
+    """Read only the pack's metadata, discarding the record iterator."""
+    adapter, meta, _records = read_pack(
+        path,
+        filename=filename,
+        format_hint=format_hint,
+        system_hint=system_hint,
+    )
+    return adapter, meta
+
+
+# ── 4. Normalise ──────────────────────────────────────────────────────────────
+
+
+def _licence_dict(licence) -> dict | None:
+    if licence is None:
+        return None
+    return {
+        "id": licence.id,
+        "name": licence.name,
+        "url": licence.url,
+        "notice": licence.notice,
+        "redistributable": licence.redistributable,
+    }
+
+
+async def normalise(
+    db: AsyncSession,
+    meta: PackMeta,
+    records: Iterable[NormalizedRecord],
+    *,
+    system: GameSystem,
+    default_visibility: str,
+) -> NormalisedPack:
+    """Sanitise, validate, de-duplicate and count what the adapter produced.
+
+    Nothing here rejects a record. A bad kind becomes ``other``, numbers that
+    fail the system's schema are kept verbatim in ``extra`` and the record
+    imports as text, a duplicate slug is suffixed. Every one of those produces
+    a warning, and the warnings are what the importer is shown. Losing a
+    creature because one of its fields was odd is a worse outcome than
+    importing it with a note.
+    """
+    schema = await game_system_service.get_active_schema(db, system.id)
+    definition = (schema.definition or {}) if schema is not None else {}
+
+    outcome = NormalisedPack(meta=meta)
+    seen: set[tuple[str, str]] = set()
+
+    for record in records:
+        if len(outcome.rows) >= MAX_RECORDS:
+            _warn(
+                outcome,
+                f"This pack has more than {MAX_RECORDS} records; the rest were "
+                "not imported.",
+            )
+            break
+
+        kind = (record.kind or "other").strip().lower()
+        if kind not in KINDS:
+            _warn(
+                outcome,
+                f"{record.name}: unknown kind {record.kind!r}, imported as 'other'.",
+            )
+            kind = "other"
+
+        slug = slugify(record.slug or record.name)
+        if (kind, slug) in seen:
+            base = slug
+            counter = 2
+            while (kind, slug) in seen:
+                slug = suffixed(base, counter)
+                counter += 1
+            _warn(
+                outcome,
+                f"{record.name}: another {kind} already used the name "
+                f"{base!r}; stored as {slug!r}.",
+            )
+        seen.add((kind, slug))
+
+        body, truncated = sanitize.sanitize_body(record.body_md)
+        if truncated:
+            _warn(outcome, f"{record.name}: description shortened to fit.")
+
+        stats, stats_warning = _validate_stats(
+            record, kind=kind, system=system, schema=schema, definition=definition
+        )
+        extra = dict(record.extra or {})
+        if stats_warning:
+            extra["unvalidated_stats"] = (record.stats or {}).get("values") or (
+                record.stats or {}
+            )
+            _warn(outcome, f"{record.name}: {stats_warning}")
+
+        visibility = "gm" if record.visibility == "gm" else default_visibility
+
+        outcome.rows.append(
+            {
+                "kind": kind,
+                "slug": slug,
+                "name": sanitize.sanitize_summary(record.name) or record.name[:200],
+                "level": record.level,
+                "traits": [
+                    trait
+                    for trait in (
+                        sanitize.sanitize_trait(t) for t in (record.traits or [])
+                    )
+                    if trait
+                ],
+                "summary": sanitize.sanitize_summary(record.summary),
+                "body_md": body,
+                "stats": stats,
+                "extra": extra,
+                "visibility": visibility,
+                "source_ref": record.source_ref or {},
+                "licence": _licence_dict(record.licence),
+            }
+        )
+        outcome.by_kind[kind] = outcome.by_kind.get(kind, 0) + 1
+
+    if not outcome.rows:
+        raise PackImportError(
+            "This file was read successfully but contains no records."
+        )
+    return outcome
+
+
+def _warn(outcome: NormalisedPack, message: str) -> None:
+    outcome.warning_count += 1
+    if len(outcome.warnings) < MAX_WARNINGS:
+        outcome.warnings.append(message)
+
+
+def _validate_stats(
+    record: NormalizedRecord,
+    *,
+    kind: str,
+    system: GameSystem,
+    schema,
+    definition: dict,
+) -> tuple[dict | None, str | None]:
+    """Return ``(envelope, warning)``. A failure is never a rejection (§2)."""
+    if not isinstance(record.stats, dict):
+        return None, None
+    if schema is None or kind not in definition:
+        return None, (
+            f"the {system.key} stat schema has no fields for '{kind}' entries, "
+            "so its numbers were kept as data only"
+        )
+    values = record.stats.get("values")
+    if not isinstance(values, dict):
+        values = record.stats
+    try:
+        game_system_service.validate_stats_values(definition, kind, values)
+    except ValueError as exc:
+        return None, f"{exc}; its numbers were kept as data only"
+    return {
+        "system": system.key,
+        "schema_version": schema.version,
+        "values": values,
+    }, None
+
+
+# ── 5. Write ──────────────────────────────────────────────────────────────────
+
+
+async def find_pack(
+    db: AsyncSession, *, scope: str, campaign_id: uuid.UUID | None, key: str
+) -> ContentPack | None:
+    """Return the pack occupying (*scope*, *campaign_id*, *key*), if any."""
+    stmt = select(ContentPack).where(ContentPack.scope == scope, ContentPack.key == key)
+    if scope == "campaign":
+        stmt = stmt.where(ContentPack.campaign_id == campaign_id)
+    else:
+        stmt = stmt.where(ContentPack.campaign_id.is_(None))
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+def _apply_meta(
+    pack: ContentPack,
+    meta: PackMeta,
+    *,
+    system: GameSystem,
+    source: dict,
+    default_visibility: str,
+    user: User | None,
+) -> None:
+    pack.system_id = system.id
+    pack.name = meta.name
+    pack.version = meta.version
+    pack.publisher = meta.publisher
+    pack.description = meta.description
+    pack.language = meta.language or "en"
+    pack.format = meta.source_format
+    pack.source = source
+    pack.licence = _licence_dict(meta.licence) or {}
+    pack.default_visibility = default_visibility
+    pack.affirmation = affirmation_module.record(user.id if user else None)
+    pack.imported_by = user.id if user else None
+    pack.imported_at = utcnow()
+    pack.status_detail = None
+    pack.disabled_at = None
+    pack.disabled_by = None
+
+
+#: Rows per INSERT. A full bestiary is 20 000 rows and a unit-of-work flush of
+#: 20 000 ORM objects is measured in seconds; an executemany is measured in
+#: hundreds of milliseconds, and nothing here needs the objects afterwards.
+_INSERT_CHUNK = 500
+
+
+async def write_records(db: AsyncSession, pack: ContentPack, rows: list[dict]) -> None:
+    """Replace *pack*'s records with *rows*, in the caller's transaction."""
+    await db.execute(delete(ReferenceEntry).where(ReferenceEntry.pack_id == pack.id))
+    payload = [
+        {
+            "id": uuid.uuid4(),
+            "pack_id": pack.id,
+            "system_id": pack.system_id,
+            **row,
+        }
+        for row in rows
+    ]
+    for start in range(0, len(payload), _INSERT_CHUNK):
+        await db.execute(insert(ReferenceEntry), payload[start : start + _INSERT_CHUNK])
+    await db.flush()
+
+
+async def persist(
+    db: AsyncSession,
+    *,
+    normalised: NormalisedPack,
+    scope: str,
+    campaign_id: uuid.UUID | None,
+    system: GameSystem,
+    source: dict,
+    default_visibility: str,
+    user: User | None,
+    pack: ContentPack | None = None,
+) -> ContentPack:
+    """Create or replace the pack and its records. One transaction, one audit row."""
+    meta = normalised.meta
+    existing = pack or await find_pack(
+        db, scope=scope, campaign_id=campaign_id, key=meta.key
+    )
+    reimport = existing is not None and existing.status != "importing"
+
+    if existing is None:
+        existing = ContentPack(
+            scope=scope,
+            campaign_id=campaign_id,
+            key=meta.key,
+            system_id=system.id,
+            name=meta.name,
+            format=meta.source_format,
+        )
+        db.add(existing)
+        await db.flush()
+
+    _apply_meta(
+        existing,
+        meta,
+        system=system,
+        source=source,
+        default_visibility=default_visibility,
+        user=user,
+    )
+    existing.counts = normalised.counts
+    existing.status = "active"
+    await write_records(db, existing, normalised.rows)
+
+    await audit_service.log_event(
+        db,
+        event="content_pack.reimport" if reimport else "content_pack.import",
+        description=(
+            f"{'Re-imported' if reimport else 'Imported'} content pack "
+            f"'{existing.name}' ({normalised.counts['records']} records, "
+            f"{normalised.counts['warnings']} warnings)"
+        ),
+        actor_id=user.id if user else None,
+        campaign_id=campaign_id,
+        target_type="content_pack",
+        target_id=str(existing.id),
+        context={
+            "scope": scope,
+            "key": existing.key,
+            "format": existing.format,
+            "system": system.key,
+            "counts": normalised.counts,
+            "source": source,
+            "licence": existing.licence,
+        },
+    )
+    return existing
+
+
+# ── The pipeline, end to end ──────────────────────────────────────────────────
+
+
+async def resolve_system(
+    db: AsyncSession, *, system_key: str | None, meta_key: str | None = None
+) -> GameSystem:
+    """Resolve the game system a pack is for. ``generic`` is a valid answer."""
+    await game_system_service.ensure_builtin_systems(db)
+    key = (system_key or meta_key or "").strip().lower()
+    if not key:
+        raise PackImportError(
+            "This pack does not say which game system it is for. Choose one."
+        )
+    system = (
+        await db.execute(select(GameSystem).where(GameSystem.key == key))
+    ).scalar_one_or_none()
+    if system is None or not system.is_active:
+        raise PackImportError(f"There is no active game system with the key {key!r}.")
+    return system
+
+
+async def import_from_path(
+    db: AsyncSession,
+    path: Path,
+    *,
+    filename: str,
+    scope: str,
+    campaign_id: uuid.UUID | None,
+    system: GameSystem,
+    source: dict,
+    format_hint: str | None,
+    default_visibility: str,
+    user: User | None,
+    pack: ContentPack | None = None,
+) -> tuple[ContentPack, list[str]]:
+    """Read, normalise and write the pack at *path*. Does not commit."""
+    _adapter, meta, records = read_pack(
+        path,
+        filename=filename,
+        format_hint=format_hint,
+        system_hint=system.key,
+    )
+    try:
+        normalised = await normalise(
+            db,
+            meta,
+            records,
+            system=system,
+            default_visibility=default_visibility,
+        )
+    except AdapterError as exc:
+        # Raised lazily, from inside the record iterator, once reading has
+        # already started — a malformed line halfway down records.jsonl.
+        raise PackImportError(str(exc)) from exc
+
+    written = await persist(
+        db,
+        normalised=normalised,
+        scope=scope,
+        campaign_id=campaign_id,
+        system=system,
+        source=source,
+        default_visibility=default_visibility,
+        user=user,
+        pack=pack,
+    )
+    return written, normalised.warnings
+
+
+async def import_pack(
+    db: AsyncSession,
+    *,
+    data: bytes,
+    filename: str,
+    url: str | None,
+    scope: str,
+    campaign_id: uuid.UUID | None,
+    system_key: str | None,
+    format_hint: str | None,
+    default_visibility: str,
+    user: User | None,
+    affirmed: bool | None,
+    affirmation_version: str | None,
+) -> tuple[ContentPack, list[str], str]:
+    """Import *data*, synchronously or via Celery. Returns (pack, warnings, mode).
+
+    Raises :class:`app.reference.affirmation.AffirmationRequired` before it
+    looks at the file at all: nothing is parsed, hashed or written on behalf of
+    a request that has not been affirmed.
+    """
+    affirmation_module.check(affirmed, affirmation_version)
+
+    if not data:
+        raise PackImportError("That file is empty.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise PackImportError(
+            f"That file is {len(data)} bytes; the limit is {MAX_UPLOAD_BYTES}."
+        )
+
+    source = source_record(filename=filename, url=url, data=data)
+
+    if len(data) <= SYNC_IMPORT_BYTES:
+        with tempfile.TemporaryDirectory(prefix="qb-pack-") as tmp:
+            path = Path(tmp) / (Path(filename or "pack").name or "pack")
+            path.write_bytes(data)
+            system, system_warnings = await _prepare_system(
+                db,
+                path,
+                filename=filename,
+                format_hint=format_hint,
+                system_key=system_key,
+                scope=scope,
+                user=user,
+            )
+            pack, warnings = await import_from_path(
+                db,
+                path,
+                filename=filename,
+                scope=scope,
+                campaign_id=campaign_id,
+                system=system,
+                source=source,
+                format_hint=format_hint,
+                default_visibility=default_visibility,
+                user=user,
+            )
+        return pack, system_warnings + warnings, "sync"
+
+    staged = stage(data, filename)
+    try:
+        system, system_warnings = await _prepare_system(
+            db,
+            staged,
+            filename=filename,
+            format_hint=format_hint,
+            system_key=system_key,
+            scope=scope,
+            user=user,
+        )
+        _adapter, meta = read_meta(
+            staged,
+            filename=filename,
+            format_hint=format_hint,
+            system_hint=system.key,
+        )
+        pack = await find_pack(db, scope=scope, campaign_id=campaign_id, key=meta.key)
+        if pack is None:
+            pack = ContentPack(
+                scope=scope,
+                campaign_id=campaign_id,
+                key=meta.key,
+                system_id=system.id,
+                name=meta.name,
+                format=meta.source_format,
+            )
+            db.add(pack)
+        _apply_meta(
+            pack,
+            meta,
+            system=system,
+            source=source,
+            default_visibility=default_visibility,
+            user=user,
+        )
+        pack.status = "importing"
+        pack.status_detail = "Reading the pack…"
+        await db.flush()
+    except Exception:
+        unstage(staged)
+        raise
+
+    from app.tasks import content_pack_tasks
+
+    pack_id = str(pack.id)
+    await db.commit()
+    try:
+        content_pack_tasks.import_content_pack.delay(
+            pack_id=pack_id,
+            staged_path=str(staged),
+            filename=filename,
+            format_hint=format_hint,
+            default_visibility=default_visibility,
+            user_id=str(user.id) if user else None,
+        )
+    except Exception as exc:  # pragma: no cover - broker down
+        logger.exception("Could not queue content pack import %s", pack_id)
+        pack.status = "failed"
+        pack.status_detail = f"Could not queue the import: {exc}"
+        await db.commit()
+        unstage(staged)
+    return pack, system_warnings, "queued"
+
+
+async def _prepare_system(
+    db: AsyncSession,
+    path: Path,
+    *,
+    filename: str,
+    format_hint: str | None,
+    system_key: str | None,
+    scope: str,
+    user: User | None,
+) -> tuple[GameSystem, list[str]]:
+    """Resolve the system a pack is for, honouring a bundled ``system.json``.
+
+    The metadata pass is deliberately unconditional even when the caller named
+    a system: reading it is cheap for every native shape, and it is the only
+    chance a pack has to declare the system it needs before the system is
+    looked up.
+    """
+    _adapter, meta = read_meta(
+        path, filename=filename, format_hint=format_hint, system_hint=None
+    )
+    warnings = await _apply_system_json(db, meta, scope=scope, user=user)
+    system = await resolve_system(db, system_key=system_key, meta_key=meta.system_key)
+    return system, warnings
+
+
+async def _apply_system_json(
+    db: AsyncSession, meta: PackMeta, *, scope: str, user: User | None
+) -> list[str]:
+    """Create the game system a ``.qbpack``'s ``system.json`` describes (§7).
+
+    Admin scope only, and **create only**: an uploaded file may bring a system
+    Quest Board has never heard of, but it may not rewrite the definition of
+    one that already exists. The spec says "create or update"; updating is the
+    part left out, because the stat schema of a built-in system is shared by
+    every campaign on the instance and every wiki stat block already validated
+    against it, and letting a file the importer merely affirmed they may *use*
+    silently redefine that is a far larger authority than the import flow asks
+    for. An existing key is left alone, with a warning that says so.
+    """
+    declared = (meta.extra or {}).get("system")
+    if not isinstance(declared, dict):
+        return []
+    key = slugify(declared.get("key") or "", fallback="")
+    if not key:
+        return ["This pack's system.json has no usable key, so it was ignored."]
+    if scope != "instance":
+        return [
+            f"This pack describes a game system ({key}), which only an "
+            "administrator may add. It was ignored."
+        ]
+
+    await game_system_service.ensure_builtin_systems(db)
+    existing = (
+        await db.execute(select(GameSystem).where(GameSystem.key == key))
+    ).scalar_one_or_none()
+    if existing is not None:
+        return [
+            f"The game system {key!r} already exists; the pack's own definition "
+            "of it was not applied."
+        ]
+
+    aliases = declared.get("aliases")
+    system = GameSystem(
+        key=key,
+        name=str(declared.get("name") or key),
+        short_name=str(declared.get("short_name") or declared.get("name") or key),
+        publisher=(str(declared["publisher"]) if declared.get("publisher") else None),
+        aliases=[str(alias) for alias in aliases] if isinstance(aliases, list) else [],
+        is_builtin=False,
+        is_active=True,
+        created_by=user.id if user else None,
+    )
+    db.add(system)
+    await db.flush()
+
+    warnings = [f"Added the game system {key!r} from this pack's system.json."]
+    schema = declared.get("schema")
+    if isinstance(schema, dict) and schema:
+        from app.models.game_system_schema import GameSystemSchema
+
+        db.add(
+            GameSystemSchema(
+                system_id=system.id, version=1, status="active", definition=schema
+            )
+        )
+        await db.flush()
+        warnings.append(f"Added a v1 stat schema for {key!r}.")
+    return warnings

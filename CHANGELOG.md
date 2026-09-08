@@ -10,6 +10,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Load the rules and bestiary content you already have, and look it
+  up without leaving Quest Board** (#553). Quest Board still ships no game
+  content of its own — bundling a monster manual would make every operator a
+  distributor of it. Instead there is now an importer: an administrator loads a
+  pack for the whole instance, a GM loads one for a single campaign, and either
+  affirms at the point of import that they are entitled to. Quest Board records
+  who affirmed what and when, shows the licence notice the pack carries,
+  searches it locally, and exports back only the records whose licence actually
+  permits it — the rest are listed in the export with the reason they were
+  withheld. This first slice reads Quest Board's own format in three shapes: a
+  `.qbpack` archive, a plain JSON array of records, and a CSV you can write in a
+  spreadsheet (`kind,name,level,traits,summary,body`). Readers for Foundry VTT,
+  5etools homebrew, `.orcbrew` and Open5e follow. A campaign's own version of a
+  creature ranks above the instance-wide one of the same name and both are
+  shown, each saying which pack it came from; a GM's records stay GM-only until
+  they say otherwise. **Operators:** an administrator can disable any pack on
+  the instance — a campaign's included — which removes it from every search
+  immediately while keeping the rows, and can remove it outright; both actions,
+  and every import and export, are written to the audit log. Descriptions
+  imported as HTML are sanitised before they are stored, so nothing executable
+  survives an import. New migration `1c2d3e4f5a6b` adds `content_packs` and
+  `reference_entries`; the backend gains two dependencies, `nh3` and
+  `markdownify`. Full format reference in `docs/CONTENT-PACKS.md`. The screens
+  that drive it land with the v4.4.0 interface work; the API is documented in
+  `docs/API.md` in the meantime.
+
 **Fixed**
 
 - **[webapp] Pages served beside the app on the same hostname no longer get

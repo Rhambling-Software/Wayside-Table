@@ -35,6 +35,7 @@ from app.routers import (
     bot,
     calendar,
     campaigns,
+    content_packs,
     game_systems,
     invites,
     public,
@@ -160,6 +161,13 @@ app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"]
 # that does not require a session.
 app.include_router(invites.router, prefix="/api/invites", tags=["invites"])
 app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
+# Content packs (#553). One router at /api rather than a prefix of its own: its
+# paths deliberately span /api/content-packs, /api/game-systems/…/reference,
+# /api/reference/…, /api/admin/… and /api/campaigns/…, because they are one
+# feature seen by three audiences. Mounted after `campaigns` — no path collides,
+# and the campaign-scoped routes are three segments deep where that router's
+# widest pattern is two.
+app.include_router(content_packs.router, prefix="/api")
 app.include_router(sessions.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 app.include_router(series.router, prefix="/api", tags=["series"])

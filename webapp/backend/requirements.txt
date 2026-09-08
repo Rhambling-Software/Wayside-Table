@@ -33,6 +33,13 @@ python-json-logger==3.3.0
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
 cryptography==50.0.1
 
+# ── Content pack sanitisation (#553) ──────────────────────────────────────────
+# nh3 is the Rust `ammonia` HTML sanitiser: an allowlist cleaner that drops the
+# contents of <script>/<style> rather than just the tags. markdownify then turns
+# what survives into Markdown, which is what reference entries are stored as.
+nh3==0.3.7
+markdownify==1.2.3
+
 # ── Image processing ───────────────────────────────────────────────────────────
 Pillow==12.3.0
 python-magic==0.4.27
