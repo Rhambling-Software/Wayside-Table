@@ -972,7 +972,9 @@ def _vouched_for_words(summary: str) -> frozenset[str]:
     return frozenset(vouched)
 
 
-def _capitalised_names(sentence: str, *, vouched: frozenset[str] = frozenset()) -> list[str]:
+def _capitalised_names(
+    sentence: str, *, vouched: frozenset[str] = frozenset()
+) -> list[str]:
     """Capitalised word runs in *sentence*, minus its uninformative first word.
 
     A sentence's first word is capitalised by grammar, so on its own it is not

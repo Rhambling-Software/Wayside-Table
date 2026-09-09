@@ -34,7 +34,7 @@ import tempfile
 import unicodedata
 import wave
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path
 
 import httpx
@@ -4209,6 +4209,50 @@ def _parse_highlights_json(raw: str) -> dict:
     return parsed
 
 
+# How many "moments" one session's quote board may carry (#575).
+#
+# The model is asked for two or three per call, which was two or three per
+# session while there was one call. Windowing makes it two or three per window,
+# so a long session would arrive with fifteen of them — the highlights stop
+# being highlights. Capped for the session rather than per call, and generously
+# enough that nothing changes for a transcript that still fits in one window.
+def _moments_cap(max_quotes: int) -> int:
+    return max(3, max_quotes)
+
+
+def _highlights_prompt(header: str, window, total: int) -> str:
+    """The user prompt for one excerpt of a transcript."""
+    if total == 1:
+        return (
+            f"{header}Transcript:\n{window.text}\n\n"
+            "Extract the quotes and moments now as JSON."
+        )
+    return (
+        f"{header}Transcript excerpt {window.index + 1} of {total} "
+        f"({window.range_label}):\n{window.text}\n\n"
+        "Extract the quotes and moments now as JSON."
+    )
+
+
+def _interleave(per_window: list[list], limit: int) -> list:
+    """Take from each window in turn, up to *limit* items.
+
+    Round-robin rather than in order, because taking the first *limit* items
+    means taking them all from the opening of the session — the same failure
+    head-truncation has, arriving by a different route (#340). A quote board
+    that is five lines from the first twenty minutes of a four-hour session is
+    not a quote board.
+    """
+    taken: list = []
+    for rank in range(max((len(items) for items in per_window), default=0)):
+        for items in per_window:
+            if len(taken) >= limit:
+                return taken
+            if rank < len(items):
+                taken.append(items[rank])
+    return taken
+
+
 async def extract_highlights(
     transcript: str,
     campaign_name: str,
@@ -4229,82 +4273,159 @@ async def extract_highlights(
     (whitespace-normalised, lowercased) — this filters LLM hallucinations.
     Moments are free-form and are not substring-checked.
 
-    Never raises: on any LLM or JSON-parse error, returns whatever was validated
-    so far (possibly ``[]``). The transcript itself is never logged.
+    **Windowed, like every other call in this module that reads a whole
+    transcript** (#575). This one sent the compacted transcript in a single
+    prompt whatever its size, so a real session produced
+
+        llamacpp prompt is ~31348 tokens against a 22937-token budget
+        (32768-token window at 70%) — it will be sent anyway
+
+    and a backend that front-truncates then answered from whatever fitted, with
+    the system prompt and the front of the session dropped and no error
+    anywhere. "Send it anyway" is a reasonable default for a *warning* — the
+    token count is an estimate and refusing to summarise beats summarising a
+    tenth of a session — but it is not a reasonable design for the one caller
+    that knows how to split its own input. So the transcript is split into
+    windows that fit, each window is asked separately, and the results are
+    merged with the session-wide cap applied here rather than trusted to the
+    model.
+
+    Sequential, not concurrent, for the same reason ``_summarise_chunked`` is: a
+    local llama.cpp server has a small fixed slot count and firing every window
+    at once queues behind it anyway.
+
+    Never raises: a window whose call fails is logged and skipped, and on total
+    failure this returns whatever was validated (possibly ``[]``). The
+    transcript itself is never logged.
     """
     if max_quotes < 0:
         max_quotes = 0
     context = campaign_name + (f" ({game_system})" if game_system else "")
-    prompt = (
-        f"Campaign: {context}\n"
-        f"Return at most {max_quotes} quotes.\n\n"
-        f"Transcript:\n{transcript}\n\n"
-        "Extract the quotes and moments now as JSON."
+    header = f"Campaign: {context}\nReturn at most {max_quotes} quotes.\n\n"
+
+    # The window this call is actually budgeted against, resolved the same way
+    # every other path here resolves it (#336, #337): an explicit setting wins,
+    # and a config that declares nothing gets the conservative default rather
+    # than no budgeting at all.
+    context_tokens = resolve_window(target.context_tokens)
+    budget = max(
+        1,
+        prompt_budget_tokens(context_tokens)
+        - estimate_tokens(header)
+        - estimate_tokens(_HIGHLIGHTS_SYSTEM_PROMPT)
+        # Room for the response, which is quotes copied out of the excerpt.
+        - 512,
     )
-
-    try:
-        raw = await generate_structured_text(
-            prompt,
-            target,
-            system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
-            json_mode=True,
-            json_schema=_HIGHLIGHTS_SCHEMA,
+    windows = split_transcript_windows(transcript, budget)
+    if not windows:
+        return []
+    if len(windows) > 1:
+        log.info(
+            "Extracting highlights from %d window(s) of a %d-token context",
+            len(windows),
+            context_tokens,
         )
-    except Exception as exc:
-        log.warning("extract_highlights: LLM call failed: %s", type(exc).__name__)
-        return []
-
-    data = _parse_highlights_json(raw)
-    if not data:
-        return []
 
     normalized_transcript = _normalize_for_match(transcript)
-    results: list[dict] = []
+    quotes_by_window: list[list[dict]] = []
+    moments_by_window: list[list[dict]] = []
 
-    raw_quotes = data.get("quotes")
-    if isinstance(raw_quotes, list):
-        for item in raw_quotes:
-            if len(results) >= max_quotes:
-                break
-            if not isinstance(item, dict):
-                continue
-            quote_text = item.get("quote")
-            if not isinstance(quote_text, str) or not quote_text.strip():
-                continue
-            # Hallucination filter: the quote must appear verbatim (modulo
-            # whitespace/case) in the transcript.
-            if _normalize_for_match(quote_text) not in normalized_transcript:
-                continue
-            speaker = item.get("speaker")
-            timestamp_ref = item.get("timestamp_ref")
-            results.append(
-                {
-                    "kind": "quote",
-                    "speaker": speaker
-                    if isinstance(speaker, str) and speaker
-                    else None,
-                    "text": quote_text.strip(),
-                    "timestamp_ref": (
-                        timestamp_ref
-                        if isinstance(timestamp_ref, str) and timestamp_ref
-                        else None
-                    ),
-                }
+    for window in windows:
+        prompt = _highlights_prompt(header, window, len(windows))
+        if not fits_in_context(prompt + _HIGHLIGHTS_SYSTEM_PROMPT, context_tokens):
+            # The explicit decision this call used to leave to a log line
+            # (#575). A window can still overrun its budget when a single line
+            # is longer than the whole allowance, and there is no smaller
+            # boundary to split on — so the excerpt is sampled across its whole
+            # span rather than sent to be front-truncated by the server, which
+            # would drop the system prompt first and answer from the tail.
+            log.warning(
+                "Highlights excerpt %d/%d exceeds the prompt budget even as one "
+                "window — sampling it to fit rather than sending it anyway",
+                window.index + 1,
+                len(windows),
             )
+            sampled = replace(window, text=sample_evenly(window.text, budget * 3))
+            prompt = _highlights_prompt(header, sampled, len(windows))
 
-    raw_moments = data.get("moments")
-    if isinstance(raw_moments, list):
-        for moment in raw_moments:
-            if isinstance(moment, str) and moment.strip():
-                results.append(
+        try:
+            raw = await generate_structured_text(
+                prompt,
+                target,
+                system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
+                json_mode=True,
+                json_schema=_HIGHLIGHTS_SCHEMA,
+            )
+        except Exception as exc:
+            # One window is not the session: the rest of the quote board is
+            # still worth having. The type, never the message, which a provider
+            # can echo the prompt into.
+            log.warning(
+                "extract_highlights: LLM call failed for window %d/%d: %s",
+                window.index + 1,
+                len(windows),
+                type(exc).__name__,
+            )
+            continue
+
+        data = _parse_highlights_json(raw)
+        if not data:
+            continue
+
+        quotes: list[dict] = []
+        raw_quotes = data.get("quotes")
+        if isinstance(raw_quotes, list):
+            for item in raw_quotes:
+                if len(quotes) >= max_quotes:
+                    break
+                if not isinstance(item, dict):
+                    continue
+                quote_text = item.get("quote")
+                if not isinstance(quote_text, str) or not quote_text.strip():
+                    continue
+                # Hallucination filter: the quote must appear verbatim (modulo
+                # whitespace/case) in the transcript. Checked against the whole
+                # transcript rather than the excerpt, because the excerpts
+                # overlap and a quote from the seam is still a real quote.
+                if _normalize_for_match(quote_text) not in normalized_transcript:
+                    continue
+                speaker = item.get("speaker")
+                timestamp_ref = item.get("timestamp_ref")
+                quotes.append(
                     {
-                        "kind": "moment",
-                        "speaker": None,
-                        "text": moment.strip(),
-                        "timestamp_ref": None,
+                        "kind": "quote",
+                        "speaker": speaker
+                        if isinstance(speaker, str) and speaker
+                        else None,
+                        "text": quote_text.strip(),
+                        "timestamp_ref": (
+                            timestamp_ref
+                            if isinstance(timestamp_ref, str) and timestamp_ref
+                            else None
+                        ),
                     }
                 )
+        quotes_by_window.append(quotes)
 
+        moments: list[dict] = []
+        raw_moments = data.get("moments")
+        if isinstance(raw_moments, list):
+            for moment in raw_moments:
+                if isinstance(moment, str) and moment.strip():
+                    moments.append(
+                        {
+                            "kind": "moment",
+                            "speaker": None,
+                            "text": moment.strip(),
+                            "timestamp_ref": None,
+                        }
+                    )
+        moments_by_window.append(moments)
+
+    # The caps are the session's, not each call's. Taken round-robin so a long
+    # session's quotes come from all of it rather than from its first window.
+    results = _interleave(quotes_by_window, max_quotes)
+    results.extend(_interleave(moments_by_window, _moments_cap(max_quotes)))
     return results
 
 

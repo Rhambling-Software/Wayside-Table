@@ -215,6 +215,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   order the model is told it has is the order it gets — and the summary follows
   the session rather than the order the events happened to be noticed in.
 
+- **[webapp] The quote board reads the whole session again, instead of
+  whatever fitted** (#575). Picking the memorable lines out of a session was the
+  one step that still sent the entire transcript in a single prompt, however
+  long the session was. On a real one that came to about 31,000 tokens against a
+  22,900-token budget, and the log said as much before sending it anyway — so a
+  local server that quietly drops the front of an over-long prompt answered from
+  the tail of the session, without its instructions, and the quotes came back
+  thin with nothing to explain why. The transcript is now split into windows
+  that fit, exactly as the summariser's own reading of it already was, and each
+  window is asked separately. The number of quotes you asked for is still the
+  number you get: they are taken a few from each part of the session rather than
+  all from the first, so a four-hour game no longer produces a quote board made
+  entirely of its first twenty minutes, and "key moments" are capped for the
+  session instead of per call. One window failing no longer loses the rest of
+  the board. Nothing changes for a session that already fitted in one prompt.
+
 - **[webapp] A part of the session the summariser could not read is retried,
   and then said out loud** (#572). Quest Board reads a session for events in
   consecutive windows, and a window whose call to the model failed was skipped:

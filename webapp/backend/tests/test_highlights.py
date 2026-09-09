@@ -7,6 +7,7 @@ its text appears verbatim (modulo whitespace/case) in the transcript.
 """
 
 import json
+import re
 from unittest.mock import patch
 
 from httpx import AsyncClient
@@ -17,6 +18,7 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.services import audio_service
+from app.services.llm_service import estimate_tokens, prompt_budget_tokens
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
 
 
@@ -423,3 +425,228 @@ async def test_campaign_quote_board_lists_approved_quotes_with_speaker_filter(
         await gm_client.get(f"/api/campaigns/{campaign.id}/highlights?speaker=Alice")
     ).json()
     assert [q["text"] for q in filtered] == ["Alice approved quote."]
+
+
+# ── A transcript too big for one prompt is windowed, not sent anyway (#575) ───
+#
+# This call read the whole compacted transcript in a single prompt whatever its
+# size. A real session produced
+#
+#     llamacpp prompt is ~31348 tokens against a 22937-token budget
+#     (32768-token window at 70%) — it will be sent anyway
+#
+# and a backend that front-truncates answered from whatever fitted: the system
+# prompt gone, the front of the session gone, no error anywhere. Every other
+# path in `audio_service` that reads a whole transcript splits it first.
+
+_HIGHLIGHTS_WINDOW = 4096
+
+
+def _long_transcript(lines: int = 400) -> str:
+    return "\n".join(
+        f"[{index // 3600:02d}:{index // 60 % 60:02d}:{index % 60:02d}] "
+        f"Alice: line {index:03d} of a session that will not fit in one prompt."
+        for index in range(lines)
+    )
+
+
+def _quotable(prompt: str) -> list[str]:
+    """The lines this excerpt actually contains, as a model would copy them."""
+    return re.findall(r"\] Alice: (.+)", prompt)
+
+
+async def _run_windowed(*, max_quotes=5, fail_on=None, moments_per_call=1):
+    """Run the real ``extract_highlights`` over a transcript that needs windows.
+
+    The double answers from the excerpt it was given, which is what makes the
+    assertions below mean anything: a quote that survives the substring check
+    came from the window the model was actually shown.
+    """
+    transcript = _long_transcript()
+    calls: list[str] = []
+
+    async def _fake_generate(prompt, target, **kwargs):
+        calls.append(prompt)
+        if fail_on is not None and len(calls) == fail_on:
+            raise RuntimeError("endpoint down")
+        lines = _quotable(prompt)[:3]
+        return json.dumps(
+            {
+                "quotes": [
+                    {"speaker": "Alice", "quote": line, "timestamp_ref": None}
+                    for line in lines
+                ],
+                "moments": [
+                    f"moment {n} of call {len(calls)}" for n in range(moments_per_call)
+                ],
+            }
+        )
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _fake_generate
+    try:
+        results = await audio_service.extract_highlights(
+            transcript,
+            "Test Campaign",
+            "D&D 5e",
+            _target(
+                "http://llm.local",
+                model="model",
+                context_tokens=_HIGHLIGHTS_WINDOW,
+            ),
+            max_quotes=max_quotes,
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+    return results, calls, transcript
+
+
+async def test_an_oversized_transcript_becomes_several_in_budget_calls():
+    """The fix, stated as the log line that reported the bug: no prompt this
+    sends may be over the budget it is measured against."""
+    _, calls, _ = await _run_windowed()
+
+    assert len(calls) > 1
+    budget = prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
+    for prompt in calls:
+        estimated = estimate_tokens(prompt) + estimate_tokens(
+            audio_service._HIGHLIGHTS_SYSTEM_PROMPT
+        )
+        assert estimated <= budget, f"{estimated} tokens against a {budget} budget"
+
+
+async def test_a_transcript_that_fits_is_still_one_call():
+    """Windowing is for the transcripts that need it. A session that fitted
+    before must cost exactly what it cost before."""
+    response = json.dumps(
+        {
+            "quotes": [
+                {
+                    "speaker": "Alice",
+                    "quote": "I rolled a natural twenty on the door.",
+                    "timestamp_ref": "[00:00:05]",
+                }
+            ],
+            "moments": [],
+        }
+    )
+    calls: list[str] = []
+
+    async def _fake_generate(prompt, *args, **kwargs):
+        calls.append(prompt)
+        return response
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _fake_generate
+    try:
+        results = await audio_service.extract_highlights(
+            _TRANSCRIPT,
+            "Test Campaign",
+            "D&D 5e",
+            _target("http://llm.local", model="model"),
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+
+    assert len(calls) == 1
+    assert "Transcript:" in calls[0] and "excerpt" not in calls[0]
+    assert len(results) == 1
+
+
+async def test_the_quote_cap_is_the_session_s_not_each_call_s():
+    """Every window is asked for quotes, so without a cap on the merge a
+    four-window session returns four times what the GM asked for."""
+    results, calls, _ = await _run_windowed(max_quotes=5)
+
+    quotes = [r for r in results if r["kind"] == "quote"]
+    assert len(calls) >= 3
+    assert len(quotes) == 5
+
+
+async def test_the_quotes_come_from_across_the_session_not_just_the_start():
+    """Taking the first five would take five from the opening window — the same
+    failure head-truncation has, arriving by a different route."""
+    results, calls, _ = await _run_windowed(max_quotes=5)
+
+    quotes = {r["text"] for r in results if r["kind"] == "quote"}
+    first_window = set(_quotable(calls[0])[:3])
+    last_window = set(_quotable(calls[-1])[:3])
+
+    assert quotes & first_window
+    assert quotes & last_window
+
+
+async def test_moments_are_capped_for_the_session_too():
+    """The model is asked for two or three moments per call. Once there are
+    several calls, uncapped, a quote board stops being a selection."""
+    results, calls, _ = await _run_windowed(max_quotes=5, moments_per_call=2)
+
+    moments = [r for r in results if r["kind"] == "moment"]
+    assert 2 * len(calls) > 5, "the double must produce more than the cap"
+    assert len(moments) == 5
+
+
+async def test_one_failed_window_does_not_lose_the_rest_of_the_board():
+    """One window is not the session. Returning `[]` on any error was right
+    when there was one call, and is not now."""
+    results, calls, _ = await _run_windowed(fail_on=2)
+
+    assert len(calls) > 2
+    assert [r for r in results if r["kind"] == "quote"]
+
+
+async def test_every_window_failing_still_returns_empty_rather_than_raising():
+    transcript = _long_transcript()
+
+    async def _boom(*args, **kwargs):
+        raise RuntimeError("endpoint down")
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _boom
+    try:
+        results = await audio_service.extract_highlights(
+            transcript,
+            "C",
+            None,
+            _target("http://llm.local", model="m", context_tokens=_HIGHLIGHTS_WINDOW),
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+
+    assert results == []
+
+
+async def test_a_single_line_bigger_than_the_budget_is_sampled_not_sent_anyway(caplog):
+    """The one case windowing cannot fix: there is no boundary below a line.
+
+    Sampling across the line beats handing it to a server that will drop the
+    system prompt and answer from the tail — and either way it is now a decision
+    with a log line of its own rather than the default.
+    """
+    transcript = "[00:00:01] Alice: " + ("a very long uninterrupted rant. " * 4000)
+    calls: list[str] = []
+
+    async def _fake_generate(prompt, *args, **kwargs):
+        calls.append(prompt)
+        return json.dumps({"quotes": [], "moments": []})
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _fake_generate
+    try:
+        with caplog.at_level("WARNING"):
+            await audio_service.extract_highlights(
+                transcript,
+                "C",
+                None,
+                _target(
+                    "http://llm.local", model="m", context_tokens=_HIGHLIGHTS_WINDOW
+                ),
+            )
+    finally:
+        audio_service.generate_structured_text = orig
+
+    assert len(calls) == 1
+    assert estimate_tokens(calls[0]) <= prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
+    assert any("sampling it to fit" in message for message in caplog.messages)
+    # The transcript is never logged, sampled or not.
+    assert "uninterrupted rant" not in caplog.text
