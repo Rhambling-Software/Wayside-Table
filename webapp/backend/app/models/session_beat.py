@@ -195,6 +195,26 @@ class SummarisationRun(Base):
     and removed nothing.
     """
 
+    name_snaps: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    """Which character names the transcript had to be corrected to, and how
+    often, as ``{canonical name: count}`` (#579).
+
+    A GM lists what a character's name is *heard as* — "Vic", "Vick", "Nick" for
+    Viquilonto — and the pipeline snaps whole-word matches to the real name
+    before anything reads the transcript. This is the record of how much work
+    that did: 22 against one name is a name the decoder never once got right,
+    and 0 for a name that has been listed for months is an alias to delete.
+
+    Keyed by the canonical name rather than by the alias, because the question a
+    reader has is "how wrong was this session about Viq", and because the alias
+    that produced a snap is already visible on the character.
+
+    NULL means "not measured" — every run made before this column existed, and
+    any run that did not transcribe. An empty dict is the stronger claim that
+    the step ran and changed nothing, which is the convention
+    :attr:`hallucination_drops` set.
+    """
+
     vocabulary_style: Mapped[str | None] = mapped_column(Text, nullable=True)
     """Which mechanism the campaign's proper nouns were sent to the ASR in
     (#577) — ``initial_prompt``, ``hotwords``, or ``none``.

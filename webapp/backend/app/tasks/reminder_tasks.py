@@ -206,6 +206,46 @@ async def resolve_person_names(
     return frozenset(spoken | names)
 
 
+async def resolve_character_aliases(db, campaign_id, *, context: str = "") -> dict:
+    """``{misspelling: real name}`` for this campaign's characters (#579).
+
+    What ``audio_service.snap_names`` corrects the transcript with. Read from
+    every character in the campaign rather than from tonight's speakers: players
+    say each other's characters' names, and an absent player's character is one
+    of the names most likely to be said and least likely to be transcribed
+    right, because nobody on the call is introducing themselves as it.
+
+    Never raises, for the same reason ``resolve_asr_vocabulary`` does not — a
+    query against the campaign must not be the thing that fails a recording. An
+    empty map on failure is a transcript with the names as Whisper heard them,
+    which is what every release before this one produced.
+
+    Kept out of ``process_audio`` so "which corrections apply" can be tested
+    against a real campaign without running a whole transcription.
+    """
+    from app.services.vocabulary_service import campaign_character_aliases
+
+    try:
+        aliases = await campaign_character_aliases(db, campaign_id)
+    except Exception as exc:  # noqa: BLE001 — see the docstring
+        logger.warning(
+            "Could not resolve the character alias map%s: %s — this session's "
+            "transcript will keep whatever spelling the transcriber produced",
+            f" ({context})" if context else "",
+            exc,
+        )
+        return {}
+    # Counts only. The aliases are the campaign's character names, spelled
+    # wrong; a log file is not where the GM put them.
+    logger.info(
+        "Character name corrections for campaign %s: %d alias(es)%s",
+        campaign_id,
+        len(aliases),
+        f" ({context})" if context else "",
+    )
+    return aliases
+
+
 def lore_match_chunk_index(entry_type: str) -> int:
     """Return the synthetic lore_extract_cache chunk_index for an entry type.
 
@@ -2419,6 +2459,7 @@ def process_audio(
             merge_uncaptured_members,
             narrow_speakers_to_captured,
             order_segments,
+            snap_names,
             summarise,
             transcribe_with_optional_vad,
         )
@@ -2961,6 +3002,34 @@ def process_audio(
                         session_id_str,
                     )
 
+                # ── Correct the names the transcriber got wrong (#579) ────────
+                #
+                # After the filter and before the merge, so one corrected set
+                # reaches the transcript, the stored segment rows, beat evidence
+                # and highlights.
+                #
+                # The order against the filter is not arbitrary. Snapping first
+                # would hand the prompt-echo rule a one-word line reading
+                # exactly like a term this run sent to the ASR — a corrected
+                # "Viq?" is indistinguishable from a vocabulary echo — and the
+                # rule would delete somebody's line. Correcting what survived is
+                # the safe direction.
+                aliases = await resolve_character_aliases(
+                    db, session.campaign_id, context=f"session={session_id_str}"
+                )
+                all_segments, name_snaps = snap_names(all_segments, aliases)
+                if name_snaps:
+                    # How many, and how many names — never which. The names are
+                    # the campaign's own content; they belong on the run record
+                    # (where the speaker legend already is) and not in a log.
+                    logger.info(
+                        "process_audio: corrected %d name mention(s) across %d "
+                        "character name(s) (session=%s)",
+                        sum(name_snaps.values()),
+                        len(name_snaps),
+                        session_id_str,
+                    )
+
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
                     raise RuntimeError(
@@ -3023,6 +3092,12 @@ def process_audio(
                     # is the only caller that transcribes, and therefore the only
                     # one for which the question has an answer.
                     hallucination_drops=hallucination_drops,
+                    # And which names it had to correct on the way (#579), for
+                    # the same reason: a GM comparing a summary against their
+                    # memory of the session should be able to see that the
+                    # transcript behind it says "Viq" because 22 mentions were
+                    # snapped, not because the decoder ever got it right.
+                    name_snaps=name_snaps,
                     # Which mechanism the campaign's names rode in on (#577),
                     # captured above before a single request was made. The
                     # point of the switch is a comparison, and a comparison
@@ -6926,6 +7001,13 @@ async def _persist_summarisation_run(
                 # that was already filtered on the run that produced it, and
                 # writing 0 there would claim a measurement nobody made.
                 hallucination_drops=record.hallucination_drops,
+                # Which character names the transcript had to be corrected to,
+                # and how often (#579). None from any caller that did not
+                # transcribe, for the same reason as the line above: a
+                # re-summarisation reads a transcript that was corrected on the
+                # run that produced it, and `{}` there would claim this run
+                # looked and found nothing.
+                name_snaps=record.name_snaps,
                 # Which mechanism biased this run's transcription (#577). None
                 # from any caller that did not transcribe, for the same reason:
                 # the style in force today says nothing about the transcript a

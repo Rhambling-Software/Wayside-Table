@@ -704,6 +704,7 @@ function buildCharacter(overrides = {}) {
     lore_entry_id: null,
     sheet_url: null,
     sheet_notes: null,
+    heard_as: [],
     is_active: true,
     position: 0,
     ...overrides,
@@ -837,6 +838,128 @@ describe("CampaignDetail - characters (#330)", () => {
     vi.stubGlobal("confirm", vi.fn(() => true));
     await user.click(screen.getByRole("button", { name: "Delete character" }));
     expect(campaignsApi.deleteCharacter).toHaveBeenCalledWith("campaign-1", "user-1", "char-1");
+  });
+});
+
+// ── "Also heard as" (#579) ─────────────────────────────────────────────────
+//
+// A comma-separated box on the way in, a list on the wire, and small print on
+// the card. The list is what the transcription pipeline snaps names with, so
+// what this really has to pin is that the two representations do not drift: a
+// box that sent its raw string, or a card that could not show what was stored,
+// would leave a GM unable to tell whether the correction they typed took.
+
+describe("CampaignDetail - also heard as (#579)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the aliases on the character card", async () => {
+    const character = buildCharacter({ name: "Viquilonto", heard_as: ["Vic", "Vick"] });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [character] },
+    ]);
+
+    await screen.findByText("Viquilonto");
+    expect(screen.getByText("also heard as Vic, Vick")).toBeInTheDocument();
+  });
+
+  it("says nothing when nothing is listed", async () => {
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [buildCharacter()] },
+    ]);
+
+    await screen.findByText("Aria Nightshade");
+    expect(screen.queryByText(/also heard as/)).not.toBeInTheDocument();
+  });
+
+  it("sends the comma-separated box as a list when creating a character", async () => {
+    const user = userEvent.setup();
+    campaignsApi.createCharacter.mockResolvedValue(
+      buildCharacter({ id: "char-9", name: "Viquilonto", heard_as: ["Vic", "Vick"] }),
+    );
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    await user.click(await screen.findByRole("button", { name: "+ Add character" }));
+    await user.type(await screen.findByPlaceholderText("Character name"), "Viquilonto");
+    // Spacing and a trailing comma are what a hand-typed list actually looks
+    // like, and neither may reach the API.
+    await user.type(
+      screen.getByPlaceholderText("Also heard as (comma-separated)"),
+      " Vic ,Vick, ",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(campaignsApi.createCharacter).toHaveBeenCalled());
+    const payload = campaignsApi.createCharacter.mock.calls[0].at(-1);
+    expect(payload.heard_as).toEqual(["Vic", "Vick"]);
+  });
+
+  it("round-trips the stored list back into the box when editing", async () => {
+    const user = userEvent.setup();
+    const character = buildCharacter({ name: "Viquilonto", heard_as: ["Vic", "Vick"] });
+    campaignsApi.updateCharacter.mockResolvedValue({
+      ...character,
+      heard_as: ["Vic", "Vick", "Nick"],
+    });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [character] },
+    ]);
+
+    await screen.findByText("Viquilonto");
+    await user.click(screen.getByRole("button", { name: "Edit character" }));
+
+    const box = await screen.findByPlaceholderText("Also heard as (comma-separated)");
+    expect(box).toHaveValue("Vic, Vick");
+
+    await user.type(box, ", Nick");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(campaignsApi.updateCharacter).toHaveBeenCalled());
+    const payload = campaignsApi.updateCharacter.mock.calls[0].at(-1);
+    expect(payload.heard_as).toEqual(["Vic", "Vick", "Nick"]);
+  });
+
+  it("sends an empty list when the box is cleared", async () => {
+    // `[]` is how the list is cleared: the backend reads a null as "not
+    // changing this", so an empty box that sent nothing could never remove the
+    // last alias a GM wanted rid of.
+    const user = userEvent.setup();
+    const character = buildCharacter({ name: "Viquilonto", heard_as: ["Vic"] });
+    campaignsApi.updateCharacter.mockResolvedValue({ ...character, heard_as: [] });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [character] },
+    ]);
+
+    await screen.findByText("Viquilonto");
+    await user.click(screen.getByRole("button", { name: "Edit character" }));
+    await user.clear(await screen.findByPlaceholderText("Also heard as (comma-separated)"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(campaignsApi.updateCharacter).toHaveBeenCalled());
+    const payload = campaignsApi.updateCharacter.mock.calls[0].at(-1);
+    expect(payload.heard_as).toEqual([]);
+  });
+
+  it("explains what the field is for", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [buildCharacter()] },
+    ]);
+
+    await screen.findByText("Aria Nightshade");
+    await user.click(screen.getByRole("button", { name: "Edit character" }));
+
+    expect(
+      await screen.findByText(/corrected to the character’s name after transcription/),
+    ).toBeInTheDocument();
   });
 });
 

@@ -677,7 +677,7 @@ def test_the_notices_migration_is_on_the_one_chain():
 
     So what this asserts is what stays true as migrations land: there is exactly
     one head, and this migration is still on the way to it. The current tip is
-    pinned by ``tests/test_asr_hotwords.py``.
+    pinned by ``tests/test_name_snapping.py``.
     """
     scripts = _scripts()
     heads = list(scripts.get_heads())

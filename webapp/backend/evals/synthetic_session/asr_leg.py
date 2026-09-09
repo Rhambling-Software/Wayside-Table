@@ -13,6 +13,9 @@ the loop:
 * ``drop_hallucinations`` -- so the transcript scored is the one a session gets,
   and so a filter that starts eating invented speech shows up as a coverage loss
   here rather than as a mystery in production (#569).
+* ``snap_names`` -- for the same reason, one step later (#579). A no-op on this
+  fixture, which lists no misspellings, and wired in anyway so it cannot start
+  rewriting words that are not names without this leg noticing.
 * ``check_transcript_covers_session`` and ``merge_attributed_transcript``.
 
 What it does **not** do is call an LLM. The summary half of the pipeline is a
@@ -79,6 +82,10 @@ class LegResult:
     #: measured, and a coverage number with no note of how many segments were
     #: deleted before it was computed is not a measurement.
     hallucination_drops: dict[str, int] = dataclass_field(default_factory=dict)
+    #: What the name snap corrected, by character name (#579). Empty on this
+    #: fixture, which lists no misspellings — a non-empty entry means the scene
+    #: grew one, or that the step is reaching into text it should not be.
+    name_snaps: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 def measure_vad_kept(wav_path: Path, cfg: VadConfig) -> float:
@@ -162,6 +169,30 @@ def person_names(manifest: dict) -> set[str]:
         names.update((speaker.get("db") or {}).get("characters") or [])
     names.discard("")
     return names
+
+
+def character_aliases(manifest: dict) -> dict[str, str]:
+    """``{misspelling: real name}`` for the scene, or ``{}`` (#579).
+
+    The harness's stand-in for ``vocabulary_service.campaign_character_aliases``,
+    built through the production ``build_alias_map`` so the collision and
+    ambiguity rules being measured are the real ones rather than a second
+    implementation of them.
+
+    Read from an optional ``db.heard_as`` on each speaker — ``{character name:
+    [misspellings]}``. Optional because the scene as written has none: piper
+    pronounces the invented names consistently, so there is no misheard spelling
+    to correct, and a fixture that invented one would be measuring the regex
+    rather than the pipeline. A scene that adds one gets the snap for free.
+    """
+    from app.services.vocabulary_service import build_alias_map
+
+    pairs: list[tuple[str, list[str]]] = []
+    for speaker in manifest["speakers"]:
+        heard_as = (speaker.get("db") or {}).get("heard_as") or {}
+        for name in (speaker.get("db") or {}).get("characters") or []:
+            pairs.append((name, list(heard_as.get(name) or [])))
+    return build_alias_map(pairs)
 
 
 def resolve_vocabulary(spec: str, manifest: dict) -> tuple[str, list[str]]:
@@ -278,6 +309,14 @@ async def run_leg(
         people=person_names(manifest),
     )
 
+    # The GM-stated name corrections (#579), in the production position — after
+    # the filter, before the merge. The fixture's manifest lists no misspellings
+    # today, so this is a no-op that changes no recorded number; it is wired
+    # anyway because the scored transcript has to be the one a session gets, and
+    # because the leg that would catch this step damaging real speech is this
+    # one, where the manifest says what was said.
+    segments, snaps = audio_service.snap_names(segments, character_aliases(manifest))
+
     transcript = audio_service.merge_attributed_transcript(segments)
 
     return LegResult(
@@ -285,6 +324,7 @@ async def run_leg(
         segments=segments,
         transcript=transcript,
         hallucination_drops=audio_service.hallucination_drop_counts(dropped),
+        name_snaps=snaps,
         kept_seconds=kept_by_track,
         original_seconds=original_seconds or 0.0,
         total_kept_seconds=kept_seconds or 0.0,

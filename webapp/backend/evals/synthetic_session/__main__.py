@@ -245,6 +245,11 @@ def _run_provenance(leg) -> dict:
         # it is written to be speech — so a non-empty entry on a control run is
         # the filter reaching into invented dialogue and wants investigating.
         "hallucination_drops": dict(leg.hallucination_drops),
+        # What the GM-stated name corrections changed before scoring (#579).
+        # Empty here for the same reason: the fixture lists no misspellings, so
+        # a non-empty entry is the scene having grown one or the step reaching
+        # into text it should not be.
+        "name_snaps": dict(leg.name_snaps),
     }
 
 

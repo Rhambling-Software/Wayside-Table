@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.campaign import AttendanceAutofillMode, MemberRole
+from app.services.campaign_character_service import normalise_heard_as
 from app.services.settings_service import (
     AUDIO_RETENTION_MODES,
     TRANSCRIPT_RETENTION_MODES,
@@ -311,6 +312,28 @@ class CampaignArchiveResponse(CampaignResponse):
     silenced_future_sessions: int = 0
 
 
+def _validate_heard_as(v):
+    """Shape rules for a character's "heard as" list (#579).
+
+    Delegated to ``campaign_character_service`` so the request boundary, the
+    write path and the alias map the transcription pipeline builds all apply the
+    same rules to the same strings — the point being that a stored alias
+    normalised differently from the one that is matched would silently correct
+    nothing, and look like a feature that does not work.
+
+    Only what can be judged from the request body lives here. Whether an alias
+    collides with a real character's name needs the campaign, so it is enforced
+    where the row is written and comes back as a 400.
+
+    ``None`` passes straight through: on a PATCH it means "not changing this",
+    and turning it into an empty list would let a client that sends null for
+    every untouched field wipe the GM's list.
+    """
+    if v is None:
+        return None
+    return normalise_heard_as(v)
+
+
 class CharacterResponse(BaseModel):
     """One character a member runs in a campaign (#330)."""
 
@@ -320,6 +343,14 @@ class CharacterResponse(BaseModel):
     lore_entry_id: uuid.UUID | None = None
     sheet_url: str | None
     sheet_notes: str | None
+    heard_as: list[str] = []
+    """What the transcriber writes instead of this character's name (#579).
+
+    Always a list: a character with nothing listed reads as ``[]`` rather than
+    null, because "no known misspellings" is a fact about the character and not
+    a missing value.
+    """
+
     is_active: bool
     position: int
 
@@ -363,7 +394,10 @@ class CharacterCreate(BaseModel):
     pronouns: str | None = Field(default=None, max_length=50)
     sheet_url: str | None = Field(default=None, max_length=2048)
     sheet_notes: str | None = Field(default=None, max_length=5000)
+    heard_as: list[str] = []
     make_active: bool | None = None
+
+    _check_heard_as = field_validator("heard_as")(_validate_heard_as)
 
 
 class CharacterUpdate(BaseModel):
@@ -373,7 +407,17 @@ class CharacterUpdate(BaseModel):
     pronouns: str | None = Field(default=None, max_length=50)
     sheet_url: str | None = Field(default=None, max_length=2048)
     sheet_notes: str | None = Field(default=None, max_length=5000)
+    heard_as: list[str] | None = None
+    """Absent or null leaves the list alone; ``[]`` clears it (#579).
+
+    Deliberately not the null-means-clear of the nullable text fields either
+    side of it. The column is NOT NULL, so there is no state a null could store,
+    and the empty list already says "nothing is misheard" unambiguously.
+    """
+
     lore_entry_id: uuid.UUID | None = None
+
+    _check_heard_as = field_validator("heard_as")(_validate_heard_as)
 
 
 class SessionCharacterOverrideUpdate(BaseModel):

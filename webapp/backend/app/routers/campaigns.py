@@ -1852,6 +1852,11 @@ async def create_member_character(
             pronouns=data.pronouns,
             sheet_url=fields.get("sheet_url"),
             sheet_notes=fields.get("sheet_notes"),
+            # Not stripped from a GM acting on someone else, unlike the sheet
+            # fields: what the transcriber mishears a character's name as is a
+            # property of the recording, and the GM is who reads the transcript
+            # and notices (#579).
+            heard_as=data.heard_as,
             make_active=data.make_active,
             actor_id=current_user.id,
         )
