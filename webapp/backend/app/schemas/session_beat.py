@@ -128,6 +128,17 @@ class SummarisationRunResponse(BaseModel):
     real speech, so a run where it dominates is a run to look at.
     """
 
+    vocabulary_style: str | None = None
+    """Which mechanism the campaign's proper nouns were sent to the transcriber
+    in (#577) — ``"initial_prompt"``, ``"hotwords"`` or ``"none"``.
+
+    Null means the run recorded nothing: it predates the column, or it did not
+    transcribe. ``"none"`` is the stronger claim that it transcribed with no
+    vocabulary bias at all. A free-form string rather than a closed set, because
+    the styles belong to the provider layer and a client written against three
+    of them must not break on a fourth.
+    """
+
     capability_gaps: list[dict] | None = None
     """What the configured providers could not do when this run was made (#358).
 

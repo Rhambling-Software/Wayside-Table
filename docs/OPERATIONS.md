@@ -340,6 +340,64 @@ between keep their word timings. The probe is cached for ten minutes and
 re-taken after a failed transcription, so a swapped server is noticed without a
 restart.
 
+### Which field the campaign names ride in on
+
+The current server takes the campaign's proper nouns two ways, and they are not
+the same mechanism:
+
+- **`initial_prompt`** — a sentence the decoder is told it has just
+  transcribed. Whisper's own mechanism, and what Quest Board has always used.
+  Because it is a *prompt*, the model conditions on the style of the list as
+  well as its contents.
+- **`hotwords`** — faster-whisper's dedicated bias for exactly this job.
+
+They are alternatives, not layers: both occupy the same slot in the prompt, and
+a request carrying both is served as though only the initial prompt were there.
+Quest Board therefore sends exactly one.
+
+Which is better is a question about *your* audio, *your* model and *your*
+campaign's names, and nothing in the software can answer it. So it is a switch,
+and the runs record which arm they were on:
+
+```bash
+# .env — unset is initial_prompt, which is what every earlier release sent
+QB_ASR_VOCABULARY_STYLE=hotwords     # or: initial_prompt (default) / none
+```
+
+`none` sends no vocabulary at all — the control arm of a comparison, and
+genuinely free: the wiki is not even queried, because nothing would read the
+answer. Note that while it is set, the capability panel reports **Campaign names
+cannot be given to the transcriber**. That is accurate about what your sessions
+are getting, but its suggested fix — update the bundled server — is not the fix
+here; unset this instead.
+
+`hotwords` needs a server that declares it (`"hotwords": true` in the
+capabilities block above). One that does not gets the initial prompt instead,
+and the worker log says so on every capability probe rather than quietly running
+your comparison on the arm you were trying to move off.
+
+Changing this needs a restart of `backend` and `worker`, like the other `QB_*`
+settings, and it takes effect on sessions transcribed afterwards — nothing is
+reprocessed.
+
+**Reading the comparison back.** Each summarisation run stores the style it used
+in `summarisation_runs.vocabulary_style`, exposed as `vocabulary_style` on
+`GET /api/sessions/{id}/summarisation-runs`. `NULL` means the run recorded
+nothing — it predates the column, or it was a re-summarisation, which reads a
+transcript some earlier run's ASR produced. So:
+
+```sql
+-- how many sessions are on each arm
+SELECT vocabulary_style, count(*)
+FROM summarisation_runs
+WHERE vocabulary_style IS NOT NULL
+GROUP BY vocabulary_style;
+```
+
+The count of terms sent is not stored beside it — it is in the worker log, on
+the `ASR vocabulary: N term(s) … style=…` line — so a run whose campaign wiki
+was empty records the style it *would* have used.
+
 ## Hardware profiles
 
 The one question this document could not answer until now: **what hardware do I

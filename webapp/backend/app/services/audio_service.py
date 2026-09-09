@@ -3551,6 +3551,24 @@ class SummarisationRecord:
     come back.
     """
 
+    vocabulary_style: str | None = None
+    """Which mechanism the campaign's proper nouns were sent to the ASR in
+    (#577) — ``initial_prompt``, ``hotwords``, or ``none``.
+
+    Seeded by ``process_audio``, the only caller that transcribes; every other
+    caller of :func:`summarise` reads a transcript somebody else produced and
+    leaves this ``None``, which is "not recorded" rather than "no bias".
+
+    A plain string, not the :class:`~app.providers.asr.VocabularyStyle` enum,
+    because it is on its way to a text column and a JSON response: a build that
+    grows a fourth style must not make an older reader of a stored value fail.
+
+    What it does **not** carry is how many terms went with it. A run whose
+    campaign wiki was empty records the style it would have used, and reads the
+    same as one that sent a hundred names. The count is in the worker log; this
+    column answers "which mechanism", which is the axis the switch moves.
+    """
+
     truncated: bool = False
     """The model ran out of output budget somewhere in this run (#338).
 

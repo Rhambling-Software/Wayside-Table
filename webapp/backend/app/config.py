@@ -71,6 +71,33 @@ TASK_TIME_LIMIT_FLOOR_SECONDS = 6 * 3600
 TASK_TIME_LIMIT_GRACE_SECONDS = 600
 
 
+# ── Which field the campaign's names ride in on (#577) ───────────────────────
+#
+# The bundled WhisperX server takes the same list of proper nouns two ways, and
+# they are not the same mechanism. ``initial_prompt`` is a sentence the decoder
+# is told it has just transcribed, so the model conditions on the *style* of the
+# list as much as its contents; ``hotwords`` is faster-whisper's dedicated bias
+# for exactly this job. Both are declared in ``/health`` and both occupy the
+# same slot in the prompt, so exactly one is ever sent (measured: when a request
+# carries both, the server honours ``initial_prompt`` and the hotwords have no
+# effect at all).
+#
+# Which is *better* is an empirical question about one deployment's audio, its
+# model and its campaign's names, and nothing in here can answer it. So this is
+# a switch an operator can flip and then read back off the summarisation runs,
+# rather than a decision baked into the adapter — and its default is the
+# behaviour every release before this one had.
+
+ASR_VOCABULARY_INITIAL_PROMPT = "initial_prompt"
+ASR_VOCABULARY_HOTWORDS = "hotwords"
+ASR_VOCABULARY_NONE = "none"
+ASR_VOCABULARY_STYLES = (
+    ASR_VOCABULARY_INITIAL_PROMPT,
+    ASR_VOCABULARY_HOTWORDS,
+    ASR_VOCABULARY_NONE,
+)
+
+
 def _database_password(url: str) -> str | None:
     """Return the password component of a SQLAlchemy database URL, if any."""
     from sqlalchemy.engine import make_url
@@ -223,6 +250,33 @@ class Settings(BaseSettings):
         default=BASE_ASR_TIMEOUT_SECONDS, validation_alias="QB_ASR_TIMEOUT_SECONDS"
     )
 
+    # ── ASR vocabulary bias (#577) ────────────────────────────────────────────
+    # Which field the campaign's proper nouns are sent to the **bundled**
+    # WhisperX server in. See the constants above for why this is a switch and
+    # not a decision.
+    #
+    #   initial_prompt  (default) — exactly what every release before this did.
+    #   hotwords        — faster-whisper's dedicated bias, when the server
+    #                     declares it. It does not, on an older image, and the
+    #                     adapter then falls back to initial_prompt and says so.
+    #   none            — send no vocabulary at all. The control arm of a
+    #                     comparison, and genuinely free: the wiki is not even
+    #                     queried, because nothing would read the answer.
+    #
+    # An env var rather than an admin setting for the reason the concurrency
+    # caps are: this is an experiment an operator runs across sessions and reads
+    # back off `summarisation_runs.vocabulary_style`, not a per-campaign
+    # preference. It reaches the bundled adapter only — a managed provider's
+    # vocabulary is whatever its own wire shape offers.
+    #
+    # Spelled with an explicit ``validation_alias`` for the same reason
+    # ``ai_profile`` is: it is read through a resolver, where
+    # ``settings.asr_vocabulary_style`` is the clearer half of the sentence.
+    asr_vocabulary_style: str = Field(
+        default=ASR_VOCABULARY_INITIAL_PROMPT,
+        validation_alias="QB_ASR_VOCABULARY_STYLE",
+    )
+
     # ── Error reporting (optional) ────────────────────────────────────────────
     # When set, app/main.py initializes sentry-sdk (with its Celery + FastAPI
     # integrations) at startup. Left empty by default — the app boots and runs
@@ -270,6 +324,20 @@ class Settings(BaseSettings):
         if value not in AI_PROFILES:
             raise ValueError(
                 f"QB_AI_PROFILE must be one of {', '.join(AI_PROFILES)} (got {v!r})"
+            )
+        return value
+
+    @field_validator("asr_vocabulary_style")
+    @classmethod
+    def validate_asr_vocabulary_style(cls, v: str) -> str:
+        # Fail at boot, like the profile above. A typo here is silent in every
+        # other way: the pipeline keeps working, the operator believes their
+        # comparison is running, and every run in it is on the default arm.
+        value = (v or "").strip().lower()
+        if value not in ASR_VOCABULARY_STYLES:
+            raise ValueError(
+                "QB_ASR_VOCABULARY_STYLE must be one of "
+                f"{', '.join(ASR_VOCABULARY_STYLES)} (got {v!r})"
             )
         return value
 

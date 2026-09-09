@@ -12,6 +12,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] The campaign's names can be sent to the transcriber as `hotwords`
+  instead of an initial prompt** (#577). The bundled WhisperX server takes the
+  same list of proper nouns two ways — Whisper's `initial_prompt`, a sentence
+  the decoder is told it has just transcribed, and faster-whisper's `hotwords`,
+  the dedicated bias for exactly this job — and they share one slot in the
+  prompt, so exactly one is ever sent. Which works better is a question about
+  your audio, your model and your campaign's names, so it is now a switch:
+  `QB_ASR_VOCABULARY_STYLE=hotwords` (or `none`, the free control arm, which
+  does not even query the wiki). **Unset is `initial_prompt` and sends
+  byte-identical requests to every release before this one**, so nothing moves
+  until you move it. Asking for hotwords from a server that does not declare
+  them falls back to the prompt and warns on every capability probe rather than
+  running your comparison on the arm you were trying to leave. Each run records
+  the style it used in the new nullable `summarisation_runs.vocabulary_style`
+  (migration `4f5a6b7c8d9e`), exposed as `vocabulary_style` on the
+  summarisation-run responses, so the comparison can be read back from the
+  database instead of from a memory of when the setting changed.
+
 - **[webapp] When a rightsholder writes in, there is now somewhere to put it
   and something to do about it** (#555). An administrator can record a notice —
   who wrote in, how to reach them, what they claim, what they say it is about,

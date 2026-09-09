@@ -144,11 +144,18 @@ class VocabularyStyle(Enum):
 
     The same list of campaign proper nouns maps to a different request field per
     provider; the caller assembles the list once and the adapter spells it.
+
+    :attr:`INITIAL_PROMPT` and :attr:`HOTWORDS` are both offered by the bundled
+    server and are *alternatives*, not layers: they occupy the same slot in
+    Whisper's prompt, and a request carrying both is served as though only the
+    initial prompt were there. Which one a deployment uses is the #577 switch —
+    see :func:`configured_vocabulary_style`.
     """
 
     NONE = "none"
     KEYTERMS = "keyterms"
     INITIAL_PROMPT = "initial_prompt"
+    HOTWORDS = "hotwords"
 
 
 @dataclass(frozen=True)
@@ -706,6 +713,85 @@ _LOCAL_MAX_VOCABULARY_TERMS = 100
 _LOCAL_DEFAULT_CONCURRENCY = 1
 
 
+def configured_vocabulary_style() -> VocabularyStyle:
+    """Which field this deployment wants the bundled server biased through (#577).
+
+    The operator's *preference*, not what any server can honour — the two are
+    reconciled in :func:`_local_vocabulary_style`, which is the only place that
+    knows both. Public because the preference is a thing worth being able to
+    read without reaching into ``Settings`` and spelling the mapping again;
+    ``capability_service`` deliberately does **not** call it, because that module
+    is pure by design and derives its gaps from declarations alone.
+
+    Imported inside the function on purpose, for the reason
+    :func:`_transcribe_timeout` documents: this package's contract is that a
+    provider can be constructed and reasoned about with no settings and no
+    environment, and a module-scope import would break it.
+
+    Falls back to the default rather than raising on a value this build does not
+    recognise. ``Settings`` validates the knob at boot, so getting here at all
+    means something bypassed that — and a provenance switch is not worth failing
+    a recording over.
+    """
+    from app.config import settings
+
+    try:
+        return VocabularyStyle(settings.asr_vocabulary_style)
+    except (AttributeError, ValueError):
+        return VocabularyStyle.INITIAL_PROMPT
+
+
+def _local_vocabulary_style(declared: dict) -> VocabularyStyle:
+    """Reconcile what the operator asked for with what this server declares.
+
+    *declared* is the ``capabilities`` object out of a v2 ``/health``.
+
+    The two defaults differ, and deliberately. ``initial_prompt`` defaults to
+    **True** because that is what a v2 server has always honoured and what every
+    release before #577 sent it; ``hotwords`` defaults to **False** because a
+    server that does not name a capability has not promised it, and the cost of
+    guessing wrong is a bias silently going nowhere. Falling back is the safe
+    direction and it is the loud one.
+    """
+    prompts = bool(declared.get("initial_prompt", True))
+    hotwords = bool(declared.get("hotwords", False))
+    wanted = configured_vocabulary_style()
+
+    if wanted is VocabularyStyle.NONE:
+        # Not "send an empty list" — send nothing, and skip assembling one.
+        # This is the control arm of a comparison, and it should cost nothing.
+        return VocabularyStyle.NONE
+
+    if wanted is VocabularyStyle.HOTWORDS:
+        if hotwords:
+            return VocabularyStyle.HOTWORDS
+        # Once per probe, so once per ten minutes per endpoint rather than once
+        # per VAD span — and it keeps saying so until the server is updated,
+        # which is right: the operator asked for a mechanism they are not
+        # getting, and a comparison run on this deployment is not the comparison
+        # they think it is.
+        log.warning(
+            "QB_ASR_VOCABULARY_STYLE=hotwords, but this transcription server "
+            "does not declare hotwords support in /health — falling back to "
+            "initial_prompt. Update the bundled server to use hotwords (#577)."
+        )
+
+    return VocabularyStyle.INITIAL_PROMPT if prompts else VocabularyStyle.NONE
+
+
+#: Which multipart field each style spells itself as on the bundled server.
+#:
+#: A mapping rather than a chain of ``if``s because the invariant is that
+#: **exactly one** of these is ever set on a request. They share Whisper's
+#: previous-text slot, and a server handed both honours the initial prompt and
+#: ignores the hotwords entirely — so sending both would not be belt and braces,
+#: it would be a comparison that silently never ran.
+_LOCAL_VOCABULARY_FIELD = {
+    VocabularyStyle.INITIAL_PROMPT: "initial_prompt",
+    VocabularyStyle.HOTWORDS: "hotwords",
+}
+
+
 @dataclass(frozen=True)
 class _CachedCapabilities:
     capabilities: AsrCapabilities
@@ -776,7 +862,12 @@ def _local_whisper_capabilities(payload: dict | None) -> AsrCapabilities:
     if concurrency < 1:
         concurrency = _LOCAL_DEFAULT_CONCURRENCY
 
-    prompts = bool(declared.get("initial_prompt", True))
+    # What will actually be sent, which is the server's declaration narrowed by
+    # the operator's preference (#577). One value, so that the log line, the
+    # request, the capability panel and the stored provenance cannot disagree
+    # about which mechanism a run used — the failure mode a comparison is least
+    # able to survive.
+    style = _local_vocabulary_style(declared)
     return AsrCapabilities(
         name="local_whisper",
         # The server's own flag, not the version number. A v2 build compiled
@@ -785,10 +876,13 @@ def _local_whisper_capabilities(payload: dict | None) -> AsrCapabilities:
         # dishonesty this whole probe exists to remove.
         word_timestamps=bool(declared.get("word_timestamps", True)),
         model=model,
-        vocabulary=(
-            VocabularyStyle.INITIAL_PROMPT if prompts else VocabularyStyle.NONE
+        vocabulary=style,
+        # The same cap either way: hotwords ride in the same 224-token slot the
+        # initial prompt does, so the reason for the number does not change with
+        # the field it is spelled in.
+        max_vocabulary_terms=(
+            _LOCAL_MAX_VOCABULARY_TERMS if style is not VocabularyStyle.NONE else None
         ),
-        max_vocabulary_terms=_LOCAL_MAX_VOCABULARY_TERMS if prompts else None,
         max_audio_seconds=None,
         max_bytes=None,
         concurrency_limit=concurrency,
@@ -944,6 +1038,11 @@ class LocalWhisperProvider:
     provider's keyterms — and is **not sent at all** to a server that has not
     said it honours it, because a request nothing reads is a request worth not
     making.
+
+    Since #577 a server that also declares ``hotwords`` can be biased through
+    that instead, on ``QB_ASR_VOCABULARY_STYLE``. Exactly one of the two fields
+    is ever sent; the default is ``initial_prompt``, so an unset deployment
+    makes byte-identical requests to the ones it made before.
     """
 
     def __init__(self, endpoint_url: str, api_key: str = "", model: str = "") -> None:
@@ -1011,15 +1110,22 @@ class LocalWhisperProvider:
         form = {"speaker": track_id}
         if language:
             form["language"] = language
-        if vocabulary and capabilities.vocabulary is VocabularyStyle.INITIAL_PROMPT:
+        # One field, chosen by the resolved style (#577), joined the same way
+        # whichever it is: the server takes a single string and the comma-joined
+        # list is what #355 measured its ten-to-twenty-five points of
+        # proper-noun recall against. Nothing here sets both — see
+        # ``_LOCAL_VOCABULARY_FIELD``.
+        field_name = _LOCAL_VOCABULARY_FIELD.get(capabilities.vocabulary)
+        if vocabulary and field_name:
             terms = vocabulary[: capabilities.max_vocabulary_terms or len(vocabulary)]
-            form["initial_prompt"] = ", ".join(terms)
+            form[field_name] = ", ".join(terms)
 
         log.info(
-            "ASR submit: provider=%s track_id=%r vocabulary_terms=%d",
+            "ASR submit: provider=%s track_id=%r vocabulary_terms=%d style=%s",
             capabilities.name,
             track_id,
             len(vocabulary),
+            capabilities.vocabulary.value,
         )
 
         async with httpx.AsyncClient(timeout=_transcribe_timeout()) as client:

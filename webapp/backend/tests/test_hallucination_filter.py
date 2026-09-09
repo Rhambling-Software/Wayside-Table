@@ -830,6 +830,11 @@ def test_process_audio_filters_before_it_merges_and_records_the_count(seam):
         DROP_REPETITION: 1,
         DROP_PROMPT_ECHO: 1,
     }
+    # The #577 stamp travels the same path, and this is the only place the whole
+    # path runs. "none" because the seam's ASR is never probed, so the adapter's
+    # pessimistic answer stands — what is being pinned is that the value reached
+    # the record at all, not which one it was.
+    assert seam["record"].vocabulary_style == "none"
     assert seam["usage"] == ["succeeded"]
 
 
@@ -911,14 +916,22 @@ def _scripts():
     return ScriptDirectory.from_config(config)
 
 
-def test_this_migration_is_the_one_head_and_chains_on_the_previous_one():
-    """The tip of the chain, pinned here until the next migration lands.
+def test_this_migration_is_on_the_one_chain():
+    """It was the head; #577 chained ``4f5a6b7c8d9e`` onto it.
+
+    So what this asserts is what stays true as migrations land: there is exactly
+    one head, and this migration is still on the way to it. The current tip is
+    pinned by ``tests/test_asr_hotwords.py``.
 
     ``tests/test_content_pack_migration.py`` asserts the property that outlives
     any particular tip — that there is exactly one of it.
     """
-    assert list(_scripts().get_heads()) == ["3e4f5a6b7c8d"]
-    assert _scripts().get_revision("3e4f5a6b7c8d").down_revision == "2d3e4f5a6b7c"
+    scripts = _scripts()
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "3e4f5a6b7c8d" in chain
+    assert scripts.get_revision("3e4f5a6b7c8d").down_revision == "2d3e4f5a6b7c"
 
 
 def test_the_migration_adds_the_column_as_raw_ddl_and_leaves_old_rows_null():
