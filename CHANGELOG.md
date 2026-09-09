@@ -203,6 +203,73 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   quietly still, since the unread-trim check reads any error as "no stream yet"
   and reports no data loss.
 
+- **[webapp] Session summaries are told the truth about the order events
+  happened in** (#566). Quest Board extracts the events of a session more than
+  once — a second pass reliably finds things the first missed — and then hands
+  the merged list to the model that writes your summary, with the instruction
+  that it is "already in chronological order". It was not: each pass was sorted
+  on its own and the passes were then stacked one after the other, so the list
+  read as the whole session followed by the bits found on the second look. Every
+  summary was affected, because every run takes at least two passes. The list is
+  now put in time order at the door the compose step cannot go round, so the
+  order the model is told it has is the order it gets — and the summary follows
+  the session rather than the order the events happened to be noticed in.
+
+- **[webapp] The quote board reads the whole session again, instead of
+  whatever fitted** (#575). Picking the memorable lines out of a session was the
+  one step that still sent the entire transcript in a single prompt, however
+  long the session was. On a real one that came to about 31,000 tokens against a
+  22,900-token budget, and the log said as much before sending it anyway — so a
+  local server that quietly drops the front of an over-long prompt answered from
+  the tail of the session, without its instructions, and the quotes came back
+  thin with nothing to explain why. The transcript is now split into windows
+  that fit, exactly as the summariser's own reading of it already was, and each
+  window is asked separately. The number of quotes you asked for is still the
+  number you get: they are taken a few from each part of the session rather than
+  all from the first, so a four-hour game no longer produces a quote board made
+  entirely of its first twenty minutes, and "key moments" are capped for the
+  session instead of per call. One window failing no longer loses the rest of
+  the board. Nothing changes for a session that already fitted in one prompt.
+
+- **[webapp] A part of the session the summariser could not read is retried,
+  and then said out loud** (#572). Quest Board reads a session for events in
+  consecutive windows, and a window whose call to the model failed was skipped:
+  the summary simply did not cover that stretch, and the only trace was a line
+  in the worker log that ended with the provider's error message — which for a
+  local llama.cpp router is the empty string, so it read `Beat extraction failed
+  for window 4/5 (pass 1):` and stopped there. On the session that prompted
+  this, window 4 of 5 was the payoff, it failed on every pass, and the summary
+  covered none of it with nothing anywhere to say so. Three changes, all in the
+  direction of saying what happened: the log now names the exception's type and
+  its repr, and describes "the model returned nothing" in different words from
+  "the call failed"; a window that fails is asked once more before it is given
+  up on, since these failures come and go per window; and if it still returns
+  nothing on every pass, the summary itself ends with a plain sentence naming
+  the missing range — "Part of the session (from 00:41 to 00:52) could not be
+  summarised because the summariser returned nothing for it; the transcript is
+  complete" — placed before the "What's next?" hook. A quiet window that the
+  model read and found nothing in is not a failure and says nothing. Which
+  windows were lost is also recorded on the summarisation run as `windows_failed`
+  (migration `7c8d9e0f1a2b`), so the run history can be asked how often this
+  happens on a given endpoint.
+
+- **[webapp] The check that watches for invented people stopped reporting
+  "Fortunately" as one** (#567). After writing a summary Quest Board reads it
+  back and looks for anyone the verified events, the speakers and the characters
+  cannot account for — a cheap guard against a model adding a person nobody
+  played. It decided what a name was by capitalisation, so every sentence that
+  opened with an ordinary word was a person: real runs reported "Early",
+  "Fortunately", "Undeterred", "Continuing", "Ahead", "Getting", "Whatever",
+  "Among" and "Rounding". English capitalises the first word of every sentence
+  whether or not it is a name, so that position is now treated as saying
+  nothing: an opening word counts only if it is a name Quest Board already
+  knows, or if the summary uses the same word capitalised mid-sentence, where
+  grammar does not explain it. A genuinely invented name still gets reported the
+  moment the prose mentions it anywhere but a sentence's first word — which
+  composed prose does, because it introduces a person and then talks about them.
+  This has always been a log line and never changed or withheld a summary; what
+  changes is that the log line means something again.
+
 - **[webapp] Transcripts no longer contain the things Whisper says about
   silence** (#569). Speech recognition writes text for near-silent audio, and it
   writes the same things every time: television caption credits ("Sous-titrage

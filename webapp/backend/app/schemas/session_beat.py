@@ -143,6 +143,20 @@ class SummarisationRunResponse(BaseModel):
     transcribe. An empty object means the step ran and found nothing to fix.
     """
 
+    windows_failed: list[int] | None = None
+    """Extraction windows the summariser never returned anything for (#572).
+
+    Beat extraction reads the session in consecutive windows; one that failed
+    every call in every pass is a stretch the summary does not cover. The
+    summary says so itself, in a sentence naming the time range; this is the
+    same fact in the form a client can count.
+
+    Null means the run recorded nothing: it predates the column, or its summary
+    was written as prose rather than from beats, in which case the whole
+    transcript was read in one piece and there were no windows to lose. An empty
+    list means every window was read.
+    """
+
     vocabulary_style: str | None = None
     """Which mechanism the campaign's proper nouns were sent to the transcriber
     in (#577) — ``"initial_prompt"``, ``"hotwords"`` or ``"none"``.

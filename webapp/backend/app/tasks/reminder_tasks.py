@@ -7008,6 +7008,11 @@ async def _persist_summarisation_run(
                 # run that produced it, and `{}` there would claim this run
                 # looked and found nothing.
                 name_snaps=record.name_snaps,
+                # Which windows the summariser never returned anything for
+                # (#572). None from a run that did not take the beats path at
+                # all — there were no windows for it to lose — and `[]` from one
+                # where every window was read.
+                windows_failed=record.windows_failed,
                 # Which mechanism biased this run's transcription (#577). None
                 # from any caller that did not transcribe, for the same reason:
                 # the style in force today says nothing about the transcript a
