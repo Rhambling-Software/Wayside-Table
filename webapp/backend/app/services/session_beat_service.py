@@ -109,6 +109,10 @@ def to_response(
         used_beats=run.used_beats,
         unsupported_sentences=run.unsupported_sentences,
         schema_degraded=run.schema_degraded,
+        # The total is derived from the stored per-rule counts rather than kept
+        # beside them, so the two cannot disagree (#569).
+        hallucinations_dropped=run.hallucinations_dropped,
+        hallucination_drops=run.hallucination_drops,
         # As stored, never re-derived: the gaps that applied when this summary
         # was written, not the ones that apply now (#358).
         capability_gaps=run.capability_gaps,

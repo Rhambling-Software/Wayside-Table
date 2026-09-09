@@ -983,6 +983,8 @@ same audio is a real use case, not noise to be collapsed away.
     "used_beats": true,
     "unsupported_sentences": 0,
     "schema_degraded": false,
+    "hallucinations_dropped": 143,
+    "hallucination_drops": {"artefact": 119, "prompt_echo": 24},
     "truncated": false,
     "speaker_legend": [],
     "beats": [
@@ -1017,6 +1019,14 @@ attribution were trusted rather than checked, and `beats` is empty because
 there were none, not because none were found. A beat's `problems` can quote
 transcript content, including a line another member has since had erased, so
 this is not player-visible.
+
+`hallucinations_dropped` is how many segments the hallucination filter removed
+before this run read the transcript (#569) — Whisper's caption credits, bare
+"Thank you.", lone dots, decoder loops, and terms echoed back out of the
+vocabulary prompt. `hallucination_drops` is the same figure split by rule
+(`artefact`, `repetition`, `prompt_echo`, `script_mismatch`, `no_speech`); it is
+`null` for a run that did not transcribe, where `{}` would claim the filter ran
+and found nothing. Counts only — the dropped lines are never stored or logged.
 
 Sessions summarised before beats were persisted (before #332) return an empty
 list, not an error — nothing was recorded for them and a plausible

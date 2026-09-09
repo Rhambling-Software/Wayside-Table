@@ -173,6 +173,28 @@ class SummarisationRun(Base):
     why the two differ.
     """
 
+    hallucination_drops: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    """What the hallucination filter removed from this run's transcript, as
+    ``{reason: count}`` (#569).
+
+    Whisper writes text for near-silent audio — caption credits, bare
+    "Thank you.", lone dots, terms echoed back out of the vocabulary prompt — and
+    a deterministic filter now drops those before the merge. A GM who reads a
+    summary should be able to see that 143 lines were removed from it, and
+    nobody watching the pipeline can tell an over-eager rule from a quiet session
+    without the per-rule split.
+
+    A dict rather than a column per rule because the rule set is the part expected
+    to move: ``artefact``, ``repetition``, ``prompt_echo``, ``script_mismatch``,
+    ``no_speech`` today, and a column per rule would make each addition a
+    migration. The total is :attr:`hallucinations_dropped`.
+
+    NULL means "not recorded" — every run made before this column existed, and any
+    run that did not transcribe (a re-summarisation reads an already-filtered
+    transcript). An empty dict is the different, stronger claim that the filter ran
+    and removed nothing.
+    """
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         # clock_timestamp(), not now(): now() is transaction-start time, so two
@@ -189,6 +211,17 @@ class SummarisationRun(Base):
         cascade="all, delete-orphan",
         order_by="SessionBeat.t_start, SessionBeat.t_end",
     )
+
+    @property
+    def hallucinations_dropped(self) -> int:
+        """How many segments the filter removed in total, 0 when nothing is recorded.
+
+        Derived rather than stored: a second column holding the sum of the first is
+        a thing that can disagree with it. 0 reads correctly for both "nothing was
+        dropped" and "this run predates the filter" — the distinction is
+        ``hallucination_drops is None``, which a reader that needs it can ask.
+        """
+        return sum((self.hallucination_drops or {}).values())
 
     __table_args__ = (
         Index("ix_summarisation_runs_session", "session_id", "created_at"),

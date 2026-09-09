@@ -672,8 +672,18 @@ def _scripts() -> ScriptDirectory:
     return ScriptDirectory.from_config(config)
 
 
-def test_the_notices_migration_is_the_one_head():
-    assert list(_scripts().get_heads()) == ["2d3e4f5a6b7c"]
+def test_the_notices_migration_is_on_the_one_chain():
+    """It was the head; #569 chained ``3e4f5a6b7c8d`` onto it.
+
+    So what this asserts is what stays true as migrations land: there is exactly
+    one head, and this migration is still on the way to it. The current tip is
+    pinned by ``tests/test_hallucination_filter.py``.
+    """
+    scripts = _scripts()
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "2d3e4f5a6b7c" in chain
 
 
 def test_the_notices_migration_chains_on_the_content_packs_migration():
