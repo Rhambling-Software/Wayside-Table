@@ -240,6 +240,11 @@ def _run_provenance(leg) -> dict:
         "vocabulary": list(leg.vocabulary),
         "asr_provider": leg.asr_provider or "(sniffed from the endpoint URL)",
         "asr_model": leg.asr_model or "(whatever the server has loaded)",
+        # What the hallucination filter removed before the transcript was scored
+        # (#569). Empty is the normal reading on this fixture — every utterance in
+        # it is written to be speech — so a non-empty entry on a control run is
+        # the filter reaching into invented dialogue and wants investigating.
+        "hallucination_drops": dict(leg.hallucination_drops),
     }
 
 

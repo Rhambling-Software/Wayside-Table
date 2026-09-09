@@ -143,6 +143,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Transcripts no longer contain the things Whisper says about
+  silence** (#569). Speech recognition writes text for near-silent audio, and it
+  writes the same things every time: television caption credits ("Sous-titrage
+  ST' 501", "Closed Captioning by …", "Red Bee Media"), a bare "Thank you.", a
+  lone full stop, one word looped a dozen times, a fragment in a language nobody
+  at the table speaks, and — because Quest Board tells the model your campaign's
+  proper nouns before it listens (#355) — one of those nouns handed straight back
+  to us. One real six-speaker session carried 143 of these among 1,778 lines.
+  They cost tokens in the summariser's context, they were cited as evidence for
+  events that never happened, and a model that reads "Thank you." seventy-eight
+  times writes about how polite everybody was. A filter now drops them before
+  the transcript is assembled, matching whole lines only — "Thank you." goes,
+  "Thank you, Kira, that was genuinely heroic" stays — and never a name a person
+  might have said on its own, so "Wilhelmina?" survives while "Office of
+  Prophetic Fulfillment" does not. What it removed is counted per rule on the
+  session's summarisation run, so a GM can see that lines were taken out and how
+  many; the lines themselves are never logged. Migration `3e4f5a6b7c8d` adds one
+  nullable column to `summarisation_runs`.
+
 - **[webapp] Pages served beside the app on the same hostname no longer get
   bounced to the dashboard** (#535). The installed app's service worker answered
   every navigation on its hostname with the app shell, so a page the reverse

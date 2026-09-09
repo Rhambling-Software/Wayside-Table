@@ -108,6 +108,26 @@ class SummarisationRunResponse(BaseModel):
     trusting them.
     """
 
+    hallucinations_dropped: int = 0
+    """Segments the hallucination filter removed before this run read the
+    transcript (#569).
+
+    Whisper writes text for near-silent audio, and a summary a GM is reading was
+    written from a transcript with that text taken out. 0 covers both "nothing was
+    dropped" and "this run predates the filter"; ``hallucination_drops`` is null
+    only in the second case.
+    """
+
+    hallucination_drops: dict[str, int] | None = None
+    """The same figure split by rule — ``artefact``, ``repetition``,
+    ``prompt_echo``, ``script_mismatch``, ``no_speech``.
+
+    Null means the run recorded nothing, an empty object that the filter ran and
+    found nothing. Worth carrying separately from the total because the rules are
+    not equally safe: ``prompt_echo`` is the one that could in principle remove
+    real speech, so a run where it dominates is a run to look at.
+    """
+
     capability_gaps: list[dict] | None = None
     """What the configured providers could not do when this run was made (#358).
 

@@ -360,6 +360,107 @@ async def _npc_card_candidates(
     ]
 
 
+#: Lore types whose title names a *person*, for :func:`campaign_person_names`.
+#: Deities are here because a lone deity name is plausible speech — "Pelor!" is
+#: an oath somebody says — and the allow-list this feeds is the conservative side
+#: of the hallucination filter.
+PERSON_LORE_TYPES: tuple[LoreType, ...] = (
+    LoreType.player_character,
+    LoreType.npc,
+    LoreType.deity,
+)
+
+#: Rows read per source by :func:`campaign_person_names`. A safety valve, not a
+#: ranking: nothing here is ordered, so being cut off is arbitrary. It is set far
+#: above any real campaign, and being cut is harmless anyway — the list is only
+#: ever consulted about the ~100 terms that actually went to the ASR.
+_PERSON_NAME_FETCH_LIMIT = 5000
+
+
+async def campaign_person_names(db: AsyncSession, campaign_id: uuid.UUID) -> set[str]:
+    """Every name in the campaign that belongs to a *person* (#569).
+
+    The allow-list for the hallucination filter's prompt-echo rule, which drops a
+    segment that is nothing but one of the terms this module sent to the ASR. That
+    rule is right for a place, an item or an institution — "Office of Prophetic
+    Fulfillment" is not something anybody says on its own — and wrong for a name:
+    "Wilhelmina?" is a whole utterance at a table.
+
+    Deliberately wider than the session's own speakers. A player character
+    belonging to somebody who missed tonight is still a name the table says, and
+    resolving this from the campaign rather than from the tracks means an absent
+    player's character is not the one utterance the filter eats.
+
+    Not ranked, not truncated, and not deduplicated case-insensitively: the caller
+    normalises before comparing, and every name is wanted — this list makes the
+    filter *less* aggressive, so a term missing from it is a real risk while an
+    extra one costs only a hallucination that survives.
+    """
+    names: set[str] = set()
+
+    characters = (
+        await db.execute(
+            select(CampaignCharacter.name)
+            .where(CampaignCharacter.campaign_id == campaign_id)
+            .limit(_PERSON_NAME_FETCH_LIMIT)
+        )
+    ).scalars()
+    names.update(name for name in characters if name)
+
+    stubs = (
+        await db.execute(
+            select(UnlinkedMember.character_name)
+            .where(UnlinkedMember.campaign_id == campaign_id)
+            .limit(_PERSON_NAME_FETCH_LIMIT)
+        )
+    ).scalars()
+    names.update(name for name in stubs if name)
+
+    npcs = (
+        await db.execute(
+            select(NPC.name)
+            .where(NPC.campaign_id == campaign_id)
+            .limit(_PERSON_NAME_FETCH_LIMIT)
+        )
+    ).scalars()
+    names.update(name for name in npcs if name)
+
+    entries = (
+        await db.execute(
+            select(LoreEntry.id, LoreEntry.title)
+            .where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                # The same reading of "a real entry" :func:`_lore_candidates`
+                # uses, so the two lists cannot disagree about what the wiki
+                # contains. It costs nothing here either way: a proposal is never
+                # sent to the ASR, so it can never be the term an echo matched.
+                LoreEntry.proposed_by_bot.is_(False),
+                LoreEntry.entry_type.in_(PERSON_LORE_TYPES),
+            )
+            .limit(_PERSON_NAME_FETCH_LIMIT)
+        )
+    ).all()
+    names.update(title for _entry_id, title in entries if title)
+    if entries:
+        # A nickname is how a name is actually said, so an alias of a person is a
+        # person's name too — "Wil" has to be as safe as "Wilhelmina".
+        aliases = (
+            await db.execute(
+                select(LoreEntryAlias.alias)
+                .where(LoreEntryAlias.lore_entry_id.in_([row[0] for row in entries]))
+                .limit(_PERSON_NAME_FETCH_LIMIT)
+            )
+        ).scalars()
+        names.update(alias for alias in aliases if alias)
+
+    # Counts only, never the names (see :func:`campaign_vocabulary`).
+    log.info(
+        "Person-name allow-list for campaign %s: %d name(s)", campaign_id, len(names)
+    )
+    return names
+
+
 async def campaign_vocabulary(
     db: AsyncSession, campaign_id: uuid.UUID, *, limit: int
 ) -> list[str]:

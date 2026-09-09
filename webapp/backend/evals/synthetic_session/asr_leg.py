@@ -10,6 +10,9 @@ the loop:
   ``_cut_segment``, ``_offset_segments`` and the per-span retry are all in the
   path. ``_offset_segments`` in particular is where #320's shape lives, and it
   is only reachable through the VAD branch.
+* ``drop_hallucinations`` -- so the transcript scored is the one a session gets,
+  and so a filter that starts eating invented speech shows up as a coverage loss
+  here rather than as a mystery in production (#569).
 * ``check_transcript_covers_session`` and ``merge_attributed_transcript``.
 
 What it does **not** do is call an LLM. The summary half of the pipeline is a
@@ -29,7 +32,7 @@ import subprocess
 import time
 import wave
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from pathlib import Path
 
 from evals.synthetic_session import asr_client, assemble, paths
@@ -71,6 +74,11 @@ class LegResult:
     asr_model: str = ""
     vocabulary_mode: str = "none"
     vocabulary: tuple[str, ...] = ()
+    #: What the hallucination filter removed, by rule (#569). Recorded for the
+    #: same reason the vocabulary mode is: the filter is part of the path being
+    #: measured, and a coverage number with no note of how many segments were
+    #: deleted before it was computed is not a measurement.
+    hallucination_drops: dict[str, int] = dataclass_field(default_factory=dict)
 
 
 def measure_vad_kept(wav_path: Path, cfg: VadConfig) -> float:
@@ -136,6 +144,24 @@ def marker_vocabulary(manifest: dict) -> list[str]:
         for marker in speaker.get("markers") or []:
             seen.setdefault(marker, None)
     return list(seen)
+
+
+def person_names(manifest: dict) -> set[str]:
+    """Every name in the scene that belongs to a person (#569).
+
+    The harness's stand-in for ``vocabulary_service.campaign_person_names``: the
+    hallucination filter's prompt-echo rule needs to know which of the terms in
+    the ASR prompt name people, because a bare name is plausible speech and a bare
+    place name is a vocabulary echo. Built from the manifest's own speakers and
+    their characters, so a scene that adds a character does not need this updated.
+    """
+    names: set[str] = set()
+    for speaker in manifest["speakers"]:
+        names.add(speaker.get("display_name") or "")
+        names.add(speaker.get("expected_label") or "")
+        names.update((speaker.get("db") or {}).get("characters") or [])
+    names.discard("")
+    return names
 
 
 def resolve_vocabulary(spec: str, manifest: dict) -> tuple[str, list[str]]:
@@ -234,12 +260,31 @@ async def run_leg(
     elapsed = time.monotonic() - started
 
     audio_service.check_transcript_covers_session(segments, duration, speaking)
+
+    # The production filter, in the production position (#569) — after the
+    # coverage guard, which measures what the transcriber returned, and before
+    # the merge, which is what gets scored. A leg that skipped it would score a
+    # transcript no session ever gets, and this is exactly the leg that should
+    # notice the filter eating invented speech: the manifest says what was said
+    # and the scorers check for it.
+    #
+    # ``people`` is the scene's characters and speaker names: the prompt-echo
+    # rule is allowed to drop a bare marker ("Marlgate"), which is what a
+    # vocabulary echo looks like, and never a person's name.
+    segments, dropped = audio_service.drop_hallucinations(
+        segments,
+        language=manifest.get("language") or None,
+        vocabulary=terms,
+        people=person_names(manifest),
+    )
+
     transcript = audio_service.merge_attributed_transcript(segments)
 
     return LegResult(
         assembly=assembly,
         segments=segments,
         transcript=transcript,
+        hallucination_drops=audio_service.hallucination_drop_counts(dropped),
         kept_seconds=kept_by_track,
         original_seconds=original_seconds or 0.0,
         total_kept_seconds=kept_seconds or 0.0,

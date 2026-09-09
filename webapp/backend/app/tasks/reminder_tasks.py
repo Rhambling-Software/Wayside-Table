@@ -128,6 +128,46 @@ async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str =
     return vocabulary
 
 
+async def resolve_person_names(
+    db, campaign_id, identities, *, context: str = ""
+) -> frozenset[str] | None:
+    """The names the hallucination filter must not treat as prompt echoes (#569).
+
+    Returns the campaign's character, NPC and deity names, plus the characters the
+    resolved speakers are playing tonight — or **None** when they could not be
+    read at all.
+
+    None is not an empty set, and the difference decides whether a rule runs. The
+    prompt-echo rule drops a segment that is nothing but one of the terms this run
+    sent to the ASR, *unless* the term names a person; with an empty allow-list it
+    would happily delete "Wilhelmina?". So a caller that gets None disables the
+    rule instead of running it without its exceptions, and the failure costs a
+    handful of surviving hallucinations rather than somebody's line.
+
+    Never raises, for the same reason ``resolve_asr_vocabulary`` does not: a query
+    against the wiki must not be the thing that fails a recording. Kept out of
+    ``process_audio`` so "which names are exempt" can be tested against a real
+    campaign without running a whole transcription.
+    """
+    from app.services.vocabulary_service import campaign_person_names
+
+    # From the tracks, so a character resolved for tonight's session is exempt
+    # even if the row it came from has since been renamed. Free — the identities
+    # are already in memory — and it is the only part of this that cannot fail.
+    spoken = {name for ident in (identities or []) for name in (ident.characters or ())}
+    try:
+        names = await campaign_person_names(db, campaign_id)
+    except Exception as exc:  # noqa: BLE001 — see the docstring
+        logger.warning(
+            "Could not resolve the person-name allow-list%s: %s — the "
+            "hallucination filter will skip its prompt-echo rule for this run",
+            f" ({context})" if context else "",
+            exc,
+        )
+        return None
+    return frozenset(spoken | names)
+
+
 def lore_match_chunk_index(entry_type: str) -> int:
     """Return the synthetic lore_extract_cache chunk_index for an entry type.
 
@@ -2327,12 +2367,16 @@ def process_audio(
         from app.providers.registry import resolve_asr_provider
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
+            TRANSCRIPT_COVERAGE_MIN,
             Track,
             anchor_highlights,
             check_tracks_cover_session,
             drop_silent_tracks,
             check_transcript_covers_session,
+            drop_hallucinations,
             extract_highlights,
+            hallucination_drop_counts,
+            hallucination_drops_by_speaker,
             merge_attributed_transcript,
             merge_uncaptured_members,
             narrow_speakers_to_captured,
@@ -2787,7 +2831,89 @@ def process_audio(
                 # No relabelling step here any more: segments already carry the
                 # resolved label and the owning Discord id, set from the track
                 # rather than from the transcription server's echo (#342).
+                #
+                # Deliberately ahead of the hallucination filter below (#569).
+                # This guard asks "did transcription come back covering all of
+                # the audio we sent it", and a hallucinated segment at 03:12:00
+                # is genuine evidence that the transcriber *processed* the span at
+                # 03:12:00 — which is the only thing being measured here. Judging
+                # coverage on the filtered list instead would fail a session whose
+                # last forty minutes are open mics and no speech, and this guard
+                # raises: it would destroy a correct transcript that was already
+                # paid for, which is precisely #431 and the mistake its docstring
+                # is about. A shortfall the filter hides is reported below as a
+                # log line instead, because it does not warrant that.
                 check_transcript_covers_session(all_segments, duration_seconds, tracks)
+
+                # ── Drop what Whisper wrote about silence (#569) ──────────────
+                #
+                # Here, immediately after the guard and before everything that
+                # reads the segment list — the merged transcript, the stored rows,
+                # beat evidence, highlights. One filtered set, decided once.
+                #
+                # `configured_language` is the campaign's pinned language, never
+                # a detected one: the script rule deletes text, and #347 is what
+                # a detected language is worth.
+                people = await resolve_person_names(
+                    db,
+                    session.campaign_id,
+                    identities,
+                    context=f"session={session_id_str}",
+                )
+                # ``default`` because transcription returning nothing at all is a
+                # different failure, reported by the empty-transcript check below
+                # in its own words.
+                unfiltered_end = max((s["end"] for s in all_segments), default=0.0)
+                all_segments, hallucinations = drop_hallucinations(
+                    all_segments,
+                    language=configured_language,
+                    # Unresolvable people means the prompt-echo rule runs without
+                    # its exceptions, which is how it would drop a character's
+                    # name. Disabled instead — see `resolve_person_names`.
+                    vocabulary=vocabulary if people is not None else (),
+                    people=people or (),
+                )
+                hallucination_drops = hallucination_drop_counts(hallucinations)
+                if hallucinations:
+                    # Counts only. The dropped text is what this module is not
+                    # allowed to log even when it is keeping it.
+                    logger.info(
+                        "process_audio: hallucination filter dropped %d of %d "
+                        "segment(s) (session=%s) by rule %s, by speaker %s",
+                        len(hallucinations),
+                        len(hallucinations) + len(all_segments),
+                        session_id_str,
+                        hallucination_drops,
+                        hallucination_drops_by_speaker(hallucinations),
+                    )
+                if hallucinations and not all_segments:
+                    # Every segment was an artefact, which is not a transcript.
+                    # Said plainly here rather than left to the empty-transcript
+                    # check below, because "the filter removed all of it" and
+                    # "the model returned nothing" want different investigations.
+                    raise RuntimeError(
+                        "Every transcribed segment looked like a Whisper "
+                        "hallucination on silence — there is no speech in this "
+                        "recording to summarise."
+                    )
+                filtered_end = max((s["end"] for s in all_segments), default=0.0)
+                if unfiltered_end and (
+                    filtered_end < TRANSCRIPT_COVERAGE_MIN * unfiltered_end
+                ):
+                    # The tail of this recording transcribed to nothing but
+                    # artefacts. Which is what a room left recording with the
+                    # mics open looks like, and also what a transcriber that
+                    # quietly gave up on the last hour looks like — so it is said
+                    # out loud rather than raised, because only one of those is a
+                    # fault and neither is worth destroying the transcript over.
+                    logger.warning(
+                        "process_audio: transcript ends at %.0fs but segments "
+                        "reached %.0fs before filtering (session=%s) — the tail "
+                        "of this recording produced hallucinations and no speech",
+                        filtered_end,
+                        unfiltered_end,
+                        session_id_str,
+                    )
 
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
@@ -2846,6 +2972,11 @@ def process_audio(
                     capability_gaps=await _resolve_capability_gaps(
                         whisper_cfg, llm_cfg
                     ),
+                    # What the filter took out of the transcript this summary is
+                    # about to be written from (#569). Seeded here because this
+                    # is the only caller that transcribes, and therefore the only
+                    # one for which the question has an answer.
+                    hallucination_drops=hallucination_drops,
                 )
                 # ── Usage telemetry: the LLM phase (#357) ────────────────────
                 # Everything under this scope is counted — beat extraction, the
@@ -6735,6 +6866,12 @@ async def _persist_summarisation_run(
                 # this describes the configuration that wrote the summary
                 # rather than the one in force whenever it is next read.
                 capability_gaps=record.capability_gaps,
+                # What the hallucination filter took out of the transcript this
+                # summary was written from (#569), per rule. None from any caller
+                # that did not transcribe — a re-summarisation reads a transcript
+                # that was already filtered on the run that produced it, and
+                # writing 0 there would claim a measurement nobody made.
+                hallucination_drops=record.hallucination_drops,
             )
             db.add(run)
             await db.flush()

@@ -31,7 +31,9 @@ import os
 import re
 import subprocess
 import tempfile
+import unicodedata
 import wave
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field as dataclass_field
 from pathlib import Path
 
@@ -1689,6 +1691,351 @@ async def transcribe_with_optional_vad(
     return segments, None, None
 
 
+# ── Hallucination filtering (#569) ────────────────────────────────────────────
+#
+# Whisper writes text for audio that has no speech in it. VAD trimming reduces
+# how often that happens but cannot remove it: a span bounded by silence at
+# -45 dB still contains breath, keyboard noise and room tone, and the decoder is
+# obliged to emit *something* for whatever it is handed. What it emits is
+# recognisable — it is the training set showing through. A real six-speaker
+# session stored 1,778 segments of which 143 were not speech: 41 caption credits
+# ("Sous-titrage ST' 501", "Closed Captioning by …", "Red Bee Media"), 78 bare
+# "Thank you.", 24 lone dots, and single terms echoed straight back out of the
+# vocabulary prompt.
+#
+# They are not free. Each costs tokens in a context this pipeline already has to
+# window (#331, #423), the beat extractor cites them as evidence, and a
+# summariser reading "Thank you." eighty times will write about how polite
+# everyone was.
+#
+# ## Why a deterministic filter and not a model
+#
+# Because the failure is deterministic. These phrases are a small closed set that
+# comes out of Whisper verbatim, and matching them exactly is a claim that can be
+# read, reviewed and tested. A classifier would be a second thing to be wrong —
+# unreviewably, about text that is already gone.
+#
+# ## The bias, stated once
+#
+# Every rule is whole-segment: a line goes only when the *entire* utterance is
+# the artefact. "Thank you." goes; "Thank you, Kira, that was genuinely heroic"
+# stays, because that is not the shape Whisper produces on silence. So the cost
+# of a false positive is one contentless line, which is what lets the rules be
+# exact rather than clever.
+#
+# The one rule with a real edge is the prompt echo: the vocabulary list handed to
+# the ASR (#355) comes back out of it on quiet audio, so a segment that is
+# exactly one campaign term is almost always the prompt talking. Almost — a
+# *person's* name alone is plausible speech ("Wilhelmina?"), where "Office of
+# Prophetic Fulfillment" alone is not. Hence the *people* allow-list, and hence a
+# caller that cannot resolve one disabling the rule instead of running it blind.
+#
+# Nothing here is ever logged with its text. Counts only — the module docstring's
+# rule, and why :class:`DroppedSegment` carries a reason code and not a message.
+
+#: Reason codes. Stable strings: they are counted per run and stored (see
+#: ``SummarisationRecord.hallucination_drops``), so renaming one silently
+#: rewrites what an older run is understood to have said.
+DROP_ARTEFACT = "artefact"
+DROP_REPETITION = "repetition"
+DROP_PROMPT_ECHO = "prompt_echo"
+DROP_SCRIPT_MISMATCH = "script_mismatch"
+DROP_NO_SPEECH = "no_speech"
+
+#: Whole-segment matches, on the punctuation-free key (see :func:`_drop_key`).
+#: "S.T." and "S.T.T." are Whisper's abbreviation of the caption-house credits
+#: below; "Outro" is a video chapter marker. All three arrived as complete
+#: segments, on several speakers, in the session that motivated this.
+#: The Japanese sign-off is here too, and needs no pinned language to catch it.
+#: It is the single most reported Whisper hallucination there is, it appears on
+#: English audio, and the script rule below cannot help a campaign that has not
+#: told us what it speaks — which is the default.
+_ARTEFACT_KEYS = frozenset(
+    {
+        "st",
+        "stt",
+        "outro",
+        "ご視聴ありがとうございました",
+        "ご視聴ありがとうございます",
+    }
+)
+
+#: Prefixes of the same key. A caption credit carries a varying tail — a number,
+#: a broadcaster, a volunteer's name — so the family is matched by its head.
+#:
+#: Only entries no sentence could *begin* with belong here. "Thanks for watching"
+#: is deliberately not one of them: "Thanks for watching my back there" is a real
+#: thing to say at a table, so it is an anchored pattern below instead.
+_ARTEFACT_PREFIXES = (
+    "soustitrage",  # "Sous-titrage ST' 501"
+    "soustitres",
+    "closedcaption",  # "Closed Captioning by …", "Closed Captions", bare
+    "subtitlesby",
+    "subtitlingby",
+    "subtitledby",
+    "redbeemedia",
+    "societeradiocanada",
+    "sociétéradiocanada",  # casefolding keeps accents; both spellings occur
+)
+
+#: The families that need more than a prefix.
+_ARTEFACT_PATTERNS = (
+    # "Thank you." and any run of it — the commonest artefact there is. A bare
+    # thank-you is dropped even though a person could have said one: it carries
+    # no session information either way, and it was 78 of 1,778 segments.
+    re.compile(r"^(?:thankyou|thanks)+$"),
+    re.compile(r"^thankyou(?:verymuch|somuch)$"),
+    # Anchored, with only the tails Whisper actually emits — see the note above
+    # ``_ARTEFACT_PREFIXES``.
+    re.compile(r"^thanksforwatching(?:everyone|this|thevideo|thisvideo)?$"),
+    # "Subtitles by the Amara.org community" — the substring is the signature.
+    re.compile(r"amaraorg"),
+)
+
+#: Repeats of one token before a segment reads as a decoder loop rather than as
+#: speech. Six, so "Bark, bark, bark." — a GM voicing a dog — is nowhere near it.
+_REPETITION_MIN_TOKENS = 6
+
+#: Languages written in Latin script, from ``language_service.ALIGNABLE_LANGUAGES``.
+#:
+#: An allow-list, not "everything except the non-Latin ones", because the two
+#: fail in opposite directions. A language missing from this set turns the script
+#: rule *off* for that campaign; a language wrongly *in* it would drop every
+#: segment of a session recorded in its own script. The second is unrecoverable,
+#: so the set is enumerated and a code this build does not know is left alone.
+_LATIN_SCRIPT_LANGUAGES = frozenset(
+    "en fr de es it nl pt cs pl hu fi tr da vi ca no nn sk sl hr ro eu gl lv tl".split()
+)
+
+#: Share of a segment's letters that must be Latin to survive the script rule.
+#: A half is deliberately generous: a Latin-script line quoting a foreign word
+#: keeps its majority, while the artefact shape — a segment that is *only* CJK,
+#: Cyrillic or Arabic — has no Latin letters at all.
+_MIN_LATIN_LETTER_SHARE = 0.5
+
+#: Thresholds for the optional confidence signal. Both scores must be present,
+#: both past their threshold, and the segment short, before scores alone drop
+#: anything: a genuinely quiet utterance also scores badly, and this must not
+#: become the rule that eats the shy player (#343).
+#:
+#: Nothing populates these keys today — :func:`transcribe_track` deliberately
+#: drops per-segment confidence on the way into the dict, because no reader could
+#: compare a local alignment score against a managed API's logprob. The rule is
+#: here because #569 asks for it as an optional signal, and so a provider that
+#: does carry them (OpenAI's ``verbose_json``) needs no change here to be used.
+_NO_SPEECH_PROB_MIN = 0.9
+_AVG_LOGPROB_MAX = -1.0
+_NO_SPEECH_MAX_TOKENS = 4
+
+_NON_WORD_RE = re.compile(r"[\W_]+", re.UNICODE)
+
+
+@dataclass(frozen=True)
+class DroppedSegment:
+    """One segment the filter removed, and which rule removed it.
+
+    The segment is carried unmodified — the same dict the transcriber produced —
+    so a caller can count, group or (in a test) inspect it without the filter
+    deciding in advance what a caller will want. *reason* is one of the ``DROP_*``
+    codes and never a sentence: the counts in the log line and on the run record
+    are derived from these, and neither may contain transcript text.
+    """
+
+    segment: dict
+    reason: str
+
+
+def _drop_key(text: str) -> str:
+    """*text* reduced to the form the artefact list is written in.
+
+    Case-folded with every non-alphanumeric character removed, so one entry covers
+    every way Whisper punctuates the same credit: "Sous-titrage ST' 501", "sous
+    titrage ST 501" and "Sous-Titrage: ST 501" are one key. Letters outside ASCII
+    survive — ``\\w`` is Unicode-aware — which is what lets "Société Radio-Canada"
+    be matched as itself and leaves the script rule as the only thing that judges
+    a segment by its alphabet.
+    """
+    return _NON_WORD_RE.sub("", text.casefold())
+
+
+def _drop_tokens(text: str) -> list[str]:
+    """*text* as case-folded, punctuation-free words.
+
+    The rules that count repeats need the word boundaries the key throws away.
+    Punctuation becomes a space rather than nothing, so "Thank you.Thank you" is
+    four words and not one.
+    """
+    return _NON_WORD_RE.sub(" ", text.casefold()).split()
+
+
+def _is_known_artefact(key: str) -> bool:
+    """True for the caption credits, the thank-yous and the chapter markers."""
+    if key in _ARTEFACT_KEYS or key.startswith(_ARTEFACT_PREFIXES):
+        return True
+    return any(pattern.search(key) for pattern in _ARTEFACT_PATTERNS)
+
+
+def _is_repetition_loop(tokens: list[str]) -> bool:
+    """True when the segment is one token, repeated, and nothing else."""
+    return len(tokens) >= _REPETITION_MIN_TOKENS and len(set(tokens)) == 1
+
+
+def _repeated_units(tokens: list[str]) -> list[str]:
+    """Every phrase *tokens* is a whole number of repetitions of.
+
+    ``["the", "miller", "the", "miller"]`` yields ``"the miller"`` and ``"the
+    miller the miller"`` — the unit and the whole. Derived from the segment rather
+    than by scanning the vocabulary for each candidate, so the cost does not grow
+    with the term list, and so "The Miller, The Miller" is recognised as the same
+    echo as "The Miller".
+    """
+    total = len(tokens)
+    units = []
+    for size in range(1, total + 1):
+        if total % size:
+            continue
+        if tokens == tokens[:size] * (total // size):
+            units.append(" ".join(tokens[:size]))
+    return units
+
+
+def _latin_letter_share(text: str) -> float | None:
+    """Fraction of *text*'s letters written in Latin script, or None if it has none.
+
+    None is "this segment has no letters", which is not "its letters are foreign"
+    — a segment of digits or punctuation is judged by the other rules. The test is
+    the character's Unicode name rather than a codepoint range, so every
+    Latin-extended letter counts as Latin: Icelandic "á", "é" and "þ" are the same
+    script as "a", and a rule that read them as foreign would delete somebody's
+    language.
+    """
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return None
+    latin = sum(1 for ch in letters if unicodedata.name(ch, "").startswith("LATIN "))
+    return latin / len(letters)
+
+
+def _confidence_says_silence(segment: dict, tokens: list[str]) -> bool:
+    """True when the provider's own scores say this short segment is silence.
+
+    Abstains unless both scores are present, both are past their threshold, and
+    the segment is short. Corroboration for the shapes above, never the sole
+    reason a line is removed.
+    """
+    prob = segment.get("no_speech_prob")
+    logprob = segment.get("avg_logprob")
+    if prob is None or logprob is None:
+        return False
+    if len(tokens) > _NO_SPEECH_MAX_TOKENS:
+        return False
+    return float(prob) >= _NO_SPEECH_PROB_MIN and float(logprob) <= _AVG_LOGPROB_MAX
+
+
+def drop_hallucinations(
+    segments: list[dict],
+    *,
+    language: str | None = None,
+    vocabulary: Sequence[str] = (),
+    people: Collection[str] = (),
+) -> tuple[list[dict], list[DroppedSegment]]:
+    """Split *segments* into the ones that are speech and the ones that are not.
+
+    Pure: no model, no network, no database, no clock, and *segments* is not
+    mutated — both returned lists hold the dicts that came in. Applied to the flat
+    segment list after transcription and before the duration guard and the merge,
+    so everything downstream (the merged transcript, the stored segment rows, beat
+    evidence, highlights) sees one filtered set rather than each deciding for
+    itself.
+
+    Segment dicts are the shape :func:`merge_attributed_transcript` documents:
+    ``start``, ``end``, ``text``, ``speaker``, optionally ``track_owner_id`` and
+    ``words``, and optionally a provider's ``no_speech_prob`` / ``avg_logprob``.
+
+    *language* is the campaign's pinned transcription language (#419), never a
+    detected one. The script rule needs a language somebody *asserted*: guessing
+    from the audio is what produced "Icelandic" from three seconds of English
+    (#347), and acting on that guess here would delete the session.
+
+    *vocabulary* is the exact term list this run sent to the ASR (#355), and
+    *people* the character and NPC names among the campaign's nouns. A term is
+    only read as a prompt echo when it is not a person's name; pass an empty
+    *vocabulary* to disable that rule, which is what a caller that cannot resolve
+    *people* should do.
+
+    Returns ``(kept, dropped)``, each in the order it arrived. ``dropped`` carries
+    the rule that fired, for the counts on the run record — see
+    :func:`hallucination_drop_counts`.
+    """
+    latin_expected = (language or "").strip().lower() in _LATIN_SCRIPT_LANGUAGES
+    people_keys = {" ".join(_drop_tokens(name)) for name in people}
+    people_keys.discard("")
+    echoes = {
+        key
+        for term in vocabulary
+        if (key := " ".join(_drop_tokens(term))) and key not in people_keys
+    }
+
+    kept: list[dict] = []
+    dropped: list[DroppedSegment] = []
+    for segment in segments:
+        text = str(segment.get("text") or "")
+        key = _drop_key(text)
+        tokens = _drop_tokens(text)
+
+        reason = None
+        if not key:
+            # Nothing but punctuation or whitespace: the lone "." case, and the
+            # empty segment a provider can emit for a span of pure silence.
+            reason = DROP_ARTEFACT
+        elif _is_known_artefact(key):
+            reason = DROP_ARTEFACT
+        elif _is_repetition_loop(tokens):
+            reason = DROP_REPETITION
+        elif echoes and any(unit in echoes for unit in _repeated_units(tokens)):
+            reason = DROP_PROMPT_ECHO
+        elif latin_expected:
+            share = _latin_letter_share(text)
+            if share is not None and share < _MIN_LATIN_LETTER_SHARE:
+                reason = DROP_SCRIPT_MISMATCH
+        if reason is None and _confidence_says_silence(segment, tokens):
+            reason = DROP_NO_SPEECH
+
+        if reason is None:
+            kept.append(segment)
+        else:
+            dropped.append(DroppedSegment(segment=segment, reason=reason))
+    return kept, dropped
+
+
+def hallucination_drop_counts(dropped: list[DroppedSegment]) -> dict[str, int]:
+    """``{reason: count}`` for *dropped* — what is stored on the run.
+
+    A rule that dropped nothing is absent rather than zero, so the stored dict
+    says which rules actually fired. An empty dict is the meaningful claim that
+    the filter ran and removed nothing, which is not the ``NULL`` carried by a run
+    made before the filter existed.
+    """
+    counts: dict[str, int] = {}
+    for drop in dropped:
+        counts[drop.reason] = counts.get(drop.reason, 0) + 1
+    return counts
+
+
+def hallucination_drops_by_speaker(dropped: list[DroppedSegment]) -> dict[str, int]:
+    """``{speaker label: count}`` for *dropped* — what is logged.
+
+    Per track as well as in total because the two answer different questions: a
+    handful spread evenly is Whisper on room tone, while forty on one track is a
+    microphone or a client that wants looking at.
+    """
+    counts: dict[str, int] = {}
+    for drop in dropped:
+        label = str(drop.segment.get("speaker") or "?")
+        counts[label] = counts.get(label, 0) + 1
+    return counts
+
+
 # ── Duration invariants (#324) ────────────────────────────────────────────────
 #
 # Every per-speaker track is placed against one session wall clock and tail-
@@ -3189,6 +3536,19 @@ class SummarisationRecord:
     passed in from anywhere carries at least the gaps that could affect the
     prose. ``None`` means nothing was resolved — never "no gaps", which is
     ``[]``.
+    """
+
+    hallucination_drops: dict[str, int] | None = None
+    """What the hallucination filter removed before this run read the transcript,
+    as ``{reason: count}`` (#569).
+
+    Seeded by ``process_audio``, which is the only caller that runs the filter —
+    every other caller of :func:`summarise` is handed a transcript that was
+    filtered on the run that produced it, and leaves this ``None``. ``None``
+    therefore means "not measured on this run", where ``{}`` is the stronger claim
+    that the filter ran and found nothing. Counts, never the text: the dropped
+    lines are gone deliberately, and this record must not become the place they
+    come back.
     """
 
     truncated: bool = False
