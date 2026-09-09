@@ -399,8 +399,11 @@ export default function CampaignDetail() {
   // whether it's editing an existing character (`characterId` set) or
   // creating a new one (`characterId` null). Only one can be open at a time.
   const [characterFormFor, setCharacterFormFor]   = useState(null);
+  // `heard_as` is a comma-separated string in the form and a list on the wire
+  // (#579): a GM fixing what the transcriber calls their character is typing a
+  // short list, and one text box is a better fit for that than a tag editor.
   const [characterForm, setCharacterForm]         = useState({
-    name: "", pronouns: "", sheet_url: "", sheet_notes: "", lore_entry_id: "",
+    name: "", pronouns: "", sheet_url: "", sheet_notes: "", heard_as: "", lore_entry_id: "",
   });
   const [savingCharacter, setSavingCharacter]     = useState(false);
   const [characterFormError, setCharacterFormError] = useState(null);
@@ -855,7 +858,7 @@ export default function CampaignDetail() {
   const startAddCharacter = (targetUserId) => {
     setActionError(null);
     setCharacterFormError(null);
-    setCharacterForm({ name: "", pronouns: "", sheet_url: "", sheet_notes: "", lore_entry_id: "" });
+    setCharacterForm({ name: "", pronouns: "", sheet_url: "", sheet_notes: "", heard_as: "", lore_entry_id: "" });
     setCharacterFormFor({ userId: targetUserId, characterId: null });
   };
 
@@ -872,6 +875,7 @@ export default function CampaignDetail() {
       pronouns: character.pronouns ?? "",
       sheet_url: character.sheet_url ?? "",
       sheet_notes: character.sheet_notes ?? "",
+      heard_as: (character.heard_as ?? []).join(", "),
       lore_entry_id: character.lore_entry_id ?? exactMatch?.id ?? "",
     });
     setCharacterFormFor({ userId: targetUserId, characterId: character.id });
@@ -905,6 +909,13 @@ export default function CampaignDetail() {
       const payload = {
         name: characterForm.name.trim(),
         pronouns: characterForm.pronouns.trim() || null,
+        // Always sent, and always a list (#579). An empty box is `[]`, which is
+        // how the list is cleared — the backend reads a null as "not changing
+        // this", so omitting it could never remove the last alias.
+        heard_as: characterForm.heard_as
+          .split(",")
+          .map((alias) => alias.trim())
+          .filter(Boolean),
       };
       // A player's sheet URL and notes are theirs. The backend discards these
       // from a GM acting on someone else, so sending them anyway would quietly
@@ -1818,6 +1829,12 @@ export default function CampaignDetail() {
                                   <span className="text-indigo-400">{soleCharacter.name}</span>
                                 )}
                                 {soleCharacter.pronouns && <span className="text-gray-500">({soleCharacter.pronouns})</span>}
+                                {/* What the transcriber calls them, and gets corrected (#579). */}
+                                {soleCharacter.heard_as?.length > 0 && (
+                                  <span className="text-gray-500 dark:text-gray-600">
+                                    also heard as {soleCharacter.heard_as.join(", ")}
+                                  </span>
+                                )}
                                 {soleCharacter.sheet_url && (
                                   <a
                                     href={soleCharacter.sheet_url}
@@ -1865,6 +1882,11 @@ export default function CampaignDetail() {
                                         </span>
                                       )}
                                       {character.pronouns && <span className="text-gray-500">({character.pronouns})</span>}
+                                      {character.heard_as?.length > 0 && (
+                                        <span className="text-gray-500 dark:text-gray-600">
+                                          also heard as {character.heard_as.join(", ")}
+                                        </span>
+                                      )}
                                       {character.sheet_url && (
                                         <a
                                           href={character.sheet_url}
@@ -1957,6 +1979,20 @@ export default function CampaignDetail() {
                                   onChange={(e) => setCharacterForm((f) => ({ ...f, pronouns: e.target.value }))}
                                   className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                 />
+                                {/* #579 — the transcriber will not be argued out of a common
+                                    word it genuinely heard, so the GM states the correction. */}
+                                <div>
+                                  <input
+                                    placeholder="Also heard as (comma-separated)"
+                                    value={characterForm.heard_as}
+                                    onChange={(e) => setCharacterForm((f) => ({ ...f, heard_as: e.target.value }))}
+                                    className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                  />
+                                  <p className="mt-0.5 text-[10px] leading-tight text-gray-500 dark:text-gray-600">
+                                    Names the transcript gets wrong for this character; each is
+                                    corrected to the character&rsquo;s name after transcription.
+                                  </p>
+                                </div>
                                 {/* The sheet and its notes belong to the player, so a GM editing
                                     someone else's character does not get to touch them — the same
                                     split the member PATCH endpoint has always enforced. */}

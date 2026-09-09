@@ -40,7 +40,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -69,6 +69,35 @@ class CampaignCharacter(Base):
     )
     sheet_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     sheet_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    heard_as: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    """What the transcriber writes when somebody says this character's name (#579).
+
+    A GM-authored list of misspellings — "Vic", "Vick", "Nick" for Viquilonto —
+    each of which is snapped back to :attr:`name` after transcription
+    (``audio_service.snap_names``). It exists because Whisper cannot be argued
+    out of a common English word the audio genuinely matches: on the session
+    that motivated this, "Viq" came back as Vic/Vick/Nick in all 22 mentions
+    with the campaign vocabulary sent both as an initial prompt and as hotwords,
+    and #577 measured no difference between them. So the correction is
+    deterministic and stated by a person, rather than another attempt to
+    persuade the decoder.
+
+    It costs twice when it is wrong. The transcript reads wrong, and
+    ``beat_service.validate_beats`` checks a beat's actor against the speaker
+    labels and character names — so a line that says "Vic" cannot support a beat
+    about Viq, and the beat is dropped as unsupported.
+
+    A list rather than its own table: it is a short, hand-typed, unordered set
+    that is only ever read whole, by the campaign, and a join table would buy
+    nothing but a migration. Empty is the normal state — a name the transcriber
+    already gets right needs nothing here.
+    """
 
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="true"

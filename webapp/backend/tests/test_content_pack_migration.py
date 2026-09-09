@@ -37,7 +37,7 @@ def test_there_is_exactly_one_head():
     The identity of the head moves every time a migration lands — ``#555``
     chained ``2d3e4f5a6b7c`` onto this one — so what this asserts is the
     property that actually matters, that no two branches introduced a second.
-    ``tests/test_content_notices.py`` pins the current tip.
+    ``tests/test_name_snapping.py`` pins the current tip.
     """
     heads = list(_scripts().get_heads())
     assert len(heads) == 1, heads

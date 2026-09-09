@@ -921,7 +921,7 @@ def test_this_migration_is_on_the_one_chain():
 
     So what this asserts is what stays true as migrations land: there is exactly
     one head, and this migration is still on the way to it. The current tip is
-    pinned by ``tests/test_asr_hotwords.py``.
+    pinned by ``tests/test_name_snapping.py``.
 
     ``tests/test_content_pack_migration.py`` asserts the property that outlives
     any particular tip — that there is exactly one of it.

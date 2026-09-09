@@ -12,6 +12,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] You can tell Quest Board what the transcriber calls your
+  characters, and it will stop calling them that** (#579). Every character now
+  has an "Also heard as" list — the names the transcript gets wrong for them —
+  and after transcription each whole-word match is snapped back to the real
+  name, possessives included ("Vic's" becomes "Viq's") and without touching a
+  word that merely starts the same way ("Victor" is left alone). This is not
+  another attempt to persuade the decoder: the campaign's names already go to
+  Whisper as an initial prompt and, since #577, optionally as hotwords, and on
+  the session that prompted this "Viq" still came back as Vic, Vick or Nick in
+  all 22 mentions, because a speech model will not overturn a common English
+  word the audio genuinely matches. So the correction is stated by you and
+  applied deterministically, to every speaker's track — players say each other's
+  characters' names constantly, and a line that says "Vic" cannot support a
+  summary beat about Viq. The listed misspellings also go to the transcriber
+  alongside the real names, which sounds backwards and is the point: a
+  consistently wrong spelling is one that can be corrected, and three different
+  wrong ones are not. Quest Board refuses an entry that is another character's
+  name, and each run records what it corrected as `name_snaps` on the
+  summarisation run, so a name that never needed fixing is an entry you can
+  delete (migration `6b7c8d9e0f1a`).
+
 - **[webapp] The campaign's names can be sent to the transcriber as `hotwords`
   instead of an initial prompt** (#577). The bundled WhisperX server takes the
   same list of proper nouns two ways — Whisper's `initial_prompt`, a sentence

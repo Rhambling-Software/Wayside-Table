@@ -2036,6 +2036,120 @@ def hallucination_drops_by_speaker(dropped: list[DroppedSegment]) -> dict[str, i
     return counts
 
 
+# ── Names the transcriber gets wrong (#579) ───────────────────────────────────
+#
+# A GM lists what a character's name is heard as, and whole-word matches are
+# snapped to the real name. Deterministic and stated by a person, because the
+# alternative was tried: the campaign's vocabulary went to Whisper as an
+# initial_prompt *and* as hotwords (#355, #577) and "Viq" still came back as
+# Vic/Vick/Nick in all 22 mentions of one session. A decoder will not overturn a
+# common English word the audio genuinely matches, and no amount of biasing asks
+# it to.
+#
+# It matters twice over. The transcript reads wrong — and
+# ``beat_service.validate_beats`` checks a beat's actor against the speaker
+# labels and character names, so a line that says "Vic" cannot support a beat
+# about Viq, and the beat is discarded as unsupported.
+
+
+def snap_names(
+    segments: list[dict],
+    aliases: dict[str, str],
+) -> tuple[list[dict], dict[str, int]]:
+    """Rewrite *segments* so misheard names read as the real ones.
+
+    *aliases* maps one misspelling to the canonical name it stands for —
+    ``{"Vic": "Viq", "Vick": "Viq", "Adani": "Idani"}``. Built by
+    ``vocabulary_service.build_alias_map`` from the campaign's characters, which
+    is also where an alias that would collide with a real name is thrown out.
+
+    Pure: no model, no network, no database, no clock, and *segments* is not
+    mutated — every returned dict is a new one, in the order it arrived. Applied
+    to the flat segment list after the hallucination filter and before the
+    merge, so the transcript, the stored segment rows, beat evidence and
+    highlights all see one corrected set. Deliberately *after* the filter: a
+    snapped name can be a term this run sent to the ASR, and the filter's
+    prompt-echo rule would then read a corrected one-word line as an echo of its
+    own prompt and delete it.
+
+    Every track is rewritten, not only the speaker's own: players say each
+    other's characters' names constantly, and the mention that matters most for
+    a beat is usually somebody else's.
+
+    Matching is by whole word and ignores case. The word boundaries are
+    ``(?<!\\w)`` / ``(?!\\w)`` rather than ``\\b`` so that they behave the same
+    for an alias with punctuation in it, and so the possessive falls out for
+    free: "Vic's" snaps to "Viq's" because an apostrophe is not a word
+    character, while "Victor" is untouched because "t" is. Longer aliases are
+    tried first, so an alias that contains another wins. Everything around the
+    match — punctuation, spacing, the rest of the sentence — is preserved, and
+    the replacement is the canonical spelling exactly, because a name has one
+    correct spelling and inferring a different capitalisation from the position
+    in the sentence is how "Viq" became "Vic" in the first place.
+
+    ``words`` entries are rewritten too when a provider returned them, text
+    only: their ``start``/``end`` are measured or estimated timings and a
+    spelling correction says nothing about either. A multi-word alias will not
+    match a single-word entry, which is accepted — the word list anchors
+    highlights, and the segment text is what is read.
+
+    Returns ``(snapped, counts)`` where *counts* is ``{canonical name: how many
+    mentions were corrected}``, keyed by name because the question a reader has
+    is "how wrong was this session about Viq". A name that needed no correction
+    is absent rather than zero, and only a match that actually changed the text
+    is counted, so the number never claims work that was not done. Words are not
+    counted: they carry the same mentions as the segment text and would double
+    every figure.
+    """
+    if not aliases or not segments:
+        return [dict(segment) for segment in segments], {}
+
+    # Longest first so "Vic Toria" wins over "Vic": Python's alternation takes
+    # the first branch that matches at a position, not the longest, so the order
+    # of this list *is* the rule. Ties broken by casefold for a stable pattern.
+    ordered = sorted(aliases, key=lambda alias: (-len(alias), alias.casefold()))
+    canonical = [aliases[alias] for alias in ordered]
+    pattern = re.compile(
+        r"(?<!\w)(?:"
+        + "|".join(f"({re.escape(alias)})" for alias in ordered)
+        + r")(?!\w)",
+        re.IGNORECASE,
+    )
+
+    counts: dict[str, int] = {}
+
+    def _replacement(match: re.Match, *, counted: bool) -> str:
+        # Which alternative matched, rather than a lookup keyed on the matched
+        # text: case-insensitive matching and casefold() do not agree for every
+        # alphabet, and a name is not the place to find that out.
+        name = canonical[(match.lastindex or 1) - 1]
+        if match.group(0) == name:
+            return name
+        if counted:
+            counts[name] = counts.get(name, 0) + 1
+        return name
+
+    def _snap(text: str, *, counted: bool) -> str:
+        return pattern.sub(lambda m: _replacement(m, counted=counted), text)
+
+    snapped: list[dict] = []
+    for segment in segments:
+        new = dict(segment)
+        text = new.get("text")
+        if isinstance(text, str) and text:
+            new["text"] = _snap(text, counted=True)
+        words = new.get("words")
+        if isinstance(words, list) and words:
+            new["words"] = [
+                dict(word, text=_snap(word["text"], counted=False))
+                if isinstance(word, dict) and isinstance(word.get("text"), str)
+                else word
+                for word in words
+            ]
+        snapped.append(new)
+    return snapped, counts
+
+
 # ── Duration invariants (#324) ────────────────────────────────────────────────
 #
 # Every per-speaker track is placed against one session wall clock and tail-
@@ -3549,6 +3663,23 @@ class SummarisationRecord:
     that the filter ran and found nothing. Counts, never the text: the dropped
     lines are gone deliberately, and this record must not become the place they
     come back.
+    """
+
+    name_snaps: dict[str, int] | None = None
+    """Character names this run's transcript had to be corrected to, and how
+    often, as ``{canonical name: count}`` (#579).
+
+    Seeded by ``process_audio``, the only caller that runs the snap — every
+    other caller of :func:`summarise` is handed a transcript that was corrected
+    on the run that produced it, and leaves this ``None``. ``None`` is therefore
+    "not measured on this run", where ``{}`` is the stronger claim that the step
+    ran and found nothing to fix, the same convention
+    :attr:`hallucination_drops` uses.
+
+    Names here, unlike everywhere else in this record. They are the campaign's
+    own content and the record is where campaign content already lives (the
+    speaker legend is right beside it); what must not carry them is the *log
+    line*, which says how many and how many names and nothing else.
     """
 
     vocabulary_style: str | None = None

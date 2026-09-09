@@ -128,6 +128,21 @@ class SummarisationRunResponse(BaseModel):
     real speech, so a run where it dominates is a run to look at.
     """
 
+    name_snaps: dict[str, int] | None = None
+    """Character names this run's transcript had to be corrected to, and how
+    often (#579) — ``{"Viq": 22, "Idani": 5}``.
+
+    A GM lists what a character's name is heard as and the pipeline snaps
+    whole-word matches to the real name, because a decoder will not overturn a
+    common English word the audio matches however the vocabulary is sent to it.
+    This is how much that did: a large number is a name the transcriber never
+    once got right, and a name that stops appearing here is one it has learned
+    to hear — or an alias that can be deleted.
+
+    Null means the run recorded nothing: it predates the column, or it did not
+    transcribe. An empty object means the step ran and found nothing to fix.
+    """
+
     vocabulary_style: str | None = None
     """Which mechanism the campaign's proper nouns were sent to the transcriber
     in (#577) — ``"initial_prompt"``, ``"hotwords"`` or ``"none"``.

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -216,6 +217,7 @@ async def _character_candidates(
                 CampaignCharacter.name,
                 CampaignCharacter.is_active,
                 CampaignCharacter.created_at,
+                CampaignCharacter.heard_as,
             )
             .where(CampaignCharacter.campaign_id == campaign_id)
             .order_by(
@@ -238,8 +240,29 @@ async def _character_candidates(
             mentions=1 if is_active else 0,
             recency=created_at,
         )
-        for name, is_active, created_at in rows
+        for name, is_active, created_at, _heard_as in rows
     ]
+
+    # The misspellings a GM listed (#579), at the alias tier — behind every
+    # character and every wiki title, ahead of nothing else, and first to go
+    # when the list is truncated.
+    #
+    # Sending the model the *wrong* spelling looks backwards and is the point:
+    # the snap that follows transcription can only correct a spelling it was
+    # told to expect, so what it needs from the decoder is a consistent wrong
+    # answer rather than a good one. "Vic" every time is repairable; Vic, then
+    # Vick, then Nick is not. The names themselves are already in the list at
+    # TIER_CHARACTER, so this costs the real name nothing.
+    candidates.extend(
+        VocabularyCandidate(
+            term=alias,
+            tier=TIER_ALIAS,
+            mentions=1 if is_active else 0,
+            recency=created_at,
+        )
+        for _name, is_active, created_at, heard_as in rows
+        for alias in (heard_as or [])
+    )
 
     stubs = (
         await db.execute(
@@ -459,6 +482,84 @@ async def campaign_person_names(db: AsyncSession, campaign_id: uuid.UUID) -> set
         "Person-name allow-list for campaign %s: %d name(s)", campaign_id, len(names)
     )
     return names
+
+
+def build_alias_map(
+    characters: Sequence[tuple[str, Sequence[str] | None]],
+) -> dict[str, str]:
+    """``{misspelling: real name}`` for one campaign's characters (#579).
+
+    *characters* is ``(name, heard_as)`` per character. Pure, so the rules below
+    can be tested without a campaign — which matters, because every one of them
+    exists to stop the snap doing harm rather than nothing:
+
+    * **An alias that is somebody's name is dropped.** The API refuses to store
+      one, but a rename afterwards can create the collision without either
+      request being wrong, and a restored backup was never checked at all.
+      Rewriting every mention of Wyatt to Idani is far worse than leaving
+      "Adani" in the transcript.
+    * **An alias claimed by two characters is dropped.** "Dani" for both Idani
+      and Danica is a question the data cannot answer, and guessing gets one
+      player's lines attributed to another's character — the exact failure this
+      feature exists to fix, inverted. Both claims are dropped, not the second
+      one: which character was written first is not evidence.
+    * **Aliases are normalised as the schema stored them** — whitespace
+      collapsed, case preserved — so a stray double space in a hand-typed list
+      cannot produce an alias that silently matches nothing.
+
+    Nothing here raises. A campaign with no listed misspellings returns ``{}``,
+    and :func:`audio_service.snap_names` treats that as the no-op it is.
+    """
+    names = {
+        " ".join((name or "").split()).casefold()
+        for name, _aliases in characters
+        if (name or "").strip()
+    }
+
+    claimed: dict[str, set[str]] = {}
+    spelling: dict[str, str] = {}
+    for name, aliases in characters:
+        canonical = " ".join((name or "").split())
+        if not canonical:
+            continue
+        for raw in aliases or []:
+            alias = " ".join(str(raw or "").split())
+            key = alias.casefold()
+            if not alias or key in names:
+                continue
+            claimed.setdefault(key, set()).add(canonical)
+            spelling.setdefault(key, alias)
+
+    return {
+        spelling[key]: next(iter(owners))
+        for key, owners in claimed.items()
+        if len(owners) == 1
+    }
+
+
+async def campaign_character_aliases(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> dict[str, str]:
+    """Every listed misspelling in the campaign, mapped to the real name (#579).
+
+    All characters, active or not: an absent player's character is still named
+    at the table, and a character retired in session 9 is still discussed in
+    session 20. The same reading of "the campaign's people" that
+    :func:`campaign_person_names` takes, and for the same reason.
+
+    Unlinked member stubs are not read. They carry one character in a flat
+    column with nowhere to put a list, so there is nothing here to find — a
+    restored campaign gets its aliases back when a GM assigns the stub and the
+    character becomes a real row.
+    """
+    rows = (
+        await db.execute(
+            select(CampaignCharacter.name, CampaignCharacter.heard_as)
+            .where(CampaignCharacter.campaign_id == campaign_id)
+            .limit(_PERSON_NAME_FETCH_LIMIT)
+        )
+    ).all()
+    return build_alias_map([(name, heard_as) for name, heard_as in rows])
 
 
 async def campaign_vocabulary(

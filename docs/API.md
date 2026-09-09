@@ -575,6 +575,54 @@ Updates a member's character name. Members can only update their own record.
 
 ---
 
+### Characters
+
+A member can run more than one character (#330). The list is embedded on
+`MemberResponse.characters`, and these endpoints write it. All four are open to
+the GM of the campaign or to the member themselves; a GM acting on somebody
+else's character may set `lore_entry_id` but not `sheet_url` / `sheet_notes`,
+and the member themselves is the reverse.
+
+- `GET /api/campaigns/{campaign_id}/members/{user_id}/characters`
+- `POST /api/campaigns/{campaign_id}/members/{user_id}/characters`
+- `PATCH /api/campaigns/{campaign_id}/members/{user_id}/characters/{character_id}`
+- `DELETE /api/campaigns/{campaign_id}/members/{user_id}/characters/{character_id}`
+- `POST /api/campaigns/{campaign_id}/members/{user_id}/characters/{character_id}/activate`
+
+**Character object:**
+```json
+{
+  "id": "uuid",
+  "name": "string",
+  "pronouns": "string | null",
+  "lore_entry_id": "uuid | null",
+  "sheet_url": "string | null",
+  "sheet_notes": "string | null",
+  "heard_as": ["Vic", "Vick", "Nick"],
+  "is_active": true,
+  "position": 0
+}
+```
+
+`heard_as` is what the transcriber writes when somebody says this character's
+name (#579). Every whole-word, case-insensitive match in a session's transcript
+is snapped to `name` after transcription, possessives included ("Vic's" becomes
+"Viq's"); a word that merely starts with an alias is not touched, so "Victor"
+survives "Vic". It exists because the campaign vocabulary cannot fix this:
+Whisper will not overturn a common English word the audio genuinely matches,
+whether the names are sent as an initial prompt or as hotwords. What each run
+corrected is reported as `name_snaps` on its summarisation run.
+
+Always a list, never null — `[]` means nothing is listed. On `PATCH`, omitting
+it or sending `null` leaves the stored list alone and `[]` clears it. Rejected
+with `422` for more than 20 entries, an entry that is blank or longer than 50
+characters after trimming, or the same entry twice (case-insensitively); with
+`400` for an entry equal to the character's own name, or to another character's
+name in the same campaign — that is a typo, not a rule, and honouring it would
+rewrite every mention of the other character.
+
+---
+
 ### `DELETE /api/campaigns/{campaign_id}/members/me`
 
 Leave a campaign voluntarily. The last GM cannot leave.
@@ -985,6 +1033,7 @@ same audio is a real use case, not noise to be collapsed away.
     "schema_degraded": false,
     "hallucinations_dropped": 143,
     "hallucination_drops": {"artefact": 119, "prompt_echo": 24},
+    "name_snaps": {"Viq": 22, "Idani": 5},
     "vocabulary_style": "hotwords",
     "truncated": false,
     "speaker_legend": [],
@@ -1028,6 +1077,15 @@ vocabulary prompt. `hallucination_drops` is the same figure split by rule
 (`artefact`, `repetition`, `prompt_echo`, `script_mismatch`, `no_speech`); it is
 `null` for a run that did not transcribe, where `{}` would claim the filter ran
 and found nothing. Counts only — the dropped lines are never stored or logged.
+
+`name_snaps` is which character names this run's transcript had to be corrected
+to, and how often (#579) — `{"Viq": 22}` means 22 mentions were written as one
+of the misspellings listed in that character's `heard_as` and snapped back. A
+large number is a name the transcriber never once got right; a name that stops
+appearing is one it has learned to hear, or an alias worth deleting. `null` for
+a run that did not transcribe (a re-summarisation reads a transcript that was
+corrected on the run that produced it); `{}` means the step ran and found
+nothing to fix.
 
 `vocabulary_style` is which mechanism the campaign's proper nouns were sent to
 the transcriber in (#577): `"initial_prompt"`, `"hotwords"`, or `"none"` for a

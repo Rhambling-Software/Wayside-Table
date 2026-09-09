@@ -113,6 +113,9 @@ def to_response(
         # beside them, so the two cannot disagree (#569).
         hallucinations_dropped=run.hallucinations_dropped,
         hallucination_drops=run.hallucination_drops,
+        # As stored. The names are this run's — a character renamed since is
+        # still what the transcript it produced was corrected to (#579).
+        name_snaps=run.name_snaps,
         # Which field the campaign's names rode in on (#577), as stored. The
         # switch that chose it is an environment variable, so re-deriving it
         # here would answer for today's setting rather than for this run's.
