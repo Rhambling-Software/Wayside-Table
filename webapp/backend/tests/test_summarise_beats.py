@@ -452,7 +452,13 @@ async def test_the_critic_never_logs_the_summary_text_itself(wired, caplog):
     invariant exists to keep out of log aggregators and support tickets. The
     reason already names the ungrounded name, which is the actionable half.
     """
-    wired["summary"] = "Elyndra the Pale offered the party a bargain they refused."
+    # Mid-sentence, because a name that only ever opens a sentence is set aside
+    # as ordinary grammar since #567 — and it is the *reporting* that is under
+    # test here, not the detection.
+    wired["summary"] = (
+        "The party was met by Elyndra the Pale, who offered them a bargain "
+        "they refused."
+    )
     with caplog.at_level("WARNING"):
         await _run()
 

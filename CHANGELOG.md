@@ -215,6 +215,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   order the model is told it has is the order it gets — and the summary follows
   the session rather than the order the events happened to be noticed in.
 
+- **[webapp] The check that watches for invented people stopped reporting
+  "Fortunately" as one** (#567). After writing a summary Quest Board reads it
+  back and looks for anyone the verified events, the speakers and the characters
+  cannot account for — a cheap guard against a model adding a person nobody
+  played. It decided what a name was by capitalisation, so every sentence that
+  opened with an ordinary word was a person: real runs reported "Early",
+  "Fortunately", "Undeterred", "Continuing", "Ahead", "Getting", "Whatever",
+  "Among" and "Rounding". English capitalises the first word of every sentence
+  whether or not it is a name, so that position is now treated as saying
+  nothing: an opening word counts only if it is a name Quest Board already
+  knows, or if the summary uses the same word capitalised mid-sentence, where
+  grammar does not explain it. A genuinely invented name still gets reported the
+  moment the prose mentions it anywhere but a sentence's first word — which
+  composed prose does, because it introduces a person and then talks about them.
+  This has always been a log line and never changed or withheld a summary; what
+  changes is that the log line means something again.
+
 - **[webapp] Transcripts no longer contain the things Whisper says about
   silence** (#569). Speech recognition writes text for near-silent audio, and it
   writes the same things every time: television caption credits ("Sous-titrage

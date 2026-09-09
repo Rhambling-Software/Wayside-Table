@@ -1204,3 +1204,103 @@ def test_the_dropped_event_check_still_works_on_a_sorted_list():
     reminder = render_missing_beats_reminder(missing)
     assert "corridor of clay amphora" in reminder
     assert "strongbox" not in reminder
+
+
+# ── A sentence's first word is grammar, not a name (#567) ────────────────────
+#
+# The critic reported "Early", "Fortunately", "Undeterred", "Continuing",
+# "Ahead", "Getting", "Whatever", "Among" and "Rounding" as invented people on
+# real runs, because a capitalised word outside the closed name set looked like
+# one. English capitalises the first word of every sentence, so that position
+# carries no information at all.
+
+
+@pytest.mark.parametrize(
+    "opener",
+    [
+        "Early",
+        "Fortunately",
+        "Undeterred",
+        "Continuing",
+        "Ahead",
+        "Getting",
+        "Whatever",
+        "Among",
+        "Rounding",
+        "Meanwhile",
+    ],
+)
+def test_a_sentence_opening_adverb_is_not_a_person(opener):
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = f"{opener} the party pressed on toward the shrine."
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_a_summary_of_nothing_but_openers_reports_nothing():
+    """The shape of a real composed summary that produced nine findings."""
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = (
+        "Fortunately the rune trap gave way before anyone was hurt. "
+        "Meanwhile the rest of the party searched the antechamber. "
+        "Undeterred they pressed on into the dark."
+    )
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_an_unknown_name_used_mid_sentence_is_still_flagged():
+    """The finding this check exists for: a name nothing accounts for, in the
+    position where capitalisation actually means something."""
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "The party was met at the gate by Elyndra, who said nothing."
+
+    findings = unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert len(findings) == 1
+    assert "Elyndra" in findings[0][1]
+
+
+def test_a_name_the_summary_uses_mid_sentence_is_flagged_where_it_opens_one():
+    """One mid-sentence use vouches for the word everywhere else in the summary.
+
+    Without that, an invented NPC would only have to start a sentence to become
+    invisible — and composed prose names a person it has just introduced again.
+    """
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = (
+        "The party was met at the gate by Elyndra. "
+        "Elyndra offered them a bargain they refused."
+    )
+
+    findings = unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert len(findings) == 2
+    assert all("Elyndra" in reason for _, reason in findings)
+
+
+def test_a_known_name_opening_a_sentence_is_accepted_as_known():
+    """Set aside is not the same as recognised, and the difference shows in the
+    tail: "Kira" opening a sentence is a name the caller knows, so the run is
+    read whole rather than reported as a bare "Stormhold"."""
+    from app.services.beat_service import _capitalised_names, unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Kira Stormhold disarmed the trap guarding the shrine door."
+
+    assert _capitalised_names(
+        "Kira Stormhold disarmed the trap.", vouched=frozenset({"kira"})
+    ) == ["Kira Stormhold"]
+    # With nothing vouching for it, only the tail of the run is a candidate.
+    assert _capitalised_names("Kira Stormhold disarmed the trap.") == ["Stormhold"]
+    findings = unsupported_sentences(validations, IDENTITIES, summary)
+    assert len(findings) == 1
+    assert "Kira Stormhold" in findings[0][1]

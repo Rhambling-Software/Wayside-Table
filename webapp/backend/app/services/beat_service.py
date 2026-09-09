@@ -915,11 +915,25 @@ _NAME_RUN_RE = re.compile(r"[A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*)*")
 # capitalisation), these are the transition adverbs a scribe reaches for
 # between beats — "Meanwhile", "Afterward" — which read exactly like a name to
 # a check that only looks at capitalisation.
+#
+# The second block is what real runs actually produced (#566, #567): every one
+# of "Early", "Fortunately", "Undeterred", "Continuing", "Ahead", "Getting",
+# "Whatever", "Among" and "Rounding" was reported as an invented person. The
+# list is belt to the braces of the rule below — a sentence's first word is set
+# aside anyway unless something else vouches for it — and exists for the case
+# where a word here *does* turn up capitalised mid-sentence somewhere and would
+# otherwise be vouched for by coincidence. It is deliberately not an attempt to
+# enumerate the openers a scribe can reach for; that set has no end, which is
+# why the rule and not the list is the fix.
 _SENTENCE_OPENERS = frozenset(
     """
     meanwhile afterward afterwards eventually elsewhere suddenly finally
     later next once following instead nevertheless nonetheless however
     therefore thus moreover furthermore consequently regardless meantime
+    early fortunately unfortunately thankfully undeterred continuing
+    ahead getting whatever among rounding shortly soon returning leaving
+    arriving despite within beyond across although though inside outside
+    together throughout briefly upon having faced armed realising realizing
     """.split()
 )
 
@@ -930,23 +944,76 @@ _NOT_A_NAME = _COMMON_WORDS | _SENTENCE_OPENERS
 _POSSESSIVE_RE = re.compile(r"['’]s$")
 
 
-def _capitalised_names(sentence: str) -> list[str]:
-    """Capitalised word runs in *sentence*, minus a sentence-initial common word.
+def _vouched_for_words(summary: str) -> frozenset[str]:
+    """Words *summary* itself shows are capitalised for a reason (#567).
 
-    Only the first run found is ever excluded for being a common word — a name
-    never legitimately opens a sentence with "The" or "Meanwhile", but a real
-    name is free to follow one ("Meanwhile, Baron Thaddeus arrived" must still
-    surface "Baron Thaddeus"). Single-letter runs are dropped outright: they
-    are "I" far more often than an initial, and matching them turns any
-    quoted first-person line into a false positive.
+    A word capitalised at the start of a sentence tells you nothing: English
+    capitalises the first word of every sentence whether or not it is a name.
+    The same word capitalised *anywhere else* in the same summary does tell you
+    something, because nothing but a name (or an acronym) is capitalised
+    mid-sentence in composed prose.
+
+    So this collects every capitalised word that appears somewhere other than a
+    sentence's first position, and :func:`_capitalised_names` uses it to decide
+    whether a sentence-opening capital is a name the summary mentions elsewhere
+    or the ordinary grammar of a sentence.
+    """
+    vouched: set[str] = set()
+    for raw_sentence in _SENTENCE_SPLIT_RE.split((summary or "").strip()):
+        sentence = raw_sentence.strip()
+        for index, match in enumerate(_NAME_RUN_RE.finditer(sentence)):
+            words = match.group(0).split()
+            if index == 0:
+                # The sentence's own first word, which is the one carrying no
+                # information. The rest of the run is mid-sentence and counts.
+                words = words[1:]
+            for word in words:
+                vouched.add(_POSSESSIVE_RE.sub("", word).casefold())
+    return frozenset(vouched)
+
+
+def _capitalised_names(sentence: str, *, vouched: frozenset[str] = frozenset()) -> list[str]:
+    """Capitalised word runs in *sentence*, minus its uninformative first word.
+
+    A sentence's first word is capitalised by grammar, so on its own it is not
+    evidence of anything. Treating it as a name is what made the critic report
+    "Early", "Fortunately", "Undeterred", "Continuing", "Ahead", "Getting",
+    "Whatever", "Among" and "Rounding" as invented people on real runs (#567) —
+    a list no stoplist was ever going to finish.
+
+    So the first word of a sentence is dropped unless something vouches for it:
+    it is a name the caller already knows, or the same word appears capitalised
+    mid-sentence somewhere else in the summary (see :func:`_vouched_for_words`),
+    where grammar does not explain it. Words in `_NOT_A_NAME` are dropped even
+    when vouched for.
+
+    Only the first *word* goes, not the whole run: "Baron Thaddeus arrived"
+    still surfaces "Thaddeus", and a run following a lowercase word is
+    mid-sentence and untouched, so "Meanwhile, Baron Thaddeus arrived" surfaces
+    "Baron Thaddeus" whole.
+
+    The cost is a name mentioned exactly once, at the start of exactly one
+    sentence, which now goes unreported — recorded in
+    :func:`unsupported_sentences`'s own list of known false negatives. That is
+    the trade this check has always made: it is a log line either way, and one
+    that cries wolf on ordinary prose is one nobody reads.
+
+    Single-letter runs are dropped outright: they are "I" far more often than an
+    initial, and matching them turns any quoted first-person line into a false
+    positive.
     """
     names: list[str] = []
     for index, match in enumerate(_NAME_RUN_RE.finditer(sentence)):
         text = match.group(0)
         if len(text) < 2:
             continue
-        if index == 0 and text.split()[0].casefold() in _NOT_A_NAME:
-            continue
+        if index == 0:
+            words = text.split()
+            first = _POSSESSIVE_RE.sub("", words[0]).casefold()
+            if first in _NOT_A_NAME or first not in vouched:
+                text = " ".join(words[1:])
+                if len(text) < 2:
+                    continue
         names.append(text)
     return names
 
@@ -977,12 +1044,14 @@ def unsupported_sentences(
 
     * **False positives** — a place or NPC name the GM narrated in a way no
       verified beat's summary text happens to repeat verbatim (a paraphrase,
-      a nickname); a legitimate name that collides with an excluded
-      sentence-opener when it is the only word before punctuation.
+      a nickname); the tail of a sentence-opening run whose first word was set
+      aside ("Baron Thaddeus" reported as "Thaddeus").
     * **False negatives** — an invented name that happens to match an
       existing identity or character name; one folded into a verified beat's
       own summary text by coincidence; anything not shaped like a capitalised
-      word run (lowercased, or referred to only by pronoun).
+      word run (lowercased, or referred to only by pronoun); and, since #567, a
+      name the summary uses exactly once and only as the first word of a
+      sentence, where nothing distinguishes it from the grammar.
     """
     if not summary or not summary.strip():
         return []
@@ -1004,12 +1073,21 @@ def unsupported_sentences(
         beat_text_parts.append(beat.summary.casefold())
     beat_text = " ".join(beat_text_parts)
 
+    # What a sentence-opening capital may be believed on (#567): a word of a
+    # name that is already known, or a word the summary itself capitalises
+    # somewhere grammar does not explain. Everything else opening a sentence is
+    # set aside, because "Undeterred" and "Elyndra" are the same shape and only
+    # one of them is a person.
+    vouched = _vouched_for_words(summary) | {
+        word for name in allowed for word in name.split()
+    }
+
     findings: list[tuple[str, str]] = []
     for raw_sentence in _SENTENCE_SPLIT_RE.split(summary.strip()):
         sentence = raw_sentence.strip()
         if not sentence:
             continue
-        for name in _capitalised_names(sentence):
+        for name in _capitalised_names(sentence, vouched=vouched):
             key = _POSSESSIVE_RE.sub("", name).casefold()
             if key in allowed or key in beat_text:
                 # Either a known speaker/character/actor, or present in a
