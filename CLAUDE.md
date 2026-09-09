@@ -108,6 +108,9 @@ The bot records **per-speaker** audio rather than mixing to a single track:
    - Reads the WAV tracks and `speakers.json` from the shared `audio_temp` volume
    - Transcribes each speaker's WAV independently via the configured remote
      Whisper endpoint
+   - Drops the segments Whisper produced for silence (caption credits,
+     "Thank you." runs, lone dots, and echoes of the vocabulary prompt)
+     before merging; counts land on the summarisation run (#569)
    - Merges all per-speaker segments into a single attributed transcript,
      sorted by timestamp
    - Summarises the merged transcript with the configured LLM (Ollama or API)
