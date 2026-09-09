@@ -46,6 +46,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "ALTER TABLE summarisation_runs DROP COLUMN IF EXISTS vocabulary_style"
-    )
+    op.execute("ALTER TABLE summarisation_runs DROP COLUMN IF EXISTS vocabulary_style")
