@@ -27,8 +27,8 @@ import uuid
 from collections.abc import AsyncIterator
 
 import redis
-import redis.asyncio as aioredis
 
+from app import redis_pool
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -58,16 +58,21 @@ def _events_maxlen() -> int:
 # below read the setting rather than this, so overriding the setting works.
 BOT_EVENTS_MAXLEN = 10000
 
-# Module-level connection pools (Redis DB 0) built once at import so every publish
-# / status call reuses pooled connections instead of opening a fresh connection
-# per call (see #96). One sync pool for ``publish_bot_event`` (called from Celery
-# tasks) and one async pool for the async handlers. Clients created against a pool
-# check out a connection per command and return it; closing a client does not
-# disconnect the shared pool.
+# Pooled connections (Redis DB 0) so every publish / status call reuses one
+# rather than opening a fresh connection per call (see #96). Clients created
+# against a pool check out a connection per command and return it; closing a
+# client does not disconnect the shared pool.
+#
+# The sync pool is a module global because a synchronous connection has nothing
+# to be bound to. The async one *is* bound — to the event loop it was opened on
+# — so it comes from :mod:`app.redis_pool`, which keys it on the running loop.
+# Both of the async callers below are reachable from Celery beat tasks
+# (``check_bot_event_stream``, ``warn_before_audio_deletion``), each of which is
+# its own ``asyncio.run``; a shared module-level async pool hands the second
+# task a connection whose loop is closed. That is #573, and its shape here would
+# have been quieter still than in the slot service — ``detect_unread_trim``
+# reads any failure as "no stream yet" and reports *no data loss*.
 _sync_pool = redis.ConnectionPool.from_url(settings.redis_url, decode_responses=True)
-_async_pool = aioredis.ConnectionPool.from_url(
-    settings.redis_url, decode_responses=True
-)
 
 
 def recording_channel(guild_id: str) -> str:
@@ -164,7 +169,7 @@ def publish_bot_event(payload: dict) -> None:
 async def publish_bot_event_async(payload: dict) -> None:
     """Publish a bot notification event to the stream from async handlers."""
     stamp_event_id(payload)
-    client = aioredis.Redis(connection_pool=_async_pool)
+    client = redis_pool.client()
     await client.xadd(
         BOT_EVENTS_STREAM,
         {"data": json.dumps(payload)},
@@ -199,7 +204,7 @@ async def detect_unread_trim() -> int | None:
     because "no data" and "no loss" are different answers and only one of them
     should reassure anyone.
     """
-    client = aioredis.Redis(connection_pool=_async_pool)
+    client = redis_pool.client()
     try:
         info = await client.xinfo_stream(BOT_EVENTS_STREAM)
         groups = await client.xinfo_groups(BOT_EVENTS_STREAM)
@@ -232,7 +237,7 @@ async def detect_unread_trim() -> int | None:
 
 async def get_cached_recording_status(guild_id: str) -> dict | None:
     """Return the latest bot-published recording status for a guild, if fresh."""
-    client = aioredis.Redis(connection_pool=_async_pool)
+    client = redis_pool.client()
     raw = await client.get(recording_status_key(guild_id))
     if not raw:
         return None
@@ -247,7 +252,7 @@ async def get_cached_recording_status(guild_id: str) -> dict | None:
 
 async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
     """Yield live recording-status payloads published for a guild."""
-    redis_client = aioredis.Redis(connection_pool=_async_pool)
+    redis_client = redis_pool.client()
     pubsub = redis_client.pubsub()
     try:
         await pubsub.subscribe(recording_channel(guild_id))
