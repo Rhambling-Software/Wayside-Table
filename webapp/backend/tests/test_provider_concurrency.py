@@ -37,7 +37,12 @@ from app.services.provider_slots import (
     ProviderBusy,
     ProviderRateLimited,
 )
-from tests.fake_redis import FakeRedis, install_fake_redis, install_fast_polling
+from tests.fake_redis import (
+    FakeRedis,
+    install_fake_redis,
+    install_fast_polling,
+    install_loop_bound_redis,
+)
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -214,6 +219,48 @@ async def test_redis_being_unreachable_fails_open(monkeypatch, clock):
     assert lease is not None
     assert lease.degraded is True
     await provider_slots.release(lease)  # must not raise
+
+
+# ── One process, many event loops (#573) ──────────────────────────────────────
+
+
+def test_the_cap_survives_a_worker_running_each_task_in_its_own_loop(monkeypatch):
+    """A Celery worker is one process and a new ``asyncio.run`` per task.
+
+    A Redis connection belongs to the loop it was opened on, so one cached for
+    the *process* answers the next task with ``RuntimeError: Event loop is
+    closed``. Failing open then turns the cap off for everything a worker does
+    after its first task — which is what #573 was: every LLM call in the
+    post-session fan-out logging "running without a concurrency cap for this
+    call" and meaning it.
+
+    Deliberately a synchronous test with real ``asyncio.run`` calls in it. The
+    bug is entirely about the boundary between loops, so a test that stayed
+    inside one could not see it.
+    """
+    state, pools = install_loop_bound_redis(monkeypatch)
+    host = "10.3.0.28:8090"
+    granted = []
+
+    async def one_task():
+        granted.append(
+            await provider_slots.acquire(KIND_LLM, "llamacpp", host, limit=2, ttl=60.0)
+        )
+
+    asyncio.run(one_task())
+    asyncio.run(one_task())
+
+    # Both real leases, neither the "we could not reach Redis" consolation prize.
+    assert [lease.degraded for lease in granted] == [False, False]
+    # And both are in Redis, so the two tasks are counting the same two slots.
+    assert state.in_use(KIND_LLM, "llamacpp", host) == 2
+
+    # Which is the point: a third task finds the cap reached and is refused.
+    asyncio.run(one_task())
+    assert granted[2] is None
+
+    # Three loops, three pools — nothing was carried over a loop boundary.
+    assert len(pools) == 3
 
 
 # ── Declared defaults and the operator override ───────────────────────────────

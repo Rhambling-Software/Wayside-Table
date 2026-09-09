@@ -182,6 +182,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] The provider concurrency cap now actually applies to the work that
+  happens after a session** (#573). The cap from #356 exists so that a burst of
+  finished sessions costs latency rather than failures, and the post-session
+  fan-out — storyline, title suggestions, lore proposals, highlights — was
+  running entirely outside it. Every LLM call those tasks made logged "Could not
+  reach Redis to take a llm slot … (RuntimeError: Event loop is closed); running
+  without a concurrency cap for this call", and then did exactly that. Redis was
+  fine; the connection to it was not. A Celery worker runs each task in its own
+  `asyncio.run(...)`, an async Redis connection belongs to the event loop it was
+  opened on, and the pool holding it was shared for the life of the process — so
+  from the second task onwards the worker was asking a closed loop for a slot.
+  Because the cap fails open by design, nothing looked broken: a self-hosted
+  llama.cpp simply took more concurrent requests than it declares and slowed all
+  of them down together, which is the failure #356 was written to prevent.
+  Connection pools are now kept per event loop, and a closed loop's pool is
+  dropped — the same answer `app.database.task_session` already gives for the
+  database. The one other async pool shared across the process, behind the bot
+  event stream, is fixed with it: its two beat tasks would have failed more
+  quietly still, since the unread-trim check reads any error as "no stream yet"
+  and reports no data loss.
+
 - **[webapp] Transcripts no longer contain the things Whisper says about
   silence** (#569). Speech recognition writes text for near-silent audio, and it
   writes the same things every time: television caption credits ("Sous-titrage

@@ -89,6 +89,7 @@ from urllib.parse import urlparse
 import httpx
 import redis.asyncio as aioredis
 
+from app import redis_pool
 from app.config import settings
 from app.providers.errors import ProviderRateLimitError
 
@@ -302,22 +303,22 @@ def session_wait_key(session_id: str) -> str:
 
 # ── Redis client ──────────────────────────────────────────────────────────────
 
-_pool: aioredis.ConnectionPool | None = None
-
 
 def _redis() -> aioredis.Redis:
     """Return a pool-backed async client for Redis DB 0.
 
-    The pool is built on first use rather than at import so that a Celery worker
-    forking before it ever touches a slot does not inherit a connection, and so
-    that importing this module in a test costs nothing.
+    The pool behind it is built on first use rather than at import — so a Celery
+    worker forking before it ever touches a slot does not inherit a connection,
+    and importing this module in a test costs nothing — and is keyed on the
+    running event loop.
+
+    Per loop is not a detail: every Celery task is its own ``asyncio.run``, and
+    a connection opened under a loop that has since closed answers every command
+    with ``RuntimeError: Event loop is closed``. Failing open then turns the cap
+    off for the whole post-session fan-out without anything looking broken,
+    which is #573. See :mod:`app.redis_pool`.
     """
-    global _pool
-    if _pool is None:
-        _pool = aioredis.ConnectionPool.from_url(
-            settings.redis_url, decode_responses=True
-        )
-    return aioredis.Redis(connection_pool=_pool)
+    return redis_pool.client()
 
 
 # ── Limits ────────────────────────────────────────────────────────────────────

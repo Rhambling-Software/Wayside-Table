@@ -23,7 +23,9 @@ that proves every adapter is actually gated (``tests/conformance``).
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
+import types
 
 from app.services import provider_slots
 
@@ -150,6 +152,90 @@ def install_fake_redis(monkeypatch) -> FakeRedis:
     fake = FakeRedis()
     monkeypatch.setattr(provider_slots, "_redis", lambda: fake)
     return fake
+
+
+class LoopBoundPool:
+    """A pool with a real ``redis.asyncio`` pool's one fatal property (#573).
+
+    A connection is opened on whichever event loop is running at the time and
+    keeps that loop's reader, writer and selector. Ask it for anything from a
+    later loop and it raises — ``RuntimeError: Event loop is closed`` once the
+    original has been closed, which is what a Celery worker's next
+    ``asyncio.run`` sees.
+
+    Nothing else about a pool is modelled. This exists so a test can ask "was
+    the connection reused across a loop boundary?", which is unobservable
+    through :class:`FakeRedis` alone because nothing in process cares which loop
+    it is called from.
+    """
+
+    def __init__(self, state: FakeRedis) -> None:
+        self.state = state
+        self.loop = None
+        self.opened = 0
+
+    def check(self) -> None:
+        running = asyncio.get_running_loop()
+        if self.loop is None:
+            self.loop = running
+            self.opened += 1
+            return
+        if self.loop is running:
+            return
+        if self.loop.is_closed():
+            raise RuntimeError("Event loop is closed")
+        raise RuntimeError("Task attached to a different loop")
+
+
+class LoopBoundRedis:
+    """A :class:`FakeRedis` reached through a :class:`LoopBoundPool`."""
+
+    def __init__(self, pool: LoopBoundPool) -> None:
+        self._pool = pool
+
+    def __getattr__(self, name):
+        attr = getattr(self._pool.state, name)
+        if not callable(attr):
+            return attr
+
+        def guarded(*args, **kwargs):
+            self._pool.check()
+            return attr(*args, **kwargs)
+
+        return guarded
+
+
+def install_loop_bound_redis(monkeypatch) -> tuple[FakeRedis, list[LoopBoundPool]]:
+    """Give the slot service a Redis that minds which event loop it is on.
+
+    Patches the ``redis.asyncio`` module :mod:`app.redis_pool` builds clients
+    from, rather than ``provider_slots._redis`` as :func:`install_fake_redis`
+    does, because the thing under test *is* the caching in between. Returns the
+    shared state and the list of pools built, so a test can assert both that the
+    calls agreed with each other and that a second loop got its own connection.
+    """
+    from app import redis_pool
+
+    state = FakeRedis()
+    pools: list[LoopBoundPool] = []
+
+    class _ConnectionPool:
+        @staticmethod
+        def from_url(*_args, **_kwargs) -> LoopBoundPool:
+            pool = LoopBoundPool(state)
+            pools.append(pool)
+            return pool
+
+    def _Redis(*, connection_pool: LoopBoundPool) -> LoopBoundRedis:
+        return LoopBoundRedis(connection_pool)
+
+    monkeypatch.setattr(redis_pool, "_pools", {})
+    monkeypatch.setattr(
+        redis_pool,
+        "aioredis",
+        types.SimpleNamespace(ConnectionPool=_ConnectionPool, Redis=_Redis),
+    )
+    return state, pools
 
 
 def install_fast_polling(monkeypatch) -> None:

@@ -12,27 +12,29 @@ import secrets
 
 import redis.asyncio as aioredis
 
+from app import redis_pool
 from app.config import settings
 
 _SESSION_PREFIX = "session:"
 _STATE_PREFIX = "oidc_state:"
 _PKCE_TTL = 600  # 10 minutes — OIDC state tokens expire quickly
 
-# Module-level async connection pool (Redis DB 0). Built once at import so every
-# session/PKCE/link helper reuses pooled connections instead of doing a connect +
-# teardown on every authenticated request (see #96). Clients created against this
-# pool check out a connection per command and return it — closing a client does
-# not disconnect the shared pool.
-_pool = aioredis.ConnectionPool.from_url(settings.redis_url, decode_responses=True)
-
 
 def _redis() -> aioredis.Redis:
-    """Return an async Redis client backed by the shared connection pool.
+    """Return an async Redis client backed by a pooled connection.
 
     Use as an async context manager; exiting releases the client without tearing
-    down the module-level pool.
+    down the pool behind it.
+
+    Pooled rather than connect-per-call so an authenticated request does not pay
+    a connect + teardown for its session lookup (see #96), and pooled *per event
+    loop* so a caller under a second loop cannot inherit a connection bound to a
+    first one that has closed (#573 — see :mod:`app.redis_pool`). Every caller
+    today is a request handler on the one server loop, so the second part is
+    insurance, not a fix: it is here so that the first Celery task to want a
+    linking token does not rediscover the bug.
     """
-    return aioredis.Redis(connection_pool=_pool)
+    return redis_pool.client()
 
 
 # ── User sessions ─────────────────────────────────────────────────────────────
