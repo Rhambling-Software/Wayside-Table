@@ -3177,8 +3177,17 @@ async def gather_validated_beats(
     validations: list = []
     for attempt in range(max(1, beat_service.MAX_BEAT_EXTRACTION_PASSES)):
         raw = await _extract_one_pass(windows, header, extract=extract, attempt=attempt)
-        merged = beat_service.dedupe_beats(
-            validations + beat_service.validate_beats(raw, transcript, identities)
+        # Sorted on every merge, not only inside a pass (#566). `validate_beats`
+        # orders what one pass returned and `dedupe_beats` preserves list order,
+        # so the merged list was pass one's beats followed by pass two's — and
+        # every run takes at least two passes. `render_beats_for_compose` sorts
+        # again at the door, which is the guarantee; this keeps the list here in
+        # the order everything else reading it (the record, the logs, the
+        # recovery reminder) assumes it is in.
+        merged = beat_service.in_time_order(
+            beat_service.dedupe_beats(
+                validations + beat_service.validate_beats(raw, transcript, identities)
+            )
         )
         # Only beats that *survived checking* count as progress — which is what
         # the docstring above has always claimed and what the code did not do

@@ -406,10 +406,32 @@ def validate_beats(
     return results
 
 
+def in_time_order(validations: list[BeatValidation]) -> list[BeatValidation]:
+    """*validations* sorted by the time the events happened.
+
+    One key, in one place, because chronology is the guarantee this module
+    makes and it was being made in three (#566). ``validate_beats`` sorts what
+    one extraction pass returned; ``gather_validated_beats`` then merges
+    several passes with ``dedupe_beats``, which preserves *list* order — so a
+    two-pass run (every run: ``MIN_BEAT_EXTRACTION_PASSES`` is 2) handed
+    compose the first pass's beats followed by the second's, interleaved in
+    neither. The compose prompt meanwhile tells the model the events are
+    "already in chronological order", so the one instruction that cannot be
+    checked afterwards was the one being broken.
+    """
+    return sorted(validations, key=lambda r: (r.beat.t_start, r.beat.t_end))
+
+
 def render_beats_for_compose(validations: list[BeatValidation]) -> str:
-    """Render validated beats as the compose step's input, in time order."""
+    """Render validated beats as the compose step's input, in time order.
+
+    Sorted here rather than trusted to arrive sorted: this is the one call the
+    compose path cannot bypass, so ordering the list at the door means no
+    caller — the pipeline, the #349 harness, a future one — can hand the model
+    a scrambled session by forgetting to sort first.
+    """
     lines: list[str] = []
-    for result in validations:
+    for result in in_time_order(validations):
         if not result.ok:
             continue
         beat = result.beat
@@ -540,7 +562,7 @@ def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str,
     value that was checked.
     """
     anchors: list[tuple[str, str]] = []
-    for result in sorted(validations, key=lambda r: (r.beat.t_start, r.beat.t_end)):
+    for result in in_time_order(validations):
         if not result.ok:
             continue
         cited = sorted(result.beat.evidence)

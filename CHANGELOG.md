@@ -203,6 +203,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   quietly still, since the unread-trim check reads any error as "no stream yet"
   and reports no data loss.
 
+- **[webapp] Session summaries are told the truth about the order events
+  happened in** (#566). Quest Board extracts the events of a session more than
+  once — a second pass reliably finds things the first missed — and then hands
+  the merged list to the model that writes your summary, with the instruction
+  that it is "already in chronological order". It was not: each pass was sorted
+  on its own and the passes were then stacked one after the other, so the list
+  read as the whole session followed by the bits found on the second look. Every
+  summary was affected, because every run takes at least two passes. The list is
+  now put in time order at the door the compose step cannot go round, so the
+  order the model is told it has is the order it gets — and the summary follows
+  the session rather than the order the events happened to be noticed in.
+
 - **[webapp] Transcripts no longer contain the things Whisper says about
   silence** (#569). Speech recognition writes text for near-silent audio, and it
   writes the same things every time: television caption credits ("Sous-titrage

@@ -535,3 +535,66 @@ async def test_beats_are_the_default(wired):
     )
 
     assert wired["extract_calls"] > 0
+
+
+# ── Chronology survives the merge between passes (#566) ──────────────────────
+
+
+async def test_beats_from_two_passes_reach_compose_interleaved_in_time(
+    wired, monkeypatch
+):
+    """The order compose is told it is reading has to be the order it gets.
+
+    Extraction is not deterministic, so a second pass surfaces events the first
+    missed — and they land *in the middle of* what the first found. The merge
+    appended them (`validations + new`, then a dedupe that preserves list
+    order), so the model was handed pass one's beats followed by pass two's and
+    told they were "already in chronological order". Every run takes at least
+    two passes, so every run was affected.
+    """
+    first = {
+        "t_start": "00:00:25",
+        "t_end": "00:00:25",
+        "actors": ["Kira"],
+        "type": "decision",
+        "summary": "Kira checked the rune for a disarm sequence",
+        "evidence": ["00:00:25"],
+    }
+    third = {
+        "t_start": "00:02:00",
+        "t_end": "00:02:00",
+        "actors": [GM_LABEL],
+        "type": "reveal",
+        "summary": "The door ground open",
+        "evidence": ["00:02:00"],
+    }
+    # The one the second pass found, which belongs between the other two.
+    second = {
+        "t_start": "00:01:05",
+        "t_end": "00:01:05",
+        "actors": ["Kira"],
+        "type": "reveal",
+        "summary": "The rune went dark under Kira's hands",
+        "evidence": ["00:01:05"],
+    }
+    passes = [[first, third], [second]]
+
+    async def fake_extract(prompt, **kwargs):
+        wired["extract_calls"] += 1
+        return list(passes.pop(0)) if passes else []
+
+    monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+
+    await _run()
+
+    rendered = wired["prose"][0]["prompt"]
+    positions = [
+        rendered.index(text)
+        for text in (
+            "checked the rune",
+            "went dark under",
+            "door ground open",
+        )
+    ]
+    assert positions == sorted(positions), "compose was handed the session scrambled"

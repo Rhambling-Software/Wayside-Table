@@ -1127,3 +1127,80 @@ def test_an_unverified_beat_gets_no_anchor():
 
     assert len([r for r in results if not r.ok]) == 1
     assert len(render_summary_anchors(results)) == 1
+
+
+# ── Beats gathered across passes reach compose in order (#566) ────────────────
+#
+# `validate_beats` sorts one pass; `dedupe_beats` returns in list order; and
+# `gather_validated_beats` merges as `validations + new`. So a two-pass run —
+# which is every run, since `MIN_BEAT_EXTRACTION_PASSES` is 2 — handed compose
+# pass one's beats followed by pass two's, while `COMPOSE_SYSTEM_PROMPT` told
+# the model they were "already in chronological order". These pin the ordering
+# at the two places a caller cannot skip.
+
+
+def test_render_sorts_beats_that_reach_it_out_of_order():
+    """The list arriving unsorted is the bug; rendering it unsorted was the harm.
+
+    Deliberately asserted through `render_beats_for_compose` rather than through
+    a sort helper: the rendering is what the model reads, so this is the claim
+    `COMPOSE_SYSTEM_PROMPT` makes on the pipeline's behalf.
+    """
+    first_pass = [
+        _v("Kira picks the lock", evidence=(25,), t=25),
+        _v("Kira splits the gold", evidence=(900,), t=900),
+    ]
+    second_pass = [
+        _v("Bryn watches the corridor", actors=("Bryn",), evidence=(400,), t=400),
+        _v("Bryn bars the door", actors=("Bryn",), evidence=(1200,), t=1200),
+    ]
+
+    rendered = render_beats_for_compose(first_pass + second_pass).splitlines()
+
+    assert [line.split(": ", 1)[1] for line in rendered] == [
+        "Kira picks the lock",
+        "Bryn watches the corridor",
+        "Kira splits the gold",
+        "Bryn bars the door",
+    ]
+
+
+def test_in_time_order_leaves_the_caller_s_list_alone():
+    """Ordering is a view for the reader, not a mutation of the caller's list."""
+    from app.services.beat_service import in_time_order
+
+    given = [_v("later", t=900, evidence=(900,)), _v("earlier", t=25, evidence=(25,))]
+
+    ordered = in_time_order(given)
+
+    assert [r.beat.summary for r in ordered] == ["earlier", "later"]
+    assert [r.beat.summary for r in given] == ["later", "earlier"]
+
+
+def test_the_dropped_event_check_still_works_on_a_sorted_list():
+    """`unrepresented_beats` and its reminder read the same list compose reads,
+    so sorting it must not change which events they call missing."""
+    from app.services.beat_service import (
+        in_time_order,
+        render_missing_beats_reminder,
+        unrepresented_beats,
+    )
+
+    validations = [
+        _v("Kira picks the lock on the iron strongbox", evidence=(900,), t=900),
+        _v(
+            "Kira follows the tracks to a corridor of clay amphora",
+            evidence=(25,),
+            t=25,
+        ),
+    ]
+    prose = "Kira picked the lock on the strongbox and found a pile of coins."
+
+    missing = unrepresented_beats(in_time_order(validations), prose)
+
+    assert [b.summary for b in missing] == [
+        "Kira follows the tracks to a corridor of clay amphora"
+    ]
+    reminder = render_missing_beats_reminder(missing)
+    assert "corridor of clay amphora" in reminder
+    assert "strongbox" not in reminder
