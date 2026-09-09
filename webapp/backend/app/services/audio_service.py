@@ -3112,13 +3112,47 @@ def extraction_windows(transcript: str, header: str, context_tokens: int) -> lis
     return split_transcript_windows(transcript, budget)
 
 
-async def _extract_one_pass(windows, header: str, *, extract, attempt: int) -> list:
+# Calls per window, per pass (#572). One retry, not a policy: the failures this
+# exists for are intermittent — on the session that motivated it, window 4 of 5
+# failed on every pass while its neighbours went through against the same
+# endpoint, the same model and the same prompt shape — so a second call recovers
+# the window that was about to be lost, and a window that fails twice in a row
+# is a different problem, which a third call would not fix either.
+_WINDOW_ATTEMPTS = 2
+
+#: What one window did in one pass. ``"beats"`` is the only outcome that put
+#: anything into the session's favour; ``"empty"`` is a parseable answer saying
+#: this excerpt held no events, which is a legitimate thing for a quiet stretch
+#: of a session to say; ``"error"`` is every attempt raising.
+_WINDOW_BEATS = "beats"
+_WINDOW_EMPTY = "empty"
+_WINDOW_ERROR = "error"
+
+
+async def _extract_one_pass(
+    windows, header: str, *, extract, attempt: int
+) -> tuple[list, dict[int, str]]:
     """One extraction pass over every window.
 
+    Returns ``(raw_beats, outcomes)``, where *outcomes* maps a window index to
+    what that window did this pass — see the ``_WINDOW_*`` constants. The caller
+    needs that distinction to tell a stretch of session that was *lost* from one
+    that genuinely held no events.
+
     A failed window is logged and skipped rather than fatal: one bad window must
-    not lose a session, and the caller decides whether enough survived.
+    not lose a session, and the caller decides whether enough survived. But
+    "logged" was doing very little (#572). The line ended in ``%s`` of the
+    exception, which for a provider error carrying no message — llama.cpp's,
+    routinely — printed ``Beat extraction failed for window 4/5 (pass 1): `` and
+    stopped. The type and the repr always say something, and "the model returned
+    nothing parseable" is now said in different words from "the call raised".
+
+    Each window gets ``_WINDOW_ATTEMPTS`` calls before it is given up on, since
+    the failures are intermittent per window rather than a property of the
+    excerpt.
     """
     raw_beats: list = []
+    outcomes: dict[int, str] = {}
     for window in windows:
         prompt = (
             f"{header}"
@@ -3126,23 +3160,46 @@ async def _extract_one_pass(windows, header: str, *, extract, attempt: int) -> l
             f"({window.range_label}):\n{window.text}\n\n"
             f"Extract the beats from this excerpt now."
         )
-        try:
-            raw_beats.extend(
-                await extract(
+        outcomes[window.index] = _WINDOW_ERROR
+        for call in range(1, _WINDOW_ATTEMPTS + 1):
+            try:
+                found = await extract(
                     prompt,
                     window_index=window.index,
                     total_windows=window.total,
                 )
-            )
-        except Exception as exc:  # noqa: BLE001 — one window is not a session
-            log.warning(
-                "Beat extraction failed for window %d/%d (pass %d): %s",
-                window.index + 1,
-                window.total,
-                attempt + 1,
-                exc,
-            )
-    return raw_beats
+            except Exception as exc:  # noqa: BLE001 — one window is not a session
+                log.warning(
+                    "Beat extraction failed for window %d/%d (pass %d, attempt "
+                    "%d/%d): %s: %r",
+                    window.index + 1,
+                    window.total,
+                    attempt + 1,
+                    call,
+                    _WINDOW_ATTEMPTS,
+                    type(exc).__name__,
+                    exc,
+                )
+                continue
+            if found:
+                outcomes[window.index] = _WINDOW_BEATS
+                raw_beats.extend(found)
+            else:
+                # Not a failure. The extractor answered, and the answer was "no
+                # events in this excerpt", which the prompt explicitly allows.
+                # Logged in its own words so that a session full of these is not
+                # read as a session full of provider errors, or the reverse.
+                outcomes[window.index] = _WINDOW_EMPTY
+                log.info(
+                    "Beat extraction returned no beats for window %d/%d "
+                    "(pass %d, attempt %d) — an answer, not a failure",
+                    window.index + 1,
+                    window.total,
+                    attempt + 1,
+                    call,
+                )
+            break
+    return raw_beats, outcomes
 
 
 async def gather_validated_beats(
@@ -3153,6 +3210,7 @@ async def gather_validated_beats(
     transcript: str,
     identities: list,
     record: "SummarisationRecord | None" = None,
+    failed_windows: list | None = None,
 ) -> list:
     """Extract, validate and merge beats, taking more passes while they pay off.
 
@@ -3173,10 +3231,33 @@ async def gather_validated_beats(
     anything new" has to mean anything new *that survives checking*, or a pass
     returning fresh hallucinations would look like progress and keep the loop
     running.
+
+    A window that never once came back is reported rather than absorbed (#572).
+    *failed_windows*, when given, is extended with the indices of windows whose
+    every attempt in every pass raised — a stretch of the session about which
+    nothing is known, as opposed to one the extractor read and found quiet. The
+    same list lands on *record* as ``windows_failed``; the out-parameter exists
+    because the #349 harness calls this without a record and the caller that
+    writes the summary needs the indices to name the missing range to the GM.
+
+    A window that errored in one pass and returned an empty answer in another is
+    counted as failed too: the empty answer says nothing about the excerpt when
+    the extractor has already demonstrated it cannot read it. A window that
+    produced beats even once is never counted, however badly its other passes
+    went — that stretch of session did reach the summary.
     """
     validations: list = []
+    produced: set[int] = set()
+    errored: set[int] = set()
     for attempt in range(max(1, beat_service.MAX_BEAT_EXTRACTION_PASSES)):
-        raw = await _extract_one_pass(windows, header, extract=extract, attempt=attempt)
+        raw, outcomes = await _extract_one_pass(
+            windows, header, extract=extract, attempt=attempt
+        )
+        for index, outcome in outcomes.items():
+            if outcome == _WINDOW_BEATS:
+                produced.add(index)
+            elif outcome == _WINDOW_ERROR:
+                errored.add(index)
         # Sorted on every merge, not only inside a pass (#566). `validate_beats`
         # orders what one pass returned and `dedupe_beats` preserves list order,
         # so the merged list was pass one's beats followed by pass two's — and
@@ -3211,7 +3292,103 @@ async def gather_validated_beats(
         # count unchanged or lower it while improving the set.
         if attempt + 1 >= beat_service.MIN_BEAT_EXTRACTION_PASSES and gained <= 0:
             break
+
+    lost = sorted(errored - produced)
+    if lost:
+        # The failure #572 is about: on the replayed session this was window 4
+        # of 5 — the payoff — and the only trace was one warning per pass with
+        # an empty message on the end of it.
+        log.warning(
+            "Beat extraction never returned anything for %d of %d window(s) "
+            "(%s) — that stretch of the session is not represented in the "
+            "summary",
+            len(lost),
+            len(windows),
+            ", ".join(f"{index + 1}" for index in lost),
+        )
+    if failed_windows is not None:
+        failed_windows.extend(lost)
+    if record is not None:
+        # A list either way, never None: this run measured it, and `[]` is the
+        # stronger claim that every window was read — the same convention
+        # `hallucination_drops` set.
+        record.windows_failed = list(lost)
     return validations
+
+
+# A window nobody could read, said out loud (#572).
+#
+# The pipeline's whole argument is that a GM can trust a summary because the
+# things it cannot do are visible. A window that returned nothing in every pass
+# is a stretch of the session the summary silently does not cover, and on the
+# run that motivated this it was the payoff — the last twenty minutes, missing,
+# with nothing on the page to say so.
+#
+# Plain prose at the end of the summary rather than a field on the record,
+# because the person who needs to know is reading the summary. The record
+# carries it too (`windows_failed`), for the run history.
+#
+# Timestamps to the minute: the range comes from a window boundary, which lands
+# wherever a line happened to fall, and printing seconds would claim a precision
+# that is not there.
+_WINDOW_RANGE_RE = re.compile(r"^(\d{2}:\d{2}):\d{2}\s*-\s*(\d{2}:\d{2}):\d{2}$")
+
+# "What's next?" — the hook COMPOSE_SYSTEM_PROMPT asks for, with the apostrophe
+# the model actually typed, straight or curly, or absent.
+_WHATS_NEXT_RE = re.compile(r"what.{0,1}s\s+next", re.IGNORECASE)
+
+
+def _unsummarised_window_sentence(range_label: str) -> str:
+    """One sentence naming a stretch of session the summariser did not read."""
+    match = _WINDOW_RANGE_RE.match((range_label or "").strip())
+    where = f" (from {match.group(1)} to {match.group(2)})" if match else ""
+    return (
+        f"Part of the session{where} could not be summarised because the "
+        "summariser returned nothing for it; the transcript is complete."
+    )
+
+
+def note_unsummarised_windows(summary: str, range_labels: list[str]) -> str:
+    """Append the missing-window sentences to *summary*.
+
+    Placed before the "What's next?" hook when one can be found, because the
+    hook is the summary's closing line and a note tacked after it reads as part
+    of the fiction. Otherwise at the end, which is still better than nowhere.
+
+    Never rewrites a word of the composed prose: the note is inserted at a
+    paragraph boundary and everything either side of it is left byte-identical.
+    """
+    if not summary or not summary.strip() or not range_labels:
+        return summary
+
+    note = " ".join(_unsummarised_window_sentence(label) for label in range_labels)
+
+    breaks = list(re.finditer(r"\n[ \t]*\n", summary))
+    starts = [0] + [match.end() for match in breaks]
+    ends = [match.start() for match in breaks] + [len(summary)]
+    for position, (start, end) in enumerate(zip(starts, ends)):
+        # Never the first paragraph: a summary that opens by looking ahead would
+        # otherwise put the note above everything it is a note about.
+        if position and _WHATS_NEXT_RE.search(summary[start:end]):
+            return f"{summary[:start]}{note}\n\n{summary[start:]}"
+    return f"{summary.rstrip()}\n\n{note}"
+
+
+def _prose_fallback(record: "SummarisationRecord | None") -> None:
+    """Give up on beats, and unsay what the beats attempt measured (#572).
+
+    ``windows_failed`` describes the summary the GM ends up with. When this
+    path declines, the caller summarises the *whole* transcript as prose, so
+    nothing is missing from what they read — and a window index left on the
+    record would say the opposite, on a run whose ``used_beats`` is already
+    ``false``. The same reason a window the extractor read and found quiet is
+    not counted: a false alarm here is what stops the true one being believed.
+
+    Returns None, so the two call sites read as the ``return None`` they were.
+    """
+    if record is not None:
+        record.windows_failed = None
+    return None
 
 
 async def _summarise_from_beats(
@@ -3257,6 +3434,10 @@ async def _summarise_from_beats(
             on_repair=_note_schema_not_enforced,
         )
 
+    # Filled by `gather_validated_beats` with the windows nothing was ever
+    # returned for. Read here rather than from the record because the record is
+    # optional and the GM-facing note is not (#572).
+    failed_windows: list[int] = []
     validations = await gather_validated_beats(
         windows,
         header,
@@ -3264,7 +3445,13 @@ async def _summarise_from_beats(
         transcript=transcript,
         identities=identities,
         record=record,
+        failed_windows=failed_windows,
     )
+    missing_ranges = [
+        windows[index].range_label
+        for index in failed_windows
+        if 0 <= index < len(windows)
+    ]
 
     if record is not None:
         # Recorded before the survival check below, so a run where nothing
@@ -3277,7 +3464,7 @@ async def _summarise_from_beats(
         log.warning(
             "Beat extraction produced nothing across %d window(s)", len(windows)
         )
-        return None
+        return _prose_fallback(record)
 
     valid = [result for result in validations if result.ok]
     log.info(
@@ -3298,7 +3485,7 @@ async def _summarise_from_beats(
 
     if not valid:
         log.warning("No beat survived validation — falling back to prose summarisation")
-        return None
+        return _prose_fallback(record)
 
     rendered = beat_service.render_beats_for_compose(validations)
     compose_prompt = (
@@ -3350,7 +3537,10 @@ async def _summarise_from_beats(
     _log_unsupported_sentences(
         composed, validations=validations, identities=identities, record=record
     )
-    return composed
+    # After the critic, deliberately: the note is this pipeline's own prose, and
+    # running a hallucination check over a sentence the pipeline wrote about
+    # itself would be checking our work against our work.
+    return note_unsummarised_windows(composed, missing_ranges)
 
 
 def _log_unsupported_sentences(
@@ -3672,6 +3862,22 @@ class SummarisationRecord:
     that the filter ran and found nothing. Counts, never the text: the dropped
     lines are gone deliberately, and this record must not become the place they
     come back.
+    """
+
+    windows_failed: list[int] | None = None
+    """Extraction windows nothing was ever returned for, by index (#572).
+
+    Set by :func:`gather_validated_beats`, which is the only place that knows,
+    and unset again by :func:`_prose_fallback` if the beats path then declines —
+    so it is a list exactly when the summary was written from beats, including
+    the empty list when every window was read. The same convention
+    :attr:`hallucination_drops` uses: ``None`` is "not measured", ``[]`` is
+    "measured, nothing lost".
+
+    Indices rather than time ranges, because a window's index is the thing the
+    logs and the pass loop talk about. The range the GM is told about is
+    resolved from the window itself where the summary is written, which is the
+    only place that still has the windows.
     """
 
     name_snaps: dict[str, int] | None = None

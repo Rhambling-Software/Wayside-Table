@@ -116,6 +116,9 @@ def to_response(
         # As stored. The names are this run's — a character renamed since is
         # still what the transcript it produced was corrected to (#579).
         name_snaps=run.name_snaps,
+        # Which windows produced nothing, as stored (#572). The summary carries
+        # the same fact in prose; this is it in a form a client can count.
+        windows_failed=run.windows_failed,
         # Which field the campaign's names rode in on (#577), as stored. The
         # switch that chose it is an environment variable, so re-deriving it
         # here would answer for today's setting rather than for this run's.

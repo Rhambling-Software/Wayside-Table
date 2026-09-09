@@ -195,6 +195,30 @@ class SummarisationRun(Base):
     and removed nothing.
     """
 
+    windows_failed: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    """Which extraction windows the summariser never returned anything for, by
+    index (#572).
+
+    Beat extraction reads a session in consecutive windows, and a window whose
+    every call failed was logged and skipped — one warning per pass, ending in
+    the provider's message, which for the failure that motivated this was the
+    empty string. On the replayed session that was window 4 of 5, the payoff,
+    absent from the summary with nothing anywhere to say a stretch was missing.
+
+    A list of indices rather than a count, because "which part" is the question
+    a GM has, and rather than time ranges because the index is what the logs and
+    the pass loop name. The range is resolved from the window at the point the
+    summary is written, and the summary itself says so in a plain sentence — this
+    column is for the run history, not for the person reading the prose.
+
+    NULL means "not measured": every run made before this column existed, and
+    every run whose summary was written as prose rather than from beats — the
+    prose path reads the whole transcript in one piece, so it has no windows to
+    lose, and a run that tried beats and gave up unsets this on its way past.
+    An empty list is the different, stronger claim that every window was read,
+    which is the convention ``hallucination_drops`` set.
+    """
+
     name_snaps: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     """Which character names the transcript had to be corrected to, and how
     often, as ``{canonical name: count}`` (#579).

@@ -1035,6 +1035,7 @@ same audio is a real use case, not noise to be collapsed away.
     "hallucination_drops": {"artefact": 119, "prompt_echo": 24},
     "name_snaps": {"Viq": 22, "Idani": 5},
     "vocabulary_style": "hotwords",
+    "windows_failed": [3],
     "truncated": false,
     "speaker_legend": [],
     "beats": [
@@ -1098,6 +1099,18 @@ The count of terms is not carried here, so a run whose campaign wiki was empty
 records the style it would have used. Which style a deployment sends is set with
 `QB_ASR_VOCABULARY_STYLE` — see `docs/OPERATIONS.md` → "Which field the campaign
 names ride in on".
+
+`windows_failed` is which extraction windows the summariser never returned
+anything for, by index (#572). Beat extraction reads a session in consecutive
+windows, and one that failed every call in every pass is a stretch of the
+session the summary does not cover — on the run that motivated this it was
+window 4 of 5, the payoff, and the only trace was a worker log line ending in
+the provider's empty error message. The summary itself now says so in a plain
+sentence naming the time range; this is the same fact in a form a client can
+count. `null` means the run recorded nothing: it predates the column, or its
+summary was written as prose rather than from beats (`used_beats: false`), which
+reads the whole transcript in one piece and so has no windows to lose. `[]` is
+the stronger claim that every window was read.
 
 Sessions summarised before beats were persisted (before #332) return an empty
 list, not an error — nothing was recorded for them and a plausible

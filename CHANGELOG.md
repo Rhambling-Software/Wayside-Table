@@ -215,6 +215,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   order the model is told it has is the order it gets — and the summary follows
   the session rather than the order the events happened to be noticed in.
 
+- **[webapp] A part of the session the summariser could not read is retried,
+  and then said out loud** (#572). Quest Board reads a session for events in
+  consecutive windows, and a window whose call to the model failed was skipped:
+  the summary simply did not cover that stretch, and the only trace was a line
+  in the worker log that ended with the provider's error message — which for a
+  local llama.cpp router is the empty string, so it read `Beat extraction failed
+  for window 4/5 (pass 1):` and stopped there. On the session that prompted
+  this, window 4 of 5 was the payoff, it failed on every pass, and the summary
+  covered none of it with nothing anywhere to say so. Three changes, all in the
+  direction of saying what happened: the log now names the exception's type and
+  its repr, and describes "the model returned nothing" in different words from
+  "the call failed"; a window that fails is asked once more before it is given
+  up on, since these failures come and go per window; and if it still returns
+  nothing on every pass, the summary itself ends with a plain sentence naming
+  the missing range — "Part of the session (from 00:41 to 00:52) could not be
+  summarised because the summariser returned nothing for it; the transcript is
+  complete" — placed before the "What's next?" hook. A quiet window that the
+  model read and found nothing in is not a failure and says nothing. Which
+  windows were lost is also recorded on the summarisation run as `windows_failed`
+  (migration `7c8d9e0f1a2b`), so the run history can be asked how often this
+  happens on a given endpoint.
+
 - **[webapp] The check that watches for invented people stopped reporting
   "Fortunately" as one** (#567). After writing a summary Quest Board reads it
   back and looks for anyone the verified events, the speakers and the characters
