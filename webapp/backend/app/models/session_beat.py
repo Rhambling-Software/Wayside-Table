@@ -195,6 +195,28 @@ class SummarisationRun(Base):
     and removed nothing.
     """
 
+    vocabulary_style: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """Which mechanism the campaign's proper nouns were sent to the ASR in
+    (#577) — ``initial_prompt``, ``hotwords``, or ``none``.
+
+    The bundled server takes the same list of names two ways and they are not
+    the same mechanism, so which one a deployment uses is an operator switch
+    (``QB_ASR_VOCABULARY_STYLE``). A switch whose effect nobody can attribute
+    afterwards is not an experiment, it is a change of mind: this column is what
+    lets "were the names better after I moved to hotwords" be answered from the
+    runs rather than from a memory of when the setting changed.
+
+    Text rather than an enum, and deliberately not constrained. The set of
+    styles belongs to the provider layer and is expected to gain members; a
+    CHECK or a PostgreSQL enum here would make each one a migration, and nothing
+    joins or branches on this value — it is read by a human comparing runs.
+
+    NULL means "not recorded": every run made before this column existed, and
+    every run that did not transcribe, since a re-summarisation reads a
+    transcript somebody else's ASR produced. ``"none"`` is the different,
+    stronger claim that this run transcribed with no vocabulary bias at all.
+    """
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         # clock_timestamp(), not now(): now() is transaction-start time, so two

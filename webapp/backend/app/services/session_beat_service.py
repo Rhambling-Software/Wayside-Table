@@ -113,6 +113,10 @@ def to_response(
         # beside them, so the two cannot disagree (#569).
         hallucinations_dropped=run.hallucinations_dropped,
         hallucination_drops=run.hallucination_drops,
+        # Which field the campaign's names rode in on (#577), as stored. The
+        # switch that chose it is an environment variable, so re-deriving it
+        # here would answer for today's setting rather than for this run's.
+        vocabulary_style=run.vocabulary_style,
         # As stored, never re-derived: the gaps that applied when this summary
         # was written, not the ones that apply now (#358).
         capability_gaps=run.capability_gaps,

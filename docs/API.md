@@ -985,6 +985,7 @@ same audio is a real use case, not noise to be collapsed away.
     "schema_degraded": false,
     "hallucinations_dropped": 143,
     "hallucination_drops": {"artefact": 119, "prompt_echo": 24},
+    "vocabulary_style": "hotwords",
     "truncated": false,
     "speaker_legend": [],
     "beats": [
@@ -1027,6 +1028,18 @@ vocabulary prompt. `hallucination_drops` is the same figure split by rule
 (`artefact`, `repetition`, `prompt_echo`, `script_mismatch`, `no_speech`); it is
 `null` for a run that did not transcribe, where `{}` would claim the filter ran
 and found nothing. Counts only — the dropped lines are never stored or logged.
+
+`vocabulary_style` is which mechanism the campaign's proper nouns were sent to
+the transcriber in (#577): `"initial_prompt"`, `"hotwords"`, or `"none"` for a
+run that transcribed with no vocabulary bias at all. `null` means the run
+recorded nothing — it predates the column, or it did not transcribe, since a
+re-summarisation reads a transcript somebody else's ASR produced. Treat it as a
+free-form string rather than a closed set: the styles belong to the provider
+layer and a client written against three of them must not break on a fourth.
+The count of terms is not carried here, so a run whose campaign wiki was empty
+records the style it would have used. Which style a deployment sends is set with
+`QB_ASR_VOCABULARY_STYLE` — see `docs/OPERATIONS.md` → "Which field the campaign
+names ride in on".
 
 Sessions summarised before beats were persisted (before #332) return an empty
 list, not an error — nothing was recorded for them and a plausible

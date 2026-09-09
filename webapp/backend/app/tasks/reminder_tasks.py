@@ -78,11 +78,14 @@ async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str =
     """Return the campaign proper nouns to bias this transcription with (#355).
 
     The provider is resolved first so the *limit* comes from the adapter that
-    will actually run: the bundled Whisper server takes 100 terms as an
-    ``initial_prompt``, and a managed provider with keyterms will declare its
-    own. A provider that declares :attr:`VocabularyStyle.NONE` gets an empty
-    tuple and the wiki is not queried at all — there is no point assembling a
-    list nothing will read.
+    will actually run: the bundled Whisper server takes 100 terms, in an
+    ``initial_prompt`` or as ``hotwords`` (#577), and a managed provider with
+    keyterms will declare its own. A provider that resolves to
+    :attr:`VocabularyStyle.NONE` gets an empty tuple and the wiki is not queried
+    at all — there is no point assembling a list nothing will read. That covers
+    the operator who has set ``QB_ASR_VOCABULARY_STYLE=none`` as much as the
+    server that cannot take one, which is what makes the control arm of a
+    comparison genuinely free rather than merely inert.
 
     Kept out of ``process_audio`` so this decision can be tested against a real
     campaign without running a whole transcription.
@@ -91,9 +94,9 @@ async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str =
     from app.providers.registry import resolve_asr_provider
     from app.services.vocabulary_service import campaign_vocabulary
 
-    # Resolved rather than read: the bundled server only accepts an
-    # ``initial_prompt`` from v4.2.0 onward, and which build is behind the URL
-    # is discovered from ``/health`` (#352). Reading the un-probed value here
+    # Resolved rather than read: the bundled server only accepts vocabulary
+    # bias at all from v4.2.0 onward, and which build is behind the URL is
+    # discovered from ``/health`` (#352). Reading the un-probed value here
     # would skip the wiki query for a server that would have used it.
     caps = await resolve_capabilities(
         resolve_asr_provider(
@@ -126,6 +129,41 @@ async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str =
         f" ({context})" if context else "",
     )
     return vocabulary
+
+
+def resolve_asr_vocabulary_style(whisper_cfg) -> str | None:
+    """Which vocabulary mechanism this run's transcription requests used (#577).
+
+    A **read** of what discovery already learned, not a probe: call it after
+    ``resolve_asr_vocabulary`` has warmed the per-endpoint cache and it is a
+    dictionary lookup. The same idiom, and the same ordering requirement, as
+    ``usage_service.resolve_asr_identity`` — ``provider.capabilities`` is
+    pessimistic until something has asked.
+
+    Returned as the enum's string rather than the enum, because it is on its way
+    to a text column and to ``docs/API.md``: a build that grows a fourth style
+    must not make an older reader of the stored value fail.
+
+    ``None`` when there is no configured endpoint, or when resolving the
+    provider raised — the same "unknown is not a blank string" the usage
+    telemetry keeps. Never raises: this is provenance, and a provenance stamp
+    must not be what fails a recording.
+    """
+    if whisper_cfg is None:
+        return None
+    try:
+        from app.providers.registry import resolve_asr_provider
+
+        provider = resolve_asr_provider(
+            whisper_cfg.endpoint_url,
+            provider=whisper_cfg.provider,
+            api_key=getattr(whisper_cfg, "api_key", ""),
+            model=getattr(whisper_cfg, "model", "") or "",
+        )
+        return provider.capabilities.vocabulary.value
+    except Exception as exc:  # noqa: BLE001 — see the docstring
+        logger.warning("Could not record which ASR vocabulary style was used: %s", exc)
+        return None
 
 
 async def resolve_person_names(
@@ -2746,6 +2784,14 @@ def process_audio(
                     whisper_cfg,
                     context=f"session={session_id_str}",
                 )
+                # Which mechanism that list is about to ride in on (#577), read
+                # here rather than at the record below. Free either way — the
+                # call above has just probed, so this is a cache read — but the
+                # cache is *deliberately* dropped when a transcription request
+                # fails, so a session with one bad span would otherwise record
+                # the pessimistic "none" for an ASR phase that ran on prompts.
+                # Same reasoning, same position, as the identity resolve below.
+                vocabulary_style = resolve_asr_vocabulary_style(whisper_cfg)
 
                 # ── Usage telemetry: which model, now that we have asked (#508)
                 #
@@ -2977,6 +3023,14 @@ def process_audio(
                     # is the only caller that transcribes, and therefore the only
                     # one for which the question has an answer.
                     hallucination_drops=hallucination_drops,
+                    # Which mechanism the campaign's names rode in on (#577),
+                    # captured above before a single request was made. The
+                    # point of the switch is a comparison, and a comparison
+                    # nobody can attribute afterwards is an anecdote: this is
+                    # what lets "were the names better this month?" be answered
+                    # from the runs rather than from someone's memory of when
+                    # they changed the setting.
+                    vocabulary_style=vocabulary_style,
                 )
                 # ── Usage telemetry: the LLM phase (#357) ────────────────────
                 # Everything under this scope is counted — beat extraction, the
@@ -6872,6 +6926,11 @@ async def _persist_summarisation_run(
                 # that was already filtered on the run that produced it, and
                 # writing 0 there would claim a measurement nobody made.
                 hallucination_drops=record.hallucination_drops,
+                # Which mechanism biased this run's transcription (#577). None
+                # from any caller that did not transcribe, for the same reason:
+                # the style in force today says nothing about the transcript a
+                # re-summarisation is reading.
+                vocabulary_style=record.vocabulary_style,
             )
             db.add(run)
             await db.flush()
