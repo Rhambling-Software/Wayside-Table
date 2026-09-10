@@ -236,7 +236,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only evidence is a short GM reply just after a player's question is counted
   in the logs so we can tell whether the rule is working, and still goes into
   your summary, because a heuristic sure enough to delete a real event from a
-  session is not one anybody has measured yet.
+  session is not one anybody has measured yet. That counting was itself blind to
+  start with, and found nothing on the very session it was written for: it was
+  reading the shortened transcript the summariser is prompted from, in which a
+  run of lines from one speaker is merged into a single line — so a GM answering
+  in three short bursts looked like one long line of narration, and "short reply
+  just after a question" could never match it. It now reads the lines as they
+  were actually spoken, and the counts mean what they say.
 
 - **[webapp] The provider concurrency cap now actually applies to the work that
   happens after a session** (#573). The cap from #356 exists so that a burst of

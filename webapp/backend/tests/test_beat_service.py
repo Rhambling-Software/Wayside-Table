@@ -1537,6 +1537,272 @@ def test_nothing_to_check_is_not_an_error(validations, transcript):
     assert beat_service.answer_shaped_beats(validations, transcript, IDENTITIES) == []
 
 
+# ── The same check, against the transcript the table actually spoke (#584) ────
+#
+# The pipeline prompts from the *compacted* transcript (``compact_transcript``,
+# #341), where a speaker's consecutive lines become one line carrying the run's
+# first stamp. Every test above is written on a transcript with nothing to
+# compact, which is why they all passed while the run that motivated the check
+# reported nothing: in the compacted view a GM answering in three short bursts is
+# one thirty-word line, and the word-count bound that gives this predicate its
+# precision cannot fire on it.
+
+
+BURSTS_TRANSCRIPT = "\n".join(
+    [
+        "[00:41:02] GM: One of those marks is close to where you were before "
+        "you went underground.",
+        "[00:41:14] Kira: We were at Pellhaven, right?",
+        "[00:41:19] GM: No, you were not at Pellhaven.",
+        "[00:41:24] Kira: The one with all the goats?",
+        "[00:41:27] GM: No.",
+        "[00:41:31] Bryn: Fetterlow.",
+        "[00:41:35] GM: You're at Duskhollow Keep.",
+        "[00:41:38] GM: Not the goats.",
+        "[00:41:41] GM: Nowhere near it.",
+    ]
+)
+
+# The beat cites the merged run's stamp, because that is the only stamp the
+# compacted transcript offers and the validator resolves citations against it.
+BURSTS_BEAT = {
+    "t_start": "00:41:35",
+    "t_end": "00:41:41",
+    "actors": [],
+    "type": "reveal",
+    "summary": "The party is currently at Duskhollow Keep.",
+    "evidence": ["00:41:35"],
+}
+
+
+def _compacted(transcript: str) -> str:
+    """The real compactor, never a stand-in for it.
+
+    This check and ``compact_transcript`` have to agree about what a line is, so
+    the test runs the pipeline's own function over the fixture rather than
+    hand-writing what it thinks the merge looks like.
+    """
+    from app.services.audio_service import compact_transcript
+
+    return compact_transcript(transcript)
+
+
+def test_a_gm_answering_in_three_short_bursts_reads_as_one_long_line():
+    """The premise of #584, pinned before the fix that depends on it.
+
+    Three replies of three or four words each become one line of ten, so the
+    "short enough to be a reply" bound cannot fire — and the whole exchange is
+    invisible to a check that only sees the compacted text.
+    """
+    compacted = _compacted(BURSTS_TRANSCRIPT)
+    merged = [line for line in compacted.splitlines() if "Duskhollow" in line]
+
+    assert len(merged) == 1
+    assert merged[0].startswith("[00:41:35] GM:")
+    assert (
+        len(merged[0].split(": ", 1)[1].split()) > beat_service._ANSWER_REPLY_MAX_WORDS
+    )
+
+    validations = validate_beats([BURSTS_BEAT], compacted, IDENTITIES)
+
+    assert all(r.ok for r in validations)
+    assert beat_service.answer_shaped_beats(validations, compacted, IDENTITIES) == []
+
+
+def test_the_raw_lines_behind_a_merged_run_are_what_gets_checked():
+    """The fix: the cited stamp resolves to the run of raw lines it stands for.
+
+    Each of those raw lines is a reply, and a player asked a question three raw
+    lines before the first of them — which is the shape, and it is only visible
+    here.
+    """
+    compacted = _compacted(BURSTS_TRANSCRIPT)
+    validations = validate_beats([BURSTS_BEAT], compacted, IDENTITIES)
+
+    findings = beat_service.answer_shaped_beats(
+        validations, compacted, IDENTITIES, raw_transcript=BURSTS_TRANSCRIPT
+    )
+
+    assert len(findings) == 1
+    beat, reason = findings[0]
+    assert beat.summary == BURSTS_BEAT["summary"]
+    # The raw question's own stamp, so a GM looking it up finds the line.
+    assert "00:41:24" in reason
+
+
+def test_a_question_with_one_more_remark_after_it_is_still_a_question():
+    """The other thing compaction hides: what a line ends with.
+
+    "The one with all the goats?" followed by the same player saying one more
+    thing is a merged line that does not end in a question mark, so the lookback
+    finds no question and the beat is never considered.
+    """
+    raw = "\n".join(
+        [
+            "[00:41:02] GM: One of those marks is close to where you were before "
+            "you went underground.",
+            "[00:41:14] Kira: We were at Pellhaven, right?",
+            "[00:41:19] GM: No, you were not at Pellhaven.",
+            "[00:41:24] Kira: The one with all the goats?",
+            "[00:41:26] Kira: I liked those goats.",
+            "[00:41:31] Bryn: Fetterlow.",
+            "[00:41:35] GM: You're at Duskhollow Keep.",
+        ]
+    )
+    compacted = _compacted(raw)
+    assert "goats? I liked those goats." in compacted
+
+    beat = {**BURSTS_BEAT, "t_end": "00:41:35"}
+    validations = validate_beats([beat], compacted, IDENTITIES)
+    assert all(r.ok for r in validations)
+
+    assert beat_service.answer_shaped_beats(validations, compacted, IDENTITIES) == []
+    findings = beat_service.answer_shaped_beats(
+        validations, compacted, IDENTITIES, raw_transcript=raw
+    )
+    assert len(findings) == 1
+    assert "00:41:24" in findings[0][1]
+
+
+def test_a_reply_filed_with_the_gms_narration_is_left_alone():
+    """Every raw line in the run has to be reply-shaped, not just one of them.
+
+    The beat cites a run in which the GM answered and then narrated, and there is
+    nothing in the citation to say which of the two the beat was drawn from.
+    Reporting it would cry wolf over the narration, and the false positive is the
+    error this check refuses to make — see ``answer_shaped_beats``.
+    """
+    raw = "\n".join(
+        [
+            "[00:41:24] Kira: The one with all the goats?",
+            "[00:41:27] GM: No.",
+            "[00:41:31] GM: You're at Duskhollow Keep, and the gate behind you "
+            "has already closed.",
+        ]
+    )
+    compacted = _compacted(raw)
+    beat = {
+        **BURSTS_BEAT,
+        "t_start": "00:41:27",
+        "t_end": "00:41:31",
+        "evidence": ["00:41:27"],
+    }
+    validations = validate_beats([beat], compacted, IDENTITIES)
+
+    assert all(r.ok for r in validations)
+    assert (
+        beat_service.answer_shaped_beats(
+            validations, compacted, IDENTITIES, raw_transcript=raw
+        )
+        == []
+    )
+
+
+def test_a_raw_transcript_with_nothing_to_compact_changes_nothing():
+    """The fixtures above this section have no runs in them, and must not care.
+
+    Passing the raw text where it equals the compacted text has to give the same
+    answer as passing none, or every test written before #584 was measuring a
+    different function from the one that runs.
+    """
+    validations = validate_beats([ANSWER_BEAT], ANSWER_TRANSCRIPT, IDENTITIES)
+
+    assert _compacted(ANSWER_TRANSCRIPT) == ANSWER_TRANSCRIPT
+    assert beat_service.answer_shaped_beats(
+        validations, ANSWER_TRANSCRIPT, IDENTITIES, raw_transcript=ANSWER_TRANSCRIPT
+    ) == beat_service.answer_shaped_beats(validations, ANSWER_TRANSCRIPT, IDENTITIES)
+
+
+def test_two_speakers_in_one_second_do_not_lose_their_lines():
+    """Why the raw lines are aligned by speaker rather than by stamp arithmetic.
+
+    Both speak in the same second, so "from this stamp up to the next one" is an
+    empty range for the first of them — and a beat citing it would silently stop
+    being checked. On the one transcript this was measured against that is 4
+    lines in 209.
+    """
+    raw = "\n".join(
+        [
+            "[00:41:24] Kira: The one with all the goats?",
+            "[00:41:24] Bryn: Fetterlow.",
+            "[00:41:27] GM: No.",
+            "[00:41:29] GM: Duskhollow Keep.",
+        ]
+    )
+    compacted = _compacted(raw)
+    lines = beat_service.transcript_lines(compacted)
+    spans = beat_service.merged_line_spans(lines, beat_service.transcript_lines(raw))
+
+    # Kira's line covers itself, not nothing: "up to the next stamp" is an empty
+    # range for it, and the GM's two lines are the run the last span holds.
+    assert spans == [(0,), (1,), (2, 3)]
+
+    beat = {
+        **BURSTS_BEAT,
+        "t_start": "00:41:27",
+        "t_end": "00:41:29",
+        "evidence": ["00:41:27"],
+    }
+    validations = validate_beats([beat], compacted, IDENTITIES)
+    assert all(r.ok for r in validations)
+    assert (
+        len(
+            beat_service.answer_shaped_beats(
+                validations, compacted, IDENTITIES, raw_transcript=raw
+            )
+        )
+        == 1
+    )
+
+
+def test_every_raw_line_belongs_to_exactly_one_merged_span():
+    """The invariant, over a transcript that really does compact.
+
+    ``compact_transcript`` partitions the lines, so the spans must too: a raw
+    line in two spans would be word-counted twice, and one in none would be a
+    line nothing checks.
+    """
+    raw = "\n".join(
+        [
+            "[00:00:01] GM: Fog to the waist and the wheel is dead still.",
+            "[00:00:09] GM: The dykes are already over their marks.",
+            "[00:00:14] Kira: How far up the gate post is it?",
+            "[00:00:20] GM: Two hands above the winter line.",
+            "[00:00:26] Bryn: That is wrong by a month.",
+            "[00:00:31] Bryn: Something is holding it back.",
+            "[00:01:04] Bryn: Or letting it in.",
+        ]
+    )
+    compacted = beat_service.transcript_lines(_compacted(raw))
+    raw_lines = beat_service.transcript_lines(raw)
+
+    spans = beat_service.merged_line_spans(compacted, raw_lines)
+
+    assert len(spans) == len(compacted)
+    assert [index for span in spans for index in span] == list(range(len(raw_lines)))
+    # The 30-second run cap splits Bryn: her third line is 38 seconds after the
+    # run began, so it starts a new one rather than joining it.
+    assert [len(span) for span in spans] == [2, 1, 1, 2, 1]
+
+
+def test_an_unparseable_raw_transcript_falls_back_to_the_compacted_lines():
+    """A caller with a raw transcript this module cannot read loses nothing.
+
+    Reading no lines out of it would silently disable the check; the compacted
+    lines are still lines, and each one still stands for itself.
+    """
+    validations = validate_beats([ANSWER_BEAT], ANSWER_TRANSCRIPT, IDENTITIES)
+
+    findings = beat_service.answer_shaped_beats(
+        validations,
+        ANSWER_TRANSCRIPT,
+        IDENTITIES,
+        raw_transcript="a transcript with no timestamps in it at all",
+    )
+
+    assert len(findings) == 1
+
+
 def test_the_ordered_line_list_and_the_index_agree():
     """One parse, two views. A line one can resolve the other must resolve too."""
     lines = beat_service.transcript_lines(ANSWER_TRANSCRIPT)

@@ -611,10 +611,11 @@ async def test_beats_from_two_passes_reach_compose_interleaved_in_time(
 # The shape of the real defect, invented: the GM answers "where were we before?"
 # in the present tense, two turns after the question was asked.
 #
-# No two consecutive lines share a speaker, on purpose. `compact_transcript`
-# merges a speaker's run into one line, and a merged run of GM lines is neither
-# short nor at the stamp the beat cited — so a transcript with the GM answering
-# twice in a row would exercise the compactor rather than this check.
+# No two consecutive lines share a speaker, so this fixture is identical before
+# and after `compact_transcript` and exercises the check on its own. The case
+# where that is *not* true — a GM answering twice in a row, which compaction
+# merges into one long line — is the run #584 was reported from, and it has its
+# own test below.
 ANSWER_TRANSCRIPT = "\n".join(
     [
         "[00:41:02] GM: One of those marks is close to where you were before.",
@@ -674,3 +675,62 @@ async def test_a_session_with_no_answer_shaped_beat_says_nothing(wired, caplog):
         await _run()
 
     assert "#584" not in caplog.text
+
+
+# The exchange the check was reported from, in the one respect that mattered:
+# the GM answers in three short bursts, so the compacted transcript the pipeline
+# prompts from holds one ten-word line and the "short enough to be a reply" bound
+# cannot fire on it. That run logged nothing at all.
+BURSTS_TRANSCRIPT = "\n".join(
+    [
+        "[00:41:02] GM: One of those marks is close to where you were before.",
+        "[00:41:14] Kira: We were at Pellhaven, right?",
+        "[00:41:19] GM: No, you were not at Pellhaven.",
+        "[00:41:24] Kira: The one with all the goats?",
+        "[00:41:27] GM: No.",
+        "[00:41:31] Kira: Fetterlow, then.",
+        "[00:41:35] GM: You're at Duskhollow Keep.",
+        "[00:41:38] GM: Not the goats.",
+        "[00:41:41] GM: Nowhere near it.",
+    ]
+)
+
+
+async def test_the_check_sees_the_lines_the_table_spoke_not_the_merged_ones(
+    wired, caplog
+):
+    """The wiring #584 turns on: `summarise` keeps the transcript it was given.
+
+    Everything downstream prompts from the compacted view, and it must — the
+    validator resolves citations against it. But the compacted view cannot answer
+    "how long was that line", so the pre-compaction text is carried down to the
+    one check that asks. If that plumbing is ever dropped, this is the test that
+    notices, because the compacted form of this fixture reports nothing.
+    """
+    wired["beats"] = [{**ANSWER_BEAT, "t_end": "00:41:41"}]
+    wired["summary"] = "The party is currently at Duskhollow Keep."
+
+    compacted = audio_service.compact_transcript(BURSTS_TRANSCRIPT)
+    assert compacted != BURSTS_TRANSCRIPT, "fixture no longer exercises the compactor"
+    assert (
+        beat_service.answer_shaped_beats(
+            beat_service.validate_beats(wired["beats"], compacted, IDENTITIES),
+            compacted,
+            IDENTITIES,
+        )
+        == []
+    ), "the compacted view alone already reports this, so the test proves nothing"
+
+    with caplog.at_level("INFO", logger="app.services.audio_service"):
+        result = await audio_service.summarise(
+            BURSTS_TRANSCRIPT,
+            "Campaign",
+            None,
+            _target("http://llm.example", context_tokens=200_000),
+            identities=IDENTITIES,
+        )
+
+    assert result == wired["summary"]
+    assert "#584" in caplog.text
+    # Counts only, as ever: nothing the GM said reaches the log.
+    assert "Duskhollow" not in caplog.text
