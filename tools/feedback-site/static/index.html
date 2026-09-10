@@ -23,7 +23,9 @@ small{color:var(--ink-2)}
 <body>
 <div class="wrap">
   <h1>Quest Board is being redesigned.</h1>
-  <p>Seven ways it could work, drawn as grey sketches so the question is how it works rather than how it looks. Pick the page for you; the link Ryan sent you carries the key that lets your answers save.</p>
+  <p>Round two: two full designs, side by side, and a short form on what you'd rather use. Five to ten minutes, no key needed to look, and the link Ryan sent you carries the key that lets your answers save.</p>
+  <a class="card" id="round2" href="/mockups"><b>Round two: pick a design</b><span>Two complete mockups plus a short reaction form. Five to ten minutes.</span></a>
+  <p>Round one, for reference: seven ways it could work, drawn as grey sketches so the question was how it works rather than how it looks.</p>
   <a class="card" id="players" href="/players"><b>I play in the group</b><span>Four screens per version, phone first. About fifteen minutes.</span></a>
   <a class="card" id="gms" href="/gms"><b>I run games</b><span>Six screens per version, the GM's side. Twenty to thirty minutes.</span></a>
   <p><small>No account is needed. Nothing is stored except what you type, under the name you give.</small></p>
@@ -33,7 +35,7 @@ small{color:var(--ink-2)}
   // Served at the root or under a prefix (…/feedback/); build links from here.
   var BASE = location.pathname.replace(/\/(index\.html)?\/?$/, '');
   var k = new URLSearchParams(location.search).get('k');
-  ['players','gms'].forEach(function(id){ var a = document.getElementById(id); a.href = BASE + '/' + id + (k ? '?k=' + encodeURIComponent(k) : ''); });
+  ['round2','players','gms'].forEach(function(id){ var a = document.getElementById(id); var path = id === 'round2' ? 'mockups' : id; a.href = BASE + '/' + path + (k ? '?k=' + encodeURIComponent(k) : ''); });
 })();
 </script>
 </body>

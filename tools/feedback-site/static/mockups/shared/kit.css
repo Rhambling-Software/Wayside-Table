@@ -1,0 +1,5 @@
+/* PLACEHOLDER — the real mockup lands before deploy. This file is a throwaway
+   stand-in for tools/feedback-site/static/mockups/shared/kit.css so the round
+   two routes and tests have something to serve; it will be overwritten. */
+body { font-family: system-ui, sans-serif; background: #eee; color: #111; }
+.placeholder-banner { background: #ffe08a; border: 1px solid #c99a2e; padding: 8px 12px; }

@@ -1,0 +1,174 @@
+"""Tests for the feedback site: round one must keep working unchanged while
+round two's mockups, form, and per-audience validation get exercised fresh.
+
+Each test gets its own throwaway DATA_DIR (tmp_path) and reloads app.py with
+SHARE_KEY/ADMIN_KEY set, so tests never touch a real deployment's data and
+never share state with each other.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+SHARE_KEY = "test-share-key"
+ADMIN_KEY = "test-admin-key"
+
+
+@pytest.fixture()
+def app_module(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHARE_KEY", SHARE_KEY)
+    monkeypatch.setenv("ADMIN_KEY", ADMIN_KEY)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    import app as mod
+
+    importlib.reload(mod)
+    yield mod
+
+
+@pytest.fixture()
+def client(app_module):
+    with TestClient(app_module.app) as c:
+        yield c
+
+
+def share_headers():
+    return {"X-Share-Key": SHARE_KEY}
+
+
+def admin_headers():
+    return {"X-Admin-Key": ADMIN_KEY}
+
+
+# ── round one: unchanged behaviour ──────────────────────────────────────────
+
+def test_round_one_document_still_loads_and_exports(client, app_module):
+    # A document shaped like the ones already on disk in production: no
+    # "choice" field, ratings keyed by concept, top-two picks, four answers.
+    doc = {
+        "audience": "players",
+        "name": "Ada",
+        "ratings": {"C0": 3, "C6": 5},
+        "comments": {"C6": "Loved the book metaphor"},
+        "top": ["C6", "C1"],
+        "answers": {"q1": "Discord", "q2": "Notes", "q3": "Nothing", "q4": "Faster search"},
+        "id": "abc123",
+        "firstSeenAt": "2026-01-01T00:00:00+00:00",
+        "receivedAt": "2026-01-01T00:00:00+00:00",
+        "version": 2,
+    }
+    (app_module.DATA_DIR).mkdir(parents=True, exist_ok=True)
+    (app_module.DATA_DIR / "players-abc123.json").write_text(json.dumps(doc), encoding="utf-8")
+
+    res = client.get("/api/responses/players/abc123", headers=share_headers())
+    assert res.status_code == 200
+    assert res.json()["ratings"] == {"C0": 3, "C6": 5}
+    assert res.json()["top"] == ["C6", "C1"]
+
+    csv_res = client.get("/api/export.csv", headers=admin_headers())
+    assert csv_res.status_code == 200
+    body = csv_res.text
+    assert "players,Ada" in body
+    assert "Loved the book metaphor" in body
+    # Round-two columns exist but are blank for a round-one row.
+    header = body.splitlines()[0]
+    assert "choice" in header and "rating_a_find" in header and "round2_change" in header
+
+
+def test_round_one_write_still_succeeds(client):
+    payload = {
+        "audience": "gms",
+        "name": "Bo",
+        "ratings": {"C2": 4},
+        "comments": {},
+        "top": ["C2"],
+        "answers": {"q1": "Prep"},
+        "version": 2,
+    }
+    res = client.put("/api/responses/gms/def456xyz", json=payload, headers=share_headers())
+    assert res.status_code == 200
+
+
+# ── round two: writes ────────────────────────────────────────────────────
+
+def test_round2_write_with_valid_key_succeeds(client):
+    payload = {
+        "audience": "round2",
+        "name": "Cato",
+        "choice": "a",
+        "ratings": {"a_find": 4, "a_table": 5, "b_find": 3, "b_table": 2},
+        "comments": {"a": "Loved the layout", "b": "Too busy"},
+        "answers": {"change": "Bigger buttons"},
+        "version": 2,
+    }
+    res = client.put("/api/responses/round2/rid00001", json=payload, headers=share_headers())
+    assert res.status_code == 200
+
+    got = client.get("/api/responses/round2/rid00001", headers=share_headers())
+    assert got.status_code == 200
+    body = got.json()
+    assert body["choice"] == "a"
+    assert body["ratings"]["a_find"] == 4
+
+
+def test_round2_write_without_key_refused(client):
+    payload = {"audience": "round2", "name": "Cato", "choice": "a"}
+    res = client.put("/api/responses/round2/rid00002", json=payload)
+    assert res.status_code == 403
+
+
+def test_round2_write_requires_choice(client):
+    payload = {"audience": "round2", "name": "Cato", "ratings": {"a_find": 3}}
+    res = client.put("/api/responses/round2/rid00003", json=payload, headers=share_headers())
+    assert res.status_code == 400
+
+
+# ── per-audience rating key validation ──────────────────────────────────────
+
+def test_unknown_rating_key_rejected_for_round2(client):
+    payload = {
+        "audience": "round2", "name": "Cato", "choice": "a",
+        "ratings": {"C0": 3},  # a round-one concept key, not valid for round2
+    }
+    res = client.put("/api/responses/round2/rid00004", json=payload, headers=share_headers())
+    assert res.status_code == 422
+
+
+def test_unknown_rating_key_rejected_for_players(client):
+    payload = {
+        "audience": "players", "name": "Dee",
+        "ratings": {"a_find": 3},  # a round-two key, not valid for players
+    }
+    res = client.put("/api/responses/players/rid00005", json=payload, headers=share_headers())
+    assert res.status_code == 422
+
+
+def test_round2_ratings_accept_their_own_keys(client):
+    payload = {
+        "audience": "round2", "name": "Eve", "choice": "both",
+        "ratings": {"a_find": 5, "a_table": 5, "b_find": 5, "b_table": 5},
+    }
+    res = client.put("/api/responses/round2/rid00006", json=payload, headers=share_headers())
+    assert res.status_code == 200
+
+
+# ── mockups and shared assets: no key required, GET and HEAD ───────────────
+
+@pytest.mark.parametrize("path", [
+    "/mockups",
+    "/mockups/a",
+    "/mockups/b",
+    "/mockups/shared/kit.css",
+    "/mockups/shared/data.js",
+])
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_mockup_routes_answer_with_no_key(client, path, method):
+    res = client.request(method, path)
+    assert res.status_code == 200, f"{method} {path} -> {res.status_code}"
