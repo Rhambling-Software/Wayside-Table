@@ -1,5 +1,256 @@
-/* PLACEHOLDER — the real mockup lands before deploy. This file is a throwaway
-   stand-in for tools/feedback-site/static/mockups/shared/kit.css so the round
-   two routes and tests have something to serve; it will be overwritten. */
-body { font-family: system-ui, sans-serif; background: #eee; color: #111; }
-.placeholder-banner { background: #ffe08a; border: 1px solid #c99a2e; padding: 8px 12px; }
+/* Quest Board v4.4.0 mockups — shared design system.
+ *
+ * Both mockups use this file unchanged. That is the point: the two designs must
+ * differ in STRUCTURE (what is on a screen, how you move between screens), never
+ * in polish, or an evaluator picks the prettier one for the wrong reason.
+ *
+ * Palette: ink on warm paper for "Book" surfaces; a true dark for "Table"
+ * surfaces, which are used at a lit table with a phone flat on the wood.
+ * Accent is a deep verdigris — a lantern-and-ledger colour, not a SaaS blue.
+ */
+
+/* ── Tokens ────────────────────────────────────────────────────────────── */
+:root {
+  color-scheme: light;
+
+  --paper:        #f7f4ee;
+  --paper-raised: #fffdf8;
+  --paper-sunk:   #efeae0;
+  --rule:         #ded6c8;
+  --rule-strong:  #c9bfae;
+
+  --ink:          #23201b;
+  --ink-soft:     #55503f;
+  --ink-faint:    #857e6c;
+
+  --accent:       #1f5f57;
+  --accent-soft:  #dfece9;
+  --accent-ink:   #123d37;
+
+  --warn:         #8a5a12;
+  --warn-soft:    #f6ecd8;
+  --live:         #a3341f;
+  --live-soft:    #f7e5e0;
+  --good:         #2c6134;
+
+  --table-bg:     #14161a;
+  --table-raised: #1e2229;
+  --table-rule:   #333a45;
+  --table-ink:    #eceff4;
+  --table-soft:   #a3adbb;
+
+  --step--1: 0.8125rem;
+  --step-0:  0.9375rem;
+  --step-1:  1.0625rem;
+  --step-2:  1.375rem;
+  --step-3:  1.75rem;
+  --step-4:  2.25rem;
+
+  --sp-1: 0.25rem; --sp-2: 0.5rem;  --sp-3: 0.75rem; --sp-4: 1rem;
+  --sp-5: 1.5rem;  --sp-6: 2rem;    --sp-7: 3rem;
+
+  --r-1: 3px; --r-2: 6px; --r-3: 10px; --r-4: 16px;
+  --shadow: 0 1px 2px rgba(35,32,27,.06), 0 6px 18px -10px rgba(35,32,27,.25);
+
+  --serif: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  --sans:  "Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:  ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper:        #17181a;
+    --paper-raised: #1f2124;
+    --paper-sunk:   #121314;
+    --rule:         #32353a;
+    --rule-strong:  #464a51;
+    --ink:          #e9e7e2;
+    --ink-soft:     #b5b1a8;
+    --ink-faint:    #85817a;
+    --accent:       #6fbcae;
+    --accent-soft:  #17322e;
+    --accent-ink:   #a8ded3;
+    --warn:         #d9a75a;
+    --warn-soft:    #33291a;
+    --live:         #e4795f;
+    --live-soft:    #34201c;
+    --good:         #7fbd88;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 22px -12px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #17181a; --paper-raised: #1f2124; --paper-sunk: #121314;
+  --rule: #32353a; --rule-strong: #464a51;
+  --ink: #e9e7e2; --ink-soft: #b5b1a8; --ink-faint: #85817a;
+  --accent: #6fbcae; --accent-soft: #17322e; --accent-ink: #a8ded3;
+  --warn: #d9a75a; --warn-soft: #33291a; --live: #e4795f; --live-soft: #34201c;
+  --good: #7fbd88;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 22px -12px rgba(0,0,0,.7);
+}
+
+/* ── Base ──────────────────────────────────────────────────────────────── */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--step-0)/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { font-family: var(--serif); font-weight: 600; line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: var(--step-4); letter-spacing: -0.01em; }
+h2 { font-size: var(--step-3); }
+h3 { font-size: var(--step-2); }
+h4 { font-size: var(--step-1); }
+p { margin: 0 0 var(--sp-4); }
+a { color: var(--accent); text-underline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-1); }
+img { max-width: 100%; }
+
+.prose { font-family: var(--serif); font-size: var(--step-1); line-height: 1.65; max-width: 64ch; }
+.prose p { margin-bottom: var(--sp-4); }
+
+/* Small caps label used for section eyebrows and field names. */
+.label {
+  font: 600 var(--step--1)/1.2 var(--sans);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.muted { color: var(--ink-soft); }
+.faint { color: var(--ink-faint); }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* ── Surfaces ──────────────────────────────────────────────────────────── */
+.card {
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  padding: var(--sp-4);
+}
+.card--flat { box-shadow: none; }
+.card--lift { box-shadow: var(--shadow); }
+.panel { background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); }
+.rule { border: 0; border-top: 1px solid var(--rule); margin: var(--sp-5) 0; }
+.stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.stack-2 { display: flex; flex-direction: column; gap: var(--sp-2); }
+.row { display: flex; align-items: center; gap: var(--sp-3); }
+.row-wrap { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.spread { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.grow { flex: 1; }
+.scroll-x { overflow-x: auto; }
+
+/* ── Controls ──────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  font: 600 var(--step-0)/1 var(--sans);
+  padding: .6rem .9rem;
+  border-radius: var(--r-2);
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: none;
+}
+.btn:hover { border-color: var(--ink-faint); }
+.btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn--primary:hover { filter: brightness(1.08); }
+.btn--ghost { background: transparent; border-color: transparent; color: var(--accent); }
+.btn--lg { font-size: var(--step-1); padding: .85rem 1.25rem; }
+.btn--sm { font-size: var(--step--1); padding: .4rem .6rem; }
+.btn--block { width: 100%; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: var(--sp-2);
+  font: 500 var(--step--1)/1 var(--sans);
+  padding: .35rem .6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.chip--on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.chip--live { background: var(--live-soft); border-color: var(--live); color: var(--live); }
+.chip--warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+
+.field {
+  width: 100%; font: var(--step-0) var(--sans); color: var(--ink);
+  padding: .55rem .7rem; border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2); background: var(--paper-raised);
+}
+.field::placeholder { color: var(--ink-faint); }
+
+/* Status dot for RSVP rosters and recording state. */
+.dot { width: .6rem; height: .6rem; border-radius: 999px; background: var(--rule-strong); flex: none; }
+.dot--yes { background: var(--good); }
+.dot--no { background: var(--live); }
+.dot--maybe { background: var(--warn); }
+.dot--live { background: var(--live); box-shadow: 0 0 0 0 var(--live); animation: pulse 2s infinite; }
+@keyframes pulse {
+  70% { box-shadow: 0 0 0 .5rem rgba(163,52,31,0); }
+  100% { box-shadow: 0 0 0 0 rgba(163,52,31,0); }
+}
+@media (prefers-reduced-motion: reduce) { .dot--live { animation: none; } }
+
+/* Person: an initial disc plus a name, used in rosters and speaker lists. */
+.who { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.who__disc {
+  width: 1.75rem; height: 1.75rem; border-radius: 999px; flex: none;
+  display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent-ink);
+  font: 600 var(--step--1)/1 var(--sans);
+}
+
+/* ── Frames: the phone and desktop viewports a screen is shown inside ──── */
+.frames { display: grid; gap: var(--sp-6); }
+.frame { display: grid; gap: var(--sp-2); }
+.frame__cap { font: 600 var(--step--1)/1.2 var(--sans); color: var(--ink-faint); letter-spacing: .04em; text-transform: uppercase; }
+.frame__box {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-4);
+  background: var(--paper);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.frame--phone .frame__box { width: 390px; max-width: 100%; height: 780px; overflow-y: auto; }
+.frame--desk .frame__box { width: 100%; height: 760px; overflow: auto; }
+@media (max-width: 900px) {
+  .frame--desk .frame__box { height: 560px; }
+}
+
+/* ── App chrome shared by both mockups ─────────────────────────────────── */
+.appbar {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+  border-bottom: 1px solid var(--rule);
+  position: sticky; top: 0; z-index: 5;
+}
+.appbar__brand { font: 600 var(--step-1)/1 var(--serif); color: var(--ink); }
+.appbar__brand span { color: var(--accent); }
+
+.tablemode {
+  background: var(--table-bg); color: var(--table-ink);
+  min-height: 100%;
+}
+.tablemode .card, .tablemode .panel { background: var(--table-raised); border-color: var(--table-rule); color: var(--table-ink); }
+.tablemode .muted, .tablemode .label { color: var(--table-soft); }
+.tablemode .btn { background: var(--table-raised); border-color: var(--table-rule); color: var(--table-ink); }
+.tablemode .btn--primary { background: var(--accent); border-color: var(--accent); color: #04110f; }
+.tablemode .chip { background: transparent; border-color: var(--table-rule); color: var(--table-soft); }
+.tablemode h1, .tablemode h2, .tablemode h3 { color: var(--table-ink); }
+
+/* Event log rows — used by both mockups so the new feature reads identically. */
+.events { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.events__row { display: grid; grid-template-columns: 4.5rem 1fr; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.events__t { font: var(--step--1)/1.5 var(--mono); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.events__what { font-size: var(--step-0); }
+.events__who { color: var(--ink-faint); }
+
+/* Utility */
+.hide { display: none !important; }
+@media (max-width: 700px) { .desk-only { display: none !important; } }
+@media (min-width: 701px) { .phone-only { display: none !important; } }
