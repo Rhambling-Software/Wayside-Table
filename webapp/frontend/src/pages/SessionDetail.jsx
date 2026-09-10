@@ -40,6 +40,7 @@ import {
   fetchLatestSummarisationRun,
   fetchMyNotes,
   fetchSession,
+  fetchSessionEventLog,
   fetchVotes,
   generateLoreProposals,
   removeTimeslot,
@@ -149,10 +150,16 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [transcriptDraft, setTranscriptDraft] = useState("");
   const [fetchedRun, setFetchedRun] = useState(null);
+  const [eventLog, setEventLog] = useState(null);
+  const [logOpen, setLogOpen] = useState(false);
   // Provenance is only ever shown to a GM looking at a summary, so with either
   // of those untrue there is nothing to show — a fact about the session on
   // screen rather than a value the fetch has to go back and clear (#182).
   const summaryRun = isGm && session.summary ? fetchedRun : null;
+  // The same shape, for the same reason (#568): with no summary on the page
+  // there is nothing for a log to be a log of, and an empty list renders
+  // nothing at all rather than an empty heading.
+  const events = session.summary ? (eventLog?.events ?? []) : [];
 
   // The run behind the current summary, for its provenance (#358). GM-only —
   // the endpoint is, because a failed beat can quote transcript content — and
@@ -171,6 +178,33 @@ function AudioStatusSection({ session, isGm, onAction }) {
     })();
     return () => { cancelled = true; };
   }, [isGm, session.id, session.summary]);
+
+  // Everything that happened, for the disclosure under the summary (#568). The
+  // summary is composed from at most 30 events so it stays readable; this is
+  // the complete list, so nothing a session produced lives only in a paragraph
+  // that had room for it.
+  //
+  // Not gated on `isGm`, unlike the run above: the endpoint is member-readable
+  // because `summary` is, and it carries only verified events. The one reason
+  // not to ask is that there is no summary on the page to hang a log under — a
+  // fact about the session, so no fetch and nothing to clear afterwards.
+  useEffect(() => {
+    if (!session.summary) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const log = await fetchSessionEventLog(session.id);
+        if (!cancelled) setEventLog(log || null);
+      } catch {
+        // "No log" is the normal answer for a session summarised before beats
+        // were recorded, and a failed read is indistinguishable from it here.
+        // Either way there is nothing to show, and nothing worth an error on a
+        // page about something else.
+        if (!cancelled) setEventLog(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [session.id, session.summary]);
 
   // #410/#464 — both editors hold their draft in component state, so leaving
   // discarded it. Compared against what the session actually holds, so merely
@@ -511,6 +545,55 @@ function AudioStatusSection({ session, isGm, onAction }) {
             <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.summary}</p>
           ) : (
             <p className="text-sm text-gray-500 dark:text-gray-600 italic">No summary yet.</p>
+          )}
+        </div>
+      )}
+
+      {/* Everything that happened, under the summary (#568).
+
+          The summary is written from at most 30 events so that "3-6 paragraphs"
+          and "represent every event" stop contradicting each other. This is the
+          rest of them — verified, timestamped, and rendered in code rather than
+          written by a model, so a capped summary costs nothing.
+
+          Collapsed by default: the summary is what a GM reads, and a
+          fifty-line list above the transcript would bury it. A real <button>
+          with aria-expanded rather than a clickable div, so it is reachable and
+          announced. Absent entirely when there are no verified events. */}
+      {events.length > 0 && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setLogOpen((open) => !open)}
+            aria-expanded={logOpen}
+            className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
+          >
+            <span aria-hidden="true">{logOpen ? "▾" : "▸"}</span>
+            Everything that happened ({events.length}{" "}
+            {events.length === 1 ? "event" : "events"})
+          </button>
+          {logOpen && (
+            <ol className="mt-2 space-y-1.5">
+              {events.map((event, index) => (
+                <li
+                  key={`${event.timestamp}-${index}`}
+                  className="flex gap-3 text-sm"
+                >
+                  {/* Monospaced and tabular so the stamps line up into a
+                      column a reader can scan down. */}
+                  <span className="shrink-0 font-mono text-xs tabular-nums text-gray-500 dark:text-gray-500 pt-0.5">
+                    {event.timestamp}
+                  </span>
+                  <span className="text-gray-700 dark:text-gray-300">
+                    <span className="font-medium">
+                      {event.actors?.length ? event.actors.join(", ") : "Unclear"}
+                    </span>
+                    {" — "}
+                    {event.summary}
+                  </span>
+                </li>
+              ))}
+            </ol>
           )}
         </div>
       )}

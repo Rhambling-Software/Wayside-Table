@@ -73,6 +73,59 @@ class BeatAnchor(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SessionEventLogEntry(BaseModel):
+    """One verified event, as the session page lists it (#568)."""
+
+    timestamp: str
+    """``HH:MM:SS`` of the first transcript line this event cited — where to
+    look, not where the model claimed it was."""
+
+    range_label: str
+    """``HH:MM:SS-HH:MM:SS`` for the whole event; equal on both sides for a
+    point event."""
+
+    kind: str
+    """``combat``, ``decision``, ``reveal``, ``travel``, ``social`` or
+    ``other``. A presentation hint, not a promise: anything the extractor
+    returned outside that set was normalised to ``other``."""
+
+    actors: list[str]
+    """Who did it, as validated — empty when the event had no attributable
+    actor, which a client should render as "unclear" rather than as nobody."""
+
+    summary: str
+    """One sentence, past tense, as extracted and checked."""
+
+
+class SessionEventLogResponse(BaseModel):
+    """Everything that happened in a session, timestamped (#568).
+
+    The complete counterpart to the prose summary. The summary is written from at
+    most 30 events so it stays readable; this carries all of them, rendered in
+    code from the stored beats, so capping the prose costs nothing.
+
+    Verified events only. Never a beat the validator rejected — those quote
+    transcript content in their reasons and stay on the GM-only
+    ``summarisation-runs`` detail.
+    """
+
+    run_id: uuid.UUID | None
+    """The summarisation this log came from, or null when none was recorded.
+
+    Carried so a GM can line the log up against the run detail, and so a client
+    can tell a re-summarised session's log from a stale copy of the old one.
+    """
+
+    created_at: datetime | None
+    """When that run was made, or null when there is none."""
+
+    events: list[SessionEventLogEntry]
+    """Chronological. Empty for a session that was never summarised, one
+    summarised before beats were persisted, or one whose every beat failed
+    validation — a client should render nothing at all rather than an empty
+    heading."""
+
+
 class SummarisationRunResponse(BaseModel):
     """One summarisation of a session, with the events it produced."""
 
