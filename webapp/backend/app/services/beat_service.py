@@ -465,8 +465,12 @@ _COMPOSE_MAX_BEATS = 30
 # Kinds that carry a session, ahead of the kinds that fill it in. Two tiers, not
 # six: an ordering *within* the first tier would prefer every reveal to every
 # combat, which would misrepresent a session that was mostly a fight. Inside a
-# tier the tiebreak is time, so a cut list still reads as a walk through the
-# session rather than as a highlight reel of its loudest kind.
+# tier the tiebreak is time, so a slice of the session still yields the beat that
+# carried it rather than the loudest kind in it.
+#
+# Used only as a tiebreak *within* one slice of the session's clock (#589), never
+# to decide which part of the session survives — see
+# :func:`select_beats_for_compose`.
 _COMPOSE_KIND_TIERS = {"reveal": 0, "decision": 0, "combat": 0, "travel": 0}
 
 
@@ -483,12 +487,32 @@ def select_beats_for_compose(
     because "the fix for long sessions quietly changed every short one" is the
     regression this shape exists to make impossible.
 
-    Above the cap, verified beats are ranked by kind (see
-    ``_COMPOSE_KIND_TIERS``), then by time, cut to *limit*, and **re-sorted
-    chronologically**. The re-sort is not cosmetic: ``COMPOSE_SYSTEM_PROMPT``
-    tells the model the events are already in chronological order, and #566 is
-    the record of what happens when a list reaches compose claiming an order it
-    does not have.
+    Above the cap the selection is **stratified by time, not ranked by kind**
+    (#589). The session's span is divided into *limit* equal buckets, one beat is
+    taken from each non-empty bucket, and the slots left over by empty buckets
+    are filled from what remains. Kind (see ``_COMPOSE_KIND_TIERS``) only decides
+    *which* beat comes out of a bucket, and time breaks that tie.
+
+    Coverage beats significance because ranking by kind first cut the beginning
+    off the very first real session it ran on. The extractor's type vocabulary
+    does not fit an exploration session: of 81 verified beats, 35 came back
+    ``other`` and 15 ``social``, so 62% of the session sat in the demoted tier —
+    including everything that established it (a long rest, waking up somewhere
+    else, realising the caverns had shifted). All of it was demoted and cut, and
+    the summary opened at 02:38 on one character walking down a ramp. A
+    kind-ranked cut is only ever as good as the model's kind labels; a
+    time-stratified one does not depend on them. Sampling the whole session can
+    be wrong about proportion; ranking by kind was wrong about what the session
+    *was*.
+
+    The result is **re-sorted chronologically**. Not cosmetic:
+    ``COMPOSE_SYSTEM_PROMPT`` tells the model the events are already in
+    chronological order, and #566 is the record of what happens when a list
+    reaches compose claiming an order it does not have.
+
+    Pure and deterministic — same input, same output, no clock and no randomness
+    — because this runs twice on every session, once for compose and once for the
+    dropped-event check that follows it, and the two must agree.
 
     Unverified beats ride along unchanged under the cap and are simply absent
     above it. ``render_beats_for_compose`` skips them either way, so this
@@ -503,15 +527,46 @@ def select_beats_for_compose(
     verified = [result for result in validations if result.ok]
     if len(verified) <= limit:
         return list(validations)
-    ranked = sorted(
-        verified,
-        key=lambda result: (
-            _COMPOSE_KIND_TIERS.get(result.beat.kind, 1),
-            result.beat.t_start,
-            result.beat.t_end,
-        ),
-    )
-    return in_time_order(ranked[:limit])
+
+    ordered = in_time_order(verified)
+    first = ordered[0].beat.t_start
+    span = max(result.beat.t_end for result in ordered) - first
+
+    def rank(position: int) -> tuple:
+        beat = ordered[position].beat
+        return (
+            _COMPOSE_KIND_TIERS.get(beat.kind, 1),
+            beat.t_start,
+            beat.t_end,
+            position,
+        )
+
+    # A whole session's beats can share one timestamp — a mangled recording, or
+    # one dense minute — so a zero-length span is a shape to handle, not an input
+    # to reject. Everything lands in the first bucket and the fill below does all
+    # the work.
+    buckets: dict[int, list[int]] = {}
+    for position, result in enumerate(ordered):
+        index = 0
+        if span > 0:
+            index = min(limit - 1, ((result.beat.t_start - first) * limit) // span)
+        buckets.setdefault(int(index), []).append(position)
+
+    chosen = [min(positions, key=rank) for _, positions in sorted(buckets.items())]
+
+    # Empty buckets are the normal case rather than the exception: a session has
+    # quiet stretches, and beats cluster where the table was doing something. The
+    # leftover slots go to the best of the rest, so the cap is always spent in
+    # full and a sparse session is not cut further than it has to be.
+    if len(chosen) < limit:
+        taken = set(chosen)
+        rest = sorted(
+            (position for position in range(len(ordered)) if position not in taken),
+            key=rank,
+        )
+        chosen.extend(rest[: limit - len(chosen)])
+
+    return in_time_order([ordered[position] for position in chosen])
 
 
 def render_beats_for_compose(validations: list[BeatValidation]) -> str:
@@ -1288,15 +1343,21 @@ def unsupported_sentences(
 # the exact trade #333 exists to refuse. The word-count bound below is the only
 # thing standing between this heuristic and a laconic GM's most consequential
 # line ("The bypass has closed."), and how terse a GM is is not a property of
-# whether something happened. Measured before choosing: over the synthetic
-# session's golden transcript (218 lines, 71 of them the GM's) this shape matches
-# exactly one GM line, and that one is table talk; over the 25 canned beats in
-# the eval fixtures it matches none. But that is one authored transcript, and the
-# real session that motivated this cannot be committed, so the false-positive
-# rate on real speech is *unmeasured*. Fixing a threshold before observing the
-# distribution is the trap this project keeps naming, so this reports rather
-# than rejects, and the counts are what a later decision to reject would be
-# made on.
+# whether something happened. Measured before choosing, and re-measured on *raw*
+# transcript lines when the check moved onto them (#584): over the synthetic
+# session's golden transcript (218 raw lines, 71 of them the GM's) this shape
+# matches exactly one GM line, and that one is table talk; over the 25 canned
+# beats in the eval fixtures it matches none. The compacted view of the same
+# transcript also matches one, of 66 GM lines — because that fixture is authored
+# as strict turn-taking and barely compacts at all (9 of its 209 compacted lines
+# merge two raw lines each; none merge three). So it cannot demonstrate the
+# blindness #584 records, and the two figures agreeing is a property of the
+# fixture rather than evidence the change is a no-op. On a real transcript, where
+# a quarter of the lines merge, the shape now matches things it structurally
+# could not before, and the false-positive rate there remains *unmeasured* —
+# fixing a threshold before observing the distribution is the trap this project
+# keeps naming, so this reports rather than rejects, and the counts are what a
+# later decision to reject would be made on.
 
 _ANSWER_REPLY_MAX_WORDS = 8
 """How short a GM line has to be to read as a reply rather than as narration.
@@ -1307,17 +1368,82 @@ event is normally a sentence or more, and the line behind #584 was four words.""
 _ANSWER_QUESTION_LOOKBACK_LINES = 3
 """How far back to look for the question a short GM line might be answering.
 
-Three because the motivating exchange put two turns between the player's
+Counted in **raw** transcript lines, which is the unit the number was chosen in:
+three because the motivating exchange put two turns between the player's
 question and the GM's answer — a follow-up question, a one-word refusal, and
 another player guessing a name. Wider sweeps up ordinary narration: at six lines
-with no length bound, 40 of that golden transcript's 71 GM lines follow a
+with no length bound, 40 of that golden transcript's 71 raw GM lines follow a
 question, the session's pivotal reveal among them."""
+
+
+def merged_line_spans(
+    compacted: list[TranscriptLine], raw: list[TranscriptLine]
+) -> list[tuple[int, ...]]:
+    """For each *compacted* line, the *raw* lines it was merged from (#584).
+
+    ``audio_service.compact_transcript`` partitions the transcript into runs of
+    one speaker and keeps each run's first stamp, so a line the pipeline reads is
+    a *window* over consecutive raw lines. Any test about how a line was said —
+    how long it is, what came just before it — is a test about the contents of
+    that window and cannot be applied to the window itself.
+
+    Aligned by walking both lists in step and matching on (stamp, speaker),
+    rather than by arithmetic on the stamps: several speakers can legitimately
+    share a second, and a purely stamp-bounded window is *empty* whenever the
+    next compacted line carries the same stamp as this one — 4 of 209 lines on
+    the one transcript this was measured against, each of which would silently
+    stop being checked. A compacted line that cannot be aligned at all falls back
+    to the raw lines carrying its exact stamp, which is what this module did
+    before it knew about compaction.
+    """
+    if raw is compacted:
+        return [(position,) for position in range(len(compacted))]
+
+    firsts: list[int | None] = []
+    cursor = 0
+    for line in compacted:
+        found = None
+        for index in range(cursor, len(raw)):
+            if (
+                raw[index].seconds == line.seconds
+                and raw[index].speaker == line.speaker
+            ):
+                found = index
+                break
+        firsts.append(found)
+        if found is not None:
+            cursor = found + 1
+
+    # Each aligned line ends where the next aligned one begins, walked backwards
+    # so an unalignable line in between does not shorten its neighbour.
+    ends = [len(raw)] * len(firsts)
+    following = len(raw)
+    for position in range(len(firsts) - 1, -1, -1):
+        ends[position] = following
+        if firsts[position] is not None:
+            following = firsts[position]
+
+    spans: list[tuple[int, ...]] = []
+    for position, first in enumerate(firsts):
+        if first is None:
+            spans.append(
+                tuple(
+                    index
+                    for index, line in enumerate(raw)
+                    if line.seconds == compacted[position].seconds
+                )
+            )
+            continue
+        spans.append(tuple(range(first, max(first + 1, ends[position]))))
+    return spans
 
 
 def answer_shaped_beats(
     validations: list[BeatValidation],
     transcript: str,
     identities: list[SpeakerIdentity],
+    *,
+    raw_transcript: str | None = None,
 ) -> list[tuple[Beat, str]]:
     """Verified beats whose only evidence looks like an answer, not an event.
 
@@ -1334,6 +1460,21 @@ def answer_shaped_beats(
     event; so is a beat the validator already flagged, which does not reach
     compose anyway.
 
+    *transcript* is the text the beat's citations resolve against — the compacted
+    one (#341) in the pipeline. *raw_transcript*, when given, is the transcript
+    before compaction, and the tests above are applied to **its** lines: a cited
+    stamp is resolved to the run of raw lines the compacted line covers (see
+    :func:`merged_line_spans`) and every one of them is checked. Without it the
+    check was structurally blind rather than merely narrow (#584). In the
+    compacted view a GM who answers in three short bursts is one line several times
+    the length of any of them, so the word-count bound that gives this predicate
+    its precision could never fire; and a player whose question is followed by one more remark of
+    their own is a line that no longer ends in a question mark. Both were true of
+    the exchange #584 was reported from, which is why the run it was reported
+    from logged nothing at all. Omitting *raw_transcript* still works and simply
+    reads every compacted line as one line, which is what a test with no
+    compaction in it wants.
+
     Both directions of error are known, and the asymmetry is the point — a false
     positive is a number in a log, a false negative leaves us where #584 found
     us:
@@ -1341,19 +1482,26 @@ def answer_shaped_beats(
     * **False negatives** — the same falsehood gets past this with any
       variation: a wordier answer, a question five turns back, one cited player
       line alongside the GM's, or the model paraphrasing the answer into the
-      past tense ("the party arrived in X"). A GM who answers twice in a row is
-      another, because the pipeline reads the *compacted* transcript
-      (``audio_service.compact_transcript``) and a speaker's consecutive lines
-      merge into one longer one. The prompt is what prevents all of those.
+      past tense ("the party arrived in X"). A GM whose answer sits inside a run
+      of their own narration is another, because *every* raw line in the run has
+      to be reply-shaped; loosening that to "any of them" would report a beat
+      drawn from the narration it happens to be filed with. The prompt is what
+      prevents all of those.
     * **False positives** — a GM who narrates a real event in one short line
       inside a run of questions.
     """
-    lines = transcript_lines(transcript)
-    if not lines:
+    compacted = transcript_lines(transcript)
+    if not compacted:
         return []
+    raw = transcript_lines(raw_transcript) if raw_transcript else []
+    if not raw:
+        # No raw text, or none of it parseable: the compacted lines are all there
+        # is to check, and each stands for itself.
+        raw = compacted
+    spans = merged_line_spans(compacted, raw)
     gm_labels = {ident.label for ident in identities or () if ident.is_gm} or {GM_LABEL}
     positions: dict[int, list[int]] = {}
-    for position, line in enumerate(lines):
+    for position, line in enumerate(compacted):
         positions.setdefault(line.seconds, []).append(position)
 
     findings: list[tuple[Beat, str]] = []
@@ -1361,28 +1509,30 @@ def answer_shaped_beats(
         if not result.ok:
             continue
         cited = sorted(
-            position
+            index
             for stamp in result.beat.evidence
-            for position in positions.get(stamp, ())
+            for index in positions.get(stamp, ())
         )
         if not cited:
             continue
-        if any(lines[position].speaker not in gm_labels for position in cited):
+        evidence = [index for position in cited for index in spans[position]]
+        if not evidence:
+            continue
+        if any(raw[index].speaker not in gm_labels for index in evidence):
             continue
         if any(
-            len(lines[position].text.split()) > _ANSWER_REPLY_MAX_WORDS
-            for position in cited
+            len(raw[index].text.split()) > _ANSWER_REPLY_MAX_WORDS for index in evidence
         ):
             continue
-        first = cited[0]
+        first = min(evidence)
         question = next(
             (
-                lines[position]
-                for position in range(
+                raw[index]
+                for index in range(
                     max(0, first - _ANSWER_QUESTION_LOOKBACK_LINES), first
                 )
-                if lines[position].speaker not in gm_labels
-                and lines[position].text.rstrip().endswith("?")
+                if raw[index].speaker not in gm_labels
+                and raw[index].text.rstrip().endswith("?")
             ),
             None,
         )

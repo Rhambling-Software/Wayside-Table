@@ -3398,8 +3398,14 @@ async def _summarise_from_beats(
     identities: list,
     target: LLMConfig,
     record: "SummarisationRecord | None" = None,
+    raw_transcript: str | None = None,
 ) -> str | None:
     """Extract structured beats, validate them in code, then compose prose.
+
+    *transcript* is the compacted view every prompt and every citation works
+    from. *raw_transcript* is the same session before compaction, carried down
+    only for the answer-shaped check (#584), which asks how a line was *said* —
+    a question a merged run of lines cannot answer.
 
     Returns None when nothing usable survives, so the caller can fall back to
     prose summarisation rather than failing the session. A provider that cannot
@@ -3487,7 +3493,12 @@ async def _summarise_from_beats(
         log.warning("No beat survived validation — falling back to prose summarisation")
         return _prose_fallback(record)
 
-    _log_answer_shaped_beats(validations, transcript=transcript, identities=identities)
+    _log_answer_shaped_beats(
+        validations,
+        transcript=transcript,
+        identities=identities,
+        raw_transcript=raw_transcript,
+    )
 
     # What the *summary* is written from, which on a long session is a subset of
     # what the run verified (#568). Everything else keeps the full list: the
@@ -3579,6 +3590,7 @@ def _log_answer_shaped_beats(
     *,
     transcript: str,
     identities: list,
+    raw_transcript: str | None = None,
 ) -> None:
     """Count verified beats that may be answers to questions rather than events.
 
@@ -3594,7 +3606,9 @@ def _log_answer_shaped_beats(
     GM answering a question in a real session, and the beats are already
     persisted with their citations for anyone who needs to look one up.
     """
-    findings = beat_service.answer_shaped_beats(validations, transcript, identities)
+    findings = beat_service.answer_shaped_beats(
+        validations, transcript, identities, raw_transcript=raw_transcript
+    )
     if not findings:
         return
     log.info(
@@ -4082,6 +4096,11 @@ async def summarise(
     # was shown would fail every citation. The stored transcript is untouched;
     # this is a view built for the prompt.
     original_chars = len(transcript)
+    # Kept, not just shadowed: one check downstream is about how a line was said
+    # rather than what it says, and compaction is exactly what destroys that
+    # (#584). Nothing else may use it — a prompt built from this text would cite
+    # stamps the validator cannot resolve.
+    raw_transcript = transcript
     transcript = compact_transcript(transcript)
     if original_chars:
         log.info(
@@ -4141,6 +4160,7 @@ async def summarise(
             identities=identities,
             target=target,
             record=record,
+            raw_transcript=raw_transcript,
         )
         if summary is not None and record is not None:
             record.used_beats = True

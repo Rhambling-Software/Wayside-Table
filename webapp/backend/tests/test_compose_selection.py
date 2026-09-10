@@ -32,11 +32,12 @@ def _validation(
     actors: tuple[str, ...] = ("Kira",),
     problems: tuple[str, ...] = (),
     evidence: tuple[int, ...] | None = None,
+    t_end: int | None = None,
 ) -> BeatValidation:
     return BeatValidation(
         beat=Beat(
             t_start=t,
-            t_end=t + 5,
+            t_end=t + 5 if t_end is None else t_end,
             actors=actors,
             kind=kind,
             summary=summary or f"event at {t}",
@@ -143,16 +144,52 @@ def test_the_kinds_that_carry_a_session_are_kept_over_the_ones_that_fill_it_in()
         assert result.beat.summary in kept
 
 
-def test_within_a_tier_the_cut_prefers_the_earlier_event():
-    """Time is the tiebreak, so a truncated list still reads as the start of a
-    session rather than an arbitrary sample of it."""
-    validations = _session(_COMPOSE_MAX_BEATS + 5)
+def test_one_event_comes_out_of_each_slice_of_the_clock():
+    """The rule, at a size small enough to read (#589).
 
-    selected = select_beats_for_compose(validations)
+    Six events, three slots: the session's span is cut in three and the first
+    event of each third is what the summary is written from. Under the old
+    kind-ranked rule this would have been the first three events and the second
+    half of the session would have gone unmentioned.
+    """
+    selected = select_beats_for_compose(_session(6), limit=3)
 
-    assert [result.beat.t_start for result in selected] == [
-        result.beat.t_start for result in validations[:_COMPOSE_MAX_BEATS]
+    assert [result.beat.t_start for result in selected] == [0, 20, 40]
+
+
+def test_within_one_slice_the_kind_that_carries_it_wins():
+    """Kind still decides — inside a slice, never across the session.
+
+    Two events in each half; the reveal takes the first half even though the
+    small talk happened first, because that is the beat that half was about.
+    """
+    validations = [
+        _validation(t=0, kind="social"),
+        _validation(t=10, kind="reveal"),
+        _validation(t=100, kind="social"),
+        _validation(t=110, kind="social"),
     ]
+
+    selected = select_beats_for_compose(validations, limit=2)
+
+    assert [result.beat.t_start for result in selected] == [10, 100]
+
+
+def test_the_slices_left_empty_are_spent_on_the_best_of_the_rest():
+    """A session with a quiet stretch still gets the full cap.
+
+    Four events in the first minute and nothing for an hour: the clock's later
+    slices are empty, and the slots they did not use go to the events left over
+    rather than being thrown away.
+    """
+    validations = [_validation(t=index, kind="social") for index in range(4)] + [
+        _validation(t=3600, kind="reveal")
+    ]
+
+    selected = select_beats_for_compose(validations, limit=3)
+
+    assert len(selected) == 3
+    assert selected[-1].beat.t_start == 3600
 
 
 def test_a_flagged_beat_is_never_selected_over_a_verified_one():
@@ -182,6 +219,173 @@ def test_the_cap_is_a_keyword_so_a_caller_can_measure_a_different_one():
     """The number is a judgement, and the harness should be able to vary it
     without monkeypatching a module constant."""
     assert len(select_beats_for_compose(_session(10), limit=4)) == 4
+
+
+# ── The session's beginning is not optional (#589) ────────────────────────────
+#
+# The first real session the cap ran on lost its own opening. Ranked by kind,
+# everything that established the session — a long rest, waking somewhere else,
+# realising the caverns had shifted — was typed ``other`` by the extractor and
+# demoted below every reveal and travel beat in the following fifty minutes. Of
+# 81 verified beats, 35 came back ``other`` and 15 ``social``, so 62% of the
+# session sat in the losing tier and the summary opened at 02:38 on one
+# character walking down a ramp.
+
+_ESTABLISHING = (
+    (4, "The characters complete a long rest in the caverns."),
+    (50, "The characters wake up to find they are no longer where they fell asleep."),
+    (77, "The characters realize they were in the shifting caverns."),
+)
+
+
+def _exploration_session() -> list[BeatValidation]:
+    """81 verified beats over fifty minutes, kinded the way that run came back.
+
+    The three beats that establish the session are ``other``, as they were, and
+    every kind the old rule preferred happens later — which is the whole of why
+    ranking by kind cut the beginning off.
+    """
+    beats = [
+        _validation(t=t, kind="other", summary=summary) for t, summary in _ESTABLISHING
+    ]
+    beats.append(_validation(t=138, kind="other", summary="Idani found a bridge."))
+    beats.append(_validation(t=158, kind="travel", summary="Idani went down a level."))
+    # The rest in the run's proportions. Stepping through the list rather than
+    # taking it in order spreads the kinds over the session without a shuffle,
+    # so the fixture stays deterministic.
+    kinds = (
+        ["other"] * 31
+        + ["social"] * 15
+        + ["reveal"] * 8
+        + ["decision"] * 8
+        + ["combat"] * 7
+        + ["travel"] * 7
+    )
+    beats.extend(
+        _validation(
+            t=200 + 37 * index,
+            kind=kinds[(index * 7) % len(kinds)],
+            summary=f"event {index}",
+        )
+        for index in range(len(kinds))
+    )
+    return beats
+
+
+def test_the_session_opens_where_the_session_opened():
+    """The regression, as a test: the summary's first sentence is the session's.
+
+    Ranked by kind, the ``other`` beat at 00:04 lost to every reveal in the next
+    fifty minutes and the prose began at 02:38. Stratified by time, the first
+    slice of the clock is entitled to a slot and spends it on the earliest beat
+    it holds.
+    """
+    selected = select_beats_for_compose(_exploration_session())
+
+    assert selected[0].beat.summary == _ESTABLISHING[0][1]
+
+
+def test_the_demoted_kinds_are_no_longer_wiped_out():
+    """62% of that session was ``other`` or ``social``. It is a session, not
+    filler, and a selection that keeps none of it is not a summary of it."""
+    session = _exploration_session()
+    demoted = {"other", "social"}
+    assert sum(1 for r in session if r.beat.kind in demoted) / len(session) > 0.6
+
+    selected = select_beats_for_compose(session)
+
+    kept = sum(1 for result in selected if result.beat.kind in demoted)
+    assert kept >= _COMPOSE_MAX_BEATS // 3
+
+
+def test_every_fifth_of_the_session_is_represented():
+    """Coverage is the property being bought, so it is asserted directly.
+
+    Each fifth of the run's span holds beats, so each fifth must reach the
+    summary. Under the old rule the first fifth contributed one beat out of
+    thirty; the two before it contributed none.
+    """
+    session = _exploration_session()
+    selected = select_beats_for_compose(session)
+
+    first = min(result.beat.t_start for result in session)
+    span = max(result.beat.t_end for result in session) - first
+    fifths = {min(4, (result.beat.t_start - first) * 5 // span) for result in selected}
+
+    assert fifths == {0, 1, 2, 3, 4}
+
+
+def test_a_dense_opening_still_costs_its_second_and_third_beat():
+    """What the cap costs, stated rather than hidden.
+
+    Thirty slots over fifty minutes is one beat per hundred seconds, and all
+    three establishing beats happened inside the first eighty — so two of them
+    are still cut. The difference #589 makes is *where* the cost falls: evenly
+    across the session, instead of entirely on its beginning.
+    """
+    selected = select_beats_for_compose(_exploration_session())
+
+    kept = {result.beat.summary for result in selected}
+    assert sum(1 for _, summary in _ESTABLISHING if summary in kept) == 1
+
+
+def test_a_shorter_session_keeps_the_whole_opening():
+    """The same three beats, in a session whose slices are narrower than they are.
+
+    Forty-five beats over fifteen minutes puts each establishing beat in a slice
+    of its own, and all three survive — which is the point: what a slice can
+    hold is a function of the session's length, not of what the extractor called
+    the beat.
+    """
+    validations = [
+        _validation(t=t, kind="other", summary=summary) for t, summary in _ESTABLISHING
+    ] + [
+        _validation(t=100 + 19 * index, kind="reveal", summary=f"reveal {index}")
+        for index in range(42)
+    ]
+
+    selected = select_beats_for_compose(validations)
+
+    kept = {result.beat.summary for result in selected}
+    assert all(summary in kept for _, summary in _ESTABLISHING)
+
+
+def test_the_same_session_always_selects_the_same_events():
+    """Deterministic, and independent of the order the beats arrived in.
+
+    This runs twice on every session — once for compose, once for the
+    dropped-event check that follows it — and a selection that disagreed with
+    itself would ask the model to add back an event it had deliberately never
+    been shown (#568).
+    """
+    session = _exploration_session()
+
+    once = select_beats_for_compose(session)
+    again = select_beats_for_compose(session)
+    reversed_input = select_beats_for_compose(list(reversed(session)))
+
+    assert once == again
+    assert [r.beat.summary for r in once] == [r.beat.summary for r in reversed_input]
+
+
+def test_a_session_inside_one_minute_is_still_cut_to_the_cap():
+    """Every beat in one slice, including the degenerate zero-length span.
+
+    A mangled recording (#320) or one frantic minute both land here, and
+    dividing by the span is a division by zero waiting to happen. The cap is
+    still spent in full, from the fill rather than from the slices.
+    """
+    crowded = [
+        _validation(t=1000 + index, kind="other", summary=f"event {index}")
+        for index in range(_COMPOSE_MAX_BEATS + 12)
+    ]
+    stopped_clock = [
+        _validation(t=1000, t_end=1000, kind="other", summary=f"event {index}")
+        for index in range(_COMPOSE_MAX_BEATS + 12)
+    ]
+
+    assert len(select_beats_for_compose(crowded)) == _COMPOSE_MAX_BEATS
+    assert len(select_beats_for_compose(stopped_clock)) == _COMPOSE_MAX_BEATS
 
 
 # ── The event log: nothing is lost by capping the prose ──────────────────────
