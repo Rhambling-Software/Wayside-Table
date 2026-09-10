@@ -186,6 +186,13 @@ export const retryAudio = (sessionId) =>
 export const fetchLatestSummarisationRun = (sessionId) =>
   request(`/api/sessions/${sessionId}/summarisation-runs/latest`);
 
+// Everything that happened, timestamped (#568). Member-readable, exactly like
+// the summary it sits under — and it answers 200 with an empty list for a
+// session that was never summarised, so a caller never has to read a rejection
+// as "no log".
+export const fetchSessionEventLog = (sessionId) =>
+  request(`/api/sessions/${sessionId}/event-log`);
+
 export const fetchRecordingLive = (sessionId) =>
   request(`/api/sessions/${sessionId}/record/live`);
 

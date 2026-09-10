@@ -437,6 +437,83 @@ def in_time_order(validations: list[BeatValidation]) -> list[BeatValidation]:
     return sorted(validations, key=lambda r: (r.beat.t_start, r.beat.t_end))
 
 
+# The most verified events one *summary* is written from (#568).
+#
+# Two instructions in COMPOSE_SYSTEM_PROMPT only agree while a session yields a
+# few dozen events: "3-6 paragraphs", and #423's "EVERY event in the list must be
+# represented". Measured on a real session, the local model verified 59 events and
+# compose left out 12; hosted models verified 84 to 93 and wrote 10,000-character
+# "summaries" nobody would skim. Both outcomes are the same conflict resolved by
+# the model, silently, in whichever direction it felt like.
+#
+# So the conflict is resolved here instead, in code, and the thing the prompt
+# cannot do — carry a hundred events without becoming a transcript — is not asked
+# of it. Nothing is lost by capping: every verified event is rendered in full by
+# :func:`render_event_log`, which is what the session page shows under the
+# summary. This constant governs what gets *narrated*, not what gets kept.
+#
+# 30, because that is what "3-6 paragraphs" can actually hold. The prompt allows
+# related events to share a sentence and a minor one to be a clause, so six
+# paragraphs of ordinary length — call it 25 to 30 sentences — represents 30
+# events without either dropping any or turning into a list. Beyond that the
+# model has to choose, and a model choosing is exactly what #423 removed. It is
+# also comfortably above what a normal session produces: three passes over one
+# real session returned 26, 26 and 25 beats before dedupe, so the typical session
+# is under the cap and its summary is byte-for-byte what it was.
+_COMPOSE_MAX_BEATS = 30
+
+# Kinds that carry a session, ahead of the kinds that fill it in. Two tiers, not
+# six: an ordering *within* the first tier would prefer every reveal to every
+# combat, which would misrepresent a session that was mostly a fight. Inside a
+# tier the tiebreak is time, so a cut list still reads as a walk through the
+# session rather than as a highlight reel of its loudest kind.
+_COMPOSE_KIND_TIERS = {"reveal": 0, "decision": 0, "combat": 0, "travel": 0}
+
+
+def select_beats_for_compose(
+    validations: list[BeatValidation],
+    *,
+    limit: int = _COMPOSE_MAX_BEATS,
+) -> list[BeatValidation]:
+    """The subset of *validations* the summary should be written from (#568).
+
+    Below *limit* verified beats this is the identity function — it returns the
+    list it was given, unfiltered and unreordered — so a typical session's
+    summary is byte-for-byte the one it is today. That is asserted in a test,
+    because "the fix for long sessions quietly changed every short one" is the
+    regression this shape exists to make impossible.
+
+    Above the cap, verified beats are ranked by kind (see
+    ``_COMPOSE_KIND_TIERS``), then by time, cut to *limit*, and **re-sorted
+    chronologically**. The re-sort is not cosmetic: ``COMPOSE_SYSTEM_PROMPT``
+    tells the model the events are already in chronological order, and #566 is
+    the record of what happens when a list reaches compose claiming an order it
+    does not have.
+
+    Unverified beats ride along unchanged under the cap and are simply absent
+    above it. ``render_beats_for_compose`` skips them either way, so this
+    changes nothing about what the model reads; it keeps the under-cap return
+    value identical to the input, which is the property the identity test pins.
+
+    Not a general "pick the interesting beats" helper. The result is what compose
+    *and the dropped-event check that follows it* must both use — asking again
+    for an event deliberately left out of the prose would undo the cap on the
+    retry (see ``audio_service.recover_dropped_events``).
+    """
+    verified = [result for result in validations if result.ok]
+    if len(verified) <= limit:
+        return list(validations)
+    ranked = sorted(
+        verified,
+        key=lambda result: (
+            _COMPOSE_KIND_TIERS.get(result.beat.kind, 1),
+            result.beat.t_start,
+            result.beat.t_end,
+        ),
+    )
+    return in_time_order(ranked[:limit])
+
+
 def render_beats_for_compose(validations: list[BeatValidation]) -> str:
     """Render validated beats as the compose step's input, in time order.
 
@@ -557,6 +634,66 @@ EXTRACT_SCHEMA = {
 }
 
 
+@dataclass(frozen=True)
+class EventLogEntry:
+    """One row of the complete, timestamped event log (#568)."""
+
+    timestamp: str
+    """Where in the transcript to look — the beat's first cited line."""
+
+    range_label: str
+    """``HH:MM:SS-HH:MM:SS`` for the whole event, which for a point event
+    repeats ``timestamp``. Carried alongside rather than instead of it because
+    the two answer different questions: "where do I jump to" and "how long did
+    this take"."""
+
+    kind: str
+    actors: tuple[str, ...]
+    summary: str
+
+
+def render_event_log(validations: list[BeatValidation]) -> list[EventLogEntry]:
+    """Every *verified* event, in chronological order, in full (#568).
+
+    This is the other half of the answer to "3-6 paragraphs, but represent every
+    event". The summary is written from at most ``_COMPOSE_MAX_BEATS`` of them
+    (see :func:`select_beats_for_compose`) and stays a thing a person reads; this
+    is the complete list, rendered in code, so a capped summary costs nothing.
+    Nothing here is generated at read time — each row is a beat that was checked
+    against the transcript when it was extracted.
+
+    Unverified beats are excluded, and that is a hard rule rather than a default.
+    A rejected beat's ``problems`` quote transcript content (including a line a
+    member may since have had erased) and the log is readable by every campaign
+    member, where the run detail behind it is GM-only. An event the validator
+    could not confirm belongs on the page that can also show why.
+
+    Ordering is ``in_time_order``, applied here rather than trusted, for the same
+    reason ``render_beats_for_compose`` sorts at the door: this is a renderer the
+    read path cannot bypass.
+    """
+    entries: list[EventLogEntry] = []
+    for result in in_time_order(validations):
+        if not result.ok:
+            continue
+        beat = result.beat
+        cited = sorted(beat.evidence)
+        # The *first cited line* rather than ``t_start``: after #333's
+        # re-anchoring those usually agree, but where they do not, the citation
+        # is the value that was checked against the transcript.
+        stamp = cited[0] if cited else beat.t_start
+        entries.append(
+            EventLogEntry(
+                timestamp=format_timestamp(stamp),
+                range_label=beat.range_label,
+                kind=beat.kind,
+                actors=beat.actors,
+                summary=beat.summary,
+            )
+        )
+    return entries
+
+
 def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str, str]]:
     """Timestamp anchors from a summary back into the transcript (#334).
 
@@ -564,6 +701,12 @@ def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str,
     *verified* beat, where the timestamp is the beat's first cited line — the
     place in the transcript a GM would jump to in order to check the summary
     against what was actually said.
+
+    A projection of :func:`render_event_log` rather than its own walk over the
+    beats (#568). Both answer "which beats, in what order, anchored where", and
+    answering it twice is how the anchor a GM is sent to and the row they read in
+    the event log come to disagree — the same argument ``in_time_order`` settles
+    for chronology.
 
     Built in code, never asked of the model. The compose prompt explicitly
     forbids mentioning time ranges, because a model writing its own citations is
@@ -575,19 +718,8 @@ def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str,
     sending a GM to a timestamp for an event the validator rejected would spend
     their trust on the one claim we already know not to make. Those are still
     visible with their reasons through the summarisation-runs API.
-
-    Anchors on the *first cited line* rather than ``t_start``: after #333's
-    re-anchoring those usually agree, but where they do not, the citation is the
-    value that was checked.
     """
-    anchors: list[tuple[str, str]] = []
-    for result in in_time_order(validations):
-        if not result.ok:
-            continue
-        cited = sorted(result.beat.evidence)
-        stamp = cited[0] if cited else result.beat.t_start
-        anchors.append((format_timestamp(stamp), result.beat.summary))
-    return anchors
+    return [(entry.timestamp, entry.summary) for entry in render_event_log(validations)]
 
 
 # Used only when a session produces more verified beats than the compose step
@@ -611,6 +743,16 @@ CONDENSE_BEATS_SYSTEM_PROMPT = (
 )
 
 
+# Unchanged by #568, deliberately. Every sentence below is still true of the list
+# the model is handed, because that list is now the *selected* one
+# (`select_beats_for_compose`): "already narrowed to what matters" is more
+# literally true than it was, and "leaving one out loses it" is still true of the
+# summary, which is the only place these events are narrated.
+#
+# What must not appear here is any mention of the event log. A model told its
+# omissions are recoverable elsewhere has been given permission to omit, which is
+# #423 undone — and a summary that referred to "the full log below" would be
+# writing about the page instead of the session.
 COMPOSE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
     "You are given a list of verified events from ONE session, already in "

@@ -1131,6 +1131,75 @@ to answer it. Requires GM role.
 
 ---
 
+### `GET /api/sessions/{session_id}/event-log`
+
+Every **verified** event of this session's most recent summarisation, timestamped
+and in chronological order (#568). Requires campaign membership — see the
+visibility note below.
+
+This is the complete counterpart to `sessions.summary`. The summary is composed
+from at most 30 events, because `COMPOSE_SYSTEM_PROMPT` asks for both "3-6
+paragraphs" and (since #423) "every event in the list must be represented", and
+those only agree while a session yields a few dozen. On one measured session the
+local model verified 59 events and compose left 12 out; hosted models verified 84
+to 93 and wrote 10,000-character "summaries" nobody would skim. Capping the prose
+is only acceptable because nothing is lost by it, and this is where the rest of
+them are.
+
+Computed on read from the stored `session_beats` rows rather than rendered once
+and stored, so it cannot drift from the beats the run actually recorded.
+
+**Response `200`:**
+```json
+{
+  "run_id": "uuid | null",
+  "created_at": "datetime | null",
+  "events": [
+    {
+      "timestamp": "00:12:03",
+      "range_label": "00:12:03-00:12:40",
+      "kind": "reveal",
+      "actors": ["Kira"],
+      "summary": "The amphora turned out to be a mimic"
+    }
+  ]
+}
+```
+
+`timestamp` is the first transcript line the event cited — where to go and look,
+not where the model claimed it was. After #333's re-anchoring the two usually
+agree, and where they do not the citation is the value that was checked.
+`range_label` covers the whole event and repeats `timestamp` on both sides for a
+point event. `kind` is one of `combat`, `decision`, `reveal`, `travel`, `social`,
+`other`; treat it as a presentation hint, since anything else the extractor
+returned was normalised to `other`. `actors` is empty for an event with no
+attributable actor, which a client should render as "unclear" rather than as
+nobody.
+
+**Never carries a beat the validator rejected.** That is the whole of the
+difference in audience between this and `summarisation-runs`: a rejected beat's
+`problems` quote transcript content, including a line another member may since
+have had erased, which is why the run detail is GM-only. This endpoint surfaces
+neither the rejected beats nor the run's internals.
+
+**Visibility mirrors the summary's, deliberately.**
+`build_session_response` returns `summary` to every campaign member with no gate
+— unlike `transcript` and `beat_notes`, which it nulls for non-GMs, and unlike
+`content_approved_at`, which gates the Discord repost and the published quotes
+rather than the API read. So this endpoint is member-readable too. A rule that
+showed a player the prose about an event but withheld the line saying when it
+happened would be an accident rather than a policy.
+
+`events: []` with a null `run_id` for a session that was never summarised,
+including every session summarised before beats were persisted (#332); `events:
+[]` with a `run_id` for a run whose every beat failed validation — there *was* a
+summarisation, it just produced nothing anyone could confirm. Either way a client
+should render nothing at all rather than an empty heading. Deliberately not a
+404: "no log" is a fact about the session, and a client that had to catch a
+rejection to learn it could not tell it from a request that went wrong.
+
+---
+
 ### `GET /api/sessions/{session_id}/transcript-qa/speakers`
 
 Per-speaker statistics read from this session's persisted `transcript_segments`

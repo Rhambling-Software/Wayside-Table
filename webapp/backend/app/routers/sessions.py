@@ -37,7 +37,10 @@ from app.models.session import (
 from app.models.session_attendance import RsvpStatus
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
-from app.schemas.session_beat import SummarisationRunResponse
+from app.schemas.session_beat import (
+    SessionEventLogResponse,
+    SummarisationRunResponse,
+)
 from app.schemas.transcript_qa import SpeakerTranscriptStats
 from app.schemas.session import (
     ApplyAttendanceProposalsResponse,
@@ -1647,6 +1650,46 @@ async def get_latest_summarisation_run(
             ),
         )
     return session_beat_service.to_response(run, session.transcript)
+
+
+@router.get(
+    "/sessions/{session_id}/event-log",
+    response_model=SessionEventLogResponse,
+)
+async def get_session_event_log(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> SessionEventLogResponse:
+    """Every verified event of this session's latest summarisation (#568).
+
+    The complete, timestamped counterpart to ``sessions.summary``. The summary is
+    composed from at most 30 events so that "3-6 paragraphs" and "represent every
+    event" stop contradicting each other; this endpoint carries all of them, so
+    nothing a session produced is only ever in a prose paragraph that had room
+    for it.
+
+    **Member-readable, exactly like the summary it sits under.**
+    ``build_session_response`` returns ``summary`` to every campaign member
+    ungated — unlike ``transcript`` and ``beat_notes``, which it nulls for
+    non-GMs, and unlike ``content_approved_at``, which gates nothing on the read
+    path — so this mirrors that and uses ``get_session_for_member``. It is
+    deliberately *not* ``get_session_for_gm`` like ``summarisation-runs``: that
+    endpoint is GM-only because it surfaces unverified beats, whose reasons quote
+    transcript lines, along with the run's internals. This surfaces neither. The
+    log is the same events the summary is made of, in a shape a person can scan,
+    and a rule that showed a player the prose about an event but not the line
+    saying when it happened would be an accident rather than a policy.
+
+    Verified events only, and that is the whole of the difference in audience.
+
+    Returns ``events: []`` rather than 404 for a session with no summarisation
+    run — one recorded before beats were persisted, or one whose every beat
+    failed validation. "No log" is a fact about the session, not an error, and a
+    client that has to catch a rejection to learn it ends up unable to tell it
+    from a request that went wrong.
+    """
+    return await session_beat_service.latest_event_log(db, session.id)
 
 
 @router.get(

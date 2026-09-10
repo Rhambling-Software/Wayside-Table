@@ -87,6 +87,10 @@ vi.mock("../api/sessions.js", () => ({
   // Default: no run recorded, which is what every session summarised before
   // #332 returns. The provenance note is opt-in per test (#358).
   fetchLatestSummarisationRun: vi.fn().mockResolvedValue(null),
+  // Default: no verified events, so the "everything that happened" disclosure
+  // (#568) is opt-in per test and every existing summary test renders exactly
+  // what it did before.
+  fetchSessionEventLog: vi.fn().mockResolvedValue({ run_id: null, created_at: null, events: [] }),
   fetchMyNotes: vi.fn(),
   // RecordingPanel (#386) mounts on every GM session page and asks the server
   // once on mount. Default to a definite "nothing is recording" so the panel
@@ -912,6 +916,129 @@ describe("SessionDetail", () => {
     expect(
       screen.queryByText(/Summarised under a limited configuration/)
     ).not.toBeInTheDocument();
+  });
+
+  // ── Everything that happened, under the summary (#568) ───────────────────
+  //
+  // The summary is composed from at most 30 events so that "3-6 paragraphs" and
+  // #423's "represent every event" stop contradicting each other. That trade is
+  // only acceptable because the rest of them are here, so these tests are about
+  // the log being present, complete and scannable — and about it not appearing
+  // where the summary it belongs to does not.
+
+  const EVENT_LOG = {
+    run_id: "run-1",
+    created_at: "2026-05-02T08:00:00Z",
+    events: [
+      {
+        timestamp: "00:00:25",
+        range_label: "00:00:25-00:00:40",
+        kind: "reveal",
+        actors: ["Kira"],
+        summary: "The amphora turned out to be a mimic",
+      },
+      {
+        timestamp: "00:12:03",
+        range_label: "00:12:03-00:12:03",
+        kind: "travel",
+        actors: ["Kira", "Bramble"],
+        summary: "The party rode north to Halloway Reach",
+      },
+    ],
+  };
+
+  it("keeps the event log collapsed until it is asked for", async () => {
+    sessionsApi.fetchSessionEventLog.mockResolvedValue(EVENT_LOG);
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    // Named with the count, so a GM can tell at a glance whether it is worth
+    // opening — and so a summary that reads thin next to 59 events says so.
+    expect(
+      await screen.findByRole("button", { name: /Everything that happened \(2 events\)/ })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("The amphora turned out to be a mimic")
+    ).not.toBeInTheDocument();
+  });
+
+  it("expands to the timestamped rows, each with the time and who", async () => {
+    sessionsApi.fetchSessionEventLog.mockResolvedValue(EVENT_LOG);
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    const toggle = await screen.findByRole("button", {
+      name: /Everything that happened/,
+    });
+    // A real button, so this is the keyboard path as well as the mouse one.
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const row = (await screen.findByText(/The amphora turned out to be a mimic/)).closest("li");
+    expect(row).toHaveTextContent("00:00:25");
+    expect(row).toHaveTextContent("Kira");
+    expect(
+      screen.getByText(/The party rode north to Halloway Reach/).closest("li")
+    ).toHaveTextContent("Kira, Bramble");
+  });
+
+  it("shows nothing at all when the session has no verified events", async () => {
+    // A session summarised before beats were persisted, or one whose every beat
+    // failed validation. An empty heading would be worse than no heading: it
+    // invites a click that leads nowhere.
+    sessionsApi.fetchSessionEventLog.mockResolvedValue({
+      run_id: null,
+      created_at: null,
+      events: [],
+    });
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    await screen.findByText("The party crossed the bridge.");
+    expect(
+      screen.queryByRole("button", { name: /Everything that happened/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("never asks for a log a viewer has no summary to read it against", async () => {
+    // The visibility rule is the summary's: every campaign member can read it,
+    // and nobody else can reach this page at all. So the viewer who must not see
+    // the log is the one with no summary on the page — and for them the request
+    // is not made, rather than made and its result discarded.
+    sessionsApi.fetchSessionEventLog.mockResolvedValue(EVENT_LOG);
+
+    await renderPage("completed", { summary: null });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(sessionsApi.fetchSessionEventLog).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /Everything that happened/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the log to a player, because the summary is shown to a player", async () => {
+    // Mirrored, not invented: `build_session_response` returns `summary` to
+    // every member ungated, unlike `transcript` and `beat_notes`. Gating the log
+    // on GM role would show a player the prose about an event and withhold the
+    // line saying when it happened.
+    mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "player-2", role: "player", display_name: "Player" },
+    ]);
+    sessionsApi.fetchSessionEventLog.mockResolvedValue(EVENT_LOG);
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Everything that happened/ })
+    );
+    expect(
+      screen.getByText(/The amphora turned out to be a mimic/)
+    ).toBeInTheDocument();
+    // And the GM-only run detail is still not fetched for them (#358).
+    expect(sessionsApi.fetchLatestSummarisationRun).not.toHaveBeenCalled();
   });
 
   // ── Editing a live slate one slot at a time (#371) ─────────────────────────

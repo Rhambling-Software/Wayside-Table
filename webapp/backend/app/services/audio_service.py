@@ -3489,7 +3489,24 @@ async def _summarise_from_beats(
 
     _log_answer_shaped_beats(validations, transcript=transcript, identities=identities)
 
-    rendered = beat_service.render_beats_for_compose(validations)
+    # What the *summary* is written from, which on a long session is a subset of
+    # what the run verified (#568). Everything else keeps the full list: the
+    # record stores every beat, and the event log under the summary renders every
+    # verified one, so capping here narrows the prose and loses nothing.
+    for_compose = beat_service.select_beats_for_compose(validations)
+    # Counted on the verified beats either side, because below the cap
+    # `for_compose` is the whole list — flagged beats included — and comparing
+    # lengths would read that as a selection having happened.
+    selected = sum(1 for result in for_compose if result.ok)
+    if selected < len(valid):
+        log.info(
+            "Summarising from %d of %d verified event(s) — the rest are in the "
+            "session's event log, which renders all of them",
+            selected,
+            len(valid),
+        )
+
+    rendered = beat_service.render_beats_for_compose(for_compose)
     compose_prompt = (
         f"{header}Verified events, in order:\n{rendered}\n\n"
         f"Write the session summary now."
@@ -3532,12 +3549,24 @@ async def _summarise_from_beats(
 
     composed = await recover_dropped_events(
         summary,
-        validations=validations,
+        # The selected list, not the full one (#568). This step asks the model
+        # again for events the first draft left out; handing it events the prompt
+        # deliberately never mentioned would re-request the whole session on the
+        # retry and undo the cap.
+        validations=for_compose,
         compose_prompt=compose_prompt,
         compose=_compose,
     )
     _log_unsupported_sentences(
-        composed, validations=validations, identities=identities, record=record
+        # The full list here, on the other hand. This asks "does the prose name
+        # anyone no verified beat accounts for", and a name from a beat the
+        # selection left out is a real person from this session, not an
+        # invention — so the wider set is the correct allowed set, and the
+        # narrower one would cry wolf.
+        composed,
+        validations=validations,
+        identities=identities,
+        record=record,
     )
     # After the critic, deliberately: the note is this pipeline's own prose, and
     # running a hallucination check over a sentence the pipeline wrote about

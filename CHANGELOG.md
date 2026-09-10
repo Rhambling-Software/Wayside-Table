@@ -12,6 +12,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] A short summary you will actually read, and underneath it,
+  everything that happened** (#568). Long sessions were being summarised badly in
+  two different directions, and both were the same argument: the summariser is
+  asked for three to six paragraphs *and* told to represent every verified event,
+  and on a real 59-event session the local model resolved that by quietly leaving
+  twelve of them out, while the hosted models resolved it by writing ten thousand
+  characters nobody skims. So the summary is now written from the events that
+  carried the session — reveals, decisions, fights and travel first, up to thirty
+  of them, in the order they happened — and every verified event, however many
+  there are, is listed in full under it: "Everything that happened (59 events)",
+  collapsed until you want it, then one timestamped line each saying when, who,
+  and what. That list is built from the checked events themselves rather than
+  written by a model, so nothing in it is a guess and nothing can be dropped from
+  it, and it is there for your players too, exactly like the summary it sits
+  under. Events the validator could not confirm are still yours alone, with the
+  reason, where they always were. A session under thirty events reads exactly as
+  it did before this release.
+
 - **[webapp] You can tell Quest Board what the transcriber calls your
   characters, and it will stop calling them that** (#579). Every character now
   has an "Also heard as" list — the names the transcript gets wrong for them —

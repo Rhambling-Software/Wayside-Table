@@ -2,7 +2,8 @@
 
 For every fixture: build ``SpeakerIdentity`` objects from it, ask the
 provider for beats, validate them in code exactly as the app does
-(``beat_service.validate_beats``), and render the validated beats
+(``beat_service.validate_beats``), narrow them to what the summary is written
+from (``beat_service.select_beats_for_compose``, #568), and render those
 (``beat_service.render_beats_for_compose``). That rendering is handed to the
 provider's ``compose`` step; when compose has nothing to offer (the stub),
 the rendering itself is scored as the "summary" — see README.md for why that
@@ -155,7 +156,12 @@ async def run_fixture(
             beat_validation=None,
         )
 
-    rendered = beat_service.render_beats_for_compose(validations)
+    # The same narrowing the pipeline applies before composing (#568), called
+    # rather than mirrored. A harness that scored the uncapped list would report a
+    # coverage the product does not deliver — and on a fixture under the cap this
+    # is the identity function, so the existing scores are unaffected.
+    for_compose = beat_service.select_beats_for_compose(validations)
+    rendered = beat_service.render_beats_for_compose(for_compose)
 
     compose_prompt = f"{header}Verified events, in order:\n{rendered}\n\nWrite the session summary now."
     with meter_scope(meter):
@@ -172,7 +178,8 @@ async def run_fixture(
         with meter_scope(meter):
             summary = await audio_service.recover_dropped_events(
                 summary,
-                validations=validations,
+                # The selected list, as the pipeline passes it (#568).
+                validations=for_compose,
                 compose_prompt=compose_prompt,
                 compose=provider.compose,
             )

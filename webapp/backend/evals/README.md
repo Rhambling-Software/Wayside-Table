@@ -104,8 +104,12 @@ drops. See `scoring.py` for the exact implementation; this is the summary.
 
 `StubProvider` returns a fixture's canned `stub_beats` verbatim — no
 network, fully deterministic, what CI runs. Those beats go through the real
-`beat_service.validate_beats` and `beat_service.render_beats_for_compose`,
-exactly as the app does. But **there is no model to run the compose step**
+`beat_service.validate_beats`, `beat_service.select_beats_for_compose` and
+`beat_service.render_beats_for_compose`, exactly as the app does. (Every
+fixture here is well under `_COMPOSE_MAX_BEATS`, so the selection is the
+identity function on all of them — a fixture that ever crossed the cap would
+be scoring the capped summary, which is what the product delivers, and the
+event log it is capped against is not scored here at all.) But **there is no model to run the compose step**
 with a stub, so `StubProvider.compose()` returns `None`, and the runner
 falls back to scoring **the validated beat rendering itself** as the
 "summary" — not a composed prose summary.
