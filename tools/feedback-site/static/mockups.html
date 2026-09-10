@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board redesign — round two</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
+  --accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;
+  --good:#2F7D4F;--poor:#A63D3D;
+  --display:"Bricolage Grotesque","Atkinson Hyperlegible",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+    --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40;--good:#6CC08B;--poor:#E07A7A}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body)}
+a{color:var(--accent-ink);text-decoration-thickness:1px;text-underline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(28px,4.5vw,40px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:22px;font-weight:700;margin:0 0 10px}
+p{margin:0 0 .8em;max-width:64ch;color:var(--ink-2)}
+.wrap{max-width:760px;margin:0 auto;padding:36px 22px 90px}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.dek{font-size:18px;max-width:60ch}
+section.block{margin:0 0 40px}
+
+/* mockup link cards */
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+@media (max-width:640px){.cards{grid-template-columns:1fr}}
+a.card{display:block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px 18px;text-decoration:none;color:var(--ink)}
+a.card:hover{border-color:var(--accent)}
+a.card b{font-family:var(--display);font-size:19px;display:block;margin-bottom:4px}
+a.card span{color:var(--ink-2);font-size:14.5px}
+a.card .open{display:block;margin-top:10px;font-family:var(--mono);font-size:12px;color:var(--accent-ink)}
+
+/* form, borrowed from the round-one pages */
+.notice{background:var(--accent-soft);border:1px solid var(--line);border-radius:6px;padding:12px 16px;font-size:15px;margin:14px 0 0}
+.take{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 20px;margin-top:16px}
+.take h3{margin-bottom:10px;font-size:18px}
+.scale{display:flex;gap:6px;flex-wrap:wrap}
+.scale label{flex:1;min-width:90px;border:1px solid var(--line);border-radius:6px;padding:9px 8px;text-align:center;font-size:13.5px;cursor:pointer;background:var(--bg);display:flex;flex-direction:column;gap:2px;align-items:center}
+.scale label input{position:absolute;opacity:0;width:1px;height:1px}
+.scale label span.v{font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+.scale label:has(input:checked){border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.scale label:hover{border-color:var(--accent)}
+textarea,input[type=text]{width:100%;font:inherit;font-size:15.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 11px;margin-top:10px}
+textarea{min-height:64px;resize:vertical}
+.q{margin:16px 0 0}
+.q label.ql{display:block;font-weight:700;margin-bottom:2px;color:var(--ink)}
+.q .hint{font-size:13.5px;color:var(--ink-2)}
+.q .opt{font-family:var(--mono);font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2);font-weight:400}
+.choice{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.choice label{border:1px solid var(--line);border-radius:16px;padding:6px 14px;font-size:14.5px;cursor:pointer;background:var(--bg)}
+.choice label:has(input:checked){border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.choice label input{position:absolute;opacity:0;width:1px;height:1px}
+.namebox{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.namebox>div{flex:1;min-width:220px}
+.namebox input{margin-top:6px}
+.savebar{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--line);padding:12px 18px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:26px -22px -90px;padding-bottom:22px}
+.savebar .status{font-family:var(--mono);font-size:12.5px;color:var(--ink-2);flex:1;min-width:200px}
+.savebar .status.ok{color:var(--good)}
+.savebar .status.bad{color:var(--poor)}
+button.btn{font:inherit;font-size:15px;font-weight:700;padding:9px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="block">
+  <div class="eyebrow">Quest Board · redesign · round two</div>
+  <h1>Two full designs. Which one would you actually use?</h1>
+  <p class="dek">Round one's sketches were too abstract, so this time there are two complete, working-looking screens instead of seven rough ones. Open each, look around for a couple of minutes, then come back here and say which one you'd rather use and why. Most of the questions below are optional — the only things we really need are your name and your pick.</p>
+</header>
+
+<section class="block">
+  <h2>1 · Look at both</h2>
+  <p>Each link opens in a new tab so you don't lose this page. Take your time; there's no wrong way to look.</p>
+  <div class="cards">
+    <a class="card" href="/mockups/a" target="_blank" rel="noopener" id="link-a">
+      <b>A · Book &amp; table</b>
+      <span>The campaign as a book you keep, with the table as one chapter in it.</span>
+      <span class="open">Opens in a new tab ↗</span>
+    </a>
+    <a class="card" href="/mockups/b" target="_blank" rel="noopener" id="link-b">
+      <b>B · Session first</b>
+      <span>The next (or current) session is the first thing you see, every time.</span>
+      <span class="open">Opens in a new tab ↗</span>
+    </a>
+  </div>
+</section>
+
+<section class="block">
+  <h2>2 · Tell us what you think</h2>
+  <div class="notice" id="savenote">Your answers save as you go, under the name you give below, using the key on the link you were sent. Come back on this device any time to change them. If saving is unavailable, a "Copy my answers" button appears instead.</div>
+
+  <form id="fb" onsubmit="return false">
+    <div class="take">
+      <h3>Which would you rather use?</h3>
+      <p class="hint">The one thing we really need from this page.</p>
+      <div class="choice" id="choice">
+        <label><input type="radio" name="choice" value="a"> A · Book &amp; table</label>
+        <label><input type="radio" name="choice" value="b"> B · Session first</label>
+        <label><input type="radio" name="choice" value="both"> Parts of both</label>
+      </div>
+    </div>
+
+    <div class="take">
+      <h3>A · Book &amp; table <span class="q opt" style="margin:0">optional</span></h3>
+      <div class="q"><label class="ql">I could find what I needed</label>
+        <div class="scale">
+          <label><input type="radio" name="rate-a_find" value="1"><span>Not at all</span><span class="v">1</span></label>
+          <label><input type="radio" name="rate-a_find" value="2"><span>Rarely</span><span class="v">2</span></label>
+          <label><input type="radio" name="rate-a_find" value="3"><span>Sometimes</span><span class="v">3</span></label>
+          <label><input type="radio" name="rate-a_find" value="4"><span>Mostly</span><span class="v">4</span></label>
+          <label><input type="radio" name="rate-a_find" value="5"><span>Always</span><span class="v">5</span></label>
+        </div>
+      </div>
+      <div class="q"><label class="ql">I would want to use this at the table</label>
+        <div class="scale">
+          <label><input type="radio" name="rate-a_table" value="1"><span>Not at all</span><span class="v">1</span></label>
+          <label><input type="radio" name="rate-a_table" value="2"><span>Unlikely</span><span class="v">2</span></label>
+          <label><input type="radio" name="rate-a_table" value="3"><span>Maybe</span><span class="v">3</span></label>
+          <label><input type="radio" name="rate-a_table" value="4"><span>Likely</span><span class="v">4</span></label>
+          <label><input type="radio" name="rate-a_table" value="5"><span>Definitely</span><span class="v">5</span></label>
+        </div>
+      </div>
+      <div class="q"><label class="ql" for="comment-a">What worked, what didn't</label><textarea id="comment-a" name="comment-a"></textarea></div>
+    </div>
+
+    <div class="take">
+      <h3>B · Session first <span class="q opt" style="margin:0">optional</span></h3>
+      <div class="q"><label class="ql">I could find what I needed</label>
+        <div class="scale">
+          <label><input type="radio" name="rate-b_find" value="1"><span>Not at all</span><span class="v">1</span></label>
+          <label><input type="radio" name="rate-b_find" value="2"><span>Rarely</span><span class="v">2</span></label>
+          <label><input type="radio" name="rate-b_find" value="3"><span>Sometimes</span><span class="v">3</span></label>
+          <label><input type="radio" name="rate-b_find" value="4"><span>Mostly</span><span class="v">4</span></label>
+          <label><input type="radio" name="rate-b_find" value="5"><span>Always</span><span class="v">5</span></label>
+        </div>
+      </div>
+      <div class="q"><label class="ql">I would want to use this at the table</label>
+        <div class="scale">
+          <label><input type="radio" name="rate-b_table" value="1"><span>Not at all</span><span class="v">1</span></label>
+          <label><input type="radio" name="rate-b_table" value="2"><span>Unlikely</span><span class="v">2</span></label>
+          <label><input type="radio" name="rate-b_table" value="3"><span>Maybe</span><span class="v">3</span></label>
+          <label><input type="radio" name="rate-b_table" value="4"><span>Likely</span><span class="v">4</span></label>
+          <label><input type="radio" name="rate-b_table" value="5"><span>Definitely</span><span class="v">5</span></label>
+        </div>
+      </div>
+      <div class="q"><label class="ql" for="comment-b">What worked, what didn't</label><textarea id="comment-b" name="comment-b"></textarea></div>
+    </div>
+
+    <div class="take">
+      <div class="q" style="margin-top:0"><label class="ql" for="change">If you could change one thing, what? <span class="opt">optional</span></label><textarea id="change" data-q="change"></textarea></div>
+      <div class="q namebox" style="margin-top:18px">
+        <div><label class="ql" for="name">Your name</label><input type="text" id="name" name="name" placeholder="So Ryan knows whose answers these are" autocomplete="name"></div>
+      </div>
+    </div>
+  </form>
+
+  <div class="savebar">
+    <span class="status" id="status">Not saved yet</span>
+    <button class="btn secondary" type="button" id="copybtn" hidden>Copy my answers</button>
+    <button class="btn" type="button" id="savebtn">Save my answers</button>
+  </div>
+</section>
+</div>
+<script>
+(function(){
+  var AUD = "round2";
+  var RATING_KEYS = ["a_find", "a_table", "b_find", "b_table"];
+  var form = document.getElementById('fb');
+  var status = document.getElementById('status');
+  var saveBtn = document.getElementById('savebtn');
+  var copyBtn = document.getElementById('copybtn');
+  var dirty = false, timer = null;
+
+  // The share key rides on the link (?k=…). Keep it on this device so the
+  // page still works after the query string is gone from the address bar.
+  // The mockups themselves need no key at all — only saving the form does.
+  var shareKey = (function(){
+    try{
+      var q = new URLSearchParams(location.search).get('k');
+      if(q){ localStorage.setItem('qb-feedback-key', q); history.replaceState(null, '', location.pathname + location.hash); return q; }
+      return localStorage.getItem('qb-feedback-key') || '';
+    }catch(e){ return ''; }
+  })();
+  function rid(){
+    try{
+      var k = 'qb-feedback-id-' + AUD;
+      var v = localStorage.getItem(k);
+      if(!v){ v = Math.random().toString(36).slice(2,10) + Date.now().toString(36); localStorage.setItem(k, v); }
+      return v;
+    }catch(e){ return 'anon' + Math.random().toString(36).slice(2,10); }
+  }
+  var RID = rid();
+  // The site may be served under a path prefix (…/feedback/mockups); derive
+  // it from where this page lives so the API calls land beside it.
+  var BASE = location.pathname.replace(/\/mockups\/?$/, '');
+  var URL_ONE = BASE + '/api/responses/' + AUD + '/' + RID;
+
+  function collect(){
+    var d = {audience: AUD, name: (form.name.value||'').trim(), ratings:{}, comments:{}, top:[], answers:{}, choice: null, updatedAt: new Date().toISOString(), version: 2};
+    RATING_KEYS.forEach(function(k){
+      var r = form.querySelector('input[name="rate-'+k+'"]:checked');
+      if(r) d.ratings[k] = Number(r.value);
+    });
+    ['a','b'].forEach(function(k){
+      var c = document.getElementById('comment-'+k);
+      if(c && c.value.trim()) d.comments[k] = c.value.trim();
+    });
+    var ch = form.querySelector('input[name="choice"]:checked');
+    if(ch) d.choice = ch.value;
+    form.querySelectorAll('textarea[data-q]').forEach(function(t){ if(t.value.trim()) d.answers[t.getAttribute('data-q')] = t.value.trim(); });
+    return d;
+  }
+  function fill(d){
+    if(!d) return;
+    if(d.name) form.name.value = d.name;
+    RATING_KEYS.forEach(function(k){
+      if(d.ratings && d.ratings[k] != null){ var r = form.querySelector('input[name="rate-'+k+'"][value="'+d.ratings[k]+'"]'); if(r) r.checked = true; }
+    });
+    ['a','b'].forEach(function(k){
+      if(d.comments && d.comments[k]){ var c = document.getElementById('comment-'+k); if(c) c.value = d.comments[k]; }
+    });
+    if(d.choice){ var ch = form.querySelector('input[name="choice"][value="'+d.choice+'"]'); if(ch) ch.checked = true; }
+    Object.keys(d.answers||{}).forEach(function(q){ var t = form.querySelector('textarea[data-q="'+q+'"]'); if(t) t.value = d.answers[q]; });
+  }
+  function setStatus(t, cls){ status.textContent = t; status.className = 'status' + (cls ? ' ' + cls : ''); }
+  async function save(explicit){
+    var d = collect();
+    if(!d.name){ if(explicit){ setStatus('Add your name below so the answers can be saved.', 'bad'); form.name.focus(); } return; }
+    if(!d.choice){ if(explicit){ setStatus('Pick A, B, or parts of both — that\'s the one thing we need.', 'bad'); } return; }
+    if(!shareKey){ setStatus('This link is missing its key, so it cannot save. Ask Ryan for the full link, or use "Copy my answers".', 'bad'); copyBtn.hidden = false; return; }
+    try{
+      var res = await fetch(URL_ONE, {method:'PUT', headers:{'Content-Type':'application/json', 'X-Share-Key': shareKey}, body: JSON.stringify(d)});
+      if(!res.ok){
+        var msg = 'Could not save (' + res.status + ')';
+        try{ var j = await res.json(); if(j && j.detail) msg += ': ' + (typeof j.detail === 'string' ? j.detail : 'check your answers'); }catch(e){}
+        setStatus(msg + '. Use "Copy my answers" if it keeps happening.', 'bad'); copyBtn.hidden = false; return;
+      }
+      dirty = false;
+      var t = new Date();
+      setStatus('Saved ' + t.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) + ' as ' + d.name, 'ok');
+    }catch(e){
+      setStatus('Could not reach the server. Your answers are still here; try Save again in a moment, or "Copy my answers".', 'bad');
+      copyBtn.hidden = false;
+    }
+  }
+  function scheduleSave(){
+    dirty = true;
+    setStatus('Unsaved changes');
+    clearTimeout(timer); timer = setTimeout(function(){ save(false); }, 1500);
+  }
+  form.addEventListener('input', scheduleSave);
+  form.addEventListener('change', scheduleSave);
+  saveBtn.addEventListener('click', function(){ save(true); });
+  copyBtn.addEventListener('click', function(){
+    var d = collect();
+    var lines = ['Quest Board redesign feedback (round two) — ' + (d.name||'(no name)')];
+    lines.push('Would rather use: ' + (d.choice || '(no choice)'));
+    RATING_KEYS.forEach(function(k){ if(d.ratings[k]!=null) lines.push(k + ': ' + d.ratings[k] + '/5'); });
+    ['a','b'].forEach(function(k){ if(d.comments[k]) lines.push(k.toUpperCase() + ' comments: ' + d.comments[k]); });
+    if(d.answers.change) lines.push('Change one thing: ' + d.answers.change);
+    var text = lines.join('\n');
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(function(){ setStatus('Copied. Paste it to Ryan.', 'ok'); }, function(){ window.prompt('Copy this:', text); }); }
+    else { window.prompt('Copy this:', text); }
+  });
+  window.addEventListener('beforeunload', function(e){ if(dirty){ e.preventDefault(); e.returnValue=''; } });
+
+  (async function(){
+    if(!shareKey){ setStatus('This link is missing its key. You can still read and use "Copy my answers".', 'bad'); copyBtn.hidden = false; return; }
+    try{
+      var res = await fetch(URL_ONE, {headers:{'X-Share-Key': shareKey}});
+      if(res.ok){ fill(await res.json()); setStatus('Loaded your earlier answers. Edit and they save again.', 'ok'); }
+      else if(res.status === 403){ setStatus('The key on this link is not accepted. Ask Ryan for a fresh link.', 'bad'); copyBtn.hidden = false; }
+      else { setStatus('Ready. Answers save as you go once you have added your name and a pick.'); }
+    }catch(e){ setStatus('Ready. Answers save as you go once you have added your name and a pick.'); }
+  })();
+})();
+</script>
+</body>
+</html>

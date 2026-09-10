@@ -1,9 +1,10 @@
 """Quest Board redesign feedback site.
 
-A deliberately small service: two static review pages (players, GMs) with a
-form, an admin readout, and a JSON-file store. It exists so that beta testers
-without accounts can answer, and so the owner (and Claude, over SSH) can read
-the answers directly. Nothing here is part of Quest Board itself.
+A deliberately small service: static review pages (round one's players and
+GMs concept pages; round two's two full-scale mockups plus a short reaction
+form) with an admin readout and a JSON-file store. It exists so that beta
+testers without accounts can answer, and so the owner (and Claude, over SSH)
+can read the answers directly. Nothing here is part of Quest Board itself.
 
 Keys, both from the environment:
 
@@ -33,14 +34,23 @@ from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC_DIR = Path(__file__).parent / "static"
 SHARE_KEY = os.environ.get("SHARE_KEY", "")
 ADMIN_KEY = os.environ.get("ADMIN_KEY", "")
-AUDIENCES = ("players", "gms")
+AUDIENCES = ("players", "gms", "round2")
 CONCEPTS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7")
+
+# Round two dropped the eight wireframes for two full-scale mockups (A: "book
+# and table", B: "session first") and asks two ratings per mockup instead of
+# one per concept. Ratings are validated against a per-audience set rather
+# than the single CONCEPTS tuple so an unknown key is still rejected — see
+# ResponseDoc._ratings.
+ROUND2_RATINGS = ("a_find", "a_table", "b_find", "b_table")
+ROUND2_CHOICES = ("a", "b", "both")
+RATING_KEYS_BY_AUDIENCE = {"players": CONCEPTS, "gms": CONCEPTS, "round2": ROUND2_RATINGS}
 RID_RE = re.compile(r"^[a-z0-9]{6,40}$")
 
 app = FastAPI(title="Quest Board feedback", docs_url=None, redoc_url=None, openapi_url=None)
@@ -105,6 +115,10 @@ class ResponseDoc(BaseModel):
     comments: dict[str, str] = Field(default_factory=dict)
     top: list[str] = Field(default_factory=list)
     answers: dict[str, str] = Field(default_factory=dict)
+    # Round two's one required choice: "a", "b", or "both". None for
+    # round-one documents, which never had it; the write endpoint enforces
+    # it is set for audience "round2".
+    choice: str | None = None
     updatedAt: str | None = None
     version: int = 2
 
@@ -117,9 +131,10 @@ class ResponseDoc(BaseModel):
 
     @field_validator("ratings")
     @classmethod
-    def _ratings(cls, v: dict[str, int]) -> dict[str, int]:
+    def _ratings(cls, v: dict[str, int], info: ValidationInfo) -> dict[str, int]:
+        allowed = RATING_KEYS_BY_AUDIENCE.get(info.data.get("audience"), ())
         for k, n in v.items():
-            if k not in CONCEPTS or not 1 <= int(n) <= 5:
+            if k not in allowed or not 1 <= int(n) <= 5:
                 raise ValueError("bad rating")
         return {k: int(n) for k, n in v.items()}
 
@@ -135,9 +150,22 @@ class ResponseDoc(BaseModel):
 
     @field_validator("top")
     @classmethod
-    def _top(cls, v: list[str]) -> list[str]:
+    def _top(cls, v: list[str], info: ValidationInfo) -> list[str]:
+        # Top-two picks only exist for the round-one concept pages; round
+        # two uses `choice` instead.
+        if info.data.get("audience") == "round2":
+            if v:
+                raise ValueError("round2 has no top picks")
+            return v
         if any(k not in CONCEPTS for k in v) or len(v) > 2:
             raise ValueError("bad top picks")
+        return v
+
+    @field_validator("choice")
+    @classmethod
+    def _choice(cls, v: str | None) -> str | None:
+        if v is not None and v not in ROUND2_CHOICES:
+            raise ValueError("bad choice")
         return v
 
 
@@ -164,9 +192,14 @@ def _page(name: str) -> FileResponse:
     return FileResponse(STATIC_DIR / f"{name}.html", media_type="text/html; charset=utf-8")
 
 
+def _asset(*parts: str, media_type: str) -> FileResponse:
+    return FileResponse(STATIC_DIR.joinpath(*parts), media_type=media_type)
+
+
 # GET and HEAD: link previewers and uptime checks probe with HEAD, and a 405
 # there reads as a dead link in some clients.
 PAGE = {"methods": ["GET", "HEAD"], "response_class": HTMLResponse}
+ASSET = {"methods": ["GET", "HEAD"]}
 
 
 @app.api_route("/", **PAGE)
@@ -187,6 +220,39 @@ async def gms() -> FileResponse:
 @app.api_route("/admin", **PAGE)
 async def admin() -> FileResponse:
     return _page("admin")
+
+
+# Round two: two full-scale mockups, opened in their own tab (the CSP sets
+# frame-ancestors 'none', so they are never iframed), plus the landing page
+# that explains the ask and holds the form. None of these require a key —
+# only the write endpoint does — so someone outside the project can open the
+# links cold.
+@app.api_route("/mockups", **PAGE)
+async def mockups_landing() -> FileResponse:
+    return _page("mockups")
+
+
+@app.api_route("/mockups/a", **ASSET, response_class=HTMLResponse)
+async def mockup_a() -> FileResponse:
+    return _asset("mockups", "a-book-and-table.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/mockups/b", **ASSET, response_class=HTMLResponse)
+async def mockup_b() -> FileResponse:
+    return _asset("mockups", "b-session-first.html", media_type="text/html; charset=utf-8")
+
+
+# Both mockups link these with the relative paths "shared/kit.css" and
+# "shared/data.js", which resolve here because the mockups themselves are
+# served at /mockups/a and /mockups/b (no trailing slash).
+@app.api_route("/mockups/shared/kit.css", **ASSET)
+async def mockup_kit_css() -> FileResponse:
+    return _asset("mockups", "shared", "kit.css", media_type="text/css; charset=utf-8")
+
+
+@app.api_route("/mockups/shared/data.js", **ASSET)
+async def mockup_data_js() -> FileResponse:
+    return _asset("mockups", "shared", "data.js", media_type="application/javascript; charset=utf-8")
 
 
 @app.api_route("/health", methods=["GET", "HEAD"], response_class=PlainTextResponse)
@@ -215,6 +281,8 @@ async def write_one(
     rate_limit(request)
     if doc.audience != audience:
         raise HTTPException(400, "audience mismatch")
+    if audience == "round2" and doc.choice not in ROUND2_CHOICES:
+        raise HTTPException(400, "choice (a, b, or both) is required")
     p = _path(audience, rid)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -249,12 +317,18 @@ async def export_csv(
     require_admin(x_admin_key, key)
     buf = io.StringIO()
     w = csv.writer(buf)
+    # Round-one columns keep their original names and order so nothing that
+    # already reads this file by position breaks; round-two columns are
+    # appended at the end and left blank on round-one rows (and vice versa).
     w.writerow(["audience", "name", "received_at", *[f"rating_{c}" for c in CONCEPTS],
-                "top_picks", *[f"comment_{c}" for c in CONCEPTS], "q1", "q2", "q3", "q4"])
+                "top_picks", *[f"comment_{c}" for c in CONCEPTS], "q1", "q2", "q3", "q4",
+                "choice", *[f"rating_{k}" for k in ROUND2_RATINGS], "comment_a", "comment_b", "round2_change"])
     for d in _load_all():
         r, c, a = d.get("ratings", {}), d.get("comments", {}), d.get("answers", {})
         w.writerow([d.get("audience"), d.get("name"), d.get("receivedAt"),
                     *[r.get(k, "") for k in CONCEPTS], " ".join(d.get("top", [])),
-                    *[c.get(k, "") for k in CONCEPTS], a.get("q1", ""), a.get("q2", ""), a.get("q3", ""), a.get("q4", "")])
+                    *[c.get(k, "") for k in CONCEPTS], a.get("q1", ""), a.get("q2", ""), a.get("q3", ""), a.get("q4", ""),
+                    d.get("choice") or "", *[r.get(k, "") for k in ROUND2_RATINGS],
+                    c.get("a", ""), c.get("b", ""), a.get("change", "")])
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": "attachment; filename=quest-board-feedback.csv"})

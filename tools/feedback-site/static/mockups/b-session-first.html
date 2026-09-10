@@ -1,0 +1,1118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quest Board v4.4.0 — Design B: Session First</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="shared/kit.css">
+<style>
+/* ── Everything below is local to this mockup. The kit is unchanged. ──── */
+
+/* Page around the frames */
+.page { max-width: 1480px; margin: 0 auto; padding: var(--sp-6) var(--sp-5) var(--sp-7); }
+.page-head { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-6); }
+.page-head__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); }
+.intro { font-family: var(--serif); font-size: var(--step-1); line-height: 1.6; max-width: 72ch; margin: 0; }
+.theme { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: var(--r-2); overflow: hidden; }
+.theme button { appearance: none; border: 0; background: var(--paper-raised); color: var(--ink-soft); font: 500 var(--step--1)/1 var(--sans); padding: .5rem .7rem; cursor: pointer; }
+.theme button + button { border-left: 1px solid var(--rule-strong); }
+.theme button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); }
+.jump a { color: var(--ink-soft); text-decoration: none; }
+.jump a:hover { color: var(--accent); text-decoration: underline; }
+.screen { margin-top: var(--sp-7); padding-top: var(--sp-6); border-top: 1px solid var(--rule); }
+.screen__head { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-5); max-width: 84ch; }
+.screen__head h2 { font-size: var(--step-3); }
+.screen__cap { font-size: var(--step-1); color: var(--ink-soft); margin: 0; }
+.frames--pair { grid-template-columns: 1fr; }
+@media (min-width: 1300px) { .frames--pair { grid-template-columns: minmax(0, 1fr) 390px; align-items: start; } }
+.foot { margin-top: var(--sp-7); padding-top: var(--sp-5); border-top: 1px solid var(--rule); color: var(--ink-faint); font-size: var(--step--1); max-width: 84ch; }
+
+/* App shell inside a frame */
+.app { min-height: 100%; display: flex; flex-direction: column; }
+.chrome { position: sticky; top: 0; z-index: 5; }
+.chrome .appbar { position: static; }
+.appbar .btn--sm { padding: .35rem .5rem; }
+.switcher { font-weight: 600; color: var(--ink); }
+.app--phone .appbar { padding: var(--sp-3); }
+.app--phone .appbar__brand { font-size: var(--step-0); }
+
+/* The Now bar: one line, state + the one action */
+.nowbar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--accent-soft); border-bottom: 1px solid var(--rule); min-height: 2.75rem; }
+.nowbar .label { color: var(--accent-ink); }
+.nowbar__text { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nowbar__sub { color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nowbar--live { background: var(--live-soft); }
+.nowbar--live .label { color: var(--live); }
+.nowbar--review { background: var(--warn-soft); }
+.nowbar--review .label { color: var(--warn); }
+.app--phone .nowbar { padding: var(--sp-2) var(--sp-3); gap: var(--sp-2); font-size: var(--step--1); }
+.app--phone .nowbar .label { display: none; }
+.app--phone .nowbar .btn { flex: none; }
+
+/* Session strip */
+.strip-wrap { display: flex; align-items: stretch; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.strip { display: flex; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); overflow-x: auto; scrollbar-width: thin; flex: 1; min-width: 0; }
+.app--phone .strip { padding: var(--sp-3); }
+.strip__arrow { appearance: none; border: 0; border-right: 1px solid var(--rule); background: var(--paper-raised); color: var(--ink-soft); font: 600 var(--step-0)/1 var(--sans); padding: 0 var(--sp-3); cursor: pointer; flex: none; }
+.strip__arrow:last-child { border-right: 0; border-left: 1px solid var(--rule); }
+.strip__chip { flex: none; display: grid; gap: 2px; padding: .4rem .65rem; border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); color: var(--ink-soft); font: 500 var(--step--1)/1.2 var(--sans); cursor: pointer; text-align: left; min-width: 4.75rem; }
+.strip__chip:hover { border-color: var(--ink-faint); }
+.strip__n { font-weight: 600; color: var(--ink); font-size: var(--step-0); }
+.strip__title { font-weight: 500; color: var(--ink-soft); }
+.strip__state { color: var(--ink-faint); }
+.strip__chip[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.strip__chip[aria-current="true"] .strip__state { color: var(--accent-ink); }
+.strip__chip--cancelled { background: transparent; }
+.strip__chip--cancelled .strip__n { color: var(--ink-faint); text-decoration: line-through; }
+.strip__chip--live .strip__state, .strip__chip--live[aria-current="true"] .strip__state { color: var(--live); font-weight: 600; }
+.strip__chip--live[aria-current="true"] { border-color: var(--live); background: var(--live-soft); box-shadow: inset 0 0 0 1px var(--live); }
+.strip__chip--review .strip__state, .strip__chip--review[aria-current="true"] .strip__state { color: var(--warn); font-weight: 600; }
+.strip__chip--review[aria-current="true"] { border-color: var(--warn); background: var(--warn-soft); box-shadow: inset 0 0 0 1px var(--warn); }
+.strip__chip--ghost { border-style: dashed; background: transparent; color: var(--ink-faint); }
+.strip__chip--ghost .strip__n { color: var(--ink-faint); font-weight: 500; }
+
+/* Session header and phase tabs */
+.shead { padding: var(--sp-5) var(--sp-5) 0; display: grid; gap: var(--sp-2); }
+.app--phone .shead { padding: var(--sp-4) var(--sp-3) 0; }
+.shead__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.shead h1 { font-size: var(--step-3); }
+.app--phone .shead h1 { font-size: var(--step-2); }
+.shead__untitled { font-style: italic; font-weight: 400; color: var(--ink-faint); }
+.tabs { display: flex; gap: var(--sp-1); padding: var(--sp-3) var(--sp-5) 0; border-bottom: 1px solid var(--rule); }
+.tab { appearance: none; background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; padding: var(--sp-2) var(--sp-3) var(--sp-3); display: grid; gap: 2px; text-align: left; cursor: pointer; color: var(--ink-soft); font: 600 var(--step-1)/1.2 var(--sans); }
+.tab:hover { color: var(--ink); }
+.tab__sub { font: 500 var(--step--1)/1.2 var(--sans); color: var(--ink-faint); }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab[aria-selected="true"] .tab__sub { color: var(--accent); }
+.tab__sub--live { color: var(--live) !important; }
+.app--phone .tabs { padding: var(--sp-3) var(--sp-3) 0; gap: 0; border-bottom: 0; }
+.app--phone .tab { flex: 1; margin: 0; border: 1px solid var(--rule-strong); border-radius: 0; text-align: center; justify-items: center; padding: var(--sp-2) var(--sp-1); font-size: var(--step-0); }
+.app--phone .tab + .tab { border-left: 0; }
+.app--phone .tab:first-child { border-radius: var(--r-2) 0 0 var(--r-2); }
+.app--phone .tab:last-child { border-radius: 0 var(--r-2) var(--r-2) 0; }
+.app--phone .tab[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent-ink); }
+.app--phone .tab[aria-selected="true"] .tab__sub { color: var(--accent-ink); }
+
+/* Bodies and columns */
+.body { padding: var(--sp-5); display: grid; gap: var(--sp-5); align-content: start; flex: 1; }
+.app--phone .body { padding: var(--sp-4) var(--sp-3); gap: var(--sp-4); }
+.cols { display: grid; gap: var(--sp-5); align-items: start; }
+.cols-7-5 { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+.cols-home { grid-template-columns: minmax(0, 1fr) 320px; }
+.cols-play { grid-template-columns: 320px minmax(0, 1fr); }
+.cols-review { grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); }
+.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cols-prep { grid-template-columns: 220px minmax(0, 1fr) 300px; }
+.sec { display: grid; gap: var(--sp-3); align-content: start; }
+.sec__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.sec__head .row { flex-wrap: wrap; }
+.h-sm { font-size: var(--step-1); }
+.tight { margin: 0; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.list--rows > li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--rule); }
+.list--rows > li:first-child { border-top: 0; padding-top: 0; }
+.pill-note { font-size: var(--step--1); color: var(--ink-faint); }
+textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
+.field--search { padding-left: 2.1rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23857e6c' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: .7rem center; }
+.chip--muted { border-style: dashed; color: var(--ink-faint); }
+.chip--good { background: transparent; border-color: var(--good); color: var(--good); }
+
+/* Home */
+.week-card { padding: var(--sp-5); display: grid; gap: var(--sp-3); }
+.app--phone .week-card { padding: var(--sp-4); }
+.week-card__camp { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.week-card__camp h3 { font-size: var(--step-1); }
+.week-card__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.week-card__title h4 { font-size: var(--step-3); }
+.app--phone .week-card__title h4 { font-size: var(--step-2); }
+.when { display: grid; gap: var(--sp-1); }
+.when strong { font-weight: 600; }
+.dots { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.dots span { display: inline-flex; align-items: center; gap: .35rem; }
+.rsvp { display: inline-flex; border-radius: var(--r-2); overflow: hidden; border: 1px solid var(--rule-strong); }
+.rsvp .btn { border: 0; border-radius: 0; }
+.rsvp .btn + .btn { border-left: 1px solid var(--rule-strong); }
+.rsvp .btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.rsvp--yes .btn[aria-pressed="true"] { background: var(--good); }
+.rsvp--maybe .btn[aria-pressed="true"] { background: var(--warn); }
+.rsvp--no .btn[aria-pressed="true"] { background: var(--live); }
+.needs > li { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-1) var(--sp-3); align-items: center; }
+.needs__what { font-weight: 600; }
+.needs__ctx { color: var(--ink-faint); font-size: var(--step--1); grid-column: 1; }
+.needs > li .btn { grid-column: 2; grid-row: 1 / span 2; }
+.recent > li { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-1) var(--sp-3); align-items: center; }
+.recent__t { font-weight: 600; }
+.recent__l { color: var(--ink-soft); grid-column: 1; }
+.recent > li .btn { grid-column: 2; grid-row: 1 / span 2; }
+.camps > li { display: flex; align-items: center; gap: var(--sp-3); }
+.camps__meta { color: var(--ink-faint); font-size: var(--step--1); }
+
+/* Roster */
+.roster { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.roster li { display: flex; align-items: center; gap: var(--sp-3); }
+.roster__name { display: grid; line-height: 1.25; }
+.roster__name small { font-size: var(--step--1); color: var(--ink-faint); }
+.roster__ans { margin-left: auto; color: var(--ink-soft); font-size: var(--step--1); white-space: nowrap; }
+.roster__ans--yes { color: var(--good); }
+.roster__ans--no { color: var(--live); }
+.roster__ans--maybe { color: var(--warn); }
+
+/* Prep sheet inside Plan */
+.prep-sheet { padding: 0; overflow: hidden; }
+.prep-sheet > summary { list-style: none; cursor: pointer; padding: var(--sp-4); display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; background: var(--paper-sunk); }
+.prep-sheet > summary::-webkit-details-marker { display: none; }
+.prep-sheet > summary .grow h3 { font-size: var(--step-1); }
+.prep-sheet__hint { font-size: var(--step--1); color: var(--ink-faint); }
+.prep-sheet[open] > summary { border-bottom: 1px solid var(--rule); }
+.prep-sheet__body { padding: var(--sp-4); display: grid; gap: var(--sp-4); }
+.beats { margin: 0; padding-left: 1.4rem; display: grid; gap: var(--sp-2); }
+.beats li::marker { color: var(--ink-faint); font-weight: 600; }
+
+/* Reference (rules & bestiary) results */
+.ref { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); }
+.ref__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ref__kind { font: 600 var(--step--1)/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); background: var(--accent-soft); padding: .3rem .45rem; border-radius: var(--r-1); }
+.ref__kind--wiki { color: var(--warn); background: var(--warn-soft); }
+.ref__stats { font: var(--step--1)/1.5 var(--mono); color: var(--ink-soft); }
+.ref__src { font-size: var(--step--1); color: var(--ink-faint); }
+.ref .spread { flex-wrap: wrap; }
+.ref .btn { white-space: nowrap; }
+.ref__trait { font-size: var(--step--1); color: var(--ink-faint); border: 1px solid var(--rule); border-radius: 999px; padding: .1rem .45rem; }
+.results { display: grid; gap: var(--sp-2); }
+.results__empty { color: var(--ink-faint); padding: var(--sp-2) 0; }
+
+/* Play: recording, shelf, table */
+.clock { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+.clock--big { font-size: var(--step-3); letter-spacing: .02em; }
+.spot { padding: var(--sp-5); display: grid; gap: var(--sp-3); border-width: 2px; }
+.spot h3 { font-size: var(--step-3); }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-3); }
+.scard { display: grid; gap: var(--sp-2); align-content: start; }
+.scard h4 { font-size: var(--step-1); }
+.scard__line { color: var(--ink-soft); font-size: var(--step--1); line-height: 1.45; }
+.scard__foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); }
+.tcard { padding: var(--sp-4); display: grid; gap: var(--sp-2); }
+.tcard h3 { font-size: var(--step-2); }
+.thead { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); background: var(--table-raised); border-bottom: 1px solid var(--table-rule); }
+.thead__t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.playhold { padding: var(--sp-5); display: grid; gap: var(--sp-3); justify-items: start; }
+
+/* Table surface: additions the kit does not cover, dark in both themes */
+.tablemode { --accent-t: #6fbcae; --accent-t-soft: rgba(111,188,174,.14); --accent-t-ink: #a8ded3; --live-t: #e4795f; }
+.tablemode .faint, .tablemode .scard__line, .tablemode .roster__ans, .tablemode .ref__stats, .tablemode .ref__src, .tablemode .roster__name small { color: var(--table-soft); }
+.tablemode .field { background-color: var(--table-bg); border-color: var(--table-rule); color: var(--table-ink); }
+.tablemode .field::placeholder { color: var(--table-soft); }
+.tablemode .chip--on { border-color: var(--accent-t); color: var(--accent-t-ink); background: var(--accent-t-soft); }
+.tablemode .chip--live { border-color: var(--live-t); color: var(--live-t); background: rgba(228,121,95,.12); }
+.tablemode .dot--live { background: var(--live-t); }
+.tablemode .dot--yes { background: #7fbd88; }
+.tablemode .dot--maybe { background: #d9a75a; }
+.tablemode .dot--no { background: var(--live-t); }
+.tablemode .who__disc { background: #17322e; color: var(--accent-t-ink); }
+.tablemode .spot { border-color: var(--accent-t); }
+.tablemode .scard--shown { border-color: var(--accent-t); }
+.tablemode .ref__kind { background: var(--accent-t-soft); color: var(--accent-t-ink); }
+.tablemode .ref__trait { border-color: var(--table-rule); color: var(--table-soft); }
+.tablemode .btn--ghost { color: var(--accent-t-ink); }
+.tablemode .btn:hover { border-color: var(--table-soft); }
+.tablemode .roster__ans--yes { color: #7fbd88; }
+.tablemode .roster__ans--maybe { color: #d9a75a; }
+.tablemode .roster__ans--no { color: var(--live-t); }
+.tablemode a { color: var(--accent-t-ink); }
+.tablemode :focus-visible { outline-color: var(--accent-t); }
+.tablemode .field--search { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3adbb' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); }
+
+/* Review */
+.steps { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.step { display: inline-flex; align-items: center; gap: .4rem; font: 500 var(--step--1)/1 var(--sans); padding: .35rem .6rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--ink-soft); background: var(--paper-raised); }
+.step--done { color: var(--good); border-color: var(--good); }
+.step--ready { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); font-weight: 600; }
+.step--wait { color: var(--ink-faint); border-style: dashed; }
+.summary { padding: var(--sp-5); }
+.summary .prose { max-width: 64ch; }
+.app--phone .prose { font-size: var(--step-1); }
+.events-wrap { display: grid; gap: var(--sp-3); }
+.events-filter { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.events-filter .chip { cursor: pointer; }
+.events-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.quote { font-family: var(--serif); font-size: var(--step-1); line-height: 1.45; font-style: italic; }
+.quote__who { font-family: var(--sans); font-style: normal; font-size: var(--step--1); color: var(--ink-faint); }
+.hl > li { display: grid; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: 1px solid var(--rule); }
+.hl > li:first-child { border-top: 0; padding-top: 0; }
+.hl__acts { display: flex; gap: var(--sp-2); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; }
+.kv dt { color: var(--ink-faint); font-size: var(--step--1); padding-top: .15rem; }
+.kv dd { margin: 0; }
+
+/* Prep tools */
+.banner { background: var(--accent-soft); border: 1px solid var(--accent); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; color: var(--accent-ink); }
+.palette { display: grid; gap: 2px; align-content: start; }
+.palette__item { appearance: none; text-align: left; background: none; border: 0; border-radius: var(--r-2); padding: var(--sp-2) var(--sp-3); font: 500 var(--step-0)/1.3 var(--sans); color: var(--ink-soft); cursor: pointer; display: grid; gap: 1px; }
+.palette__item:hover { background: var(--paper-sunk); color: var(--ink); }
+.palette__item[aria-current="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.palette__hint { font-size: var(--step--1); color: var(--ink-faint); }
+.palette__item[aria-current="true"] .palette__hint { color: var(--accent-ink); opacity: .8; }
+.subtools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.subtools .chip { cursor: pointer; }
+.out { font-family: var(--serif); font-size: var(--step-1); line-height: 1.55; }
+.hist > li { display: flex; justify-content: space-between; gap: var(--sp-3); align-items: baseline; }
+.hist__t { color: var(--ink-faint); font-size: var(--step--1); white-space: nowrap; }
+
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div class="page-head__row">
+      <span class="label">Quest Board v4.4.0 · design B of 2</span>
+      <div class="theme" role="group" aria-label="Colour theme">
+        <button type="button" data-theme="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-theme="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+    <h1>Session First</h1>
+    <p class="intro">This design treats a game night as the thing you open, not the campaign. The app starts on <em>this week</em>, and every session is one page with three parts — Plan, Play and Review — that you move through in the order the evening actually happens. A short bar under the title stays with you on every page and names the one thing the group wants from you right now, and a row of session chips across the top of each campaign page lets you flick back through the whole story. As you look, ask two things: do you always know which part of the evening you are in, and does the list of checked events beside the write-up make the recap more trustworthy, or just longer?</p>
+    <nav class="jump" aria-label="Screens">
+      <a href="#s1">1 · Home</a><a href="#s2">2 · Plan</a><a href="#s3">3 · Play</a><a href="#s4">4 · Review</a><a href="#s5">5 · Prep tools</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="screen" id="s1" aria-labelledby="h1">
+      <div class="screen__head">
+        <span class="label">Screen 1</span>
+        <h2 id="h1">Home — this week</h2>
+        <p class="screen__cap">Look at the one large card per campaign: it says when, who is coming, and the single thing it wants from you, and nothing else on the page competes with that button.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-home_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Ines, who plays Nix Tallow</div><div class="frame__box" id="frame-home_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s2" aria-labelledby="h2">
+      <div class="screen__head">
+        <span class="label">Screen 2</span>
+        <h2 id="h2">The session — Plan</h2>
+        <p class="screen__cap">Look at the strip of sessions and the Now bar above the page, the three phases across the top, and on the desktop the GM's prep sheet opening inside Plan rather than on a page of its own. The tabs work, and so do the chips in the strip.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-plan_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Ines, who plays Nix Tallow</div><div class="frame__box" id="frame-plan_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s3" aria-labelledby="h3">
+      <div class="screen__head">
+        <span class="label">Screen 3</span>
+        <h2 id="h3">The session — Play, in progress</h2>
+        <p class="screen__cap">Look at the desktop, which is Dana's split view — recording and rules lookup on the left, the shelf and the reveal button on the right — and the phone, which is what a player sees lying flat on the table.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-play_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Ines, who plays Nix Tallow</div><div class="frame__box" id="frame-play_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s4" aria-labelledby="h4">
+      <div class="screen__head">
+        <span class="label">Screen 4</span>
+        <h2 id="h4">The session — Review</h2>
+        <p class="screen__cap">Look at the recap on the left and, beside it, the checked list of events it was written from (beneath it on a phone). The desktop is the morning after, before Dana has approved anything; the phone is a player reading it once she has.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-review_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Ines, who plays Nix Tallow</div><div class="frame__box" id="frame-review_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s5" aria-labelledby="h5">
+      <div class="screen__head">
+        <span class="label">Screen 5</span>
+        <h2 id="h5">Prep tools</h2>
+        <p class="screen__cap">Look at the campaign-wide generators as one palette, with rules and bestiary lookup as a tool in its own right. The sheet for a particular session is deliberately not here — it lives in that session's Plan tab, and the banner points you there.</p>
+      </div>
+      <div class="frames">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-prep_desk"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Everything shown is invented sample data: no real campaign, person or transcript appears. Both designs render the same campaign from the same file, so any difference you see is a difference of design, not of content.</p>
+  </footer>
+</div>
+
+<script src="shared/data.js"></script>
+<script>
+(function () {
+  'use strict';
+  const QB = window.QB;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const sess = (n) => QB.sessions.find((s) => s.n === n);
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+  /* Who is looking. Desktop frames are the GM; phone frames are the player who answered "maybe". */
+  const P_ME = QB.party.find((p) => p.rsvp === 'maybe');
+  const ME = {
+    gm: { name: QB.gm.name, initial: QB.gm.initial },
+    player: { name: P_ME.player, initial: P_ME.player.charAt(0), char: P_ME.char },
+  };
+
+  /* Session states. The sample data holds the calendar; the world of each screen overrides two chips. */
+  const STATE = {
+    played:    { label: 'Played',       chip: '' },
+    cancelled: { label: 'Cancelled',    chip: 'chip--muted' },
+    confirmed: { label: 'Confirmed',    chip: 'chip--on' },
+    live:      { label: 'In progress',  chip: 'chip--live' },
+    review:    { label: 'Review ready', chip: 'chip--warn' },
+  };
+  function stateOf(n, world) {
+    if (world === 'live' && n === QB.next.n) return 'live';
+    if (world === 'review' && n === QB.last.n) return 'review';
+    return sess(n).state;
+  }
+  const stateChip = (st) => `<span class="chip ${STATE[st].chip}">${st === 'live' ? '<span class="dot dot--live"></span>' : ''}${STATE[st].label}</span>`;
+  const sTitle = (n) => { const s = sess(n); return s.title ? `“${s.title}”` : `Session ${n}`; };
+
+  /* Rules & bestiary lookup. Content packs shipped this week; the sample campaign
+   * carries no reference records, so a handful live here. All invented. */
+  const PACKS = [
+    { name: 'Pathfinder 2e starter pack', scope: 'instance pack', licence: 'ORC', n: 2140 },
+    { name: 'Amberwake homebrew', scope: 'campaign pack', licence: 'no licence declared', n: 11 },
+  ];
+  const REF = [
+    { kind: 'creature', name: 'Blackfen adder', level: 3, traits: ['animal', 'poison'], summary: 'Lies in standing water and bites once; the venom does the rest while it waits.', stats: 'AC 19 · HP 45 · Perception +12 · Speed 25 ft, swim 25 ft · Bite +12, 1d8+4 plus blackfen venom', pack: 1 },
+    { kind: 'creature', name: 'Marsh hound', level: 2, traits: ['animal'], summary: 'A long-legged fen dog. Loyal, mostly.', stats: 'AC 17 · HP 30 · Perception +9, scent 30 ft · Jaws +10, 1d8+3', pack: 1 },
+    { kind: 'hazard', name: 'Turning tide', level: 4, traits: ['environmental', 'water'], summary: 'The lower gallery floods in two rounds. Anyone still on the low side is swimming.', stats: 'Stealth DC 22 · Disable: Athletics DC 20 to wedge the sluice · 2d6 bludgeoning per round in the surge', pack: 1 },
+    { kind: 'rule', name: 'Persistent damage', level: null, traits: [], summary: 'Damage that keeps coming at the end of each of your turns until a flat check ends it or someone helps.', stats: 'Flat check DC 15 at end of turn · DC 10 with assisted recovery · ends on success', pack: 0 },
+    { kind: 'condition', name: 'Sickened', level: null, traits: [], summary: 'Nauseated: a penalty to everything, and nothing can be willingly swallowed until it passes.', stats: 'Status penalty equal to the value · spend an action retching to attempt a Fortitude save', pack: 0 },
+    { kind: 'action', name: 'Grab an edge', level: null, traits: ['manipulate'], summary: 'A reaction to catch a ledge as you fall or are pushed off it.', stats: 'Reflex save · success: you hang on · critical failure: you fall', pack: 0 },
+    { kind: 'condition', name: 'Encumbered', level: null, traits: [], summary: 'Carrying more than you comfortably can: slower, and clumsy with it.', stats: 'Clumsy 1 · –10 ft to all Speeds (minimum 5 ft)', pack: 0 },
+    { kind: 'spell', name: 'Water breathing', level: 2, traits: ['concentrate', 'manipulate'], summary: 'The targets can breathe underwater for the duration.', stats: 'Range 30 ft · Targets up to 5 creatures · Duration 1 hour', pack: 0 },
+  ];
+  const KIND_LABEL = { creature: 'Creature', rule: 'Rule', condition: 'Condition', action: 'Action', hazard: 'Hazard', spell: 'Spell', item: 'Item' };
+  function lookup(q) {
+    const t = q.trim().toLowerCase();
+    if (!t) return { ref: [], wiki: [] };
+    const hit = (s) => String(s).toLowerCase().includes(t);
+    return {
+      ref: REF.filter((r) => hit(r.name) || hit(r.summary) || r.traits.some(hit) || hit(r.kind)),
+      wiki: QB.wiki.recent.filter((w) => hit(w.title) || hit(w.line) || hit(w.type)),
+    };
+  }
+  function refCard(r, ctx) {
+    const pack = PACKS[r.pack];
+    const primary = ctx === 'play' ? 'Add to shelf' : 'Add to shelf';
+    return `<div class="card ref">
+      <div class="ref__top"><span class="ref__kind">${KIND_LABEL[r.kind]}</span><strong>${esc(r.name)}</strong>${r.level != null ? `<span class="muted">Level ${r.level}</span>` : ''}${r.traits.map((t) => `<span class="ref__trait">${esc(t)}</span>`).join('')}</div>
+      <div>${esc(r.summary)}</div>
+      <div class="ref__stats">${esc(r.stats)}</div>
+      <div class="spread"><span class="ref__src">${esc(pack.name)} · ${pack.scope} · ${esc(pack.licence)}</span><span class="row"><button type="button" class="btn btn--sm">Open</button><button type="button" class="btn btn--sm btn--primary">${primary}</button></span></div>
+    </div>`;
+  }
+  function wikiCard(w) {
+    return `<div class="card ref">
+      <div class="ref__top"><span class="ref__kind ref__kind--wiki">Wiki · ${esc(w.type)}</span><strong>${esc(w.title)}</strong></div>
+      <div class="muted">${esc(w.line)}</div>
+      <div class="spread"><span class="ref__src">${QB.campaign.name} wiki · ${QB.wiki.counts.all} entries</span><span class="row"><button type="button" class="btn btn--sm">Open</button><button type="button" class="btn btn--sm">Pin to shelf</button></span></div>
+    </div>`;
+  }
+  function lookupResults(q, ctx) {
+    const { ref, wiki } = lookup(q);
+    if (!q.trim()) return `<div class="results__empty">Type a creature, a rule, a condition or a wiki entry. ${PACKS.length} packs and the wiki are searched together.</div>`;
+    if (!ref.length && !wiki.length) return `<div class="results__empty">Nothing for “${esc(q)}” in ${PACKS.map((p) => p.name).join(' or ')}, or the wiki.</div>`;
+    return ref.map((r) => refCard(r, ctx)).join('') + wiki.map(wikiCard).join('');
+  }
+  function lookupBox(f, key, ctx, placeholder) {
+    const q = f[key] ?? '';
+    return `<div class="sec">
+      <div class="sec__head"><span class="label">Look up · rules, bestiary, wiki</span><span class="pill-note">${PACKS.length} packs · ${QB.wiki.counts.all} wiki entries</span></div>
+      <input class="field field--search" type="search" value="${esc(q)}" data-lookup="${key}" data-ctx="${ctx}" aria-label="Look up rules, bestiary and wiki" placeholder="${esc(placeholder)}">
+      <div class="results" data-lookup-results="${key}">${lookupResults(q, ctx)}</div>
+    </div>`;
+  }
+
+  /* ── Chrome ─────────────────────────────────────────────────────────── */
+  function appbar(f) {
+    const phone = f.device === 'phone';
+    const who = ME[f.viewer];
+    const inCampaign = f.page !== 'home';
+    const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
+    const switcher = `<button type="button" class="btn btn--ghost btn--sm switcher" aria-haspopup="menu">${inCampaign ? esc(QB.campaign.name) : 'All campaigns'} ▾</button>`;
+    return `<div class="appbar">
+      ${phone && inCampaign ? switcher : brand}
+      ${phone ? '' : switcher}
+      <span class="grow"></span>
+      ${phone ? '' : '<a class="btn btn--ghost btn--sm" href="#">Help</a>'}
+      <span class="who" aria-label="${esc(who.name)}"><span class="who__disc">${who.initial}</span>${phone ? '' : `<span class="muted">${esc(who.name)}</span>`}</span>
+    </div>`;
+  }
+
+  function nowModel(f) {
+    const gm = f.viewer === 'gm';
+    if (f.world === 'live') {
+      const onTable = f.page === 'session' && f.phase === 'play' && (f.device === 'desk' || f.table);
+      return { state: 'live', text: `S${QB.next.n} · tonight`, sub: 'started 8:00 PM', clock: true,
+        action: gm ? (onTable ? 'Stop the recording' : 'Open the table') : (onTable ? 'Leave the table' : 'Open the table'),
+        act: gm ? (onTable ? 'noop' : 'go-play') : (onTable ? 'leave' : 'go-table') };
+    }
+    if (f.world === 'review') {
+      return { state: 'review', text: `S${QB.last.n} · ${sTitle(QB.last.n)}`, sub: 'summary awaiting your approval', action: `Review S${QB.last.n}`, act: 'go-review' };
+    }
+    return { state: 'confirmed', text: `S${QB.next.n} · ${QB.next.when}`, sub: `in ${QB.next.inDays} days · ${QB.next.needs}`,
+      action: gm ? 'Prep this session' : 'Are you in?', act: gm ? 'go-plan' : 'go-plan' };
+  }
+  function nowbar(f) {
+    const m = nowModel(f);
+    const phone = f.device === 'phone';
+    return `<div class="nowbar nowbar--${m.state}" role="region" aria-label="Now">
+      <span class="label">Now</span>
+      ${stateChip(m.state)}
+      <span class="nowbar__text">${m.text}</span>
+      ${m.clock ? `<span class="clock" data-tick>01:42:07</span>` : ''}
+      ${phone ? '' : `<span class="nowbar__sub">${esc(m.sub)}</span>`}
+      <span class="grow"></span>
+      <button type="button" class="btn btn--sm ${m.state === 'confirmed' || m.state === 'review' ? 'btn--primary' : ''}" data-act="${m.act}">${m.action}</button>
+    </div>`;
+  }
+
+  function strip(f) {
+    const list = [...QB.sessions].reverse();
+    const chips = list.map((s) => {
+      const st = stateOf(s.n, f.world);
+      const cur = s.n === f.n;
+      const showTitle = cur && s.title;
+      return `<button type="button" class="strip__chip strip__chip--${st}" data-act="strip" data-v="${s.n}" aria-current="${cur ? 'true' : 'false'}" title="${esc(s.title || 'No title yet')} · ${esc(s.when)}">
+        <span class="strip__n">S${s.n}${showTitle ? ` <span class="strip__title">${esc(s.title)}</span>` : ''}</span>
+        <span class="strip__state">${STATE[st].label}${cur ? ' · ' + esc(s.when) : ''}</span></button>`;
+    }).join('');
+    const ghost = `<span class="strip__chip strip__chip--ghost" aria-hidden="true"><span class="strip__n">S${QB.next.n + 1}</span><span class="strip__state">Schedule it</span></span>`;
+    const arrows = f.device === 'desk';
+    return `<nav class="strip-wrap" aria-label="Sessions in this campaign">
+      ${arrows ? '<button type="button" class="strip__arrow" data-act="scroll" data-v="-1" aria-label="Earlier sessions">←</button>' : ''}
+      <div class="strip" data-strip>${chips}${ghost}</div>
+      ${arrows ? '<button type="button" class="strip__arrow" data-act="scroll" data-v="1" aria-label="Later sessions">→</button>' : ''}
+    </nav>`;
+  }
+
+  /* ── Session page ───────────────────────────────────────────────────── */
+  function sessionHead(f) {
+    const s = sess(f.n);
+    const st = stateOf(f.n, f.world);
+    let meta;
+    if (f.n === QB.next.n) meta = f.world === 'live' ? `Tonight · started 8:00 PM ${QB.campaign.tzLabel}` : `${QB.next.when} ${QB.campaign.tzLabel} · ${QB.next.whenAlt} your time · in ${QB.next.inDays} days`;
+    else if (f.n === QB.last.n) meta = `Played ${QB.last.when} · ran ${QB.last.ran} · ${QB.last.present.length} of ${QB.party.length} characters present`;
+    else meta = st === 'cancelled' ? `Was ${s.when} · cancelled` : `Played ${s.when}`;
+    const title = s.title ? `<h1>${esc(s.title)}</h1>` : `<h1>Session ${s.n} <span class="shead__untitled">no title yet</span></h1>`;
+    return `<div class="shead">
+      <span class="label">Session ${s.n} of ${QB.sessions.length}</span>
+      <div class="shead__row">${title}${stateChip(st)}</div>
+      <div class="muted">${esc(meta)}</div>
+    </div>`;
+  }
+  function tabSubs(f, st) {
+    const s = sess(f.n);
+    if (st === 'live') return { plan: s.when, play: '<span class="tab__sub--live">● Recording · 01:42</span>', review: 'after tonight' };
+    if (st === 'review') return { plan: s.when, play: `${QB.last.ran} recorded`, review: 'awaiting approval' };
+    if (st === 'confirmed') return { plan: f.viewer === 'gm' ? `${QB.next.yes} in · sheet started` : `in ${QB.next.inDays} days`, play: `opens ${s.when.split(' ')[0]} 8 PM`, review: 'after the session' };
+    if (st === 'cancelled') return { plan: 'cancelled', play: 'did not run', review: 'nothing to review' };
+    if (f.n === QB.last.n) return { plan: s.when, play: `${QB.last.ran} recorded`, review: 'recap ready' };
+    return { plan: s.when, play: 'played', review: 'recap' };
+  }
+  function tabs(f) {
+    const st = stateOf(f.n, f.world);
+    const subs = tabSubs(f, st);
+    return `<div class="tabs" role="tablist" aria-label="Session phases">${['plan', 'play', 'review'].map((p) => `
+      <button type="button" role="tab" id="${f.id}-tab-${p}" aria-controls="${f.id}-panel" class="tab" aria-selected="${f.phase === p}" tabindex="${f.phase === p ? 0 : -1}" data-act="tab" data-v="${p}"><span>${cap(p)}</span><span class="tab__sub">${subs[p]}</span></button>`).join('')}
+    </div>`;
+  }
+
+  const ANS = { yes: 'In', maybe: 'Maybe', no: 'Out' };
+  function rosterRows(f, mode) {
+    const rows = [];
+    const gmRow = mode === 'live'
+      ? `<li><span class="dot dot--live"></span><span class="who"><span class="who__disc">${QB.gm.initial}</span><span class="roster__name"><strong>${esc(QB.gm.name)}</strong><small>GM</small></span></span><span class="roster__ans roster__ans--yes">capturing</span></li>`
+      : `<li><span class="dot dot--yes"></span><span class="who"><span class="who__disc">${QB.gm.initial}</span><span class="roster__name"><strong>${esc(QB.gm.name)}</strong><small>GM</small></span></span><span class="roster__ans roster__ans--yes">Running it</span></li>`;
+    rows.push(gmRow);
+    for (const p of QB.party) {
+      const you = f.viewer === 'player' && p === P_ME;
+      const rs = you ? (f.rsvp ?? p.rsvp) : p.rsvp;
+      let ans, dot;
+      if (mode === 'live') {
+        ans = rs === 'yes' ? 'capturing' : rs === 'maybe' ? 'present, silent' : 'not in voice';
+        dot = rs === 'yes' ? 'dot--live' : rs === 'maybe' ? 'dot--maybe' : '';
+      } else { ans = ANS[rs]; dot = `dot--${rs}`; }
+      rows.push(`<li><span class="dot ${dot}"></span><span class="who"><span class="who__disc">${p.initial}</span><span class="roster__name"><strong>${esc(p.char)}</strong><small>${esc(p.player)}${you ? ' · you' : ''} · ${esc(p.pron)} · ${esc(p.cls)}</small></span></span><span class="roster__ans roster__ans--${rs}">${ans}</span></li>`);
+    }
+    return `<ul class="roster">${rows.join('')}</ul>`;
+  }
+  function counts(f) {
+    const c = { yes: 0, maybe: 0, no: 0 };
+    for (const p of QB.party) c[f.viewer === 'player' && p === P_ME ? (f.rsvp ?? p.rsvp) : p.rsvp]++;
+    return `${c.yes} in · ${c.maybe} maybe · ${c.no} out`;
+  }
+  function rsvpControl(f, size) {
+    const cur = f.rsvp ?? P_ME.rsvp;
+    return `<div class="rsvp rsvp--${cur}" role="group" aria-label="Are you in?">${['yes', 'maybe', 'no'].map((v) => `<button type="button" class="btn ${size || ''}" aria-pressed="${cur === v}" data-act="rsvp" data-v="${v}">${cap(v)}</button>`).join('')}</div>`;
+  }
+
+  function whenCard(f) {
+    return `<div class="card sec">
+      <div class="sec__head"><span class="label">When</span><button type="button" class="btn btn--sm">Add to calendar</button></div>
+      <div class="when">
+        <div><strong>${esc(QB.next.when)}</strong> <span class="muted">${QB.campaign.tzLabel} · campaign time</span></div>
+        <div><strong>${esc(QB.next.whenAlt)}</strong> <span class="muted">your time</span></div>
+      </div>
+      <div class="muted">In ${QB.next.inDays} days · every other Monday · Discord voice</div>
+    </div>`;
+  }
+  function rosterCard(f) {
+    const gm = f.viewer === 'gm';
+    return `<div class="card sec">
+      <div class="sec__head"><div class="row"><span class="label">${gm ? "Who's in" : 'Are you in?'}</span><span class="pill-note">${counts(f)}</span></div>${gm ? `<button type="button" class="btn btn--sm">Nudge on Discord · ${esc(QB.next.needs)}</button>` : ''}</div>
+      ${gm ? '' : `<div class="row-wrap">${rsvpControl(f)}<span class="muted">${(f.rsvp ?? P_ME.rsvp) === 'maybe' ? `You said maybe — ${QB.gm.name} plans around it either way.` : (f.rsvp === 'yes' ? 'Good. Nix is in.' : 'Noted. Nix sits this one out.')}</span></div>`}
+      ${rosterRows(f, 'plan')}
+      <div class="pill-note">${esc(QB.companion.name)} comes too — ${esc(QB.companion.what)}.</div>
+    </div>`;
+  }
+  function notesCards(f) {
+    const gm = f.viewer === 'gm';
+    const mine = gm
+      ? 'Do not let them skip the surveyors. Odile should recognise the ledger’s binding before anyone shows her the map.'
+      : 'Ask Dana whether the split-key matches the one the assay office stamped in S11.';
+    const shared = 'We pick up on the shore south of the Halls, the morning after. Level 6 all round — update your sheets before Monday. If Nix cannot make it, Nix is scouting ahead.';
+    return `<div class="card sec">
+      <div class="sec__head"><span class="label">My notes · private</span><span class="pill-note">only you see these</span></div>
+      <textarea class="field" rows="2" aria-label="My private notes">${esc(mine)}</textarea>
+    </div>
+    <div class="card sec">
+      <div class="sec__head"><span class="label">${gm ? 'Shared with the table' : `Notes from ${esc(QB.gm.name)}`}</span><span class="pill-note">${gm ? 'everyone in the campaign sees this' : 'shared with everyone'}</span></div>
+      ${gm ? `<textarea class="field" rows="3" aria-label="Notes shared with the table">${esc(shared)}</textarea>` : `<p class="tight">${esc(shared)}</p>`}
+    </div>`;
+  }
+  function previously(f) {
+    const last = sess(QB.last.n);
+    return `<div class="card sec">
+      <div class="sec__head"><span class="label">Previously on · S${last.n} ${sTitle(last.n)}</span><button type="button" class="btn btn--sm btn--ghost" data-act="goto" data-v="${last.n}:review">Read the recap</button></div>
+      <p class="tight">${esc(last.line)}</p>
+      <div class="row-wrap"><span class="pill-note">Who you met</span>${QB.wiki.recent.slice(0, 4).map((w) => `<a class="chip" href="#" title="${esc(w.type)}">${esc(w.title)}</a>`).join('')}</div>
+    </div>`;
+  }
+  function prepSheet(f) {
+    return `<details class="panel prep-sheet" data-key="prepOpen" ${f.prepOpen ? 'open' : ''}>
+      <summary>
+        <div class="grow"><span class="label">Prep this session · GM</span><h3>S${QB.next.n} prep sheet</h3></div>
+        <span class="chip chip--on">Saved · ${QB.prep.beats.length} beats</span>
+        <span class="prep-sheet__hint">${f.prepOpen ? 'Collapse' : 'Open'}</span>
+      </summary>
+      <div class="prep-sheet__body">
+        <label class="sec"><span class="label">What I want from this session</span><textarea class="field" rows="3">${esc(QB.prep.want)}</textarea></label>
+        <div class="sec">
+          <div class="sec__head"><span class="label">Beats</span><button type="button" class="btn btn--sm">Add a beat</button></div>
+          <ol class="beats">${QB.prep.beats.map((b) => `<li>${esc(b)}</li>`).join('')}</ol>
+        </div>
+        ${lookupBox(f, 'q', 'plan', 'A creature for the road, a rule you keep forgetting, a wiki entry…')}
+        <div class="sec">
+          <div class="sec__head"><span class="label">On the shelf for Monday</span><span class="pill-note">${QB.shelf.length} cards</span></div>
+          <div class="row-wrap">${QB.shelf.map((c) => `<span class="chip" title="${esc(c.type)}">${esc(c.title)}</span>`).join('')}<button type="button" class="btn btn--sm btn--ghost">Open the shelf</button></div>
+        </div>
+        <div class="row-wrap">
+          <button type="button" class="btn btn--primary">Generate the sheet</button>
+          <button type="button" class="btn">Save to Session ${QB.next.n}</button>
+          <span class="pill-note">Grounded in the last 3 sessions and ${QB.wiki.counts.all} wiki entries</span>
+        </div>
+      </div>
+    </details>`;
+  }
+
+  function planBody(f) {
+    const gm = f.viewer === 'gm';
+    if (f.device === 'desk') {
+      return `<div class="cols cols-7-5">
+        <div class="stack">${whenCard(f)}${rosterCard(f)}${notesCards(f)}${previously(f)}</div>
+        <div class="stack">${gm ? prepSheet(f) : previously(f)}</div>
+      </div>`;
+    }
+    return `${whenCard(f)}${rosterCard(f)}${previously(f)}${notesCards(f)}`;
+  }
+
+  /* Play */
+  function shownAt(i, f) {
+    const base = ['8:14 PM', '8:31 PM', '8:52 PM', '9:07 PM', '9:26 PM'];
+    return (f.shownAt && f.shownAt[i]) || base[i % base.length];
+  }
+  function revealed(f) { return f.revealed ?? QB.shelf.map((c) => c.revealed); }
+  function recordingCard(f) {
+    return `<div class="card sec">
+      <div class="spread"><span class="chip chip--live"><span class="dot dot--live"></span>Recording</span><span class="clock clock--big" data-tick>01:42:07</span></div>
+      <div class="muted">Discord voice · started 8:00 PM · each speaker on their own track</div>
+      ${rosterRows(f, 'live')}
+      <button type="button" class="btn btn--block">Stop the recording</button>
+      <div class="pill-note">Stopping ends the session and starts the transcript. You can pause for a break instead.</div>
+    </div>`;
+  }
+  function shelfDesk(f) {
+    const rev = revealed(f);
+    const spotIdx = f.spot != null && !rev[f.spot] ? f.spot : QB.shelf.findIndex((c, i) => !rev[i]);
+    const spot = QB.shelf[spotIdx];
+    const cards = QB.shelf.map((c, i) => {
+      if (i === spotIdx) return '';
+      const on = rev[i];
+      return `<div class="card scard ${on ? 'scard--shown' : ''}">
+        <span class="label">${esc(c.type)}</span><h4>${esc(c.title)}</h4><div class="scard__line">${esc(c.line)}</div>
+        <div class="scard__foot">${on ? `<span class="chip chip--on">Shown · ${shownAt(i, f)}</span><button type="button" class="btn btn--sm btn--ghost" data-act="reveal" data-v="${i}">Hide</button>` : `<button type="button" class="btn btn--sm btn--ghost" data-act="spot" data-v="${i}">Spotlight</button><button type="button" class="btn btn--sm" data-act="reveal" data-v="${i}">Reveal</button>`}</div>
+      </div>`;
+    }).join('');
+    const shown = rev.filter(Boolean).length;
+    return `<div class="stack">
+      <div class="sec__head"><div class="row"><span class="label">Shelf</span><span class="pill-note">${QB.shelf.length} cards · ${shown} shown to the table</span></div><div class="row"><button type="button" class="btn btn--sm">Show on the table screen</button><button type="button" class="btn btn--sm">Add a card</button></div></div>
+      ${spot ? `<div class="card spot">
+        <div class="spread"><span class="label">Spotlight · next to show</span><span class="pill-note">${esc(spot.type)} · ${spot.type === 'NPC' || spot.type === 'Place' ? 'from the wiki' : spot.type === 'Creature' ? 'from Amberwake homebrew' : 'from prep'}</span></div>
+        <h3>${esc(spot.title)}</h3>
+        <p class="tight">${esc(spot.line)}</p>
+        <div class="row-wrap"><button type="button" class="btn btn--primary btn--lg" data-act="reveal" data-v="${spotIdx}">Reveal to the table</button><button type="button" class="btn">Read aloud only</button></div>
+      </div>` : `<div class="card spot"><span class="label">Spotlight</span><h3>Everything is on the table</h3><p class="tight">Add a card, or pull one from the wiki or the bestiary.</p></div>`}
+      <div class="shelf">${cards}</div>
+    </div>`;
+  }
+  function playDesk(f) {
+    return `<div class="tablemode body cols cols-play">
+      <div class="stack">
+        ${recordingCard(f)}
+        <div class="card">${lookupBox(f, 'q', 'play', 'A rule mid-fight, a creature, a condition…')}</div>
+        <div class="card sec"><span class="label">Quick note · for the recap</span><textarea class="field" rows="2" placeholder="Something to remember tomorrow morning"></textarea></div>
+      </div>
+      ${shelfDesk(f)}
+    </div>`;
+  }
+  function tablePhone(f) {
+    const rev = revealed(f);
+    const shown = QB.shelf.map((c, i) => ({ c, i })).filter((x) => rev[x.i]).reverse();
+    const here = [QB.gm.name, ...QB.party.filter((p) => p.rsvp !== 'no').map((p) => (p === P_ME ? 'you' : p.player))];
+    const away = QB.party.filter((p) => p.rsvp === 'no').map((p) => p.player);
+    return `<div class="thead">
+        <span class="dot dot--live"></span><span class="clock" data-tick>01:42:07</span><span class="thead__t">Recording · S${QB.next.n}</span>
+        <span class="grow"></span><button type="button" class="btn btn--sm" data-act="leave">Leave the table</button>
+      </div>
+      <div class="body">
+        <div class="sec">
+          <div class="sec__head"><span class="label">Shown to the table</span><span class="pill-note">${shown.length} so far · newest first</span></div>
+          ${shown.map(({ c, i }) => `<div class="card tcard"><span class="label">${esc(c.type)} · shown ${shownAt(i, f)}</span><h3>${esc(c.title)}</h3><p class="tight">${esc(c.line)}</p></div>`).join('')}
+          <p class="faint tight">${esc(QB.gm.name)} runs the shelf. Everything shown here is in tomorrow’s recap.</p>
+        </div>
+        <div class="sec">
+          <span class="label">Who is here</span>
+          <div class="dots">${here.map((n) => `<span><span class="dot dot--live"></span>${esc(n)}</span>`).join('')}${away.map((n) => `<span class="faint"><span class="dot"></span>${esc(n)} · not tonight</span>`).join('')}</div>
+        </div>
+        <div class="sec">
+          <div class="sec__head"><span class="label">My notes · private</span><span class="pill-note">saved to tonight</span></div>
+          <textarea class="field" rows="4" aria-label="My private notes">The bell on the coast road — Odile did not react to it. Ask about it later.</textarea>
+          <div class="row"><button type="button" class="btn">Save note</button><span class="faint">Saved 9:38 PM</span></div>
+        </div>
+        <button type="button" class="btn btn--block" data-act="leave">Leave the table</button>
+        <p class="faint tight">Leaving takes you back to the session page. Recording carries on.</p>
+      </div>`;
+  }
+  function playPhoneHold(f) {
+    return `<div class="card playhold">
+      <span class="chip chip--live"><span class="dot dot--live"></span>The table is running · <span class="clock" data-tick>01:42:07</span></span>
+      <h3>Session ${QB.next.n} is in progress</h3>
+      <p class="tight muted">${esc(QB.gm.name)} is running the shelf. The table view is full screen — the cards shown so far, who is here, and your notes.</p>
+      <button type="button" class="btn btn--primary btn--lg" data-act="go-table">Open the table</button>
+    </div>`;
+  }
+  function playRest(f) {
+    const s = sess(f.n);
+    const st = stateOf(f.n, f.world);
+    if (st === 'confirmed') return `<div class="card playhold"><span class="label">Play</span><h3>Opens ${esc(s.when)} at 8:00 PM</h3><p class="tight muted">${f.viewer === 'gm' ? 'Start the recording from here on the night; the shelf and rules lookup sit beside it.' : 'On the night this becomes the table: what Dana has shown, who is here, and your notes.'}</p>${f.viewer === 'gm' ? `<div class="row-wrap"><span class="pill-note">On the shelf already:</span>${QB.shelf.map((c) => `<span class="chip">${esc(c.title)}</span>`).join('')}</div>` : ''}</div>`;
+    if (st === 'cancelled') return `<div class="card playhold"><span class="label">Play</span><h3>This session did not run</h3><p class="tight muted">Cancelled before the night. Nothing was recorded.</p></div>`;
+    return `<div class="card playhold"><span class="label">Play</span><h3>Recorded · ${f.n === QB.last.n ? esc(QB.last.ran) : 'a full session'}</h3><p class="tight muted">The table is closed. What was shown that night is in the recap under Review.</p></div>`;
+  }
+
+  /* Review */
+  const KINDS = [['all', 'All'], ['reveal', 'Reveals'], ['decision', 'Decisions'], ['travel', 'Travel'], ['social', 'Social'], ['other', 'Other']];
+  function eventsBlock(f, opts) {
+    const filter = f.evFilter || 'all';
+    const all = QB.events;
+    const shown = all.filter((e) => filter === 'all' || e.kind === filter);
+    const limit = f.evOpen ? shown.length : Math.min(opts.limit, shown.length);
+    const rows = shown.slice(0, limit).map((e) => `<div class="events__row" data-kind="${e.kind}"><span class="events__t">${e.t}</span><span class="events__what">${esc(e.what)} <span class="events__who">— ${esc(e.who)}</span></span></div>`).join('');
+    const countOf = (k) => (k === 'all' ? all.length : all.filter((e) => e.kind === k).length);
+    const chips = KINDS.map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'chip--on' : ''}" data-act="ev-filter" data-v="${k}" aria-pressed="${filter === k}">${l} <span class="tnum">${countOf(k)}</span></button>`).join('');
+    const more = shown.length - limit;
+    const toggle = more > 0
+      ? `<button type="button" class="btn btn--sm" data-act="ev-toggle">Show all ${shown.length} events</button>`
+      : (shown.length > opts.limit ? `<button type="button" class="btn btn--sm btn--ghost" data-act="ev-toggle">Show the first ${opts.limit}</button>` : '');
+    return `<div class="events-wrap">
+      ${opts.filters ? `<div class="events-filter">${chips}</div>` : ''}
+      <div class="events">${rows}</div>
+      <div class="events-foot"><span class="pill-note">${more > 0 ? `${limit} of ${shown.length} · ` : ''}each one traced to the transcript · ${all.length} attributed, 0 failed</span>${toggle}</div>
+    </div>`;
+  }
+  const STEPS = [
+    { n: 'Transcript & summary', s: 'ready', note: 'needs you' },
+    { n: 'Suggested wiki updates', s: 'done', note: '3 waiting in the queue' },
+    { n: 'Storyline', s: 'done' },
+    { n: 'Title ideas', s: 'done', note: '4 for S14' },
+    { n: 'Journal entry', s: 'wait', note: 'on approval' },
+    { n: 'Recap email', s: 'wait', note: 'on approval' },
+  ];
+  function stepsRow() {
+    const done = STEPS.filter((s) => s.s === 'done').length;
+    return `<div class="sec__head"><div class="row"><span class="label">Post-session processing</span><span class="pill-note">${done} of ${STEPS.length} done · the rest wait on your approval</span></div>
+      <div class="steps">${STEPS.map((s) => `<span class="step step--${s.s}">${s.s === 'done' ? '✓' : s.s === 'ready' ? '●' : '○'} ${esc(s.n)}${s.note ? ` <span class="faint">· ${esc(s.note)}</span>` : ''}</span>`).join('')}</div></div>`;
+  }
+  function summaryCard(f) {
+    const gm = f.viewer === 'gm';
+    return `<div class="card summary sec">
+      <div class="sec__head"><div class="row"><span class="label">Summary</span>${gm ? '<span class="chip chip--warn">Awaiting your approval</span>' : `<span class="chip chip--good">Approved by ${esc(QB.gm.name)}</span>`}</div>${gm ? '<div class="row"><button type="button" class="btn btn--sm">Edit</button><button type="button" class="btn btn--sm">Retry</button><button type="button" class="btn btn--sm btn--primary">Approve</button></div>' : ''}</div>
+      <div class="prose">${QB.recap.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
+      <div class="pill-note">Written from the transcript · ${esc(QB.last.ran)} · ${QB.last.present.length} speakers · ${esc(QB.last.absent[0])} absent · <a href="#">Open the transcript</a></div>
+    </div>`;
+  }
+  function highlightsCard(f) {
+    const gm = f.viewer === 'gm';
+    return `<div class="card sec">
+      <div class="sec__head"><span class="label">${gm ? 'Highlights' : 'Lines worth keeping'}</span><span class="pill-note">${gm ? `${QB.quotes.length} waiting` : `${QB.quotes.length} kept`}</span></div>
+      <ul class="list hl">${QB.quotes.map((q) => `<li><span class="quote">“${esc(q.line)}” <span class="quote__who">— ${esc(q.who)}</span></span>${gm ? '<span class="hl__acts"><button type="button" class="btn btn--sm">Approve</button><button type="button" class="btn btn--sm btn--ghost">Discard</button></span>' : ''}</li>`).join('')}</ul>
+    </div>`;
+  }
+  function attendanceCard(f) {
+    const gm = f.viewer === 'gm';
+    const present = QB.party.filter((p) => QB.last.present.includes(p.char));
+    const absent = QB.party.filter((p) => QB.last.absent.includes(p.char));
+    return `<div class="card sec">
+      <div class="sec__head"><span class="label">${gm ? 'Attendance, loot & XP' : 'Loot & XP'}</span>${gm ? '<button type="button" class="btn btn--sm btn--ghost">Award something</button>' : ''}</div>
+      <dl class="kv">
+        ${gm ? `<dt>Present</dt><dd>${present.map((p) => `${esc(p.char)} <span class="faint">· ${esc(p.player)}</span>`).join(', ')}</dd>
+        <dt>Absent</dt><dd>${absent.map((p) => `${esc(p.char)} <span class="faint">· ${esc(p.player)}</span>`).join(', ')}</dd>` : ''}
+        <dt>XP</dt><dd>${QB.last.xp} each</dd>
+        <dt>Loot</dt><dd>${esc(QB.last.loot)}</dd>
+      </dl>
+    </div>`;
+  }
+  function fromSessionCard() {
+    return `<div class="card sec">
+      <div class="sec__head"><span class="label">Also from this session</span></div>
+      <ul class="list list--rows">
+        <li><span class="grow"><strong>3 suggested wiki updates</strong><br><span class="faint">${QB.wiki.recent.slice(0, 3).map((w) => esc(w.title)).join(' · ')}</span></span><button type="button" class="btn btn--sm">Review in the queue</button></li>
+        <li><span class="grow"><strong>4 title ideas for S${QB.next.n}</strong><br><span class="faint">S${QB.next.n} has no title yet</span></span><button type="button" class="btn btn--sm">Pick one</button></li>
+        <li><span class="grow"><strong>Journal entry and recap email</strong><br><span class="faint">drafted, sent when you approve the summary</span></span></li>
+      </ul>
+    </div>`;
+  }
+  function reviewBody(f) {
+    if (f.device === 'desk') {
+      return `${stepsRow()}
+      <div class="cols cols-review">
+        ${summaryCard(f)}
+        <div class="card sec">
+          <div class="sec__head"><div class="row"><span class="label">Verified events</span><span class="pill-note">what the summary was written from</span></div></div>
+          ${eventsBlock(f, { limit: 8, filters: true })}
+        </div>
+      </div>
+      <div class="cols cols-3">${highlightsCard(f)}${attendanceCard(f)}${fromSessionCard()}</div>`;
+    }
+    return `${summaryCard(f)}
+      <div class="card sec">
+        <div class="sec__head"><div class="row"><span class="label">Verified events</span><span class="pill-note">what it was written from</span></div></div>
+        ${eventsBlock(f, { limit: 6, filters: false })}
+      </div>
+      ${highlightsCard(f)}${attendanceCard(f)}
+      <div class="card sec"><div class="sec__head"><span class="label">My notes from that night · private</span></div><p class="tight">The bell on the coast road — Odile did not react to it. Ask about it later.</p></div>`;
+  }
+  function otherSessionBody(f) {
+    const s = sess(f.n);
+    const st = stateOf(f.n, f.world);
+    if (f.phase === 'plan') {
+      if (st === 'cancelled') return `<div class="card playhold"><span class="label">Plan</span><h3>Cancelled</h3><p class="tight muted">Was ${esc(s.when)}. The title carried over to the next session that ran.</p></div>`;
+      return `<div class="card playhold"><span class="label">Plan</span><h3>${esc(s.when)}</h3><p class="tight muted">Played. The roster and notes from before that night are kept here; the sample data carries them for S${QB.next.n} only.</p></div>`;
+    }
+    if (f.phase === 'play') return playRest(f);
+    if (st === 'cancelled') return `<div class="card playhold"><span class="label">Review</span><h3>Nothing to review</h3><p class="tight muted">This session did not run.</p></div>`;
+    return `<div class="card summary sec"><div class="sec__head"><div class="row"><span class="label">Summary</span><span class="chip chip--good">Approved</span></div></div><div class="prose"><p>${esc(s.line)}</p></div><div class="pill-note">The full recap, events and highlights for S${s.n} are on the server; this sample carries them for S${QB.last.n} only.</div></div>`;
+  }
+
+  function sessionPage(f) {
+    const phone = f.device === 'phone';
+    if (phone && f.table && f.world === 'live' && f.n === QB.next.n) {
+      return `<div class="app app--phone tablemode">${tablePhone(f)}</div>`;
+    }
+    let body;
+    const isMain = f.n === QB.next.n || f.n === QB.last.n;
+    if (!isMain) body = otherSessionBody(f);
+    else if (f.phase === 'plan') body = f.n === QB.next.n ? planBody(f) : otherSessionBody(f);
+    else if (f.phase === 'play') {
+      if (f.n === QB.next.n && f.world === 'live') body = f.device === 'desk' && f.viewer === 'gm' ? null : playPhoneHold(f);
+      else body = playRest(f);
+    } else body = f.n === QB.last.n ? reviewBody(f) : otherSessionBody(f);
+    const panelOpen = `<div id="${f.id}-panel" role="tabpanel" aria-labelledby="${f.id}-tab-${f.phase}" class="body">`;
+    const panel = body === null ? playDesk(f).replace('class="tablemode body cols cols-play"', `id="${f.id}-panel" role="tabpanel" aria-labelledby="${f.id}-tab-play" class="tablemode body cols cols-play"`) : `${panelOpen}${body}</div>`;
+    return `<div class="app app--${f.device}">
+      <div class="chrome">${appbar(f)}${nowbar(f)}</div>
+      ${strip(f)}
+      ${sessionHead(f)}
+      ${tabs(f)}
+      ${panel}
+    </div>`;
+  }
+
+  /* ── Home ───────────────────────────────────────────────────────────── */
+  function weekCardAmberwake(f) {
+    const gm = f.viewer === 'gm';
+    const dots = [`<span><span class="dot dot--yes"></span>${esc(QB.gm.name)} <span class="faint">GM</span></span>`]
+      .concat(QB.party.map((p) => { const rs = f.viewer === 'player' && p === P_ME ? (f.rsvp ?? p.rsvp) : p.rsvp; return `<span><span class="dot dot--${rs}"></span>${esc(p.player)}${f.viewer === 'player' && p === P_ME ? ' <span class="faint">you</span>' : ''}</span>`; }));
+    return `<div class="card card--lift week-card">
+      <div class="week-card__camp"><h3>${esc(QB.campaign.name)}</h3><span class="pill-note">${esc(QB.campaign.system)} · ${gm ? 'you run it' : `${esc(QB.gm.name)} runs it`} · ${QB.campaign.members} members</span></div>
+      <div class="week-card__title"><h4>Session ${QB.next.n}</h4>${stateChip('confirmed')}<span class="muted">no title yet</span></div>
+      <div class="when">
+        <div><strong>${esc(QB.next.when)}</strong> <span class="muted">${QB.campaign.tzLabel} · in ${QB.next.inDays} days</span></div>
+        <div><strong>${esc(QB.next.whenAlt)}</strong> <span class="muted">your time</span></div>
+      </div>
+      <div class="dots">${dots.join('')}<span class="pill-note">${counts(f)}</span></div>
+      <div class="muted">Still needed: ${esc(QB.next.needs)}${gm ? ' · a title · the prep sheet is started' : ''}</div>
+      <div class="row-wrap">${gm ? `<button type="button" class="btn btn--primary btn--lg">Prep this session</button>` : rsvpControl(f, 'btn--lg')}<button type="button" class="btn">Open the session</button></div>
+    </div>`;
+  }
+  function weekCardOther(f) {
+    return `<div class="card week-card">
+      <div class="week-card__camp"><h3>${esc(QB.other.name)}</h3><span class="pill-note">${esc(QB.other.system)} · you play · ${QB.other.members} members</span></div>
+      <div class="week-card__title"><h4>Next session</h4><span class="chip chip--warn">Vote open</span></div>
+      <div class="muted">${cap(QB.other.next)} · 4 options on Tuesdays · 2 of ${QB.other.members} have answered · closes Friday</div>
+      <div class="row-wrap"><button type="button" class="btn btn--primary btn--lg">Pick your times</button><button type="button" class="btn">Open the session</button></div>
+    </div>`;
+  }
+  function needsList(f) {
+    const items = QB.needs.filter((n) => f.viewer === 'gm' ? !/Answer for/.test(n.what) : !/wiki/.test(n.what));
+    return `<ul class="list needs">${items.map((n) => `<li><span class="needs__what">${esc(n.what)}</span><button type="button" class="btn btn--sm">${esc(n.cta)}</button><span class="needs__ctx">${esc(n.who)} · ${esc(n.when)}</span></li>`).join('')}</ul>`;
+  }
+  function recently() {
+    const played = QB.sessions.filter((s) => s.state === 'played').slice(0, 2);
+    return `<ul class="list recent">${played.map((s) => `<li><span class="recent__t">S${s.n} “${esc(s.title)}” <span class="faint">· ${esc(QB.campaign.name)} · ${esc(s.when)}</span></span><button type="button" class="btn btn--sm">Read the recap</button><span class="recent__l">${esc(s.line)}</span></li>`).join('')}</ul>`;
+  }
+  function campaignsList(f) {
+    return `<ul class="list camps">
+      <li><span class="who__disc">${QB.campaign.name.charAt(0)}</span><span class="grow"><strong>${esc(QB.campaign.name)}</strong><br><span class="camps__meta">${esc(QB.campaign.system)} · ${f.viewer === 'gm' ? 'GM' : 'player'} · ${QB.sessions.filter((s) => s.state === 'played').length} sessions played</span></span></li>
+      <li><span class="who__disc">${QB.other.name.charAt(0)}</span><span class="grow"><strong>${esc(QB.other.name)}</strong><br><span class="camps__meta">${esc(QB.other.system)} · player · ${QB.other.members} members</span></span></li>
+    </ul>
+    <div class="row-wrap"><button type="button" class="btn btn--sm">New campaign</button><button type="button" class="btn btn--sm">Join with a code</button></div>`;
+  }
+  function homePage(f) {
+    const phone = f.device === 'phone';
+    const needsN = QB.needs.filter((n) => f.viewer === 'gm' ? !/Answer for/.test(n.what) : !/wiki/.test(n.what)).length;
+    if (!phone) {
+      return `<div class="app app--desk">
+        <div class="chrome">${appbar(f)}${nowbar(f)}</div>
+        <div class="body cols cols-home">
+          <div class="stack">
+            <div class="sec__head"><h2 class="h-sm">This week</h2><span class="pill-note">One card per campaign, for the session that matters</span></div>
+            ${weekCardAmberwake(f)}
+            ${weekCardOther(f)}
+            <div class="sec"><div class="sec__head"><h2 class="h-sm">Recently</h2><span class="pill-note">the last recaps across your campaigns</span></div>${recently()}</div>
+          </div>
+          <div class="stack">
+            <div class="card sec"><div class="sec__head"><span class="label">Needs you</span><span class="pill-note">${needsN} things without a card of their own</span></div>${needsList(f)}</div>
+            <div class="card sec"><span class="label">Your campaigns</span>${campaignsList(f)}</div>
+          </div>
+        </div>
+      </div>`;
+    }
+    return `<div class="app app--phone">
+      <div class="chrome">${appbar(f)}${nowbar(f)}</div>
+      <div class="body">
+        <h2 class="h-sm">This week</h2>
+        ${weekCardAmberwake(f)}
+        ${weekCardOther(f)}
+        <div class="card sec"><div class="sec__head"><span class="label">Needs you</span><span class="pill-note">${needsN}</span></div>${needsList(f)}</div>
+        <div class="sec"><div class="sec__head"><h2 class="h-sm">Recently</h2></div>${recently()}</div>
+        <div class="card sec"><span class="label">Your campaigns</span>${campaignsList(f)}</div>
+      </div>
+    </div>`;
+  }
+
+  /* ── Prep tools ─────────────────────────────────────────────────────── */
+  const TOOLS = [
+    { id: 'arcs', name: 'Story arcs', hint: 'arc board · arc suggester' },
+    { id: 'quests', name: 'Quests', hint: 'open threads · beat planner' },
+    { id: 'npcs', name: 'NPCs', hint: 'instant NPC · voice cues' },
+    { id: 'names', name: 'Names', hint: 'by culture, by place' },
+    { id: 'table', name: 'At the table', hint: 'read-aloud · rumours · tables · loot' },
+    { id: 'titles', name: 'Series titles', hint: 'for a session with none' },
+    { id: 'rules', name: 'Rules & bestiary', hint: `${PACKS.length} packs · ${PACKS.reduce((a, p) => a + p.n, 0).toLocaleString()} entries` },
+  ];
+  const SUBTOOLS = ['Read-aloud', 'Rumour mill', 'Random table', 'Loot parcel', 'Instant NPC', 'NPC voice cues'];
+  const GROUND = ['Last 3 sessions', 'Kettlebridge', 'Tidewatch Company', 'The coast road'];
+  function genPanel(title, prompt, out, label) {
+    return `<div class="stack">
+      <div class="sec"><span class="label">${esc(label)}</span><input class="field" value="${esc(prompt)}" aria-label="Prompt"></div>
+      <div class="row-wrap"><button type="button" class="btn btn--primary">Generate</button><span class="pill-note">Grounded in:</span>${GROUND.map((g) => `<span class="chip chip--on">${esc(g)}</span>`).join('')}</div>
+      ${out ? `<div class="card sec">
+        <div class="sec__head"><span class="label">${esc(title)} · just now</span><span class="pill-note">not saved yet</span></div>
+        <div class="out">${esc(out)}</div>
+        <div class="row-wrap"><button type="button" class="btn btn--primary">Save to Session ${QB.next.n} ▾</button><button type="button" class="btn">Add to shelf</button><button type="button" class="btn btn--ghost">Regenerate</button></div>
+      </div>` : `<div class="card"><span class="muted">Nothing generated with this tool yet this week. Output saves to a session by name, which is how it reaches that session’s Plan tab.</span></div>`}
+    </div>`;
+  }
+  function toolPanel(f) {
+    const g = QB.prep.generated;
+    const find = (t) => g.find((x) => x.tool === t);
+    switch (f.tool) {
+      case 'table': return `<div class="subtools" role="group" aria-label="At the table">${SUBTOOLS.map((s, i) => `<span class="chip ${i === 0 ? 'chip--on' : ''}">${s}</span>`).join('')}</div>${genPanel('Read-aloud', 'The coast road at first light: fog, and a bell somewhere ahead', find('Read-aloud').out, 'Describe')}`;
+      case 'names': return genPanel('Names', 'Four Tidewatch surveyors, coastal, not grand', find('Names').out, 'What kind of names');
+      case 'rules': return `<div class="stack">
+        ${lookupBox(f, 'q', 'prep', 'A creature, a rule, a condition, a spell…')}
+        <div class="card sec"><div class="sec__head"><span class="label">Content packs in this campaign</span><button type="button" class="btn btn--sm">Load a pack</button></div>
+          <ul class="list list--rows">${PACKS.map((p) => `<li><span class="grow"><strong>${esc(p.name)}</strong><br><span class="faint">${p.scope} · ${esc(p.licence)} · ${p.n.toLocaleString()} entries</span></span><span class="chip chip--good">Active</span></li>`).join('')}</ul>
+          <p class="pill-note tight">Quest Board ships no game content of its own. Packs are loaded by you or the host, searched locally, and show their licence with every result.</p>
+        </div></div>`;
+      case 'arcs': return genPanel('Arc', 'Where does the Tidewatch Company go once the party reaches Kettlebridge?', null, 'Suggest an arc');
+      case 'quests': return genPanel('Quest', 'A complication on the coast road that is not a fight', null, 'Open thread');
+      case 'npcs': return genPanel('NPC', 'The ferryman at Sallow Reach, who will not take coin', null, 'Instant NPC');
+      case 'titles': return genPanel('Titles', `Session ${QB.next.n}: the coast road, the surveyors, the ferryman`, null, 'Titles for');
+    }
+    return '';
+  }
+  function prepPage(f) {
+    const tool = TOOLS.find((t) => t.id === f.tool);
+    return `<div class="app app--desk">
+      <div class="chrome">${appbar(f)}${nowbar(f)}</div>
+      ${strip(f)}
+      <div class="body">
+        <div class="banner"><span class="grow">Prepping <strong>Session ${QB.next.n}</strong>? The sheet for a session lives in its <strong>Plan</strong> tab — what you want from it, the beats, and what goes on the shelf. These are the campaign-wide tools.</span><button type="button" class="btn btn--sm">Open S${QB.next.n} · Plan</button></div>
+        <div class="cols cols-prep">
+          <nav class="palette" aria-label="Prep tools">${TOOLS.map((t) => `<button type="button" class="palette__item" aria-current="${t.id === f.tool}" data-act="tool" data-v="${t.id}"><span>${esc(t.name)}</span><span class="palette__hint">${esc(t.hint)}</span></button>`).join('')}</nav>
+          <div class="stack">
+            <div class="sec__head"><h2 class="h-sm">${esc(tool.name)} <span class="pill-note">· GM only</span></h2></div>
+            ${toolPanel(f)}
+          </div>
+          <div class="stack">
+            <div class="card sec"><div class="sec__head"><span class="label">Recent output</span><span class="pill-note">this week</span></div>
+              <ul class="list hist">${QB.prep.generated.map((g) => `<li><span><strong>${esc(g.tool)}</strong><br><span class="muted">${esc(g.out.length > 80 ? g.out.slice(0, 78) + '…' : g.out)}</span></span></li>`).join('')}</ul>
+            </div>
+            <div class="card sec"><div class="sec__head"><span class="label">Generation history</span><button type="button" class="btn btn--sm btn--ghost">All</button></div>
+              <ul class="list hist">
+                <li><span>Session prep · S${QB.next.n}</span><span class="hist__t">Tue</span></li>
+                <li><span>Read-aloud · the coast road</span><span class="hist__t">Tue</span></li>
+                <li><span>Random table · surveyors</span><span class="hist__t">Tue</span></li>
+                <li><span>Names · Tidewatch</span><span class="hist__t">Mon</span></li>
+                <li><span>Title ideas · S${QB.last.n}</span><span class="hist__t">9 Sep</span></li>
+                <li><span>Arc suggester · after S${QB.last.n}</span><span class="hist__t">9 Sep</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  /* ── Frames ─────────────────────────────────────────────────────────── */
+  const frames = {
+    home_desk:    { page: 'home', device: 'desk', viewer: 'gm', world: 'week' },
+    home_phone:   { page: 'home', device: 'phone', viewer: 'player', world: 'week' },
+    plan_desk:    { page: 'session', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, phase: 'plan', prepOpen: true, q: 'blackfen' },
+    plan_phone:   { page: 'session', device: 'phone', viewer: 'player', world: 'week', n: QB.next.n, phase: 'plan' },
+    play_desk:    { page: 'session', device: 'desk', viewer: 'gm', world: 'live', n: QB.next.n, phase: 'play', q: 'persistent damage' },
+    play_phone:   { page: 'session', device: 'phone', viewer: 'player', world: 'live', n: QB.next.n, phase: 'play', table: true },
+    review_desk:  { page: 'session', device: 'desk', viewer: 'gm', world: 'review', n: QB.last.n, phase: 'review', evOpen: true },
+    review_phone: { page: 'session', device: 'phone', viewer: 'player', world: 'after', n: QB.last.n, phase: 'review', evOpen: false },
+    prep_desk:    { page: 'prep', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, tool: 'table', q: 'adder' },
+  };
+  function pageFor(f) {
+    if (f.page === 'home') return homePage(f);
+    if (f.page === 'prep') return prepPage(f);
+    return sessionPage(f);
+  }
+  function centreStrip(box) {
+    const st = box.querySelector('[data-strip]');
+    const cur = st && st.querySelector('[aria-current="true"]');
+    if (!st || !cur) return;
+    st.scrollLeft = cur.offsetLeft - st.clientWidth / 2 + cur.offsetWidth / 2;
+  }
+  function render(id, focusSel) {
+    const f = frames[id]; f.id = id;
+    const box = document.getElementById('frame-' + id);
+    const top = box.scrollTop;
+    box.innerHTML = pageFor(f);
+    box.scrollTop = top;
+    centreStrip(box);
+    box.querySelectorAll('details[data-key]').forEach((d) => d.addEventListener('toggle', () => { f[d.dataset.key] = d.open; const h = d.querySelector('.prep-sheet__hint'); if (h) h.textContent = d.open ? 'Collapse' : 'Open'; }));
+    if (focusSel) { const el = box.querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
+  }
+  function defaultPhase(f) {
+    const st = stateOf(f.n, f.world);
+    return st === 'live' ? 'play' : (st === 'confirmed' ? 'plan' : 'review');
+  }
+  function act(id, name, v, target) {
+    const f = frames[id];
+    switch (name) {
+      case 'tab': f.phase = v; f.table = false; render(id, `[role="tab"][aria-selected="true"]`); break;
+      case 'strip': f.n = Number(v); f.phase = defaultPhase(f); f.table = false; render(id, `[data-act="strip"][aria-current="true"]`); break;
+      case 'goto': { const [n, p] = v.split(':'); f.n = Number(n); f.phase = p; f.table = false; render(id); break; }
+      case 'scroll': { const st = target.closest('.strip-wrap').querySelector('[data-strip]'); st.scrollBy({ left: 240 * Number(v), behavior: 'smooth' }); break; }
+      case 'rsvp': f.rsvp = v; render(id, `[data-act="rsvp"][data-v="${v}"]`); break;
+      case 'ev-toggle': f.evOpen = !f.evOpen; render(id, `[data-act="ev-toggle"]`); break;
+      case 'ev-filter': f.evFilter = v; render(id, `[data-act="ev-filter"][data-v="${v}"]`); break;
+      case 'reveal': { const r = revealed(f).slice(); const i = Number(v); r[i] = !r[i]; f.revealed = r; f.shownAt = f.shownAt || {}; if (r[i]) f.shownAt[i] = '9:42 PM'; render(id); break; }
+      case 'spot': f.spot = Number(v); render(id); break;
+      case 'leave': f.table = false; f.phase = 'plan'; render(id, `[role="tab"][aria-selected="true"]`); break;
+      case 'go-table': f.table = true; f.phase = 'play'; render(id, `[data-act="leave"]`); break;
+      case 'go-play': if (f.page === 'session') { f.phase = 'play'; render(id, `[role="tab"][aria-selected="true"]`); } break;
+      case 'go-plan': if (f.page === 'session') { f.phase = 'plan'; render(id, `[role="tab"][aria-selected="true"]`); } break;
+      case 'go-review': if (f.page === 'session') { f.n = QB.last.n; f.phase = 'review'; render(id, `[role="tab"][aria-selected="true"]`); } break;
+      case 'tool': f.tool = v; render(id, `[data-act="tool"][aria-current="true"]`); break;
+      default: break;
+    }
+  }
+  for (const id of Object.keys(frames)) {
+    const box = document.getElementById('frame-' + id);
+    box.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-act]');
+      if (!el || !box.contains(el)) return;
+      e.preventDefault();
+      act(id, el.dataset.act, el.dataset.v, el);
+    });
+    box.addEventListener('input', (e) => {
+      const el = e.target.closest('[data-lookup]');
+      if (!el) return;
+      const f = frames[id]; f[el.dataset.lookup] = el.value;
+      const out = box.querySelector(`[data-lookup-results="${el.dataset.lookup}"]`);
+      if (out) out.innerHTML = lookupResults(el.value, el.dataset.ctx);
+    });
+    box.addEventListener('keydown', (e) => {
+      const tab = e.target.closest('[role="tab"]');
+      if (!tab) return;
+      const order = ['plan', 'play', 'review'];
+      let i = order.indexOf(frames[id].phase);
+      if (e.key === 'ArrowRight') i = (i + 1) % 3; else if (e.key === 'ArrowLeft') i = (i + 2) % 3; else if (e.key === 'Home') i = 0; else if (e.key === 'End') i = 2; else return;
+      e.preventDefault();
+      act(id, 'tab', order[i]);
+    });
+    render(id);
+  }
+
+  /* The live clock keeps time from 01:42:07 so the recording reads as running. */
+  const base = 1 * 3600 + 42 * 60 + 7, t0 = Date.now();
+  setInterval(() => {
+    const s = base + Math.floor((Date.now() - t0) / 1000);
+    const txt = [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map((n) => String(n).padStart(2, '0')).join(':');
+    document.querySelectorAll('[data-tick]').forEach((el) => { el.textContent = txt; });
+  }, 1000);
+
+  /* Theme toggle: Auto follows the system; Light and Dark force it through the kit's data-theme hook. */
+  document.querySelectorAll('.theme button').forEach((b) => b.addEventListener('click', () => {
+    const t = b.dataset.theme;
+    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    document.querySelectorAll('.theme button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+})();
+</script>
+</body>
+</html>

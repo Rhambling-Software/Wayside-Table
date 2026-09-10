@@ -7,6 +7,10 @@ RUN pip install --no-cache-dir "fastapi==0.118.0" "uvicorn[standard]==0.37.0" \
 WORKDIR /app
 COPY app.py /app/app.py
 COPY static /app/static
+# COPY preserves the source's permission bits, and a checkout copied from a
+# machine that does not have them (Windows, an scp of a 0700 directory) then
+# produces an image whose own unprivileged user cannot read its own pages.
+RUN chmod -R a+rX /app/static /app/app.py
 
 USER feedback
 ENV DATA_DIR=/data

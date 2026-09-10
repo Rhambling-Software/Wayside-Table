@@ -1,10 +1,17 @@
 # Quest Board redesign feedback site
 
 A small, self-hosted site for the v4.4.0 design review (#361, #362, #535):
-the players' and GMs' concept pages with a short form under each concept, an
-admin readout, and a JSON-file store. It exists because the beta testers do
-not have claude.ai accounts and so cannot open the review artifacts. It is not
-part of Quest Board and shares nothing with it.
+round one's players' and GMs' concept pages with a short form under each
+concept, round two's two full-scale mockups with a much shorter reaction
+form, an admin readout, and a JSON-file store. It exists because the beta
+testers do not have claude.ai accounts and so cannot open the review
+artifacts. It is not part of Quest Board and shares nothing with it.
+
+Round one asked people to rate eight wireframe concepts and mostly went
+unfinished — the wireframes were too abstract. Round two replaces them with
+two complete-screen mockups and five questions instead of eight ratings plus
+four essay questions. Round one's data and pages are unchanged and keep
+working; the two rounds are stored, validated, and read back separately.
 
 ## Run it
 
@@ -18,36 +25,63 @@ curl -s http://localhost:18090/health   # → ok
 
 Then send testers the link with the share key on it:
 
-- players: `https://<host>/players?k=<SHARE_KEY>`
-- GMs: `https://<host>/gms?k=<SHARE_KEY>`
-- or the front page, which passes the key on: `https://<host>/?k=<SHARE_KEY>`
+- round two (send this one — it's the active round): `https://<host>/mockups?k=<SHARE_KEY>`
+- players (round one): `https://<host>/players?k=<SHARE_KEY>`
+- GMs (round one): `https://<host>/gms?k=<SHARE_KEY>`
+- or the front page, which passes the key on to whichever page they pick: `https://<host>/?k=<SHARE_KEY>`
 
 The page keeps the key on the tester's device after the first visit and strips
 it from the address bar. Without a key the page still renders, but cannot save
 and offers "Copy my answers" instead.
 
+The two round-two mockups themselves need **no key at all** — they are static
+pages at `/mockups/a` and `/mockups/b`, meant to be opened in their own tab
+(the CSP's `frame-ancestors 'none'` means they can never be iframed) by
+anyone the link reaches, including people outside the project. Only *saving*
+the reaction form is gated by the share key, same as round one.
+
 ## Read the answers
 
-- **In a browser:** `https://<host>/admin`, paste the admin key. Ratings by
-  concept (count, average, distribution, top-two picks), a filter by audience,
-  every response in full, and a CSV download.
+- **In a browser:** `https://<host>/admin`, paste the admin key. Round one:
+  ratings by concept (count, average, distribution, top-two picks), a filter
+  by audience, every response in full. Round two: A-vs-B preference counts,
+  the two ratings per mockup (count, average, distribution), and every
+  response in full — in its own section, so it never mixes with round one's
+  view. One CSV download covers both rounds (see below).
 - **From a shell on the host:** every response is one file in the volume.
 
   ```sh
   docker compose exec feedback sh -c 'cat /data/*.json'
+  # round two only:
+  docker compose exec feedback sh -c 'cat /data/round2-*.json'
   ```
 
 - **Over the API:** `GET /api/responses` or `GET /api/export.csv` with the
-  header `X-Admin-Key: <ADMIN_KEY>` (or `?key=` on the CSV link).
+  header `X-Admin-Key: <ADMIN_KEY>` (or `?key=` on the CSV link). Both rounds
+  come back together, distinguished by the `audience` field
+  (`players`/`gms`/`round2`); the CSV keeps round one's original columns in
+  their original order and appends round two's columns
+  (`choice`, `rating_a_find`, `rating_a_table`, `rating_b_find`,
+  `rating_b_table`, `comment_a`, `comment_b`, `round2_change`) at the end, so
+  a script or spreadsheet already reading round one by column position is
+  unaffected.
 
 ## What it stores
 
-One JSON file per respondent, `<audience>-<id>.json`: the name they typed,
-ratings 1–5 per concept, per-concept comments, up to two top picks, four
-answers, and server timestamps. The id is minted by the browser and kept in
-its localStorage so the same person can come back on the same device and edit.
-No accounts, no cookies, no IP addresses. Writes are rate-limited per client
-address, capped in size, and validated against the concept list.
+One JSON file per respondent, `<audience>-<id>.json`. The id is minted by the
+browser and kept in its localStorage so the same person can come back on the
+same device and edit. No accounts, no cookies, no IP addresses. Writes are
+rate-limited per client address, capped in size, and validated per audience —
+an unknown rating key is rejected either way, but the allowed set differs:
+
+- **`players` / `gms`** (round one): name, ratings 1–5 per concept
+  (`C0`–`C7`), per-concept comments, up to two top picks, four answers.
+- **`round2`** (round two): name, `choice` (`a`, `b`, or `both` — the one
+  required pick alongside the name), ratings 1–5 for `a_find`, `a_table`,
+  `b_find`, `b_table` (*"I could find what I needed"* / *"I would want to use
+  this at the table"*, once per mockup), one comment per mockup (`a`, `b`),
+  and one free-text answer (`change`) for "if you could change one thing,
+  what?". Everything but the name and `choice` is optional.
 
 ## Exposing it
 
@@ -71,3 +105,27 @@ are honoured for the rate limit.
 sources under `docs/design/v4.4.0-concepts/` by
 `assemble_audience.py <players|gms> --target self`, which swaps in the
 fetch-based save script. Do not edit the built pages by hand.
+
+`static/mockups.html` (the round-two landing page, at `/mockups`) is
+hand-written, not generated. The two mockups themselves live at
+`static/mockups/a-book-and-table.html` and `static/mockups/b-session-first.html`,
+with `static/mockups/shared/kit.css` and `static/mockups/shared/data.js`
+shared between them via relative links — which is why they are served at
+`/mockups/a` and `/mockups/b` (no trailing slash): the relative path
+`shared/kit.css` only resolves to `/mockups/shared/kit.css` from there.
+
+## Tests
+
+```sh
+cd tools/feedback-site
+docker run --rm -v "$PWD:/app" -w /app python:3.12-slim \
+  sh -c "pip install -q fastapi 'uvicorn[standard]' pydantic pytest httpx && python -m pytest -q"
+```
+
+Covers: a round-one document (as already on disk in production) still loads
+and exports; a round-one write still succeeds; a round-two write with a valid
+share key succeeds and reads back; the same write without the key is refused;
+a round-two write missing the required `choice` is refused; a rating key from
+the wrong audience (a round-one concept key sent as `round2`, or vice versa)
+is rejected; and `/mockups`, `/mockups/a`, `/mockups/b`, and the two shared
+assets answer GET and HEAD with no key.

@@ -58,12 +58,20 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   <div class="filters" id="filters" hidden>
     <button data-aud="all" class="on">Everyone</button><button data-aud="players">Players</button><button data-aud="gms">GMs</button>
   </div>
+  <p class="status">This filter covers round one (players/GMs) only &mdash; round two has its own section below.</p>
 
-  <h2>Ratings by concept</h2>
+  <h2>Round one &mdash; ratings by concept</h2>
   <div class="tblwrap"><table id="summary"><thead><tr><th>Concept</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th><th>Top-two picks</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
 
-  <h2>Every response</h2>
+  <h2>Round one &mdash; every response</h2>
   <div id="responses"><p class="empty">Nothing loaded.</p></div>
+
+  <h2>Round two &mdash; A vs B</h2>
+  <p class="eyebrow" id="r2choice">Nothing loaded.</p>
+  <div class="tblwrap"><table id="r2summary"><thead><tr><th>Question</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th></tr></thead><tbody><tr><td colspan="4" class="empty">Nothing loaded.</td></tr></tbody></table></div>
+
+  <h2>Round two &mdash; every response</h2>
+  <div id="r2responses"><p class="empty">Nothing loaded.</p></div>
 </div>
 <script>
 (function(){
@@ -73,6 +81,10 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     players:{q1:"How do you find out when we're playing, and does that work?",q2:"During a game, is your phone open? What do you look at, what do you wish you could?",q3:"In person: what on a room screen, what on your phone?",q4:"The one thing you'd fix first"},
     gms:{q1:"Where do you lose time between sessions?",q2:"At the table: glance at vs press; never more than one tap away",q3:"In one room: laptop / tablet / phone, and the shared screen",q4:"Which borrowable pieces matter"}
   };
+  var R2_NAMES = {a_find:"A · Book & table — could find what I needed", a_table:"A · Book & table — would use at the table",
+                  b_find:"B · Session first — could find what I needed", b_table:"B · Session first — would use at the table"};
+  var R2_KEYS = Object.keys(R2_NAMES);
+  var R2_CHOICE_LABEL = {a:"A · Book & table", b:"B · Session first", both:"Parts of both"};
   var keyEl = document.getElementById('key'), status = document.getElementById('status');
   var data = [], aud = 'all';
   var BASE = location.pathname.replace(/\/admin\/?$/, '');
@@ -95,10 +107,13 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       document.getElementById('filters').hidden = false;
       setStatus(data.length + ' response' + (data.length === 1 ? '' : 's') + ' loaded ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}), 'ok');
       render();
+      renderRound2();
     }catch(e){ setStatus('Could not reach the server.', 'bad'); }
   }
   function render(){
-    var rows = data.filter(function(d){ return aud === 'all' || d.audience === aud; });
+    // Round one only — round two has its own concept keys and its own
+    // section (renderRound2) rather than being mixed into this table.
+    var rows = data.filter(function(d){ return d.audience !== 'round2' && (aud === 'all' || d.audience === aud); });
     var tb = document.querySelector('#summary tbody'); tb.innerHTML = '';
     if(!rows.length){ tb.innerHTML = '<tr><td colspan="5" class="empty">No responses' + (aud === 'all' ? '' : ' from ' + aud) + ' yet.</td></tr>'; }
     KEYS.forEach(function(k){
@@ -123,6 +138,40 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       KEYS.forEach(function(k){ if(d.comments && d.comments[k]) dl += '<dt>' + k + '</dt><dd>' + esc(d.comments[k]) + '</dd>'; });
       Object.keys(d.answers || {}).forEach(function(q){ dl += '<dt>' + esc(qs[q] || q) + '</dt><dd>' + esc(d.answers[q]) + '</dd>'; });
       div.innerHTML = '<h3>' + esc(d.name || '(no name)') + ' <span class="meta">· ' + esc(d.audience) + ' · ' + esc((d.receivedAt || '').replace('T', ' ').slice(0, 16)) + '</span></h3><div class="rat">' + rat + '</div>' + (dl ? '<dl>' + dl + '</dl>' : '<p class="empty">Ratings only, no comments.</p>');
+      host.appendChild(div);
+    });
+  }
+  function renderRound2(){
+    var rows = data.filter(function(d){ return d.audience === 'round2'; });
+    var tb = document.querySelector('#r2summary tbody'); tb.innerHTML = '';
+    if(!rows.length){ tb.innerHTML = '<tr><td colspan="4" class="empty">No round two responses yet.</td></tr>'; }
+    R2_KEYS.forEach(function(k){
+      if(!rows.length) return;
+      var vals = rows.map(function(d){ return d.ratings && d.ratings[k]; }).filter(function(v){ return v != null; });
+      var dist = [0,0,0,0,0]; vals.forEach(function(v){ dist[v-1]++; });
+      var avg = vals.length ? (vals.reduce(function(a,b){ return a+b; }, 0) / vals.length) : null;
+      var mx = Math.max.apply(null, dist.concat([1]));
+      var bars = '<span class="bars">' + dist.map(function(n){ return '<i title="' + n + '"><b style="height:' + Math.round(n / mx * 100) + '%"></b></i>'; }).join('') + '</span>';
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + esc(R2_NAMES[k]) + '</td><td class="num">' + vals.length + '</td><td class="num">' + (avg == null ? '—' : avg.toFixed(2)) + '</td><td>' + dist.join(' · ') + bars + '</td>';
+      tb.appendChild(tr);
+    });
+    var counts = {a:0,b:0,both:0};
+    rows.forEach(function(d){ if(d.choice && counts.hasOwnProperty(d.choice)) counts[d.choice]++; });
+    var choiceEl = document.getElementById('r2choice');
+    choiceEl.textContent = rows.length
+      ? ('Would rather use — A: ' + counts.a + '  ·  B: ' + counts.b + '  ·  Parts of both: ' + counts.both + '  (' + rows.length + ' total)')
+      : 'No round two responses yet.';
+    var host = document.getElementById('r2responses'); host.innerHTML = '';
+    if(!rows.length){ host.innerHTML = '<p class="empty">Nothing yet.</p>'; return; }
+    rows.forEach(function(d){
+      var div = document.createElement('div'); div.className = 'resp';
+      var rat = R2_KEYS.map(function(k){ var v = d.ratings && d.ratings[k]; return '<span>' + esc(k) + (v != null ? ' ' + v + '/5' : ' —') + '</span>'; }).join('');
+      var dl = '';
+      if(d.comments && d.comments.a) dl += '<dt>A &mdash; what worked / didn&#x27;t</dt><dd>' + esc(d.comments.a) + '</dd>';
+      if(d.comments && d.comments.b) dl += '<dt>B &mdash; what worked / didn&#x27;t</dt><dd>' + esc(d.comments.b) + '</dd>';
+      if(d.answers && d.answers.change) dl += '<dt>One thing to change</dt><dd>' + esc(d.answers.change) + '</dd>';
+      div.innerHTML = '<h3>' + esc(d.name || '(no name)') + ' <span class="meta">· ' + esc(R2_CHOICE_LABEL[d.choice] || d.choice || 'no choice') + ' · ' + esc((d.receivedAt || '').replace('T', ' ').slice(0, 16)) + '</span></h3><div class="rat">' + rat + '</div>' + (dl ? '<dl>' + dl + '</dl>' : '<p class="empty">Ratings only, no comments.</p>');
       host.appendChild(div);
     });
   }

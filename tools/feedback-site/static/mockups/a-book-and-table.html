@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quest Board v4.4.0 — Design A: Book &amp; Table</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<style>
+/* Local additions for Design A. Everything the shared kit defines is used
+   as-is; this block only adds the STRUCTURE this design needs: the Book
+   shell (rail + document), the phone Contents sheet, and Table mode. */
+
+/* -- The evaluator's page (wrapper, not the product) -------------------- */
+.page { max-width: 1560px; margin: 0 auto; padding: var(--sp-6) var(--sp-5) var(--sp-7); }
+.masthead { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-5); flex-wrap: wrap; }
+.masthead h1 { font-size: var(--step-3); }
+.masthead .label { margin-bottom: var(--sp-2); display: block; }
+.intro { max-width: 72ch; font-family: var(--serif); font-size: var(--step-1); line-height: 1.6; margin-top: var(--sp-4); }
+.themebar { display: flex; gap: var(--sp-2); align-items: center; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.contents-strip { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin-top: var(--sp-4); font-size: var(--step--1); }
+.screen { margin-top: var(--sp-7); padding-top: var(--sp-5); border-top: 1px solid var(--rule-strong); }
+.screen__head { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
+.screen__num { font: 600 var(--step--1)/1 var(--sans); color: var(--accent); letter-spacing: .08em; text-transform: uppercase; }
+.screen__cap { color: var(--ink-soft); max-width: 84ch; margin: var(--sp-2) 0 var(--sp-5); }
+@media (min-width: 1640px) { .frames--pair { grid-template-columns: 390px minmax(0, 1fr); align-items: start; } }
+.frame__box { position: relative; overflow: hidden !important; } /* the app inside scrolls, so bars can stay put */
+.layer { position: absolute; inset: 0; transition: opacity .22s ease, transform .22s ease; }
+.layer[hidden] { display: none; }
+.layer--out { opacity: 0; transform: scale(.985); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .layer { transition: none; } }
+
+/* -- App shell ---------------------------------------------------------- */
+.app { height: 100%; display: flex; flex-direction: column; container-type: inline-size; container-name: app; background: var(--paper); color: var(--ink); }
+.app .appbar { position: static; flex: none; }
+.appbar__title { font: 600 var(--step-0)/1.2 var(--serif); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appbar__sub { font-size: var(--step--1); color: var(--ink-faint); }
+.crumb { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--ink-faint); font-size: var(--step--1); min-width: 0; }
+.crumb b { color: var(--ink); font-weight: 600; }
+
+/* -- Book: rail + document ---------------------------------------------- */
+.book { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.book--rail { grid-template-columns: 236px minmax(0, 1fr); }
+.rail { overflow-y: auto; border-right: 1px solid var(--rule); background: var(--paper-sunk); padding: var(--sp-5) var(--sp-3) var(--sp-5) var(--sp-4); }
+.rail__title { font: 600 var(--step-1)/1.25 var(--serif); }
+.rail__meta { font-size: var(--step--1); color: var(--ink-faint); margin: 2px 0 var(--sp-4); }
+.rail .label { display: block; margin: 0 .6rem var(--sp-2); }
+.rail__group { margin-top: var(--sp-5); }
+.rail__back { margin-top: var(--sp-6); }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc button, .toc a {
+  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: var(--sp-2);
+  text-align: left; background: none; border: 0; border-left: 2px solid transparent;
+  padding: .42rem .6rem; font: 500 var(--step-0)/1.3 var(--sans); color: var(--ink-soft);
+  cursor: pointer; border-radius: 0 var(--r-1) var(--r-1) 0; text-decoration: none;
+}
+.toc button:hover, .toc a:hover { color: var(--ink); background: var(--paper-raised); }
+.toc [aria-current="page"] { color: var(--accent-ink); border-left-color: var(--accent); font-weight: 600; background: var(--paper-raised); }
+.toc__count { font: 500 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.toc--sub { margin: 2px 0 var(--sp-2) .7rem; border-left: 1px solid var(--rule-strong); }
+.toc--sub button { font-size: var(--step--1); padding: .32rem .6rem; border-left: 0; color: var(--ink-faint); }
+.toc--sub [aria-current="location"] { color: var(--accent-ink); font-weight: 600; background: none; }
+.book__main { overflow-y: auto; min-height: 0; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { .book__main { scroll-behavior: auto; } }
+.doc { padding: var(--sp-6) var(--sp-7) var(--sp-7); max-width: 1240px; }
+@container app (max-width: 640px) { .doc { padding: var(--sp-4) var(--sp-4) var(--sp-7); } }
+.doc > .label { display: block; margin-bottom: var(--sp-2); }
+.doc h1 { margin-bottom: var(--sp-2); }
+.doc__lead { font: var(--step-1)/1.5 var(--serif); color: var(--ink-soft); max-width: 64ch; margin-bottom: var(--sp-2); }
+.doc__meta { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; color: var(--ink-soft); font-size: var(--step--1); }
+.doc__grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--sp-6) var(--sp-7); align-items: start; margin-top: var(--sp-5); }
+.doc__grid--wide { grid-template-columns: minmax(0, 1fr) 400px; }
+@container app (max-width: 860px) { .doc__grid, .doc__grid--wide { grid-template-columns: minmax(0, 1fr); } }
+.aside { display: grid; gap: var(--sp-5); }
+.aside .label { display: block; margin-bottom: var(--sp-2); }
+.sec { padding-top: var(--sp-5); margin-top: var(--sp-5); border-top: 1px solid var(--rule); scroll-margin-top: var(--sp-4); }
+.sec--first { border-top: 0; margin-top: 0; padding-top: var(--sp-3); }
+.sec > h2 { font-size: var(--step-2); margin-bottom: var(--sp-3); }
+.sec > h3 { font-size: var(--step-1); margin-bottom: var(--sp-2); }
+.sec__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.sec__head h2 { font-size: var(--step-2); }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-4); margin: 0; }
+.kv dt { color: var(--ink-faint); } .kv dd { margin: 0; }
+.stat-row { display: flex; gap: var(--sp-5); flex-wrap: wrap; }
+.stat-row b { display: block; font: 600 var(--step-3)/1.1 var(--serif); }
+.stat-row span { font-size: var(--step--1); color: var(--ink-faint); }
+
+/* -- Lists -------------------------------------------------------------- */
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.list > li { background: var(--paper-raised); padding: var(--sp-3) var(--sp-4); display: flex; align-items: center; gap: var(--sp-3); }
+.list__main { min-width: 0; flex: 1; }
+.list__title { font-weight: 600; }
+.list__sub { font-size: var(--step--1); color: var(--ink-faint); }
+.list__end { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--step--1); color: var(--ink-soft); white-space: nowrap; }
+.roster__char { font: 600 var(--step-0)/1.2 var(--serif); }
+.who__disc--gm { background: var(--ink); color: var(--paper); }
+.who__disc--off { background: var(--paper-sunk); color: var(--ink-faint); border: 1px dashed var(--rule-strong); }
+
+.rsvp { display: flex; gap: var(--sp-2); }
+.rsvp .btn { flex: 1; min-height: 44px; }
+.rsvp .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); box-shadow: inset 0 0 0 1px var(--accent); }
+
+.hero { display: grid; gap: var(--sp-2); }
+.hero__when { font: 600 var(--step-3)/1.15 var(--serif); }
+.hero__alt { color: var(--ink-soft); font-size: var(--step-1); }
+.hero__title { font: italic var(--step-1)/1.4 var(--serif); color: var(--ink-faint); }
+
+.campgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: var(--sp-4); }
+@container app (max-width: 640px) { .campgrid { grid-template-columns: minmax(0, 1fr); } }
+.camp { display: grid; gap: var(--sp-3); align-content: start; }
+.camp__name { font-size: var(--step-2); }
+.camp__meta { font-size: var(--step--1); color: var(--ink-faint); }
+.camp__week { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-3); font-size: var(--step-0); margin: 0; }
+.camp__week dt { color: var(--ink-faint); } .camp__week dd { margin: 0; }
+.camp__last { font: var(--step-0)/1.55 var(--serif); color: var(--ink-soft); border-left: 3px solid var(--rule-strong); padding-left: var(--sp-3); margin: 0; }
+.camp__last b { font-weight: 600; color: var(--ink); font-style: normal; }
+
+.slist { list-style: none; margin: 0; padding: 0; }
+.slist > li { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) auto; gap: var(--sp-3); padding: var(--sp-3) 0; border-top: 1px solid var(--rule); align-items: baseline; }
+.slist > li:first-child { border-top: 0; }
+.slist__n { font: 500 var(--step--1)/1.6 var(--mono); color: var(--ink-faint); }
+.slist__title { font: 600 var(--step-1)/1.3 var(--serif); }
+.slist__title button { all: unset; cursor: pointer; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; font: inherit; }
+.slist__title button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.slist__line { font: var(--step-0)/1.5 var(--serif); color: var(--ink-soft); }
+.slist__when { font-size: var(--step--1); color: var(--ink-faint); white-space: nowrap; }
+.slist--x .slist__title { color: var(--ink-faint); text-decoration: line-through; font-weight: 400; }
+.slist--up { background: var(--accent-soft); margin: 0 calc(-1 * var(--sp-3)); padding-left: var(--sp-3); padding-right: var(--sp-3); border-radius: var(--r-2); }
+
+.quote { font: italic var(--step-1)/1.5 var(--serif); border-left: 3px solid var(--rule-strong); padding-left: var(--sp-4); margin: 0 0 var(--sp-4); max-width: 60ch; }
+.quote cite { display: block; font: 500 var(--step--1)/1.3 var(--sans); color: var(--ink-faint); font-style: normal; margin-top: var(--sp-1); }
+
+/* Event log (the disclosure around the kit's .events rows) */
+.log > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); }
+.log > summary::-webkit-details-marker { display: none; }
+.log > summary:hover { border-color: var(--rule-strong); }
+.log[open] > summary { border-radius: var(--r-3) var(--r-3) 0 0; }
+.log__chev { display: inline-block; width: 1.1rem; text-align: center; color: var(--ink-faint); transition: transform .18s; }
+.log[open] .log__chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .log__chev { transition: none; } }
+.log__sum { font-weight: 600; }
+.log__sub { font-size: var(--step--1); color: var(--ink-faint); }
+.log__body { border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 var(--r-3) var(--r-3); padding: var(--sp-3) var(--sp-3) var(--sp-4); background: var(--paper-sunk); }
+.log__filters { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-3); }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.chip--btn { cursor: pointer; }
+.events__row[hidden] { display: none; }
+.ev-kind { display: inline-block; margin-left: var(--sp-2); font: 600 var(--step--1)/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.ev-kind--reveal { color: var(--accent); } .ev-kind--decision { color: var(--warn); }
+
+/* -- Prep: document with tools in the margin ---------------------------- */
+.prep { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: var(--sp-6) var(--sp-7); align-items: start; margin-top: var(--sp-5); }
+.margin { position: sticky; top: 0; display: grid; gap: var(--sp-2); }
+.margin .label { display: block; margin-bottom: var(--sp-1); }
+.tool { justify-content: flex-start; text-align: left; width: 100%; min-height: 44px; }
+.tool small { display: block; font-weight: 400; color: var(--ink-faint); font-size: var(--step--1); }
+.tool[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.drawer { border: 1px solid var(--rule-strong); border-radius: var(--r-3); padding: var(--sp-3); background: var(--paper-raised); box-shadow: var(--shadow); display: grid; gap: var(--sp-2); }
+.drawer[hidden] { display: none; }
+.drawer .label { margin: 0; }
+.want { font: var(--step-1)/1.6 var(--serif); background: var(--paper-sunk); border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-4) var(--sp-5); max-width: 64ch; margin: 0; }
+.beats { padding-left: 1.5rem; margin: 0; font: var(--step-1)/1.55 var(--serif); max-width: 64ch; }
+.beats li { margin-bottom: var(--sp-2); padding-left: .25rem; }
+.ins { border: 1px solid var(--rule); border-left: 3px solid var(--accent); border-radius: var(--r-2); background: var(--paper-raised); padding: var(--sp-3) var(--sp-4); margin: 0 0 var(--sp-3); max-width: 72ch; }
+.ins__head { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); flex-wrap: wrap; }
+.ins__head .label { color: var(--accent); }
+.ins__src { font-size: var(--step--1); color: var(--ink-faint); margin-left: auto; }
+.ins__out { font: var(--step-1)/1.55 var(--serif); }
+.ins__actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-3); flex-wrap: wrap; }
+.ins--new { animation: settle .6s ease; }
+@keyframes settle { from { background: var(--accent-soft); } }
+@media (prefers-reduced-motion: reduce) { .ins--new { animation: none; } }
+.statline { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font: var(--step--1)/1.6 var(--mono); color: var(--ink-soft); margin-top: var(--sp-1); }
+.pack { display: inline-flex; align-items: center; gap: .35rem; font-size: var(--step--1); color: var(--ink-faint); }
+.pack::before { content: ""; width: .5rem; height: .5rem; border-radius: 2px; background: var(--rule-strong); }
+.pack--campaign::before { background: var(--warn); }
+.pack--instance::before { background: var(--accent); }
+
+/* -- Phone: Contents sheet ---------------------------------------------- */
+.sheet { position: absolute; inset: 0; z-index: 20; display: grid; align-items: end; }
+.sheet[hidden] { display: none; }
+.sheet__scrim { position: absolute; inset: 0; width: 100%; border: 0; background: rgba(20, 22, 26, .45); cursor: pointer; }
+.sheet__panel { position: relative; background: var(--paper-raised); border-radius: var(--r-4) var(--r-4) 0 0; padding: var(--sp-3) var(--sp-4) var(--sp-5); max-height: 82%; overflow: auto; box-shadow: 0 -8px 30px rgba(0, 0, 0, .28); }
+.sheet__grip { width: 2.5rem; height: 4px; border-radius: 4px; background: var(--rule-strong); margin: 0 auto var(--sp-3); }
+.sheet .toc button { min-height: 44px; font-size: var(--step-1); }
+.sheet .toc--sub button { min-height: 40px; font-size: var(--step-0); }
+.livebar { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--live-soft); border-bottom: 1px solid var(--live); color: var(--ink); flex: none; }
+.livebar .btn--primary { margin-left: auto; white-space: nowrap; flex: none; }
+
+/* -- Table mode --------------------------------------------------------- */
+.tm { height: 100%; display: flex; flex-direction: column; background: var(--table-bg); color: var(--table-ink); }
+.tm__bar { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--table-rule); background: var(--table-raised); flex: none; }
+.tm__body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-5); }
+.tm__grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--sp-5); align-items: start; }
+.tm .btn { min-height: 44px; }
+.tm .btn--stop { border-color: var(--live); color: var(--live); }
+.tm .field { background: var(--table-bg); border-color: var(--table-rule); color: var(--table-ink); min-height: 44px; font-size: var(--step-1); }
+.tm .field::placeholder { color: var(--table-soft); }
+.tm .who__disc { background: #2b3340; color: var(--table-ink); }
+.tm .ev-kind, .tm .faint, .tm .list__end { color: var(--table-soft); }
+.rec { display: inline-flex; align-items: center; gap: var(--sp-2); font: 600 var(--step-0)/1 var(--sans); color: var(--live); white-space: nowrap; }
+.clock { font: 600 var(--step-2)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.speakers { display: flex; gap: var(--sp-2); align-items: center; }
+.spk { width: 2.25rem; height: 2.25rem; border-radius: 999px; display: grid; place-items: center; background: var(--table-raised); border: 1px solid var(--table-rule); color: var(--table-soft); font: 600 var(--step--1)/1 var(--sans); }
+.spk--talking { border-color: var(--accent); color: var(--table-ink); box-shadow: 0 0 0 3px rgba(111, 188, 174, .28); }
+.spk--absent { opacity: .38; border-style: dashed; }
+.tm__meta { display: grid; line-height: 1.25; min-width: 0; }
+.tm__meta b { font-family: var(--serif); font-weight: 600; white-space: nowrap; }
+.tm__meta span { font-size: var(--step--1); color: var(--table-soft); white-space: nowrap; }
+.spot { background: var(--table-raised); border: 1px solid var(--table-rule); border-radius: var(--r-4); padding: var(--sp-6); display: grid; gap: var(--sp-3); }
+.spot__title { font: 600 var(--step-4)/1.15 var(--serif); }
+.spot__line { font: var(--step-2)/1.4 var(--serif); max-width: 40ch; }
+.spot__actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-2); }
+.tag { font: 600 var(--step--1)/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--table-soft); }
+.tag--on { color: var(--accent); }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: var(--sp-3); margin-top: var(--sp-3); }
+.tc { background: var(--table-raised); border: 1px solid var(--table-rule); border-radius: var(--r-3); padding: var(--sp-4); display: grid; gap: var(--sp-2); text-align: left; color: var(--table-ink); cursor: pointer; min-height: 132px; font: inherit; align-content: start; }
+.tc:hover { border-color: var(--table-soft); }
+.tc--on { border-color: var(--accent); }
+.tc--spot { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tc__title { font: 600 var(--step-1)/1.2 var(--serif); }
+.tc__line { font-size: var(--step--1); color: var(--table-soft); line-height: 1.45; }
+.tc__foot { display: flex; gap: var(--sp-2); align-items: center; margin-top: auto; padding-top: var(--sp-1); }
+.tm h2 { font-size: var(--step-2); }
+.tm .sec { border-top-color: var(--table-rule); }
+.lookup { display: grid; gap: var(--sp-3); }
+.lookup__group { display: grid; gap: var(--sp-2); }
+.lookup__group .label { margin-top: var(--sp-1); }
+.lk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center; padding: var(--sp-3); background: var(--table-raised); border: 1px solid var(--table-rule); border-radius: var(--r-2); }
+.lk__title { font: 600 var(--step-0)/1.25 var(--serif); }
+.lk__meta { font-size: var(--step--1); color: var(--table-soft); line-height: 1.4; }
+.lk__meta em { font-style: normal; color: var(--table-ink); }
+.lk--empty { color: var(--table-soft); font-size: var(--step--1); padding: var(--sp-2) 0; }
+.note { width: 100%; min-height: 96px; background: var(--table-bg); color: var(--table-ink); border: 1px solid var(--table-rule); border-radius: var(--r-2); padding: var(--sp-3); font: var(--step-0)/1.5 var(--sans); resize: vertical; }
+.note::placeholder { color: var(--table-soft); }
+.tm .lk .btn--sm { min-height: 40px; }
+.here { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.here li { display: flex; align-items: center; gap: var(--sp-2); }
+
+/* Book-side lookup (prep page and wiki page use the same result rows on paper) */
+.lookup--paper .lk { background: var(--paper-raised); border-color: var(--rule); }
+.lookup--paper .lk__meta { color: var(--ink-faint); }
+.lookup--paper .lk__meta em { color: var(--ink); }
+.lookup--paper .lk--empty { color: var(--ink-faint); }
+
+/* Phone table face */
+.tmp .tm__bar { padding: var(--sp-3) var(--sp-4); gap: var(--sp-3); }
+.tmp .tm__body { padding: var(--sp-4); display: grid; gap: var(--sp-5); align-content: start; }
+.pc { background: var(--table-raised); border: 1px solid var(--accent); border-radius: var(--r-4); padding: var(--sp-5); display: grid; gap: var(--sp-2); }
+.pc__title { font: 600 var(--step-3)/1.15 var(--serif); }
+.pc__line { font: var(--step-1)/1.45 var(--serif); }
+.tmp .btn { min-height: 48px; }
+.tmp .btn--sm { min-height: 40px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board v4.4.0 · Design A</span>
+      <h1>Book &amp; Table</h1>
+      <p class="intro">
+        This design gives the app two faces. Between games it is a <b>book</b>: calm pages you read
+        at a comfortable width, with a table of contents that is always one tap away. During a game
+        it becomes a <b>table</b>: dark, full-screen, and made of big targets you can hit with a phone
+        lying flat next to your dice. Look at how it feels to move between the two, whether the
+        between-games pages tell you what needs you without hunting, and whether the at-the-table
+        screens would work with one thumb.
+      </p>
+      <nav class="contents-strip" aria-label="Screens on this page">
+        <a href="#s1">1 · Home</a>
+        <a href="#s2">2 · This week</a>
+        <a href="#s3">3 · At the table</a>
+        <a href="#s4">4 · After the session</a>
+        <a href="#s5">5 · GM prep</a>
+      </nav>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button class="btn btn--sm" data-theme="auto" aria-pressed="true">Auto</button>
+      <button class="btn btn--sm" data-theme="light" aria-pressed="false">Light</button>
+      <button class="btn btn--sm" data-theme="dark" aria-pressed="false">Dark</button>
+    </div>
+  </header>
+
+  <!-- 1 ─────────────────────────────────────────────────────────────────── -->
+  <section class="screen" id="s1" aria-labelledby="s1h">
+    <div class="screen__head"><span class="screen__num">Screen 1</span><h2 id="s1h">Home — what needs me</h2></div>
+    <p class="screen__cap">Dana runs one campaign and plays in another. Look at whether the three things waiting for her are obvious before anything else, and whether each campaign reads like a paragraph you can skim rather than a dashboard.</p>
+    <div class="frames frames--pair">
+      <div class="frame frame--phone">
+        <div class="frame__cap">Phone · Dana</div>
+        <div class="frame__box" data-book='{"pane":"home","phone":true}'></div>
+      </div>
+      <div class="frame frame--desk">
+        <div class="frame__cap">Desktop · Dana</div>
+        <div class="frame__box" data-book='{"pane":"home"}'></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 ─────────────────────────────────────────────────────────────────── -->
+  <section class="screen" id="s2" aria-labelledby="s2h">
+    <div class="screen__head"><span class="screen__num">Screen 2</span><h2 id="s2h">This week</h2></div>
+    <p class="screen__cap">The campaign's front page is the session that matters: when it is in both time zones, who has answered, what is still missing, and the GM's way into prep and into the table. The table of contents on the left (the Contents button on the phone) is the only navigation — try it.</p>
+    <div class="frames frames--pair">
+      <div class="frame frame--phone">
+        <div class="frame__cap">Phone · Dana</div>
+        <div class="frame__box" data-book='{"pane":"thisweek","phone":true}'></div>
+      </div>
+      <div class="frame frame--desk">
+        <div class="frame__cap">Desktop · Dana</div>
+        <div class="frame__box" data-book='{"pane":"thisweek"}'></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 ─────────────────────────────────────────────────────────────────── -->
+  <section class="screen" id="s3" aria-labelledby="s3h">
+    <div class="screen__head"><span class="screen__num">Screen 3</span><h2 id="s3h">At the table — a moment during Session 14</h2></div>
+    <p class="screen__cap">Table mode is dark whatever the theme. The desktop is the GM's face: the recording, the shelf of cards with one in the spotlight, and a search box that reaches the wiki <em>and</em> the rules and bestiary without leaving the table. The phone is a player's face: what has been revealed, that the recording is running, and their own notes. Press "Leave the table" on either to see the way back into the book, and "Back to the table" to return.</p>
+    <div class="frames frames--pair">
+      <div class="frame frame--phone">
+        <div class="frame__cap">Phone · Priya (plays Ossian)</div>
+        <div class="frame__box" data-table="player"></div>
+      </div>
+      <div class="frame frame--desk">
+        <div class="frame__cap">Desktop · Dana (running the session)</div>
+        <div class="frame__box" data-table="gm"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 ─────────────────────────────────────────────────────────────────── -->
+  <section class="screen" id="s4" aria-labelledby="s4h">
+    <div class="screen__head"><span class="screen__num">Screen 4</span><h2 id="s4h">After the session — Session 13, "The Drowned Halls"</h2></div>
+    <p class="screen__cap">The recap is set as prose at reading width, and the full timestamped list of what happened sits folded underneath it — open "What happened" to see the 24 events the recap was written from. On the desktop the facts of the night (who came, loot, XP) sit beside the prose rather than interrupting it.</p>
+    <div class="frames frames--pair">
+      <div class="frame frame--phone">
+        <div class="frame__cap">Phone · Priya (plays Ossian)</div>
+        <div class="frame__box" data-book='{"pane":"session13","phone":true,"viewer":"player"}'></div>
+      </div>
+      <div class="frame frame--desk">
+        <div class="frame__cap">Desktop · Dana</div>
+        <div class="frame__box" data-book='{"pane":"session13"}'></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 ─────────────────────────────────────────────────────────────────── -->
+  <section class="screen" id="s5" aria-labelledby="s5h">
+    <div class="screen__head"><span class="screen__num">Screen 5</span><h2 id="s5h">GM prep for Session 14</h2></div>
+    <p class="screen__cap">Prep is a document, not a form: what the GM wants, the beats, and everything the tools have produced, in the order it was written. The tools live in the margin and put their output straight into the sheet — try Names, Read-aloud, or Rules &amp; bestiary. Desktop only; players never see this page.</p>
+    <div class="frames">
+      <div class="frame frame--desk">
+        <div class="frame__cap">Desktop · Dana</div>
+        <div class="frame__box" data-book='{"pane":"prep"}'></div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="screen">
+    <p class="faint" style="font-size: var(--step--1)">Everything on this page is rendered from the same invented sample campaign as the other design (<code>shared/data.js</code>). No real people, sessions or transcripts appear here.</p>
+  </footer>
+</div>
+
+<script src="shared/data.js"></script>
+<script>
+(() => {
+'use strict';
+const QB = window.QB;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const RSVP = { yes: 'In', maybe: 'Maybe', no: 'Out', pending: 'Not answered' };
+const played = QB.sessions.filter(s => s.state === 'played');
+const cancelled = QB.sessions.filter(s => s.state === 'cancelled');
+const upcoming = QB.sessions.filter(s => s.state === 'confirmed');
+const revealed = QB.shelf.filter(c => c.revealed);
+const firstSentence = t => t.split(/(?<=[.!?])\s/)[0];
+const byChar = name => QB.party.find(p => p.char === name);
+const tally = `${QB.next.yes} in · ${QB.next.maybe} maybe · ${QB.next.no} out`;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ── Local reference data ──────────────────────────────────────────────
+   The shared sample carries no rules or bestiary records (content packs
+   shipped after it was written), so the two packs a campaign like this
+   would have loaded are sampled here. Shapes follow docs/CONTENT-PACKS.md:
+   a pack has a scope (instance or campaign); a record has a kind, a level,
+   traits, a one-line summary, and a visibility (members or gm). */
+const PACKS = {
+  core: { name: 'Pathfinder 2e core rules', scope: 'instance', by: 'loaded by the admin' },
+  amber: { name: 'Amberwake homebrew', scope: 'campaign', by: 'loaded by Dana' },
+};
+const REF = [
+  { kind: 'creature', name: 'Blackfen adder', level: 3, traits: ['animal', 'poison'], summary: 'AC 19 · HP 45 · Perception +12 · poison, then patience.', pack: 'amber', vis: 'gm',
+    stats: ['AC 19', 'HP 45', 'Fort +9', 'Ref +11', 'Will +7', 'Perception +12', 'Speed 20 ft, swim 20 ft', 'Fangs +12 (1d8+4 piercing plus blackfen venom)'] },
+  { kind: 'hazard', name: 'Blackfen sinking mire', level: 2, traits: ['environmental'], summary: 'Stealth DC 18 to notice. A failed Reflex save leaves you grabbed and sinking; two actions to pull free.', pack: 'amber', vis: 'gm' },
+  { kind: 'creature', name: 'Marsh hound', level: 2, traits: ['animal'], summary: 'AC 17 · HP 30 · scent 30 ft · loyal, mostly.', pack: 'amber', vis: 'members' },
+  { kind: 'condition', name: 'Slowed', level: null, traits: [], summary: 'You regain fewer actions at the start of each turn, by the condition’s value.', pack: 'core', vis: 'members' },
+  { kind: 'condition', name: 'Encumbered', level: null, traits: [], summary: 'Over your Bulk limit: clumsy 1 and a 10-foot penalty to all your Speeds.', pack: 'core', vis: 'members' },
+  { kind: 'condition', name: 'Concealed', level: null, traits: [], summary: 'Fog, mist or dim light: anyone targeting you needs a DC 5 flat check.', pack: 'core', vis: 'members' },
+  { kind: 'rule', name: 'Persistent damage', level: null, traits: ['poison', 'bleed', 'fire', 'acid'], summary: 'Taken at the end of each of your turns; a DC 15 flat check ends it.', pack: 'core', vis: 'members' },
+  { kind: 'item', name: 'Antidote, lesser', level: 1, traits: ['alchemical', 'consumable'], summary: 'A +2 item bonus to saves against poison for 6 hours.', pack: 'core', vis: 'members' },
+  { kind: 'action', name: 'Treat Poison', level: null, traits: ['manipulate'], summary: 'Medicine, one action: on a success the target gets +2 to their next save against the poison.', pack: 'core', vis: 'members' },
+  { kind: 'creature', name: 'Giant heron', level: 1, traits: ['animal'], summary: 'AC 16 · HP 20 · a long reach and no interest in you.', pack: 'core', vis: 'members' },
+];
+const KIND = { creature: 'Creature', hazard: 'Hazard', condition: 'Condition', rule: 'Rule', item: 'Item', action: 'Action' };
+
+function lookup(q, { gm = false, scope = 'all' } = {}) {
+  const needle = q.trim().toLowerCase();
+  const hit = (...fields) => needle && fields.some(f => String(f || '').toLowerCase().includes(needle));
+  const wiki = QB.wiki.recent.filter(w => hit(w.title, w.line, w.type));
+  const ref = scope === 'wiki' ? [] : REF.filter(r => (gm || r.vis !== 'gm') && hit(r.name, r.summary, r.traits.join(' '), KIND[r.kind]));
+  return { wiki, ref, needle };
+}
+
+/* ── Small pieces ─────────────────────────────────────────────────────── */
+const disc = (initial, cls = '') => `<span class="who__disc ${cls}" aria-hidden="true">${esc(initial)}</span>`;
+const who = (name, initial, cls = '') => `<span class="who">${disc(initial, cls)}<span>${esc(name)}</span></span>`;
+const dot = state => `<span class="dot dot--${state}" aria-hidden="true"></span>`;
+
+function lookupResults(q, o) {
+  const { wiki, ref, needle } = lookup(q, o);
+  const inserts = o.action === 'Insert' || o.action === 'Pin';
+  const act = (label, ins) => !o.action ? '' : inserts
+    ? `<button type="button" class="btn btn--sm" data-insert data-tool-label="${esc(ins.tool)}" data-out="${esc(ins.out)}" data-target="${ins.target}">${label}</button>`
+    : `<button type="button" class="btn btn--sm">${label}</button>`;
+  const row = (title, meta, label, ins) => `<div class="lk"><div><div class="lk__title">${title}</div><div class="lk__meta">${meta}</div></div>${act(label, ins)}</div>`;
+  if (!needle) return `<div class="lk--empty">Type a name, a place, a creature or a rule.</div>`;
+  let out = `<div class="lookup__group"><span class="label">Wiki · ${QB.wiki.counts.all} entries</span>`;
+  out += wiki.length
+    ? wiki.map(w => row(esc(w.title), `<em>${esc(w.type)}</em> · ${esc(w.line)}`, o.action, { tool: 'Wiki · ' + w.type, out: `${w.title} — ${w.line}`, target: 'gen' })).join('')
+    : `<div class="lk--empty">Nothing in the wiki for “${esc(q)}”.</div>`;
+  out += `</div>`;
+  if (o.scope !== 'wiki') {
+    out += `<div class="lookup__group"><span class="label">Rules &amp; bestiary · 2 packs</span>`;
+    out += ref.length
+      ? ref.map(r => row(esc(r.name), `<em>${KIND[r.kind]}${r.level != null ? ' ' + r.level : ''}</em> · ${esc(r.summary)}<br><span class="pack pack--${PACKS[r.pack].scope}">${esc(PACKS[r.pack].name)}${r.vis === 'gm' ? ' · GM only' : ''}</span>`, o.action, { tool: KIND[r.kind] + (r.level != null ? ' ' + r.level : ''), out: `${r.name} — ${r.summary}`, target: 'rules' })).join('')
+      : `<div class="lk--empty">Nothing in the rules for “${esc(q)}”.</div>`;
+    out += `</div>`;
+  }
+  return out;
+}
+function lookupBox(o) {
+  return `<div class="lookup ${o.paper ? 'lookup--paper' : ''}" data-lookup data-gm="${o.gm ? 1 : 0}" data-scope="${o.scope || 'all'}" data-action="${esc(o.action || '')}">
+    <span class="label">${esc(o.label || 'Look up')}</span>
+    <input class="field" type="search" value="${esc(o.q || '')}" placeholder="${esc(o.placeholder || 'Wiki, rules and bestiary')}" aria-label="${esc(o.label || 'Look up')}">
+    <div class="lookup__results">${lookupResults(o.q || '', o)}</div>
+  </div>`;
+}
+
+function roster({ gm = true } = {}) {
+  const rows = QB.party.map(p => `<li>${disc(p.initial)}<div class="list__main"><div class="roster__char">${esc(p.char)}</div><div class="list__sub">${esc(p.player)} · ${esc(p.cls)}</div></div><span class="list__end">${dot(p.rsvp)}${RSVP[p.rsvp]}</span></li>`);
+  if (gm) rows.unshift(`<li>${disc(QB.gm.initial, 'who__disc--gm')}<div class="list__main"><div class="roster__char">${esc(QB.gm.name)}</div><div class="list__sub">runs the table</div></div><span class="list__end">${dot('yes')}In</span></li>`);
+  return `<ul class="list">${rows.join('')}</ul>`;
+}
+
+function eventLog() {
+  const ev = QB.events;
+  const kinds = [['reveal', 'Reveals'], ['decision', 'Decisions'], ['travel', 'Travel'], ['social', 'Social'], ['other', 'Other']]
+    .map(([k, l]) => [k, l, ev.filter(e => e.kind === k).length]).filter(x => x[2]);
+  return `<details class="log">
+    <summary><span class="log__chev" aria-hidden="true">▸</span><span><span class="log__sum">What happened — ${ev.length} events</span><span class="log__sub"> · ${esc(ev[0].t)} to ${esc(ev[ev.length - 1].t)} · each one checked against the transcript</span></span></summary>
+    <div class="log__body">
+      <div class="log__filters" role="group" aria-label="Show only">
+        <button type="button" class="chip chip--btn" data-filter="all" aria-pressed="true">All ${ev.length}</button>
+        ${kinds.map(([k, l, n]) => `<button type="button" class="chip chip--btn" data-filter="${k}" aria-pressed="false">${l} ${n}</button>`).join('')}
+      </div>
+      <div class="events">${ev.map(e => `<div class="events__row" data-kind="${e.kind}"><span class="events__t">${esc(e.t)}</span><span class="events__what">${esc(e.what)} <span class="events__who">— ${esc(e.who)}</span><span class="ev-kind ev-kind--${e.kind}">${e.kind}</span></span></div>`).join('')}</div>
+    </div>
+  </details>`;
+}
+
+/* ── Table of contents ─────────────────────────────────────────────────── */
+const SECTIONS = [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length], ['wiki', 'Wiki', QB.wiki.counts.all],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'], ['analytics', 'Analytics'],
+  ['party', 'Party', QB.campaign.members], ['settings', 'Settings'],
+];
+const GM_SECTIONS = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+const SUB = {
+  session13: [['recap', 'Recap'], ['log', 'What happened'], ['quotes', 'Quotes'], ['attendance', 'Attendance'], ['loot', 'Loot & XP']],
+  prep: [['p-where', 'Where we left it'], ['p-want', 'What I want'], ['p-beats', 'Beats'], ['p-gen', 'Generated'], ['p-rules', 'Rules & bestiary'], ['p-shelf', 'Shelf'], ['p-history', 'History']],
+};
+const PARENT = { session13: 'sessions' };
+
+function tocList(items, active) {
+  return `<ul class="toc">${items.map(([key, label, count]) => {
+    const on = active === key || PARENT[active] === key;
+    let html = `<li><button type="button" data-go="${key}" ${on ? 'aria-current="page"' : ''}>${esc(label)}${count != null ? `<span class="toc__count">${count}</span>` : ''}</button>`;
+    if (on && SUB[active]) {
+      const head = active === 'session13' ? `<li><span class="label" style="display:block;margin:.3rem .6rem .1rem">Session ${QB.last.n}</span></li>` : '';
+      html += `<ul class="toc toc--sub">${head}${SUB[active].map(([a, l], i) => `<li><button type="button" data-anchor="${a}" ${i === 0 ? 'aria-current="location"' : ''}>${esc(l)}</button></li>`).join('')}</ul>`;
+    }
+    return html + '</li>';
+  }).join('')}</ul>`;
+}
+function tocBody(active, o) {
+  if (active === 'home') {
+    return `<span class="label">Contents</span>${tocList([['home', 'Home'], ['needs', 'Needs you', QB.needs.length]], 'home')}
+      <div class="rail__group"><span class="label">Campaigns</span>${tocList([['thisweek', QB.campaign.name], ['other', QB.other.name]], '')}</div>
+      <div class="rail__group"><span class="label">You</span>${tocList([['profile', 'Profile'], ['help', 'Help']], '')}</div>`;
+  }
+  return `<span class="label">Contents</span>${tocList(SECTIONS, active)}
+    ${o.viewer !== 'player' ? `<div class="rail__group"><span class="label">Running it</span>${tocList(GM_SECTIONS, active)}</div>` : ''}
+    <div class="rail__back">${tocList([['home', '← All campaigns']], '')}</div>`;
+}
+function rail(active, o) {
+  const head = active === 'home'
+    ? `<div class="rail__title">${esc(QB.gm.name)}</div><div class="rail__meta">2 campaigns</div>`
+    : `<div class="rail__title">${esc(QB.campaign.name)}</div><div class="rail__meta">${esc(QB.campaign.system)} · ${QB.campaign.members} members<br>${o.viewer === 'player' ? 'You play Ossian' : 'You run it'}</div>`;
+  return `<nav class="rail" aria-label="Contents">${head}${tocBody(active, o)}</nav>`;
+}
+function sheet(active, o) {
+  return `<div class="sheet" data-sheet-panel hidden>
+    <button type="button" class="sheet__scrim" data-sheet="close" aria-label="Close contents"></button>
+    <nav class="sheet__panel" aria-label="Contents"><div class="sheet__grip" aria-hidden="true"></div>
+      <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Quest Board' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
+      ${tocBody(active, o)}
+    </nav></div>`;
+}
+function appbar(o, crumb) {
+  const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
+  if (o.phone) return `<header class="appbar">${brand}<div class="grow" style="min-width:0"><div class="appbar__title">${crumb}</div><div class="appbar__sub" data-phone-sub>${o.pane === 'home' ? '' : esc(QB.campaign.name)}</div></div><button type="button" class="btn btn--sm" data-sheet="open" aria-expanded="false" aria-haspopup="dialog">Contents</button></header>`;
+  return `<header class="appbar">${brand}<span class="crumb">${crumb}</span><span class="grow"></span><span class="who" title="${esc(o.viewer === 'player' ? 'Priya' : QB.gm.name)}">${disc(o.viewer === 'player' ? 'P' : QB.gm.initial, 'who__disc--gm')}</span></header>`;
+}
+
+/* ── Panes ─────────────────────────────────────────────────────────────── */
+const PANES = {};
+const CRUMB = {};
+
+CRUMB.home = () => `<b>Home</b>`;
+PANES.home = o => `<div class="doc">
+  <span class="label">Home</span>
+  <h1>Needs you</h1>
+  <p class="doc__lead">${QB.needs.length} things are waiting on you, across two campaigns. Everything else can keep.</p>
+  <ul class="list">${QB.needs.map((n, i) => `<li><div class="list__main"><div class="list__title">${esc(n.what)}</div><div class="list__sub">${esc(n.who)} · ${esc(n.when)}</div></div><button type="button" class="btn btn--sm ${i === 0 ? 'btn--primary' : ''}">${esc(n.cta)}</button></li>`).join('')}</ul>
+  <section class="sec">
+    <div class="sec__head"><h2>Your campaigns</h2><button type="button" class="btn btn--sm">New campaign</button></div>
+    <div class="campgrid">
+      <article class="card camp">
+        <h3 class="camp__name">${esc(QB.campaign.name)}</h3>
+        <div class="camp__meta">${esc(QB.campaign.system)} · ${QB.campaign.members} members · you run it · ${played.length} sessions played</div>
+        <dl class="camp__week">
+          <dt>This week</dt><dd>Session ${QB.next.n} · ${esc(QB.next.when)} ${esc(QB.campaign.tzLabel)} · ${tally}</dd>
+          <dt>Last time</dt><dd>Session ${QB.last.n}, “${esc(QB.last.title)}” · ${esc(QB.sessions[1].when)}</dd>
+        </dl>
+        <p class="camp__last">${esc(firstSentence(QB.recap[0]))}</p>
+        <div class="row-wrap"><button type="button" class="btn btn--sm" data-go="thisweek">Open</button><button type="button" class="btn btn--ghost btn--sm" data-go="session13">Read the last recap</button></div>
+      </article>
+      <article class="card camp">
+        <h3 class="camp__name">${esc(QB.other.name)}</h3>
+        <div class="camp__meta">${esc(QB.other.system)} · ${QB.other.members} members · you play</div>
+        <dl class="camp__week">
+          <dt>This week</dt><dd>${esc(QB.other.next[0].toUpperCase() + QB.other.next.slice(1))} · 4 options, vote open</dd>
+          <dt>Last time</dt><dd class="faint">No recap yet</dd>
+        </dl>
+        <div class="row-wrap"><button type="button" class="btn btn--sm">Open</button><button type="button" class="btn btn--ghost btn--sm">Vote</button></div>
+      </article>
+    </div>
+  </section>
+</div>`;
+
+CRUMB.thisweek = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>This week</span>`;
+PANES.thisweek = o => {
+  const n = QB.next, gm = o.viewer !== 'player';
+  const tableCard = o.live
+    ? `<div class="card" style="border-color: var(--live)"><span class="label" style="color: var(--live)">In progress</span><p>Session ${n.n} is being recorded right now — <span class="clock" data-clock style="font-size: var(--step-0)">1:42:17</span> so far.</p><button type="button" class="btn btn--primary btn--block" data-layer="table">Back to the table</button></div>`
+    : `<div class="card"><span class="label">The table</span><p>When ${gm ? 'you start' : 'Dana starts'} recording on Monday, everyone’s app turns into the table by itself. ${gm ? 'You can open it early to lay out the shelf.' : 'You can open it early to check your notes.'}</p><button type="button" class="btn btn--block">Open the table</button></div>`;
+  const needs = [
+    `<li><div class="list__main"><div class="list__title">${esc(n.needs)}</div><div class="list__sub">Nix (Ines) said maybe</div></div>${gm ? '<button type="button" class="btn btn--sm">Nudge on Discord</button>' : ''}</li>`,
+    gm ? `<li><div class="list__main"><div class="list__title">No title yet</div><div class="list__sub">Ideas from Session ${QB.last.n} are waiting</div></div><button type="button" class="btn btn--sm">Name it</button></li>` : '',
+    gm ? `<li><div class="list__main"><div class="list__title">Prep sheet in progress</div><div class="list__sub">${QB.prep.beats.length} beats · ${QB.prep.generated.length} generated · ${QB.shelf.length} cards on the shelf</div></div><button type="button" class="btn btn--sm" data-go="prep">Continue</button></li>` : '',
+  ].join('');
+  return `${o.live ? `<div class="livebar">${dot('live')}<span><b>Session ${n.n} is in progress</b> · recording <span class="clock" data-clock style="font-size: var(--step-0)">1:42:17</span></span><button type="button" class="btn btn--primary btn--sm" data-layer="table">Back to the table</button></div>` : ''}
+  <div class="doc">
+  <span class="label">This week</span>
+  <h1>Session ${n.n} <span class="hero__title">· ${n.title ? esc(n.title) : 'no title yet'}</span></h1>
+  <div class="doc__meta"><span class="chip chip--on">${esc(n.state[0].toUpperCase() + n.state.slice(1))}</span><span>in ${n.inDays} days</span><span>·</span><span>${tally}</span></div>
+  <div class="doc__grid">
+    <div>
+      <section class="sec sec--first hero" data-sec="tw-time">
+        <div class="hero__when">${esc(n.when)} <span class="faint">${esc(QB.campaign.tzLabel)}</span></div>
+        <div class="hero__alt">${esc(n.whenAlt)} <span class="faint">· for anyone not on Central time</span></div>
+        <div class="row-wrap" style="margin-top: var(--sp-2)"><button type="button" class="btn btn--sm">Add to calendar</button>${gm ? '<button type="button" class="btn btn--sm">Change the time</button>' : ''}</div>
+      </section>
+      <section class="sec" data-sec="tw-in">
+        <h2>Are you in?</h2>
+        <div class="rsvp" role="group" aria-label="Are you in?"><button type="button" class="btn" aria-pressed="true" data-press>Yes</button><button type="button" class="btn" aria-pressed="false" data-press>Maybe</button><button type="button" class="btn" aria-pressed="false" data-press>No</button></div>
+        <p class="faint" style="margin: var(--sp-2) 0 var(--sp-4)">You said yes on Tuesday. Change it any time before Monday.</p>
+        ${roster()}
+        <p class="faint" style="margin-top: var(--sp-2)">${esc(QB.companion.name)} comes with Wren — ${esc(QB.companion.what)}.</p>
+      </section>
+    </div>
+    <aside class="aside">
+      <div><span class="label">Still needed</span><ul class="list">${needs}</ul></div>
+      ${gm ? `<div class="card"><span class="label">Prep this session</span><p class="camp__last" style="margin: var(--sp-2) 0 var(--sp-3)">${esc(QB.prep.want)}</p><button type="button" class="btn btn--primary btn--sm" data-go="prep">Open the prep sheet</button></div>` : ''}
+      ${tableCard}
+      <div><span class="label">Last time</span><p class="camp__last"><b>Session ${QB.last.n} · ${esc(QB.last.title)}.</b> ${esc(QB.sessions[1].line)}</p><button type="button" class="btn btn--ghost btn--sm" data-go="session13" style="margin-top: var(--sp-2)">Read the recap</button></div>
+    </aside>
+  </div>
+</div>`;
+};
+
+CRUMB.sessions = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Sessions</span>`;
+PANES.sessions = o => `<div class="doc">
+  <span class="label">Sessions</span>
+  <h1>Sessions</h1>
+  <p class="doc__lead">${played.length} played, ${cancelled.length} cancelled, ${upcoming.length} coming up. Newest first; every played session opens on its recap.</p>
+  <ul class="slist">${QB.sessions.map(s => {
+    const cls = s.state === 'cancelled' ? 'slist--x' : s.state === 'confirmed' ? 'slist--up' : '';
+    const title = s.state === 'confirmed' ? `Session ${s.n} <span class="faint" style="font-weight:400">· no title yet</span>`
+      : s.n === QB.last.n ? `<button type="button" data-go="session13">${esc(s.title)}</button>` : esc(s.title);
+    const line = s.state === 'cancelled' ? `<div class="slist__line faint">Cancelled</div>` : s.line ? `<div class="slist__line">${esc(s.line)}</div>` : `<div class="slist__line faint">${tally} · <button type="button" class="btn btn--ghost btn--sm" data-go="thisweek" style="padding:0">This week</button></div>`;
+    return `<li class="${cls}"><span class="slist__n">S${s.n}</span><div><div class="slist__title">${title}</div>${line}</div><span class="slist__when">${esc(s.when)}</span></li>`;
+  }).join('')}</ul>
+</div>`;
+
+CRUMB.wiki = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Wiki</span>`;
+PANES.wiki = o => {
+  const c = QB.wiki.counts;
+  const cats = [['npc', 'NPCs'], ['place', 'Places'], ['org', 'Organisations'], ['item', 'Items'], ['doc', 'Documents'], ['event', 'Events'], ['pc', 'Characters']];
+  return `<div class="doc">
+  <span class="label">Wiki</span>
+  <h1>Wiki</h1>
+  <p class="doc__lead">${c.all} entries, grown unevenly over ${played.length} sessions. Search is the front door; the categories are the shelves.</p>
+  <div class="doc__grid">
+    <div>
+      ${lookupBox({ q: '', paper: true, scope: 'wiki', gm: o.viewer !== 'player', label: 'Search the wiki', placeholder: 'A name, a place, a thing' })}
+      <div class="row-wrap" style="margin-top: var(--sp-4)">${cats.map(([k, l]) => `<button type="button" class="chip chip--btn">${l} <span class="tnum">${c[k]}</span></button>`).join('')}</div>
+      <section class="sec"><h2>Recently changed</h2>
+        <ul class="list">${QB.wiki.recent.map(w => `<li><div class="list__main"><div class="list__title">${esc(w.title)}</div><div class="list__sub">${esc(w.line)}</div></div><span class="list__end">${esc(w.type)}</span></li>`).join('')}</ul>
+      </section>
+    </div>
+    <aside class="aside">
+      ${o.viewer !== 'player' ? `<div class="card"><span class="label">Suggested updates</span><p>3 changes drawn from Session ${QB.last.n} are waiting for you to approve, merge or discard.</p><button type="button" class="btn btn--sm" data-go="suggestions">Review them</button></div>` : ''}
+      <div><span class="label">Browse</span><ul class="list">${cats.map(([k, l]) => `<li><div class="list__main">${l}</div><span class="list__end tnum">${c[k]}</span></li>`).join('')}</ul></div>
+    </aside>
+  </div>
+</div>`;
+};
+
+CRUMB.highlights = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Highlights</span>`;
+PANES.highlights = o => `<div class="doc">
+  <span class="label">Highlights</span>
+  <h1>Highlights</h1>
+  <p class="doc__lead">The lines the group flagged and Dana approved. Newest first.</p>
+  <section class="sec sec--first"><h2>Session ${QB.last.n} · ${esc(QB.last.title)}</h2>
+    ${QB.quotes.map(q => `<blockquote class="quote">“${esc(q.line)}”<cite>${esc(q.who)}</cite></blockquote>`).join('')}
+  </section>
+</div>`;
+
+CRUMB.storyline = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Storyline</span>`;
+PANES.storyline = o => `<div class="doc">
+  <span class="label">Storyline</span>
+  <h1>Storyline</h1>
+  <p class="doc__lead">The campaign so far, one line per session, in the order it happened. Written from the approved recaps.</p>
+  <ol class="beats" style="margin-top: var(--sp-4)">${played.slice().reverse().map(s => `<li><b>${esc(s.title)}.</b> ${esc(s.line)} <span class="faint" style="font-family: var(--sans); font-size: var(--step--1)">S${s.n} · ${esc(s.when)}</span></li>`).join('')}</ol>
+</div>`;
+
+CRUMB.analytics = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Analytics</span>`;
+PANES.analytics = o => `<div class="doc">
+  <span class="label">Analytics</span>
+  <h1>Analytics</h1>
+  <p class="doc__lead">Numbers about the table, not about the story.</p>
+  <div class="stat-row" style="margin-top: var(--sp-4)">
+    <div><b>${played.length}</b><span>sessions played</span></div>
+    <div><b>${cancelled.length}</b><span>cancelled</span></div>
+    <div><b>${esc(QB.last.ran)}</b><span>last session</span></div>
+    <div><b>${QB.last.present.length} of ${QB.party.length}</b><span>present last time</span></div>
+    <div><b>${QB.wiki.counts.all}</b><span>wiki entries</span></div>
+  </div>
+</div>`;
+
+CRUMB.party = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Party</span>`;
+PANES.party = o => `<div class="doc">
+  <span class="label">Party</span>
+  <h1>Party</h1>
+  <p class="doc__lead">${QB.party.length} players and their characters, the GM, and ${esc(QB.companion.name)}.</p>
+  <ul class="list" style="margin-top: var(--sp-4)">
+    <li>${disc(QB.gm.initial, 'who__disc--gm')}<div class="list__main"><div class="roster__char">${esc(QB.gm.name)}</div><div class="list__sub">Game master</div></div></li>
+    ${QB.party.map(p => `<li>${disc(p.initial)}<div class="list__main"><div class="roster__char">${esc(p.char)}</div><div class="list__sub">${esc(p.player)} · ${esc(p.pron)} · ${esc(p.cls)}</div></div><span class="list__end">Wiki entry</span></li>`).join('')}
+    <li>${disc('P', 'who__disc--off')}<div class="list__main"><div class="roster__char">${esc(QB.companion.name)}</div><div class="list__sub">${esc(QB.companion.what)}</div></div></li>
+  </ul>
+</div>`;
+
+CRUMB.settings = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Settings</span>`;
+PANES.settings = o => `<div class="doc">
+  <span class="label">Settings</span>
+  <h1>Settings</h1>
+  <dl class="kv" style="margin-top: var(--sp-4); row-gap: var(--sp-3)">
+    <dt>Name</dt><dd>${esc(QB.campaign.name)}</dd>
+    <dt>System</dt><dd>${esc(QB.campaign.system)}</dd>
+    <dt>Time zone</dt><dd>${esc(QB.campaign.tz)} (${esc(QB.campaign.tzLabel)})</dd>
+    <dt>Members</dt><dd>${QB.campaign.members} · <button type="button" class="btn btn--ghost btn--sm" style="padding:0">Invite link</button></dd>
+    <dt>Content packs</dt><dd>${Object.values(PACKS).map(p => `<span class="pack pack--${p.scope}">${esc(p.name)}</span>`).join(' · ')}</dd>
+  </dl>
+</div>`;
+
+CRUMB.suggestions = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Suggested wiki updates</span>`;
+PANES.suggestions = o => `<div class="doc">
+  <span class="label">Suggested wiki updates</span>
+  <h1>Suggested wiki updates</h1>
+  <p class="doc__lead">Drawn from Session ${QB.last.n}. Nothing reaches the wiki until you say so.</p>
+  <ul class="list" style="margin-top: var(--sp-4)">${QB.wiki.recent.slice(0, 3).map(w => `<li><div class="list__main"><div class="list__title">${esc(w.title)} <span class="faint" style="font-weight:400">· ${esc(w.type)}</span></div><div class="list__sub">${esc(w.line)}</div></div><span class="list__end"><button type="button" class="btn btn--sm btn--primary">Approve</button><button type="button" class="btn btn--sm">Review merge…</button><button type="button" class="btn btn--sm btn--ghost">Discard</button></span></li>`).join('')}</ul>
+</div>`;
+
+CRUMB.session13 = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Sessions</span><span>›</span><span>S${QB.last.n}</span>`;
+PANES.session13 = o => {
+  const L = QB.last, gm = o.viewer !== 'player';
+  const person = name => { const p = byChar(name); return p ? `<li>${disc(p.initial)}<div class="list__main"><div class="roster__char">${esc(p.char)}</div><div class="list__sub">${esc(p.player)}</div></div><span class="list__end">${dot('yes')}Present</span></li>` : ''; };
+  const absent = name => { const p = byChar(name); return p ? `<li>${disc(p.initial, 'who__disc--off')}<div class="list__main"><div class="roster__char">${esc(p.char)}</div><div class="list__sub">${esc(p.player)}</div></div><span class="list__end">${dot('no')}Absent</span></li>` : ''; };
+  return `<div class="doc">
+  <span class="label">Sessions · Session ${L.n}</span>
+  <h1>${esc(L.title)}</h1>
+  <div class="doc__meta"><span>${esc(L.when)} ${esc(QB.campaign.tzLabel)}</span><span>·</span><span>ran ${esc(L.ran)}</span><span>·</span><span>${L.present.length} of ${QB.party.length} present</span><span>·</span><span class="chip chip--on">${gm ? 'You approved this on 9 Sep' : 'Approved by Dana'}</span></div>
+  <div class="doc__grid">
+    <div>
+      <section class="sec sec--first" data-sec="recap"><h2>Recap</h2><div class="prose">${QB.recap.map(p => `<p>${esc(p)}</p>`).join('')}</div>
+        ${gm ? `<div class="row-wrap"><button type="button" class="btn btn--sm">Edit the recap</button><button type="button" class="btn btn--sm">Open the transcript</button><span class="faint">Recap emailed to 5 people on 9 Sep</span></div>` : ''}
+      </section>
+      <section class="sec" data-sec="log"><h2>What happened</h2><p class="muted" style="max-width: 64ch">The recap above was written from these events, in order. Open the list to see everything the night contained, including what the prose left out.</p>${eventLog()}</section>
+      <section class="sec" data-sec="quotes"><h2>Quotes</h2>${QB.quotes.map(q => `<blockquote class="quote">“${esc(q.line)}”<cite>${esc(q.who)}</cite></blockquote>`).join('')}</section>
+    </div>
+    <aside class="aside">
+      <div data-sec="attendance"><span class="label">Attendance</span><ul class="list">${L.present.map(person).join('')}${L.absent.map(absent).join('')}</ul></div>
+      <div data-sec="loot"><span class="label">Loot &amp; XP</span><dl class="kv"><dt>XP</dt><dd>${L.xp} each</dd><dt>Loot</dt><dd>${esc(L.loot)}</dd></dl>${gm ? '<button type="button" class="btn btn--ghost btn--sm" style="padding:0; margin-top: var(--sp-2)">Award more</button>' : ''}</div>
+      <div><span class="label">Recording</span><dl class="kv"><dt>Length</dt><dd>${esc(L.ran)}</dd><dt>Speakers</dt><dd>${L.present.length} captured</dd><dt>Transcript</dt><dd>${gm ? 'Approved · <button type="button" class="btn btn--ghost btn--sm" style="padding:0">Open</button>' : 'Approved'}</dd></dl></div>
+      ${gm ? `<div class="card"><span class="label">Wiki</span><p>3 suggested updates from this session are waiting.</p><button type="button" class="btn btn--sm" data-go="suggestions">Review them</button></div>` : ''}
+      <div><span class="label">Next</span><p class="camp__last"><b>Session ${QB.next.n}</b> · ${esc(QB.next.when)} · ${tally}</p><button type="button" class="btn btn--ghost btn--sm" data-go="thisweek" style="margin-top: var(--sp-2)">This week</button></div>
+    </aside>
+  </div>
+</div>`;
+};
+
+/* Prep: the document with tools in the margin. */
+const TOOLS = [
+  ['arcs', 'Story arcs', 'Where the ledger is going'],
+  ['quests', 'Quests', '2 open'],
+  ['npcs', 'NPCs', 'Instant NPC, voice cues'],
+  ['names', 'Names', 'Four at a time'],
+  ['table', 'At the table', 'Read-aloud, rumours, random tables, loot'],
+  ['rules', 'Rules & bestiary', 'Search 2 packs'],
+  ['wiki', 'Wiki', `${QB.wiki.counts.all} entries`],
+];
+const insBlock = (tool, out, src, actions, extra = '') => `<div class="ins">
+  <div class="ins__head"><span class="label">${esc(tool)}</span><span class="ins__src">${src}</span></div>
+  <div class="ins__out">${out}</div>${extra}
+  <div class="ins__actions">${actions.map(a => `<button type="button" class="btn btn--sm">${esc(a)}</button>`).join('')}</div>
+</div>`;
+const refBlock = r => insBlock(`${KIND[r.kind]}${r.level != null ? ' ' + r.level : ''}`, esc(r.name),
+  `<span class="pack pack--${PACKS[r.pack].scope}">${esc(PACKS[r.pack].name)}${r.vis === 'gm' ? ' · GM only' : ''}</span>`,
+  r.kind === 'creature' ? ['Add to shelf', 'Open the stat block', 'Remove'] : ['Add to shelf', 'Remove'],
+  `<div class="statline">${(r.stats || [r.summary]).map(esc).map(s => `<span>${s}</span>`).join('')}</div>`);
+
+CRUMB.prep = () => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Session ${QB.next.n}</span><span>›</span><span>Prep</span>`;
+PANES.prep = o => {
+  const P = QB.prep, times = ['Tue 21:14', 'Tue 21:22', 'Wed 08:03'];
+  const gen = P.generated.map((g, i) => insBlock(g.tool, esc(g.out), `<span class="faint">${times[i]}</span>`, ['Add to shelf', 'Save to session', 'Remove']));
+  return `<div class="doc">
+  <span class="label">Sessions · Session ${QB.next.n} · Prep sheet</span>
+  <h1>Prep — Session ${QB.next.n}</h1>
+  <div class="doc__meta"><span class="chip">Only you can see this</span><span>${esc(QB.next.when)}</span><span>·</span><span>${tally}</span><span>·</span><span>Sister Quill is out — Ade said no</span><span class="grow"></span><button type="button" class="btn btn--sm">Save to session</button><button type="button" class="btn btn--sm btn--primary">Send ${QB.shelf.length} cards to the shelf</button></div>
+  <div class="prep">
+    <div>
+      <section class="sec sec--first" data-sec="p-where"><h2>Where we left it</h2><div class="prose"><p>${esc(QB.recap[QB.recap.length - 1])}</p></div><p class="faint">The end of the Session ${QB.last.n} recap. <button type="button" class="btn btn--ghost btn--sm" data-go="session13" style="padding:0">Read it all</button></p></section>
+      <section class="sec" data-sec="p-want"><h2>What I want from this session</h2><p class="want">${esc(P.want)}</p></section>
+      <section class="sec" data-sec="p-beats"><div class="sec__head"><h2>Beats</h2><button type="button" class="btn btn--sm" data-tool="arcs">Suggest the next beat</button></div><ol class="beats" data-beats>${P.beats.map(b => `<li>${esc(b)}</li>`).join('')}</ol></section>
+      <section class="sec" data-sec="p-gen"><div class="sec__head"><h2>Generated</h2><span class="faint">${P.generated.length} kept · 1 discarded · newest at the bottom</span></div><div data-gen-list>${gen.join('')}</div></section>
+      <section class="sec" data-sec="p-rules"><div class="sec__head"><h2>Rules &amp; bestiary</h2><span class="row-wrap">${Object.values(PACKS).map(p => `<span class="pack pack--${p.scope}">${esc(p.name)}</span>`).join('')}</span></div>
+        <div data-rules-list>${refBlock(REF[0])}${refBlock(REF[3])}</div>
+        <p class="faint" style="max-width: 64ch">Records marked GM only stay off the players’ table view even if you add the card to the shelf; revealing a creature reveals its name and picture, not its numbers.</p>
+      </section>
+      <section class="sec" data-sec="p-shelf"><div class="sec__head"><h2>Shelf</h2><span class="faint">${QB.shelf.length} cards ready for the table · ${revealed.length} set to show at the start</span></div>
+        <ul class="list">${QB.shelf.map(c => `<li><div class="list__main"><div class="list__title">${esc(c.title)} <span class="faint" style="font-weight:400">· ${esc(c.type)}</span></div><div class="list__sub">${esc(c.line)}</div></div><span class="list__end">${c.revealed ? 'Shows at the start' : 'Hidden until you reveal it'}</span></li>`).join('')}</ul>
+      </section>
+      <section class="sec" data-sec="p-history"><h2>Generation history</h2>
+        <ul class="list">${P.generated.map((g, i) => `<li><div class="list__main"><div class="list__title">${esc(g.tool)}</div><div class="list__sub">${esc(g.out.length > 90 ? g.out.slice(0, 88) + '…' : g.out)}</div></div><span class="list__end">${times[i]} · kept</span></li>`).join('')}
+        <li><div class="list__main"><div class="list__title">Read-aloud</div><div class="list__sub">An earlier take on the coast road, rejected for being too pleased with itself.</div></div><span class="list__end">Tue 21:09 · discarded</span></li></ul>
+      </section>
+    </div>
+    <aside class="margin" aria-label="Tools">
+      <span class="label">Tools</span>
+      ${TOOLS.map(([k, l, s]) => `<button type="button" class="btn tool" data-tool="${k}" aria-expanded="false"><span>${esc(l)}<small>${esc(s)}</small></span></button>`).join('')}
+      <div class="drawer" data-drawer hidden></div>
+    </aside>
+  </div>
+</div>`;
+};
+
+/* What each margin tool shows when opened, and what it can put into the sheet. */
+const insertBtn = (tool, out, target = 'gen') => `<button type="button" class="btn btn--sm btn--primary" data-insert data-tool-label="${esc(tool)}" data-out="${esc(out)}" data-target="${target}">Insert into sheet</button>`;
+const DRAWERS = {
+  arcs: () => `<span class="label">Story arcs</span><div class="list__title">The Tidewatch ledger</div><p class="faint" style="margin:0">Open since S6. The party has the ledger; nobody in the world knows that yet.</p>${insertBtn('Story arc', 'Suggested beat — The surveyors do not ask for the ledger. They ask, very politely, whether the party has seen one.', 'beat')}`,
+  quests: () => `<span class="label">Open quests</span><ul class="list"><li><div class="list__main"><div class="list__title">Reach Kettlebridge with the ledger</div><div class="list__sub">Since S13</div></div></li><li><div class="list__main"><div class="list__title">Find who left the camp in the Halls</div><div class="list__sub">Since S13</div></div></li></ul>${insertBtn('Quests', 'Open: reach Kettlebridge with the ledger · find who left the camp in the Halls.')}`,
+  npcs: () => `<span class="label">Instant NPC</span><input class="field" value="a ferryman who will not take coin" aria-label="Who">${insertBtn('Instant NPC', 'Halvard Crane — the Sallow Reach ferryman. Will not take coin; will take a crate. Voice: slow, and every sentence a question.')}`,
+  names: () => `<span class="label">Names</span><div class="row"><input class="field" value="4" aria-label="How many" style="max-width:4rem"><select class="field" aria-label="Feel"><option>Coastal, plain</option><option>Company clerks</option><option>Inland</option></select></div>${insertBtn('Names', QB.prep.generated[0].out.split(' · ').reverse().join(' · '))}`,
+  table: () => `<span class="label">At the table</span>${insertBtn('Read-aloud', QB.prep.generated[1].out).replace('Insert into sheet', 'Read-aloud: the coast road')}${insertBtn('Random table', QB.prep.generated[2].out).replace('Insert into sheet', 'Random table: the surveyors')}${insertBtn('Rumour', 'The Tidewatch pay in paper now, and the paper is good in Kettlebridge and nowhere else.').replace('Insert into sheet', 'Rumour mill')}${insertBtn('Loot parcel', 'Level 6, minor: 40 gp in Tidewatch scrip · a surveyor’s chain · a sealed tide table for a month that has not happened yet.').replace('Insert into sheet', 'Loot parcel')}`,
+  rules: () => lookupBox({ q: 'adder', paper: true, gm: true, action: 'Insert', label: 'Rules & bestiary', placeholder: 'A creature, a condition, a rule' }),
+  wiki: () => lookupBox({ q: 'kettlebridge', paper: true, gm: true, scope: 'wiki', action: 'Pin', label: 'Wiki', placeholder: 'A name, a place, a thing' }),
+};
+
+/* ── Table mode ────────────────────────────────────────────────────────── */
+/* Who the bot is hearing at this moment. Sister Quill said no; everyone else is on the call. */
+const HEARING = { D: 'talking', O: 'quiet', W: 'quiet', B: 'talking', N: 'quiet', Q: 'absent' };
+const HEARD = { talking: 'speaking now', quiet: 'quiet for a few minutes', absent: 'absent — said no' };
+const speakers = () => `<div class="speakers" aria-label="Who the bot is hearing">${[QB.gm, ...QB.party].map(p => {
+  const s = HEARING[p.initial];
+  return `<span class="spk spk--${s}" title="${esc(p.char || p.name)} · ${HEARD[s]}">${esc(p.initial)}</span>`;
+}).join('')}</div>`;
+const here = () => `<ul class="here">${[QB.gm, ...QB.party].map(p => {
+  const s = HEARING[p.initial];
+  return `<li>${disc(p.initial, s === 'absent' ? 'who__disc--off' : '')}<span>${esc(p.char || p.name)}</span><span class="list__end">${s === 'talking' ? dot('live') : s === 'absent' ? dot('no') : dot('yes')}${HEARD[s]}</span></li>`;
+}).join('')}</ul>`;
+
+function spotHtml(st) {
+  const c = st.cards[st.spot];
+  return `<span class="label">Spotlight</span>
+    <div class="spot__title">${esc(c.title)}</div>
+    <span class="tag ${c.revealed ? 'tag--on' : ''}">${esc(c.type)} · ${c.revealed ? 'On the table' : 'Hidden from players'}</span>
+    <p class="spot__line">${esc(c.line)}</p>
+    <div class="spot__actions">
+      <button type="button" class="btn btn--primary btn--lg" data-reveal>${c.revealed ? 'Take off the table' : 'Reveal to table'}</button>
+      <button type="button" class="btn btn--lg" data-next>Next card</button>
+    </div>`;
+}
+function shelfHtml(st) {
+  return st.cards.map((c, i) => `<button type="button" class="tc ${c.revealed ? 'tc--on' : ''} ${i === st.spot ? 'tc--spot' : ''}" data-card="${i}" aria-pressed="${i === st.spot}">
+    <span class="tc__title">${esc(c.title)}</span><span class="tc__line">${esc(c.line)}</span>
+    <span class="tc__foot"><span class="tag ${c.revealed ? 'tag--on' : ''}">${esc(c.type)} · ${c.revealed ? 'On the table' : 'Hidden'}</span></span></button>`).join('');
+}
+function tableGM(st) {
+  return `<div class="tm tablemode">
+    <div class="tm__bar">
+      <span class="rec">${dot('live')}Recording</span><span class="clock" data-clock>1:42:17</span>
+      ${speakers()}
+      <div class="tm__meta"><b>Session ${QB.next.n}</b><span>${esc(QB.campaign.name)} · ${QB.party.length - 1} of ${QB.party.length} here</span></div>
+      <span class="grow"></span>
+      <button type="button" class="btn btn--stop">Stop recording</button>
+      <button type="button" class="btn" data-layer="book">Leave the table</button>
+    </div>
+    <div class="tm__body"><div class="tm__grid">
+      <div>
+        <div class="spot" data-spot>${spotHtml(st)}</div>
+        <div class="sec__head" style="margin-top: var(--sp-5)"><h2>Shelf</h2><span class="faint" data-shelf-count>${st.cards.length} cards · ${st.cards.filter(c => c.revealed).length} on the table</span><span class="grow"></span><button type="button" class="btn btn--sm">New card</button></div>
+        <div class="shelf" data-shelf>${shelfHtml(st)}</div>
+      </div>
+      <aside class="stack">
+        ${lookupBox({ q: 'blackfen', gm: true, action: 'Spotlight', label: 'Look up', placeholder: 'Wiki, rules and bestiary' })}
+        <div><span class="label">Quick note</span><textarea class="note" aria-label="Quick note" placeholder="For you only. Stamped with the recording time.">Ossian is going to try to buy the ferryman. Let him.</textarea>
+          <div class="row" style="margin-top: var(--sp-2)"><button type="button" class="btn btn--sm">Save at <span class="clock" data-clock style="font-size: var(--step--1)">1:42:17</span></button><span class="faint">last saved 1:31:04</span></div></div>
+        <div><span class="label">Who’s here</span>${here()}</div>
+      </aside>
+    </div></div>
+  </div>`;
+}
+function tablePlayer(st) {
+  const shown = st.cards.filter(c => c.revealed);
+  return `<div class="tm tablemode tmp">
+    <div class="tm__bar">
+      <span class="rec">${dot('live')}</span><span class="clock" data-clock>1:42:17</span>
+      <div class="tm__meta"><b>Session ${QB.next.n}</b><span>Dana is recording</span></div>
+      <span class="grow"></span>
+      <button type="button" class="btn" data-layer="book">Leave</button>
+    </div>
+    <div class="tm__body">
+      <div><div class="sec__head"><h2>On the table</h2><span class="faint">${shown.length} revealed</span></div>
+        <div class="stack" data-player-cards>${shown.map(c => `<article class="pc"><span class="tag tag--on">${esc(c.type)}</span><div class="pc__title">${esc(c.title)}</div><p class="pc__line" style="margin:0">${esc(c.line)}</p></article>`).join('')}</div>
+      </div>
+      ${lookupBox({ q: 'ledger', gm: false, label: 'Look something up', placeholder: 'Wiki, rules and bestiary' })}
+      <div><span class="label">My notes</span><textarea class="note" aria-label="My notes" style="min-height: 120px">Bell to the north — ask Wren if it’s a buoy or a chapel.
+The surveyor’s name: Dana said it twice.</textarea><button type="button" class="btn btn--block" style="margin-top: var(--sp-2)">Save</button></div>
+      <div><span class="label">Who’s here</span>${here()}</div>
+    </div>
+  </div>`;
+}
+
+/* ── Mounting ─────────────────────────────────────────────────────────── */
+const apps = new WeakMap();
+function mountBook(el, o) {
+  const st = { ...o, pane: o.pane };
+  el.innerHTML = `<div class="app" data-app>${appbar(o, CRUMB[o.pane]())}${o.phone ? sheet(o.pane, o) : ''}<div class="book ${o.phone ? '' : 'book--rail'}">${o.phone ? '' : rail(o.pane, o)}<main class="book__main" style="position:relative"></main></div></div>`;
+  const app = el.querySelector('[data-app]');
+  apps.set(app, st);
+  goPane(app, o.pane, true);
+}
+function goPane(app, key, first) {
+  const st = apps.get(app);
+  if (!PANES[key]) return; // secondary pages (profile, help, the other campaign) are not drawn
+  st.pane = key;
+  const main = app.querySelector('.book__main');
+  main.innerHTML = PANES[key](st);
+  main.scrollTop = 0;
+  const crumb = CRUMB[key](), title = app.querySelector('.appbar__title');
+  if (title) { title.innerHTML = crumb.split('<span>›</span>').pop(); const sub = app.querySelector('[data-phone-sub]'); if (sub) sub.textContent = key === 'home' ? '' : QB.campaign.name; }
+  else app.querySelector('.crumb').innerHTML = crumb;
+  const r = app.querySelector('.rail'); if (r) r.outerHTML = rail(key, st);
+  const s = app.querySelector('[data-sheet-panel]'); if (s) { s.outerHTML = sheet(key, st); }
+  if (!first) { const f = app.querySelector('.book__main h1'); if (f) { f.tabIndex = -1; f.focus({ preventScroll: true }); } }
+}
+function mountTable(box, face) {
+  const st = { cards: QB.shelf.map(c => ({ ...c })), spot: 0 };
+  box.innerHTML = `<div class="layer" data-layer-name="table"></div><div class="layer" data-layer-name="book" hidden></div>`;
+  const t = box.firstElementChild;
+  t.innerHTML = face === 'gm' ? tableGM(st) : tablePlayer(st);
+  apps.set(t, st);
+  mountBook(box.lastElementChild, { pane: 'thisweek', phone: face !== 'gm', live: true, viewer: face === 'gm' ? 'gm' : 'player' });
+}
+function swapLayer(box, name) {
+  const from = box.querySelector('.layer:not([hidden])'), to = box.querySelector(`[data-layer-name="${name}"]`);
+  if (!to || from === to) return;
+  const done = () => { from.hidden = true; from.classList.remove('layer--out'); to.hidden = false; to.classList.add('layer--out'); requestAnimationFrame(() => requestAnimationFrame(() => to.classList.remove('layer--out'))); };
+  if (reduced) { from.hidden = true; to.hidden = false; return; }
+  from.classList.add('layer--out'); setTimeout(done, 200);
+}
+
+document.querySelectorAll('[data-book]').forEach(el => mountBook(el, JSON.parse(el.dataset.book)));
+document.querySelectorAll('[data-table]').forEach(el => mountTable(el, el.dataset.table));
+
+/* ── Behaviour ────────────────────────────────────────────────────────── */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, a'); if (!t) return;
+  const app = t.closest('[data-app]');
+  if (t.dataset.theme) {
+    document.documentElement.toggleAttribute('data-theme', t.dataset.theme !== 'auto');
+    if (t.dataset.theme !== 'auto') document.documentElement.dataset.theme = t.dataset.theme;
+    document.querySelectorAll('[data-theme]').forEach(b => b.setAttribute('aria-pressed', b === t));
+    return;
+  }
+  if (t.dataset.go && app) { goPane(app, t.dataset.go); return; }
+  if (t.dataset.anchor && app) {
+    const main = app.querySelector('.book__main'), sec = main.querySelector(`[data-sec="${t.dataset.anchor}"]`);
+    if (sec) main.scrollTo({ top: Math.max(0, sec.offsetTop - 12), behavior: reduced ? 'auto' : 'smooth' });
+    app.querySelectorAll('[data-anchor]').forEach(b => b.toggleAttribute('aria-current', b.dataset.anchor === t.dataset.anchor) && b.setAttribute('aria-current', 'location'));
+    const sh = app.querySelector('[data-sheet-panel]'); if (sh) sh.hidden = true;
+    return;
+  }
+  if (t.dataset.sheet && app) {
+    const panel = app.querySelector('[data-sheet-panel]'), open = t.dataset.sheet === 'open';
+    panel.hidden = !open; app.querySelector('[data-sheet="open"]').setAttribute('aria-expanded', open);
+    if (open) panel.querySelector('.toc button').focus({ preventScroll: true }); else app.querySelector('[data-sheet="open"]').focus({ preventScroll: true });
+    return;
+  }
+  if (t.hasAttribute('data-press')) { t.parentElement.querySelectorAll('[data-press]').forEach(b => b.setAttribute('aria-pressed', b === t)); return; }
+  if (t.dataset.filter) {
+    const log = t.closest('.log');
+    log.querySelectorAll('[data-filter]').forEach(b => b.setAttribute('aria-pressed', b === t));
+    log.querySelectorAll('.events__row').forEach(r => r.hidden = t.dataset.filter !== 'all' && r.dataset.kind !== t.dataset.filter);
+    return;
+  }
+  if (t.dataset.layer) { swapLayer(t.closest('.frame__box'), t.dataset.layer); return; }
+  const layer = t.closest('[data-layer-name="table"]');
+  if (layer && (t.dataset.card != null || t.hasAttribute('data-reveal') || t.hasAttribute('data-next'))) {
+    const st = apps.get(layer);
+    if (t.dataset.card != null) st.spot = +t.dataset.card;
+    else if (t.hasAttribute('data-next')) st.spot = (st.spot + 1) % st.cards.length;
+    else st.cards[st.spot].revealed = !st.cards[st.spot].revealed;
+    layer.querySelector('[data-spot]').innerHTML = spotHtml(st);
+    layer.querySelector('[data-shelf]').innerHTML = shelfHtml(st);
+    layer.querySelector('[data-shelf-count]').textContent = `${st.cards.length} cards · ${st.cards.filter(c => c.revealed).length} on the table`;
+    return;
+  }
+  if (t.dataset.tool && app) {
+    const drawer = app.querySelector('[data-drawer]'), was = t.getAttribute('aria-expanded') === 'true';
+    app.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    if (was) { drawer.hidden = true; return; }
+    app.querySelectorAll(`[data-tool="${t.dataset.tool}"]`).forEach(b => b.setAttribute('aria-expanded', 'true'));
+    drawer.innerHTML = DRAWERS[t.dataset.tool](); drawer.hidden = false;
+    const f = drawer.querySelector('input, button'); if (f) f.focus({ preventScroll: true });
+    return;
+  }
+  if (t.hasAttribute('data-insert') && app) {
+    const main = app.querySelector('.book__main');
+    let node;
+    if (t.dataset.target === 'beat') {
+      const list = main.querySelector('[data-beats]'); node = document.createElement('li'); node.textContent = t.dataset.out.replace(/^Suggested beat — /, ''); node.className = 'ins--new'; list.appendChild(node);
+    } else {
+      const list = main.querySelector(t.dataset.target === 'rules' ? '[data-rules-list]' : '[data-gen-list]');
+      const wrap = document.createElement('div'); wrap.innerHTML = insBlock(t.dataset.toolLabel, esc(t.dataset.out), '<span class="faint">just now</span>', ['Add to shelf', 'Save to session', 'Remove']);
+      node = wrap.firstElementChild; node.classList.add('ins--new'); list.appendChild(node);
+    }
+    main.scrollTo({ top: node.offsetTop - 80, behavior: reduced ? 'auto' : 'smooth' });
+    return;
+  }
+});
+document.addEventListener('input', e => {
+  const box = e.target.closest('[data-lookup]'); if (!box || !e.target.matches('input')) return;
+  box.querySelector('.lookup__results').innerHTML = lookupResults(e.target.value, { gm: box.dataset.gm === '1', scope: box.dataset.scope, action: box.dataset.action, paper: box.classList.contains('lookup--paper') });
+});
+
+/* The recording clock, shared by every clock on the page. */
+let secs = 1 * 3600 + 42 * 60 + 17;
+setInterval(() => {
+  secs++;
+  const h = Math.floor(secs / 3600), m = String(Math.floor(secs % 3600 / 60)).padStart(2, '0'), s = String(secs % 60).padStart(2, '0');
+  document.querySelectorAll('[data-clock]').forEach(c => c.textContent = `${h}:${m}:${s}`);
+}, 1000);
+})();
+</script>
+</body>
+</html>
