@@ -1304,3 +1304,306 @@ def test_a_known_name_opening_a_sentence_is_accepted_as_known():
     findings = unsupported_sentences(validations, IDENTITIES, summary)
     assert len(findings) == 1
     assert "Kira Stormhold" in findings[0][1]
+
+
+# ── An answer mistaken for an event (#584) ────────────────────────────────────
+#
+# Every summariser tried on one real session put the party in a place the whole
+# session was about them being teleported away from, because a *verified* beat
+# said so: the GM had answered "where were we before?" in the present tense, and
+# the validator's checks — was the line spoken, did the actor speak it — all
+# passed. The transcript below is the same shape, entirely invented.
+
+
+ANSWER_TRANSCRIPT = "\n".join(
+    [
+        "[00:41:02] GM: One of those marks is close to where you were before "
+        "you went underground.",
+        "[00:41:14] Kira: We were at Pellhaven, right?",
+        "[00:41:19] GM: No, you were not at Pellhaven.",
+        "[00:41:24] Kira: The one with all the goats?",
+        "[00:41:27] GM: No.",
+        "[00:41:31] Bryn: Fetterlow.",
+        "[00:41:35] GM: You're at Duskhollow Keep.",
+        "[00:41:52] Kira: Then we are nine days from anywhere.",
+    ]
+)
+
+# Two turns separate the question from the answer, which is why the lookback is
+# lines rather than "the line immediately before".
+ANSWER_BEAT = {
+    "t_start": "00:41:35",
+    "t_end": "00:41:35",
+    "actors": [],
+    "type": "reveal",
+    "summary": "The party is currently at Duskhollow Keep.",
+    "evidence": ["00:41:35"],
+}
+
+
+def test_the_validator_still_accepts_the_answer_shaped_beat():
+    """The premise, pinned first: nothing here is a validation failure.
+
+    If this ever starts failing, ``answer_shaped_beats`` has stopped being the
+    thing that notices #584 and the validator has taken on a check it cannot
+    make from the text — which is the change to argue about, not to discover.
+    """
+    validations = validate_beats([ANSWER_BEAT], ANSWER_TRANSCRIPT, IDENTITIES)
+
+    assert [r.problems for r in validations] == [()]
+    assert render_beats_for_compose(validations)
+
+
+def test_a_beat_citing_only_a_short_gm_reply_after_a_question_is_reported():
+    validations = validate_beats([ANSWER_BEAT], ANSWER_TRANSCRIPT, IDENTITIES)
+
+    findings = beat_service.answer_shaped_beats(
+        validations, ANSWER_TRANSCRIPT, IDENTITIES
+    )
+
+    assert len(findings) == 1
+    beat, reason = findings[0]
+    assert beat.summary == ANSWER_BEAT["summary"]
+    # The question it may be answering, so the reason is checkable.
+    assert "00:41:24" in reason
+
+
+def test_reporting_an_answer_shaped_beat_never_rejects_it():
+    """The whole design decision, as a test: this is an observation, not a check.
+
+    A ``problems`` entry keeps a beat out of compose and out of the anchors, so a
+    false positive would delete a real event from the summary — the trade #333
+    exists to refuse. See ``answer_shaped_beats`` for why the heuristic is not
+    trusted with that.
+    """
+    validations = validate_beats([ANSWER_BEAT], ANSWER_TRANSCRIPT, IDENTITIES)
+    before = list(validations)
+
+    beat_service.answer_shaped_beats(validations, ANSWER_TRANSCRIPT, IDENTITIES)
+
+    assert validations == before
+    assert all(r.ok for r in validations)
+    assert all(not r.problems for r in validations)
+
+
+def test_a_gm_line_naming_the_actor_is_reported_the_same_way():
+    """Crediting the GM with the answer does not exempt it.
+
+    The GM spoke the cited line, so this beat is grounded by the ordinary rule
+    and reaches compose exactly like the actor-less form.
+    """
+    validations = validate_beats(
+        [{**ANSWER_BEAT, "actors": [GM_LABEL]}], ANSWER_TRANSCRIPT, IDENTITIES
+    )
+
+    assert all(r.ok for r in validations)
+    assert (
+        len(
+            beat_service.answer_shaped_beats(validations, ANSWER_TRANSCRIPT, IDENTITIES)
+        )
+        == 1
+    )
+
+
+def test_a_beat_citing_a_players_own_line_is_left_alone():
+    """A player describing their action is the ordinary evidence for an event."""
+    beat = {
+        **ANSWER_BEAT,
+        "summary": "The party worked out how far they had been moved.",
+        "evidence": ["00:41:35", "00:41:52"],
+    }
+    validations = validate_beats([beat], ANSWER_TRANSCRIPT, IDENTITIES)
+
+    assert (
+        beat_service.answer_shaped_beats(validations, ANSWER_TRANSCRIPT, IDENTITIES)
+        == []
+    )
+
+
+NARRATION_TRANSCRIPT = "\n".join(
+    [
+        "[00:10:00] Kira: Can I get over the wall before it closes?",
+        "[00:10:04] GM: Roll it.",
+        "[00:10:12] Kira: Nineteen.",
+        "[00:10:20] GM: Kira is over the wall and the gate slams shut behind her.",
+    ]
+)
+
+
+def test_a_gm_narrating_an_event_after_a_question_is_left_alone():
+    """The common case the heuristic must not touch.
+
+    The GM answers "can I?" with "roll it" and then narrates the result. That is
+    a real event, cited from a real GM line, a couple of lines after a player's
+    question — and it survives only because narration is longer than a reply.
+    """
+    beat = {
+        "t_start": "00:10:20",
+        "t_end": "00:10:20",
+        "actors": ["Kira"],
+        "type": "travel",
+        "summary": "Kira got over the wall before the gate shut.",
+        "evidence": ["00:10:20"],
+        "narrated": True,
+    }
+    validations = validate_beats([beat], NARRATION_TRANSCRIPT, IDENTITIES)
+
+    assert all(r.ok for r in validations)
+    assert (
+        beat_service.answer_shaped_beats(validations, NARRATION_TRANSCRIPT, IDENTITIES)
+        == []
+    )
+
+
+def test_a_short_gm_line_with_no_question_behind_it_is_left_alone():
+    transcript = "\n".join(
+        [
+            "[00:20:00] Kira: I put my shoulder to the door.",
+            "[00:20:06] Bryn: I am right behind her.",
+            "[00:20:11] GM: The door gives.",
+        ]
+    )
+    beat = {
+        "t_start": "00:20:11",
+        "t_end": "00:20:11",
+        "actors": [],
+        "type": "other",
+        "summary": "The door gave way.",
+        "evidence": ["00:20:11"],
+    }
+    validations = validate_beats([beat], transcript, IDENTITIES)
+
+    assert beat_service.answer_shaped_beats(validations, transcript, IDENTITIES) == []
+
+
+def test_a_question_further_back_than_the_lookback_is_not_reached():
+    """Honest about the reach: this catches one surface shape, not the defect.
+
+    The same falsehood with the question five turns back gets through, which is
+    why the extraction prompt is the fix and this is only the measurement.
+    """
+    padded = ANSWER_TRANSCRIPT.replace(
+        "[00:41:31] Bryn: Fetterlow.",
+        "[00:41:29] Bryn: Fetterlow.\n"
+        "[00:41:31] Bryn: Or the one with the bridge.\n"
+        "[00:41:33] Kira: It had a bridge.",
+    )
+    validations = validate_beats([ANSWER_BEAT], padded, IDENTITIES)
+
+    assert all(r.ok for r in validations)
+    assert beat_service.answer_shaped_beats(validations, padded, IDENTITIES) == []
+
+
+def test_an_already_flagged_beat_is_not_reported_twice():
+    """It never reaches compose, so there is nothing to add about it."""
+    beat = {**ANSWER_BEAT, "actors": ["Vex"]}
+    validations = validate_beats([beat], ANSWER_TRANSCRIPT, IDENTITIES)
+
+    assert not validations[0].ok
+    assert (
+        beat_service.answer_shaped_beats(validations, ANSWER_TRANSCRIPT, IDENTITIES)
+        == []
+    )
+
+
+def test_the_gms_own_label_is_used_rather_than_the_default():
+    """A table whose GM is labelled something else is checked the same way."""
+    identities = [
+        SpeakerIdentity(owner_id="1", label="Nix", role="gm", display_name="Nix"),
+        SpeakerIdentity(
+            owner_id="2",
+            label="Kira",
+            role="player",
+            display_name="ash",
+            character_name="Kira",
+        ),
+    ]
+    transcript = ANSWER_TRANSCRIPT.replace("] GM:", "] Nix:")
+    validations = validate_beats([ANSWER_BEAT], transcript, identities)
+
+    assert (
+        len(beat_service.answer_shaped_beats(validations, transcript, identities)) == 1
+    )
+    # Under the default label the same lines are nobody's narration, so the
+    # short-reply rule cannot apply and nothing is reported.
+    assert beat_service.answer_shaped_beats(validations, transcript, IDENTITIES) == []
+
+
+@pytest.mark.parametrize(
+    "validations,transcript",
+    [([], ANSWER_TRANSCRIPT), (None, ANSWER_TRANSCRIPT), ([], ""), (None, "")],
+)
+def test_nothing_to_check_is_not_an_error(validations, transcript):
+    assert beat_service.answer_shaped_beats(validations, transcript, IDENTITIES) == []
+
+
+def test_the_ordered_line_list_and_the_index_agree():
+    """One parse, two views. A line one can resolve the other must resolve too."""
+    lines = beat_service.transcript_lines(ANSWER_TRANSCRIPT)
+    index = build_transcript_index(ANSWER_TRANSCRIPT)
+
+    assert [line.seconds for line in lines] == sorted(line.seconds for line in lines)
+    assert sum(len(v) for v in index.values()) == len(lines)
+    for line in lines:
+        assert line in index[line.seconds]
+
+
+# ── The extraction prompt's own rules ─────────────────────────────────────────
+#
+# A prompt's effect on a model cannot be asserted with a fake extractor: a fake
+# does not read the prompt, so a test built on one would be asserting the fake.
+# What *is* checkable is that the rule is briefed at all and that it reached the
+# provider — the two ways it silently stops working. Both are structural rather
+# than verbatim, so rewording the rule does not break them.
+
+
+def _extract_rules() -> list[str]:
+    _, _, rules = beat_service.EXTRACT_SYSTEM_PROMPT.partition("Rules:\n")
+    return [rule.strip() for rule in rules.split("\n- ") if rule.strip()]
+
+
+def test_the_extractor_is_told_that_an_answer_is_not_an_event():
+    """#584: exactly one rule covers a GM line answering a player's question."""
+    rules = _extract_rules()
+    matching = [
+        rule
+        for rule in rules
+        if "question" in rule.lower() and "answer" in rule.lower()
+    ]
+
+    assert len(matching) == 1, rules
+    assert GM_LABEL in matching[0]
+
+
+def test_the_rule_that_gm_lines_are_narration_is_still_there():
+    """The #584 rule carves an exception out of this one; it must not replace it.
+
+    A GM line is still narration and NPC dialogue, and a narrated action is
+    still how a character gets credited for something they did off-mic.
+    """
+    rules = _extract_rules()
+
+    assert any("narration" in rule and "NPC" in rule for rule in rules)
+    assert any('"narrated": true' in rule for rule in rules)
+
+
+async def test_the_extraction_call_carries_the_prompt_that_holds_the_rules(monkeypatch):
+    """The rule reaching the provider is a separate failure from it existing.
+
+    Mocking ``generate_structured_text`` cannot catch a call that quietly sends
+    a different system prompt, so this asserts on the request itself.
+    """
+    from app.services import llm_service
+    from app.services.beat_service import extract_beats
+
+    seen: dict = {}
+
+    async def _fake(*args, **kwargs):
+        seen.update(kwargs)
+        return _ONE_BEAT
+
+    monkeypatch.setattr(llm_service, "generate_structured_text", _fake)
+    await extract_beats("prompt", target=_target("http://llm.local", model="m"))
+
+    assert seen["system_prompt"] is beat_service.EXTRACT_SYSTEM_PROMPT
+    assert seen["json_schema"] is beat_service.EXTRACT_SCHEMA

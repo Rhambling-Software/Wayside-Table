@@ -81,6 +81,33 @@ class TranscriptLine:
     text: str
 
 
+def transcript_lines(transcript: str) -> list[TranscriptLine]:
+    """Every parseable transcript line, in the order it was written.
+
+    Order is the thing the index below throws away, and one check needs it: what
+    was said *just before* a line is not recoverable from a mapping keyed by
+    timestamp when several speakers share a second (see
+    :func:`answer_shaped_beats`). Both callers parse the transcript the same way
+    so that a line one of them can resolve is a line the other can too.
+    """
+    lines: list[TranscriptLine] = []
+    for raw in transcript.splitlines():
+        match = LINE_RE.match(raw.strip())
+        if not match:
+            continue
+        seconds = parse_timestamp(match.group(1))
+        if seconds is None:
+            continue
+        lines.append(
+            TranscriptLine(
+                seconds=seconds,
+                speaker=match.group(2).strip(),
+                text=match.group(3).strip(),
+            )
+        )
+    return lines
+
+
 def build_transcript_index(transcript: str) -> dict[int, list[TranscriptLine]]:
     """Index transcript lines by their timestamp in seconds.
 
@@ -91,20 +118,8 @@ def build_transcript_index(transcript: str) -> dict[int, list[TranscriptLine]]:
     either form resolves the same way.
     """
     index: dict[int, list[TranscriptLine]] = {}
-    for raw in transcript.splitlines():
-        match = LINE_RE.match(raw.strip())
-        if not match:
-            continue
-        seconds = parse_timestamp(match.group(1))
-        if seconds is None:
-            continue
-        index.setdefault(seconds, []).append(
-            TranscriptLine(
-                seconds=seconds,
-                speaker=match.group(2).strip(),
-                text=match.group(3).strip(),
-            )
-        )
+    for line in transcript_lines(transcript):
+        index.setdefault(line.seconds, []).append(line)
     return index
 
 
@@ -478,6 +493,10 @@ EXTRACT_SYSTEM_PROMPT = (
     f"{GM_LABEL} line unless it is narrated as above.\n"
     "- Treat suggestions and table talk as NOT performed. Only record what "
     "actually happened in the fiction.\n"
+    f"- A {GM_LABEL} line answering a player's question — about what happened "
+    "earlier, the rules, the map, or a name — states context, not something "
+    "happening now. Do not record one as an event unless the lines around it "
+    "show the fiction changing.\n"
     "- Record events in the order they occur. Do not summarise the excerpt as a "
     "whole and do not add an introduction or conclusion.\n"
     "- If the excerpt contains no real events, return an empty list."
@@ -1102,4 +1121,138 @@ def unsupported_sentences(
                     "verified-beat actor",
                 )
             )
+    return findings
+
+
+# ── Answers mistaken for events (#584) ───────────────────────────────────────
+#
+# Every summariser tried on one real session — a 9B local model, a 26B one, and
+# a frontier hosted model — reported the party as being in the place the session
+# was about them being teleported *away* from. All three were repeating one
+# verified beat, and the beat was honestly cited: the GM really did say "you're
+# in <place>", a few turns into a run of players asking where they had been
+# *before* the caves. The tense was answering a question about the past.
+#
+# ``validate_beats`` cannot catch that and should not try. Its checks are
+# decidable — was this line spoken, did this actor speak it — which is what makes
+# it free, model-independent and trustworthy. "Was this line answering a question
+# rather than narrating" is not decidable from the text, so the fix is the
+# extraction prompt (see ``EXTRACT_SYSTEM_PROMPT``'s rule about answering a
+# player's question). What follows is how we find out whether that rule is
+# working, and it is deliberately *not* a validation problem.
+#
+# Why not a problem: a ``problems`` entry keeps a beat out of compose and out of
+# the anchors, so a false positive would delete a real event from the summary —
+# the exact trade #333 exists to refuse. The word-count bound below is the only
+# thing standing between this heuristic and a laconic GM's most consequential
+# line ("The bypass has closed."), and how terse a GM is is not a property of
+# whether something happened. Measured before choosing: over the synthetic
+# session's golden transcript (218 lines, 71 of them the GM's) this shape matches
+# exactly one GM line, and that one is table talk; over the 25 canned beats in
+# the eval fixtures it matches none. But that is one authored transcript, and the
+# real session that motivated this cannot be committed, so the false-positive
+# rate on real speech is *unmeasured*. Fixing a threshold before observing the
+# distribution is the trap this project keeps naming, so this reports rather
+# than rejects, and the counts are what a later decision to reject would be
+# made on.
+
+_ANSWER_REPLY_MAX_WORDS = 8
+"""How short a GM line has to be to read as a reply rather than as narration.
+
+A bound on the shape, not a claim about meaning: narration introducing a new
+event is normally a sentence or more, and the line behind #584 was four words."""
+
+_ANSWER_QUESTION_LOOKBACK_LINES = 3
+"""How far back to look for the question a short GM line might be answering.
+
+Three because the motivating exchange put two turns between the player's
+question and the GM's answer — a follow-up question, a one-word refusal, and
+another player guessing a name. Wider sweeps up ordinary narration: at six lines
+with no length bound, 40 of that golden transcript's 71 GM lines follow a
+question, the session's pivotal reveal among them."""
+
+
+def answer_shaped_beats(
+    validations: list[BeatValidation],
+    transcript: str,
+    identities: list[SpeakerIdentity],
+) -> list[tuple[Beat, str]]:
+    """Verified beats whose only evidence looks like an answer, not an event.
+
+    Returns ``(beat, reason)`` pairs. Never alters or rejects anything — the
+    caller only counts them, the same contract :func:`unsupported_sentences`
+    has and for the same reason: a summary a GM can read beats one withheld
+    because a heuristic was unsure.
+
+    The shape reported is narrow on purpose. Every transcript line the beat
+    cites must be the GM's, each must be short enough to be a reply rather than
+    narration, and a *player* must have asked a question within the few lines
+    before the first of them. A beat citing a player's own line is left alone,
+    because a player describing their action is the ordinary evidence for an
+    event; so is a beat the validator already flagged, which does not reach
+    compose anyway.
+
+    Both directions of error are known, and the asymmetry is the point — a false
+    positive is a number in a log, a false negative leaves us where #584 found
+    us:
+
+    * **False negatives** — the same falsehood gets past this with any
+      variation: a wordier answer, a question five turns back, one cited player
+      line alongside the GM's, or the model paraphrasing the answer into the
+      past tense ("the party arrived in X"). A GM who answers twice in a row is
+      another, because the pipeline reads the *compacted* transcript
+      (``audio_service.compact_transcript``) and a speaker's consecutive lines
+      merge into one longer one. The prompt is what prevents all of those.
+    * **False positives** — a GM who narrates a real event in one short line
+      inside a run of questions.
+    """
+    lines = transcript_lines(transcript)
+    if not lines:
+        return []
+    gm_labels = {ident.label for ident in identities or () if ident.is_gm} or {GM_LABEL}
+    positions: dict[int, list[int]] = {}
+    for position, line in enumerate(lines):
+        positions.setdefault(line.seconds, []).append(position)
+
+    findings: list[tuple[Beat, str]] = []
+    for result in validations or ():
+        if not result.ok:
+            continue
+        cited = sorted(
+            position
+            for stamp in result.beat.evidence
+            for position in positions.get(stamp, ())
+        )
+        if not cited:
+            continue
+        if any(lines[position].speaker not in gm_labels for position in cited):
+            continue
+        if any(
+            len(lines[position].text.split()) > _ANSWER_REPLY_MAX_WORDS
+            for position in cited
+        ):
+            continue
+        first = cited[0]
+        question = next(
+            (
+                lines[position]
+                for position in range(
+                    max(0, first - _ANSWER_QUESTION_LOOKBACK_LINES), first
+                )
+                if lines[position].speaker not in gm_labels
+                and lines[position].text.rstrip().endswith("?")
+            ),
+            None,
+        )
+        if question is None:
+            continue
+        findings.append(
+            (
+                result.beat,
+                f"cites only a short {GM_LABEL} reply, within "
+                f"{_ANSWER_QUESTION_LOOKBACK_LINES} lines of a player's question "
+                f"at {format_timestamp(question.seconds)} — it may be answering "
+                "that question rather than describing an event",
+            )
+        )
     return findings

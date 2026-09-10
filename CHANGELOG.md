@@ -182,6 +182,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] The summariser no longer takes the GM answering a question as
+  something that just happened** (#584). On one session the party was thrown
+  clean across the map by shifting caverns, and every summariser tried on
+  it — a 9B model, a 26B one, a frontier hosted one — put them back in the
+  place they had been thrown out of. All three were repeating the same
+  extracted event, and that event had passed every check: the GM really had
+  said "you're in <place>", a few turns into the players asking where they had
+  been *before* the caves. The words were spoken and the speaker spoke them,
+  which is all the validator can decide from the text; the tense was answering
+  a question about the past, which it cannot. So the extractor is now told
+  that a GM line answering a player's question — about earlier events, the
+  rules, the map or a name — is context rather than something happening now,
+  and may only be recorded as an event when the lines around it show the
+  fiction changing. Nothing is rejected on a guess about tense: a beat whose
+  only evidence is a short GM reply just after a player's question is counted
+  in the logs so we can tell whether the rule is working, and still goes into
+  your summary, because a heuristic sure enough to delete a real event from a
+  session is not one anybody has measured yet.
+
 - **[webapp] The provider concurrency cap now actually applies to the work that
   happens after a session** (#573). The cap from #356 exists so that a burst of
   finished sessions costs latency rather than failures, and the post-session
