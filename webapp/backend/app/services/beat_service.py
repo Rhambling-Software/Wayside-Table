@@ -465,8 +465,12 @@ _COMPOSE_MAX_BEATS = 30
 # Kinds that carry a session, ahead of the kinds that fill it in. Two tiers, not
 # six: an ordering *within* the first tier would prefer every reveal to every
 # combat, which would misrepresent a session that was mostly a fight. Inside a
-# tier the tiebreak is time, so a cut list still reads as a walk through the
-# session rather than as a highlight reel of its loudest kind.
+# tier the tiebreak is time, so a slice of the session still yields the beat that
+# carried it rather than the loudest kind in it.
+#
+# Used only as a tiebreak *within* one slice of the session's clock (#589), never
+# to decide which part of the session survives — see
+# :func:`select_beats_for_compose`.
 _COMPOSE_KIND_TIERS = {"reveal": 0, "decision": 0, "combat": 0, "travel": 0}
 
 
@@ -483,12 +487,32 @@ def select_beats_for_compose(
     because "the fix for long sessions quietly changed every short one" is the
     regression this shape exists to make impossible.
 
-    Above the cap, verified beats are ranked by kind (see
-    ``_COMPOSE_KIND_TIERS``), then by time, cut to *limit*, and **re-sorted
-    chronologically**. The re-sort is not cosmetic: ``COMPOSE_SYSTEM_PROMPT``
-    tells the model the events are already in chronological order, and #566 is
-    the record of what happens when a list reaches compose claiming an order it
-    does not have.
+    Above the cap the selection is **stratified by time, not ranked by kind**
+    (#589). The session's span is divided into *limit* equal buckets, one beat is
+    taken from each non-empty bucket, and the slots left over by empty buckets
+    are filled from what remains. Kind (see ``_COMPOSE_KIND_TIERS``) only decides
+    *which* beat comes out of a bucket, and time breaks that tie.
+
+    Coverage beats significance because ranking by kind first cut the beginning
+    off the very first real session it ran on. The extractor's type vocabulary
+    does not fit an exploration session: of 81 verified beats, 35 came back
+    ``other`` and 15 ``social``, so 62% of the session sat in the demoted tier —
+    including everything that established it (a long rest, waking up somewhere
+    else, realising the caverns had shifted). All of it was demoted and cut, and
+    the summary opened at 02:38 on one character walking down a ramp. A
+    kind-ranked cut is only ever as good as the model's kind labels; a
+    time-stratified one does not depend on them. Sampling the whole session can
+    be wrong about proportion; ranking by kind was wrong about what the session
+    *was*.
+
+    The result is **re-sorted chronologically**. Not cosmetic:
+    ``COMPOSE_SYSTEM_PROMPT`` tells the model the events are already in
+    chronological order, and #566 is the record of what happens when a list
+    reaches compose claiming an order it does not have.
+
+    Pure and deterministic — same input, same output, no clock and no randomness
+    — because this runs twice on every session, once for compose and once for the
+    dropped-event check that follows it, and the two must agree.
 
     Unverified beats ride along unchanged under the cap and are simply absent
     above it. ``render_beats_for_compose`` skips them either way, so this
@@ -503,15 +527,46 @@ def select_beats_for_compose(
     verified = [result for result in validations if result.ok]
     if len(verified) <= limit:
         return list(validations)
-    ranked = sorted(
-        verified,
-        key=lambda result: (
-            _COMPOSE_KIND_TIERS.get(result.beat.kind, 1),
-            result.beat.t_start,
-            result.beat.t_end,
-        ),
-    )
-    return in_time_order(ranked[:limit])
+
+    ordered = in_time_order(verified)
+    first = ordered[0].beat.t_start
+    span = max(result.beat.t_end for result in ordered) - first
+
+    def rank(position: int) -> tuple:
+        beat = ordered[position].beat
+        return (
+            _COMPOSE_KIND_TIERS.get(beat.kind, 1),
+            beat.t_start,
+            beat.t_end,
+            position,
+        )
+
+    # A whole session's beats can share one timestamp — a mangled recording, or
+    # one dense minute — so a zero-length span is a shape to handle, not an input
+    # to reject. Everything lands in the first bucket and the fill below does all
+    # the work.
+    buckets: dict[int, list[int]] = {}
+    for position, result in enumerate(ordered):
+        index = 0
+        if span > 0:
+            index = min(limit - 1, ((result.beat.t_start - first) * limit) // span)
+        buckets.setdefault(int(index), []).append(position)
+
+    chosen = [min(positions, key=rank) for _, positions in sorted(buckets.items())]
+
+    # Empty buckets are the normal case rather than the exception: a session has
+    # quiet stretches, and beats cluster where the table was doing something. The
+    # leftover slots go to the best of the rest, so the cap is always spent in
+    # full and a sparse session is not cut further than it has to be.
+    if len(chosen) < limit:
+        taken = set(chosen)
+        rest = sorted(
+            (position for position in range(len(ordered)) if position not in taken),
+            key=rank,
+        )
+        chosen.extend(rest[: limit - len(chosen)])
+
+    return in_time_order([ordered[position] for position in chosen])
 
 
 def render_beats_for_compose(validations: list[BeatValidation]) -> str:

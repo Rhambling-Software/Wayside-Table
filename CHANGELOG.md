@@ -18,9 +18,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   asked for three to six paragraphs *and* told to represent every verified event,
   and on a real 59-event session the local model resolved that by quietly leaving
   twelve of them out, while the hosted models resolved it by writing ten thousand
-  characters nobody skims. So the summary is now written from the events that
-  carried the session — reveals, decisions, fights and travel first, up to thirty
-  of them, in the order they happened — and every verified event, however many
+  characters nobody skims. So the summary is now written from up to thirty
+  events, sampled across the whole evening rather than off the top of it, in the
+  order they happened (see #589) — and every verified event, however many
   there are, is listed in full under it: "Everything that happened (59 events)",
   collapsed until you want it, then one timestamped line each saying when, who,
   and what. That list is built from the checked events themselves rather than
@@ -199,6 +199,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disabling is how a rightsholder's notice gets answered.
 
 **Fixed**
+
+- **[webapp] A long session's summary no longer skips the start of the session**
+  (#589). The cap added in #568 keeps the summary to thirty events and picked
+  which thirty by kind, preferring reveals, decisions, fights and travel over
+  "social" and "other". On the first real session it ran on, that cut the
+  session's own opening: the party's long rest, waking up somewhere they had not
+  fallen asleep, and working out that the caverns had shifted were all labelled
+  "other" by the extractor, so each of them lost its place to a reveal from
+  forty minutes later, and the summary began instead with one character walking
+  down a ramp. Fifty of that session's eighty-one confirmed events — 62% of
+  it — sat in the losing tier, because six labels borrowed from combat and
+  intrigue do not describe a session spent exploring. So the thirty are now
+  chosen by *when* they happened: the session is cut into thirty equal stretches
+  of time, every stretch that contains anything contributes an event, and the
+  labels only decide which event comes out of a stretch. A summary chosen this
+  way can still give a moment less weight than you would have; it can no longer
+  leave out the part of the evening that set everything else up. Sessions with
+  fewer than thirty events read exactly as they did before, and every confirmed
+  event is still listed in full underneath the summary either way.
 
 - **[webapp] The summariser no longer takes the GM answering a question as
   something that just happened** (#584). On one session the party was thrown
