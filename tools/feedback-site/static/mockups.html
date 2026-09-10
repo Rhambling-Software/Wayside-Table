@@ -84,12 +84,12 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   <h2>1 · Look at both</h2>
   <p>Each link opens in a new tab so you don't lose this page. Take your time; there's no wrong way to look.</p>
   <div class="cards">
-    <a class="card" href="/mockups/a" target="_blank" rel="noopener" id="link-a">
+    <a class="card" href="mockups/a" target="_blank" rel="noopener" id="link-a">
       <b>A · Book &amp; table</b>
       <span>The campaign as a book you keep, with the table as one chapter in it.</span>
       <span class="open">Opens in a new tab ↗</span>
     </a>
-    <a class="card" href="/mockups/b" target="_blank" rel="noopener" id="link-b">
+    <a class="card" href="mockups/b" target="_blank" rel="noopener" id="link-b">
       <b>B · Session first</b>
       <span>The next (or current) session is the first thing you see, every time.</span>
       <span class="open">Opens in a new tab ↗</span>
@@ -205,6 +205,12 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   // The site may be served under a path prefix (…/feedback/mockups); derive
   // it from where this page lives so the API calls land beside it.
   var BASE = location.pathname.replace(/\/mockups\/?$/, '');
+  // The design links must stay under the same prefix as this page. A
+  // root-relative href (/mockups/a) leaves /feedback/ entirely and lands in
+  // the Quest Board app, which sends a signed-out reader to its login page.
+  // The static href is a relative fallback for the canonical URL; this
+  // also covers the page being opened with a trailing slash.
+  ['a','b'].forEach(function(d){ var el = document.getElementById('link-' + d); if(el){ el.href = BASE + '/mockups/' + d; } });
   var URL_ONE = BASE + '/api/responses/' + AUD + '/' + RID;
 
   function collect(){

@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
@@ -53,7 +53,15 @@ ROUND2_CHOICES = ("a", "b", "both")
 RATING_KEYS_BY_AUDIENCE = {"players": CONCEPTS, "gms": CONCEPTS, "round2": ROUND2_RATINGS}
 RID_RE = re.compile(r"^[a-z0-9]{6,40}$")
 
-app = FastAPI(title="Quest Board feedback", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(
+    title="Quest Board feedback",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    # Off: Starlette's own slash redirect is wrong behind a path-stripping
+    # proxy. See strip_trailing_slash below.
+    redirect_slashes=False,
+)
 
 CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline'; "
@@ -61,6 +69,26 @@ CSP = (
     "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
+
+
+# A trailing slash must not bounce the reader out of the site. The app is
+# served behind a proxy that strips /feedback before the request arrives, so
+# Starlette's own slash redirect builds its Location from the stripped path and
+# sends /feedback/mockups/ to /mockups -- which on questboard-dev is the Quest
+# Board app and its login page. Redirect with a *relative* Location instead:
+# the browser resolves it against the URL it actually requested, so the prefix
+# survives without the app having to be told what it is. GET and HEAD only;
+# nothing writes to a slash-terminated path. Defined before security_headers,
+# so that middleware wraps this one and the redirect carries the same headers.
+@app.middleware("http")
+async def strip_trailing_slash(request: Request, call_next):
+    path = request.url.path
+    if path != "/" and path.endswith("/") and request.method in ("GET", "HEAD"):
+        location = "../" + path.rstrip("/").rsplit("/", 1)[-1]
+        if request.url.query:
+            location += "?" + request.url.query
+        return RedirectResponse(location, status_code=307)
+    return await call_next(request)
 
 
 @app.middleware("http")
