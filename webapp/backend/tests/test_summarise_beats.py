@@ -604,3 +604,73 @@ async def test_beats_from_two_passes_reach_compose_interleaved_in_time(
         )
     ]
     assert positions == sorted(positions), "compose was handed the session scrambled"
+
+
+# ── An answer mistaken for an event (#584) ────────────────────────────────────
+
+# The shape of the real defect, invented: the GM answers "where were we before?"
+# in the present tense, two turns after the question was asked.
+#
+# No two consecutive lines share a speaker, on purpose. `compact_transcript`
+# merges a speaker's run into one line, and a merged run of GM lines is neither
+# short nor at the stamp the beat cited — so a transcript with the GM answering
+# twice in a row would exercise the compactor rather than this check.
+ANSWER_TRANSCRIPT = "\n".join(
+    [
+        "[00:41:02] GM: One of those marks is close to where you were before.",
+        "[00:41:14] Kira: We were at Pellhaven, right?",
+        "[00:41:19] GM: No, you were not at Pellhaven.",
+        "[00:41:24] Kira: The one with all the goats?",
+        "[00:41:27] GM: No.",
+        "[00:41:31] Kira: Fetterlow, then.",
+        "[00:41:35] GM: You're at Duskhollow Keep.",
+        "[00:41:52] Kira: Then we are nine days from anywhere.",
+    ]
+)
+
+ANSWER_BEAT = {
+    "t_start": "00:41:35",
+    "t_end": "00:41:35",
+    "actors": [],
+    "type": "reveal",
+    "summary": "The party is currently at Duskhollow Keep",
+    "evidence": ["00:41:35"],
+}
+
+
+async def test_a_beat_that_may_be_an_answer_is_counted_but_still_composed(
+    wired, caplog
+):
+    """The pipeline reports the #584 shape and summarises anyway.
+
+    Both halves matter. Reporting is how we learn whether the extraction prompt's
+    rule is working on real sessions; composing anyway is because the heuristic
+    is not trusted to reject — a false positive would take a real event out of
+    the summary, which is the trade #333 exists to refuse.
+    """
+    wired["beats"] = [ANSWER_BEAT]
+    # What the real summaries said, and why the beat has to reach compose for
+    # this to be worth reporting at all.
+    wired["summary"] = "The party is currently at Duskhollow Keep."
+
+    with caplog.at_level("INFO", logger="app.services.audio_service"):
+        result = await audio_service.summarise(
+            ANSWER_TRANSCRIPT,
+            "Campaign",
+            None,
+            _target("http://llm.example", context_tokens=200_000),
+            identities=IDENTITIES,
+        )
+
+    assert result == wired["summary"]
+    assert "#584" in caplog.text
+    # Counts only. The beat is the GM answering a question in a real session, so
+    # its text does not go to a log aggregator; the run record keeps it instead.
+    assert ANSWER_BEAT["summary"] not in caplog.text
+
+
+async def test_a_session_with_no_answer_shaped_beat_says_nothing(wired, caplog):
+    with caplog.at_level("INFO", logger="app.services.audio_service"):
+        await _run()
+
+    assert "#584" not in caplog.text

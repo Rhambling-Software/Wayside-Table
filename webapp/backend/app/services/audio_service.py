@@ -3487,6 +3487,8 @@ async def _summarise_from_beats(
         log.warning("No beat survived validation — falling back to prose summarisation")
         return _prose_fallback(record)
 
+    _log_answer_shaped_beats(validations, transcript=transcript, identities=identities)
+
     rendered = beat_service.render_beats_for_compose(validations)
     compose_prompt = (
         f"{header}Verified events, in order:\n{rendered}\n\n"
@@ -3541,6 +3543,37 @@ async def _summarise_from_beats(
     # running a hallucination check over a sentence the pipeline wrote about
     # itself would be checking our work against our work.
     return note_unsummarised_windows(composed, missing_ranges)
+
+
+def _log_answer_shaped_beats(
+    validations: list,
+    *,
+    transcript: str,
+    identities: list,
+) -> None:
+    """Count verified beats that may be answers to questions rather than events.
+
+    The failure #584 records: a GM line answering "where were we before?" in the
+    present tense, extracted as a reveal, and repeated faithfully by every
+    summariser because it passed every check the validator can make. The fix is
+    the extraction prompt; this is the measurement that says whether it worked.
+    See ``beat_service.answer_shaped_beats`` for why it reports rather than
+    rejects.
+
+    Log only, like the critic below. Nothing is dropped, nothing is rewritten,
+    and the count is deliberately all that is logged: the beat's own text is the
+    GM answering a question in a real session, and the beats are already
+    persisted with their citations for anyone who needs to look one up.
+    """
+    findings = beat_service.answer_shaped_beats(validations, transcript, identities)
+    if not findings:
+        return
+    log.info(
+        "%d verified beat(s) cite only a short %s reply that follows a player's "
+        "question — those may be context rather than events (#584)",
+        len(findings),
+        beat_service.GM_LABEL,
+    )
 
 
 def _log_unsupported_sentences(
