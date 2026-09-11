@@ -210,6 +210,20 @@ class SummarisationRunResponse(BaseModel):
     list means every window was read.
     """
 
+    beats_collapsed: int | None = None
+    """Beats deduplication removed across this run's extraction passes (#588):
+    two copies citing one line for the same actor, or the same words at the same
+    second.
+
+    Null means the run recorded nothing: it predates the column, or it never
+    extracted beats. 0 means dedupe ran and found nothing to collapse.
+    """
+
+    hook_dropped: bool = False
+    """The summary ended on a bare "What's next?" heading with nothing after it,
+    and the heading was removed (#595). A signal that this run's model did not
+    follow the closing-paragraph instruction, not that anything is missing."""
+
     vocabulary_style: str | None = None
     """Which mechanism the campaign's proper nouns were sent to the transcriber
     in (#577) — ``"initial_prompt"``, ``"hotwords"`` or ``"none"``.

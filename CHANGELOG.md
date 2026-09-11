@@ -200,6 +200,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] A summary no longer ends on a "What's next?" with nothing after
+  it** (#595). Every summary prompt asked the model to "end with a short
+  'What's next?' hook", and Gemma 4 26B took the quoted phrase as the thing to
+  write: both reruns of one session finished on a bare `What's next?` line and
+  stopped, which reads as a summary cut off mid-thought. The prompts now ask for
+  what that last paragraph should *say* — one or two sentences on what the party
+  is left facing or has decided to do — and if a model still ends on the
+  heading alone, the heading is removed before the summary is saved (and before
+  any "part of the session could not be summarised" note is placed, so the note
+  never lands in the wrong spot because of a heading that was about to go). A
+  hook with something after it, or "what's next" anywhere in the prose, is left
+  exactly as written. Each run records whether this happened as `hook_dropped`,
+  so whether the new wording holds for a given model is visible across runs.
+
+- **[webapp] The same event, word for word, no longer appears twice in a
+  session's events** (#588, in part). On one real session "Clio discovers the
+  water is much deeper…" was listed twice at 00:04:56, and two more events were
+  doubled the same way, because deduplication only merged copies that cited the
+  same transcript line for the same person, and these copies had drifted apart
+  on one or the other. Two events with the same start time and the same words —
+  ignoring capitals, spacing and punctuation at either end — are now one; the
+  first is kept, unless only the later copy passed the transcript check. Nothing
+  cleverer than that: two differently worded descriptions of one moment, or one
+  moment split into two events, are still left alone, because telling those
+  apart needs judgement and #588 stays open for it. Each run now records how
+  many duplicates deduplication removed as `beats_collapsed` (migration
+  `8d9e0f1a2b3c`, which also adds `hook_dropped`).
+
 - **[webapp] A long session's summary no longer skips the start of the session**
   (#589). The cap added in #568 keeps the summary to thirty events and picked
   which thirty by kind, preferring reveals, decisions, fights and travel over

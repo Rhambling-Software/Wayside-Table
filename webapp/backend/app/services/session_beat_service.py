@@ -198,6 +198,9 @@ def to_response(
         # Which windows produced nothing, as stored (#572). The summary carries
         # the same fact in prose; this is it in a form a client can count.
         windows_failed=run.windows_failed,
+        # As stored (#588, #595): null for a run that never extracted beats.
+        beats_collapsed=run.beats_collapsed,
+        hook_dropped=run.hook_dropped,
         # Which field the campaign's names rode in on (#577), as stored. The
         # switch that chose it is an environment variable, so re-deriving it
         # here would answer for today's setting rather than for this run's.

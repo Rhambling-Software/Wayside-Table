@@ -7013,6 +7013,12 @@ async def _persist_summarisation_run(
                 # all — there were no windows for it to lose — and `[]` from one
                 # where every window was read.
                 windows_failed=record.windows_failed,
+                # How many beats dedupe collapsed (#588). None from a run that
+                # never extracted beats, where `0` would claim dedupe ran.
+                beats_collapsed=record.beats_collapsed,
+                # The summary ended on a bare "What's next?" and the heading was
+                # removed (#595) — the prompt did not hold for this model.
+                hook_dropped=bool(record.hook_dropped),
                 # Which mechanism biased this run's transcription (#577). None
                 # from any caller that did not transcribe, for the same reason:
                 # the style in force today says nothing about the transcript a
