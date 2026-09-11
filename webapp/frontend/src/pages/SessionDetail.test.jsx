@@ -1012,7 +1012,7 @@ describe("SessionDetail", () => {
     ).not.toBeInTheDocument();
   });
 
-  // ── Table admin, folded (#596) ─────────────────────────────────────────────
+  // ── Table notes, folded (#596, #603) ───────────────────────────────────────
   //
   // The GM running the table — a rules call, a token dragged on the map — is
   // verified like any event, because it was really said, but it is not what the
@@ -1055,7 +1055,7 @@ describe("SessionDetail", () => {
     ],
   };
 
-  it("folds table-admin notes behind one quiet line that opens them in place", async () => {
+  it("folds table notes behind one quiet line that opens them in place", async () => {
     sessionsApi.fetchSessionEventLog.mockResolvedValue(LOG_WITH_TABLE_ADMIN);
 
     await renderPage("completed", { summary: "The party crossed the bridge." });
@@ -1071,7 +1071,7 @@ describe("SessionDetail", () => {
     expect(screen.queryByText(/Athletics check/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Bramble's token/)).not.toBeInTheDocument();
 
-    const fold = screen.getByRole("button", { name: /2 table-admin notes/ });
+    const fold = screen.getByRole("button", { name: /2 table notes/ });
     expect(fold).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(fold);
     expect(fold).toHaveAttribute("aria-expanded", "true");
@@ -1084,15 +1084,17 @@ describe("SessionDetail", () => {
       expect.stringContaining("The GM moved Bramble's token to the upper floor"),
       expect.stringContaining("Bramble bargained with the ferryman"),
     ]);
-    expect(rows[1]).toHaveTextContent(/table admin/i);
-    expect(rows[3]).not.toHaveTextContent(/table admin/i);
+    // The tag is its own element; the row's text runs together without spaces
+    // ("00:03:10tableGM — …"), so match the element, not a word in the text.
+    expect(within(rows[1]).getByText(/^table$/i)).toBeInTheDocument();
+    expect(within(rows[3]).queryByText(/^table$/i)).not.toBeInTheDocument();
 
     // And folds away again.
     await userEvent.click(fold);
     expect(screen.queryByText(/Athletics check/)).not.toBeInTheDocument();
   });
 
-  it("shows no table-admin line when the log has none", async () => {
+  it("shows no table-notes line when the log has none", async () => {
     sessionsApi.fetchSessionEventLog.mockResolvedValue(EVENT_LOG);
 
     await renderPage("completed", { summary: "The party crossed the bridge." });
@@ -1102,7 +1104,7 @@ describe("SessionDetail", () => {
     );
     await screen.findByText(/The amphora turned out to be a mimic/);
     expect(
-      screen.queryByRole("button", { name: /table-admin/ })
+      screen.queryByRole("button", { name: /table notes?/ })
     ).not.toBeInTheDocument();
   });
 
