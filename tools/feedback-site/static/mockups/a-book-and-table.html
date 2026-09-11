@@ -289,8 +289,8 @@
 .mapthumb-wrap { position: relative; }
 .mapthumb .qbw-map__top, .mapthumb .qbw-map__atlases, .mapthumb .qbw-map__filters, .mapthumb .qbw-map__note, .mapthumb .qbw-map__legend { display: none; }
 .mapthumb .qbw-map__scroll { overflow: hidden; }
-/* At thumbnail size the always-on labels next to the party pile up; the caption names the place. */
-.mapthumb .qbw-mk--portal .qbw-mk__label, .mapthumb [data-qbw-mk="m-fogshore"] .qbw-mk__label { display: none; }
+/* At thumbnail size the session badges sit on the party's label; the full map keeps them. */
+.mapthumb .qbw-wp { display: none; }
 .mapthumb__open { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: var(--r-3); background: transparent; cursor: pointer; }
 .mapthumb__open:hover { box-shadow: inset 0 0 0 2px var(--accent); }
 .mapthumb__cap { margin: var(--sp-2) 0 0; font-size: var(--step--1); color: var(--ink-soft); }
@@ -1032,7 +1032,7 @@ PANES.wiki = st => {
       <div class="sec__head"><h2>Where the party is</h2><button type="button" class="btn btn--sm" data-go="w-map">Open the map</button></div>
       <div class="mapthumb-wrap"><div class="mapthumb" inert>${W.map(wo(st, { start: 'coast', height: st.phone ? 180 : 230, off: ['quest', 'holding', 'note', 'event'], compact: false }))}</div>
         <button type="button" class="mapthumb__open" data-go="w-map" aria-label="Open the map"></button></div>
-      <p class="mapthumb__cap">${esc(QB.maps.here.line)} The dashed line is the way the party came, one stop a session.</p></section>`;
+      <p class="mapthumb__cap">${esc(QB.maps.here.line)} The dashed line is the way the party came; the map has every stop, session by session.</p></section>`;
   const main = search + where
     + wsec('wf-recent', 'Recently revealed or updated', W.recent(wo(st, { limit: 5 })))
     + wsec('wf-people', gm ? 'People the party has met' : 'People you’ve met', W.peopleMet(o));
@@ -1171,13 +1171,7 @@ AFTER['w-art'] = (main, st) => {
   st.sub = collectSub(main);
   return st.section ? main.querySelector(`.leaf__body [data-qbw-heading="${CSS.escape(st.section)}"]`) : null;
 };
-AFTER.wiki = (main, st) => {
-  st.sub = collectSub(main);
-  /* The thumbnail is an excerpt: scroll it to where the party is. */
-  const sc = main.querySelector('.mapthumb .qbw-map__scroll'), mk = main.querySelector('.mapthumb .qbw-mk--party');
-  if (sc && mk) sc.scrollTop = Math.max(0, mk.offsetTop - sc.clientHeight * 0.55);
-  return null;
-};
+AFTER.wiki = (main, st) => { st.sub = collectSub(main); return null; }; /* the shared map fits its box whole, party in view */
 AFTER['w-party'] = (main, st) => { st.sub = collectSub(main); return null; };
 AFTER['w-quests'] = (main, st) => {
   st.sub = collectSub(main);
@@ -1188,6 +1182,7 @@ AFTER['w-rules'] = (main, st) => (st.rule ? main.querySelector(`[data-sec="r-${C
 
 /* Where a wiki link goes, inside the frame it was clicked in. */
 function wikiGo(app, d) {
+  if (d.edit && d.article) return goPane(app, 'w-edit', false, { article: d.article }); /* "Start writing it" on an empty page */
   if (d.article) {
     const a = artById(d.article);
     if (a && a.quest) return goPane(app, 'w-quests', false, { quest: a.id });
