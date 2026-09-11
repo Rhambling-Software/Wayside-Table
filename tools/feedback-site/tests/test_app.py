@@ -159,6 +159,24 @@ def test_round2_ratings_accept_their_own_keys(client):
     assert res.status_code == 200
 
 
+def test_round2_wiki_ratings_and_answer_reach_the_export(client):
+    # The wiki screens (#593) added one rating per design and one free-text
+    # question. Both must be accepted, stored, and land in their own CSV
+    # columns — an answer that saves but never reaches the export is lost.
+    payload = {
+        "audience": "round2", "name": "Fen", "choice": "b",
+        "ratings": {"a_wiki": 2, "b_wiki": 5},
+        "answers": {"wiki": "Let me pin a map in my own notes"},
+    }
+    res = client.put("/api/responses/round2/rid00007", json=payload, headers=share_headers())
+    assert res.status_code == 200
+
+    body = client.get("/api/export.csv", headers=admin_headers()).text
+    header, row = body.splitlines()[0].split(","), next(r for r in body.splitlines() if "Fen" in r)
+    assert "rating_a_wiki" in header and "rating_b_wiki" in header and "round2_wiki" in header
+    assert "Let me pin a map in my own notes" in row
+
+
 # ── mockups and shared assets: no key required, GET and HEAD ───────────────
 
 @pytest.mark.parametrize("path", [
@@ -167,8 +185,30 @@ def test_round2_ratings_accept_their_own_keys(client):
     "/mockups/b",
     "/mockups/shared/kit.css",
     "/mockups/shared/data.js",
+    "/mockups/shared/wiki.js",
 ])
 @pytest.mark.parametrize("method", ["GET", "HEAD"])
 def test_mockup_routes_answer_with_no_key(client, path, method):
     res = client.request(method, path)
     assert res.status_code == 200, f"{method} {path} -> {res.status_code}"
+
+
+def test_every_shared_file_a_mockup_loads_has_a_route(client, app_module):
+    # Each shared file needs its own route, and nothing but a route list
+    # connects the two. A new "shared/x.js" works when the HTML is opened from
+    # disk and 404s on the site, which leaves the mockup blank for an outside
+    # reader with no error they could report. Read what the pages actually
+    # load rather than trusting the parametrised list above to be kept in step.
+    import re
+
+    mockups = app_module.STATIC_DIR / "mockups"
+    pages = sorted(mockups.glob("*.html"))
+    assert len(pages) >= 2, "expected both round-two mockups"
+    refs = set()
+    for page in pages:
+        refs.update(re.findall(r'(?:src|href)="(shared/[^"?#]+)"', page.read_text(encoding="utf-8")))
+    assert refs, "the mockups should load at least one shared file"
+    for ref in sorted(refs):
+        assert (mockups / ref).is_file(), f"{ref} is referenced but not in the repo"
+        res = client.get(f"/mockups/{ref}")
+        assert res.status_code == 200, f"/mockups/{ref} -> {res.status_code}"

@@ -78,6 +78,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
   <div class="eyebrow">Quest Board · redesign · round two</div>
   <h1>Two full designs. Which one would you actually use?</h1>
   <p class="dek">Round one's sketches were too abstract, so this time there are two complete, working-looking screens instead of seven rough ones. Open each, look around for a couple of minutes, then come back here and say which one you'd rather use and why. Most of the questions below are optional — the only things we really need are your name and your pick.</p>
+  <p class="dek">New: each design now ends with six screens of the campaign wiki — an article, editing it, the map, the party and a quest. They're built from the same parts in both, so what differs is how you get to them and how they fit around everything else.</p>
 </header>
 
 <section class="block">
@@ -132,6 +133,15 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
           <label><input type="radio" name="rate-a_table" value="5"><span>Definitely</span><span class="v">5</span></label>
         </div>
       </div>
+      <div class="q"><label class="ql">The wiki was easy to find my way around</label>
+        <div class="scale">
+          <label><input type="radio" name="rate-a_wiki" value="1"><span>Not at all</span><span class="v">1</span></label>
+          <label><input type="radio" name="rate-a_wiki" value="2"><span>Rarely</span><span class="v">2</span></label>
+          <label><input type="radio" name="rate-a_wiki" value="3"><span>Sometimes</span><span class="v">3</span></label>
+          <label><input type="radio" name="rate-a_wiki" value="4"><span>Mostly</span><span class="v">4</span></label>
+          <label><input type="radio" name="rate-a_wiki" value="5"><span>Always</span><span class="v">5</span></label>
+        </div>
+      </div>
       <div class="q"><label class="ql" for="comment-a">What worked, what didn't</label><textarea id="comment-a" name="comment-a"></textarea></div>
     </div>
 
@@ -155,11 +165,21 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
           <label><input type="radio" name="rate-b_table" value="5"><span>Definitely</span><span class="v">5</span></label>
         </div>
       </div>
+      <div class="q"><label class="ql">The wiki was easy to find my way around</label>
+        <div class="scale">
+          <label><input type="radio" name="rate-b_wiki" value="1"><span>Not at all</span><span class="v">1</span></label>
+          <label><input type="radio" name="rate-b_wiki" value="2"><span>Rarely</span><span class="v">2</span></label>
+          <label><input type="radio" name="rate-b_wiki" value="3"><span>Sometimes</span><span class="v">3</span></label>
+          <label><input type="radio" name="rate-b_wiki" value="4"><span>Mostly</span><span class="v">4</span></label>
+          <label><input type="radio" name="rate-b_wiki" value="5"><span>Always</span><span class="v">5</span></label>
+        </div>
+      </div>
       <div class="q"><label class="ql" for="comment-b">What worked, what didn't</label><textarea id="comment-b" name="comment-b"></textarea></div>
     </div>
 
     <div class="take">
       <div class="q" style="margin-top:0"><label class="ql" for="change">If you could change one thing, what? <span class="opt">optional</span></label><textarea id="change" data-q="change"></textarea></div>
+      <div class="q"><label class="ql" for="wiki">What would you want from the wiki that isn't there? <span class="opt">optional</span></label><textarea id="wiki" data-q="wiki"></textarea></div>
       <div class="q namebox" style="margin-top:18px">
         <div><label class="ql" for="name">Your name</label><input type="text" id="name" name="name" placeholder="So Ryan knows whose answers these are" autocomplete="name"></div>
       </div>
@@ -176,7 +196,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
 <script>
 (function(){
   var AUD = "round2";
-  var RATING_KEYS = ["a_find", "a_table", "b_find", "b_table"];
+  var RATING_KEYS = ["a_find", "a_table", "a_wiki", "b_find", "b_table", "b_wiki"];
   var form = document.getElementById('fb');
   var status = document.getElementById('status');
   var saveBtn = document.getElementById('savebtn');
@@ -276,6 +296,7 @@ button.btn.secondary{background:var(--surface);color:var(--accent-ink)}
     RATING_KEYS.forEach(function(k){ if(d.ratings[k]!=null) lines.push(k + ': ' + d.ratings[k] + '/5'); });
     ['a','b'].forEach(function(k){ if(d.comments[k]) lines.push(k.toUpperCase() + ' comments: ' + d.comments[k]); });
     if(d.answers.change) lines.push('Change one thing: ' + d.answers.change);
+    if(d.answers.wiki) lines.push('Wanted from the wiki: ' + d.answers.wiki);
     var text = lines.join('\n');
     if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(function(){ setStatus('Copied. Paste it to Ryan.', 'ok'); }, function(){ window.prompt('Copy this:', text); }); }
     else { window.prompt('Copy this:', text); }
