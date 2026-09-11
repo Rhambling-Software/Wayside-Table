@@ -112,8 +112,11 @@ def test_the_fan_out_reports_which_enqueues_failed():
     """`_safe_delay` swallowed the exception and told nobody (#413).
 
     That is right for the tasks whose absence changes no stored state, and
-    wrong for lore generation, whose status was already committed as `pending`
-    by the caller.
+    wrong for the self-reporting lore tasks — historically
+    generate_lore_proposals, now clear_wiki_suggestions (#610) — whose target
+    state is a column on the session rather than a post_session_tasks key, so
+    record_fanout's own bookkeeping (below) has no way to notice a lost
+    enqueue on its own.
     """
     from app.services.summary_events import on_session_summary_available
 
@@ -121,18 +124,17 @@ def test_the_fan_out_reports_which_enqueues_failed():
         raise _BrokerDown("Redis unreachable")
 
     with patch(
-        "app.tasks.reminder_tasks.generate_lore_proposals.delay", side_effect=_explode
+        "app.tasks.reminder_tasks.clear_wiki_suggestions.delay", side_effect=_explode
     ):
-        failed = on_session_summary_available("s", "c", first_time=True)
+        failed = on_session_summary_available("s", "c", first_time=False)
 
-    assert "generate_lore_proposals" in failed
+    assert "clear_wiki_suggestions" in failed
 
 
 def test_the_fan_out_reports_nothing_when_every_enqueue_lands():
     from app.services.summary_events import on_session_summary_available
 
     with (
-        patch("app.tasks.reminder_tasks.generate_lore_proposals.delay"),
         patch("app.tasks.reminder_tasks.update_campaign_storyline.delay"),
         patch("app.tasks.reminder_tasks.generate_journal_entry.delay"),
         patch("app.tasks.reminder_tasks.generate_session_title_suggestions.delay"),
@@ -169,12 +171,8 @@ def test_one_broker_hiccup_still_does_not_block_the_other_enqueues():
             "app.tasks.reminder_tasks.send_recap_email.delay",
             side_effect=lambda *a: landed.append("recap"),
         ),
-        patch(
-            "app.tasks.reminder_tasks.generate_lore_proposals.delay",
-            side_effect=lambda *a: landed.append("lore"),
-        ),
     ):
         failed = on_session_summary_available("s", "c", first_time=True)
 
     assert failed == {"update_campaign_storyline"}
-    assert landed == ["journal", "titles", "recap", "lore"]
+    assert landed == ["journal", "titles", "recap"]

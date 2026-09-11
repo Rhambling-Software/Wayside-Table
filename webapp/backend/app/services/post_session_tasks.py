@@ -187,7 +187,7 @@ async def record_fanout(
     for celery_name in fanout_task_names(first_time=first_time):
         key = CELERY_TASK_KEYS.get(celery_name)
         if key is None:
-            continue  # a self-reporting task (lore proposals)
+            continue  # a self-reporting task (lore proposals, clear_wiki_suggestions)
         if celery_name in failed:
             await mark(
                 db,

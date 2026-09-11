@@ -422,8 +422,10 @@ async def update_session(
 
     if "summary" in updates:
         # Summary changed after the fact (GM hand-edit) — not the initial
-        # transcription, so first_time=False skips the once-only side effects
-        # (recap email, lore proposals).
+        # transcription, so first_time=False skips the once-only recap email
+        # and instead fires clear_wiki_suggestions: any bot proposals already
+        # extracted from the old summary text are stale and must not survive
+        # an edit unreviewed (#610).
         from app.services import post_session_tasks
         from app.services.summary_events import on_session_summary_available
 

@@ -101,6 +101,28 @@ def test_backoff_grows_with_retry_count():
     assert task.calls[0]["countdown"] == 30 * 4
 
 
+def test_a_retry_exception_is_not_retried_a_second_time():
+    """The regression at the heart of #609.
+
+    ``lore_consolidate_proposals`` raises ``self.retry()`` itself (waiting on
+    match tasks), which raises ``celery.exceptions.Retry`` — an ``Exception``
+    subclass. That lands in the same ``except Exception`` block that calls
+    this helper for the other three lore tasks, so without this check,
+    calling ``task.retry()`` here published a *second* retry message with the
+    same countdown as the first: two deliveries of the same retry running
+    concurrently, each writing the wiki suggestions once.
+    """
+    from celery.exceptions import Retry as CeleryRetry
+
+    task = _fake_task()
+    original = CeleryRetry("waiting for match tasks")
+    with pytest.raises(CeleryRetry) as caught:
+        _retry_unless_permanent(task, original)
+
+    assert caught.value is original, "must propagate unchanged, not be retried again"
+    assert task.calls == [], "must not consume a second retry"
+
+
 # ── _mark_lore_generation_failed ──────────────────────────────────────────────
 
 

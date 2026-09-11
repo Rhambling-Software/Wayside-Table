@@ -185,15 +185,28 @@ async def test_a_refused_enqueue_is_recorded_as_failed_not_queued(
 
 async def test_the_fanout_key_map_covers_every_task_the_fanout_fires(db: AsyncSession):
     """The mapping and the fan-out are two lists that must not drift: a task
-    missing from the map would sit at "queued" forever."""
+    missing from the map would sit at "queued" forever.
+
+    On first_time=True every tracked task fires and nothing else does — since
+    #610, wiki-suggestion generation is queued from session approval rather
+    than from here, so there is no longer a fired-but-untracked task on this
+    branch. On first_time=False, send_recap_email is deliberately withheld
+    (tested above) and clear_wiki_suggestions — the one edit-only task —
+    fires instead; it is untracked here for the same reason
+    generate_lore_proposals used to be: it has its own status column
+    (lore_generation_status) rather than one in post_session_tasks.
+    """
     from app.services.summary_events import fanout_task_names
 
-    fired = set(fanout_task_names(first_time=True))
     tracked = set(pst.CELERY_TASK_KEYS)
-    # Everything tracked is fired, and the only fired-but-untracked task is the
-    # one with a status column of its own.
-    assert tracked <= fired
-    assert fired - tracked == {"generate_lore_proposals"}
+
+    fired_first_time = set(fanout_task_names(first_time=True))
+    assert fired_first_time == tracked
+
+    fired_edit = set(fanout_task_names(first_time=False))
+    assert fired_edit - tracked == {"clear_wiki_suggestions"}
+    assert tracked - fired_edit == {"send_recap_email"}
+
     assert set(pst.CELERY_TASK_KEYS.values()) == set(pst.TASK_KEYS)
 
 

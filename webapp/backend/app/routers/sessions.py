@@ -888,6 +888,20 @@ async def approve_session_content(
     summary-availability fan-out (journal/title/storyline/etc.) — those already
     ran when the summary was first generated or last edited; see
     ``app.services.summary_events``.
+
+    It DOES start wiki-suggestion generation (#610), on the theory that
+    approval is the moment a GM has decided the summary is trustworthy enough
+    to act on — waiting for them to separately notice the "Suggest wiki
+    updates" button just delays the same extraction. Only when nothing has
+    run for this session yet (``lore_generation_status is None``): an
+    approve → withdraw → re-approve cycle with no content change in between
+    must not pay for a second extraction over the same transcript, and a
+    non-null status already means either a run is in flight or one has
+    already produced (or failed to produce) suggestions a fresh queue would
+    stomp on. Mirrors what the manual
+    ``POST /sessions/{id}/lore-proposals/generate`` endpoint does before
+    queueing, except a broker failure here is logged rather than raised —
+    approval must succeed even if wiki suggestions can't be queued.
     """
     from datetime import datetime, timezone
     from app.models.session import AudioProcessingStatus
@@ -937,6 +951,45 @@ async def approve_session_content(
     campaign_id = session.campaign_id
 
     await db.commit()
+
+    # Wiki-suggestion generation (#610): approving is the moment a GM has
+    # decided the summary is trustworthy, so it is also the moment to start
+    # lore extraction — see this endpoint's docstring for why this only
+    # fires when nothing has run for this session yet.
+    if session.lore_generation_status is None and (
+        session.summary or session.transcript
+    ):
+        from app.models.session import LoreGenerationStatus
+        from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
+
+        session.lore_generation_status = LoreGenerationStatus.pending
+        session.lore_generation_error = None
+        session.lore_generation_progress_at = datetime.now(timezone.utc)
+        await db.commit()
+
+        try:
+            lore_task.delay(str(session_id))
+        except Exception as exc:
+            # Unlike the manual endpoint below, a broker hiccup here must not
+            # fail the approval — approving is the action the GM actually
+            # asked for; wiki suggestions are a bonus that the "Suggest wiki
+            # updates" button can retry, which is why lore_generation_status
+            # is reset to failed here rather than left claiming a run that
+            # will never start.
+            session.lore_generation_status = LoreGenerationStatus.failed
+            session.lore_generation_error = (
+                "Could not queue lore generation — the task broker was "
+                'unreachable. Use "Suggest wiki updates" on this page to '
+                "try again."
+            )
+            await db.commit()
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Failed to queue lore generation on approval (session=%s): %s",
+                session_id,
+                exc,
+            )
 
     # Fire-and-forget: ask the bot to delete the draft embed and repost the
     # approved summary (without the feedback-reaction prompt).
