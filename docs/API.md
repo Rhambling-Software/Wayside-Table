@@ -1122,6 +1122,12 @@ validator's `problems` and `verified` exactly as they were, even though it is
 narrated: the GM vouched for it, the machine did not. Struck beats appear in
 `beats` but anchor nothing. All five fields are `null` on a pipeline run.
 
+Two more per beat since #607, independent of `gm_action`: `gm_original_kind` is
+the model's kind on a beat a GM relabelled (its `kind` is then the GM's; `null`
+when the kind is the model's own), and `gm_emphasised` is `true` on a beat a GM
+marked as one the summary must include — narrated whatever `verified` says,
+like a rewrite, with its `problems` kept. `null` and `false` on a pipeline run.
+
 Sessions summarised before beats were persisted (before #332) return an empty
 list, not an error — nothing was recorded for them and a plausible
 re-derivation would produce rows that look authoritative and are not.
@@ -1218,6 +1224,14 @@ if they would have been listed before the strike. Both fields are always `null`
 for a player. A rewritten event is listed even if the model's version failed
 validation, because it is in the summary now.
 
+**Relabels and emphasis (#607)** follow the same split. Everyone gets the
+result: `kind` is the GM's label, so an event relabelled as a table note comes
+back as `table_admin` (and is folded like any table note) and one relabelled as
+story comes back as its story kind. An emphasised event is listed even if the
+model's version failed validation. A GM additionally gets `original_kind` (the
+model's kind, on a relabelled event, else `null`) and `emphasised` (`true` or
+`false`); both are always `null` for a player.
+
 ---
 
 ### `POST /api/sessions/{session_id}/summarisation-runs/{run_id}/recompose`
@@ -1234,12 +1248,37 @@ produced an event that verified because it was said; this is how they fix it.
 {
   "corrections": [
     { "beat_id": "uuid", "action": "strike" },
-    { "beat_id": "uuid", "action": "rewrite", "summary": "The party had left Ironroot Hold" }
+    { "beat_id": "uuid", "action": "rewrite", "summary": "The party had left Ironroot Hold" },
+    { "beat_id": "uuid", "action": "relabel", "kind": "table_admin" },
+    { "beat_id": "uuid", "action": "emphasise" }
   ]
 }
 ```
 
 An empty `corrections` list is a plain regenerate from the same events.
+
+The actions:
+
+- `strike` — keep the event out of the summary.
+- `rewrite` (with `summary`, at most 500 characters) — the event's corrected text.
+- `relabel` (with `kind`, #607) — switch the event between story and table note:
+  `table_admin` makes it a table note, which is never narrated; any other kind
+  in `combat`, `decision`, `reveal`, `travel`, `social`, `other` makes it story.
+  The model's kind is kept as `gm_original_kind`.
+- `emphasise` (#607) — the summary must include this event. It is composed **on
+  top of** the compose cap (it never takes one of the time-stratified slots),
+  marked as essential in the compose input, and required by the dropped-event
+  retry.
+- `unemphasise` (#607) — take off an emphasis carried over from an earlier
+  regenerate.
+
+One event may be named by several entries when they go together: **at most one
+of each action**, a **`strike` alone** (it excludes every other action), and
+**no emphasis on an event that ends up a table note** — whether this request
+relabels it or it already is one — or on a struck event not rewritten back. A
+`strike` or a relabel to `table_admin` drops an emphasis the event carried over,
+since it can no longer be narrated. `summary` is for `rewrite` only and `kind`
+for `relabel` only.
 
 **Response `202`:** the job's status (same shape as `GET …/summary-recompose`
 below), with `status: "pending"`.
@@ -1255,6 +1294,9 @@ What the job does, asynchronously in a Celery task:
 - Struck beats are copied with `gm_action: "struck"` and never reach compose. A
   rewritten beat is composed from its new text even if the original failed
   validation.
+- A relabelled beat is copied with its new `kind` and `gm_original_kind`; an
+  emphasised one with `gm_emphasised: true`, and it is composed even if it failed
+  validation. Both carry over to the next regenerate, as strikes and rewrites do.
 - On success `sessions.summary` is replaced, the status becomes `done` with the
   new run's id, and the same downstream tasks a hand edit fires (storyline,
   journal, title suggestions) are queued. On failure `sessions.summary` is left
@@ -1272,9 +1314,14 @@ approval (`POST …/unapprove`) and approve again to repost it.
 - `409` — A recompose is already pending for this session and is not yet stale
   (30 minutes). A pending job older than that may be superseded; its worker
   discards its result if it ever finishes.
-- `422` — A correction names a beat that is not this run's, names one beat
-  twice, rewrites with empty text or more than 500 characters, strikes with
-  text, strikes a beat already struck, or leaves nothing narratable at all
+- `422` — A correction names a beat that is not this run's, gives one beat the
+  same action twice, pairs a strike with anything else, pairs `emphasise` with
+  `unemphasise`, emphasises an event that ends up a table note or stays struck,
+  rewrites with empty text or more than 500 characters, sends `summary` on any
+  action but `rewrite` or `kind` on any action but `relabel`, relabels to an
+  unknown kind or the kind the event already has, emphasises what is already
+  emphasised or un-emphasises what is not, strikes a beat already struck, or
+  leaves nothing narratable at all
 - `503` — The task broker was unreachable; the status is set to `failed` and
   nothing else changes
 

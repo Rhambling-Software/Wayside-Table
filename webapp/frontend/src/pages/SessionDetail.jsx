@@ -17,7 +17,7 @@
  * (because the member list requires the campaign_id from the session).
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useUnsavedChangesPrompt } from "../hooks/useUnsavedChangesWarning.jsx";
@@ -146,6 +146,13 @@ const REWRITTEN = "rewritten";
 // The per-event actions: present, reachable, and out of the way of reading.
 const QUIET_ACTION =
   "text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:underline underline-offset-2 transition";
+// The tag a pending correction puts on its row until the regenerate (#424, #607).
+const PENDING_TAG =
+  "ml-1.5 rounded bg-blue-100 dark:bg-blue-900/40 px-1 py-0.5 text-[10px] uppercase tracking-wide text-blue-700 dark:text-blue-300";
+// `beat_service.STORY_KINDS` on the backend: every kind but table_admin. What a
+// table note can be marked as when it turns out to be part of the story (#607).
+const STORY_KINDS = ["combat", "decision", "reveal", "travel", "social", "other"];
+const DEFAULT_STORY_KIND = "other";
 
 /** True when a lore run is in flight but has shown no sign of life in a while.
  *
@@ -173,11 +180,18 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [eventLog, setEventLog] = useState(null);
   const [logOpen, setLogOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
-  // Corrections held on this screen until the GM regenerates (#424), keyed by
-  // beat id: `{ action: "strike" }` or `{ action: "rewrite", summary }`.
-  // Client-side on purpose: nothing is written until a new summary is asked
-  // for, and a regenerate that fails leaves them here to try again.
+  // Corrections held on this screen until the GM regenerates (#424, #607),
+  // keyed by beat id, one key per kind of correction: `{ strike: true }` on its
+  // own (a strike excludes the rest), or any of `rewrite` (the corrected text),
+  // `relabel` (the new kind) and `emphasis` (true to emphasise, false to take
+  // off an emphasis the run already has). Client-side on purpose: nothing is
+  // written until a new summary is asked for, and a regenerate that fails
+  // leaves them here to try again.
   const [corrections, setCorrections] = useState({});
+  // The event whose story-kind picker is open (#607), and the kind chosen in it.
+  const [relabelling, setRelabelling] = useState(null);
+  const [relabelKind, setRelabelKind] = useState(DEFAULT_STORY_KIND);
+  const storyPickerRef = useRef(null);
   const [editingBeat, setEditingBeat] = useState(null);
   const [editText, setEditText] = useState("");
   const [recompose, setRecompose] = useState(null);
@@ -204,7 +218,11 @@ function AudioStatusSection({ session, isGm, onAction }) {
     (event) => event.kind !== TABLE_ADMIN_KIND && event.gm_action === STRUCK,
   ).length;
   const storyCount = events.length - adminCount - struckCount;
-  const correctionCount = Object.keys(corrections).length;
+  // Every pending correction counts, several on one event included (#607).
+  const correctionCount = Object.values(corrections).reduce(
+    (total, pending) => total + Object.keys(pending).length,
+    0,
+  );
   // A regenerate still running refuses a second request; a stale one does not,
   // so the controls come back for it. "Stale" is the backend's call.
   const recomposeRunning = recompose?.status === "pending" && !recompose?.stale;
@@ -290,6 +308,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
           if (next?.status === "done") {
             setCorrections({});
             setEditingBeat(null);
+            setRelabelling(null);
             setLogVersion((version) => version + 1);
             onAction();
           }
@@ -299,6 +318,12 @@ function AudioStatusSection({ session, isGm, onAction }) {
     }, RECOMPOSE_POLL_MS);
     return () => clearInterval(interval);
   }, [isGm, recomposeRunning, session.id, onAction]);
+
+  // The story-kind picker takes focus when it opens (#607), so a keyboard user
+  // who pressed "Mark as story" lands in it rather than where the button was.
+  useEffect(() => {
+    if (relabelling) storyPickerRef.current?.focus();
+  }, [relabelling]);
 
   // #410/#464 — both editors hold their draft in component state, so leaving
   // discarded it. Compared against what the session actually holds, so merely
@@ -398,32 +423,59 @@ function AudioStatusSection({ session, isGm, onAction }) {
     }
   };
 
-  // ── Correcting the events behind the summary (#424) ────────────────────────
-  const strikeEvent = (beatId) =>
-    setCorrections((current) => ({ ...current, [beatId]: { action: "strike" } }));
-
-  const undoCorrection = (beatId) =>
+  // ── Correcting the events behind the summary (#424, #607) ──────────────────
+  // One pending correction of one kind on one event; `undefined` takes it back.
+  const setPending = (beatId, update) =>
     setCorrections((current) => {
+      const merged = { ...(current[beatId] ?? {}), ...update };
+      for (const key of Object.keys(merged)) {
+        if (merged[key] === undefined) delete merged[key];
+      }
       const next = { ...current };
-      delete next[beatId];
+      if (Object.keys(merged).length > 0) next[beatId] = merged;
+      else delete next[beatId];
       return next;
     });
 
+  // A strike stands alone: a struck event is not narrated whatever else is
+  // pending for it, and the backend refuses the combination.
+  const strikeEvent = (beatId) =>
+    setCorrections((current) => ({ ...current, [beatId]: { strike: true } }));
+
+  const undoCorrection = (beatId, key) => setPending(beatId, { [key]: undefined });
+
   const startCorrecting = (event) => {
     setEditingBeat(event.beat_id);
-    setEditText(corrections[event.beat_id]?.summary ?? event.summary);
+    setEditText(corrections[event.beat_id]?.rewrite ?? event.summary);
   };
 
   const saveCorrection = (event) => {
     const text = editText.trim();
     setEditingBeat(null);
+    if (!text) return;
     // Saving the wording it already has is not a correction.
-    if (!text || text === event.summary) return;
-    setCorrections((current) => ({
-      ...current,
-      [event.beat_id]: { action: "rewrite", summary: text },
-    }));
+    setPending(event.beat_id, { rewrite: text === event.summary ? undefined : text });
   };
+
+  // A table note is never narrated, so an emphasis pending for the event goes
+  // with it — the backend refuses the pair. One the run already has, the
+  // backend drops by itself.
+  const markTableNote = (event) =>
+    setPending(event.beat_id, { relabel: TABLE_ADMIN_KIND, emphasis: undefined });
+
+  const openStoryPicker = (event) => {
+    setRelabelKind(DEFAULT_STORY_KIND);
+    setRelabelling(event.beat_id);
+  };
+
+  const markStory = (event) => {
+    setPending(event.beat_id, { relabel: relabelKind });
+    setRelabelling(null);
+  };
+
+  // Emphasise, or take off an emphasis the run already has.
+  const toggleEmphasis = (event) =>
+    setPending(event.beat_id, { emphasis: !event.emphasised });
 
   const handleRegenerate = async () => {
     // What is replaced (hand edits included), and that it can be had back.
@@ -448,11 +500,24 @@ function AudioStatusSection({ session, isGm, onAction }) {
     setBusy("recompose");
     setActionError(null);
     try {
-      const payload = Object.entries(corrections).map(([beatId, correction]) =>
-        correction.action === "rewrite"
-          ? { beat_id: beatId, action: "rewrite", summary: correction.summary }
-          : { beat_id: beatId, action: "strike" },
-      );
+      // One entry per pending correction, in the shape the endpoint takes.
+      const payload = Object.entries(corrections).flatMap(([beatId, pending]) => {
+        if (pending.strike) return [{ beat_id: beatId, action: "strike" }];
+        const entries = [];
+        if (pending.rewrite != null) {
+          entries.push({ beat_id: beatId, action: "rewrite", summary: pending.rewrite });
+        }
+        if (pending.relabel) {
+          entries.push({ beat_id: beatId, action: "relabel", kind: pending.relabel });
+        }
+        if (pending.emphasis != null) {
+          entries.push({
+            beat_id: beatId,
+            action: pending.emphasis ? "emphasise" : "unemphasise",
+          });
+        }
+        return entries;
+      });
       setRecompose(await recomposeSummary(session.id, eventLog.run_id, payload));
     } catch (e) {
       setActionError(e.message);
@@ -790,14 +855,21 @@ function AudioStatusSection({ session, isGm, onAction }) {
                   const isAdmin = event.kind === TABLE_ADMIN_KIND;
                   if (isAdmin && !adminOpen) return null;
                   // What this GM has done to the event on this screen but not
-                  // yet sent (#424), over what the run already recorded.
+                  // yet sent (#424, #607), over what the run already recorded.
                   const pending = event.beat_id ? corrections[event.beat_id] : undefined;
-                  const struck = event.gm_action === STRUCK || pending?.action === "strike";
-                  const shown = pending?.action === "rewrite" ? pending.summary : event.summary;
+                  const storedStruck = event.gm_action === STRUCK;
+                  // Struck as the regenerate will see it: struck now, or struck
+                  // before and not being rewritten back.
+                  const struck =
+                    Boolean(pending?.strike) || (storedStruck && pending?.rewrite == null);
+                  const shown = pending?.rewrite ?? event.summary;
                   const editing = editingBeat != null && editingBeat === event.beat_id;
-                  // Table admin is never narrated, whatever it says, so there is
-                  // nothing in the summary for a correction to change.
-                  const correctable = canCorrect && !isAdmin && Boolean(event.beat_id);
+                  const picking = relabelling != null && relabelling === event.beat_id;
+                  // A table note once regenerated, a pending relabel included.
+                  // It is never narrated, so its label is the only thing about
+                  // it a correction can usefully change.
+                  const willBeNote = (pending?.relabel ?? event.kind) === TABLE_ADMIN_KIND;
+                  const correctable = canCorrect && Boolean(event.beat_id);
                   return (
                     <li
                       key={event.beat_id ?? `${event.timestamp}-${index}`}
@@ -864,15 +936,43 @@ function AudioStatusSection({ session, isGm, onAction }) {
                             {shown}
                           </span>
                         )}
-                        {pending?.action === "strike" && (
+                        {pending?.strike && (
                           <span className="sr-only"> (will be struck)</span>
                         )}
-                        {pending?.action === "rewrite" && !editing && (
-                          <span className="ml-1.5 rounded bg-blue-100 dark:bg-blue-900/40 px-1 py-0.5 text-[10px] uppercase tracking-wide text-blue-700 dark:text-blue-300">
-                            edited
+                        {pending?.rewrite != null && !editing && (
+                          <span className={PENDING_TAG}>edited</span>
+                        )}
+                        {pending?.relabel && (
+                          <span className={PENDING_TAG}>
+                            {pending.relabel === TABLE_ADMIN_KIND
+                              ? "→ table note"
+                              : `→ story: ${pending.relabel}`}
                           </span>
                         )}
-                        {isGm && event.gm_action === STRUCK && !pending && (
+                        {pending?.emphasis === true && (
+                          <span className={PENDING_TAG}>→ emphasised</span>
+                        )}
+                        {pending?.emphasis === false && (
+                          <span className={PENDING_TAG}>→ not emphasised</span>
+                        )}
+                        {/* What the GM did on an earlier regenerate (#607). GM-only
+                            twice over: the backend sends these fields only to a
+                            GM, and they are drawn only for one. */}
+                        {isGm && event.emphasised && (
+                          <span className="ml-1.5 text-amber-500" title="Emphasised by GM">
+                            <span aria-hidden="true">★</span>
+                            <span className="sr-only">Emphasised by GM</span>
+                          </span>
+                        )}
+                        {isGm && event.original_kind && (
+                          <span className="ml-1.5 text-xs text-gray-500">
+                            was:{" "}
+                            {event.original_kind === TABLE_ADMIN_KIND
+                              ? "table note"
+                              : event.original_kind}
+                          </span>
+                        )}
+                        {isGm && storedStruck && !pending && (
                           <span className="ml-1.5 rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] uppercase tracking-wide text-gray-500">
                             struck by GM
                           </span>
@@ -889,19 +989,56 @@ function AudioStatusSection({ session, isGm, onAction }) {
                         )}
                       </span>
                       {correctable && !editing && (
-                        <span className="flex shrink-0 items-start gap-2 pt-0.5">
-                          {pending ? (
+                        <span className="flex shrink-0 flex-wrap items-start justify-end gap-x-2 gap-y-1 pt-0.5">
+                          {picking ? (
+                            // A table note brought into the story needs a story
+                            // kind (#607): "other" unless the GM picks one.
+                            <span className="flex items-center gap-1.5">
+                              <select
+                                ref={storyPickerRef}
+                                value={relabelKind}
+                                onChange={(e) => setRelabelKind(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") setRelabelling(null);
+                                }}
+                                aria-label={`Story kind for the event at ${event.timestamp}`}
+                                className="rounded border border-gray-300 dark:border-gray-700 bg-transparent px-1 py-0.5 text-xs text-gray-600 dark:text-gray-300"
+                              >
+                                {STORY_KINDS.map((kind) => (
+                                  <option key={kind} value={kind}>
+                                    {kind}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => markStory(event)}
+                                aria-label={`Apply the story kind for the event at ${event.timestamp}`}
+                                className={QUIET_ACTION}
+                              >
+                                Apply
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRelabelling(null)}
+                                aria-label={`Cancel marking the event at ${event.timestamp} as story`}
+                                className={QUIET_ACTION}
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : pending?.strike ? (
                             <button
                               type="button"
-                              onClick={() => undoCorrection(event.beat_id)}
-                              aria-label={`Undo the correction at ${event.timestamp}`}
+                              onClick={() => undoCorrection(event.beat_id, "strike")}
+                              aria-label={`Undo the strike at ${event.timestamp}`}
                               className={QUIET_ACTION}
                             >
-                              Undo
+                              Undo strike
                             </button>
                           ) : (
                             <>
-                              {event.gm_action !== STRUCK && (
+                              {!willBeNote && !storedStruck && (
                                 <button
                                   type="button"
                                   onClick={() => strikeEvent(event.beat_id)}
@@ -911,14 +1048,86 @@ function AudioStatusSection({ session, isGm, onAction }) {
                                   Strike
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => startCorrecting(event)}
-                                aria-label={`Correct the event at ${event.timestamp}`}
-                                className={QUIET_ACTION}
-                              >
-                                Correct
-                              </button>
+                              {pending?.rewrite != null ? (
+                                <button
+                                  type="button"
+                                  onClick={() => undoCorrection(event.beat_id, "rewrite")}
+                                  aria-label={`Undo the correction at ${event.timestamp}`}
+                                  className={QUIET_ACTION}
+                                >
+                                  Undo edit
+                                </button>
+                              ) : (
+                                !willBeNote && (
+                                  <button
+                                    type="button"
+                                    onClick={() => startCorrecting(event)}
+                                    aria-label={`Correct the event at ${event.timestamp}`}
+                                    className={QUIET_ACTION}
+                                  >
+                                    Correct
+                                  </button>
+                                )
+                              )}
+                              {/* Story ↔ table note (#607). A struck event is not
+                                  narrated either way, so it is not offered. */}
+                              {pending?.relabel ? (
+                                <button
+                                  type="button"
+                                  onClick={() => undoCorrection(event.beat_id, "relabel")}
+                                  aria-label={`Undo the relabel at ${event.timestamp}`}
+                                  className={QUIET_ACTION}
+                                >
+                                  Undo relabel
+                                </button>
+                              ) : (
+                                !struck &&
+                                (isAdmin ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openStoryPicker(event)}
+                                    aria-label={`Mark the event at ${event.timestamp} as story`}
+                                    className={QUIET_ACTION}
+                                  >
+                                    Mark as story
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => markTableNote(event)}
+                                    aria-label={`Mark the event at ${event.timestamp} as a table note`}
+                                    className={QUIET_ACTION}
+                                  >
+                                    Mark as table note
+                                  </button>
+                                ))
+                              )}
+                              {/* The summary must include it (#607). Only for an
+                                  event that will be narrated. */}
+                              {pending?.emphasis != null ? (
+                                <button
+                                  type="button"
+                                  onClick={() => undoCorrection(event.beat_id, "emphasis")}
+                                  aria-label={`Undo the emphasis at ${event.timestamp}`}
+                                  className={QUIET_ACTION}
+                                >
+                                  Undo emphasis
+                                </button>
+                              ) : (
+                                !willBeNote &&
+                                !struck && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleEmphasis(event)}
+                                    aria-label={`${
+                                      event.emphasised ? "Un-emphasise" : "Emphasise"
+                                    } the event at ${event.timestamp}`}
+                                    className={QUIET_ACTION}
+                                  >
+                                    {event.emphasised ? "Un-emphasise" : "Emphasise"}
+                                  </button>
+                                )
+                              )}
                             </>
                           )}
                         </span>

@@ -1291,7 +1291,7 @@ describe("SessionDetail", () => {
       await openLog(user);
 
       await strikeTheDragon(user);
-      await user.click(screen.getByRole("button", { name: "Undo the correction at 00:12:03" }));
+      await user.click(screen.getByRole("button", { name: "Undo the strike at 00:12:03" }));
 
       expect(screen.getByText("A dragon attacked the shrine")).not.toHaveClass("line-through");
       expect(
@@ -1502,6 +1502,252 @@ describe("SessionDetail", () => {
         screen.queryByRole("button", { name: /^Correct the event/ })
       ).not.toBeInTheDocument();
       expect(sessionsApi.fetchSummaryRecomposeStatus).not.toHaveBeenCalled();
+    });
+
+    // ── Relabel and emphasise (#607) ─────────────────────────────────────────
+    //
+    // Two more corrections: an event is story or a table note, and the GM can
+    // switch it; and the GM can mark an event the summary must include. Held on
+    // screen like the others, several on one event if they go together.
+
+    const RELABEL_LOG = {
+      ...CORRECTABLE_LOG,
+      events: [
+        ...CORRECTABLE_LOG.events,
+        {
+          beat_id: "beat-4",
+          timestamp: "00:30:00",
+          range_label: "00:30:00-00:30:05",
+          kind: "table_admin",
+          actors: ["GM"],
+          summary: "The GM explained how pressure plates work",
+          gm_action: null,
+          original_summary: null,
+          original_kind: null,
+          emphasised: false,
+        },
+      ],
+    };
+
+    // A recomposed run: one event emphasised, one relabelled each way.
+    const RECOMPOSED_LOG = {
+      run_id: "run-2",
+      created_at: "2026-09-11T12:05:00Z",
+      events: [
+        { ...CORRECTABLE_LOG.events[0], beat_id: "beat-a", emphasised: true, original_kind: null },
+        {
+          ...CORRECTABLE_LOG.events[1],
+          beat_id: "beat-b",
+          kind: "table_admin",
+          original_kind: "combat",
+          emphasised: false,
+        },
+        {
+          ...CORRECTABLE_LOG.events[2],
+          beat_id: "beat-c",
+          kind: "reveal",
+          original_kind: "table_admin",
+          emphasised: false,
+        },
+      ],
+    };
+
+    it("relabels and emphasises events, counts every pending correction, and sends them all", async () => {
+      const user = userEvent.setup();
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      sessionsApi.recomposeSummary.mockResolvedValue(PENDING);
+      sessionsApi.fetchSessionEventLog.mockResolvedValue(RELABEL_LOG);
+
+      await renderPage("completed", { summary: "A summary." });
+      await openLog(user);
+
+      await user.click(
+        await screen.findByRole("button", { name: "Mark the event at 00:12:03 as a table note" })
+      );
+      expect(screen.getByText("A dragon attacked the shrine").closest("li")).toHaveTextContent(
+        "→ table note"
+      );
+      // A table note is never narrated, so it cannot be emphasised.
+      expect(
+        screen.queryByRole("button", { name: "Emphasise the event at 00:12:03" })
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Emphasise the event at 00:20:00" }));
+      expect(screen.getByText("Kira disarmed the rune trap").closest("li")).toHaveTextContent(
+        "→ emphasised"
+      );
+      await user.click(screen.getByRole("button", { name: "Emphasise the event at 00:00:25" }));
+
+      // A table note, opened from its fold, brought into the story as a reveal.
+      await user.click(screen.getByRole("button", { name: /1 table note/ }));
+      expect(
+        screen.queryByRole("button", { name: "Strike the event at 00:30:00" })
+      ).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Mark the event at 00:30:00 as story" }));
+      const picker = screen.getByRole("combobox", { name: "Story kind for the event at 00:30:00" });
+      expect(picker).toHaveValue("other");
+      await user.selectOptions(picker, "reveal");
+      await user.click(
+        screen.getByRole("button", { name: "Apply the story kind for the event at 00:30:00" })
+      );
+      expect(
+        screen.getByText("The GM explained how pressure plates work").closest("li")
+      ).toHaveTextContent("→ story: reveal");
+      // Now story, it can be emphasised too.
+      expect(
+        screen.getByRole("button", { name: "Emphasise the event at 00:30:00" })
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Regenerate summary (4 corrections)" }));
+
+      await waitFor(() => expect(sessionsApi.recomposeSummary).toHaveBeenCalledTimes(1));
+      const [sessionId, runId, sent] = sessionsApi.recomposeSummary.mock.calls[0];
+      expect([sessionId, runId]).toEqual(["session-1", "run-1"]);
+      expect(sent).toHaveLength(4);
+      expect(sent).toEqual(
+        expect.arrayContaining([
+          { beat_id: "beat-2", action: "relabel", kind: "table_admin" },
+          { beat_id: "beat-3", action: "emphasise" },
+          { beat_id: "beat-1", action: "emphasise" },
+          { beat_id: "beat-4", action: "relabel", kind: "reveal" },
+        ])
+      );
+    });
+
+    it("undoes each correction on an event by itself, and never pairs emphasis with a table note", async () => {
+      const user = userEvent.setup();
+      await renderPage("completed", { summary: "A summary." });
+      await openLog(user);
+
+      await user.click(screen.getByRole("button", { name: "Correct the event at 00:20:00" }));
+      const box = screen.getByRole("textbox", { name: "Corrected text for the event at 00:20:00" });
+      await user.clear(box);
+      await user.type(box, "Kira disarmed the rune trap with a hairpin");
+      await user.click(screen.getByRole("button", { name: "Save correction" }));
+      await user.click(screen.getByRole("button", { name: "Emphasise the event at 00:20:00" }));
+      expect(
+        screen.getByRole("button", { name: "Regenerate summary (2 corrections)" })
+      ).toBeInTheDocument();
+
+      // Marking it a table note takes the pending emphasis with it.
+      await user.click(
+        screen.getByRole("button", { name: "Mark the event at 00:20:00 as a table note" })
+      );
+      expect(
+        screen.getByRole("button", { name: "Regenerate summary (2 corrections)" })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Undo the emphasis at 00:20:00" })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Emphasise the event at 00:20:00" })
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Undo the relabel at 00:20:00" }));
+      expect(
+        screen.getByRole("button", { name: "Regenerate summary (1 correction)" })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Emphasise the event at 00:20:00" })
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Undo the correction at 00:20:00" }));
+      expect(screen.getByText("Kira disarmed the rune trap")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Regenerate summary/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it("opens the story-kind picker with focus in it, and closes it from the keyboard", async () => {
+      const user = userEvent.setup();
+      sessionsApi.fetchSessionEventLog.mockResolvedValue(RELABEL_LOG);
+      await renderPage("completed", { summary: "A summary." });
+      await openLog(user);
+      await user.click(await screen.findByRole("button", { name: /1 table note/ }));
+
+      await user.click(screen.getByRole("button", { name: "Mark the event at 00:30:00 as story" }));
+      const picker = screen.getByRole("combobox", { name: "Story kind for the event at 00:30:00" });
+      await waitFor(() => expect(picker).toHaveFocus());
+      await user.keyboard("{Escape}");
+
+      expect(
+        screen.queryByRole("combobox", { name: "Story kind for the event at 00:30:00" })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Mark the event at 00:30:00 as story" })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Regenerate summary/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it("marks relabelled and emphasised events on a recomposed run, and can take an emphasis off", async () => {
+      const user = userEvent.setup();
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      sessionsApi.recomposeSummary.mockResolvedValue(PENDING);
+      sessionsApi.fetchSessionEventLog.mockResolvedValue(RECOMPOSED_LOG);
+
+      await renderPage("completed", { summary: "The new summary." });
+      await user.click(
+        await screen.findByRole("button", { name: /Everything that happened \(2 events\)/ })
+      );
+
+      const starred = screen.getByText("The party is in Ironroot Hold").closest("li");
+      expect(within(starred).getByText("Emphasised by GM")).toBeInTheDocument();
+      const story = screen.getByText("Kira disarmed the rune trap").closest("li");
+      expect(within(story).getByText("was: table note")).toBeInTheDocument();
+      // Relabelled as a table note, it is folded like any other and says what it was.
+      expect(screen.queryByText("A dragon attacked the shrine")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /1 table note/ }));
+      const note = screen.getByText("A dragon attacked the shrine").closest("li");
+      expect(within(note).getByText("was: combat")).toBeInTheDocument();
+      expect(
+        within(note).getByRole("button", { name: "Mark the event at 00:12:03 as story" })
+      ).toBeInTheDocument();
+
+      await user.click(
+        within(starred).getByRole("button", { name: "Un-emphasise the event at 00:00:25" })
+      );
+      expect(starred).toHaveTextContent("→ not emphasised");
+      await user.click(screen.getByRole("button", { name: "Regenerate summary (1 correction)" }));
+
+      await waitFor(() => expect(sessionsApi.recomposeSummary).toHaveBeenCalledTimes(1));
+      expect(sessionsApi.recomposeSummary.mock.calls[0]).toEqual([
+        "session-1",
+        "run-2",
+        [{ beat_id: "beat-a", action: "unemphasise" }],
+      ]);
+    });
+
+    it("gives a player the result of a relabel and none of the markers or controls", async () => {
+      const user = userEvent.setup();
+      mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+      // The backend never sends a player the markers; even if a payload did,
+      // the page would not draw them.
+      sessionsApi.fetchSessionEventLog.mockResolvedValue(RECOMPOSED_LOG);
+
+      await renderPage("completed", { summary: "A summary." });
+      await user.click(
+        await screen.findByRole("button", { name: /Everything that happened \(2 events\)/ })
+      );
+
+      // A relabelled table note is folded like any table note.
+      expect(screen.queryByText("A dragon attacked the shrine")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /1 table note/ }));
+      expect(await screen.findByText("A dragon attacked the shrine")).toBeInTheDocument();
+      expect(screen.getByText("Kira disarmed the rune trap")).toBeInTheDocument();
+
+      expect(screen.queryByText("Emphasised by GM")).not.toBeInTheDocument();
+      expect(screen.queryByText(/^was:/)).not.toBeInTheDocument();
+      for (const name of [
+        /^Mark the event/,
+        /^Emphasise the event/,
+        /^Un-emphasise the event/,
+        /^Strike the event/,
+        /^Correct the event/,
+      ]) {
+        expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+      }
     });
   });
 

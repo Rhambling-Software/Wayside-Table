@@ -17,8 +17,12 @@ import itertools
 
 import pytest
 
+from app.services.audio_service import recover_dropped_events
 from app.services.beat_service import (
     _COMPOSE_MAX_BEATS,
+    COMPOSE_SYSTEM_PROMPT,
+    EMPHASIS_MARKER,
+    EMPHASIS_RULE,
     TABLE_ADMIN,
     Beat,
     BeatValidation,
@@ -27,8 +31,10 @@ from app.services.beat_service import (
     in_time_order,
     render_beats_for_compose,
     render_event_log,
+    render_missing_beats_reminder,
     render_summary_anchors,
     select_beats_for_compose,
+    unrepresented_beats,
 )
 
 
@@ -41,6 +47,7 @@ def _validation(
     problems: tuple[str, ...] = (),
     evidence: tuple[int, ...] | None = None,
     t_end: int | None = None,
+    emphasised: bool = False,
 ) -> BeatValidation:
     return BeatValidation(
         beat=Beat(
@@ -50,6 +57,7 @@ def _validation(
             kind=kind,
             summary=summary or f"event at {t}",
             evidence=evidence if evidence is not None else (t,),
+            emphasised=emphasised,
         ),
         problems=problems,
     )
@@ -812,3 +820,192 @@ def test_the_anchors_and_the_log_can_never_disagree():
     assert render_summary_anchors(validations) == [
         (entry.timestamp, entry.summary) for entry in render_event_log(validations)
     ]
+
+
+# ── A GM's emphasis goes on top of the cap (#607) ────────────────────────────
+#
+# The owner's call: an event a GM marks as essential is composed *in addition
+# to* the time-stratified sample, never in place of one of its slots. So the
+# sample over everything else is exactly what it would have been without the
+# emphasised beats, and k of them make a long session's list limit + k long.
+
+
+def _emphasise(validations, starts):
+    """*validations*, with the beats starting at *starts* marked by the GM."""
+    return [
+        _validation(t=result.beat.t_start, kind=result.beat.kind, emphasised=True)
+        if result.beat.t_start in starts
+        else result
+        for result in validations
+    ]
+
+
+def test_emphasised_beats_are_added_on_top_of_the_sample_never_in_place_of_it():
+    session = _session(_COMPOSE_MAX_BEATS + 20)
+    sampled = set(_starts(select_beats_for_compose(session)))
+    cut = [start for start in _starts(session) if start not in sampled][:3]
+    assert len(cut) == 3
+    marked = _emphasise(session, set(cut))
+
+    selected = select_beats_for_compose(marked)
+
+    assert len(selected) == _COMPOSE_MAX_BEATS + 3
+    assert [r.beat.t_start for r in selected if r.beat.emphasised] == cut
+    # The rest is exactly the sample of everything else, all *limit* of it: the
+    # GM's beats took no slot and moved no bucket.
+    rest = [result for result in marked if not result.beat.emphasised]
+    sample = [result for result in selected if not result.beat.emphasised]
+    assert sample == select_beats_for_compose(rest)
+    assert len(sample) == _COMPOSE_MAX_BEATS
+    # Still chronological, and still anchored on the session's first and last.
+    assert selected == in_time_order(selected)
+    assert selected[0].beat.t_start == session[0].beat.t_start
+    assert selected[-1].beat.t_start == session[-1].beat.t_start
+
+
+def test_emphasising_a_beat_the_sample_would_pick_anyway_still_adds_one():
+    """The opening anchor is always picked. Emphasised, it no longer counts
+    towards the sample, which opens on the next beat instead — one more event
+    in the summary, not the same list with a star on it."""
+    session = _session(_COMPOSE_MAX_BEATS + 20)
+    marked = _emphasise(session, {session[0].beat.t_start})
+
+    selected = select_beats_for_compose(marked)
+
+    assert len(selected) == _COMPOSE_MAX_BEATS + 1
+    assert selected[0].beat.emphasised
+    assert selected[0].beat.t_start == session[0].beat.t_start
+    sample = [result for result in selected if not result.beat.emphasised]
+    assert len(sample) == _COMPOSE_MAX_BEATS
+    assert sample[0].beat.t_start == session[1].beat.t_start
+
+
+@pytest.mark.parametrize("count", [12, _COMPOSE_MAX_BEATS, _COMPOSE_MAX_BEATS + 3])
+def test_with_emphasis_a_session_at_or_under_the_cap_is_still_the_identity(count):
+    """Counted without the emphasised beats: the cap plus three the GM marked is
+    still a session the selection does not touch."""
+    validations = _emphasise(_session(count), {0, 30, 10 * (count - 1)})
+
+    assert select_beats_for_compose(validations) == validations
+
+
+def test_selection_with_emphasis_is_deterministic():
+    session = _emphasise(_session(_COMPOSE_MAX_BEATS + 20), {150, 250, 410})
+
+    once = select_beats_for_compose(session)
+
+    assert select_beats_for_compose(session) == once
+    assert _starts(select_beats_for_compose(list(reversed(session)))) == _starts(once)
+
+
+def test_an_emphasised_table_note_is_still_never_narrated():
+    """The recompose refuses this combination. The selection and the renderer
+    hold anyway, for a caller that skipped the rules."""
+    admin = _validation(t=5, kind=TABLE_ADMIN, summary="rules call", emphasised=True)
+    over = _session(_COMPOSE_MAX_BEATS + 5) + [admin]
+
+    assert admin not in select_beats_for_compose(_session(5) + [admin])
+    assert admin not in select_beats_for_compose(over)
+    assert len(select_beats_for_compose(over)) == _COMPOSE_MAX_BEATS
+    assert render_beats_for_compose([admin]) == ""
+
+
+def test_only_verified_emphasis_is_added():
+    """Vouching for a failed beat is the read path's job — ``as_validation``
+    clears the problems of a beat the GM emphasised. One that reaches the
+    selection still flagged is not narrated, emphasised or not."""
+    flagged = _validation(t=5, emphasised=True, problems=("cites 07:00:00",))
+
+    selected = select_beats_for_compose(_session(_COMPOSE_MAX_BEATS + 5) + [flagged])
+
+    assert flagged not in selected
+    assert len(selected) == _COMPOSE_MAX_BEATS
+
+
+def test_an_emphasised_event_is_marked_in_the_compose_input_and_the_prompt_says_why():
+    plain = _validation(t=10, summary="Kira opened the vault")
+    marked = _validation(t=20, summary="Bram swore the oath", emphasised=True)
+
+    lines = render_beats_for_compose([plain, marked]).splitlines()
+
+    assert lines[0].endswith(": Kira opened the vault")
+    assert lines[1].endswith(f": Bram swore the oath {EMPHASIS_MARKER}")
+    assert EMPHASIS_MARKER in EMPHASIS_RULE
+    assert EMPHASIS_RULE in COMPOSE_SYSTEM_PROMPT
+
+
+def test_an_emphasised_event_with_no_words_of_its_own_is_still_checked():
+    """An ordinary beat with nothing distinctive is assumed present, because
+    asking again for it would be a guess. One the GM marked essential is not
+    given that benefit of the doubt."""
+    first = _validation(t=10, summary="Kira found the silver amulet")
+    again = _validation(t=20, summary="Kira found the silver amulet again")
+    marked = _validation(
+        t=20, summary="Kira found the silver amulet again", emphasised=True
+    )
+    prose = "The party rested at the inn."
+
+    assert unrepresented_beats([first, again], prose) == []
+    assert unrepresented_beats([first, marked], prose) == [marked.beat]
+    assert unrepresented_beats([first, marked], "Kira held up the amulet.") == []
+
+
+def test_the_missing_events_reminder_keeps_the_marker():
+    marked = _validation(t=20, summary="Bram swore the oath", emphasised=True)
+
+    assert f"Bram swore the oath {EMPHASIS_MARKER}" in render_missing_beats_reminder(
+        [marked.beat]
+    )
+
+
+ESSENTIAL = "Kira shattered the obsidian mirror"
+FERRY = "Bram bargained with the ferryman"
+BEACON = "Tovin kindled the beacon tower"
+FIRST_DRAFT = "Bram bargained with the ferryman, and Tovin kindled the beacon."
+RETRY = "Kira shattered the obsidian mirror."
+
+
+def _ferry_and_beacon():
+    return [
+        _validation(t=20, summary=FERRY, actors=("Bram",)),
+        _validation(t=30, summary=BEACON, actors=("Tovin",)),
+    ]
+
+
+async def test_the_dropped_event_retry_keeps_a_draft_that_brings_back_an_emphasised_event():
+    """Judged on emphasised events missing first (#607). The retry recovers the
+    GM's event and loses two ordinary ones, and is kept: the GM said which the
+    summary must have."""
+    sent = []
+
+    async def _compose(prompt):
+        sent.append(prompt)
+        return RETRY
+
+    kept = await recover_dropped_events(
+        FIRST_DRAFT,
+        validations=[_validation(t=10, summary=ESSENTIAL, emphasised=True)]
+        + _ferry_and_beacon(),
+        compose_prompt="events",
+        compose=_compose,
+    )
+
+    assert kept == RETRY
+    assert f"{ESSENTIAL} {EMPHASIS_MARKER}" in sent[0]
+
+
+async def test_without_emphasis_the_same_retry_is_discarded():
+    """The counterpart: covering fewer events is still worse when none of them
+    is the GM's, exactly as before #607."""
+
+    async def _compose(prompt):
+        return RETRY
+
+    kept = await recover_dropped_events(
+        FIRST_DRAFT,
+        validations=[_validation(t=10, summary=ESSENTIAL)] + _ferry_and_beacon(),
+        compose_prompt="events",
+        compose=_compose,
+    )
+
+    assert kept == FIRST_DRAFT

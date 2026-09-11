@@ -23,6 +23,19 @@ Rules this module keeps, all owner-approved:
 * **A failure leaves ``sessions.summary`` untouched** and is recorded on the
   session, where the page shows it.
 
+Two more corrections since #607, independent of ``gm_action``:
+
+* **Relabel** changes a beat's ``kind`` — story to table note (``table_admin``,
+  never narrated) or back, with a story kind — and keeps the model's kind in
+  ``gm_original_kind``.
+* **Emphasise** marks a beat the summary must include (``gm_emphasised``). It is
+  composed on top of the compose cap and marked in the compose input, and like a
+  rewrite it is narrated even if it failed validation. ``unemphasise`` takes a
+  carried-over emphasis off again.
+
+One beat may take several corrections at once if they make sense together — see
+:func:`apply_corrections` for the rules.
+
 The job's status lives on the session, in the shape the lore run uses (#416):
 a status, an error, and a timestamp the staleness rule reads.
 """
@@ -55,6 +68,9 @@ STATUS_FAILED = "failed"
 
 ACTION_STRIKE = "strike"
 ACTION_REWRITE = "rewrite"
+ACTION_RELABEL = "relabel"
+ACTION_EMPHASISE = "emphasise"
+ACTION_UNEMPHASISE = "unemphasise"
 
 # How long a recompose may sit at `pending` before a GM may ask again over it.
 #
@@ -84,15 +100,21 @@ class Correction:
     beat_id: uuid.UUID
     action: str
     summary: str | None = None
+    kind: str | None = None
 
     @classmethod
     def from_payload(cls, raw) -> "Correction":
-        """From a request model or from the task's JSON arguments."""
-        get = raw.get if isinstance(raw, dict) else lambda key: getattr(raw, key)
+        """From a request model or from the task's JSON arguments.
+
+        A payload queued before #607 has no ``kind``; it reads as None, which is
+        what every action it could have carried expects.
+        """
+        get = raw.get if isinstance(raw, dict) else lambda key: getattr(raw, key, None)
         return cls(
             beat_id=uuid.UUID(str(get("beat_id"))),
             action=get("action"),
             summary=get("summary"),
+            kind=get("kind"),
         )
 
     def as_payload(self) -> dict:
@@ -101,6 +123,7 @@ class Correction:
             "beat_id": str(self.beat_id),
             "action": self.action,
             "summary": self.summary,
+            "kind": self.kind,
         }
 
 
@@ -169,6 +192,110 @@ def _model_wording(beat: SessionBeat) -> str:
     return beat.gm_original_summary or beat.summary
 
 
+def _model_kind(beat: SessionBeat) -> str:
+    """The model's kind — on a copy of a copy, the first model's label."""
+    return beat.gm_original_kind or beat.kind
+
+
+def _describe_kind(kind: str) -> str:
+    return "a table note" if kind == beat_service.TABLE_ADMIN else f"'{kind}'"
+
+
+def _check_entry(correction: Correction, beat: SessionBeat) -> None:
+    """The rules one entry must meet on its own, against the beat it names."""
+    action = correction.action
+    if correction.summary is not None and action != ACTION_REWRITE:
+        if action == ACTION_STRIKE:
+            raise CorrectionError("A struck event takes no replacement text.")
+        raise CorrectionError(
+            f"Only a rewrite takes replacement text; {action} does not."
+        )
+    if correction.kind is not None and action != ACTION_RELABEL:
+        raise CorrectionError(
+            f"Only a relabel takes a kind; {action} does not. Send a separate "
+            "relabel for the same event to change its kind."
+        )
+
+    if action == ACTION_STRIKE:
+        if beat.gm_action == GM_ACTION_STRUCK:
+            raise CorrectionError("That event is already struck.")
+    elif action == ACTION_REWRITE:
+        text = (correction.summary or "").strip()
+        if not text:
+            raise CorrectionError("A corrected event needs its corrected text.")
+        if len(text) > MAX_REWRITE_CHARS:
+            raise CorrectionError(
+                f"A corrected event is one sentence — keep it under "
+                f"{MAX_REWRITE_CHARS} characters."
+            )
+    elif action == ACTION_RELABEL:
+        if correction.kind not in beat_service.BEAT_TYPES:
+            raise CorrectionError(
+                "A relabelled event needs its new kind: one of "
+                f"{', '.join(beat_service.BEAT_TYPES)} "
+                f"({beat_service.TABLE_ADMIN} is a table note)."
+            )
+        if correction.kind == beat.kind:
+            raise CorrectionError(
+                f"That event is already {_describe_kind(correction.kind)}."
+            )
+    elif action == ACTION_EMPHASISE:
+        if beat.gm_emphasised:
+            raise CorrectionError("That event is already emphasised.")
+    elif action == ACTION_UNEMPHASISE:
+        if not beat.gm_emphasised:
+            raise CorrectionError(
+                "That event is not emphasised, so there is no emphasis to remove."
+            )
+    else:  # pragma: no cover — the request schema admits only the five
+        raise CorrectionError(f"Unknown correction {action!r}.")
+
+
+def _grouped(
+    by_id: dict[uuid.UUID, SessionBeat], corrections: list[Correction]
+) -> dict[uuid.UUID, dict[str, Correction]]:
+    """*corrections* by beat, then by action — every entry and combination
+    rule checked on the way (#607).
+
+    Combinations are checked before each entry on its own, so a request that
+    pairs two things that cannot go together is told that, rather than
+    whichever of the pair happened to fail first on its own terms.
+    """
+    grouped: dict[uuid.UUID, dict[str, Correction]] = {}
+    for correction in corrections:
+        if correction.beat_id not in by_id:
+            raise CorrectionError(
+                f"Event {correction.beat_id} is not part of this summarisation run."
+            )
+        actions = grouped.setdefault(correction.beat_id, {})
+        if correction.action in actions:
+            raise CorrectionError(
+                f"Each event takes at most one {correction.action} per regenerate "
+                f"— {correction.beat_id} is given it more than once."
+            )
+        actions[correction.action] = correction
+
+    for beat_id, actions in grouped.items():
+        if ACTION_STRIKE in actions and len(actions) > 1:
+            others = ", ".join(
+                sorted(action for action in actions if action != ACTION_STRIKE)
+            )
+            raise CorrectionError(
+                "A struck event takes no other correction — it is kept out of "
+                f"the summary whatever else is done to it. {beat_id} is also "
+                f"given: {others}."
+            )
+        if ACTION_EMPHASISE in actions and ACTION_UNEMPHASISE in actions:
+            raise CorrectionError(
+                f"An event cannot be emphasised and un-emphasised at once — "
+                f"{beat_id} is given both."
+            )
+
+    for correction in corrections:
+        _check_entry(correction, by_id[correction.beat_id])
+    return grouped
+
+
 def apply_corrections(
     beats: list[SessionBeat], corrections: list[Correction]
 ) -> list[SessionBeat]:
@@ -178,73 +305,93 @@ def apply_corrections(
     database session here, so the endpoint can call this to validate a request
     and the task can call it to build the run, and both get the same answer.
 
+    **Several corrections may name one beat** (#607), when they make sense
+    together:
+
+    * at most one of each action per beat — one rewrite, one relabel, one
+      emphasis;
+    * a **strike excludes everything else**, because a struck event is not
+      narrated whatever else is done to it;
+    * **emphasis on a beat that ends up a table note is refused**, since a table
+      note is never narrated — whether the same request relabels it or it
+      already was one. For the same reason a struck beat (carried over from an
+      earlier correction and not rewritten back) cannot be emphasised.
+
+    A correction that takes a beat out of the story — a strike, or a relabel to
+    a table note — drops an emphasis carried over from an earlier regenerate
+    rather than refusing, because the GM has just said the event is not to be
+    narrated and the emphasis could never be honoured.
+
     Raises :class:`CorrectionError` for anything the request makes impossible —
-    a beat that is not this run's, the same beat twice, a rewrite with no text
-    or too much, text on a strike, striking what is already struck, or a set of
-    corrections that leaves nothing to compose.
+    a beat that is not this run's, the same action twice on one beat, a
+    combination above, a rewrite with no text or too much, text or a kind on an
+    action that takes neither, a relabel to an unknown kind or to the kind it
+    already has, emphasising what is emphasised or un-emphasising what is not,
+    striking what is already struck, or a set of corrections that leaves
+    nothing to compose.
     """
     by_id = {beat.id: beat for beat in beats}
-    seen: set[uuid.UUID] = set()
-    for correction in corrections:
-        if correction.beat_id in seen:
-            raise CorrectionError(
-                "Each event can be corrected once per regenerate — "
-                f"{correction.beat_id} appears more than once."
-            )
-        seen.add(correction.beat_id)
-        beat = by_id.get(correction.beat_id)
-        if beat is None:
-            raise CorrectionError(
-                f"Event {correction.beat_id} is not part of this summarisation run."
-            )
-        if correction.action == ACTION_STRIKE:
-            if correction.summary is not None:
-                raise CorrectionError("A struck event takes no replacement text.")
-            if beat.gm_action == GM_ACTION_STRUCK:
-                raise CorrectionError("That event is already struck.")
-        elif correction.action == ACTION_REWRITE:
-            text = (correction.summary or "").strip()
-            if not text:
-                raise CorrectionError("A corrected event needs its corrected text.")
-            if len(text) > MAX_REWRITE_CHARS:
-                raise CorrectionError(
-                    f"A corrected event is one sentence — keep it under "
-                    f"{MAX_REWRITE_CHARS} characters."
-                )
-        else:  # pragma: no cover — the request schema admits only the two
-            raise CorrectionError(f"Unknown correction {correction.action!r}.")
+    grouped = _grouped(by_id, corrections)
 
-    wanted = {correction.beat_id: correction for correction in corrections}
     copies: list[SessionBeat] = []
     for beat in beats:
+        actions = grouped.get(beat.id, {})
         gm_action = beat.gm_action
         gm_original = beat.gm_original_summary
         summary = beat.summary
-        correction = wanted.get(beat.id)
-        if correction is not None:
+        kind = beat.kind
+        gm_original_kind = beat.gm_original_kind
+        emphasised = bool(beat.gm_emphasised)
+
+        if ACTION_STRIKE in actions:
             gm_original = _model_wording(beat)
-            if correction.action == ACTION_STRIKE:
-                gm_action = GM_ACTION_STRUCK
-            else:
-                gm_action = GM_ACTION_REWRITTEN
-                summary = correction.summary.strip()
+            gm_action = GM_ACTION_STRUCK
+            emphasised = False
+        if ACTION_REWRITE in actions:
+            gm_original = _model_wording(beat)
+            gm_action = GM_ACTION_REWRITTEN
+            summary = actions[ACTION_REWRITE].summary.strip()
+        if ACTION_RELABEL in actions:
+            model_kind = _model_kind(beat)
+            kind = actions[ACTION_RELABEL].kind
+            # Relabelled back to what the model said is no relabel at all.
+            gm_original_kind = None if kind == model_kind else model_kind
+            if kind == beat_service.TABLE_ADMIN:
+                emphasised = False
+        if ACTION_EMPHASISE in actions:
+            if kind == beat_service.TABLE_ADMIN:
+                raise CorrectionError(
+                    "A table note is never narrated, so it cannot be emphasised "
+                    "— mark it as story as well, or leave the emphasis off."
+                )
+            if gm_action == GM_ACTION_STRUCK:
+                raise CorrectionError(
+                    "A struck event is never narrated, so it cannot be "
+                    "emphasised — correct its text to bring it back first."
+                )
+            emphasised = True
+        if ACTION_UNEMPHASISE in actions:
+            emphasised = False
+
         copies.append(
             SessionBeat(
                 t_start=beat.t_start,
                 t_end=beat.t_end,
                 actors=list(beat.actors or []),
-                kind=beat.kind,
+                kind=kind,
                 summary=summary,
                 evidence_seconds=list(beat.evidence_seconds or []),
                 narrated=bool(beat.narrated),
                 # The validator's verdict travels with the copy unchanged. A
-                # rewrite is narrated despite it (rule 6) but does not erase it:
-                # "the model's version failed, and the GM corrected it" is
-                # exactly the pair #586 wants labelled.
+                # rewrite or an emphasis is narrated despite it (rule 6, #607)
+                # but does not erase it: "the model's version failed, and the GM
+                # vouched for it" is exactly the pair #586 wants labelled.
                 problems=list(beat.problems or []),
                 repairs=list(beat.repairs or []),
                 gm_action=gm_action,
                 gm_original_summary=gm_original,
+                gm_original_kind=gm_original_kind,
+                gm_emphasised=emphasised,
             )
         )
 
@@ -527,13 +674,16 @@ async def run_recompose(
         return
     await db.commit()
     log.info(
-        "recompose: session %s — run %s from %s, %d beat(s), %d struck, %d rewritten",
+        "recompose: session %s — run %s from %s, %d beat(s), %d struck, "
+        "%d rewritten, %d relabelled, %d emphasised",
         session_id,
         run.id,
         source.id,
         len(copies),
         sum(1 for beat in copies if beat.gm_action == GM_ACTION_STRUCK),
         sum(1 for beat in copies if beat.gm_action == GM_ACTION_REWRITTEN),
+        sum(1 for beat in copies if beat.gm_original_kind),
+        sum(1 for beat in copies if beat.gm_emphasised),
     )
 
     # A summary changed after the fact, exactly as a hand edit changes it: the

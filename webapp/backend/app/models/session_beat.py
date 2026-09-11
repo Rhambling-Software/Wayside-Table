@@ -451,6 +451,31 @@ class SessionBeat(Base):
     on one row, which is also the labelled false-event data #586 wants.
     """
 
+    gm_original_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The model's kind, kept when a GM relabelled this beat (#607) — story to
+    table note, table note to story, or one story kind to another.
+
+    NULL when :attr:`kind` is the model's own, which includes a beat relabelled
+    back to what the model said. Independent of :attr:`gm_action`: a relabel
+    changes what an event *is*, not whether it happened or how it is worded, so
+    a beat can be rewritten and relabelled at once. Only ever set on a
+    recomposed run's copy.
+    """
+
+    gm_emphasised: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    """A GM said the summary must include this event (#607).
+
+    An emphasised beat is composed *on top of* the compose cap rather than
+    competing for one of its slots (``beat_service.select_beats_for_compose``),
+    is marked as essential in the compose prompt, and counts as required by the
+    dropped-event retry. Like a rewrite, the GM vouches for it, so it is narrated
+    even if the validator rejected it; its ``problems`` stay as written. Never
+    true of a table note or a struck beat — a correction that makes a beat one
+    of those drops its emphasis. Only ever set on a recomposed run's copy.
+    """
+
     run: Mapped["SummarisationRun"] = relationship(back_populates="beats")
 
     @property

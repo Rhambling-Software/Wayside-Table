@@ -17,6 +17,7 @@ it says and nothing else:
 * players see the corrected text and never a struck event.
 """
 
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,7 +36,13 @@ from app.services import (
     summary_recompose_service,
 )
 from app.services.audio_service import SummarisationRecord
-from app.services.beat_service import COMPOSE_SYSTEM_PROMPT, Beat, BeatValidation
+from app.services.beat_service import (
+    COMPOSE_SYSTEM_PROMPT,
+    EMPHASIS_MARKER,
+    EMPHASIS_RULE,
+    Beat,
+    BeatValidation,
+)
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity, format_legend
 from app.tasks import reminder_tasks
 from app.tasks.reminder_tasks import _persist_summarisation_run
@@ -894,10 +901,19 @@ def _scripts():
     return ScriptDirectory.from_config(config)
 
 
-def test_this_migration_is_the_one_head_and_chains_on_the_previous_one():
-    """The tip of the chain, pinned here until the next migration lands."""
-    assert list(_scripts().get_heads()) == ["9e0f1a2b3c4d"]
-    assert _scripts().get_revision("9e0f1a2b3c4d").down_revision == "8d9e0f1a2b3c"
+def test_this_migration_is_on_the_one_chain():
+    """It was the head; #607 chained ``a0f1a2b3c4d5`` onto it.
+
+    So what this asserts is what stays true as migrations land: there is exactly
+    one head, and this migration is still on the way to it. The current tip is
+    pinned below, in the #607 section.
+    """
+    scripts = _scripts()
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "9e0f1a2b3c4d" in chain
+    assert scripts.get_revision("9e0f1a2b3c4d").down_revision == "8d9e0f1a2b3c"
 
 
 def test_the_migration_is_raw_ddl_with_the_constraints_it_promises():
@@ -971,3 +987,549 @@ async def test_nothing_about_a_pipeline_run_changes(db, confirmed_session):
     assert row.previous_summary is None
     assert all(beat.gm_action is None for beat in row.beats)
     assert all(beat.gm_original_summary is None for beat in row.beats)
+    # And the #607 columns: nothing relabelled, nothing emphasised.
+    assert all(beat.gm_original_kind is None for beat in row.beats)
+    assert all(beat.gm_emphasised is False for beat in row.beats)
+
+
+# ── 7. Relabel and emphasise (#607) ──────────────────────────────────────────
+#
+# Two more corrections: a GM switches an event between story and table note,
+# and marks an event the summary must include. Emphasised events go on top of
+# the compose cap; every correction still lands on a copy.
+
+RULES = "The GM explained how the pressure plates work"
+STAR = "Kira pocketed the star-shaped key"
+GONE = "A ghost walked through the east wall"
+
+
+def _four_events():
+    """The three events, and one table note."""
+    return _three_events() + [
+        _validation(RULES, t=60, kind="table_admin", actors=(GM_LABEL,))
+    ]
+
+
+def _entry(run, event, action, **extra):
+    """One correction to the beat of *run* whose text is *event*; *extra* is
+    the request's own fields, ``summary`` and ``kind``."""
+    return {"beat_id": _beat_id(run, event), "action": action, **extra}
+
+
+def _user_prompt(body):
+    return body["messages"][1]["content"]
+
+
+def _relabel_and_emphasise(run):
+    return [
+        _entry(run, DISARM, "emphasise"),
+        _entry(run, DRAGON, "relabel", kind="table_admin"),
+        _entry(run, RULES, "relabel", kind="reveal"),
+    ]
+
+
+async def test_the_compose_request_carries_the_marker_and_the_rule(
+    db, confirmed_session, gm_user, llm, fanout, wire
+):
+    """Asserted on the request body llama.cpp would receive.
+
+    Mocking ``generate_structured_text`` could not catch the rule left out of
+    the system prompt, or the marker put on the wrong event: both are a call
+    that looks perfectly good.
+    """
+    run = await _seed(db, confirmed_session, _four_events())
+
+    await _run_job(
+        db, confirmed_session, run, _relabel_and_emphasise(run), gm_user=gm_user
+    )
+
+    bodies = _compose_bodies(wire)
+    assert bodies, "no compose request reached the provider"
+    first = bodies[0]
+    assert EMPHASIS_RULE in first["messages"][0]["content"]
+    lines = _user_prompt(first).splitlines()
+    (disarm,) = [line for line in lines if DISARM in line]
+    assert disarm.endswith(f"{DISARM} {EMPHASIS_MARKER}")
+    (ironroot,) = [line for line in lines if IRONROOT in line]
+    assert EMPHASIS_MARKER not in ironroot
+    # A table note relabelled as story is narrated, as its new kind…
+    (rules,) = [line for line in lines if RULES in line]
+    assert "(reveal)" in rules
+    # …and a story event relabelled as a table note never is, retry included.
+    for body in bodies:
+        assert DRAGON not in _user_prompt(body)
+    assert confirmed_session.summary_recompose_status == "done"
+
+
+async def test_an_emphasised_event_the_cap_would_cut_is_composed_on_top_of_it(
+    db, confirmed_session, gm_user, llm, fanout, wire
+):
+    """The on-top rule end to end: the stored flag, ``as_validation``, the
+    selection, and the request actually sent."""
+    many = [
+        _validation(f"Event number {index} happened", t=10 * index, kind="social")
+        for index in range(beat_service._COMPOSE_MAX_BEATS + 12)
+    ]
+    sampled = {
+        result.beat.summary for result in beat_service.select_beats_for_compose(many)
+    }
+    cut = next(v.beat.summary for v in many if v.beat.summary not in sampled)
+    run = await _seed(db, confirmed_session, many)
+
+    await _run_job(
+        db, confirmed_session, run, [_entry(run, cut, "emphasise")], gm_user=gm_user
+    )
+
+    prompt = _user_prompt(_compose_bodies(wire)[0])
+    events = [
+        line
+        for line in prompt.splitlines()
+        if re.match(r"^\[\d{2}:\d{2}:\d{2}-\d{2}:\d{2}:\d{2}\] ", line)
+    ]
+    assert len(events) == beat_service._COMPOSE_MAX_BEATS + 1
+    assert [line for line in events if EMPHASIS_MARKER in line] == [
+        next(line for line in events if f": {cut} " in line)
+    ]
+
+
+async def test_the_new_run_records_relabels_and_emphasis_and_the_source_is_untouched(
+    db, confirmed_session, gm_user, llm, fanout, wire
+):
+    run = await _seed(db, confirmed_session, _four_events())
+
+    await _run_job(
+        db,
+        confirmed_session,
+        run,
+        _relabel_and_emphasise(run)
+        + [
+            # Three corrections on one event: each allowed once, together.
+            _entry(run, IRONROOT, "rewrite", summary=CORRECTED),
+            _entry(run, IRONROOT, "relabel", kind="decision"),
+            _entry(run, IRONROOT, "emphasise"),
+        ],
+        gm_user=gm_user,
+    )
+
+    runs = await session_beat_service.list_runs(db, confirmed_session.id)
+    new, source = runs[0], runs[1]
+    by_original = {
+        (beat.gm_original_summary or beat.summary): beat for beat in new.beats
+    }
+
+    dragon = by_original[DRAGON]
+    assert (dragon.kind, dragon.gm_original_kind) == ("table_admin", "combat")
+    assert dragon.gm_action is None and dragon.gm_original_summary is None
+    assert dragon.gm_emphasised is False
+
+    disarm = by_original[DISARM]
+    assert disarm.gm_emphasised is True
+    assert (disarm.kind, disarm.gm_original_kind) == ("decision", None)
+    assert disarm.gm_action is None and disarm.gm_original_summary is None
+
+    rules = by_original[RULES]
+    assert (rules.kind, rules.gm_original_kind) == ("reveal", "table_admin")
+
+    ironroot = by_original[IRONROOT]
+    assert ironroot.summary == CORRECTED
+    assert ironroot.gm_action == "rewritten"
+    assert (ironroot.kind, ironroot.gm_original_kind) == ("decision", "reveal")
+    assert ironroot.gm_emphasised is True
+
+    # The model's run, exactly as it was.
+    assert {beat.summary: beat.kind for beat in source.beats} == {
+        IRONROOT: "reveal",
+        DISARM: "decision",
+        DRAGON: "combat",
+        RULES: "table_admin",
+    }
+    assert all(beat.gm_original_kind is None for beat in source.beats)
+    assert all(beat.gm_emphasised is False for beat in source.beats)
+
+
+async def test_an_emphasised_event_the_validator_rejected_is_narrated_all_the_same(
+    db, confirmed_session, gm_user, llm, fanout, wire
+):
+    """As a rewrite is (#424): the GM vouches for it. Its problems are kept."""
+    run = await _seed(
+        db,
+        confirmed_session,
+        _three_events(ironroot_problems=("cites no line the GM spoke",)),
+    )
+
+    await _run_job(
+        db,
+        confirmed_session,
+        run,
+        [_entry(run, IRONROOT, "emphasise")],
+        gm_user=gm_user,
+    )
+
+    assert any(
+        f"{IRONROOT} {EMPHASIS_MARKER}" in _user_prompt(body)
+        for body in _compose_bodies(wire)
+    )
+    new = await session_beat_service.latest_run(db, confirmed_session.id)
+    emphasised = next(beat for beat in new.beats if beat.summary == IRONROOT)
+    assert emphasised.gm_emphasised is True
+    assert emphasised.problems == ["cites no line the GM spoke"]
+    # The validator's count, not the GM's.
+    assert new.beats_valid == 2
+
+
+async def test_corrections_carry_over_and_can_be_taken_back_on_the_next_regenerate(
+    db, confirmed_session, gm_user, llm, fanout, wire
+):
+    run = await _seed(db, confirmed_session, _three_events())
+    await _run_job(
+        db,
+        confirmed_session,
+        run,
+        [
+            _entry(run, DRAGON, "relabel", kind="table_admin"),
+            _entry(run, DISARM, "emphasise"),
+            _entry(run, IRONROOT, "emphasise"),
+        ],
+        gm_user=gm_user,
+    )
+    second = await session_beat_service.latest_run(db, confirmed_session.id)
+    by_summary = {beat.summary: beat for beat in second.beats}
+    assert by_summary[DRAGON].gm_original_kind == "combat"
+    assert by_summary[DISARM].gm_emphasised is True
+
+    await _run_job(
+        db,
+        confirmed_session,
+        second,
+        [
+            # Back to what the model said: no longer a relabel at all.
+            _entry(second, DRAGON, "relabel", kind="combat"),
+            _entry(second, DISARM, "unemphasise"),
+            # A table note is never narrated, so the emphasis it carried goes.
+            _entry(second, IRONROOT, "relabel", kind="table_admin"),
+        ],
+        gm_user=gm_user,
+    )
+
+    third = await session_beat_service.latest_run(db, confirmed_session.id)
+    assert third.recomposed_from_run_id == second.id
+    by_summary = {beat.summary: beat for beat in third.beats}
+    assert (by_summary[DRAGON].kind, by_summary[DRAGON].gm_original_kind) == (
+        "combat",
+        None,
+    )
+    assert by_summary[DISARM].gm_emphasised is False
+    ironroot = by_summary[IRONROOT]
+    assert (ironroot.kind, ironroot.gm_original_kind) == ("table_admin", "reveal")
+    assert ironroot.gm_emphasised is False
+
+
+async def test_a_strike_drops_an_emphasis_carried_over(
+    db, confirmed_session, gm_user, llm, fanout, wire
+):
+    run = await _seed(db, confirmed_session, _three_events())
+    await _run_job(
+        db, confirmed_session, run, [_entry(run, DRAGON, "emphasise")], gm_user=gm_user
+    )
+    second = await session_beat_service.latest_run(db, confirmed_session.id)
+
+    await _run_job(
+        db,
+        confirmed_session,
+        second,
+        [_entry(second, DRAGON, "strike")],
+        gm_user=gm_user,
+    )
+
+    third = await session_beat_service.latest_run(db, confirmed_session.id)
+    dragon = next(beat for beat in third.beats if beat.summary == DRAGON)
+    assert dragon.gm_action == "struck"
+    assert dragon.gm_emphasised is False
+
+
+async def _seed_with_carried_corrections(db, session):
+    """The four events plus two whose flags an earlier regenerate would carry:
+    one emphasised, one struck."""
+    run = await _seed(
+        db,
+        session,
+        _four_events()
+        + [_validation(STAR, t=90), _validation(GONE, t=100, kind="reveal")],
+    )
+    for beat in run.beats:
+        if beat.summary == STAR:
+            beat.gm_emphasised = True
+        if beat.summary == GONE:
+            beat.gm_action = "struck"
+            beat.gm_original_summary = GONE
+    await db.commit()
+    return run
+
+
+@pytest.mark.parametrize(
+    "build, needle",
+    [
+        (
+            lambda run: [
+                _entry(run, DRAGON, "strike"),
+                _entry(run, DRAGON, "rewrite", summary="A drake"),
+            ],
+            "A struck event takes no other correction",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "strike"),
+                _entry(run, DRAGON, "relabel", kind="table_admin"),
+            ],
+            "A struck event takes no other correction",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "emphasise"),
+                _entry(run, DRAGON, "strike"),
+            ],
+            "A struck event takes no other correction",
+        ),
+        (
+            lambda run: [
+                _entry(run, STAR, "unemphasise"),
+                _entry(run, STAR, "strike"),
+            ],
+            "A struck event takes no other correction",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "rewrite", summary="A drake"),
+                _entry(run, DRAGON, "rewrite", summary="A wyvern"),
+            ],
+            "at most one rewrite",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "relabel", kind="table_admin"),
+                _entry(run, DRAGON, "relabel", kind="reveal"),
+            ],
+            "at most one relabel",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "emphasise"),
+                _entry(run, DRAGON, "emphasise"),
+            ],
+            "at most one emphasise",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "emphasise"),
+                _entry(run, DRAGON, "unemphasise"),
+            ],
+            "emphasised and un-emphasised at once",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "relabel", kind="table_admin"),
+                _entry(run, DRAGON, "emphasise"),
+            ],
+            "A table note is never narrated, so it cannot be emphasised",
+        ),
+        (
+            lambda run: [_entry(run, RULES, "emphasise")],
+            "A table note is never narrated, so it cannot be emphasised",
+        ),
+        (
+            lambda run: [_entry(run, GONE, "emphasise")],
+            "A struck event is never narrated, so it cannot be emphasised",
+        ),
+        (
+            lambda run: [_entry(run, STAR, "emphasise")],
+            "already emphasised",
+        ),
+        (
+            lambda run: [_entry(run, DISARM, "unemphasise")],
+            "not emphasised",
+        ),
+        (
+            lambda run: [_entry(run, DRAGON, "relabel")],
+            "needs its new kind",
+        ),
+        (
+            lambda run: [_entry(run, DRAGON, "relabel", kind="boss_fight")],
+            "needs its new kind",
+        ),
+        (
+            lambda run: [_entry(run, DRAGON, "relabel", kind="combat")],
+            "already 'combat'",
+        ),
+        (
+            lambda run: [_entry(run, RULES, "relabel", kind="table_admin")],
+            "already a table note",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "relabel", kind="reveal", summary="A drake")
+            ],
+            "Only a rewrite takes replacement text",
+        ),
+        (
+            lambda run: [_entry(run, DRAGON, "emphasise", summary="Important")],
+            "Only a rewrite takes replacement text",
+        ),
+        (
+            lambda run: [
+                _entry(run, DRAGON, "rewrite", summary="A drake", kind="reveal")
+            ],
+            "Only a relabel takes a kind",
+        ),
+        (
+            lambda run: [_entry(run, DRAGON, "emphasise", kind="reveal")],
+            "Only a relabel takes a kind",
+        ),
+    ],
+    ids=[
+        "strike+rewrite",
+        "strike+relabel",
+        "strike+emphasise",
+        "strike+unemphasise",
+        "two-rewrites",
+        "two-relabels",
+        "two-emphases",
+        "emphasise+unemphasise",
+        "emphasise-a-beat-relabelled-to-a-note",
+        "emphasise-a-table-note",
+        "emphasise-a-struck-beat",
+        "emphasise-twice-over-runs",
+        "unemphasise-the-unemphasised",
+        "relabel-without-kind",
+        "relabel-to-unknown-kind",
+        "relabel-to-same-kind",
+        "relabel-note-to-note",
+        "relabel-with-text",
+        "emphasise-with-text",
+        "rewrite-with-kind",
+        "emphasise-with-kind",
+    ],
+)
+async def test_combinations_that_cannot_be_applied_are_refused(
+    gm_client, db, confirmed_session, queued, build, needle
+):
+    run = await _seed_with_carried_corrections(db, confirmed_session)
+
+    r = await gm_client.post(
+        _url(confirmed_session, run), json={"corrections": build(run)}
+    )
+
+    assert r.status_code == 422, r.text
+    assert needle in r.json()["detail"]
+    assert queued == []
+    assert confirmed_session.summary_recompose_status is None
+
+
+async def test_a_valid_combination_is_queued_with_its_kinds(
+    gm_client, db, confirmed_session, queued
+):
+    run = await _seed_with_carried_corrections(db, confirmed_session)
+
+    r = await gm_client.post(
+        _url(confirmed_session, run),
+        json={
+            "corrections": [
+                _entry(run, IRONROOT, "rewrite", summary=CORRECTED),
+                _entry(run, IRONROOT, "relabel", kind="decision"),
+                _entry(run, IRONROOT, "emphasise"),
+                # A table note brought into the story, and emphasised with it.
+                _entry(run, RULES, "relabel", kind="other"),
+                _entry(run, RULES, "emphasise"),
+                _entry(run, STAR, "unemphasise"),
+                # A strike, alone on its event.
+                _entry(run, DISARM, "strike"),
+                # A struck event brought back by its rewrite can be emphasised.
+                _entry(run, GONE, "rewrite", summary="A draught moved the curtain"),
+                _entry(run, GONE, "emphasise"),
+            ]
+        },
+    )
+
+    assert r.status_code == 202, r.text
+    (args,) = queued
+    sent = {(c["action"], c["kind"]) for c in args[2] if c["action"] == "relabel"}
+    assert sent == {("relabel", "decision"), ("relabel", "other")}
+    assert len(args[2]) == 9
+
+
+async def test_a_player_sees_the_result_of_a_relabel_and_never_the_markers(
+    player_client,
+    db,
+    campaign,
+    confirmed_session,
+    player_user,
+    gm_user,
+    llm,
+    fanout,
+    wire,
+):
+    await _add_player(db, campaign, player_user)
+    run = await _seed(db, confirmed_session, _four_events())
+    await _run_job(
+        db, confirmed_session, run, _relabel_and_emphasise(run), gm_user=gm_user
+    )
+
+    r = await player_client.get(f"/api/sessions/{confirmed_session.id}/event-log")
+
+    assert r.status_code == 200
+    events = {event["summary"]: event for event in r.json()["events"]}
+    # The result: a note is a note, story is story…
+    assert events[DRAGON]["kind"] == "table_admin"
+    assert events[RULES]["kind"] == "reveal"
+    # …and no marker says what either used to be, or what the GM emphasised.
+    assert all(event["original_kind"] is None for event in events.values())
+    assert all(event["emphasised"] is None for event in events.values())
+    assert '"combat"' not in r.text
+
+
+async def test_the_gm_sees_what_each_event_was_and_which_are_emphasised(
+    gm_client, db, confirmed_session, gm_user, llm, fanout, wire
+):
+    run = await _seed(db, confirmed_session, _four_events())
+    await _run_job(
+        db, confirmed_session, run, _relabel_and_emphasise(run), gm_user=gm_user
+    )
+
+    log = await gm_client.get(f"/api/sessions/{confirmed_session.id}/event-log")
+    detail = await gm_client.get(
+        f"/api/sessions/{confirmed_session.id}/summarisation-runs/latest"
+    )
+
+    events = {event["summary"]: event for event in log.json()["events"]}
+    assert events[DRAGON]["kind"] == "table_admin"
+    assert events[DRAGON]["original_kind"] == "combat"
+    assert events[RULES]["original_kind"] == "table_admin"
+    assert events[DISARM]["emphasised"] is True
+    assert events[IRONROOT]["emphasised"] is False
+    assert events[IRONROOT]["original_kind"] is None
+
+    beats = {beat["summary"]: beat for beat in detail.json()["beats"]}
+    assert beats[DRAGON]["gm_original_kind"] == "combat"
+    assert beats[DISARM]["gm_emphasised"] is True
+    assert beats[IRONROOT]["gm_emphasised"] is False
+    assert beats[IRONROOT]["gm_original_kind"] is None
+
+
+def test_the_relabel_migration_is_the_one_head_and_chains_on_the_corrections():
+    """The tip of the chain, pinned here until the next migration lands."""
+    assert list(_scripts().get_heads()) == ["a0f1a2b3c4d5"]
+    assert _scripts().get_revision("a0f1a2b3c4d5").down_revision == "9e0f1a2b3c4d"
+
+
+def test_the_relabel_migration_is_raw_ddl():
+    source = (
+        Path(__file__).resolve().parent.parent
+        / "alembic"
+        / "versions"
+        / "a0f1a2b3c4d5_relabel_and_emphasise_events.py"
+    ).read_text(encoding="utf-8")
+
+    assert "ALTER TABLE session_beats ADD COLUMN gm_original_kind TEXT" in source
+    assert "ADD COLUMN gm_emphasised BOOLEAN NOT NULL" in source
+    assert "DEFAULT false" in source
+    assert "op.add_column(" not in source
+    assert "sa.Enum(" not in source

@@ -76,6 +76,10 @@ BEAT_TYPES = (
     TABLE_ADMIN,
 )
 
+# Every kind that is part of the story — all of them but ``TABLE_ADMIN``. What a
+# GM may relabel a table note *to* (#607); the session page offers the same set.
+STORY_KINDS = tuple(kind for kind in BEAT_TYPES if kind != TABLE_ADMIN)
+
 # Group 1 captures the whole bracket content, which is either a plain
 # ``HH:MM:SS`` stamp or an ``HH:MM:SS-HH:MM:SS`` overlap range (#345) — the
 # audio_service form written for a line that overlapped a line from a
@@ -167,6 +171,16 @@ class Beat:
     evidence: tuple[int, ...]
     narrated: bool = False
     """True when the action was described by the GM rather than performed on-mic."""
+
+    emphasised: bool = False
+    """A GM marked this event as one the summary must include (#607).
+
+    Only ever true of a beat read back from a GM-corrected run
+    (``session_beat_service.as_validation``); the extractor never sets it. It
+    puts the beat on top of the compose cap in :func:`select_beats_for_compose`,
+    marks it in :func:`render_beats_for_compose`, and makes it required in
+    :func:`unrepresented_beats`.
+    """
 
     @property
     def range_label(self) -> str:
@@ -624,9 +638,26 @@ def select_beats_for_compose(
     retry (see ``audio_service.recover_dropped_events``). That is also what keeps
     ``table_admin`` beats out of the "every event must be represented" check:
     they are never in this list, so they can never be reported as omitted.
+
+    **A GM's emphasis goes on top of the cap** (#607, owner's call). Emphasised,
+    verified story beats are taken out before anything else is counted, the
+    selection above runs over the rest with the same *limit*, and the two are
+    joined and re-sorted. So an emphasised beat never takes a slot from the
+    time-stratified pick — with *k* of them on a session over the cap the result
+    is ``limit + k`` beats — and it never moves the span, the buckets or the
+    anchors the rest are picked by. The GM asked for one more event, not for a
+    different sample of the others. Everything else above holds as written: at
+    or under the cap (counted without the emphasised beats) the input comes back
+    unchanged, ``table_admin`` is excluded even if emphasised, and the result is
+    deterministic and chronological.
     """
     narratable = [result for result in validations if result.beat.kind != TABLE_ADMIN]
-    verified = [result for result in narratable if result.ok]
+    essential = [
+        result for result in narratable if result.ok and result.beat.emphasised
+    ]
+    verified = [
+        result for result in narratable if result.ok and not result.beat.emphasised
+    ]
     if len(verified) <= limit:
         return narratable
 
@@ -677,7 +708,8 @@ def select_beats_for_compose(
             chosen.append(positions[-1])
         else:
             chosen.append(min(positions, key=rank))
-    return in_time_order([ordered[position] for position in chosen])
+    # The GM's emphasised beats join the sample here, after it is drawn (#607).
+    return in_time_order([ordered[position] for position in chosen] + essential)
 
 
 def _spread(count: int, picks: int) -> list[int]:
@@ -759,6 +791,18 @@ def _share_leftover_slots(spare: list[int], slots: int) -> list[int]:
     return shares
 
 
+# What an emphasised event carries at the end of its line in the compose input
+# (#607), and the rule in ``COMPOSE_SYSTEM_PROMPT`` that says what it means. One
+# constant for both so the prompt can never describe a marker the list does not
+# use. Worded as the fact ("the GM marked") rather than an instruction inside
+# the data, so the instruction lives in the system prompt where it belongs.
+EMPHASIS_MARKER = "(the GM marked this as essential)"
+EMPHASIS_RULE = (
+    f"An event ending {EMPHASIS_MARKER} is one the GM has said the summary must "
+    "include, so it MUST appear; do not repeat the marking itself. "
+)
+
+
 def render_beats_for_compose(validations: list[BeatValidation]) -> str:
     """Render validated beats as the compose step's input, in time order.
 
@@ -771,6 +815,10 @@ def render_beats_for_compose(validations: list[BeatValidation]) -> str:
     ``select_beats_for_compose`` already removes them, but this is the door, and
     a caller that forgot to select first must not be able to narrate a rules
     call.
+
+    A GM-emphasised beat (#607) ends with :data:`EMPHASIS_MARKER`, which
+    :data:`EMPHASIS_RULE` in the system prompt explains. Nothing else changes, so
+    a run with no emphasis renders exactly as before.
     """
     lines: list[str] = []
     for result in in_time_order(validations):
@@ -779,8 +827,10 @@ def render_beats_for_compose(validations: list[BeatValidation]) -> str:
         beat = result.beat
         who = ", ".join(beat.actors) if beat.actors else "unclear"
         narrated = " (described by the GM)" if beat.narrated else ""
+        essential = f" {EMPHASIS_MARKER}" if beat.emphasised else ""
         lines.append(
-            f"[{beat.range_label}] ({beat.kind}) {who}{narrated}: {beat.summary}"
+            f"[{beat.range_label}] ({beat.kind}) {who}{narrated}: "
+            f"{beat.summary}{essential}"
         )
     return "\n".join(lines)
 
@@ -1052,6 +1102,10 @@ COMPOSE_SYSTEM_PROMPT = (
     "already been narrowed to what matters, so leaving one out loses it. "
     "Related events may share a sentence and minor ones need only a clause, but "
     "none may be omitted. "
+    # A GM's emphasis (#607). Every listed event must already appear, but the
+    # dropped-event check is a heuristic and a model does still drop events; a
+    # GM who marked one has said *this* one is not negotiable.
+    f"{EMPHASIS_RULE}"
     "Give weight to important NPC introductions or revelations and to "
     "significant decisions. "
     f"{HOOK_INSTRUCTION}"
@@ -1197,6 +1251,14 @@ def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list
     again* and to log — never to fail a summary or discard one. Being
     occasionally wrong about which events to re-request is cheap; silently
     losing a verified event is what this exists to stop.
+
+    **A GM-emphasised event is required** (#607). An ordinary beat with no words
+    of its own is assumed present, because asking again for it is a guess; an
+    emphasised one is not given that benefit of the doubt — the GM said it must
+    be there — so it is checked against all of its content words instead, and
+    reported missing when none of them appear. Only a beat with no content
+    words at all still cannot be checked. ``audio_service.recover_dropped_events``
+    also ranks a retry by how many emphasised events it recovers first.
     """
     haystack = summary.lower()
     # ``table_admin`` beats are not part of the story and never narrated (#596,
@@ -1222,6 +1284,10 @@ def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list
     missing: list[Beat] = []
     for beat, tokens in zip(verified, tokens_by_beat):
         own = {token for token in tokens if document_frequency[token] == 1}
+        if not own and beat.emphasised:
+            # The GM said this one must be there (#607), so "cannot tell" is not
+            # an answer: any of its words will do as evidence, but it needs one.
+            own = tokens
         if not own:
             # Nothing distinguishes this beat from its neighbours, so its
             # absence cannot be detected without guessing. Assume it is fine
@@ -1233,9 +1299,14 @@ def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list
 
 
 def render_missing_beats_reminder(missing: list[Beat]) -> str:
-    """The follow-up instruction naming events the first draft left out."""
+    """The follow-up instruction naming events the first draft left out.
+
+    An emphasised event (#607) keeps its :data:`EMPHASIS_MARKER` here too, so the
+    retry reads the same signal the first draft was given.
+    """
     lines = "\n".join(
         f"[{beat.range_label}] {', '.join(beat.actors) or 'unclear'}: {beat.summary}"
+        f"{f' {EMPHASIS_MARKER}' if beat.emphasised else ''}"
         for beat in missing
     )
     return (
