@@ -40,9 +40,13 @@ from app.services.speaker_service import GM_LABEL, SpeakerIdentity
 
 log = logging.getLogger(__name__)
 
-# The kind for the table running the game rather than anything happening in it
-# (#596): a rules call, which check to roll, a token dragged on the map, a
-# character-sheet fix, "what do you do?". Every one of those is honestly cited —
+# The kind for anything that is not part of the story. First, the table running
+# the game rather than anything happening in it (#596): a rules call, which check
+# to roll, a token dragged on the map, a character-sheet fix, "what do you do?".
+# Since #603, also talk that is not about the game at all — another video game,
+# dinner, a joke that happens at the table rather than in the fiction — which a
+# rule telling the model to leave it out likewise failed to keep out of the
+# prose. Every one of those is honestly cited —
 # the GM really said it — so the validator passes it, and before this kind existed
 # they reached the event log and competed for the summary's thirty slots as if
 # they were story ("the group received an explanation regarding what a thresher
@@ -525,8 +529,9 @@ def select_beats_for_compose(
     """The subset of *validations* the summary should be written from (#568).
 
     ``table_admin`` beats are removed first, always, whatever the session's
-    size (#596). They are the table running the game — a rules call, a token
-    moved on the map — and the summary is about the game. Removed *before* the
+    size (#596). They are not part of the story — the table running the game (a
+    rules call, a token moved on the map) or, since #603, talk that is not about
+    the game at all — and the summary is the story. Removed *before* the
     stratification below rather than after it, because a beat that is going to
     be discarded must not stretch the session's span or claim a slice of its
     clock: an hour of the GM fixing token positions at the end of a session
@@ -541,10 +546,31 @@ def select_beats_for_compose(
     short one" is the regression this shape exists to make impossible.
 
     Above the cap the selection is **stratified by time, not ranked by kind**
-    (#589). The session's span is divided into *limit* equal buckets, one beat is
-    taken from each non-empty bucket, and the slots left over by empty buckets
-    are filled from what remains. Kind (see ``_COMPOSE_KIND_TIERS``) only decides
-    *which* beat comes out of a bucket, and time breaks that tie.
+    (#589). The session's span is divided into *limit* equal buckets and one beat
+    is taken from each non-empty bucket. The slots left over by empty buckets are
+    then **shared out across the clock** (#603): each bucket gets a share in
+    proportion to how many unpicked beats it still holds, by the largest-remainder
+    method (see :func:`_share_leftover_slots` for the arithmetic and the tie
+    rule). Kind (see ``_COMPOSE_KIND_TIERS``) only ever decides *which* beats
+    come out of a bucket, and time breaks that tie; it never decides which
+    bucket gets a slot.
+
+    The fill used to be one queue: every unpicked beat, story kinds first, then
+    earliest first. That put kind back in charge of the session-wide choice #589
+    had just taken it away from, and added an early bias on top. On a real run
+    with 54 verified story events, the busy stretch at the end — six reveals in
+    about three minutes, as another run labelled it — got nothing beyond one
+    beat per bucket, and the two ``other`` events in it that set up the ending,
+    the Thieves' Cant at 01:08:55 and the mid-sized city at 01:11:26, were cut at
+    a cap of 30 *and* of 36 (#603). Raising the cap only lengthened the same
+    earliest-first queue, and the slots it bought went to chatter.
+
+    Sharing by density sends the spare slots where the session was busy — on
+    that run the second half goes from 16 of the 36 to 19 — but it is a better
+    sample, not a promise about any one event. At 36 slots over seventy minutes
+    a bucket is two minutes wide, and inside one the earlier of two same-kind
+    beats still wins; on that run that alone still cuts those two events. The
+    event log lists them either way.
 
     Coverage beats significance because ranking by kind first cut the beginning
     off the very first real session it ran on. The extractor's type vocabulary
@@ -599,8 +625,8 @@ def select_beats_for_compose(
 
     # A whole session's beats can share one timestamp — a mangled recording, or
     # one dense minute — so a zero-length span is a shape to handle, not an input
-    # to reject. Everything lands in the first bucket and the fill below does all
-    # the work.
+    # to reject. Everything lands in the first bucket and the fill below gives it
+    # every leftover slot, since it is the only bucket with beats to spare.
     buckets: dict[int, list[int]] = {}
     for position, result in enumerate(ordered):
         index = 0
@@ -608,21 +634,80 @@ def select_beats_for_compose(
             index = min(limit - 1, ((result.beat.t_start - first) * limit) // span)
         buckets.setdefault(int(index), []).append(position)
 
-    chosen = [min(positions, key=rank) for _, positions in sorted(buckets.items())]
+    # Each bucket's beats best-first; the bucket's picks are a prefix of this.
+    ranked = [sorted(positions, key=rank) for _, positions in sorted(buckets.items())]
 
     # Empty buckets are the normal case rather than the exception: a session has
     # quiet stretches, and beats cluster where the table was doing something. The
-    # leftover slots go to the best of the rest, so the cap is always spent in
-    # full and a sparse session is not cut further than it has to be.
-    if len(chosen) < limit:
-        taken = set(chosen)
-        rest = sorted(
-            (position for position in range(len(ordered)) if position not in taken),
-            key=rank,
-        )
-        chosen.extend(rest[: limit - len(chosen)])
+    # slots they leave go to the buckets with beats to spare, in proportion, so
+    # the cap is always spent in full and the spending follows the session.
+    extra = _share_leftover_slots(
+        [len(positions) - 1 for positions in ranked], limit - len(ranked)
+    )
 
+    chosen = [
+        position
+        for positions, bonus in zip(ranked, extra)
+        for position in positions[: 1 + bonus]
+    ]
     return in_time_order([ordered[position] for position in chosen])
+
+
+def _share_leftover_slots(spare: list[int], slots: int) -> list[int]:
+    """Share *slots* between buckets in proportion to *spare* (#603).
+
+    *spare* is how many unpicked beats each non-empty bucket holds, in time
+    order; the result is how many more beats each one gives up. The largest-
+    remainder (Hamilton) method: bucket *b* is owed ``slots * spare[b] / total``,
+    gets the whole part of that, and the slots left once every bucket has its
+    whole part go one each to the largest fractional parts.
+
+    No bucket is given more than it holds. The caller only asks when there are
+    more verified beats than *limit*, so ``slots < total`` and every quota is
+    below its bucket's spare count. Only a quota with a nonzero fraction is ever
+    rounded up — the fractions add up to the slots still to hand out and each is
+    below one, so there are always more of them than slots — and rounding a
+    fractional quota up cannot pass a whole number it is below.
+
+    **Ties** on the fractional part go to the bucket with more to spare first.
+    Buckets still tied — commonly many stretches holding one spare beat each —
+    share what is left by spacing it evenly across them in time order, centred:
+    one slot among three tied stretches goes to the middle one, two among five to
+    the second and fourth. Not the earliest: a first-come tie rule would hand
+    every contested slot to the start of the session, which is the #603 bias in
+    a smaller form. Where even spacing cannot be exact — one slot among an even
+    number of stretches — it rounds towards the later of the two middle ones,
+    because the ending is what the earliest-first fill used to lose.
+
+    Pure integer arithmetic, so the result is exact and the same everywhere.
+    """
+    shares = [0] * len(spare)
+    total = sum(spare)
+    if slots <= 0 or total <= 0:
+        return shares
+
+    remainders: dict[tuple[int, int], list[int]] = {}
+    for index, count in enumerate(spare):
+        whole, fraction = divmod(slots * count, total)
+        shares[index] = whole
+        if fraction:
+            remainders.setdefault((fraction, count), []).append(index)
+
+    left = slots - sum(shares)
+    for key in sorted(remainders, reverse=True):
+        if left <= 0:
+            break
+        tied = remainders[key]
+        if len(tied) <= left:
+            winners = tied
+        else:
+            winners = [
+                tied[((2 * step + 1) * len(tied)) // (2 * left)] for step in range(left)
+            ]
+        for index in winners:
+            shares[index] += 1
+        left -= len(winners)
+    return shares
 
 
 def render_beats_for_compose(validations: list[BeatValidation]) -> str:
@@ -684,25 +769,35 @@ EXTRACT_SYSTEM_PROMPT = (
     f"{GM_LABEL} line's text.\n"
     "- Never attribute an action to a player character based on a "
     f"{GM_LABEL} line unless it is narrated as above.\n"
-    "- Treat suggestions as NOT performed, and leave out chatter that is not "
-    "about the game at all. Only record what actually happened in the fiction "
-    '— or, with type "table_admin", the table running the game, as the next '
-    "rule says.\n"
+    "- Treat suggestions as NOT performed. Only record what actually happened "
+    'in the fiction — or, with type "table_admin", what is not part of the '
+    "story, as the next rule says.\n"
     # #596. Labelling, not omission, deliberately: an earlier rule telling the
     # model to *leave out* GM answers did not hold on a 26B model, and a
     # mislabel here costs a folded row in the event log, where an omission
     # would cost an event. The rule avoids the words "question" and "answer" so
     # the #584 rule below stays the only one about answering questions.
-    "- When someone is running the game rather than playing it, still record "
-    'it, but with type "table_admin" — do not leave it out, and do not give it '
-    "a story type. That covers ruling on or explaining a rule or a term, "
-    "working out which roll or check applies, moving tokens or correcting "
-    "positions on the virtual map, character-sheet bookkeeping, prompting the "
-    "players for their next move or their characters' histories, and arranging "
-    f"when to play. For example: the {GM_LABEL} telling a player that a leap "
-    f"needs an Acrobatics check; the {GM_LABEL} dragging a token back onto the "
-    "right floor of the map; a player working out how to add a feat to their "
-    "sheet. Anything that changes the fiction keeps its usual type.\n"
+    #
+    # #603 widened it to chatter. The rule above used to say "leave out chatter
+    # that is not about the game at all", and that did not hold either: the
+    # same model recorded "off-topic chatter about the game Phasmophobia" as an
+    # ``other`` event and a player's pun as ``social``, which the prose then
+    # narrated. Labelled, it lands where the rules calls do — never narrated,
+    # folded in the event log — and a mislabel still costs only a folded row.
+    "- When something is not part of the story — someone running the game "
+    "rather than playing it, or talk that is not about the game at all — still "
+    'record it, but with type "table_admin" — do not leave it out, and do not '
+    "give it a story type. Running the game covers ruling on or explaining a "
+    "rule or a term, working out which roll or check applies, moving tokens or "
+    "correcting positions on the virtual map, character-sheet bookkeeping, "
+    "prompting the players for their next move or their characters' histories, "
+    "and arranging when to play. Talk that is not about the game covers other "
+    "games, food, real life, and jokes that do not happen in the fiction. For "
+    f"example: the {GM_LABEL} telling a player that a leap needs an Acrobatics "
+    f"check; the {GM_LABEL} dragging a token back onto the right floor of the "
+    "map; a player working out how to add a feat to their sheet; two players "
+    "comparing a video game they played last week; someone ordering pizza. "
+    "Anything that changes the fiction keeps its usual type.\n"
     f"- A {GM_LABEL} line answering a player's question — about what happened "
     "earlier, the rules, the map, or a name — states context, not something "
     "happening now. Unless the lines around it show the fiction changing, "
@@ -1055,10 +1150,11 @@ def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list
     losing a verified event is what this exists to stop.
     """
     haystack = summary.lower()
-    # ``table_admin`` beats are never narrated (#596), so one missing from the
-    # prose is the design working, not a dropped event. Excluded here as well as
-    # by ``select_beats_for_compose`` so that no caller can have compose asked
-    # again for a rules call — and so they do not dilute the session-relative
+    # ``table_admin`` beats are not part of the story and never narrated (#596,
+    # #603), so one missing from the prose is the design working, not a dropped
+    # event. Excluded here as well as by ``select_beats_for_compose`` so that no
+    # caller can have compose asked again for a rules call or a tangent about
+    # another game — and so they do not dilute the session-relative
     # rarity that decides which of a real event's words are its own.
     verified = [
         result.beat

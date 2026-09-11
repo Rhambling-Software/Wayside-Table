@@ -13,10 +13,15 @@ these tests are really one claim in two halves — the cap never loses an event,
 and it never touches a session small enough not to need it.
 """
 
+import itertools
+
+import pytest
+
 from app.services.beat_service import (
     _COMPOSE_MAX_BEATS,
     Beat,
     BeatValidation,
+    _share_leftover_slots,
     render_beats_for_compose,
     render_event_log,
     render_summary_anchors,
@@ -127,18 +132,36 @@ def test_what_survives_the_cut_is_back_in_chronological_order():
 
 def test_the_kinds_that_carry_a_session_are_kept_over_the_ones_that_fill_it_in():
     """A cut that dropped the reveal and kept the small talk would be worse than
-    no cut at all."""
-    load_bearing = [
-        _validation(t=10 * index, kind=kind, summary=f"important {index}")
-        for index, kind in enumerate(("reveal", "decision", "combat", "travel"))
-    ]
-    filler = [
-        _validation(t=1000 + 10 * index, kind="social", summary=f"chatter {index}")
-        for index in range(_COMPOSE_MAX_BEATS + 10)
-    ]
+    no cut at all — inside the stretch where both happened.
+
+    Each load-bearing beat is the *last* thing in a crowded stretch of small
+    talk, so a choice made on time alone would cut it; it survives because kind
+    decides which beats come out of a stretch.
+
+    Rewritten for #603. The old version packed all four load-bearing beats into
+    the first forty seconds and forty-six social beats after them, and passed
+    only because the leftover slots were filled from one session-wide queue,
+    story kinds first — kind deciding which *part of the session* got the slots,
+    which #589 set out to stop and #603 finishes stopping. Under a fill that
+    follows the clock, those forty seconds are owed about three slots, not four.
+    """
+    load_bearing = []
+    # A closing beat at 3595 makes the span exactly 3600 s, so each of the 36
+    # slices is 100 s and every 13-second stretch below sits inside one.
+    filler = [_validation(t=3595, kind="social", summary="closing")]
+    for stretch, kind in enumerate(("reveal", "decision", "combat", "travel")):
+        start = 1000 * stretch
+        filler.extend(
+            _validation(t=start + index, kind="social", summary=f"chatter {index}")
+            for index in range(12)
+        )
+        load_bearing.append(
+            _validation(t=start + 12, kind=kind, summary=f"important {stretch}")
+        )
 
     selected = select_beats_for_compose(filler + load_bearing)
 
+    assert len(selected) == _COMPOSE_MAX_BEATS
     kept = {result.beat.summary for result in selected}
     for result in load_bearing:
         assert result.beat.summary in kept
@@ -386,6 +409,214 @@ def test_a_session_inside_one_minute_is_still_cut_to_the_cap():
 
     assert len(select_beats_for_compose(crowded)) == _COMPOSE_MAX_BEATS
     assert len(select_beats_for_compose(stopped_clock)) == _COMPOSE_MAX_BEATS
+
+
+# ── Leftover slots follow the session, not the start of it (#603) ────────────
+#
+# After one beat per non-empty slice, the slots empty slices leave used to go to
+# one queue of every unpicked beat, story kinds first and then *earliest first*.
+# On a real run with 54 verified story events the Thieves' Cant (01:08:55) and
+# the mid-sized city (01:11:26) were cut at a cap of 30 and of 36: both late,
+# both ``other``, both in a stretch holding six reveals in about three minutes.
+# The ending lost every tie. The slots now go to slices in proportion to the
+# beats each one still holds.
+
+
+def _stretch(start: int, count: int, *, kind: str = "social") -> list[BeatValidation]:
+    """*count* beats a second apart from *start*: one slice's worth of activity."""
+    return [
+        _validation(t=start + index, kind=kind, summary=f"{kind} {start + index}")
+        for index in range(count)
+    ]
+
+
+def _starts(selected: list[BeatValidation]) -> list[int]:
+    return [result.beat.t_start for result in selected]
+
+
+def test_a_dense_late_stretch_gets_more_than_one_slot():
+    """The #603 shape, small enough to read.
+
+    Six slices: a pair of beats at the start, one beat each in the next two,
+    two slices empty, and six beats together at the end. Two slots are left
+    over; the end holds five of the six unpicked beats, so it is owed five
+    sixths of them and takes both. The old fill gave one to the start's second
+    beat simply because it came first.
+    """
+    validations = _stretch(0, 2) + _stretch(100, 1) + _stretch(200, 1)
+    validations += _stretch(500, 6)
+
+    selected = select_beats_for_compose(validations, limit=6)
+
+    assert _starts(selected) == [0, 100, 200, 500, 501, 502]
+
+
+def test_a_sparse_early_stretch_keeps_its_one_slot():
+    """Proportion never takes a slice's own slot away.
+
+    However crowded the end of the session, every slice that holds a beat still
+    contributes one — the #589 guarantee the fill is built on top of, not
+    instead of.
+    """
+    # 200 s apart, which is wider than a slice here (~101 s), so each is alone.
+    sparse = [
+        _validation(t=200 * index, summary=f"early {index}") for index in range(10)
+    ]
+    crowded = _stretch(3500, 120, kind="reveal")
+
+    selected = select_beats_for_compose(sparse + crowded)
+
+    kept = {result.beat.summary for result in selected}
+    assert all(result.beat.summary in kept for result in sparse)
+    assert len(selected) == _COMPOSE_MAX_BEATS
+
+
+def test_a_tied_slot_goes_to_the_middle_not_the_start():
+    """No early-slice bias when shares tie.
+
+    Three stretches of two beats, one slot spare: each is owed a third of it.
+    A first-come tie rule would give it to the first stretch — the #603 bias in
+    miniature — so tied slots are spaced evenly across the tied slices instead,
+    which for one slot among three is the middle one.
+    """
+    validations = _stretch(0, 2) + _stretch(300, 2) + _stretch(600, 2)
+
+    selected = select_beats_for_compose(validations, limit=4)
+
+    assert _starts(selected) == [0, 300, 301, 600]
+
+
+def test_tied_slots_are_spread_evenly_and_symmetrically():
+    """Two slots among five equal stretches land on the second and fourth.
+
+    Neither end is favoured: the result is its own mirror image, which is what
+    "spaced evenly across the tied slices" means when it can be exact.
+    """
+    validations = []
+    for start in (0, 1000, 2000, 3000, 4000):
+        validations += _stretch(start, 2)
+
+    selected = select_beats_for_compose(validations, limit=7)
+
+    doubled = sorted(
+        start
+        for start in (0, 1000, 2000, 3000, 4000)
+        if sum(1 for t in _starts(selected) if start <= t < start + 10) == 2
+    )
+    assert doubled == [1000, 3000]
+
+
+def test_kind_never_buys_a_stretch_more_slots():
+    """Kind is a tiebreak inside a slice, and only there.
+
+    Two equally busy stretches, one all reveals and one all small talk, split
+    the spare slots evenly. The old fill handed every spare slot to the
+    reveals, because its one queue ranked kind before time across the whole
+    session.
+    """
+    talk = _stretch(0, 5, kind="social")
+    reveals = _stretch(600, 5, kind="reveal")
+
+    selected = select_beats_for_compose(talk + reveals, limit=6)
+
+    kinds = [result.beat.kind for result in selected]
+    assert kinds.count("social") == kinds.count("reveal") == 3
+
+
+def test_within_a_stretch_the_story_kinds_still_come_first():
+    """The other half of the rule: once a slice has its slots, kind picks.
+
+    The reveal happens last in its stretch and is still one of the three that
+    stretch contributes; the rest go by time.
+    """
+    first = _stretch(0, 4, kind="social") + _stretch(4, 1, kind="reveal")
+    second = _stretch(600, 5, kind="social")
+
+    selected = select_beats_for_compose(first + second, limit=6)
+
+    assert _starts(selected) == [0, 1, 4, 600, 601, 602]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 7, 12, _COMPOSE_MAX_BEATS])
+@pytest.mark.parametrize(
+    "shape",
+    ["even", "front_loaded", "back_loaded", "two_clusters", "stopped_clock"],
+)
+def test_the_cap_is_always_spent_exactly(shape, limit):
+    """Exactly *limit* verified beats, none twice, whatever the session's shape."""
+    if shape == "even":
+        validations = _session(limit + 30)
+    elif shape == "front_loaded":
+        validations = _stretch(0, limit + 20) + _stretch(5000, 3)
+    elif shape == "back_loaded":
+        validations = _stretch(0, 3) + _stretch(5000, limit + 20)
+    elif shape == "two_clusters":
+        validations = _stretch(0, limit) + _stretch(9000, limit + 7, kind="reveal")
+    else:
+        validations = [
+            _validation(t=1000, t_end=1000, summary=f"event {index}")
+            for index in range(limit + 5)
+        ]
+
+    selected = select_beats_for_compose(validations, limit=limit)
+
+    assert len(selected) == limit
+    assert len({id(result) for result in selected}) == limit
+    assert all(any(result is v for v in validations) for result in selected)
+
+
+def test_the_fill_is_deterministic_whatever_order_the_beats_arrive_in():
+    """Ties are where a selection is most tempted to depend on input order.
+
+    The five-stretch session above ties every spare slot, so it is the one to
+    replay forwards, backwards and interleaved.
+    """
+    validations = []
+    for start in (0, 1000, 2000, 3000, 4000):
+        validations += _stretch(start, 2)
+    interleaved = validations[::2] + validations[1::2]
+
+    results = [
+        _starts(select_beats_for_compose(order, limit=7))
+        for order in (validations, list(reversed(validations)), interleaved)
+    ]
+
+    assert results[0] == results[1] == results[2]
+
+
+def test_a_zero_length_session_fills_from_its_one_slice_by_kind_then_time():
+    """The stopped clock (#320): one slice holds everything and is owed every
+    spare slot, and inside it the usual order applies."""
+    validations = [
+        _validation(t=1000, t_end=1000, kind="social", summary=f"talk {index}")
+        for index in range(8)
+    ] + [
+        _validation(t=1000, t_end=1000, kind="reveal", summary=f"reveal {index}")
+        for index in range(3)
+    ]
+
+    selected = select_beats_for_compose(validations, limit=5)
+
+    kept = {result.beat.summary for result in selected}
+    assert len(selected) == 5
+    assert {"reveal 0", "reveal 1", "reveal 2", "talk 0", "talk 1"} == kept
+
+
+def test_the_share_is_proportional_and_never_more_than_a_slice_holds():
+    """The arithmetic on its own, exhaustively over small inputs.
+
+    Largest remainder: every share is its exact quota rounded down or up, never
+    more than the slice has to spare, and the shares add up to the slots.
+    """
+    for spare in itertools.product(range(5), repeat=4):
+        total = sum(spare)
+        for slots in range(total):
+            shares = _share_leftover_slots(list(spare), slots)
+            assert sum(shares) == slots, (spare, slots, shares)
+            for count, share in zip(spare, shares):
+                assert 0 <= share <= count, (spare, slots, shares)
+                # |share - slots * count / total| < 1, in integers.
+                assert abs(share * total - slots * count) < total
 
 
 # ── The event log: nothing is lost by capping the prose ──────────────────────

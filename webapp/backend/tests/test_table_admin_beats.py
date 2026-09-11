@@ -640,3 +640,50 @@ async def test_the_request_carries_the_table_admin_rule_and_enum(monkeypatch):
         TABLE_ADMIN
         in schema["properties"]["beats"]["items"]["properties"]["type"]["enum"]
     )
+
+
+# ── Chatter is labelled too (#603) ───────────────────────────────────────────
+#
+# The rule used to say "leave out chatter that is not about the game at all",
+# and the model recorded it anyway, as a story kind: "The players engage in
+# off-topic chatter about the game Phasmophobia." (``other``), and a player's
+# pun that the prose then narrated (``social``). Omission failed for chatter the
+# way it failed for table admin, so chatter gets the same label.
+
+
+def test_the_chatter_rule_labels_rather_than_omits():
+    rules = _extract_rules()
+
+    [labelling] = [
+        rule
+        for rule in rules
+        if f'type "{TABLE_ADMIN}"' in rule and "do not leave it out" in rule
+    ]
+    assert "not part of the story" in labelling
+    assert "not about the game" in labelling
+    assert not any("leave out chatter" in rule for rule in rules)
+    # Narrowed by #596 and deliberately untouched here.
+    assert any(rule.startswith("Treat suggestions as NOT performed.") for rule in rules)
+
+
+@pytest.mark.asyncio
+async def test_the_request_carries_the_chatter_labelling_rule(monkeypatch):
+    """On the wire, for the same reason as the table-admin rule above."""
+    fake = LlmFake(provider="llamacpp", text='{"beats": []}')
+    install_transport(monkeypatch, fake.handler)
+
+    await beat_service.extract_beats(
+        "[00:01:00] Kira: Did anyone finish that ghost-hunting game?",
+        target=LLMConfig(
+            endpoint_url="http://cpu-box.lan:8092",
+            api_key="",
+            model="gemma-4-26b",
+            context_tokens=8192,
+            provider="llamacpp",
+        ),
+    )
+
+    system = _system_text(fake.last_body)
+    assert "or talk that is not about the game at all" in system
+    assert f'record it, but with type "{TABLE_ADMIN}"' in system
+    assert "leave out chatter" not in system

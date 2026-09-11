@@ -201,6 +201,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] A long session's summary no longer spends its spare room on the
+  start of the evening, and talk that is not about the game stays out of it**
+  (#603). Since #589 the summary takes one event from every stretch of the
+  session that has any, and because some stretches are quiet there are usually
+  a few places left over. Those went to whatever was left in the order it
+  happened, so always to the start of the evening and never to a busy ending.
+  They are now shared out in proportion to how much each stretch still has to
+  offer: a stretch where a lot happened gets more of them, wherever it falls,
+  and a quiet one keeps its one. On a real 54-event session that moves three of
+  the thirty-six places from the first half of the evening to the second. It
+  is a better sample, not a guarantee about any single event, and every event
+  is still listed in full under the summary. Separately, the summariser was
+  told to leave out talk that is not about the game and recorded it anyway, as
+  if it were story — a conversation about another video game arrived as an
+  event, and a player's pun reached the prose. It now labels that talk as table
+  admin, the same as the rules calls in #596, so it is kept in the event list,
+  folded away, and never written into the summary.
+
 - **[webapp] A summary no longer ends on a "What's next?" with nothing after
   it** (#595). Every summary prompt asked the model to "end with a short
   'What's next?' hook", and Gemma 4 26B took the quoted phrase as the thing to
