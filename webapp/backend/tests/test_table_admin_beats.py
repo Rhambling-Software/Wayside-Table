@@ -257,7 +257,8 @@ def test_table_admin_does_not_take_a_slice_of_the_clock():
 
     selected = select_beats_for_compose(story + admin, limit=3)
 
-    assert [result.beat.t_start for result in selected] == [0, 20, 40]
+    # The last third closes on its latest story beat (#603), not the admin.
+    assert [result.beat.t_start for result in selected] == [0, 20, 50]
 
 
 def test_above_the_cap_none_is_selected():

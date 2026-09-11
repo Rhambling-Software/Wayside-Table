@@ -515,8 +515,9 @@ _COMPOSE_MAX_BEATS = 36
 # tier the tiebreak is time, so a slice of the session still yields the beat that
 # carried it rather than the loudest kind in it.
 #
-# Used only as a tiebreak *within* one slice of the session's clock (#589), never
-# to decide which part of the session survives — see
+# Used only to choose the one beat of a single-slot slice in the middle of the
+# session (#589, #603) — never to decide which part of the session survives, and
+# not in a slice with several slots, which are spread across it in time. See
 # :func:`select_beats_for_compose`.
 _COMPOSE_KIND_TIERS = {"reveal": 0, "decision": 0, "combat": 0, "travel": 0}
 
@@ -546,14 +547,30 @@ def select_beats_for_compose(
     short one" is the regression this shape exists to make impossible.
 
     Above the cap the selection is **stratified by time, not ranked by kind**
-    (#589). The session's span is divided into *limit* equal buckets and one beat
-    is taken from each non-empty bucket. The slots left over by empty buckets are
+    (#589). The session's span is divided into *limit* equal buckets and every
+    non-empty bucket gets one slot. The slots left over by empty buckets are
     then **shared out across the clock** (#603): each bucket gets a share in
     proportion to how many unpicked beats it still holds, by the largest-remainder
     method (see :func:`_share_leftover_slots` for the arithmetic and the tie
-    rule). Kind (see ``_COMPOSE_KIND_TIERS``) only ever decides *which* beats
-    come out of a bucket, and time breaks that tie; it never decides which
-    bucket gets a slot.
+    rule). Kind never decides which bucket gets a slot.
+
+    Which beats come out of a bucket (#603):
+
+    * **Several slots:** spread across the bucket's beats in time order, both
+      ends included (:func:`_spread`), so two slots among three beats take the
+      first and the third. Kind does not enter. A bucket with several slots is
+      a busy stretch, and covering it end to end says more about what happened
+      in it than its opening seconds do.
+    * **One slot, first bucket:** its earliest beat, so the summary opens where
+      the session opened (#589).
+    * **One slot, last bucket:** its latest beat, so the summary ends where the
+      session ended, which is what its closing hook is written from.
+    * **One slot, any other bucket:** ``_COMPOSE_KIND_TIERS``, then time.
+    * A session whose beats all fall in one bucket with one slot, which only
+      ``limit=1`` can produce, keeps the earliest.
+
+    So above the cap, with a *limit* of two or more, **the session's first and
+    last verified story beats are always picked** — a property the tests pin.
 
     The fill used to be one queue: every unpicked beat, story kinds first, then
     earliest first. That put kind back in charge of the session-wide choice #589
@@ -565,12 +582,15 @@ def select_beats_for_compose(
     a cap of 30 *and* of 36 (#603). Raising the cap only lengthened the same
     earliest-first queue, and the slots it bought went to chatter.
 
-    Sharing by density sends the spare slots where the session was busy — on
-    that run the second half goes from 16 of the 36 to 19 — but it is a better
-    sample, not a promise about any one event. At 36 slots over seventy minutes
-    a bucket is two minutes wide, and inside one the earlier of two same-kind
-    beats still wins; on that run that alone still cuts those two events. The
-    event log lists them either way.
+    Sharing by density alone did not bring them back. At 36 slots over seventy
+    minutes a bucket is two minutes wide; the late buckets held two and three
+    beats, and inside each the earliest beat of the same kind won — the Cant was
+    third of three in a bucket with two slots, the city second of two in the
+    last bucket, with one. The spread and the ending anchor recover both on
+    that run. It is still a sample, not a promise about any one event: another
+    run labelled the same stretch as five reveals in one bucket with two slots,
+    the Cant fourth, and the spread takes the first and the fifth. The event
+    log lists every event either way.
 
     Coverage beats significance because ranking by kind first cut the beginning
     off the very first real session it ran on. The extractor's type vocabulary
@@ -634,23 +654,52 @@ def select_beats_for_compose(
             index = min(limit - 1, ((result.beat.t_start - first) * limit) // span)
         buckets.setdefault(int(index), []).append(position)
 
-    # Each bucket's beats best-first; the bucket's picks are a prefix of this.
-    ranked = [sorted(positions, key=rank) for _, positions in sorted(buckets.items())]
+    # Each non-empty bucket's positions, in time order because ``ordered`` is.
+    groups = [positions for _, positions in sorted(buckets.items())]
 
     # Empty buckets are the normal case rather than the exception: a session has
     # quiet stretches, and beats cluster where the table was doing something. The
     # slots they leave go to the buckets with beats to spare, in proportion, so
     # the cap is always spent in full and the spending follows the session.
     extra = _share_leftover_slots(
-        [len(positions) - 1 for positions in ranked], limit - len(ranked)
+        [len(positions) - 1 for positions in groups], limit - len(groups)
     )
 
-    chosen = [
-        position
-        for positions, bonus in zip(ranked, extra)
-        for position in positions[: 1 + bonus]
-    ]
+    last = len(groups) - 1
+    chosen: list[int] = []
+    for index, (positions, bonus) in enumerate(zip(groups, extra)):
+        if bonus:
+            chosen.extend(positions[i] for i in _spread(len(positions), 1 + bonus))
+        elif index == 0:
+            # Checked before ``last``, so a lone bucket keeps its earliest beat.
+            chosen.append(positions[0])
+        elif index == last:
+            chosen.append(positions[-1])
+        else:
+            chosen.append(min(positions, key=rank))
     return in_time_order([ordered[position] for position in chosen])
+
+
+def _spread(count: int, picks: int) -> list[int]:
+    """*picks* indices into a time-ordered list of *count* beats, evenly spaced
+    and including both ends (#603): ``i * (count - 1) / (picks - 1)``, rounded.
+
+    Rounded half up, in integers, not with :func:`round`, which rounds half to
+    even and so is not monotonic in the way this needs (1.5 and 2.5 both become
+    2). Rounded half up, a step of at least one — which ``picks <= count``
+    guarantees — gives strictly increasing indices, so there is nothing to
+    deduplicate and exactly *picks* come back. Where a midpoint is exactly
+    half-way between two beats it takes the later one, the same lean as the
+    tie rule in :func:`_share_leftover_slots`.
+    """
+    if picks >= count:
+        return list(range(count))
+    if picks <= 1:
+        return [0] if picks == 1 else []
+    return [
+        (2 * step * (count - 1) + (picks - 1)) // (2 * (picks - 1))
+        for step in range(picks)
+    ]
 
 
 def _share_leftover_slots(spare: list[int], slots: int) -> list[int]:

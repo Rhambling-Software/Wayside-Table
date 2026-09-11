@@ -19,9 +19,12 @@ import pytest
 
 from app.services.beat_service import (
     _COMPOSE_MAX_BEATS,
+    TABLE_ADMIN,
     Beat,
     BeatValidation,
     _share_leftover_slots,
+    _spread,
+    in_time_order,
     render_beats_for_compose,
     render_event_log,
     render_summary_anchors,
@@ -132,70 +135,68 @@ def test_what_survives_the_cut_is_back_in_chronological_order():
 
 def test_the_kinds_that_carry_a_session_are_kept_over_the_ones_that_fill_it_in():
     """A cut that dropped the reveal and kept the small talk would be worse than
-    no cut at all — inside the stretch where both happened.
+    no cut at all — in a slice with one slot to spend.
 
-    Each load-bearing beat is the *last* thing in a crowded stretch of small
-    talk, so a choice made on time alone would cut it; it survives because kind
-    decides which beats come out of a stretch.
+    Thirty-six slices, each holding small talk and then a reveal, so every slice
+    gets exactly one slot. In every slice but the two ends the reveal wins,
+    though it came second. The ends are anchors instead (#603): the first slice
+    opens on its earliest beat and the last closes on its latest.
 
     Rewritten for #603. The old version packed all four load-bearing beats into
     the first forty seconds and forty-six social beats after them, and passed
     only because the leftover slots were filled from one session-wide queue,
     story kinds first — kind deciding which *part of the session* got the slots,
-    which #589 set out to stop and #603 finishes stopping. Under a fill that
-    follows the clock, those forty seconds are owed about three slots, not four.
+    which #589 set out to stop and #603 finishes stopping.
     """
-    load_bearing = []
-    # A closing beat at 3595 makes the span exactly 3600 s, so each of the 36
-    # slices is 100 s and every 13-second stretch below sits inside one.
-    filler = [_validation(t=3595, kind="social", summary="closing")]
-    for stretch, kind in enumerate(("reveal", "decision", "combat", "travel")):
-        start = 1000 * stretch
-        filler.extend(
-            _validation(t=start + index, kind="social", summary=f"chatter {index}")
-            for index in range(12)
-        )
-        load_bearing.append(
-            _validation(t=start + 12, kind=kind, summary=f"important {stretch}")
-        )
+    talk = [
+        _validation(t=100 * index, kind="social", summary=f"talk {index}")
+        for index in range(_COMPOSE_MAX_BEATS)
+    ]
+    reveals = [
+        _validation(t=100 * index + 10, kind="reveal", summary=f"reveal {index}")
+        for index in range(_COMPOSE_MAX_BEATS)
+    ]
 
-    selected = select_beats_for_compose(filler + load_bearing)
+    selected = select_beats_for_compose(talk + reveals)
 
-    assert len(selected) == _COMPOSE_MAX_BEATS
-    kept = {result.beat.summary for result in selected}
-    for result in load_bearing:
-        assert result.beat.summary in kept
+    kept = [result.beat.summary for result in selected]
+    assert kept == ["talk 0"] + [
+        f"reveal {index}" for index in range(1, _COMPOSE_MAX_BEATS)
+    ]
 
 
 def test_one_event_comes_out_of_each_slice_of_the_clock():
     """The rule, at a size small enough to read (#589).
 
-    Six events, three slots: the session's span is cut in three and the first
-    event of each third is what the summary is written from. Under the old
-    kind-ranked rule this would have been the first three events and the second
-    half of the session would have gone unmentioned.
+    Six events, three slots: the session's span is cut in three and each third
+    contributes one event — the first third its earliest, the last third its
+    latest (#603), the middle its first. Under the old kind-ranked rule this
+    would have been the first three events and the second half of the session
+    would have gone unmentioned.
     """
     selected = select_beats_for_compose(_session(6), limit=3)
 
-    assert [result.beat.t_start for result in selected] == [0, 20, 40]
+    assert [result.beat.t_start for result in selected] == [0, 20, 50]
 
 
 def test_within_one_slice_the_kind_that_carries_it_wins():
-    """Kind still decides — inside a slice, never across the session.
+    """Kind still decides — inside a middle slice with one slot, never across
+    the session.
 
-    Two events in each half; the reveal takes the first half even though the
-    small talk happened first, because that is the beat that half was about.
+    The reveal takes the middle third even though the small talk happened
+    first, because that is the beat that stretch was about. (The two ends are
+    anchored to the session's first and last beats instead; see below.)
     """
     validations = [
         _validation(t=0, kind="social"),
-        _validation(t=10, kind="reveal"),
         _validation(t=100, kind="social"),
-        _validation(t=110, kind="social"),
+        _validation(t=110, kind="reveal"),
+        _validation(t=200, kind="social"),
     ]
 
-    selected = select_beats_for_compose(validations, limit=2)
+    selected = select_beats_for_compose(validations, limit=3)
 
-    assert [result.beat.t_start for result in selected] == [10, 100]
+    assert [result.beat.t_start for result in selected] == [0, 110, 200]
 
 
 def test_the_slices_left_empty_are_spent_on_the_best_of_the_rest():
@@ -419,7 +420,9 @@ def test_a_session_inside_one_minute_is_still_cut_to_the_cap():
 # the mid-sized city (01:11:26) were cut at a cap of 30 and of 36: both late,
 # both ``other``, both in a stretch holding six reveals in about three minutes.
 # The ending lost every tie. The slots now go to slices in proportion to the
-# beats each one still holds.
+# beats each one still holds; a slice with several slots spreads them across
+# its stretch, both ends included; and the last slice with one slot closes on
+# its latest beat, as the first opens on its earliest.
 
 
 def _stretch(start: int, count: int, *, kind: str = "social") -> list[BeatValidation]:
@@ -440,15 +443,16 @@ def test_a_dense_late_stretch_gets_more_than_one_slot():
     Six slices: a pair of beats at the start, one beat each in the next two,
     two slices empty, and six beats together at the end. Two slots are left
     over; the end holds five of the six unpicked beats, so it is owed five
-    sixths of them and takes both. The old fill gave one to the start's second
-    beat simply because it came first.
+    sixths of them and takes both, and its three are spread across the stretch
+    rather than taken off the front of it. The old fill gave one to the start's
+    second beat simply because it came first.
     """
     validations = _stretch(0, 2) + _stretch(100, 1) + _stretch(200, 1)
     validations += _stretch(500, 6)
 
     selected = select_beats_for_compose(validations, limit=6)
 
-    assert _starts(selected) == [0, 100, 200, 500, 501, 502]
+    assert _starts(selected) == [0, 100, 200, 500, 503, 505]
 
 
 def test_a_sparse_early_stretch_keeps_its_one_slot():
@@ -477,13 +481,14 @@ def test_a_tied_slot_goes_to_the_middle_not_the_start():
     Three stretches of two beats, one slot spare: each is owed a third of it.
     A first-come tie rule would give it to the first stretch — the #603 bias in
     miniature — so tied slots are spaced evenly across the tied slices instead,
-    which for one slot among three is the middle one.
+    which for one slot among three is the middle one. (The last stretch's one
+    slot is its later beat: the ending anchor.)
     """
     validations = _stretch(0, 2) + _stretch(300, 2) + _stretch(600, 2)
 
     selected = select_beats_for_compose(validations, limit=4)
 
-    assert _starts(selected) == [0, 300, 301, 600]
+    assert _starts(selected) == [0, 300, 301, 601]
 
 
 def test_tied_slots_are_spread_evenly_and_symmetrically():
@@ -507,7 +512,7 @@ def test_tied_slots_are_spread_evenly_and_symmetrically():
 
 
 def test_kind_never_buys_a_stretch_more_slots():
-    """Kind is a tiebreak inside a slice, and only there.
+    """Kind never decides how many slots a slice gets.
 
     Two equally busy stretches, one all reveals and one all small talk, split
     the spare slots evenly. The old fill handed every spare slot to the
@@ -523,18 +528,77 @@ def test_kind_never_buys_a_stretch_more_slots():
     assert kinds.count("social") == kinds.count("reveal") == 3
 
 
-def test_within_a_stretch_the_story_kinds_still_come_first():
-    """The other half of the rule: once a slice has its slots, kind picks.
+def test_a_slice_with_several_slots_spreads_them_across_its_stretch():
+    """Two slots among three beats take the first and the third (#603).
 
-    The reveal happens last in its stretch and is still one of the three that
-    stretch contributes; the rest go by time.
+    A busy stretch is covered end to end rather than read off the front, which
+    is what cut the Thieves' Cant: third of three in its slice, behind two
+    earlier beats of the same kind. Kind does not enter a spread — the middle
+    beat here is a reveal and still is not taken.
     """
-    first = _stretch(0, 4, kind="social") + _stretch(4, 1, kind="reveal")
-    second = _stretch(600, 5, kind="social")
+    busy = [
+        _validation(t=0, kind="social"),
+        _validation(t=1, kind="reveal"),
+        _validation(t=2, kind="social"),
+    ]
+
+    selected = select_beats_for_compose(busy + [_validation(t=600)], limit=3)
+
+    assert _starts(selected) == [0, 2, 600]
+
+
+def test_a_spread_over_a_longer_stretch_is_even_and_keeps_both_ends():
+    first = _stretch(0, 5)
+    second = _stretch(600, 5)
 
     selected = select_beats_for_compose(first + second, limit=6)
 
-    assert _starts(selected) == [0, 1, 4, 600, 601, 602]
+    assert _starts(selected) == [0, 2, 4, 600, 602, 604]
+
+
+def test_the_first_slice_opens_on_its_earliest_beat_even_over_a_reveal():
+    """The opening anchor (#589): with one slot, the first slice does not rank.
+
+    Ranked by kind, the reveal ten seconds in would open the summary and the
+    beat that opened the session would go.
+    """
+    validations = [
+        _validation(t=0, kind="social"),
+        _validation(t=10, kind="reveal"),
+        _validation(t=100, kind="social"),
+        _validation(t=200, kind="social"),
+    ]
+
+    selected = select_beats_for_compose(validations, limit=3)
+
+    assert _starts(selected) == [0, 100, 200]
+
+
+def test_the_last_slice_closes_on_its_latest_beat_even_over_a_reveal():
+    """The ending anchor (#603): the closing hook is written from the last
+    thing that happened, so the last slice's one slot is its latest beat."""
+    validations = [
+        _validation(t=0, kind="social"),
+        _validation(t=100, kind="social"),
+        _validation(t=190, kind="reveal"),
+        _validation(t=200, kind="social"),
+    ]
+
+    selected = select_beats_for_compose(validations, limit=3)
+
+    assert _starts(selected) == [0, 100, 200]
+
+
+def test_one_slice_with_one_slot_keeps_the_earliest():
+    """Both anchors on the same slice: the opening wins. Only ``limit=1`` can
+    produce this, since a lone slice is owed every spare slot."""
+    validations = [
+        _validation(t=0, kind="social"),
+        _validation(t=10, kind="reveal"),
+        _validation(t=20, kind="social"),
+    ]
+
+    assert _starts(select_beats_for_compose(validations, limit=1)) == [0]
 
 
 @pytest.mark.parametrize("limit", [1, 2, 3, 7, 12, _COMPOSE_MAX_BEATS])
@@ -544,25 +608,56 @@ def test_within_a_stretch_the_story_kinds_still_come_first():
 )
 def test_the_cap_is_always_spent_exactly(shape, limit):
     """Exactly *limit* verified beats, none twice, whatever the session's shape."""
-    if shape == "even":
-        validations = _session(limit + 30)
-    elif shape == "front_loaded":
-        validations = _stretch(0, limit + 20) + _stretch(5000, 3)
-    elif shape == "back_loaded":
-        validations = _stretch(0, 3) + _stretch(5000, limit + 20)
-    elif shape == "two_clusters":
-        validations = _stretch(0, limit) + _stretch(9000, limit + 7, kind="reveal")
-    else:
-        validations = [
-            _validation(t=1000, t_end=1000, summary=f"event {index}")
-            for index in range(limit + 5)
-        ]
+    validations = _shaped(shape, limit)
 
     selected = select_beats_for_compose(validations, limit=limit)
 
     assert len(selected) == limit
     assert len({id(result) for result in selected}) == limit
     assert all(any(result is v for v in validations) for result in selected)
+
+
+_SHAPES = ["even", "front_loaded", "back_loaded", "two_clusters", "stopped_clock"]
+
+
+def _shaped(shape: str, limit: int) -> list[BeatValidation]:
+    if shape == "even":
+        return _session(limit + 30)
+    if shape == "front_loaded":
+        return _stretch(0, limit + 20) + _stretch(5000, 3)
+    if shape == "back_loaded":
+        return _stretch(0, 3) + _stretch(5000, limit + 20)
+    if shape == "two_clusters":
+        return _stretch(0, limit) + _stretch(9000, limit + 7, kind="reveal")
+    return [
+        _validation(t=1000, t_end=1000, summary=f"event {index}")
+        for index in range(limit + 5)
+    ]
+
+
+@pytest.mark.parametrize("limit", [2, 3, 7, 12, _COMPOSE_MAX_BEATS])
+@pytest.mark.parametrize("shape", _SHAPES)
+def test_the_first_and_last_story_beats_are_always_picked(shape, limit):
+    """The two anchors, as the property the docstring states (#589, #603).
+
+    Framed by beats that are not eligible — an unverified one before the
+    session's first story beat and table admin after its last — so the anchors
+    are shown to be the first and last *eligible* beats, not the first and last
+    in the list.
+    """
+    story = _shaped(shape, limit)
+    ordered = in_time_order(story)
+    earliest, latest = ordered[0].beat.t_start, ordered[-1].beat.t_start
+    framed = (
+        [_validation(t=earliest - 50, problems=("unsupported",))]
+        + story
+        + [_validation(t=latest + 50, kind=TABLE_ADMIN)]
+    )
+
+    selected = select_beats_for_compose(framed, limit=limit)
+
+    assert selected[0] is ordered[0]
+    assert selected[-1] is ordered[-1]
 
 
 def test_the_fill_is_deterministic_whatever_order_the_beats_arrive_in():
@@ -584,9 +679,14 @@ def test_the_fill_is_deterministic_whatever_order_the_beats_arrive_in():
     assert results[0] == results[1] == results[2]
 
 
-def test_a_zero_length_session_fills_from_its_one_slice_by_kind_then_time():
+def test_a_zero_length_session_spreads_across_its_one_slice():
     """The stopped clock (#320): one slice holds everything and is owed every
-    spare slot, and inside it the usual order applies."""
+    spare slot, so they are spread across it, both ends included.
+
+    With every timestamp equal, "time order" is the order the beats arrived in
+    (``in_time_order`` is a stable sort), which is as good as the recording can
+    offer; the property that matters is that the choice is still well defined.
+    """
     validations = [
         _validation(t=1000, t_end=1000, kind="social", summary=f"talk {index}")
         for index in range(8)
@@ -599,7 +699,22 @@ def test_a_zero_length_session_fills_from_its_one_slice_by_kind_then_time():
 
     kept = {result.beat.summary for result in selected}
     assert len(selected) == 5
-    assert {"reveal 0", "reveal 1", "reveal 2", "talk 0", "talk 1"} == kept
+    assert kept == {"talk 0", "talk 3", "talk 5", "reveal 0", "reveal 2"}
+
+
+def test_the_spread_is_exact_increasing_and_keeps_both_ends():
+    """``_spread`` on its own, exhaustively over small inputs: exactly *picks*
+    distinct indices, in order, from the first beat to the last."""
+    assert _spread(3, 2) == [0, 2]
+    assert _spread(6, 3) == [0, 3, 5]
+    for count in range(1, 40):
+        for picks in range(2, count + 1):
+            indices = _spread(count, picks)
+            assert len(indices) == picks, (count, picks, indices)
+            assert indices == sorted(set(indices)), (count, picks, indices)
+            assert indices[0] == 0 and indices[-1] == count - 1
+        assert _spread(count, 1) == [0]
+        assert _spread(count, count + 3) == list(range(count))
 
 
 def test_the_share_is_proportional_and_never_more_than_a_slice_holds():
