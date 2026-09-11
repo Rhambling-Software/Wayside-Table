@@ -40,9 +40,33 @@ from app.services.speaker_service import GM_LABEL, SpeakerIdentity
 
 log = logging.getLogger(__name__)
 
+# The kind for the table running the game rather than anything happening in it
+# (#596): a rules call, which check to roll, a token dragged on the map, a
+# character-sheet fix, "what do you do?". Every one of those is honestly cited —
+# the GM really said it — so the validator passes it, and before this kind existed
+# they reached the event log and competed for the summary's thirty slots as if
+# they were story ("the group received an explanation regarding what a thresher
+# is"). A prompt rule telling the model to *omit* them did not hold on the model
+# that produced that sentence, so the model labels them instead, and code decides
+# what a label means: never narrated (see ``select_beats_for_compose``), folded in
+# the event log. A mislabel therefore costs a folded row, never a lost event.
+TABLE_ADMIN = "table_admin"
+
 # Beat kinds the extractor may use. Anything else is normalised to "other"
-# rather than rejected — the kind is a presentation hint, not load-bearing.
-BEAT_TYPES = ("combat", "decision", "reveal", "travel", "social", "other")
+# rather than rejected — the kind is a presentation hint, with one exception:
+# ``TABLE_ADMIN`` keeps a beat out of the prose summary. The extraction prompt's
+# shape line and ``EXTRACT_SCHEMA``'s enum are both built from this tuple, so the
+# three cannot disagree — and on llama.cpp the enum is enforced, so a kind
+# missing from it is a kind the model cannot emit at all.
+BEAT_TYPES = (
+    "combat",
+    "decision",
+    "reveal",
+    "travel",
+    "social",
+    TABLE_ADMIN,
+    "other",
+)
 
 # Group 1 captures the whole bracket content, which is either a plain
 # ``HH:MM:SS`` stamp or an ``HH:MM:SS-HH:MM:SS`` overlap range (#345) — the
@@ -224,7 +248,16 @@ def _coerce_beat(raw: dict, transcript_seconds: int) -> tuple[Beat | None, tuple
         if stamp is not None
     )
 
-    kind = str(raw.get("type") or "other").strip().lower()
+    # "table-admin" and "table admin" are what a model writes when no grammar
+    # holds it to the enum (#332); read them as the kind they obviously are
+    # rather than letting a spelling put table admin back into the story.
+    kind = (
+        str(raw.get("type") or "other")
+        .strip()
+        .lower()
+        .replace("-", "_")
+        .replace(" ", "_")
+    )
     if kind not in BEAT_TYPES:
         kind = "other"
 
@@ -481,11 +514,21 @@ def select_beats_for_compose(
 ) -> list[BeatValidation]:
     """The subset of *validations* the summary should be written from (#568).
 
-    Below *limit* verified beats this is the identity function — it returns the
-    list it was given, unfiltered and unreordered — so a typical session's
-    summary is byte-for-byte the one it is today. That is asserted in a test,
-    because "the fix for long sessions quietly changed every short one" is the
-    regression this shape exists to make impossible.
+    ``table_admin`` beats are removed first, always, whatever the session's
+    size (#596). They are the table running the game — a rules call, a token
+    moved on the map — and the summary is about the game. Removed *before* the
+    stratification below rather than after it, because a beat that is going to
+    be discarded must not stretch the session's span or claim a slice of its
+    clock: an hour of the GM fixing token positions at the end of a session
+    would otherwise widen every slice and crowd the real events into fewer of
+    them. They are still verified events, and ``render_event_log`` still lists
+    them; the session page folds them.
+
+    Below *limit* verified beats this is otherwise the identity function — it
+    returns the list it was given, unreordered, less any ``table_admin`` beats —
+    so a typical session's summary is byte-for-byte the one it is today. That is
+    asserted in a test, because "the fix for long sessions quietly changed every
+    short one" is the regression this shape exists to make impossible.
 
     Above the cap the selection is **stratified by time, not ranked by kind**
     (#589). The session's span is divided into *limit* equal buckets, one beat is
@@ -522,11 +565,14 @@ def select_beats_for_compose(
     Not a general "pick the interesting beats" helper. The result is what compose
     *and the dropped-event check that follows it* must both use — asking again
     for an event deliberately left out of the prose would undo the cap on the
-    retry (see ``audio_service.recover_dropped_events``).
+    retry (see ``audio_service.recover_dropped_events``). That is also what keeps
+    ``table_admin`` beats out of the "every event must be represented" check:
+    they are never in this list, so they can never be reported as omitted.
     """
-    verified = [result for result in validations if result.ok]
+    narratable = [result for result in validations if result.beat.kind != TABLE_ADMIN]
+    verified = [result for result in narratable if result.ok]
     if len(verified) <= limit:
-        return list(validations)
+        return narratable
 
     ordered = in_time_order(verified)
     first = ordered[0].beat.t_start
@@ -576,10 +622,15 @@ def render_beats_for_compose(validations: list[BeatValidation]) -> str:
     compose path cannot bypass, so ordering the list at the door means no
     caller — the pipeline, the #349 harness, a future one — can hand the model
     a scrambled session by forgetting to sort first.
+
+    ``table_admin`` beats are skipped here too (#596), for the same reason:
+    ``select_beats_for_compose`` already removes them, but this is the door, and
+    a caller that forgot to select first must not be able to narrate a rules
+    call.
     """
     lines: list[str] = []
     for result in in_time_order(validations):
-        if not result.ok:
+        if not result.ok or result.beat.kind == TABLE_ADMIN:
             continue
         beat = result.beat
         who = ", ".join(beat.actors) if beat.actors else "unclear"
@@ -607,7 +658,7 @@ EXTRACT_SYSTEM_PROMPT = (
     "Respond with JSON ONLY (no prose, no markdown fences), matching:\n"
     '{"beats": [{"t_start": "HH:MM:SS", "t_end": "HH:MM:SS", '
     '"actors": ["<speaker or character name>"], '
-    '"type": "combat|decision|reveal|travel|social|other", '
+    f'"type": "{"|".join(BEAT_TYPES)}", '
     '"summary": "<one sentence, plain past tense>", '
     '"evidence": ["HH:MM:SS", "HH:MM:SS"], "narrated": false}]}\n'
     "Rules:\n"
@@ -623,12 +674,29 @@ EXTRACT_SYSTEM_PROMPT = (
     f"{GM_LABEL} line's text.\n"
     "- Never attribute an action to a player character based on a "
     f"{GM_LABEL} line unless it is narrated as above.\n"
-    "- Treat suggestions and table talk as NOT performed. Only record what "
-    "actually happened in the fiction.\n"
+    "- Treat suggestions as NOT performed, and leave out chatter that is not "
+    "about the game at all. Only record what actually happened in the fiction "
+    '— or, with type "table_admin", the table running the game, as the next '
+    "rule says.\n"
+    # #596. Labelling, not omission, deliberately: an earlier rule telling the
+    # model to *leave out* GM answers did not hold on a 26B model, and a
+    # mislabel here costs a folded row in the event log, where an omission
+    # would cost an event. The rule avoids the words "question" and "answer" so
+    # the #584 rule below stays the only one about answering questions.
+    "- When someone is running the game rather than playing it, still record "
+    'it, but with type "table_admin" — do not leave it out, and do not give it '
+    "a story type. That covers ruling on or explaining a rule or a term, "
+    "working out which roll or check applies, moving tokens or correcting "
+    "positions on the virtual map, character-sheet bookkeeping, prompting the "
+    "players for their next move or their characters' histories, and arranging "
+    f"when to play. For example: the {GM_LABEL} telling a player that a leap "
+    f"needs an Acrobatics check; the {GM_LABEL} dragging a token back onto the "
+    "right floor of the map; a player working out how to add a feat to their "
+    "sheet. Anything that changes the fiction keeps its usual type.\n"
     f"- A {GM_LABEL} line answering a player's question — about what happened "
     "earlier, the rules, the map, or a name — states context, not something "
-    "happening now. Do not record one as an event unless the lines around it "
-    "show the fiction changing.\n"
+    "happening now. Unless the lines around it show the fiction changing, "
+    'record it with type "table_admin" rather than as an event.\n'
     "- Record events in the order they occur. Do not summarise the excerpt as a "
     "whole and do not add an introduction or conclusion.\n"
     "- If the excerpt contains no real events, return an empty list."
@@ -668,17 +736,10 @@ EXTRACT_SCHEMA = {
                     "t_start": {"type": "string"},
                     "t_end": {"type": "string"},
                     "actors": {"type": "array", "items": {"type": "string"}},
-                    "type": {
-                        "type": "string",
-                        "enum": [
-                            "combat",
-                            "decision",
-                            "reveal",
-                            "travel",
-                            "social",
-                            "other",
-                        ],
-                    },
+                    # From BEAT_TYPES, not a second copy of it: llama.cpp
+                    # enforces this enum, so a kind the prompt describes and
+                    # the enum omits is a kind the model can never emit (#596).
+                    "type": {"type": "string", "enum": list(BEAT_TYPES)},
                     "summary": {"type": "string"},
                     "evidence": {"type": "array", "items": {"type": "string"}},
                     "narrated": {"type": "boolean"},
@@ -984,7 +1045,16 @@ def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list
     losing a verified event is what this exists to stop.
     """
     haystack = summary.lower()
-    verified = [result.beat for result in validations if result.ok]
+    # ``table_admin`` beats are never narrated (#596), so one missing from the
+    # prose is the design working, not a dropped event. Excluded here as well as
+    # by ``select_beats_for_compose`` so that no caller can have compose asked
+    # again for a rules call — and so they do not dilute the session-relative
+    # rarity that decides which of a real event's words are its own.
+    verified = [
+        result.beat
+        for result in validations
+        if result.ok and result.beat.kind != TABLE_ADMIN
+    ]
 
     document_frequency: dict[str, int] = {}
     tokens_by_beat: list[set[str]] = []
@@ -1604,7 +1674,11 @@ def answer_shaped_beats(
 
     findings: list[tuple[Beat, str]] = []
     for result in validations or ():
-        if not result.ok:
+        # A beat the extractor labelled ``table_admin`` (#596) is an answer the
+        # model already recognised as not an event, and it never reaches
+        # compose. Counting it would make this number go *up* as the prompt
+        # starts working; left out, it measures answers still posing as events.
+        if not result.ok or result.beat.kind == TABLE_ADMIN:
             continue
         cited = sorted(
             index
@@ -1646,3 +1720,70 @@ def answer_shaped_beats(
             )
         )
     return findings
+
+
+# ── Table admin the extractor did not label (#596) ───────────────────────────
+#
+# ``TABLE_ADMIN`` works only if the model uses it. Whether it does is a question
+# about the model, so it is answered by measuring rather than by trusting the
+# prompt: after validation, count the verified beats that are shaped like the
+# GM running the table and were labelled ``other`` anyway. The shape is the one
+# the motivating replay produced — "The GM fixes Wyatt's position on the map.",
+# "The GM explains what a thresher is." — and it is deliberately narrow.
+#
+# Report-only, and logged rather than stored. Nothing is relabelled: this is a
+# regex over a model's sentence, and relabelling on it would move real events
+# out of the summary on a guess — "The GM describes the results of the
+# ritual" can be the session's turning point. A false positive here is a
+# number in a log; that is the trade ``answer_shaped_beats`` makes for the same
+# reason.
+
+_TABLE_ADMIN_OPENING_RE = re.compile(
+    rf"^the\s+{re.escape(GM_LABEL)}\s+(?:"
+    # Present tense is what the replay produced; past tense is what the prompt
+    # asks for ("plain past tense"), so both are the same sentence.
+    r"ask(?:s|ed)|explain(?:s|ed)|clarif(?:ies|ied)|allow(?:s|ed)|agree(?:s|d)"
+    r"|rule(?:s|d)|decide(?:s|d)|move(?:s|d)|adjust(?:s|ed)|fix(?:es|ed)"
+    r"|confirm(?:s|ed)|describe(?:s|d)\s+the\s+results?"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_table_admin(beat: Beat, gm_labels: set[str] | frozenset[str]) -> bool:
+    """Is *beat* table admin that the extractor labelled ``other`` (#596)?
+
+    All three must hold: the kind is ``other``; every actor is the GM (and there
+    is at least one — a beat with nobody in ``actors`` is not "only the GM");
+    and the summary opens "The GM" followed by one of the verbs a GM uses to run
+    the table — asks, explains, clarifies, allows, agrees, rules, decides,
+    moves, adjusts, fixes, confirms, or describes the results.
+
+    A player among the actors is enough to say no: "The GM allows Kira to..."
+    with Kira as an actor is the fiction moving, whatever the verb.
+    """
+    if beat.kind != "other" or not beat.actors:
+        return False
+    gm = {label.casefold() for label in gm_labels}
+    if any(actor.casefold() not in gm for actor in beat.actors):
+        return False
+    return bool(_TABLE_ADMIN_OPENING_RE.match(beat.summary.strip()))
+
+
+def unlabelled_table_admin(
+    validations: list[BeatValidation], identities: list[SpeakerIdentity]
+) -> list[Beat]:
+    """Verified beats that :func:`looks_like_table_admin` matches (#596).
+
+    Verified only: an unverified beat reaches neither the summary nor the event
+    log, so how it was labelled is not what this count is for. ``GM_LABEL`` is
+    always a GM label here as well as any identity marked as the GM, because
+    it is what the transcript calls the GM and so what the model writes.
+    """
+    gm_labels = {ident.label for ident in identities or () if ident.is_gm}
+    gm_labels.add(GM_LABEL)
+    return [
+        result.beat
+        for result in validations or ()
+        if result.ok and looks_like_table_admin(result.beat, gm_labels)
+    ]

@@ -1001,6 +1001,100 @@ describe("SessionDetail", () => {
     ).not.toBeInTheDocument();
   });
 
+  // ── Table admin, folded (#596) ─────────────────────────────────────────────
+  //
+  // The GM running the table — a rules call, a token dragged on the map — is
+  // verified like any event, because it was really said, but it is not what the
+  // session was about. Folded behind one quiet line rather than dropped, so a
+  // line the extractor mislabelled is one click away instead of gone.
+
+  const LOG_WITH_TABLE_ADMIN = {
+    run_id: "run-1",
+    created_at: "2026-05-02T08:00:00Z",
+    events: [
+      {
+        timestamp: "00:00:25",
+        range_label: "00:00:25-00:00:40",
+        kind: "reveal",
+        actors: ["Kira"],
+        summary: "The amphora turned out to be a mimic",
+      },
+      {
+        timestamp: "00:03:10",
+        range_label: "00:03:10-00:03:10",
+        kind: "table_admin",
+        actors: ["GM"],
+        summary: "The GM said the climb needs an Athletics check",
+      },
+      {
+        timestamp: "00:05:00",
+        range_label: "00:05:00-00:05:00",
+        kind: "table_admin",
+        actors: ["GM"],
+        summary: "The GM moved Bramble's token to the upper floor",
+      },
+      {
+        // A kind this build has never heard of must still be an ordinary row.
+        timestamp: "00:12:03",
+        range_label: "00:12:03-00:12:03",
+        kind: "a_kind_from_a_newer_backend",
+        actors: ["Bramble"],
+        summary: "Bramble bargained with the ferryman",
+      },
+    ],
+  };
+
+  it("folds table-admin notes behind one quiet line that opens them in place", async () => {
+    sessionsApi.fetchSessionEventLog.mockResolvedValue(LOG_WITH_TABLE_ADMIN);
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    // The count is of the story, not of the notes.
+    const toggle = await screen.findByRole("button", {
+      name: /Everything that happened \(2 events\)/,
+    });
+    await userEvent.click(toggle);
+
+    const list = (await screen.findByText(/The amphora turned out to be a mimic/)).closest("ol");
+    expect(within(list).getByText(/Bramble bargained with the ferryman/)).toBeInTheDocument();
+    expect(screen.queryByText(/Athletics check/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Bramble's token/)).not.toBeInTheDocument();
+
+    const fold = screen.getByRole("button", { name: /2 table-admin notes/ });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+
+    // In place: each note back at its own point in the timeline, and marked.
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("The amphora turned out to be a mimic"),
+      expect.stringContaining("The GM said the climb needs an Athletics check"),
+      expect.stringContaining("The GM moved Bramble's token to the upper floor"),
+      expect.stringContaining("Bramble bargained with the ferryman"),
+    ]);
+    expect(rows[1]).toHaveTextContent(/table admin/i);
+    expect(rows[3]).not.toHaveTextContent(/table admin/i);
+
+    // And folds away again.
+    await userEvent.click(fold);
+    expect(screen.queryByText(/Athletics check/)).not.toBeInTheDocument();
+  });
+
+  it("shows no table-admin line when the log has none", async () => {
+    sessionsApi.fetchSessionEventLog.mockResolvedValue(EVENT_LOG);
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Everything that happened/ })
+    );
+    await screen.findByText(/The amphora turned out to be a mimic/);
+    expect(
+      screen.queryByRole("button", { name: /table-admin/ })
+    ).not.toBeInTheDocument();
+  });
+
   it("never asks for a log a viewer has no summary to read it against", async () => {
     // The visibility rule is the summary's: every campaign member can read it,
     // and nobody else can reach this page at all. So the viewer who must not see

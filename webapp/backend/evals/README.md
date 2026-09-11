@@ -107,7 +107,8 @@ network, fully deterministic, what CI runs. Those beats go through the real
 `beat_service.validate_beats`, `beat_service.select_beats_for_compose` and
 `beat_service.render_beats_for_compose`, exactly as the app does. (Every
 fixture here is well under `_COMPOSE_MAX_BEATS`, so the selection is the
-identity function on all of them — a fixture that ever crossed the cap would
+identity function on all of them, apart from dropping `table_admin` beats, which
+are never narrated at any size (#596) — a fixture that ever crossed the cap would
 be scoring the capped summary, which is what the product delivers, and the
 event log it is capped against is not scored here at all.) But **there is no model to run the compose step**
 with a stub, so `StubProvider.compose()` returns `None`, and the runner
@@ -176,7 +177,12 @@ A **synthetic** fixture additionally carries:
   `actors`, `type`, `summary`, `evidence`, `narrated`).
 - `expected` — the scores `tests/test_evals_scoring.py` asserts against, so
   a fixture's intended behaviour is pinned and any drift (in the fixture, or
-  in a scorer) is caught by the test suite, not discovered later.
+  in a scorer) is caught by the test suite, not discovered later. It may also
+  carry `absent[]`: phrases the scored summary must *not* contain
+  (case-insensitive). The four metrics cannot penalise a summary for saying
+  something it should not, so this is how a fixture pins that —
+  `table_admin_labelled.json` uses it to prove table-admin beats (#596) never
+  reach compose.
 
 When adding a new synthetic fixture, make it **adversarial**: construct it
 so the stub's beats are deliberately wrong in some specific way and assert

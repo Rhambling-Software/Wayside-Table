@@ -243,3 +243,9 @@ def test_synthetic_fixture_matches_its_expected_scores(fixture_path):
     assert result.beat_validation.rate == pytest.approx(
         expected["beat_validation_rate"]
     )
+    # Phrases the scored summary must not contain (#596). The four scorers are
+    # all recall or correctness measures, so nothing in them can fail a summary
+    # for saying something it should not; this is the one precision check a
+    # synthetic fixture can pin, and it is optional.
+    for phrase in expected.get("absent", ()):
+        assert phrase.casefold() not in result.summary.casefold(), phrase
