@@ -64,8 +64,12 @@ BEAT_TYPES = (
     "reveal",
     "travel",
     "social",
-    TABLE_ADMIN,
     "other",
+    # Last on purpose. The prompt's one-of list is built from this tuple, and
+    # local models lean towards the first option in a list like that; leading
+    # with the kind that keeps a beat out of the summary would push real events
+    # into it and make the label measure worse than it is.
+    TABLE_ADMIN,
 )
 
 # Group 1 captures the whole bracket content, which is either a plain

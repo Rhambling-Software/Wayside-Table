@@ -120,6 +120,17 @@ def test_table_admin_is_a_kind_and_the_enforced_enum_is_the_same_list():
     assert enum == list(BEAT_TYPES)
 
 
+def test_table_admin_is_offered_last():
+    """Local models lean towards the first option in a one-of list, so the kind
+    that keeps a beat out of the summary goes at the end — leading with it would
+    push real events into it and make the label measure worse than it is."""
+    assert BEAT_TYPES[-1] == TABLE_ADMIN
+    assert (
+        '"type": "combat|decision|reveal|travel|social|other|table_admin"'
+        in EXTRACT_SYSTEM_PROMPT
+    )
+
+
 def _extract_rules() -> list[str]:
     _, _, rules = EXTRACT_SYSTEM_PROMPT.partition("Rules:\n")
     return [rule.strip() for rule in rules.split("\n- ") if rule.strip()]
