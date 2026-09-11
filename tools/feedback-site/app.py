@@ -48,7 +48,7 @@ CONCEPTS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7")
 # one per concept. Ratings are validated against a per-audience set rather
 # than the single CONCEPTS tuple so an unknown key is still rejected — see
 # ResponseDoc._ratings.
-ROUND2_RATINGS = ("a_find", "a_table", "b_find", "b_table")
+ROUND2_RATINGS = ("a_find", "a_table", "a_wiki", "b_find", "b_table", "b_wiki")
 ROUND2_CHOICES = ("a", "b", "both")
 RATING_KEYS_BY_AUDIENCE = {"players": CONCEPTS, "gms": CONCEPTS, "round2": ROUND2_RATINGS}
 RID_RE = re.compile(r"^[a-z0-9]{6,40}$")
@@ -270,9 +270,10 @@ async def mockup_b() -> FileResponse:
     return _asset("mockups", "b-session-first.html", media_type="text/html; charset=utf-8")
 
 
-# Both mockups link these with the relative paths "shared/kit.css" and
-# "shared/data.js", which resolve here because the mockups themselves are
-# served at /mockups/a and /mockups/b (no trailing slash).
+# Both mockups link these with the relative paths "shared/kit.css",
+# "shared/data.js" and "shared/wiki.js", which resolve here because the
+# mockups themselves are served at /mockups/a and /mockups/b (no trailing
+# slash).
 @app.api_route("/mockups/shared/kit.css", **ASSET)
 async def mockup_kit_css() -> FileResponse:
     return _asset("mockups", "shared", "kit.css", media_type="text/css; charset=utf-8")
@@ -281,6 +282,13 @@ async def mockup_kit_css() -> FileResponse:
 @app.api_route("/mockups/shared/data.js", **ASSET)
 async def mockup_data_js() -> FileResponse:
     return _asset("mockups", "shared", "data.js", media_type="application/javascript; charset=utf-8")
+
+
+# The wiki components both mockups render from (#593), so the wiki reads
+# identically in each and the designs differ only in how you reach it.
+@app.api_route("/mockups/shared/wiki.js", **ASSET)
+async def mockup_wiki_js() -> FileResponse:
+    return _asset("mockups", "shared", "wiki.js", media_type="application/javascript; charset=utf-8")
 
 
 @app.api_route("/health", methods=["GET", "HEAD"], response_class=PlainTextResponse)
@@ -350,13 +358,13 @@ async def export_csv(
     # appended at the end and left blank on round-one rows (and vice versa).
     w.writerow(["audience", "name", "received_at", *[f"rating_{c}" for c in CONCEPTS],
                 "top_picks", *[f"comment_{c}" for c in CONCEPTS], "q1", "q2", "q3", "q4",
-                "choice", *[f"rating_{k}" for k in ROUND2_RATINGS], "comment_a", "comment_b", "round2_change"])
+                "choice", *[f"rating_{k}" for k in ROUND2_RATINGS], "comment_a", "comment_b", "round2_change", "round2_wiki"])
     for d in _load_all():
         r, c, a = d.get("ratings", {}), d.get("comments", {}), d.get("answers", {})
         w.writerow([d.get("audience"), d.get("name"), d.get("receivedAt"),
                     *[r.get(k, "") for k in CONCEPTS], " ".join(d.get("top", [])),
                     *[c.get(k, "") for k in CONCEPTS], a.get("q1", ""), a.get("q2", ""), a.get("q3", ""), a.get("q4", ""),
                     d.get("choice") or "", *[r.get(k, "") for k in ROUND2_RATINGS],
-                    c.get("a", ""), c.get("b", ""), a.get("change", "")])
+                    c.get("a", ""), c.get("b", ""), a.get("change", ""), a.get("wiki", "")])
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": "attachment; filename=quest-board-feedback.csv"})
