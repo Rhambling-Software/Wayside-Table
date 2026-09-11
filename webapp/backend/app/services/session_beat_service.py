@@ -99,10 +99,15 @@ def as_validation(beat: SessionBeat) -> beat_service.BeatValidation:
     belongs; they are left off *this* value because every consumer of it reads
     ``ok`` as "narrate this", and a GM's correction that could not be narrated
     would be a correction that did nothing.
+
+    A GM-emphasised beat (#607) is vouched for in the same way and for the same
+    reason, and comes back with ``emphasised`` set, which is what puts it on top
+    of the compose cap and marks it in the compose input. ``kind`` is the row's,
+    which on a relabelled beat is the GM's label.
     """
-    problems = (
-        () if beat.gm_action == GM_ACTION_REWRITTEN else tuple(beat.problems or ())
-    )
+    emphasised = bool(beat.gm_emphasised)
+    vouched = beat.gm_action == GM_ACTION_REWRITTEN or emphasised
+    problems = () if vouched else tuple(beat.problems or ())
     return beat_service.BeatValidation(
         beat=beat_service.Beat(
             t_start=int(beat.t_start),
@@ -112,6 +117,7 @@ def as_validation(beat: SessionBeat) -> beat_service.BeatValidation:
             summary=beat.summary,
             evidence=tuple(int(seconds) for seconds in (beat.evidence_seconds or ())),
             narrated=bool(beat.narrated),
+            emphasised=emphasised,
         ),
         problems=problems,
         repairs=tuple(beat.repairs or ()),
@@ -178,6 +184,13 @@ def event_log(
     player. A GM (*is_gm*) gets it back marked ``struck`` — only if it would have
     been listed before it was struck — and gets a rewritten event's original
     wording, so what they corrected stays in front of them.
+
+    **Relabels and emphasis (#607) are the same split.** Everyone gets the
+    result: ``kind`` is the GM's label, so an event relabelled as a table note
+    is folded like any table note and one relabelled as story is an ordinary
+    row, and an emphasised event that failed validation is listed because it is
+    in the summary now. Only a GM gets the markers — ``original_kind``, the
+    model's kind, and ``emphasised``. Both are null for a player.
     """
     if run is None:
         return SessionEventLogResponse(run_id=None, created_at=None, events=[])
@@ -217,6 +230,8 @@ def event_log(
                 original_summary=(
                     beat.gm_original_summary if is_gm and rewritten else None
                 ),
+                original_kind=beat.gm_original_kind if is_gm else None,
+                emphasised=bool(beat.gm_emphasised) if is_gm else None,
             )
         )
     return SessionEventLogResponse(
@@ -337,6 +352,8 @@ def to_response(
                 evidence=_resolve_evidence(beat, index),
                 gm_action=beat.gm_action,
                 gm_original_summary=beat.gm_original_summary,
+                gm_original_kind=beat.gm_original_kind,
+                gm_emphasised=bool(beat.gm_emphasised),
             )
             for beat in beats
         ],

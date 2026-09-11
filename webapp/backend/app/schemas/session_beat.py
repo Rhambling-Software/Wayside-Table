@@ -71,6 +71,15 @@ class SessionBeatResponse(BaseModel):
     gm_original_summary: str | None = None
     """The model's wording, whenever ``gm_action`` is set."""
 
+    gm_original_kind: str | None = None
+    """The model's kind, on a beat a GM relabelled (#607) — ``kind`` is then the
+    GM's. Null when ``kind`` is the model's own."""
+
+    gm_emphasised: bool = False
+    """A GM marked this event as one the summary must include (#607). Composed
+    on top of the compose cap, and narrated whatever ``verified`` says — the GM
+    vouched for it."""
+
     model_config = {"from_attributes": True}
 
 
@@ -126,6 +135,19 @@ class SessionEventLogEntry(BaseModel):
 
     original_summary: str | None = None
     """GM viewers only: what the model wrote, on a ``rewritten`` row."""
+
+    original_kind: str | None = None
+    """GM viewers only: the model's kind, on an event the GM relabelled (#607).
+
+    ``kind`` is always the GM's label, for everyone, so a player sees an event
+    relabelled as a table note folded like any other and one relabelled as story
+    as an ordinary row. What it used to be is the GM's marker, never the
+    player's: always null for a player."""
+
+    emphasised: bool | None = None
+    """GM viewers only: true for an event the GM marked as one the summary must
+    include (#607), false otherwise. Always null for a player, who sees the
+    summary the emphasis produced and not the marking."""
 
 
 class SessionEventLogResponse(BaseModel):
@@ -320,14 +342,25 @@ MAX_REWRITE_CHARS = 500
 
 
 class BeatCorrection(BaseModel):
-    """One GM correction to one beat of a run."""
+    """One GM correction to one beat of a run.
+
+    A beat may be named by several entries when the combination makes sense —
+    at most one of each action, a strike alone, and no emphasis on a beat that
+    ends up a table note (#607). The rules are in
+    ``summary_recompose_service.apply_corrections``.
+    """
 
     beat_id: uuid.UUID
-    action: Literal["strike", "rewrite"]
+    action: Literal["strike", "rewrite", "relabel", "emphasise", "unemphasise"]
     summary: str | None = None
-    """The corrected text, for ``rewrite``; must be absent for ``strike``.
-    Checked in the service rather than here, so the refusal is one readable
-    sentence instead of a validation trace."""
+    """The corrected text, for ``rewrite``; must be absent for every other
+    action. Checked in the service rather than here, so the refusal is one
+    readable sentence instead of a validation trace."""
+
+    kind: str | None = None
+    """The new kind, for ``relabel`` (#607) — one of ``beat_service.BEAT_TYPES``,
+    where ``table_admin`` is a table note; must be absent for every other
+    action. Checked in the service, for the same reason as ``summary``."""
 
 
 class RecomposeRequest(BaseModel):

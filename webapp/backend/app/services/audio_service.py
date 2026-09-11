@@ -3822,6 +3822,11 @@ async def recover_dropped_events(
     how the first version of this fix measured as doing nothing at all: the
     harness mirrored the compose sequence, so a change to the real one was
     invisible to the thing built to measure changes to it.
+
+    **A GM-emphasised event counts first** (#607). "Covers more" is judged on
+    emphasised events missing, then on all events missing, so a retry that
+    brings back an event the GM marked as essential is kept even if it loses an
+    ordinary one — the GM said which of the two the summary must have.
     """
     if not summary:
         return summary
@@ -3830,10 +3835,15 @@ async def recover_dropped_events(
     if not missing:
         return summary
 
+    def _shortfall(beats: list) -> tuple[int, int]:
+        return (sum(1 for beat in beats if beat.emphasised), len(beats))
+
     log.info(
-        "Compose left out %d of %d verified event(s); asking again",
+        "Compose left out %d of %d verified event(s), %d of them emphasised by "
+        "the GM; asking again",
         len(missing),
         sum(1 for v in validations if v.ok),
+        _shortfall(missing)[0],
     )
     try:
         retry = await compose(
@@ -3848,7 +3858,7 @@ async def recover_dropped_events(
         return summary
 
     still_missing = beat_service.unrepresented_beats(validations, retry)
-    if len(still_missing) >= len(missing):
+    if _shortfall(still_missing) >= _shortfall(missing):
         # No better. Keeping the first draft rather than a second one that
         # covers no more but may have drifted in other ways.
         log.info(
@@ -3858,9 +3868,11 @@ async def recover_dropped_events(
         return summary
 
     log.info(
-        "Retry recovered %d event(s); %d still unrepresented",
+        "Retry recovered %d event(s); %d still unrepresented, %d of them "
+        "emphasised by the GM",
         len(missing) - len(still_missing),
         len(still_missing),
+        _shortfall(still_missing)[0],
     )
     if still_missing:
         # Surfaced rather than swallowed: these are events the transcript

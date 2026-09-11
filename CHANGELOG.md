@@ -12,6 +12,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Tell the summary what is story, and what it must not leave out**
+  (#607). Two more corrections in "Everything that happened", beside Strike and
+  Correct. **Mark as table note** moves an event the model mistook for story —
+  a rules explanation filed as a reveal — into the folded table notes, where it
+  is never narrated; a table note that was really part of the story gets **Mark
+  as story**, with the kind you pick (other, unless you choose). **Emphasise**
+  marks an event the summary must include: it is written in *on top of* the
+  events the summary is sampled from on a long session, never in place of one,
+  and the writing step is told it may not be left out. As before, everything is
+  held on the page — several corrections on one event if they go together, each
+  undoable — until **Regenerate summary**. Afterwards the new summary's events
+  show a star on what you emphasised and "was: reveal" on what you relabelled,
+  and **Un-emphasise** takes a star off. Players see the result — a relabelled
+  table note folded like any other, an ordinary row for one brought into the
+  story — and never the markers.
+
 - **[webapp] When the summary is wrong because the table said something wrong,
   you can fix the event and get a new summary** (#424). Some mistakes are true
   to the transcript, so nothing can catch them: the GM says "You're in Ironroot
