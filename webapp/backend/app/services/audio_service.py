@@ -136,7 +136,9 @@ _SUMMARISE_SYSTEM_PROMPT = (
     "Narrate events in the order they happened, following the timestamps — do "
     "not reorganise the session by theme or importance. "
     "Cover: key events and encounters, important NPC introductions or revelations, "
-    "significant player decisions, and end with a short 'What's next?' hook. "
+    "and significant player decisions. "
+    # Asked for as content, not by name (#595) — see beat_service.HOOK_INSTRUCTION.
+    f"{beat_service.HOOK_INSTRUCTION}"
     "Use plain prose — no bullet lists. Do not repeat filler or crosstalk."
 )
 
@@ -2875,8 +2877,9 @@ _REDUCE_SYSTEM_PROMPT = (
     "Write the session summary (3-6 paragraphs) from them, following that order "
     "— do not reorganise the session by theme or importance. "
     "Cover: key events and encounters, important NPC introductions or "
-    "revelations, significant player decisions, and end with a short "
-    "'What's next?' hook. "
+    "revelations, and significant player decisions. "
+    # Asked for as content, not by name (#595) — see beat_service.HOOK_INSTRUCTION.
+    f"{beat_service.HOOK_INSTRUCTION}"
     "Use plain prose — no bullet lists, and do not mention the excerpts, the "
     "notes, or the time ranges. "
     "Do not introduce events, people or places that do not appear in the notes."
@@ -3249,6 +3252,8 @@ async def gather_validated_beats(
     validations: list = []
     produced: set[int] = set()
     errored: set[int] = set()
+    # What dedupe removed, per rule, summed over every pass (#588).
+    removed: dict[str, int] = {}
     for attempt in range(max(1, beat_service.MAX_BEAT_EXTRACTION_PASSES)):
         raw, outcomes = await _extract_one_pass(
             windows, header, extract=extract, attempt=attempt
@@ -3267,7 +3272,8 @@ async def gather_validated_beats(
         # recovery reminder) assumes it is in.
         merged = beat_service.in_time_order(
             beat_service.dedupe_beats(
-                validations + beat_service.validate_beats(raw, transcript, identities)
+                validations + beat_service.validate_beats(raw, transcript, identities),
+                removed=removed,
             )
         )
         # Only beats that *survived checking* count as progress — which is what
@@ -3308,11 +3314,28 @@ async def gather_validated_beats(
         )
     if failed_windows is not None:
         failed_windows.extend(lost)
+
+    # Every beat any pass validated, less the ones still standing: most of it is
+    # normally a later pass re-finding what an earlier one did. The exact
+    # duplicate rule's share is logged apart, because it is the new one (#588)
+    # and the one whose effect is worth watching.
+    collapsed = sum(removed.values())
+    if collapsed:
+        log.info(
+            "Dedupe removed %d beat(s) across the passes: %d by shared citation "
+            "and actor, %d exact duplicate(s) — same words, same second (#588)",
+            collapsed,
+            removed.get(beat_service.DEDUPE_SAME_EVENT, 0),
+            removed.get(beat_service.DEDUPE_EXACT_DUPLICATE, 0),
+        )
     if record is not None:
         # A list either way, never None: this run measured it, and `[]` is the
         # stronger claim that every window was read — the same convention
         # `hallucination_drops` set.
         record.windows_failed = list(lost)
+        # A number whenever dedupe ran, 0 included; None stays for the runs
+        # that never got here.
+        record.beats_collapsed = collapsed
     return validations
 
 
@@ -3336,6 +3359,48 @@ _WINDOW_RANGE_RE = re.compile(r"^(\d{2}:\d{2}):\d{2}\s*-\s*(\d{2}:\d{2}):\d{2}$"
 # "What's next?" — the hook COMPOSE_SYSTEM_PROMPT asks for, with the apostrophe
 # the model actually typed, straight or curly, or absent.
 _WHATS_NEXT_RE = re.compile(r"what.{0,1}s\s+next", re.IGNORECASE)
+
+# A line that is the hook and nothing else: the phrase, with only punctuation,
+# markup or whitespace either side of it — "What's next?", "**What’s next?**",
+# "## Whats next". Anchored at both ends, so a sentence that merely contains the
+# phrase ("Nobody knows what's next.") can never match.
+_BARE_HOOK_RE = re.compile(rf"[\W_]*{_WHATS_NEXT_RE.pattern}[\W_]*", re.IGNORECASE)
+
+
+def drop_empty_hook(summary: str) -> tuple[str, bool]:
+    """Remove a closing "What's next?" heading that has nothing after it (#595).
+
+    Every summary prompt asked for "a short 'What's next?' hook", and Gemma 4 26B
+    printed the quoted phrase as a heading and stopped. The prompts now ask for
+    what the paragraph must say; this is for the model that does it anyway,
+    because a summary ending on an unanswered heading reads as cut off.
+
+    Only the **last non-empty line** is considered, and only when that line is
+    the phrase alone. A hook followed by content — on the same line or the next
+    — is untouched, as is "what's next" anywhere mid-text. Everything before the
+    removed line is returned unchanged apart from trailing whitespace.
+
+    Returns ``(summary, dropped)``. Pure, so the caller decides what to record.
+    """
+    if not summary or not summary.strip():
+        return summary, False
+    lines = summary.rstrip().split("\n")
+    if not _BARE_HOOK_RE.fullmatch(lines[-1].strip()):
+        return summary, False
+    return "\n".join(lines[:-1]).rstrip(), True
+
+
+def _guard_empty_hook(summary: str, record: "SummarisationRecord | None") -> str:
+    """:func:`drop_empty_hook`, recorded on *record* and in the log when it fires."""
+    cleaned, dropped = drop_empty_hook(summary)
+    if dropped:
+        log.info(
+            'The summary ended on a bare "What\'s next?" heading with nothing '
+            "after it — removed (#595)"
+        )
+        if record is not None:
+            record.hook_dropped = True
+    return cleaned
 
 
 def _unsummarised_window_sentence(range_label: str) -> str:
@@ -3568,6 +3633,11 @@ async def _summarise_from_beats(
         compose_prompt=compose_prompt,
         compose=_compose,
     )
+    # Before the missing-window note, deliberately (#595). The note is placed
+    # relative to the hook, so a bare heading still present at that point would
+    # decide where the note goes and then be removed from under it — or, if the
+    # guard ran later and missed it, survive because the note was placed above.
+    composed = _guard_empty_hook(composed, record)
     _log_unsupported_sentences(
         # The full list here, on the other hand. This asks "does the prose name
         # anyone no verified beat accounts for", and a name from a beat the
@@ -4006,6 +4076,29 @@ class SummarisationRecord:
     those being clipped makes the answer yes.
     """
 
+    hook_dropped: bool = False
+    """The summary ended on a bare "What's next?" heading, removed by
+    :func:`drop_empty_hook` (#595).
+
+    Set on either path — the composed summary before its missing-window note,
+    or the prose fallback — and never for a hook with something after it. True
+    means the reworded prompt did not hold for this run's model; the summary
+    itself is complete.
+    """
+
+    beats_collapsed: int | None = None
+    """How many beats dedupe removed across this run's passes (#588).
+
+    Both rules together — one event cited twice, and the same words at the same
+    second — so ``len(validations) + beats_collapsed`` is every beat any pass
+    validated. The per-rule split is logged by :func:`gather_validated_beats`,
+    which sets this. ``None`` is "not measured", for a run that never extracted
+    beats; ``0`` is the stronger claim that dedupe ran and removed nothing, the
+    :attr:`hallucination_drops` convention. Deliberately *not* unset by
+    :func:`_prose_fallback`, unlike ``windows_failed``: the beats of a run that
+    fell back are still stored, and this describes them, not the prose.
+    """
+
 
 def declare_capability_gaps(
     record: "SummarisationRecord | None", target: LLMConfig
@@ -4183,6 +4276,9 @@ async def summarise(
                 system_prompt=_SUMMARISE_SYSTEM_PROMPT,
                 record=record,
             )
+        # The beats path guards its own output, before its missing-window note;
+        # this is the same guard for the prose paths (#595).
+        summary = _guard_empty_hook(summary, record)
 
     if not summary:
         raise RuntimeError(

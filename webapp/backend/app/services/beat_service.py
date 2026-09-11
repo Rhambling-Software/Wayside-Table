@@ -808,6 +808,19 @@ CONDENSE_BEATS_SYSTEM_PROMPT = (
 # omissions are recoverable elsewhere has been given permission to omit, which is
 # #423 undone — and a summary that referred to "the full log below" would be
 # writing about the page instead of the session.
+#
+# The closing hook, asked for as *content* rather than by name (#595). Every
+# summary prompt used to say "end with a short 'What's next?' hook", and Gemma 4
+# 26B read the quoted phrase as the thing to print: both reruns ended on a bare
+# "What's next?" heading with nothing under it. Naming what the paragraph must
+# *say* leaves no reading in which the heading alone satisfies the instruction.
+# Shared by every prose prompt that asks for a hook, so they cannot drift apart;
+# ``audio_service.drop_empty_hook`` is the guard for the model that does it anyway.
+HOOK_INSTRUCTION = (
+    "End with a final short paragraph that begins 'What's next?' and says, in "
+    "one or two sentences, what the party is left facing or has decided to do. "
+)
+
 COMPOSE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
     "You are given a list of verified events from ONE session, already in "
@@ -825,7 +838,8 @@ COMPOSE_SYSTEM_PROMPT = (
     "Related events may share a sentence and minor ones need only a clause, but "
     "none may be omitted. "
     "Give weight to important NPC introductions or revelations and to "
-    "significant decisions, then end with a short 'What's next?' hook. "
+    "significant decisions. "
+    f"{HOOK_INSTRUCTION}"
     "Use plain prose — no bullet lists, and do not mention the list, the time "
     "ranges, or that you were given events. "
     "You MUST NOT introduce any event, person or place that does not appear in "
@@ -1051,12 +1065,79 @@ def _same_event(a: Beat, b: Beat) -> bool:
     return bool(actors_a & actors_b)
 
 
-def dedupe_beats(validations: list[BeatValidation]) -> list[BeatValidation]:
+# Edge punctuation, and any whitespace next to it, for the exact-duplicate key.
+_EDGE_PUNCTUATION_RE = re.compile(r"^[\W_]+|[\W_]+$")
+
+
+def _normalised_summary(text: str) -> str:
+    """*text* casefolded, whitespace collapsed, and punctuation stripped from
+    both ends — so that "Clio finds the journal." and "clio finds  the journal"
+    are the same words and "Clio finds the journal's key" is not."""
+    collapsed = " ".join((text or "").casefold().split())
+    return _EDGE_PUNCTUATION_RE.sub("", collapsed)
+
+
+def _exact_duplicate(a: Beat, b: Beat) -> bool:
+    """Are two beats the same words at the same moment (#588)?
+
+    The judgement-free half of #588. A real run kept "Clio discovers the water is
+    much deeper…" twice at 00:04:56, word for word, and two more pairs like it,
+    because :func:`_same_event` requires shared citations *and* overlapping
+    actors and those copies had drifted apart on one or the other. Same start
+    second and same normalised text is not a similarity judgement: nothing that
+    reads differently, or happened at a different second, can match.
+
+    Same-moment rewordings and one moment split into two beats are deliberately
+    *not* caught here. Both need a judgement about meaning, and #588 stays open
+    for them.
+    """
+    if a.t_start != b.t_start:
+        return False
+    words = _normalised_summary(a.summary)
+    return bool(words) and words == _normalised_summary(b.summary)
+
+
+#: Keys of the *removed* tally :func:`dedupe_beats` fills in.
+DEDUPE_SAME_EVENT = "same_event"
+DEDUPE_EXACT_DUPLICATE = "exact_duplicate"
+
+
+def dedupe_beats(
+    validations: list[BeatValidation],
+    *,
+    removed: dict[str, int] | None = None,
+) -> list[BeatValidation]:
     """Collapse beats from repeated extraction passes onto one per event.
 
     Biased towards keeping. A duplicate costs a sentence written twice, which a
     reader notices and shrugs at; an over-merge silently loses an event, which
     is the failure this whole milestone exists to stop.
+
+    Two rules, the second tried only when the first matches no kept beat — so
+    everything the first rule caught before #588 is caught, and merged into the
+    same survivor, exactly as it was:
+
+    * **Same event** (:func:`_same_event`) — a shared citation and an
+      overlapping actor. The survivor is chosen by :func:`_outranks`.
+    * **Exact duplicate** (:func:`_exact_duplicate`, #588) — the same start
+      second and the same normalised summary text, whatever the citations and
+      actors say. The **first occurrence is kept**, with one exception taken
+      from the rule below: a verified copy replaces an unverified one, because
+      keeping the unverified first copy would drop an event the validator had
+      confirmed. Citation count does not decide here, since the two say the same
+      thing in the same words.
+
+    **No fields are merged** under either rule: the survivor keeps its own
+    evidence and actors, and the other copy's are dropped with it. Unioning
+    them would produce a beat nobody validated — its citations were checked as
+    a set against its own actors, and the other copy's may be the very ones the
+    validator rejected.
+
+    *removed*, when given, is incremented per rule (keys
+    :data:`DEDUPE_SAME_EVENT` and :data:`DEDUPE_EXACT_DUPLICATE`) by the number
+    of beats that rule removed, so a caller merging several passes can report
+    the total and each rule's share. Because the exact rule is only a fallback,
+    its count is precisely what it adds over the older rule.
 
     When two beats do describe one event, **a beat that passed validation always
     beats one that did not**, and only then does citation count decide.
@@ -1073,14 +1154,31 @@ def dedupe_beats(validations: list[BeatValidation]) -> list[BeatValidation]:
     """
     kept: list[BeatValidation] = []
     for candidate in validations:
-        for index, existing in enumerate(kept):
-            if _same_event(existing.beat, candidate.beat):
-                if _outranks(candidate, existing):
-                    kept[index] = candidate
-                break
+        index = _first_match(kept, candidate.beat, _same_event)
+        if index is not None:
+            if _outranks(candidate, kept[index]):
+                kept[index] = candidate
+            rule = DEDUPE_SAME_EVENT
         else:
-            kept.append(candidate)
+            index = _first_match(kept, candidate.beat, _exact_duplicate)
+            if index is None:
+                kept.append(candidate)
+                continue
+            # First occurrence kept, unless only the later copy is verified.
+            if candidate.ok and not kept[index].ok:
+                kept[index] = candidate
+            rule = DEDUPE_EXACT_DUPLICATE
+        if removed is not None:
+            removed[rule] = removed.get(rule, 0) + 1
     return kept
+
+
+def _first_match(kept: list[BeatValidation], beat: Beat, matches) -> int | None:
+    """Index of the first kept beat *matches* pairs with *beat*, or None."""
+    return next(
+        (index for index, existing in enumerate(kept) if matches(existing.beat, beat)),
+        None,
+    )
 
 
 def _outranks(candidate: BeatValidation, existing: BeatValidation) -> bool:

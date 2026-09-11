@@ -261,6 +261,41 @@ class SummarisationRun(Base):
     stronger claim that this run transcribed with no vocabulary bias at all.
     """
 
+    hook_dropped: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    """The summary ended on a bare "What's next?" heading, which was removed (#595).
+
+    Every summary prompt asked for "a short 'What's next?' hook", and Gemma 4
+    26B printed the quoted phrase as a heading and stopped — both reruns of one
+    session ended on it with nothing underneath. The prompts now ask for what
+    the paragraph must say, and a guard strips an empty heading that gets
+    through anyway. This column says the guard fired: the prompt did not hold
+    for this run's model, which is worth seeing across runs before it is worth
+    anything else.
+
+    Never set for a hook with something after it, or for "what's next" in the
+    middle of the text. False on every run made before this column existed,
+    which is literally true — nothing was removed from them — though it does not
+    claim their summaries ended well.
+    """
+
+    beats_collapsed: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """How many beats deduplication removed across this run's passes (#588).
+
+    The total of both rules: two beats citing one transcript line for the same
+    actor (#423), and — new with #588 — the same words at the same second, which
+    a real run kept three pairs of because the copies' citations or actors had
+    drifted apart. The split between the two is in the worker log.
+
+    NULL means "not measured": every run made before this column existed, and
+    every run that never extracted beats (prose mode, or no resolved speakers).
+    A run that extracted beats and then fell back to prose still carries a
+    number, because its beats are still stored and this describes them. 0 is the
+    stronger claim that dedupe ran and found nothing to collapse — the
+    convention :attr:`hallucination_drops` set.
+    """
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         # clock_timestamp(), not now(): now() is transaction-start time, so two

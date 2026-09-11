@@ -689,14 +689,22 @@ def _scripts():
     return ScriptDirectory.from_config(config)
 
 
-def test_this_migration_is_the_one_head_and_chains_on_the_previous_one():
-    """The tip of the chain, pinned here until the next migration lands.
+def test_this_migration_is_on_the_one_chain():
+    """It was the head; #595/#588 chained ``8d9e0f1a2b3c`` onto it.
+
+    So what this asserts is what stays true as migrations land: there is exactly
+    one head, and this migration is still on the way to it. The current tip is
+    pinned by ``tests/test_empty_hook.py``.
 
     ``tests/test_content_pack_migration.py`` asserts the property that outlives
     any particular tip — that there is exactly one of it.
     """
-    assert list(_scripts().get_heads()) == ["7c8d9e0f1a2b"]
-    assert _scripts().get_revision("7c8d9e0f1a2b").down_revision == "6b7c8d9e0f1a"
+    scripts = _scripts()
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "7c8d9e0f1a2b" in chain
+    assert scripts.get_revision("7c8d9e0f1a2b").down_revision == "6b7c8d9e0f1a"
 
 
 def test_the_migration_adds_the_column_as_raw_ddl_and_leaves_old_rows_null():
