@@ -1,7 +1,7 @@
 """Everything that happened, timestamped, for whoever can read the summary (#568).
 
-The summary is composed from at most 30 events so that "3-6 paragraphs" and
-"represent every event" stop contradicting each other. That is only acceptable
+The summary is composed from at most 36 events (#600) so that "3-7 paragraphs"
+and "represent every event" stop contradicting each other. That is only acceptable
 because nothing is lost by it, and this endpoint is where the rest of them are.
 
 Two properties matter here and neither is about formatting:

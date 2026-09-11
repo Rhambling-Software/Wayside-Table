@@ -1664,8 +1664,8 @@ async def get_session_event_log(
     """Every verified event of this session's latest summarisation (#568).
 
     The complete, timestamped counterpart to ``sessions.summary``. The summary is
-    composed from at most 30 events so that "3-6 paragraphs" and "represent every
-    event" stop contradicting each other; this endpoint carries all of them, so
+    composed from at most 36 events (#600) so that "3-7 paragraphs" and "represent
+    every event" stop contradicting each other; this endpoint carries all of them, so
     nothing a session produced is only ever in a prose paragraph that had room
     for it.
 
