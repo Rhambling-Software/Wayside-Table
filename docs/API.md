@@ -1112,6 +1112,16 @@ summary was written as prose rather than from beats (`used_beats: false`), which
 reads the whole transcript in one piece and so has no windows to lose. `[]` is
 the stronger claim that every window was read.
 
+**GM corrections (#424).** A run a GM recomposed (see `…/recompose` below)
+carries `recomposed_from_run_id` (the run whose beats were corrected),
+`corrected_by_id` (who asked) and `previous_summary` (the session summary it
+replaced, hand edits included). Its beats are copies of that run's beats; each
+one a GM corrected has `gm_action` — `"struck"` or `"rewritten"` — and
+`gm_original_summary`, the model's wording. A rewritten beat keeps the
+validator's `problems` and `verified` exactly as they were, even though it is
+narrated: the GM vouched for it, the machine did not. Struck beats appear in
+`beats` but anchor nothing. All five fields are `null` on a pipeline run.
+
 Sessions summarised before beats were persisted (before #332) return an empty
 list, not an error — nothing was recorded for them and a plausible
 re-derivation would produce rows that look authoritative and are not.
@@ -1197,6 +1207,117 @@ summarisation, it just produced nothing anyone could confirm. Either way a clien
 should render nothing at all rather than an empty heading. Deliberately not a
 404: "no log" is a fact about the session, and a client that had to catch a
 rejection to learn it could not tell it from a request that went wrong.
+
+**After a GM's corrections (#424)** the log is rendered for the reader. Every
+entry carries `beat_id`, which is what a correction names. A player sees a
+rewritten event as its corrected text and never receives a struck one — not
+the event, and not the words a rewrite replaced. A GM additionally gets
+`gm_action` (`"struck"`, `"rewritten"` or `null`) and `original_summary` (the
+model's wording of a rewritten event); struck events are listed for a GM only
+if they would have been listed before the strike. Both fields are always `null`
+for a player. A rewritten event is listed even if the model's version failed
+validation, because it is in the summary now.
+
+---
+
+### `POST /api/sessions/{session_id}/summarisation-runs/{run_id}/recompose`
+
+Correct the events behind a summary and compose it again (#424). Requires GM
+role.
+
+For errors that are true to the transcript, which no model or detector can
+catch. A GM who misspoke ("You're in Ironroot Hold", meaning "you were")
+produced an event that verified because it was said; this is how they fix it.
+
+**Request body:**
+```json
+{
+  "corrections": [
+    { "beat_id": "uuid", "action": "strike" },
+    { "beat_id": "uuid", "action": "rewrite", "summary": "The party had left Ironroot Hold" }
+  ]
+}
+```
+
+An empty `corrections` list is a plain regenerate from the same events.
+
+**Response `202`:** the job's status (same shape as `GET …/summary-recompose`
+below), with `status: "pending"`.
+
+What the job does, asynchronously in a Celery task:
+
+- **The named run is never changed.** A new run is written: a copy of its beats
+  with the corrections applied, `recomposed_from_run_id` and `corrected_by_id`
+  set, and `previous_summary` holding the summary being replaced.
+- **Compose only** — no re-extraction and no transcription — with the header
+  built exactly as `process_audio` builds it, from the *source run's* stored
+  speaker legend, through the same compose step the pipeline uses.
+- Struck beats are copied with `gm_action: "struck"` and never reach compose. A
+  rewritten beat is composed from its new text even if the original failed
+  validation.
+- On success `sessions.summary` is replaced, the status becomes `done` with the
+  new run's id, and the same downstream tasks a hand edit fires (storyline,
+  journal, title suggestions) are queued. On failure `sessions.summary` is left
+  exactly as it was and the status becomes `failed` with the reason.
+- If the session is summarised again (an admin reprocess) while the job runs,
+  the job fails rather than overwriting the newer summary.
+
+**Approval does not block this.** It mirrors a hand edit: `PATCH` can change an
+approved summary without withdrawing approval, so a regenerate can too. As with
+a hand edit, the summary already posted to Discord is not changed — withdraw
+approval (`POST …/unapprove`) and approve again to repost it.
+
+**Error responses:**
+- `404` — The run does not belong to this session
+- `409` — A recompose is already pending for this session and is not yet stale
+  (30 minutes). A pending job older than that may be superseded; its worker
+  discards its result if it ever finishes.
+- `422` — A correction names a beat that is not this run's, names one beat
+  twice, rewrites with empty text or more than 500 characters, strikes with
+  text, strikes a beat already struck, or leaves nothing narratable at all
+- `503` — The task broker was unreachable; the status is set to `failed` and
+  nothing else changes
+
+---
+
+### `GET /api/sessions/{session_id}/summary-recompose`
+
+Where this session's summary recompose job is (#424). Requires GM role. The
+session page polls this while `status` is `pending`.
+
+**Response `200`:**
+```json
+{
+  "status": "pending | done | failed | null",
+  "error": "string | null",
+  "requested_at": "datetime | null",
+  "run_id": "uuid | null",
+  "stale": false
+}
+```
+
+`status` is `null` when no recompose was ever asked for. `run_id` is the run
+the last successful job wrote. `stale` is `true` for a job pending longer than
+30 minutes, which a new request may supersede.
+
+Its own endpoint rather than fields on `SessionResponse` (where the lore run's
+status lives) because the job is GM-only and `error` can quote a provider's
+reply, while `SessionResponse` is read by every member.
+
+---
+
+### `POST /api/sessions/{session_id}/summarisation-runs/{run_id}/restore-previous-summary`
+
+Put back the summary a recompose replaced (#424). Requires GM role. Sets
+`sessions.summary` to that run's `previous_summary`; the run itself is not
+changed. Queues the same downstream tasks as a hand edit. The same approval
+rule as the recompose: none.
+
+**Response `200`:** `{"detail": "The summary from before was restored."}`
+
+**Error responses:**
+- `404` — The run kept no earlier summary (every pipeline run), or is not this session's
+- `409` — A recompose is pending for this session
 
 ---
 

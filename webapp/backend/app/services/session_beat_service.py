@@ -19,7 +19,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.session_beat import SessionBeat, SummarisationRun
+from app.models.session_beat import (
+    GM_ACTION_REWRITTEN,
+    GM_ACTION_STRUCK,
+    SessionBeat,
+    SummarisationRun,
+)
 from app.schemas.session_beat import (
     BeatAnchor,
     BeatEvidenceLine,
@@ -60,6 +65,59 @@ async def latest_run(
     return runs[0] if runs else None
 
 
+async def latest_run_id(db: AsyncSession, session_id: uuid.UUID) -> uuid.UUID | None:
+    """The id of *session_id*'s newest run, without loading any beats."""
+    return await db.scalar(
+        select(SummarisationRun.id)
+        .where(SummarisationRun.session_id == session_id)
+        .order_by(SummarisationRun.created_at.desc())
+        .limit(1)
+    )
+
+
+async def get_run(
+    db: AsyncSession, session_id: uuid.UUID, run_id: uuid.UUID
+) -> SummarisationRun | None:
+    """One run of *session_id*, beats loaded — or None if it is another
+    session's, so a run id alone can never reach across sessions."""
+    return await db.scalar(
+        select(SummarisationRun)
+        .options(selectinload(SummarisationRun.beats))
+        .where(
+            SummarisationRun.id == run_id,
+            SummarisationRun.session_id == session_id,
+        )
+    )
+
+
+def as_validation(beat: SessionBeat) -> beat_service.BeatValidation:
+    """One stored row back into the shape the renderers and compose take.
+
+    A GM-rewritten beat comes back ``ok`` whatever the validator said (#424):
+    the GM vouched for it, and that is the whole meaning of rewriting one. Its
+    ``problems`` stay on the row, where the record of what the machine concluded
+    belongs; they are left off *this* value because every consumer of it reads
+    ``ok`` as "narrate this", and a GM's correction that could not be narrated
+    would be a correction that did nothing.
+    """
+    problems = (
+        () if beat.gm_action == GM_ACTION_REWRITTEN else tuple(beat.problems or ())
+    )
+    return beat_service.BeatValidation(
+        beat=beat_service.Beat(
+            t_start=int(beat.t_start),
+            t_end=int(beat.t_end),
+            actors=tuple(beat.actors or ()),
+            kind=beat.kind,
+            summary=beat.summary,
+            evidence=tuple(int(seconds) for seconds in (beat.evidence_seconds or ())),
+            narrated=bool(beat.narrated),
+        ),
+        problems=problems,
+        repairs=tuple(beat.repairs or ()),
+    )
+
+
 def _as_validations(beats: list[SessionBeat]) -> list[beat_service.BeatValidation]:
     """Stored rows back into the shape the renderers take (#568).
 
@@ -74,28 +132,29 @@ def _as_validations(beats: list[SessionBeat]) -> list[beat_service.BeatValidatio
     off the row. ``t_start``/``t_end`` are floats in the database and whole
     seconds in the dataclass, which is the resolution
     ``format_timestamp`` prints anyway.
+
+    A struck beat (#424) is left out: it is what a GM said did not happen, so it
+    anchors nothing and is composed from nowhere. Every row a pipeline run
+    produced has no ``gm_action``, so for those this is every row, as before.
     """
-    return [
-        beat_service.BeatValidation(
-            beat=beat_service.Beat(
-                t_start=int(beat.t_start),
-                t_end=int(beat.t_end),
-                actors=tuple(beat.actors or ()),
-                kind=beat.kind,
-                summary=beat.summary,
-                evidence=tuple(
-                    int(seconds) for seconds in (beat.evidence_seconds or ())
-                ),
-                narrated=bool(beat.narrated),
-            ),
-            problems=tuple(beat.problems or ()),
-            repairs=tuple(beat.repairs or ()),
-        )
-        for beat in beats
-    ]
+    return [as_validation(beat) for beat in beats if beat.gm_action != GM_ACTION_STRUCK]
 
 
-def event_log(run: SummarisationRun | None) -> SessionEventLogResponse:
+def narratable_validations(
+    beats: list[SessionBeat],
+) -> list[beat_service.BeatValidation]:
+    """What a corrected run's compose step is handed (#424).
+
+    Struck beats never reach compose, and rewritten ones do as their new text.
+    The same filter the anchors and the event log use, named for the caller
+    that most needs it to be the same one.
+    """
+    return _as_validations(beats)
+
+
+def event_log(
+    run: SummarisationRun | None, *, is_gm: bool = False
+) -> SessionEventLogResponse:
     """Every verified event of *run*, timestamped and in order (#568).
 
     Computed on read from the stored beats rather than stored as a rendered log
@@ -111,30 +170,65 @@ def event_log(run: SummarisationRun | None) -> SessionEventLogResponse:
     list rather than an error: a session summarised before beats were persisted
     has nothing to show and never will, and a client should read empty as "no
     log" and render nothing.
+
+    **A GM's corrections (#424) are rendered for the audience reading them.**
+    Everyone sees a rewritten event as its corrected text; it is listed even if
+    the model's version failed validation, because it is in the summary now and
+    the log is the summary's events. A struck event is *never* sent to a
+    player. A GM (*is_gm*) gets it back marked ``struck`` — only if it would have
+    been listed before it was struck — and gets a rewritten event's original
+    wording, so what they corrected stays in front of them.
     """
     if run is None:
         return SessionEventLogResponse(run_id=None, created_at=None, events=[])
-    return SessionEventLogResponse(
-        run_id=run.id,
-        created_at=run.created_at,
-        events=[
+
+    listed: list[tuple[SessionBeat, beat_service.BeatValidation]] = []
+    for beat in run.beats:
+        # The model's verdict, not the GM's: a struck beat is listed for a GM
+        # exactly when its unstruck self would have been, and never for anyone
+        # else. `as_validation` reads a struck row's own problems, so the `ok`
+        # test below does the first half.
+        if beat.gm_action == GM_ACTION_STRUCK and not is_gm:
+            continue
+        validation = as_validation(beat)
+        if validation.ok:
+            listed.append((beat, validation))
+
+    # Chronology from `beat_service`, never re-derived here. Every validation
+    # handed over is `ok`, so the renderer keeps all of them in the order given
+    # — which is what lets each rendered row be paired with the row it came from.
+    by_identity = {id(validation): beat for beat, validation in listed}
+    ordered = beat_service.in_time_order([validation for _, validation in listed])
+    entries = beat_service.render_event_log(ordered)
+
+    events: list[SessionEventLogEntry] = []
+    for validation, entry in zip(ordered, entries):
+        beat = by_identity[id(validation)]
+        rewritten = beat.gm_action == GM_ACTION_REWRITTEN
+        events.append(
             SessionEventLogEntry(
                 timestamp=entry.timestamp,
                 range_label=entry.range_label,
                 kind=entry.kind,
                 actors=list(entry.actors),
                 summary=entry.summary,
+                beat_id=beat.id,
+                gm_action=beat.gm_action if is_gm else None,
+                original_summary=(
+                    beat.gm_original_summary if is_gm and rewritten else None
+                ),
             )
-            for entry in beat_service.render_event_log(_as_validations(list(run.beats)))
-        ],
+        )
+    return SessionEventLogResponse(
+        run_id=run.id, created_at=run.created_at, events=events
     )
 
 
 async def latest_event_log(
-    db: AsyncSession, session_id: uuid.UUID
+    db: AsyncSession, session_id: uuid.UUID, *, is_gm: bool = False
 ) -> SessionEventLogResponse:
     """The event log of *session_id*'s most recent summarisation."""
-    return event_log(await latest_run(db, session_id))
+    return event_log(await latest_run(db, session_id), is_gm=is_gm)
 
 
 def _resolve_evidence(
@@ -241,7 +335,13 @@ def to_response(
                 repairs=list(beat.repairs),
                 problems=list(beat.problems),
                 evidence=_resolve_evidence(beat, index),
+                gm_action=beat.gm_action,
+                gm_original_summary=beat.gm_original_summary,
             )
             for beat in beats
         ],
+        # Provenance of a GM-corrected run (#424); null on pipeline runs.
+        recomposed_from_run_id=run.recomposed_from_run_id,
+        corrected_by_id=run.corrected_by_id,
+        previous_summary=run.previous_summary,
     )

@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] When the summary is wrong because the table said something wrong,
+  you can fix the event and get a new summary** (#424). Some mistakes are true
+  to the transcript, so nothing can catch them: the GM says "You're in Ironroot
+  Hold", meaning "you were", the event checks out because it was said, and every
+  summary since puts the party in Ironroot Hold. Under the summary, in
+  "Everything that happened", a GM can now **Strike** an event or **Correct** its
+  wording, see the pending changes marked, undo any of them, and then
+  **Regenerate summary**. Only the writing step runs again — no transcription,
+  no re-reading of the session — so it takes about as long as the summary's
+  last step did. The events the model found are kept exactly as it found them;
+  the corrected set is recorded alongside them, with the original wording, so a
+  corrected event shows "Corrected by GM" and what it used to say, and a struck
+  one stays visible to you, struck through. Players see the corrected text and
+  never see a struck event. Regenerating replaces the current summary, hand edits
+  included, so the old one is kept and **Restore the summary from before** puts
+  it back. An approved summary can be regenerated just as it can be edited, but
+  the copy already posted to Discord is not changed — withdraw approval and
+  approve again to repost. If the regenerate fails, the summary is left as it
+  was, the reason is shown, and your corrections stay on screen to try again.
+
 - **[webapp] A short summary you will actually read, and underneath it,
   everything that happened** (#568). Long sessions were being summarised badly in
   two different directions, and both were the same argument: the summariser is

@@ -91,6 +91,17 @@ vi.mock("../api/sessions.js", () => ({
   // (#568) is opt-in per test and every existing summary test renders exactly
   // what it did before.
   fetchSessionEventLog: vi.fn().mockResolvedValue({ run_id: null, created_at: null, events: [] }),
+  // Default: no regenerate was ever asked for (#424), so the correction
+  // controls are the only part of it a test has to opt into.
+  fetchSummaryRecomposeStatus: vi.fn().mockResolvedValue({
+    status: null,
+    error: null,
+    requested_at: null,
+    run_id: null,
+    stale: false,
+  }),
+  recomposeSummary: vi.fn(),
+  restorePreviousSummary: vi.fn(),
   fetchMyNotes: vi.fn(),
   // RecordingPanel (#386) mounts on every GM session page and asks the server
   // once on mount. Default to a definite "nothing is recording" so the panel
@@ -1133,6 +1144,363 @@ describe("SessionDetail", () => {
     ).toBeInTheDocument();
     // And the GM-only run detail is still not fetched for them (#358).
     expect(sessionsApi.fetchLatestSummarisationRun).not.toHaveBeenCalled();
+  });
+
+  // ── Correcting the events behind the summary (#424) ────────────────────────
+  //
+  // Some summary errors are true to the transcript — the GM said "you're in
+  // Ironroot Hold" meaning "you were" — so the GM corrects the event and asks
+  // for the summary again. Corrections are held on screen until then; the
+  // regenerate is a job the page polls; players never get a control.
+
+  describe("correcting the events behind the summary (#424)", () => {
+    const IDLE = { status: null, error: null, requested_at: null, run_id: null, stale: false };
+    const PENDING = {
+      status: "pending",
+      error: null,
+      requested_at: "2026-09-11T12:00:00Z",
+      run_id: null,
+      stale: false,
+    };
+    const CORRECTABLE_LOG = {
+      run_id: "run-1",
+      created_at: "2026-05-02T08:00:00Z",
+      events: [
+        {
+          beat_id: "beat-1",
+          timestamp: "00:00:25",
+          range_label: "00:00:25-00:00:40",
+          kind: "reveal",
+          actors: ["GM"],
+          summary: "The party is in Ironroot Hold",
+          gm_action: null,
+          original_summary: null,
+        },
+        {
+          beat_id: "beat-2",
+          timestamp: "00:12:03",
+          range_label: "00:12:03-00:12:30",
+          kind: "combat",
+          actors: ["Kira"],
+          summary: "A dragon attacked the shrine",
+          gm_action: null,
+          original_summary: null,
+        },
+        {
+          beat_id: "beat-3",
+          timestamp: "00:20:00",
+          range_label: "00:20:00-00:20:10",
+          kind: "decision",
+          actors: ["Kira"],
+          summary: "Kira disarmed the rune trap",
+          gm_action: null,
+          original_summary: null,
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue(IDLE);
+      sessionsApi.fetchSessionEventLog.mockResolvedValue(CORRECTABLE_LOG);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue(IDLE);
+      sessionsApi.fetchSessionEventLog.mockResolvedValue({
+        run_id: null,
+        created_at: null,
+        events: [],
+      });
+      sessionsApi.fetchLatestSummarisationRun.mockResolvedValue(null);
+    });
+
+    async function openLog(user) {
+      await user.click(await screen.findByRole("button", { name: /Everything that happened/ }));
+    }
+
+    async function strikeTheDragon(user) {
+      await user.click(screen.getByRole("button", { name: "Strike the event at 00:12:03" }));
+    }
+
+    it("holds strikes and corrections on screen and regenerates with exactly those", async () => {
+      const user = userEvent.setup();
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+      sessionsApi.recomposeSummary.mockResolvedValue(PENDING);
+
+      await renderPage("completed", { summary: "The party is in Ironroot Hold." });
+      await openLog(user);
+
+      await strikeTheDragon(user);
+      expect(screen.getByText("A dragon attacked the shrine")).toHaveClass("line-through");
+      expect(
+        screen.getByRole("button", { name: "Regenerate summary (1 correction)" })
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Correct the event at 00:00:25" }));
+      const box = screen.getByRole("textbox", {
+        name: "Corrected text for the event at 00:00:25",
+      });
+      expect(box).toHaveValue("The party is in Ironroot Hold");
+      await user.clear(box);
+      await user.type(box, "The party had left Ironroot Hold");
+      await user.click(screen.getByRole("button", { name: "Save correction" }));
+
+      expect(
+        screen.getByText("The party had left Ironroot Hold").closest("li")
+      ).toHaveTextContent(/edited/i);
+      // Nothing has been sent yet: corrections are held until the GM asks.
+      expect(sessionsApi.recomposeSummary).not.toHaveBeenCalled();
+
+      await user.click(
+        screen.getByRole("button", { name: "Regenerate summary (2 corrections)" })
+      );
+
+      const message = confirmSpy.mock.calls.at(-1)[0];
+      expect(message).toMatch(/replaces the current summary, including any edits made by hand/);
+      expect(message).toMatch(/you can restore it/);
+      expect(message).not.toMatch(/Withdraw approval/);
+      const [sessionId, runId, sent] = sessionsApi.recomposeSummary.mock.calls[0];
+      expect(sessionId).toBe("session-1");
+      expect(runId).toBe("run-1");
+      expect(sent).toHaveLength(2);
+      expect(sent).toEqual(
+        expect.arrayContaining([
+          { beat_id: "beat-2", action: "strike" },
+          {
+            beat_id: "beat-1",
+            action: "rewrite",
+            summary: "The party had left Ironroot Hold",
+          },
+        ])
+      );
+      expect(
+        await screen.findByText(/Regenerating the summary from the corrected events/)
+      ).toBeInTheDocument();
+      // One job at a time: the per-event actions step aside while it runs.
+      expect(
+        screen.queryByRole("button", { name: "Correct the event at 00:20:00" })
+      ).not.toBeInTheDocument();
+    });
+
+    it("undoes a pending correction", async () => {
+      const user = userEvent.setup();
+      await renderPage("completed", { summary: "A summary." });
+      await openLog(user);
+
+      await strikeTheDragon(user);
+      await user.click(screen.getByRole("button", { name: "Undo the correction at 00:12:03" }));
+
+      expect(screen.getByText("A dragon attacked the shrine")).not.toHaveClass("line-through");
+      expect(
+        screen.queryByRole("button", { name: /Regenerate summary/ })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Strike the event at 00:12:03" })
+      ).toBeInTheDocument();
+    });
+
+    it("cancels a correction from the keyboard, leaving the event as it was", async () => {
+      const user = userEvent.setup();
+      await renderPage("completed", { summary: "A summary." });
+      await openLog(user);
+
+      await user.click(screen.getByRole("button", { name: "Correct the event at 00:20:00" }));
+      await user.type(
+        screen.getByRole("textbox", { name: "Corrected text for the event at 00:20:00" }),
+        " quietly{Escape}"
+      );
+
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.getByText("Kira disarmed the rune trap")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /Regenerate summary/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it("sends nothing when the confirmation is declined, and keeps the corrections", async () => {
+      const user = userEvent.setup();
+      vi.spyOn(window, "confirm").mockReturnValue(false);
+      await renderPage("completed", { summary: "A summary." });
+      await openLog(user);
+
+      await strikeTheDragon(user);
+      await user.click(screen.getByRole("button", { name: "Regenerate summary (1 correction)" }));
+
+      expect(sessionsApi.recomposeSummary).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("button", { name: "Regenerate summary (1 correction)" })
+      ).toBeInTheDocument();
+    });
+
+    it("tells the GM of an approved summary how to repost it", async () => {
+      const user = userEvent.setup();
+      const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+      await renderPage("completed", {
+        summary: "A summary.",
+        content_approved_at: "2026-05-02T15:30:00Z",
+      });
+      await openLog(user);
+
+      await strikeTheDragon(user);
+      await user.click(screen.getByRole("button", { name: "Regenerate summary (1 correction)" }));
+
+      // Not blocked — an approved summary can be edited by hand too — but the
+      // Discord copy will not follow, and the way to repost is named.
+      expect(confirmSpy.mock.calls.at(-1)[0]).toMatch(/Withdraw approval/);
+      expect(screen.getByRole("button", { name: "Withdraw approval" })).toBeInTheDocument();
+    });
+
+    it("polls a running regenerate until it is done, then reads the new summary and log", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      sessionsApi.recomposeSummary.mockResolvedValue(PENDING);
+      await renderPage("completed", { summary: "The old summary." });
+      await openLog(user);
+
+      await strikeTheDragon(user);
+      await user.click(screen.getByRole("button", { name: "Regenerate summary (1 correction)" }));
+      await screen.findByText(/Regenerating the summary from the corrected events/);
+      const sessionReads = sessionsApi.fetchSession.mock.calls.length;
+      const logReads = sessionsApi.fetchSessionEventLog.mock.calls.length;
+
+      sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({
+        ...PENDING,
+        status: "done",
+        run_id: "run-2",
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+
+      await waitFor(() =>
+        expect(sessionsApi.fetchSession.mock.calls.length).toBeGreaterThan(sessionReads)
+      );
+      await waitFor(() =>
+        expect(sessionsApi.fetchSessionEventLog.mock.calls.length).toBeGreaterThan(logReads)
+      );
+      // The corrections are spent, and the job is over.
+      expect(
+        screen.queryByRole("button", { name: /Regenerate summary/ })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/Regenerating the summary from the corrected events/)
+      ).not.toBeInTheDocument();
+    });
+
+    it("shows a failed regenerate and keeps the corrections to try again", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      sessionsApi.recomposeSummary.mockResolvedValue(PENDING);
+      await renderPage("completed", { summary: "The old summary." });
+      await openLog(user);
+
+      await strikeTheDragon(user);
+      await user.click(screen.getByRole("button", { name: "Regenerate summary (1 correction)" }));
+      await screen.findByText(/Regenerating the summary from the corrected events/);
+      const sessionReads = sessionsApi.fetchSession.mock.calls.length;
+
+      sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({
+        ...PENDING,
+        status: "failed",
+        error: "llama.cpp returned 500: model crashed",
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+
+      expect(
+        await screen.findByText(/Regenerating the summary failed: llama.cpp returned 500: model crashed/)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Regenerate summary (1 correction)" })
+      ).toBeEnabled();
+      expect(screen.getByText("A dragon attacked the shrine")).toHaveClass("line-through");
+      // The summary was not touched, so there is nothing to read again.
+      expect(sessionsApi.fetchSession).toHaveBeenCalledTimes(sessionReads);
+    });
+
+    it("marks what a GM corrected on a recomposed run, and offers the summary from before", async () => {
+      const user = userEvent.setup();
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      sessionsApi.restorePreviousSummary.mockResolvedValue({ detail: "Restored." });
+      sessionsApi.fetchLatestSummarisationRun.mockResolvedValue({
+        id: "run-2",
+        recomposed_from_run_id: "run-1",
+        previous_summary: "The old summary.",
+        capability_gaps: null,
+      });
+      sessionsApi.fetchSessionEventLog.mockResolvedValue({
+        run_id: "run-2",
+        created_at: "2026-09-11T12:05:00Z",
+        events: [
+          {
+            ...CORRECTABLE_LOG.events[0],
+            beat_id: "beat-a",
+            summary: "The party had left Ironroot Hold",
+            gm_action: "rewritten",
+            original_summary: "The party is in Ironroot Hold",
+          },
+          { ...CORRECTABLE_LOG.events[1], beat_id: "beat-b", gm_action: "struck" },
+          { ...CORRECTABLE_LOG.events[2], beat_id: "beat-c" },
+        ],
+      });
+
+      await renderPage("completed", { summary: "The new summary." });
+
+      // Shown to its GM, but no longer counted among the session's events.
+      await user.click(
+        await screen.findByRole("button", { name: /Everything that happened \(2 events\)/ })
+      );
+      const struckRow = screen.getByText("A dragon attacked the shrine").closest("li");
+      expect(screen.getByText("A dragon attacked the shrine")).toHaveClass("line-through");
+      expect(struckRow).toHaveTextContent(/struck by GM/i);
+      const corrected = screen.getByText("The party had left Ironroot Hold").closest("li");
+      expect(within(corrected).getByText("Corrected by GM")).toBeInTheDocument();
+      expect(corrected).toHaveTextContent("Originally: The party is in Ironroot Hold");
+
+      await user.click(
+        await screen.findByRole("button", { name: "Restore the summary from before" })
+      );
+
+      expect(sessionsApi.restorePreviousSummary).toHaveBeenCalledWith("session-1", "run-2");
+      await waitFor(() => expect(sessionsApi.fetchSession).toHaveBeenCalledTimes(2));
+    });
+
+    it("offers no restore once the summary from before is already back", async () => {
+      sessionsApi.fetchLatestSummarisationRun.mockResolvedValue({
+        id: "run-2",
+        recomposed_from_run_id: "run-1",
+        previous_summary: "The old summary.",
+        capability_gaps: null,
+      });
+
+      await renderPage("completed", { summary: "The old summary." });
+
+      await screen.findByRole("button", { name: /Everything that happened/ });
+      expect(
+        screen.queryByRole("button", { name: "Restore the summary from before" })
+      ).not.toBeInTheDocument();
+    });
+
+    it("gives a player the log and none of the controls", async () => {
+      const user = userEvent.setup();
+      mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+
+      await renderPage("completed", { summary: "A summary." });
+      await openLog(user);
+
+      expect(screen.getByText("A dragon attacked the shrine")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /^Strike the event/ })
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /^Correct the event/ })
+      ).not.toBeInTheDocument();
+      expect(sessionsApi.fetchSummaryRecomposeStatus).not.toHaveBeenCalled();
+    });
   });
 
   // ── Editing a live slate one slot at a time (#371) ─────────────────────────

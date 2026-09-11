@@ -19,6 +19,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Computed,
     Date,
     DateTime,
@@ -93,6 +94,10 @@ class Session(Base):
             "series_occurrence_date",
             unique=True,
             postgresql_where=text("series_id IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "summary_recompose_status IN ('pending', 'done', 'failed')",
+            name="ck_sessions_summary_recompose_status",
         ),
     )
 
@@ -249,6 +254,28 @@ class Session(Base):
     # progress since the column existed, and is read as "unknown, leave alone".
     lore_generation_progress_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+
+    # ── Summary recompose job (#424) ───────────────────────────────────────────
+    # A GM corrects the events behind a summary and asks for it to be composed
+    # again. The same shape as the lore run above — status, error, a timestamp
+    # the staleness rule reads — because it is the same kind of thing: a
+    # GM-triggered LLM job the session page polls. TEXT + CHECK rather than a
+    # PostgreSQL enum (see `summary_recompose_service` for the states). NULL
+    # status means no recompose was ever asked for.
+    summary_recompose_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_recompose_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the job was queued. Also the job's identity: a worker whose request
+    # has since been superseded by a retry sees a different value here and
+    # throws its result away rather than overwriting the newer one's.
+    summary_recompose_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # The run the last successful job wrote. Not a foreign key on purpose:
+    # `summarisation_runs.session_id` already points here, and a key back would
+    # make the two tables a cycle. See migration 9e0f1a2b3c4d.
+    summary_recompose_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
     )
 
     # ── Post-session fan-out status (#380) ─────────────────────────────────────

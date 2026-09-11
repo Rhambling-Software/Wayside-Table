@@ -1,14 +1,16 @@
 """Schemas for the verified events behind a summary (#332, #333, #424).
 
-Read-only. Beats are produced by the pipeline and validated in code; nothing a
-client sends should be able to change what a run recorded, because the value of
-these rows is precisely that they are what the machine actually did.
+Nothing a client sends can change what a run recorded, because the value of
+these rows is precisely that they are what the machine actually did. A GM's
+corrections (#424) respect that: they are applied to a *copy* of a run's beats,
+which becomes a new run, and the one the model produced is left as it was.
 """
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class BeatEvidenceLine(BaseModel):
@@ -61,6 +63,14 @@ class SessionBeatResponse(BaseModel):
 
     evidence: list[BeatEvidenceLine]
 
+    gm_action: str | None = None
+    """``struck`` or ``rewritten`` on a recomposed run's copy of a beat a GM
+    corrected (#424); null for a beat as the model extracted it. A rewritten
+    beat is narrated whatever ``verified`` says — the GM vouched for it."""
+
+    gm_original_summary: str | None = None
+    """The model's wording, whenever ``gm_action`` is set."""
+
     model_config = {"from_attributes": True}
 
 
@@ -100,7 +110,22 @@ class SessionEventLogEntry(BaseModel):
     actor, which a client should render as "unclear" rather than as nobody."""
 
     summary: str
-    """One sentence, past tense, as extracted and checked."""
+    """One sentence, past tense, as extracted and checked — or, on a
+    recomposed run, as a GM corrected it (#424)."""
+
+    beat_id: uuid.UUID | None = None
+    """The stored beat this row renders, which is what a GM's correction names
+    (#424). Null only if a row is ever rendered from something unstored."""
+
+    gm_action: str | None = None
+    """GM viewers only: ``struck`` for an event the GM kept out of the summary,
+    ``rewritten`` for one whose text they corrected, otherwise null.
+
+    Always null for a player, who never receives a struck event at all and sees
+    a rewritten one as its corrected text and nothing more (#424)."""
+
+    original_summary: str | None = None
+    """GM viewers only: what the model wrote, on a ``rewritten`` row."""
 
 
 class SessionEventLogResponse(BaseModel):
@@ -271,4 +296,64 @@ class SummarisationRunResponse(BaseModel):
     speaker_legend: list | None
     beats: list[SessionBeatResponse]
 
+    recomposed_from_run_id: uuid.UUID | None = None
+    """The run a GM corrected to make this one (#424); null for a pipeline run.
+    A recomposed run re-ran only the compose step, over a copy of that run's
+    beats with the corrections applied."""
+
+    corrected_by_id: uuid.UUID | None = None
+    """Who asked for the recompose. Null on pipeline runs."""
+
+    previous_summary: str | None = None
+    """The session summary this run replaced, hand edits included, which
+    ``restore-previous-summary`` can put back. Null on pipeline runs."""
+
     model_config = {"from_attributes": True}
+
+
+# ── Correcting a summary's events (#424) ─────────────────────────────────────
+
+# One beat is one sentence. Generous enough for a GM who needs a clause more
+# than the model used; small enough that a correction cannot become a place to
+# paste a paragraph of new plot the transcript never supported.
+MAX_REWRITE_CHARS = 500
+
+
+class BeatCorrection(BaseModel):
+    """One GM correction to one beat of a run."""
+
+    beat_id: uuid.UUID
+    action: Literal["strike", "rewrite"]
+    summary: str | None = None
+    """The corrected text, for ``rewrite``; must be absent for ``strike``.
+    Checked in the service rather than here, so the refusal is one readable
+    sentence instead of a validation trace."""
+
+
+class RecomposeRequest(BaseModel):
+    """``POST .../summarisation-runs/{run_id}/recompose``.
+
+    An empty list is a plain regenerate: the same beats, composed again.
+    """
+
+    corrections: list[BeatCorrection] = Field(default_factory=list, max_length=1000)
+
+
+class SummaryRecomposeStatusResponse(BaseModel):
+    """Where a session's summary recompose job is (#424)."""
+
+    status: Literal["pending", "done", "failed"] | None = None
+    """Null when no recompose was ever asked for."""
+
+    error: str | None = None
+    """Why the last job failed. The summary on the session is untouched when it
+    does, so this is the only place the failure is visible — which is the
+    point of keeping it."""
+
+    requested_at: datetime | None = None
+    run_id: uuid.UUID | None = None
+    """The run the last successful job wrote."""
+
+    stale: bool = False
+    """``pending`` for longer than a job can plausibly take. The backend will
+    accept a new request over it, so a client may offer one."""

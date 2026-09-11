@@ -38,8 +38,10 @@ from app.models.session_attendance import RsvpStatus
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session_beat import (
+    RecomposeRequest,
     SessionEventLogResponse,
     SummarisationRunResponse,
+    SummaryRecomposeStatusResponse,
 )
 from app.schemas.transcript_qa import SpeakerTranscriptStats
 from app.schemas.session import (
@@ -75,6 +77,7 @@ from app.services import (
     session_note_service,
     session_service,
     settings_service,
+    summary_recompose_service,
     transcript_qa_service,
 )
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
@@ -1658,6 +1661,7 @@ async def get_latest_summarisation_run(
 )
 async def get_session_event_log(
     session_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
     db: AsyncSession = Depends(get_db),
 ) -> SessionEventLogResponse:
@@ -1688,8 +1692,208 @@ async def get_session_event_log(
     failed validation. "No log" is a fact about the session, not an error, and a
     client that has to catch a rejection to learn it ends up unable to tell it
     from a request that went wrong.
+
+    **After a GM's corrections (#424) the audience matters once more.** A
+    player gets the corrected text of a rewritten event and never a struck one;
+    a GM gets struck events marked as such and the original wording of
+    rewritten ones, so what they changed stays visible to the person who
+    changed it. Same endpoint, same authorisation — only what is rendered
+    differs, decided by role here rather than by a second route.
     """
-    return await session_beat_service.latest_event_log(db, session.id)
+    is_gm = bool(
+        await db.scalar(
+            select(CampaignMember).where(
+                CampaignMember.campaign_id == session.campaign_id,
+                CampaignMember.user_id == current_user.id,
+                CampaignMember.role == MemberRole.gm,
+            )
+        )
+    )
+    return await session_beat_service.latest_event_log(db, session.id, is_gm=is_gm)
+
+
+# ── Correcting the events and composing again (#424) ─────────────────────────
+
+
+@router.post(
+    "/sessions/{session_id}/summarisation-runs/{run_id}/recompose",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=SummaryRecomposeStatusResponse,
+)
+async def recompose_summary(
+    session_id: uuid.UUID,
+    run_id: uuid.UUID,
+    body: RecomposeRequest,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SummaryRecomposeStatusResponse:
+    """Correct a run's events and compose the summary again from them (GM only).
+
+    Returns 202 at once; a Celery task does the compose, and
+    ``GET /sessions/{id}/summary-recompose`` says when it has finished. The
+    run named here is never changed — the job writes a new run from a copy of
+    its beats, and the summary it replaces is kept on that run.
+
+    409 while another recompose is genuinely in flight. Past
+    ``RECOMPOSE_STALE_AFTER`` a pending job is taken as lost and may be
+    superseded; the old worker, if it ever finishes, sees it was superseded and
+    discards its result.
+
+    **Approval does not block this, deliberately.** It mirrors a hand edit: a GM
+    may edit an approved summary through ``PATCH /sessions/{id}`` without
+    withdrawing approval (#416 — withdrawing is what gets the corrected text
+    reposted to Discord, not what unlocks editing). A regenerate is another way
+    to replace the same text, so refusing it where the text box is allowed
+    would be a rule about the button rather than about the summary.
+    """
+    from app.tasks.reminder_tasks import recompose_session_summary as recompose_task
+
+    run = await session_beat_service.get_run(db, session.id, run_id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="That summarisation run does not belong to this session.",
+        )
+    if summary_recompose_service.is_in_flight(session):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The summary is already being regenerated for this session.",
+        )
+
+    corrections = [
+        summary_recompose_service.Correction.from_payload(item)
+        for item in body.corrections
+    ]
+    try:
+        # Validated here, against the run, so a bad request is refused now
+        # rather than queued and failed. The task applies them again.
+        summary_recompose_service.apply_corrections(list(run.beats), corrections)
+    except summary_recompose_service.CorrectionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    # Which run the job expects still to be newest when it finishes; anything
+    # newer means the session was summarised again meanwhile.
+    expected_latest = await session_beat_service.latest_run_id(db, session.id)
+    requested_at = summary_recompose_service.mark_pending(session)
+    await audit_service.log_event(
+        db,
+        event="session.summary_recompose_requested",
+        # Counts only: the corrections are session content.
+        description=(
+            f"Summary regenerate requested for session "
+            f"{session.title or 'Untitled'} ({session_id}) with "
+            f"{len(corrections)} correction(s)"
+        ),
+        actor_id=current_user.id,
+        campaign_id=session.campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    await db.commit()
+
+    # Status written before the enqueue, and repaired if the enqueue fails —
+    # the lore generator's order, for its reason (#413): the other order races
+    # the worker.
+    try:
+        recompose_task.delay(
+            str(session.id),
+            str(run.id),
+            [correction.as_payload() for correction in corrections],
+            str(current_user.id),
+            requested_at.isoformat(),
+            str(expected_latest) if expected_latest else None,
+        )
+    except Exception as exc:
+        summary_recompose_service.mark_failed(
+            session,
+            "Could not queue the regenerate — the task broker was unreachable. "
+            "Nothing was changed; try again.",
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Could not queue the regenerate right now — the task broker is "
+                "unreachable. Nothing was changed; try again shortly."
+            ),
+        ) from exc
+
+    return SummaryRecomposeStatusResponse(
+        **summary_recompose_service.status_payload(session)
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/summary-recompose",
+    response_model=SummaryRecomposeStatusResponse,
+)
+async def get_summary_recompose_status(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+) -> SummaryRecomposeStatusResponse:
+    """Where this session's summary recompose job is (GM only, #424).
+
+    Its own endpoint rather than fields on ``SessionResponse`` (where the lore
+    run's status lives) because the job is GM-only and its error can quote a
+    provider's reply, while ``SessionResponse`` is read by every member. The
+    page polls this while ``status`` is ``pending``.
+    """
+    return SummaryRecomposeStatusResponse(
+        **summary_recompose_service.status_payload(session)
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/summarisation-runs/{run_id}/restore-previous-summary",
+    status_code=status.HTTP_200_OK,
+)
+async def restore_previous_summary(
+    session_id: uuid.UUID,
+    run_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Put back the summary a recompose replaced (GM only, #424).
+
+    The way back that #401 asks every replacement of a GM's text to have. The
+    run is not changed. Same approval rule as the recompose itself: none.
+
+    404 when *run_id* kept no earlier summary — every pipeline run, and any
+    other session's run. 409 while a recompose is in flight, which would
+    otherwise overwrite what this restores moments later.
+    """
+    run = await session_beat_service.get_run(db, session.id, run_id)
+    if run is None or run.previous_summary is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="There is no earlier summary to restore for this run.",
+        )
+    if summary_recompose_service.is_in_flight(session):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The summary is being regenerated — wait for that to finish "
+                "before restoring the one from before."
+            ),
+        )
+    await audit_service.log_event(
+        db,
+        event="session.summary_restored",
+        description=(
+            f"Summary from before a regenerate restored for session "
+            f"{session.title or 'Untitled'} ({session_id})"
+        ),
+        actor_id=current_user.id,
+        campaign_id=session.campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    await summary_recompose_service.restore_previous_summary(db, session, run)
+    return {"detail": "The summary from before was restored."}
 
 
 @router.get(

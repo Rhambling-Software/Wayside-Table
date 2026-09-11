@@ -40,6 +40,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -52,6 +53,11 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+# What a GM can have done to a beat before it was composed again (#424). The
+# CHECK on ``session_beats.gm_action`` spells the same two values.
+GM_ACTION_STRUCK = "struck"
+GM_ACTION_REWRITTEN = "rewritten"
 
 
 class SummarisationRun(Base):
@@ -296,6 +302,40 @@ class SummarisationRun(Base):
     convention :attr:`hallucination_drops` set.
     """
 
+    recomposed_from_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("summarisation_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    """The run a GM corrected to produce this one (#424), or NULL for a run the
+    pipeline made from the transcript.
+
+    A recomposed run never re-extracts: its beats are the source run's, copied,
+    with the GM's strikes and rewrites applied, and only the compose step ran
+    again. The source is left exactly as the model produced it, so this pointer
+    is what pairs the model's reading with the GM's verdict on it.
+    """
+
+    corrected_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    """The GM who asked for the recompose (#424). NULL on every pipeline run."""
+
+    previous_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The session summary this run replaced, whoever wrote it (#424).
+
+    A regenerate replaces hand edits along with the model's prose, and #401 is
+    the record of what happens when something a GM wrote disappears with no way
+    back. This is the way back: ``restore-previous-summary`` puts it on the
+    session again. NULL on pipeline runs, which never kept one.
+
+    The one place summary prose is stored on this table, deliberately and only
+    for this purpose — see :attr:`unsupported_sentences` for why the table
+    otherwise keeps counts, never text.
+    """
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         # clock_timestamp(), not now(): now() is transaction-start time, so two
@@ -389,6 +429,28 @@ class SessionBeat(Base):
     fixed for it.
     """
 
+    gm_action: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """What a GM did to this beat before it was composed (#424): ``struck``
+    (kept out of the prose), ``rewritten`` (its ``summary`` is now the GM's
+    text), or NULL for a beat as the model extracted it.
+
+    Only ever set on a *recomposed* run's copy. The run the model produced is
+    never edited, so a beat with this set always has a counterpart without it on
+    the run named by ``SummarisationRun.recomposed_from_run_id``.
+
+    A rewritten beat is narrated even if the original failed validation: the GM
+    vouches for it. Its ``problems`` stay as the validator wrote them, so the
+    record still says what the machine concluded.
+    """
+
+    gm_original_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The model's wording of this beat, kept whenever :attr:`gm_action` is set.
+
+    For a rewritten beat it is what the GM replaced; for a struck one it is the
+    text that was struck. Either way the model's claim and the GM's verdict sit
+    on one row, which is also the labelled false-event data #586 wants.
+    """
+
     run: Mapped["SummarisationRun"] = relationship(back_populates="beats")
 
     @property
@@ -396,6 +458,10 @@ class SessionBeat(Base):
         return not self.problems
 
     __table_args__ = (
+        CheckConstraint(
+            "gm_action IN ('struck', 'rewritten')",
+            name="ck_session_beats_gm_action",
+        ),
         Index("ix_session_beats_run", "run_id", "t_start"),
         # Finding every beat that failed, across a campaign's sessions, is the
         # accuracy-over-time query #333 asks for; without this it is a scan.
