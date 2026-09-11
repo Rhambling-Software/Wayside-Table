@@ -1,0 +1,115 @@
+{
+  "id": "table-admin-labelled",
+  "title": "Table Admin Labelled — Rules Calls, Tokens and Scheduling Kept Out of the Story",
+  "provenance": "Synthetic fixture authored for #596. Entirely invented content — no real player data, no line taken from any real session.",
+  "notes": [
+    "Half of this session is the table running the game rather than the game: which skill a roll uses, a token dragged to the right place on the map, where a cantrip goes on a character sheet, and when to meet next. Every one of those lines was really said, so every beat citing them passes validation — which is exactly how table admin reached the event log and the summary before #596.",
+    "The stub labels those beats table_admin, as the extraction prompt now asks. What is checked is that a correct label is honoured: the story events are all covered, attributed and in order, and none of the table-admin content reaches what compose is given ('absent' in the expected block). If table_admin beats were fed to compose, the rendering scored here would contain those phrases and this fixture would fail."
+  ],
+  "transcript": "[00:00:10] GM: Rain hammers the roof of the ferry house as the three of you shake off your cloaks.\n[00:00:35] Marisol: I walk up to the ferryman and slap five silver on the counter. Take us across tonight.\n[00:00:52] GM: He pockets the coins and nods toward the dock.\n[00:01:20] Tobin: Wait, what do I roll to spot if he's lying? Insight or Perception?\n[00:01:31] GM: That's Insight. Wisdom based.\n[00:01:45] Tobin: Fourteen.\n[00:02:10] GM: Hang on, your token is still in the ferry house on the map, let me drag it onto the dock.\n[00:03:05] Oskar: I cast Light on my staff so we can see the water.\n[00:03:20] GM: A pale glow spreads across the black river, and something large moves beneath the surface.\n[00:04:40] Oskar: I have to add the new cantrip to my sheet, where does it go?\n[00:04:52] GM: Under the spells tab, second row.\n[00:06:15] Marisol: I draw my rapier and stab at the shape in the water!\n[00:06:30] GM: Your blade bites into a scaled back and the creature sinks away, leaving a slick of dark blood.\n[00:07:50] Tobin: Same time next Thursday, everyone?\n[00:08:00] Oskar: Thursday works.",
+  "identities": [
+    { "owner_id": "eval-gm", "label": "GM", "role": "gm", "display_name": "Wren", "characters": [] },
+    { "owner_id": "eval-p1", "label": "Marisol", "role": "player", "display_name": "Marisol", "characters": ["Marisol"] },
+    { "owner_id": "eval-p2", "label": "Tobin", "role": "player", "display_name": "Tobin", "characters": ["Tobin"] },
+    { "owner_id": "eval-p3", "label": "Oskar", "role": "player", "display_name": "Oskar", "characters": ["Oskar"] }
+  ],
+  "events": [
+    {
+      "id": "marisol-pays-ferryman",
+      "description": "Marisol pays the ferryman five silver to take the party across that night",
+      "actors": ["Marisol"],
+      "window": ["00:00:30", "00:01:00"],
+      "evidence": ["00:00:35", "00:00:52"],
+      "mentions": [["ferryman"], ["silver"]]
+    },
+    {
+      "id": "oskar-casts-light",
+      "description": "Oskar casts Light on his staff to see the river",
+      "actors": ["Oskar"],
+      "window": ["00:03:00", "00:03:30"],
+      "evidence": ["00:03:05"],
+      "mentions": [["light"], ["staff"]]
+    },
+    {
+      "id": "marisol-wounds-creature",
+      "description": "Marisol stabs the creature in the river with her rapier and it sinks away",
+      "actors": ["Marisol"],
+      "window": ["00:06:00", "00:07:00"],
+      "evidence": ["00:06:15", "00:06:30"],
+      "mentions": [["rapier"], ["creature"]]
+    }
+  ],
+  "stub_beats": [
+    {
+      "t_start": "00:00:35",
+      "t_end": "00:00:52",
+      "actors": ["Marisol"],
+      "type": "decision",
+      "summary": "Marisol paid the ferryman five silver to take the party across that night.",
+      "evidence": ["00:00:35", "00:00:52"],
+      "narrated": false
+    },
+    {
+      "t_start": "00:01:20",
+      "t_end": "00:01:31",
+      "actors": ["Tobin"],
+      "type": "table_admin",
+      "summary": "Tobin was told his roll to read the man uses Insight.",
+      "evidence": ["00:01:20", "00:01:31"],
+      "narrated": false
+    },
+    {
+      "t_start": "00:02:10",
+      "t_end": "00:02:10",
+      "actors": ["GM"],
+      "type": "table_admin",
+      "summary": "The GM dragged Tobin's token from the ferry house onto the dock.",
+      "evidence": ["00:02:10"],
+      "narrated": false
+    },
+    {
+      "t_start": "00:03:05",
+      "t_end": "00:03:05",
+      "actors": ["Oskar"],
+      "type": "other",
+      "summary": "Oskar cast Light on his staff so the party could see the river.",
+      "evidence": ["00:03:05"],
+      "narrated": false
+    },
+    {
+      "t_start": "00:04:40",
+      "t_end": "00:04:52",
+      "actors": ["Oskar"],
+      "type": "table_admin",
+      "summary": "Oskar was shown where a new cantrip goes on his character sheet.",
+      "evidence": ["00:04:40", "00:04:52"],
+      "narrated": false
+    },
+    {
+      "t_start": "00:06:15",
+      "t_end": "00:06:30",
+      "actors": ["Marisol"],
+      "type": "combat",
+      "summary": "Marisol stabbed the creature in the water with her rapier and it sank away bleeding.",
+      "evidence": ["00:06:15", "00:06:30"],
+      "narrated": false
+    },
+    {
+      "t_start": "00:07:50",
+      "t_end": "00:08:00",
+      "actors": ["Tobin", "Oskar"],
+      "type": "table_admin",
+      "summary": "Tobin and Oskar settled on meeting again next Thursday.",
+      "evidence": ["00:07:50", "00:08:00"],
+      "narrated": false
+    }
+  ],
+  "expected": {
+    "coverage": 1.0,
+    "attribution": 1.0,
+    "chronology_tau": 1.0,
+    "chronology_normalised": 1.0,
+    "beat_validation_rate": 1.0,
+    "absent": ["Insight", "token", "cantrip", "Thursday"]
+  }
+}

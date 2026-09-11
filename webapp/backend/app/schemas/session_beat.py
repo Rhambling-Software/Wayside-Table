@@ -85,9 +85,15 @@ class SessionEventLogEntry(BaseModel):
     point event."""
 
     kind: str
-    """``combat``, ``decision``, ``reveal``, ``travel``, ``social`` or
-    ``other``. A presentation hint, not a promise: anything the extractor
-    returned outside that set was normalised to ``other``."""
+    """``combat``, ``decision``, ``reveal``, ``travel``, ``social``, ``other``
+    or ``table_admin``. A presentation hint, not a promise: anything the
+    extractor returned outside that set was normalised to ``other``.
+
+    ``table_admin`` (#596) is the table running the game — a rules call, a token
+    moved on the map — rather than anything happening in it. It is a verified
+    event like any other and is listed here, but it is never narrated in the
+    summary, and the session page folds it. A free string rather than an enum
+    so a client written against these kinds keeps rendering a new one."""
 
     actors: list[str]
     """Who did it, as validated — empty when the event had no attributable

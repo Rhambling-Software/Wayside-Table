@@ -228,6 +228,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   many duplicates deduplication removed as `beats_collapsed` (migration
   `8d9e0f1a2b3c`, which also adds `hook_dropped`).
 
+- **[webapp] The GM running the table is no longer written up as the story**
+  (#596). Replaying a real session, several of the "events" the summariser
+  confirmed were the GM running the game: fixing a character's position on the
+  map, moving another to the upper layer, explaining what a thresher is (twice),
+  asking everyone for their backstories, three on which skill reading a journal
+  needed, and three on adding a skill to a character sheet. Each one passed the
+  checks, because the GM really did say it, so they filled up the event list,
+  took places among the thirty events the summary is written from, and one
+  reached the prose as "the group received an explanation regarding what a
+  thresher is". Telling the model to leave such lines out had not worked on
+  that model, so now it labels them instead, as *table admin*, and the label
+  does the rest: table admin is never written into the summary and never counts
+  against it, and in "Everything that happened" it sits behind one quiet line —
+  "9 table-admin notes" — that opens them in place, each marked as such. A line
+  the model labels as table admin by mistake is therefore still on the page,
+  one click away, not lost. The same goes for the GM answering a question about
+  something earlier (#584), which is now labelled rather than dropped. Each run
+  also logs how many events *look* like table admin but were not labelled that
+  way, which is how we will know whether a given model is using the label.
+
 - **[webapp] A long session's summary no longer skips the start of the session**
   (#589). The cap added in #568 keeps the summary to thirty events and picked
   which thirty by kind, preferring reveals, decisions, fights and travel over

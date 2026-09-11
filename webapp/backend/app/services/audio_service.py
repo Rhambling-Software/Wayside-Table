@@ -3564,6 +3564,7 @@ async def _summarise_from_beats(
         identities=identities,
         raw_transcript=raw_transcript,
     )
+    _log_unlabelled_table_admin(validations, identities=identities)
 
     # What the *summary* is written from, which on a long session is a subset of
     # what the run verified (#568). Everything else keeps the full list: the
@@ -3572,14 +3573,18 @@ async def _summarise_from_beats(
     for_compose = beat_service.select_beats_for_compose(validations)
     # Counted on the verified beats either side, because below the cap
     # `for_compose` is the whole list — flagged beats included — and comparing
-    # lengths would read that as a selection having happened.
+    # lengths would read that as a selection having happened. Table admin is
+    # never narrated at any size (#596), so it is not counted as left out.
     selected = sum(1 for result in for_compose if result.ok)
-    if selected < len(valid):
+    narratable = sum(
+        1 for result in valid if result.beat.kind != beat_service.TABLE_ADMIN
+    )
+    if selected < narratable:
         log.info(
             "Summarising from %d of %d verified event(s) — the rest are in the "
             "session's event log, which renders all of them",
             selected,
-            len(valid),
+            narratable,
         )
 
     rendered = beat_service.render_beats_for_compose(for_compose)
@@ -3687,6 +3692,23 @@ def _log_answer_shaped_beats(
         len(findings),
         beat_service.GM_LABEL,
     )
+
+
+def _log_unlabelled_table_admin(validations: list, *, identities: list) -> None:
+    """Say how many verified beats look like table admin but were labelled
+    ``other`` (#596).
+
+    The extraction prompt asks for ``table_admin`` on the table running the
+    game, and whether a given model complies is not something a test can tell
+    us. One line per run, zero included, because zero is the answer we are
+    hoping to read. Changes nothing: see ``beat_service.looks_like_table_admin``
+    for why a regex over a model's sentence may count but not relabel.
+
+    The count only — never a beat's text, which is a sentence about a real
+    session, for the same reason ``_log_answer_shaped_beats`` logs none.
+    """
+    count = len(beat_service.unlabelled_table_admin(validations, identities))
+    log.info("%d beats look like table admin but were labelled other (#596)", count)
 
 
 def _log_unsupported_sentences(

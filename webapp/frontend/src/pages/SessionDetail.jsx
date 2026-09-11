@@ -127,6 +127,11 @@ const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
 // the two costs a rejected click with a clear message, never a duplicate run.
 const LORE_STALE_AFTER_MS = 30 * 60 * 1000;
 
+// The event-log kind for the table running the game rather than the game
+// itself (#596) — `beat_service.TABLE_ADMIN` on the backend. The only kind the
+// log treats differently; every other kind, known or not, is an ordinary row.
+const TABLE_ADMIN_KIND = "table_admin";
+
 /** True when a lore run is in flight but has shown no sign of life in a while.
  *
  * The re-run action used to be hidden for every in-progress state, so a run
@@ -152,6 +157,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [fetchedRun, setFetchedRun] = useState(null);
   const [eventLog, setEventLog] = useState(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   // Provenance is only ever shown to a GM looking at a summary, so with either
   // of those untrue there is nothing to show — a fact about the session on
   // screen rather than a value the fetch has to go back and clear (#182).
@@ -160,6 +166,13 @@ function AudioStatusSection({ session, isGm, onAction }) {
   // there is nothing for a log to be a log of, and an empty list renders
   // nothing at all rather than an empty heading.
   const events = session.summary ? (eventLog?.events ?? []) : [];
+  // The table running the game rather than the game (#596): a rules call, a
+  // token moved on the map, "what do you do?". Verified, so listed, but folded
+  // behind one quiet line — they are not what the session was about, and
+  // unfolded they read as if they were. Matched on this one kind only, so a
+  // kind this build has never heard of renders as an ordinary row.
+  const adminCount = events.filter((event) => event.kind === TABLE_ADMIN_KIND).length;
+  const storyCount = events.length - adminCount;
 
   // The run behind the current summary, for its provenance (#358). GM-only —
   // the endpoint is, because a failed beat can quote transcript content — and
@@ -569,31 +582,64 @@ function AudioStatusSection({ session, isGm, onAction }) {
             className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
           >
             <span aria-hidden="true">{logOpen ? "▾" : "▸"}</span>
-            Everything that happened ({events.length}{" "}
-            {events.length === 1 ? "event" : "events"})
+            Everything that happened ({storyCount}{" "}
+            {storyCount === 1 ? "event" : "events"})
           </button>
           {logOpen && (
-            <ol className="mt-2 space-y-1.5">
-              {events.map((event, index) => (
-                <li
-                  key={`${event.timestamp}-${index}`}
-                  className="flex gap-3 text-sm"
+            <>
+              {/* One quiet line for the table admin (#596), above the rows so
+                  it is seen before the list is scrolled. Opening it puts each
+                  note back in its own place in the timeline rather than in a
+                  separate list, because "the GM moved my token" is only
+                  meaningful next to what happened either side of it. */}
+              {adminCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setAdminOpen((open) => !open)}
+                  aria-expanded={adminOpen}
+                  className="mt-2 flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-400 transition"
                 >
-                  {/* Monospaced and tabular so the stamps line up into a
-                      column a reader can scan down. */}
-                  <span className="shrink-0 font-mono text-xs tabular-nums text-gray-500 dark:text-gray-500 pt-0.5">
-                    {event.timestamp}
-                  </span>
-                  <span className="text-gray-700 dark:text-gray-300">
-                    <span className="font-medium">
-                      {event.actors?.length ? event.actors.join(", ") : "Unclear"}
-                    </span>
-                    {" — "}
-                    {event.summary}
-                  </span>
-                </li>
-              ))}
-            </ol>
+                  <span aria-hidden="true">{adminOpen ? "▾" : "▸"}</span>
+                  {adminCount} table-admin {adminCount === 1 ? "note" : "notes"}
+                </button>
+              )}
+              <ol className="mt-2 space-y-1.5">
+                {events.map((event, index) => {
+                  const isAdmin = event.kind === TABLE_ADMIN_KIND;
+                  if (isAdmin && !adminOpen) return null;
+                  return (
+                    <li
+                      key={`${event.timestamp}-${index}`}
+                      className={`flex gap-3 text-sm${isAdmin ? " opacity-70" : ""}`}
+                    >
+                      {/* Monospaced and tabular so the stamps line up into a
+                          column a reader can scan down. */}
+                      <span className="shrink-0 font-mono text-xs tabular-nums text-gray-500 dark:text-gray-500 pt-0.5">
+                        {event.timestamp}
+                      </span>
+                      <span
+                        className={
+                          isAdmin
+                            ? "text-gray-500 dark:text-gray-400"
+                            : "text-gray-700 dark:text-gray-300"
+                        }
+                      >
+                        {isAdmin && (
+                          <span className="mr-1.5 rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] uppercase tracking-wide text-gray-500">
+                            table admin
+                          </span>
+                        )}
+                        <span className="font-medium">
+                          {event.actors?.length ? event.actors.join(", ") : "Unclear"}
+                        </span>
+                        {" — "}
+                        {event.summary}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
           )}
         </div>
       )}
