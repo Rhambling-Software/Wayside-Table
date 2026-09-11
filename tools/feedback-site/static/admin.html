@@ -42,6 +42,9 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
 .filters button{background:var(--surface);color:var(--ink);border-color:var(--line)}
 .filters button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .empty{color:var(--ink-2)}
+.srcbadge{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:1px 5px;margin-left:4px;font-weight:500;vertical-align:middle}
+.srcbadge.ext{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
+.filters .lbl{font-family:var(--mono);font-size:12px;color:var(--ink-2);align-self:center}
 </style>
 </head>
 <body>
@@ -55,10 +58,11 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     <button class="secondary" id="forget" hidden>Forget key on this device</button>
     <span class="status" id="status">Enter the admin key.</span>
   </div>
+  <div class="filters" id="srcfilters" hidden></div>
   <div class="filters" id="filters" hidden>
-    <button data-aud="all" class="on">Everyone</button><button data-aud="players">Players</button><button data-aud="gms">GMs</button>
+    <span class="lbl">Round one:</span><button data-aud="all" class="on">Everyone</button><button data-aud="players">Players</button><button data-aud="gms">GMs</button>
   </div>
-  <p class="status">This filter covers round one (players/GMs) only &mdash; round two has its own section below.</p>
+  <p class="status">Link filters both rounds by the link people answered through (your group, or a link you gave to someone else). The players/GMs filter covers round one only.</p>
 
   <h2>Round one &mdash; ratings by concept</h2>
   <div class="tblwrap"><table id="summary"><thead><tr><th>Concept</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th><th>Top-two picks</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
@@ -82,11 +86,29 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     gms:{q1:"Where do you lose time between sessions?",q2:"At the table: glance at vs press; never more than one tap away",q3:"In one room: laptop / tablet / phone, and the shared screen",q4:"Which borrowable pieces matter"}
   };
   var R2_NAMES = {a_find:"A · Book & table — could find what I needed", a_table:"A · Book & table — would use at the table",
-                  b_find:"B · Session first — could find what I needed", b_table:"B · Session first — would use at the table"};
+                  a_wiki:"A · Book & table — the wiki was easy to find my way around",
+                  b_find:"B · Session first — could find what I needed", b_table:"B · Session first — would use at the table",
+                  b_wiki:"B · Session first — the wiki was easy to find my way around"};
   var R2_KEYS = Object.keys(R2_NAMES);
   var R2_CHOICE_LABEL = {a:"A · Book & table", b:"B · Session first", both:"Parts of both"};
   var keyEl = document.getElementById('key'), status = document.getElementById('status');
-  var data = [], aud = 'all';
+  var data = [], aud = 'all', src = 'all';
+  // The server labels every response with the link it came through; older
+  // responses predate labels and all came through the group's link.
+  function srcOf(d){ return d.source || 'group'; }
+  function inSrc(d){ return src === 'all' || srcOf(d) === src; }
+  function srcBadge(d){ var s = srcOf(d); return ' <span class="srcbadge' + (s === 'group' ? '' : ' ext') + '">' + esc(s) + '</span>'; }
+  function renderSources(){
+    var seen = [];
+    data.forEach(function(d){ var s = srcOf(d); if(seen.indexOf(s) < 0) seen.push(s); });
+    if(src !== 'all' && seen.indexOf(src) < 0) src = 'all';
+    var host = document.getElementById('srcfilters');
+    host.innerHTML = '<span class="lbl">Link:</span>' + ['all'].concat(seen).map(function(s){
+      var n = s === 'all' ? data.length : data.filter(function(d){ return srcOf(d) === s; }).length;
+      return '<button data-src="' + esc(s) + '" class="' + (s === src ? 'on' : '') + '">' + (s === 'all' ? 'Every link' : esc(s)) + ' · ' + n + '</button>';
+    }).join('');
+    host.hidden = false;
+  }
   var BASE = location.pathname.replace(/\/admin\/?$/, '');
   try{ var k = localStorage.getItem('qb-feedback-admin'); if(k){ keyEl.value = k; } }catch(e){}
   function setStatus(t, c){ status.textContent = t; status.className = 'status' + (c ? ' ' + c : ''); }
@@ -106,6 +128,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       document.getElementById('forget').hidden = false;
       document.getElementById('filters').hidden = false;
       setStatus(data.length + ' response' + (data.length === 1 ? '' : 's') + ' loaded ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}), 'ok');
+      renderSources();
       render();
       renderRound2();
     }catch(e){ setStatus('Could not reach the server.', 'bad'); }
@@ -113,7 +136,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   function render(){
     // Round one only — round two has its own concept keys and its own
     // section (renderRound2) rather than being mixed into this table.
-    var rows = data.filter(function(d){ return d.audience !== 'round2' && (aud === 'all' || d.audience === aud); });
+    var rows = data.filter(function(d){ return d.audience !== 'round2' && (aud === 'all' || d.audience === aud) && inSrc(d); });
     var tb = document.querySelector('#summary tbody'); tb.innerHTML = '';
     if(!rows.length){ tb.innerHTML = '<tr><td colspan="5" class="empty">No responses' + (aud === 'all' ? '' : ' from ' + aud) + ' yet.</td></tr>'; }
     KEYS.forEach(function(k){
@@ -137,12 +160,12 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       var dl = '';
       KEYS.forEach(function(k){ if(d.comments && d.comments[k]) dl += '<dt>' + k + '</dt><dd>' + esc(d.comments[k]) + '</dd>'; });
       Object.keys(d.answers || {}).forEach(function(q){ dl += '<dt>' + esc(qs[q] || q) + '</dt><dd>' + esc(d.answers[q]) + '</dd>'; });
-      div.innerHTML = '<h3>' + esc(d.name || '(no name)') + ' <span class="meta">· ' + esc(d.audience) + ' · ' + esc((d.receivedAt || '').replace('T', ' ').slice(0, 16)) + '</span></h3><div class="rat">' + rat + '</div>' + (dl ? '<dl>' + dl + '</dl>' : '<p class="empty">Ratings only, no comments.</p>');
+      div.innerHTML = '<h3>' + esc(d.name || '(no name)') + srcBadge(d) + ' <span class="meta">· ' + esc(d.audience) + ' · ' + esc((d.receivedAt || '').replace('T', ' ').slice(0, 16)) + '</span></h3><div class="rat">' + rat + '</div>' + (dl ? '<dl>' + dl + '</dl>' : '<p class="empty">Ratings only, no comments.</p>');
       host.appendChild(div);
     });
   }
   function renderRound2(){
-    var rows = data.filter(function(d){ return d.audience === 'round2'; });
+    var rows = data.filter(function(d){ return d.audience === 'round2' && inSrc(d); });
     var tb = document.querySelector('#r2summary tbody'); tb.innerHTML = '';
     if(!rows.length){ tb.innerHTML = '<tr><td colspan="4" class="empty">No round two responses yet.</td></tr>'; }
     R2_KEYS.forEach(function(k){
@@ -171,7 +194,8 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
       if(d.comments && d.comments.a) dl += '<dt>A &mdash; what worked / didn&#x27;t</dt><dd>' + esc(d.comments.a) + '</dd>';
       if(d.comments && d.comments.b) dl += '<dt>B &mdash; what worked / didn&#x27;t</dt><dd>' + esc(d.comments.b) + '</dd>';
       if(d.answers && d.answers.change) dl += '<dt>One thing to change</dt><dd>' + esc(d.answers.change) + '</dd>';
-      div.innerHTML = '<h3>' + esc(d.name || '(no name)') + ' <span class="meta">· ' + esc(R2_CHOICE_LABEL[d.choice] || d.choice || 'no choice') + ' · ' + esc((d.receivedAt || '').replace('T', ' ').slice(0, 16)) + '</span></h3><div class="rat">' + rat + '</div>' + (dl ? '<dl>' + dl + '</dl>' : '<p class="empty">Ratings only, no comments.</p>');
+      if(d.answers && d.answers.wiki) dl += '<dt>Wanted from the wiki</dt><dd>' + esc(d.answers.wiki) + '</dd>';
+      div.innerHTML = '<h3>' + esc(d.name || '(no name)') + srcBadge(d) + ' <span class="meta">· ' + esc(R2_CHOICE_LABEL[d.choice] || d.choice || 'no choice') + ' · ' + esc((d.receivedAt || '').replace('T', ' ').slice(0, 16)) + '</span></h3><div class="rat">' + rat + '</div>' + (dl ? '<dl>' + dl + '</dl>' : '<p class="empty">Ratings only, no comments.</p>');
       host.appendChild(div);
     });
   }
@@ -179,6 +203,11 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   keyEl.addEventListener('keydown', function(e){ if(e.key === 'Enter') load(); });
   document.getElementById('forget').addEventListener('click', function(){ try{ localStorage.removeItem('qb-feedback-admin'); }catch(e){} keyEl.value=''; setStatus('Forgotten.'); });
   document.querySelectorAll('#filters button').forEach(function(b){ b.addEventListener('click', function(){ aud = b.getAttribute('data-aud'); document.querySelectorAll('#filters button').forEach(function(x){ x.classList.toggle('on', x === b); }); render(); }); });
+  // The link buttons are rebuilt on every load, so listen on their container.
+  document.getElementById('srcfilters').addEventListener('click', function(e){
+    var b = e.target.closest('button[data-src]'); if(!b) return;
+    src = b.getAttribute('data-src'); renderSources(); render(); renderRound2();
+  });
   if(keyEl.value) load();
 })();
 </script>

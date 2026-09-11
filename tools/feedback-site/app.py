@@ -6,10 +6,16 @@ form) with an admin readout and a JSON-file store. It exists so that beta
 testers without accounts can answer, and so the owner (and Claude, over SSH)
 can read the answers directly. Nothing here is part of Quest Board itself.
 
-Keys, both from the environment:
+Keys, from the environment:
 
 - ``SHARE_KEY`` rides on the links given to testers (``?k=…``). It gates
   writing. Without it the pages still render, but cannot save.
+- ``SHARE_KEYS`` (optional) adds more share keys, each with a label:
+  ``external:<key>,coworkers:<key>``. Every response records the label of the
+  key that saved it as ``source``, set by the server, so answers that came
+  through different links can be told apart and nobody can relabel their own.
+  Responses saved through ``SHARE_KEY`` are labelled ``group``, and so is every
+  response from before labels existed, when it was the only key.
 - ``ADMIN_KEY`` gates reading everything back (the admin page, the JSON list,
   the CSV export).
 
@@ -40,6 +46,41 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC_DIR = Path(__file__).parent / "static"
 SHARE_KEY = os.environ.get("SHARE_KEY", "")
 ADMIN_KEY = os.environ.get("ADMIN_KEY", "")
+
+# Which link a response came through is decided by the server from the key
+# that matched, never by anything the respondent sends. SHARE_KEY keeps the
+# label "group", so the links already sent keep working and keep meaning what
+# they meant.
+LEGACY_SOURCE = "group"
+_SOURCE_RE = re.compile(r"^[a-z0-9_-]{1,20}$")
+
+
+def _parse_share_keys(legacy: str, labelled: str) -> dict[str, str]:
+    """Map each share key to the label of its link. A malformed entry stops the app.
+
+    Failing at start-up is deliberate. A mistyped entry that was skipped instead
+    would leave its link refusing every respondent with a 403, which looks like
+    the respondent's mistake rather than a setting to fix. The messages never
+    repeat any part of an entry, because an entry may be a bare key.
+    """
+    keys: dict[str, str] = {}
+    if legacy:
+        keys[legacy] = LEGACY_SOURCE
+    for entry in filter(None, (e.strip() for e in labelled.split(","))):
+        label, sep, key = entry.partition(":")
+        label, key = label.strip(), key.strip()
+        if not sep or not key or not _SOURCE_RE.match(label):
+            raise ValueError(
+                "SHARE_KEYS entries must be label:key, with a label of lowercase "
+                "letters, digits, - or _ (up to 20)"
+            )
+        if key in keys:
+            raise ValueError(f"SHARE_KEYS reuses a key already labelled {keys[key]!r}")
+        keys[key] = label
+    return keys
+
+
+SHARE_KEYS = _parse_share_keys(SHARE_KEY, os.environ.get("SHARE_KEYS", ""))
 AUDIENCES = ("players", "gms", "round2")
 CONCEPTS = ("C0", "C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
@@ -110,8 +151,19 @@ def _check(key: str | None, expected: str, what: str) -> None:
         raise HTTPException(403, f"{what} key is missing or wrong")
 
 
-def require_share(key: str | None) -> None:
-    _check(key, SHARE_KEY, "Share")
+def require_share(key: str | None) -> str:
+    """Check a share key and return the label of the link it belongs to."""
+    if not SHARE_KEYS:
+        raise HTTPException(503, "Share key is not configured on the server")
+    label = None
+    for known, known_label in SHARE_KEYS.items():
+        # Compare against every key rather than stopping at the first match, so
+        # the time taken says nothing about which key a guess was near.
+        if key and secrets.compare_digest(key, known):
+            label = known_label
+    if label is None:
+        raise HTTPException(403, "Share key is missing or wrong")
+    return label
 
 
 def require_admin(header_key: str | None, query_key: str | None) -> None:
@@ -149,6 +201,10 @@ class ResponseDoc(BaseModel):
     choice: str | None = None
     updatedAt: str | None = None
     version: int = 2
+    # Which link saved this response ("group", "external", …). The server sets
+    # it from the matching share key on every write and overwrites anything the
+    # client sent, so a respondent cannot relabel their own answers.
+    source: str | None = None
 
     @field_validator("audience")
     @classmethod
@@ -313,7 +369,7 @@ async def write_one(
     audience: str, rid: str, doc: ResponseDoc, request: Request,
     x_share_key: str | None = Header(default=None),
 ) -> dict:
-    require_share(x_share_key)
+    source = require_share(x_share_key)
     rate_limit(request)
     if doc.audience != audience:
         raise HTTPException(400, "audience mismatch")
@@ -330,6 +386,9 @@ async def write_one(
             existing = {}
     record = doc.model_dump()
     record["id"] = rid
+    # The latest link wins: someone who answered through one link and edits
+    # through another is counted under the one they used last.
+    record["source"] = source
     record["firstSeenAt"] = existing.get("firstSeenAt", now)
     record["receivedAt"] = now
     tmp = p.with_suffix(".json.tmp")
@@ -343,7 +402,9 @@ async def read_all(
     x_admin_key: str | None = Header(default=None), key: str | None = Query(default=None)
 ) -> JSONResponse:
     require_admin(x_admin_key, key)
-    return JSONResponse(_load_all())
+    # Responses saved before labelled keys existed carry no source. They all
+    # came through the one key there was, which is now the "group" key.
+    return JSONResponse([{**d, "source": d.get("source") or LEGACY_SOURCE} for d in _load_all()])
 
 
 @app.get("/api/export.csv")
@@ -358,13 +419,14 @@ async def export_csv(
     # appended at the end and left blank on round-one rows (and vice versa).
     w.writerow(["audience", "name", "received_at", *[f"rating_{c}" for c in CONCEPTS],
                 "top_picks", *[f"comment_{c}" for c in CONCEPTS], "q1", "q2", "q3", "q4",
-                "choice", *[f"rating_{k}" for k in ROUND2_RATINGS], "comment_a", "comment_b", "round2_change", "round2_wiki"])
+                "choice", *[f"rating_{k}" for k in ROUND2_RATINGS], "comment_a", "comment_b", "round2_change", "round2_wiki", "source"])
     for d in _load_all():
         r, c, a = d.get("ratings", {}), d.get("comments", {}), d.get("answers", {})
         w.writerow([d.get("audience"), d.get("name"), d.get("receivedAt"),
                     *[r.get(k, "") for k in CONCEPTS], " ".join(d.get("top", [])),
                     *[c.get(k, "") for k in CONCEPTS], a.get("q1", ""), a.get("q2", ""), a.get("q3", ""), a.get("q4", ""),
                     d.get("choice") or "", *[r.get(k, "") for k in ROUND2_RATINGS],
-                    c.get("a", ""), c.get("b", ""), a.get("change", ""), a.get("wiki", "")])
+                    c.get("a", ""), c.get("b", ""), a.get("change", ""), a.get("wiki", ""),
+                    d.get("source") or LEGACY_SOURCE])
     return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": "attachment; filename=quest-board-feedback.csv"})

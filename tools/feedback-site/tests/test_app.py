@@ -47,6 +47,24 @@ def admin_headers():
     return {"X-Admin-Key": ADMIN_KEY}
 
 
+EXTERNAL_KEY = "test-external-key"
+
+
+@pytest.fixture()
+def labelled_client(tmp_path, monkeypatch):
+    # The owner's group keeps SHARE_KEY; outside reviewers get a second,
+    # labelled key. Both must save, and each response must say which link.
+    monkeypatch.setenv("SHARE_KEY", SHARE_KEY)
+    monkeypatch.setenv("SHARE_KEYS", f"external:{EXTERNAL_KEY}")
+    monkeypatch.setenv("ADMIN_KEY", ADMIN_KEY)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    import app as mod
+
+    importlib.reload(mod)
+    with TestClient(mod.app) as c:
+        yield c
+
+
 # ── round one: unchanged behaviour ──────────────────────────────────────────
 
 def test_round_one_document_still_loads_and_exports(client, app_module):
@@ -212,3 +230,64 @@ def test_every_shared_file_a_mockup_loads_has_a_route(client, app_module):
         assert (mockups / ref).is_file(), f"{ref} is referenced but not in the repo"
         res = client.get(f"/mockups/{ref}")
         assert res.status_code == 200, f"/mockups/{ref} -> {res.status_code}"
+
+
+# ── labelled share keys: telling the group from outside reviewers ──────────
+
+
+def _r2(name, **extra):
+    return {"audience": "round2", "name": name, "choice": "a", **extra}
+
+
+def test_each_share_key_labels_the_responses_it_saves(labelled_client):
+    group = labelled_client.put("/api/responses/round2/grp00001", json=_r2("Gwen"), headers={"X-Share-Key": SHARE_KEY})
+    external = labelled_client.put("/api/responses/round2/ext00001", json=_r2("Olu"), headers={"X-Share-Key": EXTERNAL_KEY})
+    assert group.status_code == 200 and external.status_code == 200
+    rows = labelled_client.get("/api/responses", headers=admin_headers()).json()
+    assert {d["name"]: d["source"] for d in rows} == {"Gwen": "group", "Olu": "external"}
+
+
+def test_a_respondent_cannot_relabel_their_own_answers(labelled_client):
+    # The label comes from the key that saved the answers, never from the body.
+    res = labelled_client.put(
+        "/api/responses/round2/grp00002", json=_r2("Hal", source="external"), headers={"X-Share-Key": SHARE_KEY}
+    )
+    assert res.status_code == 200
+    saved = labelled_client.get("/api/responses/round2/grp00002", headers={"X-Share-Key": SHARE_KEY}).json()
+    assert saved["source"] == "group"
+
+
+def test_an_unknown_share_key_is_still_refused(labelled_client):
+    res = labelled_client.put("/api/responses/round2/bad00001", json=_r2("Ivo"), headers={"X-Share-Key": "not-a-key"})
+    assert res.status_code == 403
+
+
+def test_responses_from_before_labels_read_as_group(labelled_client, tmp_path):
+    # Everything saved before this change came through the only key there was.
+    old = {**_r2("Jo"), "id": "old00001", "receivedAt": "2026-09-10T00:00:00+00:00"}
+    (tmp_path / "round2-old00001.json").write_text(json.dumps(old), encoding="utf-8")
+    rows = labelled_client.get("/api/responses", headers=admin_headers()).json()
+    assert [d["source"] for d in rows if d["name"] == "Jo"] == ["group"]
+    lines = labelled_client.get("/api/export.csv", headers=admin_headers()).text.splitlines()
+    row = next(r for r in lines if ",Jo," in r)
+    assert lines[0].split(",")[-1] == "source" and row.endswith(",group")
+
+
+@pytest.mark.parametrize("bad", ["external", "external:", ":abc", "Has Space:abc", "x:dup,y:dup"])
+def test_a_malformed_share_keys_setting_stops_the_app(monkeypatch, tmp_path, bad):
+    # A skipped entry would leave its link refusing everyone with a 403, which
+    # looks like the respondent's fault. Refuse to start instead, and never
+    # repeat key material in the message.
+    monkeypatch.setenv("SHARE_KEY", SHARE_KEY)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SHARE_KEYS", bad)
+    import app as mod
+
+    try:
+        with pytest.raises(ValueError) as err:
+            importlib.reload(mod)
+        assert "abc" not in str(err.value) and "dup" not in str(err.value)
+    finally:
+        # Leave a working module behind for whichever test imports it next.
+        monkeypatch.setenv("SHARE_KEYS", "")
+        importlib.reload(mod)
