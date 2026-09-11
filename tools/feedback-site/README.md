@@ -34,6 +34,16 @@ The page keeps the key on the tester's device after the first visit and strips
 it from the address bar. Without a key the page still renders, but cannot save
 and offers "Copy my answers" instead.
 
+**Sending the link to a different group of people** (outside reviewers, say)
+without mixing their answers with your own group's: add a labelled key to
+`.env`, as `SHARE_KEYS=external:<openssl rand -hex 16>` (comma-separate more
+than one), recreate the container, and send them the same URL with that key
+instead. Every response records the label of the key that saved it, set by
+the server rather than the page, so nobody can relabel their own answers.
+Responses through `SHARE_KEY`, including every one saved before labels
+existed, read as `group`. Removing a labelled key later switches that one
+link off without touching the others.
+
 The two round-two mockups themselves need **no key at all** — they are static
 pages at `/mockups/a` and `/mockups/b`, meant to be opened in their own tab
 (the CSP's `frame-ancestors 'none'` means they can never be iframed) by
@@ -45,9 +55,11 @@ the reaction form is gated by the share key, same as round one.
 - **In a browser:** `https://<host>/admin`, paste the admin key. Round one:
   ratings by concept (count, average, distribution, top-two picks), a filter
   by audience, every response in full. Round two: A-vs-B preference counts,
-  the two ratings per mockup (count, average, distribution), and every
+  the three ratings per mockup (count, average, distribution), and every
   response in full — in its own section, so it never mixes with round one's
-  view. One CSV download covers both rounds (see below).
+  view. A link filter above both sections narrows everything to one link
+  (`group`, `external`, …), and each response carries its link as a badge.
+  One CSV download covers both rounds (see below).
 - **From a shell on the host:** every response is one file in the volume.
 
   ```sh
@@ -61,10 +73,11 @@ the reaction form is gated by the share key, same as round one.
   come back together, distinguished by the `audience` field
   (`players`/`gms`/`round2`); the CSV keeps round one's original columns in
   their original order and appends round two's columns
-  (`choice`, `rating_a_find`, `rating_a_table`, `rating_b_find`,
-  `rating_b_table`, `comment_a`, `comment_b`, `round2_change`) at the end, so
-  a script or spreadsheet already reading round one by column position is
-  unaffected.
+  (`choice`, `rating_a_find`, `rating_a_table`, `rating_a_wiki`,
+  `rating_b_find`, `rating_b_table`, `rating_b_wiki`, `comment_a`,
+  `comment_b`, `round2_change`, `round2_wiki`) at the end, then `source`, the
+  link each response came through, last of all. A script or spreadsheet
+  already reading round one by column position is unaffected.
 
 ## What it stores
 
