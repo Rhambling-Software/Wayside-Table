@@ -193,6 +193,29 @@ export const fetchLatestSummarisationRun = (sessionId) =>
 export const fetchSessionEventLog = (sessionId) =>
   request(`/api/sessions/${sessionId}/event-log`);
 
+// Correct the events behind a summary and compose it again (#424) — GM-only.
+// `corrections` is `[{ beat_id, action: "strike" | "rewrite", summary? }]`; an
+// empty list is a plain regenerate. Answers 202 with the job's status, which is
+// then polled below.
+export const recomposeSummary = (sessionId, runId, corrections) =>
+  request(`/api/sessions/${sessionId}/summarisation-runs/${runId}/recompose`, {
+    method: "POST",
+    body: JSON.stringify({ corrections }),
+  });
+
+// Where the recompose job is: `{ status, error, requested_at, run_id, stale }`.
+// Uncached: this is polled, and the client's short GET cache would otherwise
+// answer every poll inside its TTL with the first "pending" it saw.
+export const fetchSummaryRecomposeStatus = (sessionId) =>
+  request(`/api/sessions/${sessionId}/summary-recompose`, { cache: false });
+
+// Put back the summary a recompose replaced (#424).
+export const restorePreviousSummary = (sessionId, runId) =>
+  request(
+    `/api/sessions/${sessionId}/summarisation-runs/${runId}/restore-previous-summary`,
+    { method: "POST" },
+  );
+
 export const fetchRecordingLive = (sessionId) =>
   request(`/api/sessions/${sessionId}/record/live`);
 

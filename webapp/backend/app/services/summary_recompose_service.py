@@ -1,0 +1,587 @@
+"""Correct the events behind a summary, then compose it again (#424).
+
+Some errors are true to the transcript, so no model and no detector can catch
+them. The GM said "You're in Ironroot Hold", meaning "you were"; the event
+verified, because it was said; every summary since has put the party there. The
+GM is the only party who knows, so the GM can strike an event or rewrite it, and
+have the summary composed again from the corrected list.
+
+Rules this module keeps, all owner-approved:
+
+* **Runs are append-only.** A correction never edits the run the model produced.
+  Regenerating writes a *new* run: a copy of the source's beats with the
+  corrections applied, plus ``recomposed_from_run_id`` and ``corrected_by_id``.
+* **Compose only.** No re-extraction, no transcription. The header is built the
+  way process_audio builds it, with the *source run's* stored speaker legend,
+  and the compose step is ``audio_service.compose_from_validations`` — the same
+  function process_audio calls, not a copy of it.
+* **Every correction keeps the original.** ``gm_action`` plus
+  ``gm_original_summary`` on the copied beat. A rewritten beat is narrated even
+  if it failed validation (the GM vouches for it) and keeps its ``problems``;
+  a struck beat is copied and never reaches compose.
+* **The summary being replaced is kept** on the new run as ``previous_summary``.
+* **A failure leaves ``sessions.summary`` untouched** and is recorded on the
+  session, where the page shows it.
+
+The job's status lives on the session, in the shape the lore run uses (#416):
+a status, an error, and a timestamp the staleness rule reads.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.session import Session
+from app.models.session_beat import (
+    GM_ACTION_REWRITTEN,
+    GM_ACTION_STRUCK,
+    SessionBeat,
+    SummarisationRun,
+)
+from app.schemas.session_beat import MAX_REWRITE_CHARS
+from app.services import beat_service, session_beat_service
+
+log = logging.getLogger(__name__)
+
+STATUS_PENDING = "pending"
+STATUS_DONE = "done"
+STATUS_FAILED = "failed"
+
+ACTION_STRIKE = "strike"
+ACTION_REWRITE = "rewrite"
+
+# How long a recompose may sit at `pending` before a GM may ask again over it.
+#
+# The job is one compose call, at most one retry for dropped events, and — only
+# for a run too long for the context — a condensing pass first. Each prose call
+# is bounded by the provider's prose timeout (10 minutes on a GPU), so two of
+# them is twenty; thirty minutes sits clear of that without leaving a GM staring
+# at a spinner all evening. The same figure as LORE_GENERATION_STALE_AFTER, and
+# twice DRAFT_STALE_AFTER, which guards a single call.
+RECOMPOSE_STALE_AFTER = timedelta(minutes=30)
+
+# Enough of a provider's error to act on, not enough to become a place a
+# provider's whole response body is stored.
+_MAX_ERROR_CHARS = 500
+
+
+class CorrectionError(ValueError):
+    """A correction the request itself makes impossible. Maps to 422."""
+
+
+class RecomposeError(RuntimeError):
+    """The job could not produce a summary. Recorded on the session as failed."""
+
+
+@dataclass(frozen=True)
+class Correction:
+    beat_id: uuid.UUID
+    action: str
+    summary: str | None = None
+
+    @classmethod
+    def from_payload(cls, raw) -> "Correction":
+        """From a request model or from the task's JSON arguments."""
+        get = raw.get if isinstance(raw, dict) else lambda key: getattr(raw, key)
+        return cls(
+            beat_id=uuid.UUID(str(get("beat_id"))),
+            action=get("action"),
+            summary=get("summary"),
+        )
+
+    def as_payload(self) -> dict:
+        """JSON-safe, for the Celery task's arguments."""
+        return {
+            "beat_id": str(self.beat_id),
+            "action": self.action,
+            "summary": self.summary,
+        }
+
+
+# ── Status ────────────────────────────────────────────────────────────────────
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def is_stale(session: Session, *, now: datetime | None = None) -> bool:
+    """Pending for longer than a job can take — safe to supersede."""
+    if session.summary_recompose_status != STATUS_PENDING:
+        return False
+    requested = _aware(session.summary_recompose_requested_at)
+    if requested is None:
+        # A pending row with no stamp is "unknown", read as still running, as
+        # the lore guard reads a run with no progress stamp: refusing costs a
+        # GM one click, guessing the other way pays for a second compose.
+        return False
+    return (now or datetime.now(timezone.utc)) - requested >= RECOMPOSE_STALE_AFTER
+
+
+def is_in_flight(session: Session, *, now: datetime | None = None) -> bool:
+    """A job is pending and not yet stale: a second request must be refused."""
+    return session.summary_recompose_status == STATUS_PENDING and not is_stale(
+        session, now=now
+    )
+
+
+def status_payload(session: Session) -> dict:
+    """What the page polls, as the status response carries it."""
+    return {
+        "status": session.summary_recompose_status,
+        "error": session.summary_recompose_error,
+        "requested_at": session.summary_recompose_requested_at,
+        "run_id": session.summary_recompose_run_id,
+        "stale": is_stale(session),
+    }
+
+
+def mark_pending(session: Session) -> datetime:
+    """Stamp a new job on *session*; returns the stamp, which is its identity."""
+    requested_at = datetime.now(timezone.utc)
+    session.summary_recompose_status = STATUS_PENDING
+    session.summary_recompose_error = None
+    session.summary_recompose_requested_at = requested_at
+    session.summary_recompose_run_id = None
+    return requested_at
+
+
+def mark_failed(session: Session, message: str) -> None:
+    session.summary_recompose_status = STATUS_FAILED
+    session.summary_recompose_error = (message or "")[:_MAX_ERROR_CHARS] or (
+        "The summary could not be regenerated."
+    )
+
+
+# ── Applying corrections ─────────────────────────────────────────────────────
+
+
+def _model_wording(beat: SessionBeat) -> str:
+    """What the model wrote — on a copy of a copy, the first model's words."""
+    return beat.gm_original_summary or beat.summary
+
+
+def apply_corrections(
+    beats: list[SessionBeat], corrections: list[Correction]
+) -> list[SessionBeat]:
+    """Copies of *beats* with *corrections* applied, ready for a new run.
+
+    Pure apart from constructing transient rows: nothing is added to a
+    database session here, so the endpoint can call this to validate a request
+    and the task can call it to build the run, and both get the same answer.
+
+    Raises :class:`CorrectionError` for anything the request makes impossible —
+    a beat that is not this run's, the same beat twice, a rewrite with no text
+    or too much, text on a strike, striking what is already struck, or a set of
+    corrections that leaves nothing to compose.
+    """
+    by_id = {beat.id: beat for beat in beats}
+    seen: set[uuid.UUID] = set()
+    for correction in corrections:
+        if correction.beat_id in seen:
+            raise CorrectionError(
+                "Each event can be corrected once per regenerate — "
+                f"{correction.beat_id} appears more than once."
+            )
+        seen.add(correction.beat_id)
+        beat = by_id.get(correction.beat_id)
+        if beat is None:
+            raise CorrectionError(
+                f"Event {correction.beat_id} is not part of this summarisation run."
+            )
+        if correction.action == ACTION_STRIKE:
+            if correction.summary is not None:
+                raise CorrectionError("A struck event takes no replacement text.")
+            if beat.gm_action == GM_ACTION_STRUCK:
+                raise CorrectionError("That event is already struck.")
+        elif correction.action == ACTION_REWRITE:
+            text = (correction.summary or "").strip()
+            if not text:
+                raise CorrectionError("A corrected event needs its corrected text.")
+            if len(text) > MAX_REWRITE_CHARS:
+                raise CorrectionError(
+                    f"A corrected event is one sentence — keep it under "
+                    f"{MAX_REWRITE_CHARS} characters."
+                )
+        else:  # pragma: no cover — the request schema admits only the two
+            raise CorrectionError(f"Unknown correction {correction.action!r}.")
+
+    wanted = {correction.beat_id: correction for correction in corrections}
+    copies: list[SessionBeat] = []
+    for beat in beats:
+        gm_action = beat.gm_action
+        gm_original = beat.gm_original_summary
+        summary = beat.summary
+        correction = wanted.get(beat.id)
+        if correction is not None:
+            gm_original = _model_wording(beat)
+            if correction.action == ACTION_STRIKE:
+                gm_action = GM_ACTION_STRUCK
+            else:
+                gm_action = GM_ACTION_REWRITTEN
+                summary = correction.summary.strip()
+        copies.append(
+            SessionBeat(
+                t_start=beat.t_start,
+                t_end=beat.t_end,
+                actors=list(beat.actors or []),
+                kind=beat.kind,
+                summary=summary,
+                evidence_seconds=list(beat.evidence_seconds or []),
+                narrated=bool(beat.narrated),
+                # The validator's verdict travels with the copy unchanged. A
+                # rewrite is narrated despite it (rule 6) but does not erase it:
+                # "the model's version failed, and the GM corrected it" is
+                # exactly the pair #586 wants labelled.
+                problems=list(beat.problems or []),
+                repairs=list(beat.repairs or []),
+                gm_action=gm_action,
+                gm_original_summary=gm_original,
+            )
+        )
+
+    narratable = [
+        validation
+        for validation in session_beat_service.narratable_validations(copies)
+        if validation.ok and validation.beat.kind != beat_service.TABLE_ADMIN
+    ]
+    if not narratable:
+        raise CorrectionError(
+            "Nothing would be left to summarise — every event is struck or "
+            "unverified. Correct an event instead of striking it, or keep one."
+        )
+    return copies
+
+
+# ── Composing ─────────────────────────────────────────────────────────────────
+
+
+def identities_from_legend(legend: list | None) -> list:
+    """The source run's stored speaker legend, back as ``SpeakerIdentity``s.
+
+    Stored rather than re-resolved (the run's own reason for keeping it): a
+    member's active character can change (#330), and composing an old session
+    with today's names would describe it with names nobody used at the time.
+
+    ``character_name`` is not stored; the first of ``characters`` stands in for
+    it, which is the active character — what ``resolve_speakers`` picks when no
+    per-session override applies. The legend text only asks *whether* a player
+    has a character, and the critic reads ``characters`` itself, so an override
+    naming a different one changes nothing either reads.
+    """
+    from app.services.speaker_service import SpeakerIdentity
+
+    identities = []
+    for entry in legend or []:
+        characters = tuple(entry.get("characters") or ())
+        identities.append(
+            SpeakerIdentity(
+                owner_id=str(entry.get("owner_id") or ""),
+                label=entry.get("label") or "",
+                role=entry.get("role") or "unknown",
+                display_name=entry.get("display_name") or "",
+                character_name=characters[0] if characters else None,
+                characters=characters,
+            )
+        )
+    return identities
+
+
+async def _compose(
+    db: AsyncSession, session: Session, source: SummarisationRun, copies: list
+):
+    """Compose a summary from *copies* exactly as process_audio would.
+
+    Returns ``(summary, record, model)``. Raises :class:`RecomposeError` when
+    there is nothing to compose with or nothing came back.
+    """
+    from app.services import audio_service, campaign_service, settings_service
+    from app.services.game_system_service import resolve_system_prompt_context
+    from app.services.speaker_service import format_legend
+
+    # The same assembly as process_audio, in the same order (see
+    # reminder_tasks, "campaign = await campaign_service.get_live_campaign").
+    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
+    campaign_name = campaign.name if campaign else "Quest Board"
+    game_system = (
+        await resolve_system_prompt_context(db, campaign) if campaign else None
+    )
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=session.campaign_id)
+    if llm_cfg is None:
+        raise RecomposeError(
+            "No LLM endpoint is configured, so there is nothing to write the "
+            "summary with. An admin can set one under Admin → Bot Settings."
+        )
+
+    identities = identities_from_legend(source.speaker_legend)
+    header = audio_service.summary_header(
+        campaign_name,
+        game_system,
+        session.canonical_names or [],
+        format_legend(identities),
+    )
+
+    # The stretches the source run never read are still unread: the beats are
+    # its beats. Resolved to time ranges the way the beats path resolves them,
+    # from windows over the same compacted transcript under the same header. A
+    # transcript edited since can move the boundaries; an index that no longer
+    # exists is skipped, as it is there.
+    missing_ranges: list[str] = []
+    if source.windows_failed and (session.transcript or "").strip():
+        windows = audio_service.extraction_windows(
+            audio_service.compact_transcript(session.transcript),
+            header,
+            audio_service.resolve_window(llm_cfg.context_tokens),
+        )
+        missing_ranges = [
+            windows[index].range_label
+            for index in source.windows_failed
+            if 0 <= index < len(windows)
+        ]
+
+    record = audio_service.SummarisationRecord(
+        extraction_passes=source.extraction_passes,
+        used_beats=True,
+        # These describe the *beats*, which are the source's — no extraction
+        # ran here, so nothing about them was measured again.
+        schema_degraded=bool(source.schema_degraded),
+        capability_gaps=source.capability_gaps,
+        windows_failed=source.windows_failed,
+        beats_collapsed=source.beats_collapsed,
+        # hallucination_drops / name_snaps / vocabulary_style stay None: this
+        # run did not transcribe, and None is "not measured on this run".
+    )
+    summary = await audio_service.compose_from_validations(
+        session_beat_service.narratable_validations(copies),
+        header=header,
+        identities=identities,
+        target=llm_cfg,
+        record=record,
+        missing_ranges=missing_ranges,
+    )
+    if not (summary or "").strip():
+        raise RecomposeError(
+            "The model returned an empty summary — check the model and endpoint "
+            "configuration."
+        )
+    return summary, record, llm_cfg.model
+
+
+def _persist_run(
+    db: AsyncSession,
+    session: Session,
+    *,
+    source: SummarisationRun,
+    copies: list[SessionBeat],
+    record,
+    model: str | None,
+    corrected_by_id: uuid.UUID | None,
+) -> SummarisationRun:
+    """The new run and its copied beats. The caller flushes and commits."""
+    run = SummarisationRun(
+        session_id=session.id,
+        model=model or None,
+        # As the source stored it: the legend these beats were validated under.
+        speaker_legend=source.speaker_legend,
+        beats_extracted=len(copies),
+        # The validator's verdicts, not the GM's. A rewrite does not make a
+        # failed beat count as a validated one; the rate stays the machine's.
+        beats_valid=sum(1 for beat in copies if not beat.problems),
+        extraction_passes=source.extraction_passes,
+        used_beats=True,
+        unsupported_sentences=int(record.unsupported_sentences or 0),
+        schema_degraded=bool(source.schema_degraded),
+        capability_gaps=source.capability_gaps,
+        truncated=bool(record.truncated),
+        windows_failed=source.windows_failed,
+        beats_collapsed=source.beats_collapsed,
+        hook_dropped=bool(record.hook_dropped),
+        recomposed_from_run_id=source.id,
+        corrected_by_id=corrected_by_id,
+        previous_summary=session.summary,
+    )
+    db.add(run)
+    for copy in copies:
+        copy.run = run
+        db.add(copy)
+    return run
+
+
+async def run_recompose(
+    db: AsyncSession,
+    *,
+    session_id: uuid.UUID,
+    source_run_id: uuid.UUID,
+    corrections: list,
+    corrected_by_id: uuid.UUID | None,
+    requested_at: datetime,
+    expected_latest_run_id: uuid.UUID | None,
+) -> None:
+    """The Celery job's body: compose, and only then write anything.
+
+    Every LLM call happens before a single row is written, so a failure at any
+    point before the final block leaves the session exactly as it was — summary
+    included — apart from the status saying so.
+
+    Two things can make a finished result unwanted, and both are checked under
+    a row lock at the end rather than at the start, because a compose takes
+    minutes:
+
+    * **A newer request superseded this one** — a GM retried over a stale
+      pending job. *requested_at* is this job's identity; if the session now
+      carries a different one, this result is discarded and nothing is written,
+      status included, because the status belongs to the newer job.
+    * **The session was summarised again meanwhile** — an admin reprocess
+      finished. Writing a summary composed from the older run's events over it
+      would quietly undo the reprocess, so the job fails instead and says why.
+    """
+    session = await db.get(Session, session_id)
+    if session is None:
+        log.warning("recompose: session %s no longer exists", session_id)
+        return
+    if _aware(session.summary_recompose_requested_at) != _aware(requested_at):
+        log.info("recompose: session %s — superseded before it started", session_id)
+        return
+
+    try:
+        source = await session_beat_service.get_run(db, session.id, source_run_id)
+        if source is None:
+            raise RecomposeError("That summarisation run no longer exists.")
+        try:
+            copies = apply_corrections(
+                list(source.beats), [Correction.from_payload(c) for c in corrections]
+            )
+        except CorrectionError as exc:
+            raise RecomposeError(str(exc)) from exc
+        summary, record, model = await _compose(db, session, source, copies)
+    except Exception as exc:  # noqa: BLE001 — shown on the page, never swallowed
+        log.warning("recompose: session %s failed: %s", session_id, type(exc).__name__)
+        await _record_failure(
+            db, session_id, requested_at, str(exc) or type(exc).__name__
+        )
+        return
+
+    # ── Everything below writes; nothing below calls a model ────────────────
+    locked = await db.scalar(
+        select(Session)
+        .where(Session.id == session_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked is None:
+        return
+    if _aware(locked.summary_recompose_requested_at) != _aware(requested_at):
+        log.info("recompose: session %s — superseded; result discarded", session_id)
+        return
+    if (
+        await session_beat_service.latest_run_id(db, session_id)
+        != expected_latest_run_id
+    ):
+        mark_failed(
+            locked,
+            "This session was summarised again while the regeneration was "
+            "running, so nothing was changed. Correct the new summary's events "
+            "instead.",
+        )
+        await db.commit()
+        return
+
+    try:
+        async with db.begin_nested():
+            run = _persist_run(
+                db,
+                locked,
+                source=source,
+                copies=copies,
+                record=record,
+                model=model,
+                corrected_by_id=corrected_by_id,
+            )
+            await db.flush()
+            locked.summary = summary
+            # The #403 concurrency token, stamped from the wall clock as the
+            # hand-edit path does, so a GM with the editor open gets a 409
+            # rather than silently overwriting what this just wrote.
+            locked.updated_at = datetime.now(timezone.utc)
+            locked.summary_recompose_status = STATUS_DONE
+            locked.summary_recompose_error = None
+            locked.summary_recompose_run_id = run.id
+            await db.flush()
+    except Exception as exc:  # noqa: BLE001 — the savepoint kept the summary
+        log.warning(
+            "recompose: session %s could not be saved: %s",
+            session_id,
+            type(exc).__name__,
+        )
+        await _record_failure(
+            db, session_id, requested_at, "The regenerated summary could not be saved."
+        )
+        return
+    await db.commit()
+    log.info(
+        "recompose: session %s — run %s from %s, %d beat(s), %d struck, %d rewritten",
+        session_id,
+        run.id,
+        source.id,
+        len(copies),
+        sum(1 for beat in copies if beat.gm_action == GM_ACTION_STRUCK),
+        sum(1 for beat in copies if beat.gm_action == GM_ACTION_REWRITTEN),
+    )
+
+    # A summary changed after the fact, exactly as a hand edit changes it: the
+    # storyline, journal and title suggestions follow it; the once-only side
+    # effects (recap email, lore proposals) do not fire again.
+    await announce_summary_changed(db, locked)
+
+
+async def _record_failure(
+    db: AsyncSession, session_id: uuid.UUID, requested_at: datetime, message: str
+) -> None:
+    """Mark the job failed — unless a newer one has taken its place."""
+    session = await db.scalar(
+        select(Session)
+        .where(Session.id == session_id)
+        .execution_options(populate_existing=True)
+    )
+    if session is None:
+        return
+    if _aware(session.summary_recompose_requested_at) != _aware(requested_at):
+        return
+    mark_failed(session, message)
+    await db.commit()
+
+
+async def announce_summary_changed(db: AsyncSession, session: Session) -> None:
+    """The fan-out a GM's hand edit fires, for a summary changed another way."""
+    from app.services import post_session_tasks
+    from app.services.summary_events import on_session_summary_available
+
+    failed = on_session_summary_available(
+        str(session.id), str(session.campaign_id), first_time=False
+    )
+    await post_session_tasks.record_fanout(
+        db, session.id, first_time=False, failed=failed
+    )
+
+
+async def restore_previous_summary(
+    db: AsyncSession, session: Session, run: SummarisationRun
+) -> None:
+    """Put *run*'s ``previous_summary`` back on *session*.
+
+    The run is not touched: runs are append-only, and the summary being
+    replaced here is the one the regenerate wrote (plus any edits since), which
+    the GM can produce again by regenerating from the same corrected events.
+    """
+    session.summary = run.previous_summary
+    session.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    await announce_summary_changed(db, session)

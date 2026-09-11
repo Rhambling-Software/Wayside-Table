@@ -3566,6 +3566,50 @@ async def _summarise_from_beats(
     )
     _log_unlabelled_table_admin(validations, identities=identities)
 
+    return await compose_from_validations(
+        validations,
+        header=header,
+        identities=identities,
+        target=target,
+        record=record,
+        missing_ranges=missing_ranges,
+    )
+
+
+async def compose_from_validations(
+    validations: list,
+    *,
+    header: str,
+    identities: list,
+    target: LLMConfig,
+    record: "SummarisationRecord | None" = None,
+    missing_ranges: list[str] | None = None,
+) -> str:
+    """Write the summary prose from already-validated beats (#424).
+
+    Everything the beats path does *after* extraction and validation: select
+    what gets narrated, compose, condense first if the list will not fit, guard
+    the empty hook, ask again for dropped events, run the critic, and note any
+    stretch of session the summariser never read.
+
+    Two callers, one step. ``_summarise_from_beats`` hands over what it just
+    extracted; ``summary_recompose_service`` hands over a stored run's beats
+    with a GM's corrections applied. Split out of the former rather than copied
+    for the latter because a copy is exactly how #349's harness came to measure
+    a compose step the product was no longer running (see
+    ``recover_dropped_events``) — and a GM's correction that produced different
+    prose from a different compose would be a second, unmeasured summariser.
+
+    *missing_ranges* are the ``range_label``s of windows nothing was returned
+    for; they become the plain sentence :func:`note_unsummarised_windows` adds.
+    Only ``ok`` entries in *validations* are ever narrated — the caller decides
+    what ``ok`` means, which is how a GM-rewritten beat that failed validation
+    reaches the prose: its caller clears the problems it vouched past.
+    """
+    context_tokens = resolve_window(target.context_tokens)
+    valid = [result for result in validations if result.ok]
+    missing_ranges = list(missing_ranges or [])
+
     # What the *summary* is written from, which on a long session is a subset of
     # what the run verified (#568). Everything else keeps the full list: the
     # record stores every beat, and the event log under the summary renders every
@@ -4171,6 +4215,28 @@ def declare_capability_gaps(
         log.warning("Could not resolve capability gaps for this run: %s", exc)
 
 
+def summary_header(
+    campaign_name: str,
+    game_system: str | None,
+    canonical_names: list[dict] | None,
+    speaker_legend: str,
+) -> str:
+    """The context every summarisation prompt opens with.
+
+    One function because two callers must produce the same bytes: ``summarise``
+    for a session being summarised from its transcript, and a recompose (#424)
+    writing the same session's summary again from corrected beats. A header that
+    differed between them would make "the GM's corrections changed the summary"
+    and "the prompt changed" indistinguishable.
+    """
+    context = campaign_name + (f" ({game_system})" if game_system else "")
+    return (
+        f"Campaign: {context}\n\n"
+        f"{_format_canonical_names_context(canonical_names)}"
+        f"{speaker_legend}"
+    )
+
+
 async def summarise(
     transcript: str,
     campaign_name: str,
@@ -4230,11 +4296,7 @@ async def summarise(
     # Everything that precedes the transcript. Repeated on every window in the
     # chunked path, so each excerpt is read with the same campaign context and
     # the same speaker legend as the whole.
-    header = (
-        f"Campaign: {context}\n\n"
-        f"{_format_canonical_names_context(canonical_names)}"
-        f"{speaker_legend}"
-    )
+    header = summary_header(campaign_name, game_system, canonical_names, speaker_legend)
 
     prompt = (
         f"{header}" f"Transcript:\n{transcript}\n\n" f"Write the session summary now."

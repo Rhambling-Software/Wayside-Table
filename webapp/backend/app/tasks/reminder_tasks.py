@@ -7065,6 +7065,70 @@ async def _persist_summarisation_run(
         )
 
 
+# ── Summary recompose (#424) ──────────────────────────────────────────────────
+
+
+@celery_app.task(name="app.tasks.reminder_tasks.recompose_session_summary")
+def recompose_session_summary(
+    session_id: str,
+    source_run_id: str,
+    corrections: list,
+    corrected_by_id: str | None,
+    requested_at: str,
+    expected_latest_run_id: str | None = None,
+) -> None:
+    """Compose a session's summary again from a run's beats, as a GM corrected
+    them (#424). Queued by ``POST .../summarisation-runs/{run_id}/recompose``.
+
+    Compose only — no extraction, no transcription — so this is one to a few
+    prose calls, not a pipeline. No automatic retry: a failure is recorded on
+    the session and shown to the GM, whose corrections are still on their
+    screen, and a silent second attempt would spend another compose on the same
+    fault. Everything else is in ``summary_recompose_service.run_recompose``.
+    """
+    import asyncio
+
+    asyncio.run(
+        _recompose_session_summary_async(
+            session_id,
+            source_run_id,
+            corrections,
+            corrected_by_id,
+            requested_at,
+            expected_latest_run_id,
+        )
+    )
+
+
+async def _recompose_session_summary_async(
+    session_id: str,
+    source_run_id: str,
+    corrections: list,
+    corrected_by_id: str | None,
+    requested_at: str,
+    expected_latest_run_id: str | None = None,
+) -> None:
+    """The task body, separated so a test can await it on its own session."""
+    import uuid as _uuid
+    from datetime import datetime as _datetime
+
+    from app.database import task_session
+    from app.services import summary_recompose_service
+
+    async with task_session() as db:
+        await summary_recompose_service.run_recompose(
+            db,
+            session_id=_uuid.UUID(session_id),
+            source_run_id=_uuid.UUID(source_run_id),
+            corrections=list(corrections or []),
+            corrected_by_id=_uuid.UUID(corrected_by_id) if corrected_by_id else None,
+            requested_at=_datetime.fromisoformat(requested_at),
+            expected_latest_run_id=(
+                _uuid.UUID(expected_latest_run_id) if expected_latest_run_id else None
+            ),
+        )
+
+
 # ── Stuck-task watchdog (#398) ────────────────────────────────────────────────
 #
 # Four independent pipelines share one failure shape: a row is flipped to an

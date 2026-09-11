@@ -41,10 +41,13 @@ import {
   fetchMyNotes,
   fetchSession,
   fetchSessionEventLog,
+  fetchSummaryRecomposeStatus,
   fetchVotes,
   generateLoreProposals,
+  recomposeSummary,
   removeTimeslot,
   reopenForVoting,
+  restorePreviousSummary,
   retryAudio,
   setAttendance as apiSetAttendance,
   unapproveSessionContent,
@@ -132,6 +135,17 @@ const LORE_STALE_AFTER_MS = 30 * 60 * 1000;
 // log treats differently; every other kind, known or not, is an ordinary row.
 const TABLE_ADMIN_KIND = "table_admin";
 
+// A GM's corrections to the events behind a summary (#424). The regenerate is
+// one compose call, not a pipeline, so a few seconds between polls is plenty.
+const RECOMPOSE_POLL_MS = 3000;
+// MAX_REWRITE_CHARS in schemas/session_beat.py — the backend refuses longer.
+const REWRITE_MAX_CHARS = 500;
+const STRUCK = "struck";
+const REWRITTEN = "rewritten";
+// The per-event actions: present, reachable, and out of the way of reading.
+const QUIET_ACTION =
+  "text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:underline underline-offset-2 transition";
+
 /** True when a lore run is in flight but has shown no sign of life in a while.
  *
  * The re-run action used to be hidden for every in-progress state, so a run
@@ -158,6 +172,17 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [eventLog, setEventLog] = useState(null);
   const [logOpen, setLogOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  // Corrections held on this screen until the GM regenerates (#424), keyed by
+  // beat id: `{ action: "strike" }` or `{ action: "rewrite", summary }`.
+  // Client-side on purpose: nothing is written until a new summary is asked
+  // for, and a regenerate that fails leaves them here to try again.
+  const [corrections, setCorrections] = useState({});
+  const [editingBeat, setEditingBeat] = useState(null);
+  const [editText, setEditText] = useState("");
+  const [recompose, setRecompose] = useState(null);
+  // Bumped when a regenerate or a restore finishes, so the run and the log are
+  // read again even if the new summary happens to read the same as the old.
+  const [logVersion, setLogVersion] = useState(0);
   // Provenance is only ever shown to a GM looking at a summary, so with either
   // of those untrue there is nothing to show — a fact about the session on
   // screen rather than a value the fetch has to go back and clear (#182).
@@ -172,7 +197,24 @@ function AudioStatusSection({ session, isGm, onAction }) {
   // unfolded they read as if they were. Matched on this one kind only, so a
   // kind this build has never heard of renders as an ordinary row.
   const adminCount = events.filter((event) => event.kind === TABLE_ADMIN_KIND).length;
-  const storyCount = events.length - adminCount;
+  // A struck event is shown to its GM, struck through, but it is no longer one
+  // of the session's events, so it is not counted as one (#424).
+  const struckCount = events.filter(
+    (event) => event.kind !== TABLE_ADMIN_KIND && event.gm_action === STRUCK,
+  ).length;
+  const storyCount = events.length - adminCount - struckCount;
+  const correctionCount = Object.keys(corrections).length;
+  // A regenerate still running refuses a second request; a stale one does not,
+  // so the controls come back for it. "Stale" is the backend's call.
+  const recomposeRunning = recompose?.status === "pending" && !recompose?.stale;
+  const canCorrect = isGm && Boolean(eventLog?.run_id) && !recomposeRunning;
+  // The run behind this summary kept the one it replaced, and that is not the
+  // summary already on the page.
+  const canRestore =
+    isGm &&
+    Boolean(summaryRun?.recomposed_from_run_id) &&
+    summaryRun?.previous_summary != null &&
+    summaryRun.previous_summary !== session.summary;
 
   // The run behind the current summary, for its provenance (#358). GM-only —
   // the endpoint is, because a failed beat can quote transcript content — and
@@ -190,7 +232,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [isGm, session.id, session.summary]);
+  }, [isGm, session.id, session.summary, logVersion]);
 
   // Everything that happened, for the disclosure under the summary (#568). The
   // summary is composed from at most 30 events so it stays readable; this is
@@ -217,7 +259,45 @@ function AudioStatusSection({ session, isGm, onAction }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [session.id, session.summary]);
+  }, [session.id, session.summary, logVersion]);
+
+  // Where a regenerate is, for a GM (#424). Read on arrival, so a GM who comes
+  // back while one runs sees it, and so a failure stays on the page until the
+  // next regenerate replaces it — the way a failed lore run does.
+  useEffect(() => {
+    if (!isGm || !session.summary) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const next = await fetchSummaryRecomposeStatus(session.id);
+        if (!cancelled) setRecompose(next || null);
+      } catch {
+        if (!cancelled) setRecompose(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isGm, session.id, session.summary]);
+
+  // While one runs, poll it. Done means a new summary and a new log, and the
+  // corrections that produced them are spent. Failed means the summary was left
+  // alone, so the corrections stay on screen to try again.
+  useEffect(() => {
+    if (!isGm || !recomposeRunning) return undefined;
+    const interval = setInterval(() => {
+      fetchSummaryRecomposeStatus(session.id)
+        .then((next) => {
+          if (next?.status === "done") {
+            setCorrections({});
+            setEditingBeat(null);
+            setLogVersion((version) => version + 1);
+            onAction();
+          }
+          setRecompose(next || null);
+        })
+        .catch(() => {});
+    }, RECOMPOSE_POLL_MS);
+    return () => clearInterval(interval);
+  }, [isGm, recomposeRunning, session.id, onAction]);
 
   // #410/#464 — both editors hold their draft in component state, so leaving
   // discarded it. Compared against what the session actually holds, so merely
@@ -228,7 +308,10 @@ function AudioStatusSection({ session, isGm, onAction }) {
   // sees. The latter needs a data router, which App.jsx now mounts (#464).
   useUnsavedChangesPrompt(
     (editingSummary && summaryDraft !== (session?.summary || "")) ||
-      (editingTranscript && transcriptDraft !== (session?.transcript || ""))
+      (editingTranscript && transcriptDraft !== (session?.transcript || "")) ||
+      // Pending event corrections are unsaved work too (#424): they live only
+      // here until the GM regenerates.
+      correctionCount > 0
   );
 
   const status = session.audio_processing_status;
@@ -306,6 +389,90 @@ function AudioStatusSection({ session, isGm, onAction }) {
       // next edit with no extra bookkeeping here.
       await updateSession(session.id, { [field]: value, expected_updated_at: session.updated_at });
       onDone();
+      onAction();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // ── Correcting the events behind the summary (#424) ────────────────────────
+  const strikeEvent = (beatId) =>
+    setCorrections((current) => ({ ...current, [beatId]: { action: "strike" } }));
+
+  const undoCorrection = (beatId) =>
+    setCorrections((current) => {
+      const next = { ...current };
+      delete next[beatId];
+      return next;
+    });
+
+  const startCorrecting = (event) => {
+    setEditingBeat(event.beat_id);
+    setEditText(corrections[event.beat_id]?.summary ?? event.summary);
+  };
+
+  const saveCorrection = (event) => {
+    const text = editText.trim();
+    setEditingBeat(null);
+    // Saving the wording it already has is not a correction.
+    if (!text || text === event.summary) return;
+    setCorrections((current) => ({
+      ...current,
+      [event.beat_id]: { action: "rewrite", summary: text },
+    }));
+  };
+
+  const handleRegenerate = async () => {
+    // What is replaced (hand edits included), and that it can be had back.
+    // Approval does not block this — it mirrors a hand edit — but the copy
+    // already in Discord will not follow, and the way to repost is the
+    // withdraw action this section already has.
+    const lines = [
+      "Regenerate the summary from the corrected events?",
+      "",
+      "This replaces the current summary, including any edits made by hand. " +
+        "The current summary is kept, and you can restore it afterwards.",
+    ];
+    if (session.content_approved_at) {
+      lines.push(
+        "",
+        "This summary is approved, so the copy already posted to Discord will " +
+          'not change. To repost it, use "Withdraw approval" and then approve ' +
+          "the new summary.",
+      );
+    }
+    if (!confirm(lines.join("\n"))) return;
+    setBusy("recompose");
+    setActionError(null);
+    try {
+      const payload = Object.entries(corrections).map(([beatId, correction]) =>
+        correction.action === "rewrite"
+          ? { beat_id: beatId, action: "rewrite", summary: correction.summary }
+          : { beat_id: beatId, action: "strike" },
+      );
+      setRecompose(await recomposeSummary(session.id, eventLog.run_id, payload));
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRestore = async () => {
+    if (
+      !confirm(
+        "Restore the summary from before it was regenerated? This replaces the " +
+          "current summary, including any edits made to it since.",
+      )
+    )
+      return;
+    setBusy("restore");
+    setActionError(null);
+    try {
+      await restorePreviousSummary(session.id, summaryRun.id);
+      setLogVersion((version) => version + 1);
       onAction();
     } catch (e) {
       setActionError(e.message);
@@ -519,14 +686,27 @@ function AudioStatusSection({ session, isGm, onAction }) {
             <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
               Session Summary
             </p>
-            {isGm && !editingSummary && (
-              <button
-                onClick={() => { setSummaryDraft(session.summary || ""); setEditingSummary(true); }}
-                className="text-xs text-gray-500 hover:text-gray-300 transition"
-              >
-                {session.summary ? "Edit" : "Add summary"}
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {/* The way back from a regenerate (#424) — the #401 rule that
+                  nothing a GM wrote disappears without one. */}
+              {canRestore && !editingSummary && (
+                <button
+                  onClick={handleRestore}
+                  disabled={busy === "restore"}
+                  className="text-xs text-gray-500 hover:text-gray-300 disabled:opacity-50 transition"
+                >
+                  {busy === "restore" ? "Restoring…" : "Restore the summary from before"}
+                </button>
+              )}
+              {isGm && !editingSummary && (
+                <button
+                  onClick={() => { setSummaryDraft(session.summary || ""); setEditingSummary(true); }}
+                  className="text-xs text-gray-500 hover:text-gray-300 transition"
+                >
+                  {session.summary ? "Edit" : "Add summary"}
+                </button>
+              )}
+            </div>
           </div>
           {editingSummary ? (
             <div className="space-y-2">
@@ -607,9 +787,18 @@ function AudioStatusSection({ session, isGm, onAction }) {
                 {events.map((event, index) => {
                   const isAdmin = event.kind === TABLE_ADMIN_KIND;
                   if (isAdmin && !adminOpen) return null;
+                  // What this GM has done to the event on this screen but not
+                  // yet sent (#424), over what the run already recorded.
+                  const pending = event.beat_id ? corrections[event.beat_id] : undefined;
+                  const struck = event.gm_action === STRUCK || pending?.action === "strike";
+                  const shown = pending?.action === "rewrite" ? pending.summary : event.summary;
+                  const editing = editingBeat != null && editingBeat === event.beat_id;
+                  // Table admin is never narrated, whatever it says, so there is
+                  // nothing in the summary for a correction to change.
+                  const correctable = canCorrect && !isAdmin && Boolean(event.beat_id);
                   return (
                     <li
-                      key={`${event.timestamp}-${index}`}
+                      key={event.beat_id ?? `${event.timestamp}-${index}`}
                       className={`flex gap-3 text-sm${isAdmin ? " opacity-70" : ""}`}
                     >
                       {/* Monospaced and tabular so the stamps line up into a
@@ -618,11 +807,11 @@ function AudioStatusSection({ session, isGm, onAction }) {
                         {event.timestamp}
                       </span>
                       <span
-                        className={
+                        className={`min-w-0 flex-1 ${
                           isAdmin
                             ? "text-gray-500 dark:text-gray-400"
                             : "text-gray-700 dark:text-gray-300"
-                        }
+                        }`}
                       >
                         {isAdmin && (
                           <span className="mr-1.5 rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] uppercase tracking-wide text-gray-500">
@@ -633,8 +822,105 @@ function AudioStatusSection({ session, isGm, onAction }) {
                           {event.actors?.length ? event.actors.join(", ") : "Unclear"}
                         </span>
                         {" — "}
-                        {event.summary}
+                        {editing ? (
+                          <span className="mt-1.5 block space-y-1.5">
+                            <textarea
+                              value={editText}
+                              onChange={(e) => setEditText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") setEditingBeat(null);
+                              }}
+                              maxLength={REWRITE_MAX_CHARS}
+                              rows={2}
+                              aria-label={`Corrected text for the event at ${event.timestamp}`}
+                              className="w-full rounded-lg bg-gray-800 border border-gray-700 px-2 py-1 text-sm text-gray-200 resize-y focus:outline-none focus:border-blue-500"
+                            />
+                            <span className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => saveCorrection(event)}
+                                disabled={!editText.trim()}
+                                className="rounded-lg bg-blue-700 px-2.5 py-1 text-xs font-medium hover:bg-blue-600 disabled:opacity-50 transition"
+                              >
+                                Save correction
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingBeat(null)}
+                                className="rounded-lg border border-gray-700 px-2.5 py-1 text-xs font-medium text-gray-400 hover:text-gray-200 transition"
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          </span>
+                        ) : (
+                          <span
+                            className={
+                              struck ? "line-through text-gray-400 dark:text-gray-600" : undefined
+                            }
+                          >
+                            {shown}
+                          </span>
+                        )}
+                        {pending?.action === "strike" && (
+                          <span className="sr-only"> (will be struck)</span>
+                        )}
+                        {pending?.action === "rewrite" && !editing && (
+                          <span className="ml-1.5 rounded bg-blue-100 dark:bg-blue-900/40 px-1 py-0.5 text-[10px] uppercase tracking-wide text-blue-700 dark:text-blue-300">
+                            edited
+                          </span>
+                        )}
+                        {isGm && event.gm_action === STRUCK && !pending && (
+                          <span className="ml-1.5 rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] uppercase tracking-wide text-gray-500">
+                            struck by GM
+                          </span>
+                        )}
+                        {/* The original wording, a keypress away rather than on
+                            the page, so the log still reads as the session. */}
+                        {isGm && event.gm_action === REWRITTEN && (
+                          <details className="mt-0.5 text-xs text-gray-500">
+                            <summary className="cursor-pointer select-none">
+                              Corrected by GM
+                            </summary>
+                            <span className="block">Originally: {event.original_summary}</span>
+                          </details>
+                        )}
                       </span>
+                      {correctable && !editing && (
+                        <span className="flex shrink-0 items-start gap-2 pt-0.5">
+                          {pending ? (
+                            <button
+                              type="button"
+                              onClick={() => undoCorrection(event.beat_id)}
+                              aria-label={`Undo the correction at ${event.timestamp}`}
+                              className={QUIET_ACTION}
+                            >
+                              Undo
+                            </button>
+                          ) : (
+                            <>
+                              {event.gm_action !== STRUCK && (
+                                <button
+                                  type="button"
+                                  onClick={() => strikeEvent(event.beat_id)}
+                                  aria-label={`Strike the event at ${event.timestamp}`}
+                                  className={QUIET_ACTION}
+                                >
+                                  Strike
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => startCorrecting(event)}
+                                aria-label={`Correct the event at ${event.timestamp}`}
+                                className={QUIET_ACTION}
+                              >
+                                Correct
+                              </button>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </li>
                   );
                 })}
@@ -643,6 +929,50 @@ function AudioStatusSection({ session, isGm, onAction }) {
           )}
         </div>
       )}
+
+      {/* A regenerate from corrected events (#424): the corrections waiting to
+          be sent, and the job once it has been asked for. GM-only, like every
+          other control that changes the summary. */}
+      {isGm &&
+        (correctionCount > 0 ||
+          recompose?.status === "pending" ||
+          recompose?.status === "failed") && (
+          <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2">
+            {recomposeRunning && (
+              <div>
+                <p className="text-xs text-gray-600 dark:text-gray-400">
+                  Regenerating the summary from the corrected events…
+                </p>
+                <ElapsedTimer since={recompose.requested_at} hint="usually a minute or two" />
+              </div>
+            )}
+            {recompose?.status === "pending" && recompose?.stale && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">
+                This regenerate has shown no result for a long while. It can be started again.
+              </p>
+            )}
+            {recompose?.status === "failed" && (
+              <p className="text-xs text-red-600 dark:text-red-400">
+                Regenerating the summary failed
+                {recompose.error ? `: ${recompose.error}` : "."} The summary was not changed.
+              </p>
+            )}
+            {correctionCount > 0 && (
+              <button
+                type="button"
+                onClick={handleRegenerate}
+                disabled={busy === "recompose" || recomposeRunning}
+                className="rounded-lg border border-blue-700 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 disabled:opacity-50 transition"
+              >
+                {busy === "recompose"
+                  ? "Queuing…"
+                  : `Regenerate summary (${correctionCount} ${
+                      correctionCount === 1 ? "correction" : "corrections"
+                    })`}
+              </button>
+            )}
+          </div>
+        )}
 
       {/* Full transcript — GM only */}
       {session.transcript && (
