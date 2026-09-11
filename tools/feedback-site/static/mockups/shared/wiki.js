@@ -31,7 +31,8 @@
  *       rules link. GM-only target in player view → plain text.
  *       :::gm … ::: → GM block in gm view; omitted ENTIRELY in player view.
  *       Links carry data-preview="<id> | rule:<id> | wanted:<title>".
- *   QBW.link(title, text?, opts)      one wiki link, resolved like [[title|text]]
+ *   QBW.link(title, text?, opts)      one wiki link, resolved like [[title|text]]; to a
+ *                                     page the viewer can't see: `text` if given, else ''
  *   QBW.body(id, opts)                an article's body through md()
  *   QBW.card(ref, opts)               hover-card HTML for a data-preview ref
  *
@@ -60,7 +61,9 @@
  *   Map
  *   QBW.map(opts)                     interactive atlas. opts.start: map id
  *                                     ('coast' | 'amberwake' | 'halls' | 'glass');
- *                                     opts.height: px height of the viewport;
+ *                                     opts.height: max height in px; the whole map
+ *                                     scales to fit (default 560 on desktop, none
+ *                                     when compact), so nothing is cropped;
  *                                     opts.sel: marker id to open; opts.off: array
  *                                     of hidden filter kinds
  *
@@ -81,7 +84,14 @@
  *   QBW.peopleMet(opts)               NPCs met, with last-seen session
  *
  *   Helpers
- *   QBW.get(id)  QBW.can(vis, opts)  QBW.title(id, opts)  QBW.esc(s)
+ *   QBW.title(id, opts)   the title this viewer sees: an unidentified item's
+ *                         apparent name to players; '' for a page the viewer
+ *                         can't see (GM-only, or a handout revealed to others)
+ *   QBW.get(id)           the raw record, GM-level (unchanged, for reading
+ *                         structure); never render its text to a player
+ *   QBW.get(id, opts)     visibility-aware: null if the viewer can't see it,
+ *                         raw in gm view, a copy without GM material to players
+ *   QBW.can(vis, opts)  QBW.esc(s)
  *
  *   Behaviour
  *   QBW.mount(rootEl)                 idempotent; safe on several roots per page.
@@ -90,7 +100,11 @@
  *       insert, expanders, timeline order. Components re-render in place.
  *       Opening a wiki page is the host's job: links and "Open" buttons fire a
  *       bubbling  'qbw:navigate'  CustomEvent with detail
- *       {article, section, rule, wanted, map, marker}. Listen for it.
+ *       {article, section, rule, wanted, map, marker, edit}. Listen for it.
+ *       (edit is true for "Start writing it" on a page with no text.)
+ *       An open preview card is closed AND emptied on navigate, when the link
+ *       that opened it is re-rendered away, or when a view attribute changes,
+ *       so text from a gm-view card never outlives its render.
  *
  * ── Data ids (see shared/data.js) ───────────────────────────────────────
  *   Showcase articles: odile-marsh, tidewatch-company, kettlebridge,
@@ -352,15 +366,55 @@
     const lines = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n');
     return `<div class="qbw qbw-md"${attrs(o)}>${blocks(lines, o, o.idPrefix || '')}</div>`;
   };
+  /* One link, resolved like [[title|text]]. Unlike md(), where the words are
+   * the author's, a helper call names its target itself, so a page this
+   * viewer can't see renders as the explicit `text` if one was given, else as
+   * nothing (''): the title never comes back. */
   QBW.link = (title, text, opts) => {
     const o = O(typeof text === 'object' && text ? text : opts);
     const L = parseLink(String(title));
-    return linkHtml(L.title, typeof text === 'string' ? text : L.text, L.section, o);
+    const shown = typeof text === 'string' ? text : L.text;
+    const r = resolve(L.title);
+    if (r && r.kind === 'article' && !seeArt(r.a, o)) return shown ? esc(shown) : '';
+    return linkHtml(L.title, shown, L.section, o);
   };
   QBW.esc = esc;
   QBW.can = (vis, opts) => can(vis, O(opts));
-  QBW.get = (id) => art(id) || rule(id);
-  QBW.title = (id, opts) => { const a = art(id); return a ? T(a, O(opts)) : ''; };
+  /* What a player may see of a record: GM blocks, GM-only fields,
+   * relationships, members, timeline items, objectives and markers removed,
+   * unshared stats dropped, an unidentified item under its apparent name. */
+  function playerCopy(a, o) {
+    const c = JSON.parse(JSON.stringify(a));
+    if (a.playerTitle) c.title = a.playerTitle;
+    if (a.body) c.body = stripGm(a.body);
+    ['fields', 'relationships', 'members', 'timeline'].forEach((k) => {
+      if (Array.isArray(c[k])) c[k] = c[k].filter((x) => can(x.vis, o) && (!x.target || refVisible(x.target, o)));
+    });
+    if (c.quest) {
+      c.quest.objectives = (c.quest.objectives || []).filter((x) => can(x.vis, o));
+      c.quest.markers = (c.quest.markers || []).filter((mid) => { const m = markerById(mid); return !!m && can(m.vis, o); });
+    }
+    if (!a.statShared) { delete c.statblock; delete c.statSource; }
+    return c;
+  }
+  /* get(id)        the raw record, GM-level (kept as it was, for pages that
+   *                read structure such as .group or .appearances). Never
+   *                render its text to a player.
+   * get(id, opts)  what that viewer may see: null for a page they can't see,
+   *                the raw record in gm view, a playerCopy() in player view.
+   * Rules entries are public and come back the same either way. */
+  QBW.get = (id, opts) => {
+    const a = art(id);
+    if (!a) return rule(id);
+    if (opts === undefined) return a;
+    const o = O(opts);
+    if (!seeArt(a, o)) return null;
+    return o.gm ? a : playerCopy(a, o);
+  };
+  /* The title this viewer sees: an unidentified item's apparent name in
+   * player view, and '' (empty) for a page the viewer can't see: GM-only, or
+   * a handout revealed to someone else. */
+  QBW.title = (id, opts) => { const a = art(id), o = O(opts); return a && seeArt(a, o) ? T(a, o) : ''; };
 
   /* ── Articles ───────────────────────────────────────────────────────── */
   const hidden = (o, what) => `<div class="qbw qbw-empty"${attrs(o)}>${esc(what || 'The GM hasn’t shared this page.')}</div>`;
@@ -370,7 +424,12 @@
   QBW.body = (id, opts) => {
     const o = O(opts), a = art(id);
     if (!seeArt(a, o)) return hidden(o);
-    return QBW.md(a.body || `*No page text yet.* ${a.summary || ''}`, Object.assign({}, opts, { idPrefix: o.idPrefix || '' }));
+    /* No text (for this viewer): say so quietly and offer to start, rather
+     * than repeating the summary articleHead() already shows. */
+    if (!String((o.gm ? a.body : stripGm(a.body)) || '').trim()) {
+      return `<div class="qbw qbw-body-empty"${attrs(o)}><p>Nobody has written this page yet.</p><button type="button" class="btn btn--sm" data-qbw-article="${esc(a.id)}" data-qbw-edit>Start writing it</button></div>`;
+    }
+    return QBW.md(a.body, Object.assign({}, opts, { idPrefix: o.idPrefix || '' }));
   };
 
   QBW.articleHead = (id, opts) => {
@@ -659,6 +718,7 @@
   const seeMap = (mp, o) => !!mp && can(mp.vis, o) && can(atlasOf(mp).vis, o);
   const markerById = (id) => DB().maps.markers.find((x) => x.id === id) || null;
   const pct = (v, total) => `${(v / total * 100).toFixed(2)}%`;
+  const andList = (xs) => (xs.length < 2 ? String(xs[0]) : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
   function chain(mp) {
     const c = [];
     let m = mp;
@@ -678,7 +738,8 @@
   }
   const zoomTarget = (m, o) => (m.zoom && seeMap(mapOf(m.zoom), o) ? mapOf(m.zoom) : null);
 
-  function markerHtml(m, mp, o, selId) {
+  function markerHtml(m, mp, o, selId, plan) {
+    const quiet = (plan && plan[m.id] && plan[m.id].cls) || '';
     const gm = m.vis === 'gm';
     const links = m.kind === 'portal' ? visLinks(m, o) : [];
     const z = zoomTarget(m, o);
@@ -687,40 +748,58 @@
         : links.length > 1 ? `travel link, ${links.length} destinations` : KIND_NAME[m.kind];
     const note = m.kind === 'note' ? `, note by ${first(m.by)}, visible to ${visLabel(m.vis)}` : '';
     const cls = ['qbw-mk', `qbw-mk--${m.kind}`, m.town ? 'qbw-mk--town' : '', gm ? 'qbw-mk--gm' : '', z ? 'qbw-mk--zoom' : '',
-      m.kind === 'note' && m.vis && m.vis.only ? 'qbw-mk--private' : '', m.id === selId ? 'is-sel' : '', m.id === o.focus ? 'is-arrived' : ''].filter(Boolean).join(' ');
+      m.kind === 'note' && m.vis && m.vis.only ? 'qbw-mk--private' : '', quiet, labelUp(m.y, mp) ? 'qbw-mk--up' : '', m.id === selId ? 'is-sel' : '', m.id === o.focus ? 'is-arrived' : ''].filter(Boolean).join(' ');
     return `<button type="button" class="${cls}" style="left:${pct(m.x, mp.w)};top:${pct(m.y, mp.h)}" data-qbw-mk="${esc(m.id)}" data-qbw-key="mk-${esc(m.id)}" aria-label="${esc(m.label)}: ${esc(what)}${gm ? ', GM only' : ''}${esc(note)}"${m.id === selId ? ' aria-expanded="true"' : ''}><span class="qbw-mk__glyph" aria-hidden="true">${z ? '+' : ''}</span><span class="qbw-mk__label" aria-hidden="true">${esc(m.label)}</span></button>`;
   }
 
-  function trailSvg(mp) {
-    let out = '';
-    (DB().maps.trail || []).filter((t) => t.map === mp.id).forEach((t) => {
-      const pts = t.points.map(ptOf);
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1], b = pts[i];
-        if (!a || !b || (a.x === b.x && a.y === b.y)) continue;
-        /* Bow each leg a little, alternating, so repeat trips don't overlap. */
-        const k = (i % 2 ? 1 : -1) * 0.14;
-        const cx = (a.x + b.x) / 2 - (b.y - a.y) * k, cy = (a.y + b.y) / 2 + (b.x - a.x) * k;
-        out += `<path class="qbw-trail${t.points[i].via ? ' qbw-trail--under' : ''}" d="M${a.x} ${a.y}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x} ${b.y}"/>`;
-      }
-    });
-    return out;
-  }
-  function trailBadges(mp, sel) {
-    let out = '';
-    const seen = {};
+  /* The trail, collapsed: one stop per place, listing every session the party
+   * was there, and each leg between two places drawn once however often it was
+   * walked. A leg into a point marked `via` is the underground hop. */
+  function trailModel(mp) {
+    const out = [];
     (DB().maps.trail || []).forEach((t, ti) => {
       if (t.map !== mp.id) return;
+      const stops = [], byKey = {}, legs = [], seenLeg = {};
+      let prev = null;
       t.points.forEach((p, pi) => {
-        if (p.s == null) return;
         const pt = ptOf(p);
         if (!pt) return;
         const key = pt.x + ',' + pt.y;
-        seen[key] = (seen[key] || 0) + 1;
-        const id = `trail:${ti}:${pi}`;
-        out += `<button type="button" class="qbw-wp${sel === id ? ' is-sel' : ''}${p.via ? ' qbw-wp--under' : ''}" style="left:${pct(pt.x, mp.w)};top:${pct(pt.y, mp.h)};--i:${seen[key] - 1}" data-qbw-trail="${id}" data-qbw-key="${id}" aria-label="Trail: Session ${p.s}${p.end ? ', end' : ''}">${p.s}</button>`;
+        let st = byKey[key];
+        if (!st) { st = byKey[key] = { key, x: pt.x, y: pt.y, at: p.at || null, visits: [] }; stops.push(st); }
+        if (p.s != null) st.visits.push({ s: p.s, end: !!p.end, via: p.via || null, pi });
+        if (prev && prev !== st) {
+          const lk = [prev.key, st.key].sort().join('|');
+          if (!seenLeg[lk]) { seenLeg[lk] = 1; legs.push({ a: prev, b: st, via: p.via || null }); }
+        }
+        prev = st;
       });
+      out.push({ ti, stops, legs });
     });
+    return out;
+  }
+  function trailSvg(mp) {
+    let s = '';
+    trailModel(mp).forEach((t) => t.legs.forEach((l) => {
+      const a = l.a, b = l.b, k = l.via ? 0.3 : 0.08;
+      const cx = (a.x + b.x) / 2 - (b.y - a.y) * k, cy = (a.y + b.y) / 2 + (b.x - a.x) * k;
+      s += `<path class="qbw-trail${l.via ? ' qbw-trail--under' : ''}" d="M${a.x} ${a.y}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x} ${b.y}"/>`;
+      if (l.via) {
+        const mx = 0.25 * a.x + 0.5 * cx + 0.25 * b.x, my = 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
+        s += `<g class="qbw-trail__hop" transform="translate(${mx.toFixed(1)} ${my.toFixed(1)})"><circle r="5.5"/><circle r="2.4"/></g>`;
+      }
+    }));
+    return s;
+  }
+  function trailBadges(mp, sel) {
+    let out = '';
+    trailModel(mp).forEach((t) => t.stops.forEach((st) => {
+      if (!st.visits.length) return;
+      const ids = st.visits.map((v) => `trail:${t.ti}:${v.pi}`), id = ids[0];
+      const ss = st.visits.map((v) => v.s);
+      const cls = ['qbw-wp', ids.indexOf(sel) >= 0 ? 'is-sel' : '', st.visits.some((v) => v.via) ? 'qbw-wp--under' : '', ss.length > 1 ? 'qbw-wp--multi' : ''].filter(Boolean).join(' ');
+      out += `<button type="button" class="${cls}" style="left:${pct(st.x, mp.w)};top:${pct(st.y, mp.h)}" data-qbw-trail="${id}" data-qbw-key="${id}" aria-label="Trail: ${ss.length > 1 ? 'Sessions ' + andList(ss) : 'Session ' + ss[0]}">${ss.join('<span class="qbw-wp__sep" aria-hidden="true">·</span>')}</button>`;
+    }));
     return out;
   }
 
@@ -729,16 +808,21 @@
     const M = DB().maps;
     let title = '', kind = '', body = '', extra = '', actions = '', gm = false, x = 0, y = 0;
     if (sel.indexOf('trail:') === 0) {
-      const parts = sel.split(':');
-      const t = M.trail[+parts[1]], p = t && t.points[+parts[2]];
-      if (!p || t.map !== mp.id) return '';
-      const pt = ptOf(p);
-      x = pt.x; y = pt.y;
-      const d = wdate(p.s, p.end ? 'end' : 'start');
-      kind = 'Party trail';
-      title = `Session ${p.s} · ${sessTitle(p.s)}${d ? ' · ' + d.short : ''}`;
-      const at = p.at ? markerById(p.at) : null;
-      body = [at && can(at.vis, o) ? at.label : '', p.via ? 'Came out here after one night underground, ninety miles from where the party went in.' : ''].filter(Boolean).join('. ');
+      const parts = sel.split(':'), ti = +parts[1], pi = +parts[2];
+      const t = trailModel(mp).find((q) => q.ti === ti);
+      const st = t && t.stops.find((q) => q.visits.some((v) => v.pi === pi));
+      if (!st) return '';
+      x = st.x; y = st.y; kind = 'Party trail';
+      const line = (v) => { const d = wdate(v.s, v.end ? 'end' : 'start'); return `Session ${v.s} · ${sessTitle(v.s)}${d ? ' · ' + d.short : ''}`; };
+      const at = st.at ? markerById(st.at) : null;
+      const place = at && can(at.vis, o) ? at.label : '';
+      if (st.visits.length === 1) {
+        title = line(st.visits[0]);
+        body = [place, st.visits[0].via ? 'Came out here after one night underground, ninety miles from where the party went in.' : ''].filter(Boolean).join('. ');
+      } else {
+        title = `${place || 'This stop'} · ${st.visits.length} visits`;
+        extra += `<ul class="qbw-pop__list">${st.visits.map((v) => `<li>${esc(line(v))}</li>`).join('')}</ul>`;
+      }
     } else if (sel === 'here') {
       if (!M.here || M.here.map !== mp.id) return '';
       x = M.here.x; y = M.here.y; kind = 'The party'; title = M.here.label; body = M.here.line;
@@ -790,7 +874,49 @@
     return `<div class="qbw-map__note" role="status"><span class="qbw-map__noteic" aria-hidden="true">⊕</span><span><b>${esc(z.name)}</b>${a ? ` · ${esc(a.summary)}` : ''}</span>${a ? `<button type="button" class="btn btn--sm btn--ghost" data-qbw-article="${esc(a.id)}">Open page</button>` : ''}</div>`;
   }
 
-  const LEGEND = [['place', 'Place'], ['event', 'Event'], ['quest', 'Quest'], ['holding', 'Tidewatch holding'], ['note', 'Player note'], ['portal', 'Travel link'], ['party', 'The party']];
+  const LEGEND = [['place', 'Place'], ['event', 'Event'], ['quest', 'Quest'], ['holding', 'Tidewatch holding'], ['note', 'Player note'], ['portal', 'Travel link'], ['party', 'The party'], ['trail', 'Party trail']];
+
+  /* Always-on labels (the party, towns, travel links) must not collide.
+   * The party label absorbs a town it is standing in ("The party is here ·
+   * Fogshore"). The rest are placed in priority order and tested at two
+   * scales, since labels are fixed-size text on a map that scales: one that
+   * collides at desktop size (1.6 px per map unit) only shows on hover or
+   * focus (qbw-mk--quiet); one that collides only at phone size (0.8 px per
+   * unit) hides while the stage is narrower than 1.6 px per unit
+   * (qbw-mk--quiet-sm, a container query). Overlap shrinks monotonically as
+   * the map grows, so passing at 0.8 means passing at every larger size. */
+  /* Labels sit under their marker, except in the bottom band of a map, where
+   * they go above so they are never clipped by the map's lower edge. */
+  const labelUp = (y, mp) => y / mp.h > 0.86;
+  function labelPlan(markers, H, compact, mp) {
+    const plan = {};
+    const towns = markers.filter((m) => m.town), portals = markers.filter((m) => m.kind === 'portal');
+    const order = [];
+    if (H) {
+      const near = towns.filter((m) => Math.abs(m.x - H.x) + Math.abs(m.y - H.y) < 32)[0];
+      plan.here = { text: near ? `${H.label} · ${near.label}` : H.label };
+      if (near) plan[near.id] = { cls: 'qbw-mk--quiet' };
+      order.push({ id: 'here', x: H.x, y: H.y, text: plan.here.text });
+    }
+    towns.concat(portals).forEach((m) => { if (!plan[m.id]) order.push({ id: m.id, x: m.x, y: m.y, text: m.label }); });
+    const drop = compact ? 12 : 9;
+    [[1.6, 'qbw-mk--quiet'], [0.8, 'qbw-mk--quiet-sm']].forEach(([s, cls]) => {
+      const placed = [];
+      order.forEach((L) => {
+        if (plan[L.id] && plan[L.id].cls) return;
+        const w = (L.text.length * 6.3 + 12) / s, h = 18 / s, top = labelUp(L.y, mp) ? L.y - (drop + 18) / s : L.y + drop / s;
+        const box = { l: L.x - w / 2, r: L.x + w / 2, t: top, b: top + h };
+        if (placed.some((p) => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t)) plan[L.id] = Object.assign(plan[L.id] || {}, { cls });
+        else placed.push(box);
+      });
+    });
+    return plan;
+  }
+  /* The whole map always fits its box: the stage keeps the map's aspect
+   * ratio at the box's width, and never grows taller than `height` (default
+   * 560px on desktop, none when compact); narrower than the box, it sits
+   * centred like a sheet on a desk. Nothing is cropped at any width, and "The
+   * party is here" is in view without scrolling. */
   QBW.map = (opts) => {
     const o = O(opts);
     const M = DB().maps;
@@ -801,14 +927,18 @@
     const sel = o.sel || null;
     const atlas = atlasOf(mp);
     const atlases = M.atlases.filter((a) => can(a.vis, o));
+    const maxH = o.height != null && o.height !== '' ? +o.height : (o.compact ? 0 : 560);
     const crumbs = chain(mp).map((c, i, arr) => (i === arr.length - 1
       ? `<span class="qbw-crumb is-here" aria-current="page"><span class="qbw-crumb__lvl">${esc(c.scale)}</span>${esc(c.name)}</span>`
       : `<button type="button" class="qbw-crumb" data-qbw-crumb="${esc(c.id)}" data-qbw-key="crumb-${esc(c.id)}"><span class="qbw-crumb__lvl">${esc(c.scale)}</span>${esc(c.name)}</button>`)).join('<span class="qbw-crumb__sep" aria-hidden="true">›</span>');
     const markers = M.markers.filter((m) => m.map === mp.id && can(m.vis, o) && off.indexOf(filterKey(m)) < 0);
-    const gmCount = o.gm ? M.markers.filter((m) => m.map === mp.id && m.vis === 'gm').length : 0;
+    /* Counts what is drawn, so filters change it; no badge at zero. */
+    const gmCount = o.gm ? markers.filter((m) => m.vis === 'gm').length : 0;
     const showTrail = off.indexOf('trail') < 0;
     const H = M.here && M.here.map === mp.id ? M.here : null;
-    const here = H ? `<button type="button" class="qbw-mk qbw-mk--party${sel === 'here' ? ' is-sel' : ''}" style="left:${pct(H.x, mp.w)};top:${pct(H.y, mp.h)}" data-qbw-mk="here" data-qbw-key="mk-here" aria-label="${esc(H.label)}"><span class="qbw-mk__glyph" aria-hidden="true"></span><span class="qbw-mk__label" aria-hidden="true">${esc(H.label)}</span></button>` : '';
+    const plan = labelPlan(markers, H, o.compact, mp);
+    const hereText = H ? plan.here.text : '';
+    const here = H ? `<button type="button" class="qbw-mk qbw-mk--party${labelUp(H.y, mp) ? ' qbw-mk--up' : ''}${sel === 'here' ? ' is-sel' : ''}" style="left:${pct(H.x, mp.w)};top:${pct(H.y, mp.h)}" data-qbw-mk="here" data-qbw-key="mk-here" aria-label="${esc(hereText)}"><span class="qbw-mk__glyph" aria-hidden="true"></span><span class="qbw-mk__label" aria-hidden="true">${esc(hereText)}</span></button>` : '';
     const shapes = mp.shapes.map((s) => (s.k === 'text'
       ? `<text class="qbw-map__txt${s.small ? ' qbw-map__txt--sm' : ''}" x="${s.x}" y="${s.y}" text-anchor="middle">${esc(s.t)}</text>`
       : `<path class="qbw-map__${esc(s.k)}" d="${esc(s.d)}"/>`)).join('');
@@ -823,15 +953,15 @@
       <div class="qbw-map__top">
         <div class="qbw-map__where"><span class="label">Atlas · ${esc(atlas.name)}</span>${atlas.vis === 'gm' ? gmTag() : ''}
           <nav class="qbw-crumbs" aria-label="Map levels">${crumbs}</nav></div>
-        ${o.gm ? `<span class="qbw-map__gmnote">GM view${gmCount ? ` · ${gmCount} GM-only marker${gmCount > 1 ? 's' : ''} shown` : ''}</span>` : ''}
+        ${gmCount ? `<span class="qbw-map__gmnote">GM view · ${gmCount} GM-only marker${gmCount > 1 ? 's' : ''} shown</span>` : ''}
       </div>
       ${atlasSw}
       <div class="qbw-map__filters" role="group" aria-label="Show on the map">${filters}</div>
       ${noteBar(o)}
       <div class="qbw-map__frame">
-        <div class="qbw-map__scroll"${o.height ? ` style="height:${+o.height}px"` : ''}>
-          <div class="qbw-map__stage" style="--qbw-ratio:${(mp.h / mp.w * 100).toFixed(2)}%">
-            ${svg}${markers.map((m) => markerHtml(m, mp, o, sel)).join('')}${here}${showTrail ? trailBadges(mp, sel) : ''}
+        <div class="qbw-map__scroll"${maxH ? ` style="max-height:${maxH}px"` : ''}>
+          <div class="qbw-map__stage" style="--qbw-ratio:${(mp.h / mp.w * 100).toFixed(2)}%${maxH ? `;max-width:${Math.round(maxH * mp.w / mp.h)}px` : ''}">
+            ${svg}${markers.map((m) => markerHtml(m, mp, o, sel, plan)).join('')}${here}${showTrail ? trailBadges(mp, sel) : ''}
             ${o.compact ? '' : pop}
           </div>
         </div>
@@ -1259,7 +1389,7 @@
       </div>
       <div class="qbw-ed__panes">
         <div class="qbw-ed__src"><div class="qbw-ed__code${q != null ? ' has-ac' : ''}"><pre class="qbw-ed__hl" aria-hidden="true">${hl(src, q != null ? caret : null, q != null ? acHtml(q, o) : null)}</pre><textarea class="qbw-ed__ta" spellcheck="false" aria-label="Page source (Markdown)"${caret != null ? ` data-qbw-caret="${caret}"` : ''}>${esc(src)}</textarea><span class="qbw-vh qbw-ed__live" role="status">${q != null ? esc(acLiveText(q, o)) : ''}</span></div></div>
-        <div class="qbw-ed__pre" aria-label="Preview">${QBW.md(src, Object.assign({}, opts, { idPrefix: 'pv-' }))}</div>
+        <div class="qbw-ed__pre" aria-label="Preview">${QBW.md(src, Object.assign({}, opts, { idPrefix: o.idPrefix != null ? o.idPrefix : 'pv-' }))}</div>
       </div>
       <div class="qbw-ed__foot"><span class="faint">Markdown · <code>[[</code> links a page${o.gm ? ' · <code>:::gm</code> starts a GM-only block' : ''} · draft saved</span><span class="qbw-ed__acts"><button type="button" class="btn btn--sm">Cancel</button><button type="button" class="btn btn--sm btn--primary">Save</button></span></div>
     </div>`;
@@ -1321,7 +1451,11 @@
     const live = p.code.querySelector('.qbw-ed__live');
     if (live) live.textContent = q != null ? acLiveText(q, o) : '';
     if (q != null) placeAc(ed); else ed.__qbwAc = 0;
-    if (!ed.classList.contains('qbw-ed--write')) p.pv.innerHTML = QBW.md(p.ta.value, Object.assign(edOpts(ed), { idPrefix: 'pv-' }));
+    if (!ed.classList.contains('qbw-ed--write')) {
+      const eo = edOpts(ed);
+      if (eo.idPrefix == null) eo.idPrefix = 'pv-';
+      p.pv.innerHTML = QBW.md(p.ta.value, eo);
+    }
   }
   function acInsert(ed, title) {
     const ta = edParts(ed).ta, v = ta.value, caret = caretOf(ta);
@@ -1383,7 +1517,12 @@
     rootEl.__qbwCard = c;
     return c;
   }
-  function hideCard(rootEl) { clearTimeout(rootEl.__qbwShow); const c = rootEl.__qbwCard; if (c) c.hidden = true; }
+  /* Hidden AND emptied: a card opened in one view must leave no text behind. */
+  function hideCard(rootEl) {
+    clearTimeout(rootEl.__qbwShow);
+    const c = rootEl.__qbwCard;
+    if (c) { c.hidden = true; c.innerHTML = ''; }
+  }
   function scheduleHide(rootEl) { clearTimeout(rootEl.__qbwHide); rootEl.__qbwHide = setTimeout(() => hideCard(rootEl), 180); }
   function showCard(rootEl, link) {
     const ctx = link.closest('[data-qbw-view]');
@@ -1392,6 +1531,7 @@
     if (!html) return;
     clearTimeout(rootEl.__qbwHide);
     const c = cardEl(rootEl);
+    rootEl.__qbwFrom = link;
     c.innerHTML = html;
     c.setAttribute('data-qbw-view', o.view);
     c.setAttribute('data-qbw-viewer', o.viewer);
@@ -1455,7 +1595,7 @@
       if (d.qbwArticle || d.qbwRule || d.qbwWanted || d.qbwNavMap) {
         e.preventDefault();
         hideCard(rootEl);
-        navigate(t, { article: d.qbwArticle || null, section: d.qbwSection || null, rule: d.qbwRule || null, wanted: d.qbwWanted || null, map: d.qbwNavMap || null, marker: d.qbwNavMarker || null });
+        navigate(t, { article: d.qbwArticle || null, section: d.qbwSection || null, rule: d.qbwRule || null, wanted: d.qbwWanted || null, map: d.qbwNavMap || null, marker: d.qbwNavMarker || null, edit: t.hasAttribute('data-qbw-edit') });
         return;
       }
       if (t.hasAttribute('data-qbw-toggle')) {
@@ -1557,6 +1697,17 @@
     ['pointerup', 'pointercancel'].forEach((ev) => rootEl.addEventListener(ev, () => { clearTimeout(rootEl.__qbwTimer); rootEl.__qbwPress = null; }));
     rootEl.addEventListener('contextmenu', (e) => { if (rootEl.__qbwLong) e.preventDefault(); });
     rootEl.addEventListener('scroll', (e) => { if (!rootEl.__qbwCard || !rootEl.__qbwCard.contains(e.target)) hideCard(rootEl); }, true);
+    /* A card must not outlive the render that opened it: close and empty it
+     * when its link is re-rendered away or any view attribute changes. Other
+     * DOM churn (a ticking clock, say) leaves it alone. */
+    if (root.MutationObserver) {
+      new root.MutationObserver((recs) => {
+        const c = rootEl.__qbwCard, from = rootEl.__qbwFrom;
+        if (!c || (c.hidden && !c.innerHTML)) return;
+        const flip = recs.some((r) => r.type === 'attributes' && r.target !== c && !c.contains(r.target));
+        if (flip || !from || !from.isConnected || !rootEl.contains(from)) hideCard(rootEl);
+      }).observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-qbw-view', 'data-qbw-viewer'] });
+    }
     return rootEl;
   };
 
