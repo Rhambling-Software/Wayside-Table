@@ -262,6 +262,87 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
 .hist > li { display: flex; justify-content: space-between; gap: var(--sp-3); align-items: baseline; }
 .hist__t { color: var(--ink-faint); font-size: var(--step--1); white-space: nowrap; }
 
+/* ── World: the wiki, map, party and quests (screens 6–11) ─────────────────
+   Layout glue only. Every wiki component is shared/wiki.js, styled by the kit. */
+.strip ~ .strip__arrow { border-right: 0; border-left: 1px solid var(--rule); }
+.strip__world { appearance: none; flex: none; display: grid; gap: 2px; align-content: center; text-align: left; padding: 0 var(--sp-4); border: 0; border-left: 1px solid var(--rule); background: var(--paper-raised); color: var(--ink-faint); font: 500 var(--step--1)/1.2 var(--sans); cursor: pointer; }
+.strip__world .strip__n { color: var(--accent); }
+.strip__world:hover { background: var(--paper-sunk); }
+.strip__world[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 0 -3px 0 var(--accent); }
+.app--phone .strip__world { border-left: 0; border-right: 1px solid var(--rule); padding: 0 var(--sp-3); }
+.strip__chip--seen { box-shadow: inset 0 -3px 0 var(--accent); }
+.strip__chip--seen[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent), inset 0 -3px 0 var(--accent); }
+.strip__state--seen { color: var(--accent-ink) !important; font-weight: 600; }
+
+.whead__t { font-size: var(--step-3); }
+.app--phone .whead__t { font-size: var(--step-2); }
+.vseg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: var(--r-2); overflow: hidden; }
+.vseg button { appearance: none; border: 0; background: var(--paper-raised); color: var(--ink-soft); font: 500 var(--step--1)/1.1 var(--sans); padding: .45rem .7rem; cursor: pointer; }
+.vseg button + button { border-left: 1px solid var(--rule-strong); }
+.vseg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.viewas-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-4); border: 1px solid var(--accent); border-radius: var(--r-3); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--step--1); }
+.wbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.wcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); font-size: var(--step--1); color: var(--ink-faint); }
+.wcrumbs button { appearance: none; border: 0; background: none; padding: .25rem 0; color: var(--accent); font: 600 var(--step--1)/1.2 var(--sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.wcrumbs [aria-current] { color: var(--ink-soft); font-weight: 600; }
+.cols-world { grid-template-columns: minmax(0, 1fr) 340px; }
+.cols-art { grid-template-columns: minmax(0, 1fr) 320px; }
+.cols-quest { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.art-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.art-top > :first-child { flex: 1; min-width: 0; }
+.art-tools { display: flex; gap: var(--sp-2); flex: none; }
+.lastseen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--accent); border-left-width: 4px; border-radius: var(--r-3); background: var(--accent-soft); color: var(--accent-ink); }
+.lastseen .label { color: var(--accent-ink); }
+.lastseen__note { color: var(--ink-soft); }
+.wgroups { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: var(--sp-2); }
+.app--phone .wgroups { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.wgroup { appearance: none; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); color: var(--ink); font: 600 var(--step-0)/1.2 var(--serif); text-align: left; cursor: pointer; }
+.app--phone .wgroup { padding: var(--sp-2) var(--sp-3); }
+.wgroup:hover { border-color: var(--ink-faint); }
+.wgroup__c { font: 500 var(--step--1)/1 var(--sans); color: var(--ink-faint); }
+.wsuggest .chip { cursor: pointer; }
+.thumbmap .qbw-map__filters, .thumbmap .qbw-map__legend, .thumbmap .qbw-map__atlases, .thumbmap .qbw-map__gmnote { display: none; }
+.clamp--4 > ul > li:nth-child(n+5) { display: none; }
+.gmcard { border: 1px dashed var(--gm); background: var(--gm-soft); }
+.gmcard .label { color: var(--gm); }
+.sugg { list-style: none; margin: 0; padding: 0; display: grid; }
+.sugg > li { display: grid; gap: var(--sp-1); padding: var(--sp-3) 0; border-top: 1px solid var(--rule); }
+.sugg > li:first-child { border-top: 0; padding-top: 0; }
+.sugg__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.sugg__top .qbw-link { font: 600 var(--step-0)/1.3 var(--serif); }
+.sugg__from { font-size: var(--step--1); color: var(--ink-faint); }
+.sugg__acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.fold { padding: 0; overflow: hidden; }
+.fold > summary { list-style: none; cursor: pointer; padding: var(--sp-3) var(--sp-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: "▸"; color: var(--ink-faint); }
+.fold[open] > summary::before { content: "▾"; }
+.fold[open] > summary { border-bottom: 1px solid var(--rule); }
+.fold__body { padding: var(--sp-4); }
+.edstates { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.edstates .chip { cursor: pointer; }
+.ednote { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--gm); border-radius: var(--r-2); background: var(--gm-soft); font-size: var(--step--1); color: var(--ink-soft); }
+.ednote b { color: var(--gm); }
+.mapwrap { max-width: 920px; }
+.rulecard { display: grid; gap: var(--sp-2); }
+.app--phone .body > .qbw-sb, .app--phone .body > .qbw-info { max-width: 100%; }
+
+/* The article beside a session: a side panel on desktop, a sheet on a phone.
+   A zero-height sticky dock holds it, so the session keeps scrolling beneath. */
+.peek-dock { position: sticky; z-index: 6; height: 0; }
+.peek-dock--side { top: var(--chrome-h, 96px); }
+.peek-dock--sheet { bottom: 0; }
+.peek { display: flex; flex-direction: column; overflow: hidden; background: var(--paper-raised); color: var(--ink); }
+.peek-dock--side .peek { position: absolute; top: 0; right: 0; width: min(400px, 92%); height: calc(var(--frame-h, 760px) - var(--chrome-h, 96px)); border-left: 1px solid var(--rule-strong); box-shadow: -14px 0 28px -20px rgba(0, 0, 0, .55); }
+.peek-dock--sheet .peek { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(var(--frame-h, 780px) * .68); border-top: 1px solid var(--rule-strong); border-radius: var(--r-4) var(--r-4) 0 0; box-shadow: 0 -12px 28px -14px rgba(0, 0, 0, .5); }
+.peek__grip { flex: none; width: 2.5rem; height: 4px; margin: var(--sp-2) auto 0; border-radius: 4px; background: var(--rule-strong); }
+.peek__bar { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--rule); }
+.peek__x { appearance: none; width: 2.25rem; height: 2.25rem; border: 0; border-radius: var(--r-2); background: none; color: var(--ink-soft); font-size: 1.35rem; line-height: 1; cursor: pointer; }
+.peek__x:hover { background: var(--paper-sunk); }
+.peek__body { overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-4); display: grid; gap: var(--sp-3); align-content: start; }
+.peek__body .qbw-md { font-size: var(--step-0); }
+
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
@@ -278,9 +359,9 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
       </div>
     </div>
     <h1>Session First</h1>
-    <p class="intro">This design treats a game night as the thing you open, not the campaign. The app starts on <em>this week</em>, and every session is one page with three parts — Plan, Play and Review — that you move through in the order the evening actually happens. A short bar under the title stays with you on every page and names the one thing the group wants from you right now, and a row of session chips across the top of each campaign page lets you flick back through the whole story. As you look, ask two things: do you always know which part of the evening you are in, and does the list of checked events beside the write-up make the recap more trustworthy, or just longer?</p>
+    <p class="intro">This design treats a game night as the thing you open, not the campaign. The app starts on <em>this week</em>, and every session is one page with three parts — Plan, Play and Review — that you move through in the order the evening actually happens. A short bar under the title stays with you on every page and names the one thing the group wants from you right now, and a row of session chips across the top of each campaign page lets you flick back through the whole story. The campaign’s reference — its wiki, map, party and quests — sits behind a World button at the end of that row, one step from whichever session you are in. As you look, ask two things: do you always know which part of the evening you are in, and does the list of checked events beside the write-up make the recap more trustworthy, or just longer?</p>
     <nav class="jump" aria-label="Screens">
-      <a href="#s1">1 · Home</a><a href="#s2">2 · Plan</a><a href="#s3">3 · Play</a><a href="#s4">4 · Review</a><a href="#s5">5 · Prep tools</a>
+      <a href="#s1">1 · Home</a><a href="#s2">2 · Plan</a><a href="#s3">3 · Play</a><a href="#s4">4 · Review</a><a href="#s5">5 · Prep tools</a><a href="#s6">6 · World: the wiki</a><a href="#s7">7 · An NPC</a><a href="#s8">8 · Editing</a><a href="#s9">9 · The map</a><a href="#s10">10 · The party</a><a href="#s11">11 · A quest</a>
     </nav>
   </header>
 
@@ -343,6 +424,78 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
         <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-prep_desk"></div></div>
       </div>
     </section>
+
+    <section class="screen" id="s6" aria-labelledby="h6">
+      <div class="screen__head">
+        <span class="label">Screen 6</span>
+        <h2 id="h6">World — the wiki’s front page and search</h2>
+        <p class="screen__cap">Look at the World button at the end of the session strip: the wiki is the campaign’s reference, one step from any session, and its front page leads with where the party is and who they have met. Search it for “tide” and the rules come back too, tagged. Only Dana sees the three suggestions from Session 13 and the health check.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-wfront_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Marcus, who plays Wren Halloway</div><div class="frame__box" id="frame-wfront_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s7" aria-labelledby="h7">
+      <div class="screen__head">
+        <span class="label">Screen 7</span>
+        <h2 id="h7">World — an NPC, Odile Marsh</h2>
+        <p class="screen__cap">Look at “Last seen” under her name, and at the three sessions it marks in the strip above: a page leans on the sessions it came from. On the desktop, switch to View as player to see what Wren gets. Hover or long-press a link for a preview; the dashed one has no page yet.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-art_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Marcus, who plays Wren Halloway</div><div class="frame__box" id="frame-art_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s8" aria-labelledby="h8">
+      <div class="screen__head">
+        <span class="label">Screen 8</span>
+        <h2 id="h8">World — editing Odile’s page</h2>
+        <p class="screen__cap">Look at the hatched GM blocks in Dana’s copy and the note at the top of Wren’s: players edit the same page, but never see or overwrite what the GM keeps private. The chips above Dana’s editor show its other states.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-edit_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Marcus, who plays Wren Halloway</div><div class="frame__box" id="frame-edit_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s9" aria-labelledby="h9">
+      <div class="screen__head">
+        <span class="label">Screen 9</span>
+        <h2 id="h9">World — the map</h2>
+        <p class="screen__cap">Look for the party’s trail down the coast, then zoom in: from the coast into Amberwake, and from Amberwake into the Drowned Halls. On the desktop Dana also sees what the players don’t — find the portal. On the phone Wren sees her own notes and the party’s, in a sheet that rises from the bottom.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-map_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Marcus, who plays Wren Halloway</div><div class="frame__box" id="frame-map_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s10" aria-labelledby="h10">
+      <div class="screen__head">
+        <span class="label">Screen 10</span>
+        <h2 id="h10">World — the party, the Lowmoor Irregulars</h2>
+        <p class="screen__cap">Look at the phone, where this is Wren’s own page in the campaign: who has come and gone over thirteen sessions, where the party stands, and what it carries. Her ring is only “a tarnished silver ring” to her; Dana sees what it really is, and one handout she has not revealed yet.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-party_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Marcus, who plays Wren Halloway</div><div class="frame__box" id="frame-party_phone"></div></div>
+      </div>
+    </section>
+
+    <section class="screen" id="s11" aria-labelledby="h11">
+      <div class="screen__head">
+        <span class="label">Screen 11</span>
+        <h2 id="h11">World — a quest, the Tidewatch Ledger</h2>
+        <p class="screen__cap">Look at the quest log as chapters of the story, with Wren’s rumour waiting for Dana at the top. Dana’s copy of the ledger quest carries objectives and a reward the players cannot see; tap the ledger on the phone to compare. This is also where Prep tools → Quests now leads.</p>
+      </div>
+      <div class="frames frames--pair">
+        <div class="frame frame--desk"><div class="frame__cap">Desktop · Dana, who runs the game</div><div class="frame__box" id="frame-quest_desk"></div></div>
+        <div class="frame frame--phone"><div class="frame__cap">Phone · Marcus, who plays Wren Halloway</div><div class="frame__box" id="frame-quest_phone"></div></div>
+      </div>
+    </section>
   </main>
 
   <footer class="foot">
@@ -351,6 +504,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
 </div>
 
 <script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
 <script>
 (function () {
   'use strict';
@@ -361,10 +515,15 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
 
   /* Who is looking. Desktop frames are the GM; phone frames are the player who answered "maybe". */
   const P_ME = QB.party.find((p) => p.rsvp === 'maybe');
+  /* The World screens' phones are Wren's player instead (persona: 'wren'). */
+  const WREN = QB.party.find((p) => p.char === 'Wren Halloway');
   const ME = {
     gm: { name: QB.gm.name, initial: QB.gm.initial },
     player: { name: P_ME.player, initial: P_ME.player.charAt(0), char: P_ME.char },
+    wren: { name: WREN.player, initial: WREN.player.charAt(0), char: WREN.char },
   };
+  const meOf = (f) => (f.persona === 'wren' ? WREN : P_ME);
+  const QBW = window.QBW;
 
   /* Session states. The sample data holds the calendar; the world of each screen overrides two chips. */
   const STATE = {
@@ -405,7 +564,8 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     const hit = (s) => String(s).toLowerCase().includes(t);
     return {
       ref: REF.filter((r) => hit(r.name) || hit(r.summary) || r.traits.some(hit) || hit(r.kind)),
-      wiki: QB.wiki.recent.filter((w) => hit(w.title) || hit(w.line) || hit(w.type)),
+      /* The GM's lookup reaches the campaign wiki as well as the packs. */
+      wiki: QB.wiki.articles.filter((a) => !a.handout && (hit(a.title) || hit(a.summary) || hit(a.type) || (a.aliases || []).some(hit))).slice(0, 4),
     };
   }
   function refCard(r, ctx) {
@@ -418,11 +578,12 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
       <div class="spread"><span class="ref__src">${esc(pack.name)} · ${pack.scope} · ${esc(pack.licence)}</span><span class="row"><button type="button" class="btn btn--sm">Open</button><button type="button" class="btn btn--sm btn--primary">${primary}</button></span></div>
     </div>`;
   }
-  function wikiCard(w) {
+  function wikiCard(a) {
+    const ap = (a.appearances || []).map((x) => x.s);
     return `<div class="card ref">
-      <div class="ref__top"><span class="ref__kind ref__kind--wiki">Wiki · ${esc(w.type)}</span><strong>${esc(w.title)}</strong></div>
-      <div class="muted">${esc(w.line)}</div>
-      <div class="spread"><span class="ref__src">${QB.campaign.name} wiki · ${QB.wiki.counts.all} entries</span><span class="row"><button type="button" class="btn btn--sm">Open</button><button type="button" class="btn btn--sm">Pin to shelf</button></span></div>
+      <div class="ref__top"><span class="ref__kind ref__kind--wiki">Wiki · ${esc(a.type)}</span><strong>${QBW.link(a.title, { view: 'gm' })}</strong></div>
+      <div class="muted">${esc(a.summary)}</div>
+      <div class="spread"><span class="ref__src">${QB.campaign.name} wiki${ap.length ? ` · last seen in Session ${Math.max(...ap)}` : ''}</span><span class="row"><button type="button" class="btn btn--sm" data-qbw-article="${esc(a.id)}">Open beside this</button><button type="button" class="btn btn--sm">Pin to shelf</button></span></div>
     </div>`;
   }
   function lookupResults(q, ctx) {
@@ -443,7 +604,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   /* ── Chrome ─────────────────────────────────────────────────────────── */
   function appbar(f) {
     const phone = f.device === 'phone';
-    const who = ME[f.viewer];
+    const who = ME[f.persona || f.viewer];
     const inCampaign = f.page !== 'home';
     const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
     const switcher = `<button type="button" class="btn btn--ghost btn--sm switcher" aria-haspopup="menu">${inCampaign ? esc(QB.campaign.name) : 'All campaigns'} ▾</button>`;
@@ -468,7 +629,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
       return { state: 'review', text: `S${QB.last.n} · ${sTitle(QB.last.n)}`, sub: 'summary awaiting your approval', action: `Review S${QB.last.n}`, act: 'go-review' };
     }
     return { state: 'confirmed', text: `S${QB.next.n} · ${QB.next.when}`, sub: `in ${QB.next.inDays} days · ${QB.next.needs}`,
-      action: gm ? 'Prep this session' : 'Are you in?', act: gm ? 'go-plan' : 'go-plan' };
+      action: gm ? 'Prep this session' : (meOf(f).rsvp === 'maybe' ? 'Are you in?' : `Open S${QB.next.n}`), act: gm ? 'go-plan' : 'go-plan' };
   }
   function nowbar(f) {
     const m = nowModel(f);
@@ -484,22 +645,39 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     </div>`;
   }
 
+  /* The sessions an open article appeared in (full page or side panel). */
+  function stripSeen(f) {
+    const id = f.page === 'world' ? f.article : (f.peek && f.peek.article);
+    if (!id) return null;
+    const o = qo(f);
+    if (!sees(id, o)) return null;
+    const ap = (QBW.get(id).appearances || []).map((x) => x.s);
+    return ap.length ? { set: new Set(ap), last: Math.max(...ap), name: QBW.title(id, o) } : null;
+  }
   function strip(f) {
     const list = [...QB.sessions].reverse();
+    const seen = stripSeen(f);
+    const phone = f.device === 'phone';
     const chips = list.map((s) => {
       const st = stateOf(s.n, f.world);
-      const cur = s.n === f.n;
+      const cur = f.page !== 'world' && s.n === f.n;
+      const was = !!seen && seen.set.has(s.n);
+      const lastHere = was && s.n === seen.last;
       const showTitle = cur && s.title;
-      return `<button type="button" class="strip__chip strip__chip--${st}" data-act="strip" data-v="${s.n}" aria-current="${cur ? 'true' : 'false'}" title="${esc(s.title || 'No title yet')} · ${esc(s.when)}">
+      return `<button type="button" class="strip__chip strip__chip--${st}${was ? ' strip__chip--seen' : ''}" data-act="strip" data-v="${s.n}" aria-current="${cur ? 'true' : 'false'}"${lastHere ? ' data-focus' : ''} title="${esc(s.title || 'No title yet')} · ${esc(s.when)}${was ? ` · ${esc(seen.name)} ${lastHere ? 'last seen here' : 'appeared'}` : ''}">
         <span class="strip__n">S${s.n}${showTitle ? ` <span class="strip__title">${esc(s.title)}</span>` : ''}</span>
-        <span class="strip__state">${STATE[st].label}${cur ? ' · ' + esc(s.when) : ''}</span></button>`;
+        ${was ? `<span class="strip__state strip__state--seen">● ${lastHere ? 'Last seen' : 'Appeared'}</span>` : `<span class="strip__state">${STATE[st].label}${cur ? ' · ' + esc(s.when) : ''}</span>`}</button>`;
     }).join('');
     const ghost = `<span class="strip__chip strip__chip--ghost" aria-hidden="true"><span class="strip__n">S${QB.next.n + 1}</span><span class="strip__state">Schedule it</span></span>`;
-    const arrows = f.device === 'desk';
+    const arrows = !phone;
+    /* The campaign's reference sits beside the sessions, not above them. */
+    const world = `<button type="button" class="strip__world" data-act="world" data-v="wiki" aria-current="${f.page === 'world' ? 'page' : 'false'}"><span class="strip__n">World</span><span>${phone ? 'wiki · map' : 'wiki · map · party · quests'}</span></button>`;
     return `<nav class="strip-wrap" aria-label="Sessions in this campaign">
+      ${phone ? world : ''}
       ${arrows ? '<button type="button" class="strip__arrow" data-act="scroll" data-v="-1" aria-label="Earlier sessions">←</button>' : ''}
       <div class="strip" data-strip>${chips}${ghost}</div>
       ${arrows ? '<button type="button" class="strip__arrow" data-act="scroll" data-v="1" aria-label="Later sessions">→</button>' : ''}
+      ${phone ? '' : world}
     </nav>`;
   }
 
@@ -543,7 +721,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
       : `<li><span class="dot dot--yes"></span><span class="who"><span class="who__disc">${QB.gm.initial}</span><span class="roster__name"><strong>${esc(QB.gm.name)}</strong><small>GM</small></span></span><span class="roster__ans roster__ans--yes">Running it</span></li>`;
     rows.push(gmRow);
     for (const p of QB.party) {
-      const you = f.viewer === 'player' && p === P_ME;
+      const you = f.viewer === 'player' && p === meOf(f);
       const rs = you ? (f.rsvp ?? p.rsvp) : p.rsvp;
       let ans, dot;
       if (mode === 'live') {
@@ -556,11 +734,11 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   }
   function counts(f) {
     const c = { yes: 0, maybe: 0, no: 0 };
-    for (const p of QB.party) c[f.viewer === 'player' && p === P_ME ? (f.rsvp ?? p.rsvp) : p.rsvp]++;
+    for (const p of QB.party) c[f.viewer === 'player' && p === meOf(f) ? (f.rsvp ?? p.rsvp) : p.rsvp]++;
     return `${c.yes} in · ${c.maybe} maybe · ${c.no} out`;
   }
   function rsvpControl(f, size) {
-    const cur = f.rsvp ?? P_ME.rsvp;
+    const cur = f.rsvp ?? meOf(f).rsvp;
     return `<div class="rsvp rsvp--${cur}" role="group" aria-label="Are you in?">${['yes', 'maybe', 'no'].map((v) => `<button type="button" class="btn ${size || ''}" aria-pressed="${cur === v}" data-act="rsvp" data-v="${v}">${cap(v)}</button>`).join('')}</div>`;
   }
 
@@ -578,7 +756,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     const gm = f.viewer === 'gm';
     return `<div class="card sec">
       <div class="sec__head"><div class="row"><span class="label">${gm ? "Who's in" : 'Are you in?'}</span><span class="pill-note">${counts(f)}</span></div>${gm ? `<button type="button" class="btn btn--sm">Nudge on Discord · ${esc(QB.next.needs)}</button>` : ''}</div>
-      ${gm ? '' : `<div class="row-wrap">${rsvpControl(f)}<span class="muted">${(f.rsvp ?? P_ME.rsvp) === 'maybe' ? `You said maybe — ${QB.gm.name} plans around it either way.` : (f.rsvp === 'yes' ? 'Good. Nix is in.' : 'Noted. Nix sits this one out.')}</span></div>`}
+      ${gm ? '' : `<div class="row-wrap">${rsvpControl(f)}<span class="muted">${(f.rsvp ?? meOf(f).rsvp) === 'maybe' ? `You said maybe — ${QB.gm.name} plans around it either way.` : ((f.rsvp ?? meOf(f).rsvp) === 'yes' ? `Good. ${meOf(f).char.split(' ')[0]} is in.` : `Noted. ${meOf(f).char.split(' ')[0]} sits this one out.`)}</span></div>`}
       ${rosterRows(f, 'plan')}
       <div class="pill-note">${esc(QB.companion.name)} comes too — ${esc(QB.companion.what)}.</div>
     </div>`;
@@ -603,7 +781,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     return `<div class="card sec">
       <div class="sec__head"><span class="label">Previously on · S${last.n} ${sTitle(last.n)}</span><button type="button" class="btn btn--sm btn--ghost" data-act="goto" data-v="${last.n}:review">Read the recap</button></div>
       <p class="tight">${esc(last.line)}</p>
-      <div class="row-wrap"><span class="pill-note">Who you met</span>${QB.wiki.recent.slice(0, 4).map((w) => `<a class="chip" href="#" title="${esc(w.type)}">${esc(w.title)}</a>`).join('')}</div>
+      <div class="row-wrap"><span class="pill-note">In the wiki</span>${QB.wiki.recent.slice(0, 4).map((w) => QBW.link(w.title, qo(f))).join('<span class="faint" aria-hidden="true">·</span>')}</div>
     </div>`;
   }
   function prepSheet(f) {
@@ -617,7 +795,8 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
         <label class="sec"><span class="label">What I want from this session</span><textarea class="field" rows="3">${esc(QB.prep.want)}</textarea></label>
         <div class="sec">
           <div class="sec__head"><span class="label">Beats</span><button type="button" class="btn btn--sm">Add a beat</button></div>
-          <ol class="beats">${QB.prep.beats.map((b) => `<li>${esc(b)}</li>`).join('')}</ol>
+          <ol class="beats">${(() => { const used = {}; return QB.prep.beats.map((b) => `<li>${linkify(b, BEAT_LINKS, qo(f), used)}</li>`).join(''); })()}</ol>
+          <div class="row-wrap"><span class="pill-note">Quests in play</span>${QBW.link('The Tidewatch Ledger', qo(f))}<span class="faint" aria-hidden="true">·</span>${QBW.link('The Ferryman’s Crate', qo(f))}<button type="button" class="btn btn--sm btn--ghost" data-act="world" data-v="quests">The quest log</button></div>
         </div>
         ${lookupBox(f, 'q', 'plan', 'A creature for the road, a rule you keep forgetting, a wiki entry…')}
         <div class="sec">
@@ -687,7 +866,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     return `<div class="tablemode body cols cols-play">
       <div class="stack">
         ${recordingCard(f)}
-        <div class="card">${lookupBox(f, 'q', 'play', 'A rule mid-fight, a creature, a condition…')}</div>
+        <div class="card">${lookupBox(f, 'q', 'play', 'A rule mid-fight, a creature, a condition, a wiki page…')}</div>
         <div class="card sec"><span class="label">Quick note · for the recap</span><textarea class="field" rows="2" placeholder="Something to remember tomorrow morning"></textarea></div>
       </div>
       ${shelfDesk(f)}
@@ -744,7 +923,9 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     const all = QB.events;
     const shown = all.filter((e) => filter === 'all' || e.kind === filter);
     const limit = f.evOpen ? shown.length : Math.min(opts.limit, shown.length);
-    const rows = shown.slice(0, limit).map((e) => `<div class="events__row" data-kind="${e.kind}"><span class="events__t">${e.t}</span><span class="events__what">${esc(e.what)} <span class="events__who">— ${esc(e.who)}</span></span></div>`).join('');
+    /* Names in the events link into the wiki, first mention only. */
+    const used = {};
+    const rows = shown.slice(0, limit).map((e) => `<div class="events__row" data-kind="${e.kind}"><span class="events__t">${e.t}</span><span class="events__what">${linkify(e.what, EVENT_LINKS, qo(f), used)} <span class="events__who">— ${esc(e.who)}</span></span></div>`).join('');
     const countOf = (k) => (k === 'all' ? all.length : all.filter((e) => e.kind === k).length);
     const chips = KINDS.map(([k, l]) => `<button type="button" class="chip ${filter === k ? 'chip--on' : ''}" data-act="ev-filter" data-v="${k}" aria-pressed="${filter === k}">${l} <span class="tnum">${countOf(k)}</span></button>`).join('');
     const more = shown.length - limit;
@@ -759,7 +940,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   }
   const STEPS = [
     { n: 'Transcript & summary', s: 'ready', note: 'needs you' },
-    { n: 'Suggested wiki updates', s: 'done', note: '3 waiting in the queue' },
+    { n: 'Suggested wiki updates', s: 'done', note: '3 waiting on the wiki’s front page' },
     { n: 'Storyline', s: 'done' },
     { n: 'Title ideas', s: 'done', note: '4 for S14' },
     { n: 'Journal entry', s: 'wait', note: 'on approval' },
@@ -803,7 +984,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     return `<div class="card sec">
       <div class="sec__head"><span class="label">Also from this session</span></div>
       <ul class="list list--rows">
-        <li><span class="grow"><strong>3 suggested wiki updates</strong><br><span class="faint">${QB.wiki.recent.slice(0, 3).map((w) => esc(w.title)).join(' · ')}</span></span><button type="button" class="btn btn--sm">Review in the queue</button></li>
+        <li><span class="grow"><strong>${SUGGEST.length} suggested wiki updates</strong><br><span class="faint">${SUGGEST.map((s) => esc(s.target)).join(' · ')}</span></span><button type="button" class="btn btn--sm" data-act="world-front">Review on the wiki</button></li>
         <li><span class="grow"><strong>4 title ideas for S${QB.next.n}</strong><br><span class="faint">S${QB.next.n} has no title yet</span></span><button type="button" class="btn btn--sm">Pick one</button></li>
         <li><span class="grow"><strong>Journal entry and recap email</strong><br><span class="faint">drafted, sent when you approve the summary</span></span></li>
       </ul>
@@ -856,12 +1037,14 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     } else body = f.n === QB.last.n ? reviewBody(f) : otherSessionBody(f);
     const panelOpen = `<div id="${f.id}-panel" role="tabpanel" aria-labelledby="${f.id}-tab-${f.phase}" class="body">`;
     const panel = body === null ? playDesk(f).replace('class="tablemode body cols cols-play"', `id="${f.id}-panel" role="tabpanel" aria-labelledby="${f.id}-tab-play" class="tablemode body cols cols-play"`) : `${panelOpen}${body}</div>`;
-    return `<div class="app app--${f.device}">
+    return `<div class="app app--${f.device}"${ctx(f)}>
       <div class="chrome">${appbar(f)}${nowbar(f)}</div>
+      ${f.device === 'desk' ? peek(f) : ''}
       ${strip(f)}
       ${sessionHead(f)}
       ${tabs(f)}
       ${panel}
+      ${f.device === 'phone' ? peek(f) : ''}
     </div>`;
   }
 
@@ -892,7 +1075,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   }
   function needsList(f) {
     const items = QB.needs.filter((n) => f.viewer === 'gm' ? !/Answer for/.test(n.what) : !/wiki/.test(n.what));
-    return `<ul class="list needs">${items.map((n) => `<li><span class="needs__what">${esc(n.what)}</span><button type="button" class="btn btn--sm">${esc(n.cta)}</button><span class="needs__ctx">${esc(n.who)} · ${esc(n.when)}</span></li>`).join('')}</ul>`;
+    return `<ul class="list needs">${items.map((n) => `<li><span class="needs__what">${esc(n.what)}</span><button type="button" class="btn btn--sm"${/wiki/.test(n.what) ? ' data-act="world-front"' : ''}>${esc(n.cta)}</button><span class="needs__ctx">${esc(n.who)} · ${esc(n.when)}</span></li>`).join('')}</ul>`;
   }
   function recently() {
     const played = QB.sessions.filter((s) => s.state === 'played').slice(0, 2);
@@ -941,7 +1124,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   /* ── Prep tools ─────────────────────────────────────────────────────── */
   const TOOLS = [
     { id: 'arcs', name: 'Story arcs', hint: 'arc board · arc suggester' },
-    { id: 'quests', name: 'Quests', hint: 'open threads · beat planner' },
+    { id: 'quests', name: 'Quests', hint: 'the quest log · beat planner' },
     { id: 'npcs', name: 'NPCs', hint: 'instant NPC · voice cues' },
     { id: 'names', name: 'Names', hint: 'by culture, by place' },
     { id: 'table', name: 'At the table', hint: 'read-aloud · rumours · tables · loot' },
@@ -974,7 +1157,10 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
           <p class="pill-note tight">Quest Board ships no game content of its own. Packs are loaded by you or the host, searched locally, and show their licence with every result.</p>
         </div></div>`;
       case 'arcs': return genPanel('Arc', 'Where does the Tidewatch Company go once the party reaches Kettlebridge?', null, 'Suggest an arc');
-      case 'quests': return genPanel('Quest', 'A complication on the coast road that is not a fight', null, 'Open thread');
+      case 'quests': return `<div class="card sec"><div class="sec__head"><span class="label">The quest log</span><span class="pill-note">${Q_ACTIVE} active · ${Q_RUMOUR} rumour waiting for you</span></div>
+        <p class="tight muted">Open threads live in the World, as quests the players can read. Rumours they post wait there for you to confirm.</p>
+        <div class="row-wrap"><button type="button" class="btn btn--primary" data-act="world" data-v="quests">Open the quest log</button></div></div>
+        ${genPanel('Quest', 'A complication on the coast road that is not a fight', null, 'Open thread')}`;
       case 'npcs': return genPanel('NPC', 'The ferryman at Sallow Reach, who will not take coin', null, 'Instant NPC');
       case 'titles': return genPanel('Titles', `Session ${QB.next.n}: the coast road, the surveyors, the ferryman`, null, 'Titles for');
     }
@@ -982,8 +1168,9 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   }
   function prepPage(f) {
     const tool = TOOLS.find((t) => t.id === f.tool);
-    return `<div class="app app--desk">
+    return `<div class="app app--desk"${ctx(f)}>
       <div class="chrome">${appbar(f)}${nowbar(f)}</div>
+      ${peek(f)}
       ${strip(f)}
       <div class="body">
         <div class="banner"><span class="grow">Prepping <strong>Session ${QB.next.n}</strong>? The sheet for a session lives in its <strong>Plan</strong> tab — what you want from it, the beats, and what goes on the shelf. These are the campaign-wide tools.</span><button type="button" class="btn btn--sm">Open S${QB.next.n} · Plan</button></div>
@@ -1013,6 +1200,327 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     </div>`;
   }
 
+  /* ── World: the campaign's reference (screens 6–11) ─────────────────── */
+  /* The session stays the spine. The wiki, map, party and quests are one
+   * destination beside the strip, and a page opened from inside a session
+   * opens beside it (a side panel; a sheet on a phone) rather than instead
+   * of it. Every wiki component is shared/wiki.js; this is structure only. */
+  const MAINP = QB.parties.find((p) => p.main) || QB.parties[0];
+  const Q_ARTS = QB.wiki.articles.filter((a) => a.quest);
+  const Q_ACTIVE = Q_ARTS.filter((a) => a.quest.status === 'active').length;
+  const Q_RUMOUR = Q_ARTS.filter((a) => a.quest.status === 'rumoured').length;
+
+  /* Options for every QBW call in a frame. Phones are always a player; the
+   * GM's desktop can preview the world as Wren sees it. */
+  function qo(f, extra) {
+    const player = f.viewer !== 'gm' || f.viewAs === 'player';
+    const viewer = f.persona === 'wren' || f.viewer === 'gm' ? WREN.char : P_ME.char;
+    return Object.assign({ view: player ? 'player' : 'gm', viewer, compact: f.device === 'phone', idPrefix: f.id + '-' }, extra || {});
+  }
+  /* Hover cards read the view from the nearest data-qbw-view, so each app root carries it. */
+  const ctx = (f) => { const o = qo(f); return ` data-qbw-view="${o.view}" data-qbw-viewer="${esc(o.viewer)}"`; };
+  const sees = (id, o) => !!QBW.get(id) && QBW.articleHead(id, o).indexOf('qbw-empty') < 0;
+
+  /* Wrap the first mention of each name in a wiki link. QBW.link applies
+   * visibility, so a GM-only target comes back as plain text for a player. */
+  function linkify(text, pairs, o, used) {
+    const keep = [], seen = used || {};
+    let s = String(text);
+    pairs.forEach(([needle, title]) => {
+      if (seen[title]) return;
+      const i = s.indexOf(needle);
+      if (i < 0) return;
+      seen[title] = true;
+      s = `${s.slice(0, i)}\u0001${keep.length}\u0002${s.slice(i + needle.length)}`;
+      keep.push(QBW.link(title, needle, o));
+    });
+    return esc(s).replace(/\u0001(\d+)\u0002/g, (m, n) => keep[+n]);
+  }
+  const EVENT_LINKS = [['Kettlebridge assay office', 'Kettlebridge Assay Office'], ['split-key', 'The split-key'], ['Tidewatch Company', 'Tidewatch Company'],
+    ['Tidewatch charter', 'Tidewatch charter'], ['Halls', 'The Drowned Halls'], ['Lowmoor', 'Lowmoor'], ['ledger', 'The Tidewatch Ledger']];
+  const BEAT_LINKS = [['coast road', 'The coast road'], ['Tidewatch', 'Tidewatch Company'], ['ferryman', 'Tamsin Reed'], ['Sallow Reach', 'Sallow Reach'], ['Sister Quill', 'Sister Quill']];
+
+  /* The three suggestions Session 13 left for the GM. The Review tab and
+   * Home point here, so there is one place to act on them. */
+  const SUGGEST = [
+    { kind: 'Update', target: 'The Drowned Halls', what: 'Add the dry stair down to the lower gallery, and the chamber of mushrooms Pike found.', from: 'From the Session 13 events at 00:52 and 01:24', acts: [['accept', 'Accept'], ['edit', 'Edit first'], ['dismiss', 'Dismiss']] },
+    { kind: 'New page', target: 'Surveyor Marsh', what: 'Named in the recording. Probably Odile Marsh: same surname, same job, same road.', from: 'From the Session 13 recording', acts: [['merge', 'Merge into Odile Marsh'], ['keep', 'Keep both']] },
+    { kind: 'Rumour', target: 'A Bell on the Coast Road', what: 'Wren posted it after Session 13. Confirm it as a quest, or say it isn’t canon.', from: 'Posted by Marcus, yesterday', acts: [['confirm', 'Confirm as quest'], ['no', 'Not canon']] },
+  ];
+  const SUGG_DONE = { accept: 'Accepted', edit: 'Opened to edit', dismiss: 'Dismissed', merge: 'Merged into Odile Marsh', keep: 'Kept both', confirm: 'Confirmed as a quest', no: 'Marked not canon' };
+
+  const WTABS = [['wiki', 'Wiki'], ['map', 'Map'], ['party', 'Party'], ['quests', 'Quests']];
+  const blankW = () => ({ article: null, group: null, rule: null, wanted: null, mode: null, mapStart: null, mapSel: null });
+  function goWorld(f, patch) {
+    f.page = 'world'; f.peek = null; f.hist = [];
+    if (f.n == null) f.n = QB.next.n;
+    Object.assign(f, blankW(), { wtab: 'wiki' }, patch || {});
+    if (f.wtab === 'quests' && f.device === 'desk' && !f.article) f.article = 'tidewatch-ledger';
+  }
+  function openArticle(f, id) {
+    const a = QBW.get(id);
+    Object.assign(f, blankW(), { wtab: a && a.quest ? 'quests' : 'wiki', article: id });
+  }
+  /* A small per-frame history, so a link followed inside a frame can be undone there. */
+  function pushHist(f) {
+    const h = { wtab: f.wtab };
+    Object.keys(blankW()).forEach((k) => { h[k] = f[k]; });
+    const m = f.wtab === 'map' && document.getElementById('frame-' + f.id).querySelector('[data-qbw="map"]');
+    if (m) { try { const o = JSON.parse(m.getAttribute('data-qbw-opts')); h.mapStart = o.map || null; h.mapSel = o.sel || null; } catch (e) { /* keep the frame's own */ } }
+    f.hist = (f.hist || []).concat([h]).slice(-12);
+  }
+  function backLabel(f) {
+    const h = f.hist && f.hist[f.hist.length - 1];
+    if (!h) return '';
+    const o = qo(f);
+    if (h.article) return sees(h.article, o) ? QBW.title(h.article, o) : 'the last page';
+    if (h.rule) return (QBW.get(h.rule) || {}).title || 'the rule';
+    if (h.wanted) return h.wanted;
+    if (h.group) return h.group;
+    return { wiki: 'the front page', map: 'the map', party: 'the party', quests: 'the quest log' }[h.wtab] || 'the last page';
+  }
+  function wbar(f, trail, here) {
+    const back = backLabel(f);
+    return `<div class="wbar"><nav class="wcrumbs" aria-label="Where you are in the wiki">${trail.map(([k, l]) => `<button type="button" data-act="wcrumb" data-v="${esc(k)}">${esc(l)}</button><span aria-hidden="true">›</span>`).join('')}<span aria-current="page">${esc(here)}</span></nav>${back ? `<button type="button" class="btn btn--sm btn--ghost" data-act="wback">‹ Back to ${esc(back)}</button>` : ''}</div>`;
+  }
+  const secH = (title, inner) => (inner ? `<section class="sec"><h3 class="label">${esc(title)}</h3>${inner}</section>` : '');
+  const fold = (f, key, title, inner) => (inner ? `<details class="panel fold" data-key="${key}" ${f[key] ? 'open' : ''}><summary><span class="label">${esc(title)}</span></summary><div class="fold__body">${inner}</div></details>` : '');
+  function clampBox(f, key, html, noun) {
+    const n = (html.match(/<li /g) || []).length;
+    if (n <= 4) return html;
+    return `<div class="clamp${f[key] ? '' : ' clamp--4'}">${html}</div><div><button type="button" class="btn btn--sm btn--ghost" data-act="clamp" data-v="${key}" aria-expanded="${!!f[key]}">${f[key] ? 'Show fewer' : `Show all ${n} ${noun}`}</button></div>`;
+  }
+  const pageCount = (o) => (QBW.list('all', o).match(/<li class="qbw-row/g) || []).length;
+
+  /* "Last seen in Session N": the article leans on the sessions it came from. */
+  const LAST_WORD = { People: 'Last seen', Places: 'Last visited' };
+  function lastSeen(f, id, o, short) {
+    const a = QBW.get(id);
+    const ap = (a && a.appearances) || [];
+    if (!ap.length || !sees(id, o)) return '';
+    const last = ap.reduce((m, x) => (x.s > m.s ? x : m), ap[0]);
+    const s = sess(last.s);
+    return `<div class="lastseen"><span class="label">${LAST_WORD[a.group] || 'Last came up'}</span><strong>Session ${last.s}${s && s.title ? ` · “${esc(s.title)}”` : ''}</strong>${last.note ? `<span class="lastseen__note">${esc(last.note)}</span>` : ''}<span class="grow"></span><button type="button" class="btn btn--sm" data-act="goto" data-v="${last.s}:review">Open Session ${last.s}</button></div>${!short && ap.length > 1 ? `<p class="pill-note tight">In ${ap.length} sessions: ${ap.map((x) => 'S' + x.s).join(', ')}. They are marked in the strip above.</p>` : ''}`;
+  }
+
+  /* The article beside a session: side panel on desktop, sheet on a phone. */
+  function peek(f) {
+    const p = f.peek;
+    if (!p) return '';
+    const o = qo(f, { idPrefix: f.id + '-pk-' });
+    const phone = f.device === 'phone';
+    const ok = p.article && sees(p.article, o);
+    let inner = '', label = 'From the wiki';
+    if (p.article) inner = ok ? QBW.articleHead(p.article, Object.assign({}, o, { level: 2 })) + lastSeen(f, p.article, o, true) + QBW.body(p.article, o) : QBW.articleHead(p.article, o);
+    else if (p.rule) { label = 'From the rules'; inner = `<div class="rulecard">${QBW.card('rule:' + p.rule, o)}</div>`; }
+    else if (p.wanted) inner = `<span class="label">No page yet</span><h2>${esc(p.wanted)}</h2><p class="tight muted">Nobody has written this page. Anyone in the campaign can start it.</p><div><button type="button" class="btn btn--sm btn--primary">Create “${esc(p.wanted)}”</button></div>`;
+    return `<div class="peek-dock peek-dock--${phone ? 'sheet' : 'side'}"><aside class="peek" role="dialog" aria-label="${label}">
+      ${phone ? '<div class="peek__grip" aria-hidden="true"></div>' : ''}
+      <div class="peek__bar"><span class="label">${label}</span><span class="grow"></span>${ok ? '<button type="button" class="btn btn--sm" data-act="peek-full">Open the full page</button>' : ''}<button type="button" class="peek__x" data-act="peek-close" aria-label="Close">×</button></div>
+      <div class="peek__body">${inner}</div>
+    </aside></div>`;
+  }
+
+  /* Front page: where the party is, what changed, who they met, and search. */
+  const TRY = ['tide', 'Odile', 'ring'];
+  function searchBlock(f, o) {
+    const q = f.q || '';
+    return `<div class="sec">
+      <label class="label" for="${f.id}-wsearch">Search the wiki and the rules</label>
+      <input class="field field--search" type="search" id="${f.id}-wsearch" data-wsearch value="${esc(q)}" placeholder="A name, a place, a thing or a rule" autocomplete="off">
+      <div class="row-wrap wsuggest"><span class="pill-note">Try</span>${TRY.map((t) => `<button type="button" class="chip${q.toLowerCase() === t.toLowerCase() ? ' chip--on' : ''}" data-act="wq" data-v="${t}">${t}</button>`).join('')}${q ? '<button type="button" class="btn btn--sm btn--ghost" data-act="wq" data-v="">Clear</button>' : ''}</div>
+      <div data-wresults>${q.trim() ? QBW.search(q, o) : ''}</div>
+    </div>`;
+  }
+  function browse(f, o) {
+    return `<div class="sec"><div class="sec__head"><span class="label">Browse</span><span class="pill-note">${pageCount(o)} pages in this sample</span></div>
+      <div class="wgroups">${QB.wiki.groups.map((g) => `<button type="button" class="wgroup" data-act="wgroup" data-v="${g}"><span>${g}</span><span class="wgroup__c">${(QBW.list(g, o).match(/<li class="qbw-row/g) || []).length}</span></button>`).join('')}</div></div>`;
+  }
+  const recentBlock = (f, o) => `<div class="sec"><span class="label">Recently revealed or updated</span>${clampBox(f, 'recentAll', QBW.recent(Object.assign({}, o, { limit: 8 })), 'changes')}</div>`;
+  const peopleBlock = (f, o) => `<div class="sec"><span class="label">People you have met</span>${clampBox(f, 'peopleAll', QBW.peopleMet(Object.assign({}, o, { compact: true })), 'people')}</div>`;
+  function mapThumb(f, o) {
+    return `<div class="card sec thumbmap">
+      <div class="sec__head"><span class="label">Where the party is</span><button type="button" class="btn btn--sm" data-act="wtab" data-v="map">Open the map</button></div>
+      ${QBW.map(Object.assign({}, o, { compact: false, start: 'coast', off: ['quest', 'holding', 'note'] }))}
+      <p class="pill-note tight">${esc(QB.maps.here.line)}</p>
+    </div>`;
+  }
+  function suggestions(f, o) {
+    const st = f.sugg || {};
+    const left = SUGGEST.filter((s, i) => !st[i]).length;
+    return `<div class="card sec gmcard">
+      <div class="sec__head"><span class="label">Waiting for you · from Session ${QB.last.n}</span><span class="pill-note">${left} of ${SUGGEST.length} left · only you see these</span></div>
+      <ul class="sugg">${SUGGEST.map((s, i) => `<li>
+        <div class="sugg__top"><span class="chip">${esc(s.kind)}</span>${QBW.link(s.target, o)}</div>
+        <div class="muted">${linkify(s.what, [['Odile Marsh', 'Odile Marsh'], ['Pike', 'Pike']], o)}</div>
+        <div class="sugg__acts">${st[i] ? `<span class="chip chip--good">✓ ${esc(SUGG_DONE[st[i]])}</span><button type="button" class="btn btn--sm btn--ghost" data-act="sugg" data-v="${i}:">Undo</button>` : s.acts.map(([k, l], j) => `<button type="button" class="btn btn--sm${j === 0 ? ' btn--primary' : ''}" data-act="sugg" data-v="${i}:${k}">${esc(l)}</button>`).join('')}<span class="sugg__from">${esc(s.from)}</span></div>
+      </li>`).join('')}</ul>
+    </div>`;
+  }
+  function healthFold(f, o) {
+    const H = QB.wiki.health;
+    const n = [[H.wanted.length, 'wanted'], [H.unlinked.count, 'unlinked'], [H.orphans.length, 'orphans'], [H.duplicates.length, 'possible duplicate'], [H.stale.length, 'stale']];
+    return `<details class="panel fold" data-key="healthOpen" ${f.healthOpen ? 'open' : ''}>
+      <summary><span class="label">Wiki health · for you</span><span class="pill-note">${n.map(([c, l]) => `${c} ${l}`).join(' · ')}</span></summary>
+      <div class="fold__body">${QBW.health(o)}</div>
+    </details>`;
+  }
+  function frontPage(f) {
+    const o = qo(f), gm = o.view === 'gm';
+    if (f.device === 'desk') {
+      return `<div class="cols cols-world">
+        <div class="stack">${searchBlock(f, o)}${gm ? suggestions(f, o) : ''}${browse(f, o)}${recentBlock(f, o)}${gm ? healthFold(f, o) : ''}</div>
+        <div class="stack">${mapThumb(f, o)}${peopleBlock(f, o)}</div>
+      </div>`;
+    }
+    return `${searchBlock(f, o)}${browse(f, o)}${mapThumb(f, o)}${recentBlock(f, o)}${peopleBlock(f, o)}`;
+  }
+  function groupPage(f) {
+    const o = qo(f);
+    return `${wbar(f, [['front', 'Wiki']], f.group)}<h2>${esc(f.group)}</h2>${QBW.list(f.group, o)}`;
+  }
+  function rulePage(f) {
+    const o = qo(f), r = QBW.get(f.rule);
+    return `${wbar(f, [['front', 'Wiki']], r ? r.title : 'Rules')}
+      <div class="card rulecard">${QBW.card('rule:' + f.rule, o)}</div>
+      <p class="pill-note tight">A rules entry from the pack loaded into this campaign. The wiki links to it, but it is not a wiki page, so nobody edits it here.</p>`;
+  }
+  function wantedPage(f) {
+    const o = qo(f), gm = o.view === 'gm';
+    const w = QB.wiki.health.wanted.find((x) => x.title === f.wanted);
+    return `${wbar(f, [['front', 'Wiki']], f.wanted)}
+      <div class="card sec"><span class="label">No page yet</span><h2>${esc(f.wanted)}</h2>
+        <p class="tight muted">Nobody has written this page. Links to it stay dashed until someone does${gm && w ? `. It is linked ${w.mentions} time${w.mentions > 1 ? 's' : ''}, from ${w.from.map((id) => QBW.link(QBW.get(id).title, o)).join(' and ')}` : ''}.</p>
+        <div class="row-wrap"><button type="button" class="btn btn--primary">Create “${esc(f.wanted)}”</button><span class="pill-note">Anyone in the campaign can start it.</span></div>
+      </div>`;
+  }
+
+  /* An article. Desktop: text left, facts right. Phone: one column, the long tail folded. */
+  function articlePage(f) {
+    const o = qo(f), id = f.article, a = QBW.get(id);
+    const phone = f.device === 'phone';
+    if (!a || !sees(id, o)) return `${wbar(f, [['front', 'Wiki']], 'A page you can’t see')}${QBW.articleHead(id, o)}`;
+    const bar = wbar(f, [['front', 'Wiki'], ['group:' + a.group, a.group]], QBW.title(id, o));
+    const head = QBW.articleHead(id, Object.assign({}, o, { level: 2 }));
+    const tools = f.viewAs === 'player' ? '' : '<button type="button" class="btn btn--sm" data-act="edit">Edit</button>';
+    const top = `<div class="art-top">${head}<div class="art-tools">${tools}</div></div>`;
+    const sb = QBW.statBlock(id, o);
+    const rel = (a.relationships || []).length ? QBW.relationships(id, o) : '';
+    const apps = (a.appearances || []).length ? QBW.appearances(id, o) : '';
+    const tl = (a.timeline || []).length ? QBW.timeline(id, o) : '';
+    const ment = QBW.mentionedIn(id, o);
+    if (!phone) {
+      return `${bar}${top}${lastSeen(f, id, o)}
+        <div class="cols cols-art">
+          <div class="stack">${QBW.body(id, o)}${secH('Relationships', rel)}${secH('Timeline', tl)}${secH('Mentioned in', ment)}</div>
+          <div class="stack">${QBW.infobox(id, o)}${secH('Stat block', sb)}${secH('Sessions', apps)}</div>
+        </div>`;
+    }
+    return `${bar}${top}${lastSeen(f, id, o)}${QBW.body(id, o)}${QBW.infobox(id, o)}${sb}${secH('Relationships', rel)}${secH('Sessions', apps)}${fold(f, 'tlOpen', 'Timeline', tl)}${fold(f, 'mentOpen', 'Mentioned in', ment)}`;
+  }
+
+  const ED_STATES = [['autocomplete', 'Autocomplete'], ['conflict', 'Someone else saved'], ['section', 'Editing one section'], ['plain', 'Plain']];
+  function editPage(f) {
+    const o = qo(f), id = f.article, a = QBW.get(id);
+    const phone = f.device === 'phone', gm = o.view === 'gm';
+    const st = f.edState || 'plain';
+    const title = sees(id, o) ? QBW.title(id, o) : 'A page you can’t see';
+    const bar = wbar(f, [['front', 'Wiki'], ['group:' + a.group, a.group], ['article:' + id, title]], 'Editing');
+    const chips = phone ? '' : `<div class="edstates" role="group" aria-label="Editor state to look at"><span class="pill-note">Look at:</span>${ED_STATES.map(([k, l]) => `<button type="button" class="chip${st === k ? ' chip--on' : ''}" data-act="ed-state" data-v="${k}" aria-pressed="${st === k}">${l}</button>`).join('')}</div>`;
+    const note = gm ? `<p class="ednote"><b>GM blocks are yours alone.</b> The hatched lines are saved with the page, but only you see them. When a player edits ${esc(title.split(' ')[0])}, their copy has no GM blocks, and saving it leaves yours exactly as they are.</p>` : '';
+    const ed = QBW.editor(id, Object.assign({}, o, { state: st, layout: phone ? 'write' : 'split', section: st === 'section' ? (gm ? 'Secrets' : 'On the coast road') : undefined }));
+    return `${bar}${chips}${note}${ed}<div class="row-wrap"><button type="button" class="btn btn--sm" data-act="ed-done">Back to the page</button></div>`;
+  }
+
+  function mapPage(f) {
+    const o = qo(f), phone = f.device === 'phone';
+    return `<div class="mapwrap">${QBW.map(Object.assign({}, o, { start: f.mapStart || 'coast', sel: f.mapSel || null, height: phone ? 430 : undefined }))}</div>`;
+  }
+
+  /* The party. On the phone this is Wren's own page in the campaign. */
+  function partyPage(f) {
+    const o = qo(f), pid = MAINP.id, phone = f.device === 'phone';
+    const h = (t) => `<h2 class="h-sm">${esc(t)}</h2>`;
+    const members = `<section class="sec">${h(phone ? 'Who has been with us' : 'Who has been in the party')}${QBW.members(pid, o)}</section>`;
+    const items = `<section class="sec">${h(phone ? 'What we carry' : 'What the party carries')}${QBW.items(pid, o)}</section>`;
+    const rep = `<section class="sec">${h(phone ? 'Where we stand' : 'Where the party stands')}${QBW.reputation('all', o)}</section>`;
+    const ho = `<section class="sec">${h('Handouts')}${QBW.handouts(o)}</section>`;
+    if (phone) return `<span class="label">Your party</span>${QBW.party(pid, o)}${members}${items}${rep}${ho}`;
+    return `${QBW.party(pid, o)}${members}<div class="cols cols-2">${items}${rep}</div>${ho}`;
+  }
+
+  /* Quests: the log as chapters; a quest beside it on desktop, over it on a phone. */
+  function questPane(f, o) {
+    const id = f.article;
+    const plan = o.view === 'gm' && f.device === 'desk' ? `<button type="button" class="btn btn--sm" data-act="goto" data-v="${QB.next.n}:plan">Plan it into Session ${QB.next.n}</button>` : '';
+    return `<div class="stack"><div class="art-top">${QBW.articleHead(id, Object.assign({}, o, { level: 2 }))}<div class="art-tools">${plan}</div></div>${lastSeen(f, id, o, true)}${QBW.quest(id, o)}</div>`;
+  }
+  function questsPage(f) {
+    const o = qo(f), phone = f.device === 'phone';
+    const log = QBW.questLog(Object.assign({}, o, { compact: true }));
+    const ok = f.article && sees(f.article, o);
+    if (!phone) return `<div class="cols cols-quest"><section class="sec"><h2 class="h-sm">The quest log</h2>${log}</section>${ok ? questPane(f, o) : '<p class="muted">Pick a quest from the log.</p>'}</div>`;
+    if (f.article) return `<div class="wbar"><button type="button" class="btn btn--sm btn--ghost" data-act="qback">‹ All quests</button></div>${ok ? questPane(f, o) : QBW.articleHead(f.article, o)}`;
+    return `<h2 class="h-sm">The quest log</h2>${log}`;
+  }
+
+  function worldHead(f) {
+    const phone = f.device === 'phone';
+    const toggle = f.viewer === 'gm' && !phone ? `<div class="vseg" role="group" aria-label="See the world as"><button type="button" data-act="viewas" data-v="gm" aria-pressed="${f.viewAs !== 'player'}">GM view</button><button type="button" data-act="viewas" data-v="player" aria-pressed="${f.viewAs === 'player'}">View as player · Wren</button></div>` : '';
+    return `<div class="shead"><div class="shead__row"><h1 class="whead__t">World</h1>${phone ? '' : `<span class="muted">The campaign’s reference, as of Session ${QB.last.n}</span>`}<span class="grow"></span>${toggle}</div></div>`;
+  }
+  function worldTabs(f) {
+    const phone = f.device === 'phone', o = qo(f);
+    const subs = phone
+      ? { wiki: `${pageCount(o)} pages`, map: 'Fogshore', party: `Level ${MAINP.xp.level}`, quests: `${Q_ACTIVE} active` }
+      : { wiki: `${pageCount(o)} pages`, map: 'the party is at Fogshore', party: MAINP.name, quests: `${Q_ACTIVE} active · ${Q_RUMOUR} rumour` };
+    return `<div class="tabs" role="tablist" aria-label="World">${WTABS.map(([k, l]) => `
+      <button type="button" role="tab" id="${f.id}-wtab-${k}" aria-controls="${f.id}-panel" class="tab" aria-selected="${f.wtab === k}" tabindex="${f.wtab === k ? 0 : -1}" data-act="wtab" data-v="${k}"><span>${l}</span><span class="tab__sub">${esc(subs[k])}</span></button>`).join('')}
+    </div>`;
+  }
+  function worldBody(f) {
+    if (f.wtab === 'map') return mapPage(f);
+    if (f.wtab === 'party') return partyPage(f);
+    if (f.wtab === 'quests') return questsPage(f);
+    if (f.article && f.mode === 'edit') return editPage(f);
+    if (f.article) return articlePage(f);
+    if (f.rule) return rulePage(f);
+    if (f.wanted) return wantedPage(f);
+    if (f.group) return groupPage(f);
+    return frontPage(f);
+  }
+  function worldPage(f) {
+    const note = f.viewAs === 'player' ? '<div class="viewas-note">You are seeing the world as Wren does: no GM blocks, no GM-only fields, no stats she hasn’t been shown, and nothing that’s only yours.</div>' : '';
+    return `<div class="app app--${f.device}"${ctx(f)}>
+      <div class="chrome">${appbar(f)}${nowbar(f)}</div>
+      ${strip(f)}
+      ${worldHead(f)}
+      ${worldTabs(f)}
+      <div id="${f.id}-panel" role="tabpanel" aria-labelledby="${f.id}-wtab-${f.wtab}" class="body">${note}${worldBody(f)}</div>
+    </div>`;
+  }
+
+  /* A wiki link or "Open" fired inside a frame. It moves that frame only. */
+  function onNav(id, d) {
+    const f = frames[id];
+    if (d.map) {
+      if (f.page === 'world') pushHist(f); else goWorld(f);
+      Object.assign(f, blankW(), { wtab: 'map', mapStart: d.map, mapSel: d.marker || null });
+      render(id, null, true);
+      return;
+    }
+    if (f.page !== 'world') {
+      f.peek = { article: d.article || null, rule: d.rule || null, wanted: d.article || d.rule ? null : d.wanted || null };
+      render(id, '.peek [data-act="peek-close"]');
+      return;
+    }
+    pushHist(f);
+    if (d.article) openArticle(f, d.article);
+    else Object.assign(f, blankW(), { wtab: 'wiki', rule: d.rule || null, wanted: d.rule ? null : d.wanted || null });
+    f.jump = d.article && d.section ? d.section : null;
+    render(id, null, true);
+  }
+
   /* ── Frames ─────────────────────────────────────────────────────────── */
   const frames = {
     home_desk:    { page: 'home', device: 'desk', viewer: 'gm', world: 'week' },
@@ -1024,26 +1532,52 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     review_desk:  { page: 'session', device: 'desk', viewer: 'gm', world: 'review', n: QB.last.n, phase: 'review', evOpen: true },
     review_phone: { page: 'session', device: 'phone', viewer: 'player', world: 'after', n: QB.last.n, phase: 'review', evOpen: false },
     prep_desk:    { page: 'prep', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, tool: 'table', q: 'adder' },
+    /* World. Desktop is Dana; phone is Marcus, who plays Wren. */
+    wfront_desk:  { page: 'world', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, wtab: 'wiki' },
+    wfront_phone: { page: 'world', device: 'phone', viewer: 'player', persona: 'wren', world: 'week', n: QB.next.n, wtab: 'wiki' },
+    art_desk:     { page: 'world', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, wtab: 'wiki', article: 'odile-marsh' },
+    art_phone:    { page: 'world', device: 'phone', viewer: 'player', persona: 'wren', world: 'week', n: QB.next.n, wtab: 'wiki', article: 'odile-marsh' },
+    edit_desk:    { page: 'world', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, wtab: 'wiki', article: 'odile-marsh', mode: 'edit', edState: 'autocomplete' },
+    edit_phone:   { page: 'world', device: 'phone', viewer: 'player', persona: 'wren', world: 'week', n: QB.next.n, wtab: 'wiki', article: 'odile-marsh', mode: 'edit', edState: 'section' },
+    map_desk:     { page: 'world', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, wtab: 'map' },
+    map_phone:    { page: 'world', device: 'phone', viewer: 'player', persona: 'wren', world: 'week', n: QB.next.n, wtab: 'map', mapSel: 'n-wren-fishing' },
+    party_desk:   { page: 'world', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, wtab: 'party' },
+    party_phone:  { page: 'world', device: 'phone', viewer: 'player', persona: 'wren', world: 'week', n: QB.next.n, wtab: 'party' },
+    quest_desk:   { page: 'world', device: 'desk', viewer: 'gm', world: 'week', n: QB.next.n, wtab: 'quests', article: 'tidewatch-ledger' },
+    quest_phone:  { page: 'world', device: 'phone', viewer: 'player', persona: 'wren', world: 'week', n: QB.next.n, wtab: 'quests' },
   };
   function pageFor(f) {
     if (f.page === 'home') return homePage(f);
     if (f.page === 'prep') return prepPage(f);
+    if (f.page === 'world') return worldPage(f);
     return sessionPage(f);
   }
   function centreStrip(box) {
     const st = box.querySelector('[data-strip]');
-    const cur = st && st.querySelector('[aria-current="true"]');
+    const cur = st && (st.querySelector('[aria-current="true"]') || st.querySelector('[data-focus]'));
     if (!st || !cur) return;
     st.scrollLeft = cur.offsetLeft - st.clientWidth / 2 + cur.offsetWidth / 2;
   }
-  function render(id, focusSel) {
+  function setFrameVars(box) {
+    const ch = box.querySelector('.chrome');
+    box.style.setProperty('--chrome-h', (ch ? ch.offsetHeight : 0) + 'px');
+    box.style.setProperty('--frame-h', box.clientHeight + 'px');
+    return ch ? ch.offsetHeight : 0;
+  }
+  function render(id, focusSel, toTop) {
     const f = frames[id]; f.id = id;
     const box = document.getElementById('frame-' + id);
     const top = box.scrollTop;
     box.innerHTML = pageFor(f);
-    box.scrollTop = top;
+    const chromeH = setFrameVars(box);
+    box.scrollTop = toTop ? 0 : top;
     centreStrip(box);
     box.querySelectorAll('details[data-key]').forEach((d) => d.addEventListener('toggle', () => { f[d.dataset.key] = d.open; const h = d.querySelector('.prep-sheet__hint'); if (h) h.textContent = d.open ? 'Collapse' : 'Open'; }));
+    if (f.jump) {
+      const el = box.querySelector('#' + CSS.escape(`${id}-${f.jump}`));
+      f.jump = null;
+      if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - chromeH - 12;
+    }
     if (focusSel) { const el = box.querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
   }
   function defaultPhase(f) {
@@ -1052,10 +1586,29 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   }
   function act(id, name, v, target) {
     const f = frames[id];
+    /* From the World, the strip, the Now bar and "Open Session N" go back to the session. */
+    const fromWorld = f.page === 'world';
+    if (fromWorld && ['strip', 'goto', 'go-play', 'go-plan', 'go-review'].includes(name)) { f.page = 'session'; f.n = f.n ?? QB.next.n; f.table = false; }
     switch (name) {
       case 'tab': f.phase = v; f.table = false; render(id, `[role="tab"][aria-selected="true"]`); break;
-      case 'strip': f.n = Number(v); f.phase = defaultPhase(f); f.table = false; render(id, `[data-act="strip"][aria-current="true"]`); break;
-      case 'goto': { const [n, p] = v.split(':'); f.n = Number(n); f.phase = p; f.table = false; render(id); break; }
+      case 'strip': f.n = Number(v); f.phase = defaultPhase(f); f.table = false; f.peek = null; render(id, `[data-act="strip"][aria-current="true"]`, fromWorld); break;
+      case 'goto': { const [n, p] = v.split(':'); f.n = Number(n); f.phase = p; f.table = false; f.peek = null; render(id, null, true); break; }
+      case 'world': goWorld(f, { wtab: v || 'wiki' }); render(id, '.strip__world', true); break;
+      case 'world-front': goWorld(f); render(id, '[data-wsearch]', true); break;
+      case 'wtab': goWorld(f, { wtab: v }); render(id, `[data-act="wtab"][aria-selected="true"]`, true); break;
+      case 'wgroup': pushHist(f); Object.assign(f, blankW(), { wtab: 'wiki', group: v }); render(id, null, true); break;
+      case 'wcrumb': { pushHist(f); const [k, x] = v.split(':'); Object.assign(f, blankW(), { wtab: 'wiki' }); if (k === 'group') f.group = x; if (k === 'article') f.article = x; render(id, null, true); break; }
+      case 'wback': { const h = (f.hist || []).pop(); if (h) Object.assign(f, h); render(id, '[data-act="wback"]', true); break; }
+      case 'wq': f.q = v; render(id, '[data-wsearch]'); break;
+      case 'viewas': f.viewAs = v === 'player' ? 'player' : null; render(id, `[data-act="viewas"][data-v="${v}"]`); break;
+      case 'edit': f.mode = 'edit'; f.edState = f.edState || 'plain'; render(id, null, true); break;
+      case 'ed-state': f.edState = v; render(id, `[data-act="ed-state"][data-v="${v}"]`); break;
+      case 'ed-done': f.mode = null; render(id, null, true); break;
+      case 'clamp': f[v] = !f[v]; render(id, `[data-act="clamp"][data-v="${v}"]`); break;
+      case 'sugg': { const [i, k] = v.split(':'); f.sugg = Object.assign({}, f.sugg, { [i]: k || null }); render(id, `[data-act="sugg"][data-v^="${i}:"]`); break; }
+      case 'qback': f.article = null; render(id, null, true); break;
+      case 'peek-close': f.peek = null; render(id); break;
+      case 'peek-full': { const a = f.peek && f.peek.article; if (a) { goWorld(f); openArticle(f, a); } render(id, null, true); break; }
       case 'scroll': { const st = target.closest('.strip-wrap').querySelector('[data-strip]'); st.scrollBy({ left: 240 * Number(v), behavior: 'smooth' }); break; }
       case 'rsvp': f.rsvp = v; render(id, `[data-act="rsvp"][data-v="${v}"]`); break;
       case 'ev-toggle': f.evOpen = !f.evOpen; render(id, `[data-act="ev-toggle"]`); break;
@@ -1073,6 +1626,10 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   }
   for (const id of Object.keys(frames)) {
     const box = document.getElementById('frame-' + id);
+    /* Each frame is its own QBW root: previews, map, editor, and qbw:navigate
+     * bubbling to this box only, so a click never moves the other frame. */
+    QBW.mount(box);
+    box.addEventListener('qbw:navigate', (e) => { e.stopPropagation(); onNav(id, e.detail || {}); });
     box.addEventListener('click', (e) => {
       const el = e.target.closest('[data-act]');
       if (!el || !box.contains(el)) return;
@@ -1080,6 +1637,13 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
       act(id, el.dataset.act, el.dataset.v, el);
     });
     box.addEventListener('input', (e) => {
+      const ws = e.target.closest('[data-wsearch]');
+      if (ws) {
+        const f = frames[id]; f.q = ws.value;
+        const out = box.querySelector('[data-wresults]');
+        if (out) out.innerHTML = ws.value.trim() ? QBW.search(ws.value, qo(f)) : '';
+        return;
+      }
       const el = e.target.closest('[data-lookup]');
       if (!el) return;
       const f = frames[id]; f[el.dataset.lookup] = el.value;
@@ -1087,16 +1651,20 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
       if (out) out.innerHTML = lookupResults(el.value, el.dataset.ctx);
     });
     box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && frames[id].peek) { e.preventDefault(); act(id, 'peek-close'); return; }
       const tab = e.target.closest('[role="tab"]');
       if (!tab) return;
-      const order = ['plan', 'play', 'review'];
-      let i = order.indexOf(frames[id].phase);
-      if (e.key === 'ArrowRight') i = (i + 1) % 3; else if (e.key === 'ArrowLeft') i = (i + 2) % 3; else if (e.key === 'Home') i = 0; else if (e.key === 'End') i = 2; else return;
+      const world = tab.dataset.act === 'wtab';
+      const order = world ? WTABS.map((t) => t[0]) : ['plan', 'play', 'review'];
+      const n = order.length;
+      let i = order.indexOf(world ? frames[id].wtab : frames[id].phase);
+      if (e.key === 'ArrowRight') i = (i + 1) % n; else if (e.key === 'ArrowLeft') i = (i + n - 1) % n; else if (e.key === 'Home') i = 0; else if (e.key === 'End') i = n - 1; else return;
       e.preventDefault();
-      act(id, 'tab', order[i]);
+      act(id, world ? 'wtab' : 'tab', order[i]);
     });
     render(id);
   }
+  window.addEventListener('resize', () => { for (const id of Object.keys(frames)) setFrameVars(document.getElementById('frame-' + id)); });
 
   /* The live clock keeps time from 01:42:07 so the recording reads as running. */
   const base = 1 * 3600 + 42 * 60 + 7, t0 = Date.now();
