@@ -10,7 +10,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.4.0] — 2026-09-11
+
 **Added**
+
+- **[webapp] Wiki suggestions wait until you approve the summary, and your
+  corrections clear them** (#610). Suggested wiki updates used to be made once,
+  automatically, the moment a session finished transcribing — before anyone had
+  read a word of it. They are built from the summary and the transcript and
+  never from the events, so nothing you struck, corrected or relabelled could
+  reach them: a GM who misspoke "You're in Ironroot Hold" could correct the
+  event and watch the wiki go on proposing Ironroot Hold as a place the party
+  had arrived at. Now nothing is suggested until you press **Approve summary**,
+  which is the moment you have decided the session's record is right; and any
+  regenerate, restore or hand-edit throws away the suggestions you have not
+  acted on yet, putting the button back to **Suggest wiki updates**. Wiki
+  entries you already approved are never touched by that. If you want
+  suggestions before approving, the button works exactly as it always did.
 
 - **[webapp] Tell the summary what is story, and what it must not leave out**
   (#607). Two more corrections in "Everything that happened", beside Strike and
@@ -236,6 +252,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   disabling is how a rightsholder's notice gets answered.
 
 **Fixed**
+
+- **[webapp] Suggested wiki updates no longer arrive in duplicate** (#609).
+  Every suggestion for a session was written twice — twelve suggestions meaning
+  twenty-four rows to read and dismiss — whenever the matching step took longer
+  than a minute, which with a self-hosted model is every time. The step that
+  writes the suggestions waits for the earlier phases by asking to be retried,
+  and that request was being caught and turned into a second retry with the
+  same delay, so two identical copies of the job woke together and each wrote a
+  full set. The retry is now passed through untouched, and the write takes a
+  lock and recognises when its twin has already finished, so a repeated
+  delivery does nothing at all. Existing duplicates are not cleaned up
+  automatically: press **Look for wiki updates again** on an affected session
+  and its suggestions are replaced with one clean set.
 
 - **[webapp] A long session's summary no longer spends its spare room on the
   start of the evening, and talk that is not about the game stays out of it**
