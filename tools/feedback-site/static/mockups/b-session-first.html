@@ -1219,7 +1219,8 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   }
   /* Hover cards read the view from the nearest data-qbw-view, so each app root carries it. */
   const ctx = (f) => { const o = qo(f); return ` data-qbw-view="${o.view}" data-qbw-viewer="${esc(o.viewer)}"`; };
-  const sees = (id, o) => !!QBW.get(id) && QBW.articleHead(id, o).indexOf('qbw-empty') < 0;
+  /* QBW.title is '' for a page this viewer can't see. */
+  const sees = (id, o) => !!QBW.title(id, o);
 
   /* Wrap the first mention of each name in a wiki link. QBW.link applies
    * visibility, so a GM-only target comes back as plain text for a player. */
@@ -1295,9 +1296,9 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
   /* "Last seen in Session N": the article leans on the sessions it came from. */
   const LAST_WORD = { People: 'Last seen', Places: 'Last visited' };
   function lastSeen(f, id, o, short) {
-    const a = QBW.get(id);
+    const a = QBW.get(id, o); /* this viewer's copy: null if hidden */
     const ap = (a && a.appearances) || [];
-    if (!ap.length || !sees(id, o)) return '';
+    if (!ap.length) return '';
     const last = ap.reduce((m, x) => (x.s > m.s ? x : m), ap[0]);
     const s = sess(last.s);
     return `<div class="lastseen"><span class="label">${LAST_WORD[a.group] || 'Last came up'}</span><strong>Session ${last.s}${s && s.title ? ` · “${esc(s.title)}”` : ''}</strong>${last.note ? `<span class="lastseen__note">${esc(last.note)}</span>` : ''}<span class="grow"></span><button type="button" class="btn btn--sm" data-act="goto" data-v="${last.s}:review">Open Session ${last.s}</button></div>${!short && ap.length > 1 ? `<p class="pill-note tight">In ${ap.length} sessions: ${ap.map((x) => 'S' + x.s).join(', ')}. They are marked in the strip above.</p>` : ''}`;
@@ -1397,9 +1398,9 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
 
   /* An article. Desktop: text left, facts right. Phone: one column, the long tail folded. */
   function articlePage(f) {
-    const o = qo(f), id = f.article, a = QBW.get(id);
+    const o = qo(f), id = f.article, a = QBW.get(id, o);
     const phone = f.device === 'phone';
-    if (!a || !sees(id, o)) return `${wbar(f, [['front', 'Wiki']], 'A page you can’t see')}${QBW.articleHead(id, o)}`;
+    if (!a) return `${wbar(f, [['front', 'Wiki']], 'A page you can’t see')}${QBW.articleHead(id, o)}`;
     const bar = wbar(f, [['front', 'Wiki'], ['group:' + a.group, a.group]], QBW.title(id, o));
     const head = QBW.articleHead(id, Object.assign({}, o, { level: 2 }));
     const tools = f.viewAs === 'player' ? '' : '<button type="button" class="btn btn--sm" data-act="edit">Edit</button>';
@@ -1428,7 +1429,7 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
     const bar = wbar(f, [['front', 'Wiki'], ['group:' + a.group, a.group], ['article:' + id, title]], 'Editing');
     const chips = phone ? '' : `<div class="edstates" role="group" aria-label="Editor state to look at"><span class="pill-note">Look at:</span>${ED_STATES.map(([k, l]) => `<button type="button" class="chip${st === k ? ' chip--on' : ''}" data-act="ed-state" data-v="${k}" aria-pressed="${st === k}">${l}</button>`).join('')}</div>`;
     const note = gm ? `<p class="ednote"><b>GM blocks are yours alone.</b> The hatched lines are saved with the page, but only you see them. When a player edits ${esc(title.split(' ')[0])}, their copy has no GM blocks, and saving it leaves yours exactly as they are.</p>` : '';
-    const ed = QBW.editor(id, Object.assign({}, o, { state: st, layout: phone ? 'write' : 'split', section: st === 'section' ? (gm ? 'Secrets' : 'On the coast road') : undefined }));
+    const ed = QBW.editor(id, Object.assign({}, o, { idPrefix: f.id + '-ed-', state: st, layout: phone ? 'write' : 'split', section: st === 'section' ? (gm ? 'Secrets' : 'On the coast road') : undefined }));
     return `${bar}${chips}${note}${ed}<div class="row-wrap"><button type="button" class="btn btn--sm" data-act="ed-done">Back to the page</button></div>`;
   }
 
@@ -1507,6 +1508,14 @@ textarea.field { min-height: 4.5rem; resize: vertical; line-height: 1.45; }
       if (f.page === 'world') pushHist(f); else goWorld(f);
       Object.assign(f, blankW(), { wtab: 'map', mapStart: d.map, mapSel: d.marker || null });
       render(id, null, true);
+      return;
+    }
+    if (d.edit && d.article) {
+      /* "Start writing it" on an empty page: its editor, in this frame. */
+      if (f.page === 'world') pushHist(f); else goWorld(f);
+      openArticle(f, d.article);
+      Object.assign(f, { wtab: 'wiki', mode: 'edit', edState: 'plain' });
+      render(id, '.qbw-ed__ta', true);
       return;
     }
     if (f.page !== 'world') {
