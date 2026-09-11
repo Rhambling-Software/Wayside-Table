@@ -34,7 +34,10 @@ from app.services.beat_service import (
     TABLE_ADMIN,
     Beat,
     BeatValidation,
+    DEDUPE_EXACT_DUPLICATE,
+    DEDUPE_SAME_EVENT,
     answer_shaped_beats,
+    dedupe_beats,
     looks_like_table_admin,
     render_beats_for_compose,
     render_event_log,
@@ -482,6 +485,116 @@ def test_the_backstop_reports_zero_too(caplog):
     assert _backstop_lines(caplog) == [
         "0 beats look like table admin but were labelled other (#596)"
     ]
+
+
+# ── Dedupe keeps the story copy (#596, #588) ─────────────────────────────────
+#
+# Two passes can label one event differently. The surviving copy decides whether
+# it is narrated, so letting citation count or arrival order choose would let a
+# mislabel cost an event. Verification still comes first (#333).
+
+
+def _copy(
+    kind: str,
+    *,
+    evidence: tuple[int, ...],
+    ok: bool = True,
+    summary: str = "Kira forced the vault door open",
+) -> BeatValidation:
+    return BeatValidation(
+        beat=Beat(
+            t_start=100,
+            t_end=110,
+            actors=("Kira",),
+            kind=kind,
+            summary=summary,
+            evidence=evidence,
+        ),
+        problems=() if ok else ("cites 07:00:00, which is not in the transcript",),
+    )
+
+
+@pytest.mark.parametrize(
+    "admin_first", [True, False], ids=["admin-first", "story-first"]
+)
+def test_shared_evidence_keeps_the_verified_story_copy_over_a_better_cited_admin_copy(
+    admin_first,
+):
+    story = _copy("decision", evidence=(100,))
+    admin = _copy(TABLE_ADMIN, evidence=(100, 105))
+    removed: dict[str, int] = {}
+
+    kept = dedupe_beats(
+        [admin, story] if admin_first else [story, admin], removed=removed
+    )
+
+    assert kept == [story]
+    assert removed == {DEDUPE_SAME_EVENT: 1}
+
+
+@pytest.mark.parametrize(
+    "admin_first", [True, False], ids=["admin-first", "story-first"]
+)
+def test_shared_evidence_still_puts_verification_first(admin_first):
+    """A verified table-admin copy beats an unverified story copy: an unverified
+    beat reaches nothing, so preferring it would lose the event outright."""
+    story = _copy("decision", evidence=(100, 105), ok=False)
+    admin = _copy(TABLE_ADMIN, evidence=(100,))
+
+    kept = dedupe_beats([admin, story] if admin_first else [story, admin])
+
+    assert kept == [admin]
+
+
+@pytest.mark.parametrize(
+    "admin_first", [True, False], ids=["admin-first", "story-first"]
+)
+def test_an_exact_duplicate_keeps_the_verified_story_copy(admin_first):
+    """Same second, same words, no shared citation — the #588 rule — and the
+    first occurrence no longer wins when it is the table-admin one."""
+    story = _copy("decision", evidence=(100,))
+    admin = _copy(TABLE_ADMIN, evidence=(104, 106))
+    removed: dict[str, int] = {}
+
+    kept = dedupe_beats(
+        [admin, story] if admin_first else [story, admin], removed=removed
+    )
+
+    assert kept == [story]
+    assert removed == {DEDUPE_EXACT_DUPLICATE: 1}
+
+
+@pytest.mark.parametrize(
+    "admin_first", [True, False], ids=["admin-first", "story-first"]
+)
+def test_an_exact_duplicate_still_puts_verification_first(admin_first):
+    story = _copy("decision", evidence=(104,), ok=False)
+    admin = _copy(TABLE_ADMIN, evidence=(100,))
+    removed: dict[str, int] = {}
+
+    kept = dedupe_beats(
+        [admin, story] if admin_first else [story, admin], removed=removed
+    )
+
+    assert kept == [admin]
+    assert removed == {DEDUPE_EXACT_DUPLICATE: 1}
+
+
+def test_neither_copy_table_admin_is_ranked_as_before():
+    """The preference only speaks when exactly one copy is table admin:
+    otherwise citation count (shared evidence) and first occurrence (exact
+    duplicate) decide, as they did."""
+    fewer = _copy("decision", evidence=(100,))
+    more = _copy("reveal", evidence=(100, 105))
+    assert dedupe_beats([fewer, more]) == [more]
+
+    first = _copy("decision", evidence=(100,))
+    second = _copy("reveal", evidence=(104, 106))
+    assert dedupe_beats([first, second]) == [first]
+
+    both_admin_fewer = _copy(TABLE_ADMIN, evidence=(100,))
+    both_admin_more = _copy(TABLE_ADMIN, evidence=(100, 105))
+    assert dedupe_beats([both_admin_fewer, both_admin_more]) == [both_admin_more]
 
 
 # ── On the wire ──────────────────────────────────────────────────────────────

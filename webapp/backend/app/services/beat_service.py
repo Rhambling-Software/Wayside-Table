@@ -1238,8 +1238,14 @@ def dedupe_beats(
             if index is None:
                 kept.append(candidate)
                 continue
-            # First occurrence kept, unless only the later copy is verified.
-            if candidate.ok and not kept[index].ok:
+            # First occurrence kept, unless only the later copy is verified —
+            # or, verdicts equal, only the later copy is a story kind (#596).
+            existing = kept[index]
+            if candidate.ok != existing.ok:
+                replace = candidate.ok
+            else:
+                replace = bool(_story_over_table_admin(candidate, existing))
+            if replace:
                 kept[index] = candidate
             rule = DEDUPE_EXACT_DUPLICATE
         if removed is not None:
@@ -1255,10 +1261,50 @@ def _first_match(kept: list[BeatValidation], beat: Beat, matches) -> int | None:
     )
 
 
+def _story_over_table_admin(
+    candidate: BeatValidation, existing: BeatValidation
+) -> bool | None:
+    """Between two copies of one event, prefer the story kind (#596, #588).
+
+    Returns True when *candidate* should replace *existing*, False when
+    *existing* should stay, and None when this rule has no opinion — which is
+    whenever the two differ on verification (the #333 rule decides that, first
+    and always) or whenever they do not differ on being ``table_admin``.
+
+    Two extraction passes can label the same event differently, one as story
+    and one as ``table_admin``. Whichever copy survives dedupe decides where the
+    event goes: a story copy is narrated, a ``table_admin`` copy is folded out
+    of the summary. Letting citation count or arrival order pick would let a
+    real event silently leave the summary because the pass that mislabelled it
+    happened to cite one more line — breaking the promise the label rests on,
+    that a mislabel costs one folded row and never a lost event. So between
+    equally verified copies the story kind wins, whatever the citations say.
+    The worst case is the reverse mistake: table admin narrated as a sentence,
+    which is what happened before #596 and is visible rather than lost.
+
+    Called by both dedupe rules — :func:`_outranks` for a shared-evidence
+    match and the exact-duplicate branch of :func:`dedupe_beats` (#588).
+    """
+    if candidate.ok != existing.ok:
+        return None
+    candidate_admin = candidate.beat.kind == TABLE_ADMIN
+    existing_admin = existing.beat.kind == TABLE_ADMIN
+    if candidate_admin == existing_admin:
+        return None
+    return existing_admin
+
+
 def _outranks(candidate: BeatValidation, existing: BeatValidation) -> bool:
-    """Should *candidate* replace *existing* as the surviving duplicate?"""
+    """Should *candidate* replace *existing* as the surviving duplicate?
+
+    Verification first (#333), then the story kind over ``table_admin``
+    (:func:`_story_over_table_admin`, #596), then citation count.
+    """
     if candidate.ok != existing.ok:
         return candidate.ok
+    preferred = _story_over_table_admin(candidate, existing)
+    if preferred is not None:
+        return preferred
     return len(candidate.beat.evidence) > len(existing.beat.evidence)
 
 
