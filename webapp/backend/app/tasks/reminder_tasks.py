@@ -5,6 +5,7 @@ import hashlib
 import html
 import logging
 
+from celery.exceptions import Retry as CeleryRetry
 import httpx  # noqa: F401 — used by process_audio's autoretry_for (#398)
 
 from app.metrics import backup_failed_total, bot_event_delivery_failed_total
@@ -844,6 +845,75 @@ def generate_lore_proposals(self, session_id: str) -> None:
         )
 
 
+@celery_app.task(
+    bind=True,
+    max_retries=2,
+    default_retry_delay=30,
+    name="app.tasks.reminder_tasks.clear_wiki_suggestions",
+)
+def clear_wiki_suggestions(self, session_id: str) -> None:
+    """Discard a session's unapproved wiki suggestions after its summary changes (#610).
+
+    Fired by the non-first-time branch of the summary fan-out — a canonical-
+    name pick or a GM hand-edit reran summarisation, which means whatever bot
+    proposals are sitting in ``lore_generation_status`` were extracted from
+    content that may no longer exist. Rather than let a GM approve a
+    suggestion for a scene that got rewritten out from under it, this deletes
+    the still-pending ones and resets the session's lore state to the same
+    NULL it carries before "Suggest wiki updates" is ever pressed — which is
+    what sends the session page's button back to offering a fresh run
+    instead of showing "ready"/"failed" chrome for a run that no longer
+    corresponds to the current summary.
+
+    Approved entries (``proposed_by_bot == False``) are never touched — see
+    ``lore_service.clear_pending_bot_proposals``, which this delegates the
+    actual delete to.
+    """
+    import asyncio
+    import logging as _logging
+
+    _logger = _logging.getLogger(__name__)
+
+    try:
+        from app.database import task_session
+        from app.models.session import Session
+        from app.services import lore_service
+
+        async def _run():
+            import uuid as _uuid
+
+            async with task_session() as db:
+                session = await db.get(Session, _uuid.UUID(session_id))
+                if session is None:
+                    _logger.warning(
+                        "clear_wiki_suggestions: session %s not found", session_id
+                    )
+                    return
+
+                deleted = await lore_service.clear_pending_bot_proposals(
+                    db, session.campaign_id, session.id
+                )
+
+                session.lore_generation_status = None
+                session.lore_generation_error = None
+                session.lore_generation_progress_at = None
+                await db.commit()
+
+                _logger.info(
+                    "clear_wiki_suggestions: session=%s cleared %d pending "
+                    "proposal(s) and reset lore_generation_status",
+                    session_id,
+                    deleted,
+                )
+
+        asyncio.run(_run())
+
+    except Exception as exc:
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
+
+
 # ── Multi-pass lore pipeline tasks ────────────────────────────────────────────
 
 
@@ -931,9 +1001,22 @@ def _retry_unless_permanent(task, exc):
     retrying it just delays the inevitable by minutes and makes the eventual
     failure look like a timeout rather than a configuration problem (#287).
     Raising here reaches ``on_failure``, which records a terminal status.
+
+    ``exc`` can itself already be a ``celery.exceptions.Retry`` — the one
+    ``lore_consolidate_proposals`` raises via ``self.retry()`` when match
+    tasks are still running is an ``Exception`` subclass, so it lands in the
+    same ``except Exception`` block this helper is called from. Calling
+    ``task.retry()`` a second time here published a *second* retry message
+    with the same countdown as the first, so two identical deliveries of the
+    same retry ran concurrently and every write downstream of it — the wiki
+    proposals themselves — happened twice (#609). ``Retry`` has already done
+    its job by the time it reaches here, so let it straight through instead
+    of retrying the retry.
     """
     from app.services.settings_service import LlmNotConfiguredError
 
+    if isinstance(exc, CeleryRetry):
+        raise exc
     if isinstance(exc, LlmNotConfiguredError):
         raise exc
     raise task.retry(
@@ -1252,6 +1335,13 @@ def lore_consolidate_proposals(
     """Phase 5 — collect match results, write final proposals, update session status.
 
     Retries up to 3 times (with backoff) if not all match tasks have finished yet.
+
+    Takes a row lock on the session before reading anything, and re-checks
+    "already ready, nothing left in the cache" after acquiring it — see the
+    comment at the top of ``_run`` for why (#609). Celery delivers at least
+    once regardless of what ``_retry_unless_permanent`` does about the
+    Retry-leak this task used to have, so the write has to be safe against a
+    second delivery on its own.
     """
     import asyncio
     import logging as _logging
@@ -1259,7 +1349,7 @@ def lore_consolidate_proposals(
     _logger = _logging.getLogger(__name__)
 
     try:
-        from sqlalchemy import select as _select, delete as _delete
+        from sqlalchemy import select as _select, delete as _delete, func as _func
         from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.models.session import LoreGenerationStatus, Session
@@ -1268,9 +1358,42 @@ def lore_consolidate_proposals(
             import uuid as _uuid
 
             async with task_session() as db:
-                session = await db.get(Session, _uuid.UUID(session_id))
+                # Locked for the rest of this delivery, not just the final
+                # write. Celery's at-least-once delivery means a second copy
+                # of this exact message can be in flight even after the
+                # Retry-swallowing fix in _retry_unless_permanent — a plain
+                # redelivery after a worker restart, say — so the lock is the
+                # backstop rather than the only defence (#609). A second
+                # delivery queues behind the first's transaction right here.
+                session = await db.scalar(
+                    _select(Session)
+                    .where(Session.id == _uuid.UUID(session_id))
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
                 if session is None:
                     return
+
+                # By the time a second delivery gets the lock, the first may
+                # already have written the proposals, deleted the cache rows,
+                # and set the session to `ready`. That combination — ready and
+                # nothing left in the cache — is exactly what this delivery
+                # would otherwise produce a second time, so treat it as "the
+                # twin already finished" rather than redoing the write.
+                if session.lore_generation_status == LoreGenerationStatus.ready:
+                    remaining = await db.scalar(
+                        _select(_func.count())
+                        .select_from(LoreExtractCache)
+                        .where(LoreExtractCache.session_id == _uuid.UUID(session_id))
+                    )
+                    if not remaining:
+                        _logger.info(
+                            "lore_consolidate_proposals: session=%s already "
+                            "consolidated by a concurrent delivery — nothing "
+                            "left to write",
+                            session_id,
+                        )
+                        return
 
                 # Load all negative-index rows (match results).
                 rows = await db.execute(
@@ -3147,11 +3270,15 @@ def process_audio(
                 session.transcript_updated_at = datetime.now(timezone.utc)
                 session.audio_processing_status = AudioProcessingStatus.ready
                 session.audio_processing_error = None
-                from app.models.session import LoreGenerationStatus
-
-                session.lore_generation_status = LoreGenerationStatus.pending
-                session.lore_generation_error = None
-                session.lore_generation_progress_at = datetime.now(timezone.utc)
+                # Wiki-suggestion generation no longer starts here (#610) — it
+                # used to be queued by this task's own fan-out call below, so
+                # `pending` was set eagerly in the same transaction as the
+                # transcript. Now nothing queues it until a GM approves the
+                # session (or presses "Suggest wiki updates" manually), so
+                # setting `pending` here would leave the session claiming
+                # work that nobody will ever pick up — the exact #413 failure
+                # shape, self-inflicted. Left at whatever it already was
+                # (None on a first transcription).
 
                 # ── Quote board / session highlights (#116) ───────────────────
                 # Best-effort: a highlight failure must never fail audio
@@ -3321,9 +3448,11 @@ def process_audio(
                 await db.commit()
 
                 # Single fan-out point for "summary is now available": recap
-                # email, lore proposals, storyline chapter, journal entry, and
-                # title suggestions. This is the initial transcription, so
-                # first_time=True fires the once-only side effects too.
+                # email, storyline chapter, journal entry, and title
+                # suggestions. This is the initial transcription, so
+                # first_time=True fires the once-only side effect (the recap
+                # email) too. Wiki-suggestion generation is deliberately NOT
+                # part of this call — see the comment above and #610.
                 from app.services.summary_events import on_session_summary_available
 
                 enqueue_failures = on_session_summary_available(
@@ -3337,19 +3466,6 @@ def process_audio(
                 await pst.record_fanout(
                     db, session.id, first_time=True, failed=enqueue_failures
                 )
-
-                # #413 — lore_generation_status was committed as `pending`
-                # above, so a swallowed enqueue failure leaves the session
-                # claiming work is queued that nobody will ever pick up. Say so
-                # instead: `failed` is the state the retry paths accept, so the
-                # GM gets a button rather than a spinner.
-                if "generate_lore_proposals" in enqueue_failures:
-                    session.lore_generation_status = LoreGenerationStatus.failed
-                    session.lore_generation_error = (
-                        "Could not queue lore generation — the task broker was "
-                        "unreachable. Nothing was lost; run it again."
-                    )
-                    await db.commit()
 
                 word_count = len(transcript.split())
                 title = session.title or "Untitled Session"

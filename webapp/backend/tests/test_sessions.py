@@ -944,6 +944,54 @@ async def test_approve_content_double_approve_rejected(
     assert resp.json()["detail"] == "Session content was already approved."
 
 
+@patch("app.tasks.reminder_tasks.generate_lore_proposals")
+async def test_approve_content_queues_lore_generation_when_none_has_run(
+    mock_lore_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """#610 — approving is the moment a GM has decided the summary is
+    trustworthy, so it also starts wiki-suggestion generation, exactly like
+    the manual "Suggest wiki updates" endpoint, as long as nothing has run
+    for this session yet."""
+    mock_lore_task.delay = MagicMock(return_value=None)
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+
+    assert resp.status_code == 200
+    mock_lore_task.delay.assert_called_once_with(str(ready_audio_session.id))
+
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.lore_generation_status == LoreGenerationStatus.pending
+    assert ready_audio_session.lore_generation_error is None
+    assert ready_audio_session.lore_generation_progress_at is not None
+
+
+@patch("app.tasks.reminder_tasks.generate_lore_proposals")
+async def test_approve_content_does_not_requeue_lore_generation_when_already_run(
+    mock_lore_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """An approve → withdraw → re-approve cycle with no content change in
+    between must not pay for a second extraction over the same transcript."""
+    ready_audio_session.lore_generation_status = LoreGenerationStatus.ready
+    await db.flush()
+    mock_lore_task.delay = MagicMock(return_value=None)
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+
+    assert resp.status_code == 200
+    mock_lore_task.delay.assert_not_called()
+
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.lore_generation_status == LoreGenerationStatus.ready
+
+
 async def test_approve_content_no_summary_rejected(
     gm_client: AsyncClient,
     campaign: Campaign,

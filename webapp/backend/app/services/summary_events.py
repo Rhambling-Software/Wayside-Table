@@ -6,11 +6,24 @@ the canonical-names endpoint's summary-refresh path) that each fired a subset
 of the same downstream tasks without knowing about each other.
 
 ``first_time=True`` means this is the initial transcription of the session —
-it fires everything, including the once-only side effects (recap email, lore
-proposal generation) that must never repeat on a later edit. ``first_time=False``
-means the summary was regenerated/edited after the fact (e.g. a canonical-name
-pick reran summarisation, or a GM hand-edited the summary) — only the
-self-guarding/idempotent tasks are re-fired.
+it fires everything, including the once-only side effect (recap email) that
+must never repeat on a later edit. ``first_time=False`` means the summary was
+regenerated/edited after the fact (e.g. a canonical-name pick reran
+summarisation, or a GM hand-edited the summary) — the self-guarding/idempotent
+tasks are re-fired, plus one edit-only task.
+
+Wiki-suggestion generation used to be first-time-only, on the theory that a
+transcript's content doesn't change on a later edit so there was nothing new
+to extract. #610 revisited that: a GM approving a session is now what starts
+lore extraction (``sessions.approve_session_content``; see that router's
+docstring), which can itself be *first_time=False* — approving, withdrawing,
+and re-approving reruns summarisation without editing anything — so lore
+generation is no longer tied to this fan-out's ``first_time`` flag at all.
+What this fan-out fires on an edit instead is ``clear_wiki_suggestions``: if
+suggestions already exist for the old summary, an edit invalidates them, and
+leaving them in place would let a GM approve a proposal for content that was
+just rewritten out. It is the only task in ``first_time=False`` that isn't
+also in ``first_time=True`` — the initial transcription has nothing to clear.
 """
 
 import logging
@@ -50,15 +63,15 @@ _ALWAYS = (
     "generate_journal_entry",
     "generate_session_title_suggestions",
 )
-_FIRST_TIME_ONLY = (
-    "send_recap_email",
-    "generate_lore_proposals",
-)
+_FIRST_TIME_ONLY = ("send_recap_email",)
+# The mirror image of _FIRST_TIME_ONLY: fires only on a later edit, never on
+# the initial transcription (#610) — see the module docstring for why.
+_EDIT_ONLY = ("clear_wiki_suggestions",)
 
 
 def fanout_task_names(*, first_time: bool) -> tuple[str, ...]:
     """The Celery task names this fan-out enqueues for the given call."""
-    return _ALWAYS + (_FIRST_TIME_ONLY if first_time else ())
+    return _ALWAYS + (_FIRST_TIME_ONLY if first_time else _EDIT_ONLY)
 
 
 def on_session_summary_available(
@@ -83,12 +96,20 @@ def on_session_summary_available(
     Only enqueued when ``first_time=True`` (must never repeat on a later edit):
       - send_recap_email — re-emailing the whole party because a GM fixed a
         typo in the summary would be spammy and wrong.
-      - generate_lore_proposals — re-running lore extraction on every edit
-        would create duplicate/conflicting proposals from the same content.
+
+    Only enqueued when ``first_time=False`` (nothing to do on the initial
+    transcription, since no suggestions exist yet):
+      - clear_wiki_suggestions — an edit invalidates any wiki suggestions
+        already extracted from the old summary, so this deletes the
+        still-pending ones and resets ``lore_generation_status`` (#610).
+        Wiki-suggestion *generation* is no longer part of this fan-out at
+        all — see the module docstring — it is queued by
+        ``sessions.approve_session_content`` instead, guarded by its own
+        ``lore_generation_status is None`` check so it doesn't fire twice.
     """
     from app.tasks.reminder_tasks import (
+        clear_wiki_suggestions,
         generate_journal_entry,
-        generate_lore_proposals,
         generate_session_title_suggestions,
         send_recap_email,
         update_campaign_storyline,
@@ -114,6 +135,7 @@ def on_session_summary_available(
 
     if first_time:
         _fire(send_recap_email, "send_recap_email", session_id)
-        _fire(generate_lore_proposals, "generate_lore_proposals", session_id)
+    else:
+        _fire(clear_wiki_suggestions, "clear_wiki_suggestions", session_id)
 
     return failed

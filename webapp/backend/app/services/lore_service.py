@@ -1011,6 +1011,38 @@ async def create_bot_lore_proposals(
     return entries
 
 
+async def clear_pending_bot_proposals(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    session_id: uuid.UUID,
+) -> int:
+    """Delete a session's still-pending bot lore proposals (#610).
+
+    Scoped exactly like ``create_bot_lore_proposals``' own delete above:
+    ``proposed_by_bot`` and ``linked_session_id`` together are what
+    distinguish "the bot suggested this and nobody has acted on it yet" from
+    an entry the GM already approved. Approval flips ``proposed_by_bot`` to
+    False (see ``approve_lore_proposal`` below), so an approved entry can
+    never match this filter and is never touched here, whatever else happens
+    to the session's lore generation state.
+
+    Called when a GM edits a session's summary after wiki suggestions were
+    already generated from the old one — the proposals reflect content that
+    no longer exists, and leaving them would let the GM approve a suggestion
+    for a scene that got rewritten out. Returns the number of rows removed,
+    so the caller has something more useful to log than "done".
+    """
+    result = await db.execute(
+        delete(LoreEntry).where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.linked_session_id == session_id,
+            LoreEntry.proposed_by_bot == True,  # noqa: E712
+        )
+    )
+    await db.commit()
+    return result.rowcount or 0
+
+
 async def approve_lore_proposal(
     db: AsyncSession,
     entry: LoreEntry,
