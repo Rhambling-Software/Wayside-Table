@@ -323,9 +323,15 @@ describe("CampaignDetail", () => {
       await screen.findByRole("heading", { name: "Content packs" }),
     ).toBeInTheDocument();
     const packsApi = await import("../api/contentPacks.js");
-    expect(packsApi.listPacks).toHaveBeenCalledWith(
-      { scope: "campaign", campaignId: "campaign-1" },
-      expect.anything(),
+    // The heading renders before the panel's effect has called listPacks. Wait
+    // for the call itself: asserting at once saw no call, and the effect then
+    // fired after afterEach had cleared the mocks — inside the *next* test,
+    // which is the player test below and failed for a call it never made (#604).
+    await waitFor(() =>
+      expect(packsApi.listPacks).toHaveBeenCalledWith(
+        { scope: "campaign", campaignId: "campaign-1" },
+        expect.anything(),
+      ),
     );
   });
 

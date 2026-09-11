@@ -108,9 +108,14 @@ describe("CampaignStoryline — reaching the suggestions queue (#375)", () => {
       relProposals: [{ id: "r-1" }],
     });
 
-    const links = await screen.findAllByRole("link", { name: /suggested wiki updates/i });
-    const reachable = links.find((l) => !hiddenOnMobile(l));
-    expect(within(reachable).getByText("3")).toBeInTheDocument();
+    // The link renders before both suggestion counts have arrived, so wait for
+    // the badge itself — re-querying the link each time, in case the render
+    // that adds the count replaces the element (#604: flaked on a slow runner).
+    await waitFor(() => {
+      const links = screen.getAllByRole("link", { name: /suggested wiki updates/i });
+      const reachable = links.find((l) => !hiddenOnMobile(l));
+      expect(within(reachable).getByText("3")).toBeInTheDocument();
+    });
   });
 
   it("says the suggestions could not be read instead of showing no badge", async () => {

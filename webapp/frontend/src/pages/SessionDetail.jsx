@@ -130,9 +130,10 @@ const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
 // the two costs a rejected click with a clear message, never a duplicate run.
 const LORE_STALE_AFTER_MS = 30 * 60 * 1000;
 
-// The event-log kind for the table running the game rather than the game
-// itself (#596) — `beat_service.TABLE_ADMIN` on the backend. The only kind the
-// log treats differently; every other kind, known or not, is an ordinary row.
+// The event-log kind for what is not part of the story: the table running the
+// game (#596), or talk that is not about the game at all (#603) —
+// `beat_service.TABLE_ADMIN` on the backend. The only kind the log treats
+// differently; every other kind, known or not, is an ordinary row.
 const TABLE_ADMIN_KIND = "table_admin";
 
 // A GM's corrections to the events behind a summary (#424). The regenerate is
@@ -767,7 +768,8 @@ function AudioStatusSection({ session, isGm, onAction }) {
           </button>
           {logOpen && (
             <>
-              {/* One quiet line for the table admin (#596), above the rows so
+              {/* One quiet line for the table notes — rules calls, token moves,
+                  chatter (#596, #603) — above the rows so
                   it is seen before the list is scrolled. Opening it puts each
                   note back in its own place in the timeline rather than in a
                   separate list, because "the GM moved my token" is only
@@ -780,7 +782,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
                   className="mt-2 flex items-center gap-1.5 text-xs text-gray-400 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-400 transition"
                 >
                   <span aria-hidden="true">{adminOpen ? "▾" : "▸"}</span>
-                  {adminCount} table-admin {adminCount === 1 ? "note" : "notes"}
+                  {adminCount} table {adminCount === 1 ? "note" : "notes"}
                 </button>
               )}
               <ol className="mt-2 space-y-1.5">
@@ -815,7 +817,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
                       >
                         {isAdmin && (
                           <span className="mr-1.5 rounded bg-gray-100 dark:bg-gray-800 px-1 py-0.5 text-[10px] uppercase tracking-wide text-gray-500">
-                            table admin
+                            table
                           </span>
                         )}
                         <span className="font-medium">

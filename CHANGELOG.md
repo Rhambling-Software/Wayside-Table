@@ -284,7 +284,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that model, so now it labels them instead, as *table admin*, and the label
   does the rest: table admin is never written into the summary and never counts
   against it, and in "Everything that happened" it sits behind one quiet line —
-  "9 table-admin notes" — that opens them in place, each marked as such. A line
+  "9 table notes" — that opens them in place, each marked as such. A line
   the model labels as table admin by mistake is therefore still on the page,
   one click away, not lost. The same goes for the GM answering a question about
   something earlier (#584), which is now labelled rather than dropped. Each run
