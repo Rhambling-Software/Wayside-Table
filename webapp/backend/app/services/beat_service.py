@@ -489,15 +489,21 @@ def in_time_order(validations: list[BeatValidation]) -> list[BeatValidation]:
 # :func:`render_event_log`, which is what the session page shows under the
 # summary. This constant governs what gets *narrated*, not what gets kept.
 #
-# 30, because that is what "3-6 paragraphs" can actually hold. The prompt allows
-# related events to share a sentence and a minor one to be a clause, so six
-# paragraphs of ordinary length — call it 25 to 30 sentences — represents 30
-# events without either dropping any or turning into a list. Beyond that the
-# model has to choose, and a model choosing is exactly what #423 removed. It is
-# also comfortably above what a normal session produces: three passes over one
-# real session returned 26, 26 and 25 beats before dedupe, so the typical session
-# is under the cap and its summary is byte-for-byte what it was.
-_COMPOSE_MAX_BEATS = 30
+# 36 (#600), raised from 30. The prompt allows related events to share a sentence
+# and a minor one to be a clause, so "3-7 paragraphs" of ordinary length — call it
+# 30 to 36 sentences — represents 36 events without either dropping any or turning
+# into a list. Beyond that the model has to choose, and a model choosing is exactly
+# what #423 removed.
+#
+# 30 was sized when three passes over a real session returned 26, 26 and 25 beats,
+# so the typical session sat under the cap. That stopped being true: Gemma 4 26B
+# verifies 85 to 95 events on the replay session and, even after #596 folds the
+# table admin out, leaves 43 to 60 story events, so the cap always binds. The
+# time-stratified pick (#589) then gives a dense stretch — six reveals in three
+# minutes — about two slots, and details there came and went between runs (the
+# Thieves' Cant). 36 widens that by a fifth and keeps the summary short, which is
+# still the owner's call from #568: a short summary, and the full event log.
+_COMPOSE_MAX_BEATS = 36
 
 # Kinds that carry a session, ahead of the kinds that fill it in. Two tiers, not
 # six: an ordering *within* the first tier would prefer every reveal to every
@@ -775,7 +781,7 @@ class EventLogEntry:
 def render_event_log(validations: list[BeatValidation]) -> list[EventLogEntry]:
     """Every *verified* event, in chronological order, in full (#568).
 
-    This is the other half of the answer to "3-6 paragraphs, but represent every
+    This is the other half of the answer to "3-7 paragraphs, but represent every
     event". The summary is written from at most ``_COMPOSE_MAX_BEATS`` of them
     (see :func:`select_beats_for_compose`) and stays a thing a person reads; this
     is the complete list, rendered in code, so a capped summary costs nothing.
@@ -891,7 +897,7 @@ COMPOSE_SYSTEM_PROMPT = (
     "You are given a list of verified events from ONE session, already in "
     "chronological order, each with the time range it happened in and who did "
     "it. "
-    "Write the session summary (3-6 paragraphs) from them, following that order. "
+    "Write the session summary (3-7 paragraphs) from them, following that order. "
     # This used to say "cover the key events", which invited the model to
     # select — and it did, dropping about a quarter of the list, including one
     # event it discarded in three consecutive runs (#423). The list has already

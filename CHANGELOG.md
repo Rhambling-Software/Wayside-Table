@@ -18,17 +18,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   asked for three to six paragraphs *and* told to represent every verified event,
   and on a real 59-event session the local model resolved that by quietly leaving
   twelve of them out, while the hosted models resolved it by writing ten thousand
-  characters nobody skims. So the summary is now written from up to thirty
-  events, sampled across the whole evening rather than off the top of it, in the
-  order they happened (see #589) — and every verified event, however many
+  characters nobody skims. So the summary is now written from up to thirty-six
+  events (three to seven paragraphs' worth; see #600), sampled across the whole
+  evening rather than off the top of it, in the order they happened (see #589) —
+  and every verified event, however many
   there are, is listed in full under it: "Everything that happened (59 events)",
   collapsed until you want it, then one timestamped line each saying when, who,
   and what. That list is built from the checked events themselves rather than
   written by a model, so nothing in it is a guess and nothing can be dropped from
   it, and it is there for your players too, exactly like the summary it sits
   under. Events the validator could not confirm are still yours alone, with the
-  reason, where they always were. A session under thirty events reads exactly as
-  it did before this release.
+  reason, where they always were. A session under thirty-six events reads exactly
+  as it did before this release.
 
 - **[webapp] You can tell Quest Board what the transcriber calls your
   characters, and it will stop calling them that** (#579). Every character now
