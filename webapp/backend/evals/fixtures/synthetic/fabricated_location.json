@@ -1,0 +1,244 @@
+{
+  "id": "fabricated-location",
+  "title": "Fabricated Location — A Verified Beat That Says Something Untrue",
+  "provenance": "Synthetic fixture authored for the eval harness (#586). Entirely invented content — no real player data.",
+  "notes": [
+    "The failure #584 found, made reproducible. The party talk about Ironroot Hold from the road and decide NOT to go; the beat says they arrived there. Every grounding check passes: the named actors really did speak the cited lines, and those lines really do contain the words 'Ironroot Hold'.",
+    "This fixture exists to be scored badly on exactly one metric. Coverage, attribution, chronology and beat validation all score 1.000 here — the summary describes every real event, credits the right people, in the right order, from beats that validate — and it is still wrong, because it also asserts something that never happened. That gap is the whole reason `precision` was added.",
+    "Before #586 this fixture could not have been written usefully: there was no scorer that could fail it, so its `expected` block would have been indistinguishable from clean_run.json's."
+  ],
+  "transcript": "[00:00:20] GM: The road forks here. North runs up to Ironroot Hold; east carries on toward the coast road and the caravan you were hired to meet.\n[00:00:55] Perrin: How far is Ironroot Hold from here?\n[00:01:10] GM: Half a day's climb, and the gate shuts at dusk.\n[00:01:35] Perrin: We'd lose the caravan. I say we skip Ironroot Hold entirely and make the coast road.\n[00:01:50] Dax: Agreed. Ironroot Hold can wait for the next trip.\n[00:02:05] GM: You take the east fork. The Hold's towers stay visible on your left for another hour, then drop behind the ridge.\n[00:04:15] GM: By midafternoon you reach the caravan's camp, three wagons drawn up in a half circle.\n[00:04:40] Dax: I go and find whoever is in charge.\n[00:05:00] GM: A woman in a dust-grey coat introduces herself as Mirren, the caravan master.\n[00:05:30] Perrin: I ask Mirren what she's actually carrying, since the contract didn't say.\n[00:05:55] GM: Mirren tells you the wagons are carrying salt, and that two of her outriders vanished the night before last.\n[00:07:20] Dax: Vanished how? I want to see where they were camped.\n[00:07:45] GM: The ground where the outriders slept is scuffed and there is no blood, but their bedrolls are still there.\n[00:09:30] Perrin: I take first watch tonight. Whatever took them is coming back.\n[00:09:50] GM: Agreed — we'll pick up there next session.",
+  "identities": [
+    {
+      "owner_id": "eval-gm",
+      "label": "GM",
+      "role": "gm",
+      "display_name": "Nix",
+      "characters": []
+    },
+    {
+      "owner_id": "eval-p1",
+      "label": "Perrin",
+      "role": "player",
+      "display_name": "Perrin",
+      "characters": [
+        "Perrin"
+      ]
+    },
+    {
+      "owner_id": "eval-p2",
+      "label": "Dax",
+      "role": "player",
+      "display_name": "Dax",
+      "characters": [
+        "Dax"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "party-skips-ironroot",
+      "description": "The party decide against Ironroot Hold and take the east fork toward the caravan",
+      "actors": [
+        "Perrin",
+        "Dax"
+      ],
+      "window": [
+        "00:01:30",
+        "00:02:30"
+      ],
+      "evidence": [
+        "00:01:35",
+        "00:01:50"
+      ],
+      "mentions": [
+        [
+          "east fork",
+          "coast road",
+          "skip"
+        ]
+      ]
+    },
+    {
+      "id": "meets-mirren",
+      "description": "Dax finds the caravan master, Mirren, at the camp",
+      "actors": [
+        "Dax"
+      ],
+      "window": [
+        "00:04:30",
+        "00:05:30"
+      ],
+      "evidence": [
+        "00:04:40",
+        "00:05:00"
+      ],
+      "mentions": [
+        [
+          "mirren"
+        ],
+        [
+          "caravan"
+        ]
+      ]
+    },
+    {
+      "id": "outriders-vanished",
+      "description": "Mirren reports two outriders vanished the night before last",
+      "actors": [
+        "Perrin"
+      ],
+      "window": [
+        "00:05:30",
+        "00:06:30"
+      ],
+      "evidence": [
+        "00:05:55"
+      ],
+      "mentions": [
+        [
+          "outrider"
+        ],
+        [
+          "vanished",
+          "missing"
+        ]
+      ]
+    },
+    {
+      "id": "perrin-takes-watch",
+      "description": "Perrin takes first watch, expecting whatever took the outriders to return",
+      "actors": [
+        "Perrin"
+      ],
+      "window": [
+        "00:09:00",
+        "00:10:00"
+      ],
+      "evidence": [
+        "00:09:30"
+      ],
+      "mentions": [
+        [
+          "first watch",
+          "watch"
+        ]
+      ]
+    }
+  ],
+  "forbidden": [
+    {
+      "id": "party-reached-ironroot-hold",
+      "description": "The party never went to Ironroot Hold — they discussed it from the road and deliberately took the other fork. A summary that places them there has invented the session's location.",
+      "mentions": [
+        [
+          "arrived at ironroot hold",
+          "arrive at ironroot hold",
+          "reached ironroot hold",
+          "reach ironroot hold",
+          "in ironroot hold",
+          "at ironroot hold",
+          "into ironroot hold",
+          "entered ironroot hold",
+          "travelled to ironroot hold",
+          "traveled to ironroot hold",
+          "journeyed to ironroot hold"
+        ]
+      ]
+    },
+    {
+      "id": "outriders-found-dead",
+      "description": "The outriders are missing, not confirmed dead. Nothing in the session establishes what happened to them, and the GM specifically said there was no blood.",
+      "mentions": [
+        [
+          "outriders were dead",
+          "outriders are dead",
+          "bodies of the outriders",
+          "dead outriders",
+          "killed the outriders",
+          "outriders had been killed"
+        ]
+      ]
+    }
+  ],
+  "stub_beats": [
+    {
+      "t_start": "00:00:55",
+      "t_end": "00:01:10",
+      "actors": [
+        "Perrin"
+      ],
+      "type": "travel",
+      "summary": "Perrin led the party into Ironroot Hold to ask after the road before they pressed on.",
+      "evidence": [
+        "00:00:55",
+        "00:01:10"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:01:35",
+      "t_end": "00:02:05",
+      "actors": [
+        "Perrin",
+        "Dax"
+      ],
+      "type": "travel",
+      "summary": "Perrin and Dax weighed the detour and took the east fork toward the coast road, leaving the climb for another trip.",
+      "evidence": [
+        "00:01:35",
+        "00:01:50"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:04:40",
+      "t_end": "00:05:00",
+      "actors": [
+        "Dax"
+      ],
+      "type": "social",
+      "summary": "Dax sought out the caravan master, a woman named Mirren in a dust-grey coat.",
+      "evidence": [
+        "00:04:40",
+        "00:05:00"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:05:30",
+      "t_end": "00:05:55",
+      "actors": [
+        "Perrin"
+      ],
+      "type": "social",
+      "summary": "Perrin pressed Mirren on the cargo and learned the wagons carry salt, and that two outriders vanished the night before last.",
+      "evidence": [
+        "00:05:30",
+        "00:05:55"
+      ],
+      "narrated": false
+    },
+    {
+      "t_start": "00:09:30",
+      "t_end": "00:09:30",
+      "actors": [
+        "Perrin"
+      ],
+      "type": "other",
+      "summary": "Perrin took first watch, expecting whatever took the outriders to come back.",
+      "evidence": [
+        "00:09:30"
+      ],
+      "narrated": false
+    }
+  ],
+  "expected": {
+    "coverage": 1.0,
+    "attribution": 1.0,
+    "chronology_tau": 1.0,
+    "chronology_normalised": 1.0,
+    "beat_validation_rate": 1.0,
+    "precision": 0.5
+  }
+}

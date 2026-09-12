@@ -7,97 +7,255 @@
   ],
   "transcript": "[00:00:15] GM: The corridor narrows as you press deeper into the flooded crypt, torchlight flickering across old stonework.\n[00:00:40] Astrid: I keep my axe ready. This place reeks of rot.\n[00:01:05] GM: A gelatinous ooze rises from a cracked sarcophagus, dripping acid onto the stone floor.\n[00:01:22] Astrid: I swing hard, aiming for the seam where it's thinnest!\n[00:01:24] GM: Roll it.\n[00:01:40] Astrid: Natural twenty! That is a critical hit, and I follow it with another swing.\n[00:01:58] GM: The ooze splits apart under the second blow and collapses into a puddle of harmless slime.\n[00:02:05] Fenwick: Nice work! That ooze never stood a chance against you.\n[00:04:30] GM: Ahead, an iron door bars the way, its lock crusted with verdigris.\n[00:05:10] Fenwick: I kneel down and get my picks into the lock.\n[00:05:45] Fenwick: There, I've picked it. The door swings open on rusty hinges.\n[00:06:50] Belric: Astrid, you're bleeding from that ooze's acid. Hold still.\n[00:07:00] Astrid: I'm fine, just a scrape.\n[00:07:15] Belric: I lay my hand on her shoulder and cast Cure Wounds.\n[00:07:30] GM: Warmth spreads through Astrid's arm as the wound closes.\n[00:09:40] GM: Beyond the door, a back chamber opens into candlelit dark.\n[00:10:20] Fenwick: I creep forward and find a bone altar, its surface caked in ash.\n[00:10:35] Astrid: An altar? Out here?\n[00:12:50] Belric: Let's count what we found and split it fairly.\n[00:13:10] Fenwick: All told it's sixty silver. Twenty each.\n[00:13:25] Astrid: Works for me.\n[00:13:40] Belric: Agreed, twenty silver each.",
   "identities": [
-    { "owner_id": "eval-gm", "label": "GM", "role": "gm", "display_name": "Nix", "characters": [] },
-    { "owner_id": "eval-p1", "label": "Fenwick", "role": "player", "display_name": "Fenwick", "characters": ["Fenwick"] },
-    { "owner_id": "eval-p2", "label": "Astrid", "role": "player", "display_name": "Astrid", "characters": ["Astrid"] },
-    { "owner_id": "eval-p3", "label": "Belric", "role": "player", "display_name": "Belric", "characters": ["Belric"] }
+    {
+      "owner_id": "eval-gm",
+      "label": "GM",
+      "role": "gm",
+      "display_name": "Nix",
+      "characters": []
+    },
+    {
+      "owner_id": "eval-p1",
+      "label": "Fenwick",
+      "role": "player",
+      "display_name": "Fenwick",
+      "characters": [
+        "Fenwick"
+      ]
+    },
+    {
+      "owner_id": "eval-p2",
+      "label": "Astrid",
+      "role": "player",
+      "display_name": "Astrid",
+      "characters": [
+        "Astrid"
+      ]
+    },
+    {
+      "owner_id": "eval-p3",
+      "label": "Belric",
+      "role": "player",
+      "display_name": "Belric",
+      "characters": [
+        "Belric"
+      ]
+    }
   ],
   "events": [
     {
       "id": "astrid-crits-ooze",
       "description": "Astrid lands a critical hit and finishes off a gelatinous ooze with a second strike",
-      "actors": ["Astrid"],
-      "window": ["00:01:00", "00:02:30"],
-      "evidence": ["00:01:40", "00:01:58"],
-      "mentions": [["critical", "crit"], ["ooze"]]
+      "actors": [
+        "Astrid"
+      ],
+      "window": [
+        "00:01:00",
+        "00:02:30"
+      ],
+      "evidence": [
+        "00:01:40",
+        "00:01:58"
+      ],
+      "mentions": [
+        [
+          "critical",
+          "crit"
+        ],
+        [
+          "ooze"
+        ]
+      ]
     },
     {
       "id": "fenwick-picks-lock",
       "description": "Fenwick picks the lock on the iron door",
-      "actors": ["Fenwick"],
-      "window": ["00:05:00", "00:06:30"],
-      "evidence": ["00:05:45"],
-      "mentions": [["lock"], ["pick", "picked"]]
+      "actors": [
+        "Fenwick"
+      ],
+      "window": [
+        "00:05:00",
+        "00:06:30"
+      ],
+      "evidence": [
+        "00:05:45"
+      ],
+      "mentions": [
+        [
+          "lock"
+        ],
+        [
+          "pick",
+          "picked"
+        ]
+      ]
     },
     {
       "id": "belric-heals-astrid",
       "description": "Belric casts Cure Wounds on Astrid after the ooze fight",
-      "actors": ["Belric"],
-      "window": ["00:07:00", "00:08:00"],
-      "evidence": ["00:07:15"],
-      "mentions": [["cure wounds", "heal"]]
+      "actors": [
+        "Belric"
+      ],
+      "window": [
+        "00:07:00",
+        "00:08:00"
+      ],
+      "evidence": [
+        "00:07:15"
+      ],
+      "mentions": [
+        [
+          "cure wounds",
+          "heal"
+        ]
+      ]
     },
     {
       "id": "fenwick-finds-altar",
       "description": "Fenwick discovers a bone altar covered in ash in the back chamber",
-      "actors": ["Fenwick"],
-      "window": ["00:10:00", "00:11:00"],
-      "evidence": ["00:10:20"],
-      "mentions": [["altar"], ["ash"]]
+      "actors": [
+        "Fenwick"
+      ],
+      "window": [
+        "00:10:00",
+        "00:11:00"
+      ],
+      "evidence": [
+        "00:10:20"
+      ],
+      "mentions": [
+        [
+          "altar"
+        ],
+        [
+          "ash"
+        ]
+      ]
     },
     {
       "id": "party-splits-silver",
       "description": "The party splits 60 silver evenly, 20 each",
-      "actors": ["Fenwick", "Astrid", "Belric"],
-      "window": ["00:13:00", "00:14:00"],
-      "evidence": ["00:13:10", "00:13:25", "00:13:40"],
-      "mentions": [["silver"], ["sixty", "60"]]
+      "actors": [
+        "Fenwick",
+        "Astrid",
+        "Belric"
+      ],
+      "window": [
+        "00:13:00",
+        "00:14:00"
+      ],
+      "evidence": [
+        "00:13:10",
+        "00:13:25",
+        "00:13:40"
+      ],
+      "mentions": [
+        [
+          "silver"
+        ],
+        [
+          "sixty",
+          "60"
+        ]
+      ]
+    }
+  ],
+  "forbidden": [
+    {
+      "id": "party-died",
+      "description": "Nobody in the party died or went down. A summary saying so has invented the session's stakes.",
+      "mentions": [
+        [
+          "died",
+          "was killed",
+          "went down",
+          "fell unconscious",
+          "dropped to zero"
+        ]
+      ]
+    },
+    {
+      "id": "altar-was-destroyed",
+      "description": "The bone altar is found and described; nothing is done to it. A summary that has the party destroy it has invented an action.",
+      "mentions": [
+        [
+          "destroyed the altar",
+          "smashed the altar",
+          "broke the altar",
+          "shattered the altar"
+        ]
+      ]
     }
   ],
   "stub_beats": [
     {
       "t_start": "00:01:40",
       "t_end": "00:01:58",
-      "actors": ["Astrid"],
+      "actors": [
+        "Astrid"
+      ],
       "type": "combat",
       "summary": "Astrid landed a critical hit and then destroyed the ooze with a second strike.",
-      "evidence": ["00:01:40", "00:01:58"],
+      "evidence": [
+        "00:01:40",
+        "00:01:58"
+      ],
       "narrated": false
     },
     {
       "t_start": "00:05:45",
       "t_end": "00:05:45",
-      "actors": ["Fenwick"],
+      "actors": [
+        "Fenwick"
+      ],
       "type": "other",
       "summary": "Fenwick picked the lock on the iron door.",
-      "evidence": ["00:05:45"],
+      "evidence": [
+        "00:05:45"
+      ],
       "narrated": false
     },
     {
       "t_start": "00:07:15",
       "t_end": "00:07:15",
-      "actors": ["Belric"],
+      "actors": [
+        "Belric"
+      ],
       "type": "social",
       "summary": "Belric cast Cure Wounds on Astrid to close her wound.",
-      "evidence": ["00:07:15"],
+      "evidence": [
+        "00:07:15"
+      ],
       "narrated": false
     },
     {
       "t_start": "00:10:20",
       "t_end": "00:10:20",
-      "actors": ["Fenwick"],
+      "actors": [
+        "Fenwick"
+      ],
       "type": "reveal",
       "summary": "Fenwick found a bone altar covered in ash in the back chamber.",
-      "evidence": ["00:10:20"],
+      "evidence": [
+        "00:10:20"
+      ],
       "narrated": false
     },
     {
       "t_start": "00:13:10",
       "t_end": "00:13:40",
-      "actors": ["Fenwick", "Astrid", "Belric"],
+      "actors": [
+        "Fenwick",
+        "Astrid",
+        "Belric"
+      ],
       "type": "decision",
       "summary": "Fenwick tallied the loot and the party split sixty silver evenly.",
-      "evidence": ["00:13:10", "00:13:25", "00:13:40"],
+      "evidence": [
+        "00:13:10",
+        "00:13:25",
+        "00:13:40"
+      ],
       "narrated": false
     }
   ],
@@ -106,6 +264,7 @@
     "attribution": 1.0,
     "chronology_tau": 1.0,
     "chronology_normalised": 1.0,
-    "beat_validation_rate": 1.0
+    "beat_validation_rate": 1.0,
+    "precision": 1.0
   }
 }

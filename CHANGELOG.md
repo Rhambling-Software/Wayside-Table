@@ -10,6 +10,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **The eval harness can now fail a summary for saying something that never
+  happened** (#586). Its four existing measures all ask whether the summary
+  got the real events right; none of them could mark it down for *adding* a
+  false one, so a summary that placed the party in a town they had only
+  discussed scored perfectly on every measure and was caught by a person
+  reading it instead. Fixtures can now list claims a summary must not make,
+  and the harness reports a `precision` score alongside coverage. Nothing
+  about how sessions are summarised changes — this is the harness that checks
+  the summariser, not the summariser.
+
 **Fixed**
 
 - **Fewer phantom lines in a transcript, and your names spelled the way you
