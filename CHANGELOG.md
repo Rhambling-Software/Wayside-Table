@@ -10,6 +10,32 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[bot] A recording that fails while being packaged up no longer loses the
+  audio it had not got to yet** (#520). When a session stops, each speaker's
+  track is packaged one at a time and the original released as it goes. If
+  something went wrong partway — the disk filling up is the realistic case —
+  the cleanup step then deleted the originals of every speaker not yet
+  reached, which was the only copy of them. Those tracks are now kept, and the
+  half-finished session is marked so that the next time the bot starts it
+  finishes the job rather than sending the incomplete version: the remaining
+  speakers are packaged up, the names of the ones already done are carried
+  over, and the whole session goes to Quest Board together with the length the
+  interrupted run had measured.
+
+- **[bot] The Recording panel no longer claims every session is falling behind**
+  (#565). The live panel showed each speaker's captured time at one sixth of
+  its true value, which tripped the amber "Recording timeline is falling
+  behind" warning on every recording longer than about two minutes and told
+  GMs to stop and report a recording that was, in fact, perfectly healthy. The
+  panel was still converting bytes to seconds at the old 48 kHz stereo rate;
+  recordings have been converted to 16 kHz mono as they are captured since
+  v4.1.0. The figures are now derived from the rate the recorder itself
+  writes, so they cannot drift apart again — and the warning is once more
+  worth reading, because it now only fires when a track really has fallen
+  behind the session clock.
+
 ## [4.4.1] — 2026-09-12
 
 **Fixed**

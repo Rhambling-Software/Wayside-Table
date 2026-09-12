@@ -4,8 +4,6 @@ import time
 from typing import Any
 
 
-_BYTES_PER_SECOND = 192_000  # 48 kHz stereo s16le
-
 
 def unknown_speaker_label(user_id: int | str) -> str:
     """Placeholder display name for a speaker Discord's caches cannot resolve.
@@ -25,6 +23,14 @@ def unknown_speaker_label(user_id: int | str) -> str:
 def build_recording_status(bot: Any, rec: Any) -> dict:
     """Return the dashboard-safe live recording payload for an active session."""
     elapsed = int(time.monotonic() - rec.started_at)
+    # Both counters are in the sink's *output* format, so take the rate from
+    # the sink that wrote them rather than restating it here. This module
+    # carried its own 192_000 (48 kHz stereo) literal for three releases after
+    # #176 moved the conversion into the capture path, which reported every
+    # track at a sixth of its true length and fired the "falling behind"
+    # tripwire on every session over two minutes long (#565). A rate owned by
+    # the sink cannot drift from the bytes the sink produces.
+    bytes_per_second = rec.sink.BYTES_PER_SECOND
     # Track position (silence included) vs decoded speech only. Since every
     # track is now gap-filled against the session clock, position tracks
     # elapsed for everyone and is the live capture tripwire (#327); speech is
@@ -44,7 +50,7 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
 
     speakers = []
     for user_id, written in captured.items():
-        seconds_captured = written // _BYTES_PER_SECOND
+        seconds_captured = written // bytes_per_second
         try:
             discord_user = members_by_id.get(int(user_id)) or bot.get_user(user_id)
             display_name = (
@@ -56,7 +62,7 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             "user_id": str(user_id),
             "display_name": display_name,
             "seconds_captured": seconds_captured,
-            "track_seconds": track_bytes.get(user_id, 0) // _BYTES_PER_SECOND,
+            "track_seconds": track_bytes.get(user_id, 0) // bytes_per_second,
         })
 
     uncaptured_members = []

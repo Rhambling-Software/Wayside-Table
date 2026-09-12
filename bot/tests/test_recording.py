@@ -10,8 +10,10 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 import discord
 import pytest
 
+import questboard_bot.cogs.recording
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
+    RECORDING_MANIFEST,
     PerUserPCMSink,
     RecordingCog,
     _RecordingSession,
@@ -597,6 +599,7 @@ async def test_live_dashboard_also_uses_the_placeholder_on_a_cache_miss(bot):
     """
     bot.get_user = MagicMock(return_value=None)
     sink = MagicMock()
+    sink.BYTES_PER_SECOND = PerUserPCMSink.BYTES_PER_SECOND
     sink.bytes_written = MagicMock(return_value={123456: 1_920_000})
     sink.speech_bytes_written = MagicMock(return_value={123456: 1_920_000})
 
@@ -613,6 +616,65 @@ async def test_live_dashboard_also_uses_the_placeholder_on_a_cache_miss(bot):
 
     status = build_recording_status(bot, rec)
     assert status["speakers"][0]["display_name"] == "Unknown speaker 3456"
+
+
+def _status_sink(track_bytes: dict[int, int], speech_bytes: dict[int, int]):
+    """A sink stand-in that reports bytes in the real capture format."""
+    sink = MagicMock()
+    sink.BYTES_PER_SECOND = PerUserPCMSink.BYTES_PER_SECOND
+    sink.bytes_written = MagicMock(return_value=track_bytes)
+    sink.speech_bytes_written = MagicMock(return_value=speech_bytes)
+    return sink
+
+
+async def test_live_status_converts_bytes_at_the_sinks_own_rate(bot):
+    """Seconds must be derived from the rate the sink actually writes (#565).
+
+    recording_status.py kept a private 192_000 (48 kHz stereo) constant after
+    #176 moved the conversion into the capture path, so every figure on the
+    live panel came out at a sixth of its true value.
+    """
+    bot.get_user = MagicMock(return_value=SimpleNamespace(display_name="Aster"))
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=_status_sink({111: 90 * rate}, {111: 30 * rate}),
+        voice_client=SimpleNamespace(channel=SimpleNamespace(members=[])),
+    )
+
+    speaker = build_recording_status(bot, rec)["speakers"][0]
+    assert speaker["track_seconds"] == 90
+    assert speaker["seconds_captured"] == 30
+
+
+async def test_live_status_does_not_trip_the_lag_warning_on_a_healthy_track(bot):
+    """The panel's tripwire must stay quiet for a track level with the clock.
+
+    The frontend flags a speaker when `track_seconds < elapsed_seconds - 60`
+    once two minutes have passed (RecordingPanel.jsx, #327). At a sixth of the
+    true length every speaker cleared that bar on every session, which made the
+    one warning that would show a real clock loss (#320) meaningless.
+    """
+    import time as _time
+
+    bot.get_user = MagicMock(return_value=SimpleNamespace(display_name="Aster"))
+    elapsed = 40 * 60
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    rec = SimpleNamespace(
+        started_at=_time.monotonic() - elapsed,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        # Gap-filled against the session clock, so the track is level with it.
+        sink=_status_sink({111: elapsed * rate}, {111: 12 * 60 * rate}),
+        voice_client=SimpleNamespace(channel=SimpleNamespace(members=[])),
+    )
+
+    status = build_recording_status(bot, rec)
+    speaker = status["speakers"][0]
+    assert speaker["track_seconds"] >= status["elapsed_seconds"] - 60
+    assert speaker["seconds_captured"] == 12 * 60
 
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
@@ -1022,6 +1084,86 @@ async def test_sink_no_packets_produces_no_files(tmp_path):
     assert sink.bytes_written() == {}
     assert sink.speech_bytes_written() == {}
 
+
+
+# ── A failed conversion must not take the audio with it (#520) ───────────────
+#
+# Every raw track is the only copy of that speaker's audio until its WAV is
+# written. The cleanup at the end of _process used to unlink every track still
+# outstanding — which on the success path is none, because each one is released
+# as it converts, and after a failure is precisely the audio the failure left
+# behind.
+
+
+def _current_format_raw(tmp_path, uid, seconds=10):
+    """A raw capture track in the format the sink writes today (#176)."""
+    raw = tmp_path / f"{SESSION_UUID}_{uid}_raw{PerUserPCMSink.RAW_SUFFIX}"
+    raw.write_bytes(b"" * int(seconds * PerUserPCMSink.BYTES_PER_SECOND / 2))
+    return raw
+
+
+async def _process_failing_on(cog, channel, tmp_path, fail_uid, uids=(111, 222, 333)):
+    """Drive _process over *uids*, raising while converting *fail_uid*."""
+    audio_files = {uid: _current_format_raw(tmp_path, uid) for uid in uids}
+
+    sink = MagicMock()
+    sink.audio_files = audio_files
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 10 * PerUserPCMSink.BYTES_PER_SECOND for uid in uids}
+    )
+
+    real = questboard_bot.cogs.recording.finalise_raw_track
+
+    async def flaky(raw_track, out_wav):
+        if f"_{fail_uid}_raw" in raw_track.name:
+            raise OSError(28, "No space left on device")
+        await real(raw_track, out_wav)
+
+    with patch("questboard_bot.cogs.recording.finalise_raw_track", flaky):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 3600)
+
+    return audio_files, tmp_path / str(SESSION_UUID)
+
+
+async def test_a_failed_conversion_keeps_every_track_it_never_converted(
+    cog, bot, channel, tmp_path
+):
+    """Disk full on the second of three tracks must not cost the third (#520)."""
+    audio_files, session_dir = await _process_failing_on(cog, channel, tmp_path, 222)
+
+    assert (session_dir / "111.wav").exists(), "the track that converted is kept"
+    assert not audio_files[111].exists(), "and its raw is released, as on success"
+
+    assert audio_files[222].exists(), "the track that failed to convert is the only copy"
+    assert audio_files[333].exists(), "the track never reached is untouched"
+
+
+async def test_a_half_converted_directory_is_left_for_recovery_not_for_retry(
+    cog, bot, channel, tmp_path
+):
+    """The two startup passes must not fight over a half-finished session (#520).
+
+    _retry_pending_handoffs runs first and would post this directory as though
+    it were complete — and recover_interrupted_recordings would then see the
+    handoff marker and drop the surviving raw tracks as already submitted, so
+    the audio kept above would be deleted on the next start after all.
+    """
+    _, session_dir = await _process_failing_on(cog, channel, tmp_path, 222)
+
+    manifest = json.loads((session_dir / RECORDING_MANIFEST).read_text())
+    assert manifest["retry"] is False, "the handoff retry must not claim this directory"
+    assert manifest["handed_off"] is False
+    assert manifest["duration_seconds"] == 3600, (
+        "only this run knows the session's true length — the surviving raw "
+        "tracks understate it whenever the longest track already converted"
+    )
+
+    speakers = json.loads((session_dir / "speakers.json").read_text())
+    assert "111" in speakers, (
+        "a speaker converted before the failure has no raw track left to be "
+        "named from, so their name has to be written down here"
+    )
 
 # ── Silent tracks are never uploaded (#348) ──────────────────────────────────
 #

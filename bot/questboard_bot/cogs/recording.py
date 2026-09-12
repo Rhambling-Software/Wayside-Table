@@ -128,6 +128,65 @@ def update_recording_manifest(session_dir: Path, **fields) -> None:
         log.warning("Could not update recording manifest in %s: %s", session_dir, exc)
 
 
+def read_speakers_map(session_dir: Path) -> dict[str, str]:
+    """Names already attributed in *session_dir*, or {} if there are none yet."""
+    try:
+        loaded = json.loads((session_dir / "speakers.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return {str(k): str(v) for k, v in loaded.items()}
+
+
+def _mark_conversion_incomplete(
+    session_dir: Path | None, speakers: dict[str, str], duration_s: int
+) -> None:
+    """Leave a half-converted session directory safe for the startup passes (#520).
+
+    A stop that fails partway leaves the session in two places: the speakers
+    already converted, here, and the raw tracks of the ones that were not, in
+    the audio_temp root. Both are needed to make it whole, and the two startup
+    passes would otherwise fight over them — ``_retry_pending_handoffs`` runs
+    first and would post this directory as though it were finished, with no
+    duration on it to drive the backend's coverage guards (#421), and
+    ``recover_interrupted_recordings`` would then find the handoff marker and
+    drop the surviving raw tracks as already submitted.
+
+    Marking it not-to-retry leaves recovery as the only pass that will touch
+    it. It converts the survivors into this same directory and hands off the
+    complete set.
+
+    Two things are written down because only this run knows them: the session's
+    true length, which the surviving raw tracks understate whenever the longest
+    track was one of the converted ones, and the names of the speakers already
+    converted, who have no raw track left to be named from.
+    """
+    if session_dir is None or not session_dir.is_dir():
+        return
+
+    if speakers:
+        merged = read_speakers_map(session_dir) | speakers
+        try:
+            (session_dir / "speakers.json").write_text(
+                json.dumps(merged, ensure_ascii=False)
+            )
+        except OSError as exc:
+            log.warning(
+                "Could not record partial speaker names in %s: %s", session_dir, exc
+            )
+
+    update_recording_manifest(
+        session_dir,
+        duration_seconds=duration_s,
+        retry=False,
+        last_error=(
+            "conversion did not finish; the remaining raw tracks are converted "
+            "and handed off by the recovery pass at the next start"
+        ),
+    )
+
+
 # Every raw-capture suffix this build can read, and what it means. Headerless
 # files carry no format of their own, so this table *is* the format (#176).
 #
@@ -376,7 +435,7 @@ def _started_at_stamp(state: dict) -> str:
 
 
 class PerUserPCMSink(voice_recv.AudioSink):
-    """Streams 48 kHz stereo s16le PCM per Discord user to on-disk raw files.
+    """Streams 16 kHz mono s16le PCM per Discord user to on-disk raw files.
 
     Requests raw Opus bytes (wants_opus=True) and decodes them ourselves so we
     can skip the jitter buffer's PLC frames.  Rather than accumulating each
@@ -752,7 +811,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
     @property
     def audio_files(self) -> dict[int, Path]:
-        """Dict of user_id → on-disk headerless 48 kHz stereo s16le path."""
+        """Dict of user_id → on-disk headerless 16 kHz mono s16le path."""
         return dict(self._paths)
 
     def bytes_written(self) -> dict[int, int]:
@@ -1353,9 +1412,17 @@ class RecordingCog(commands.Cog, name="Recording"):
         rec.sink.close(pad_to=float(duration_s))
 
         audio_files = rec.sink.audio_files
-        # Track every raw file so a mid-loop failure still cleans them all up.
+        # Tracks not yet accounted for. Entries leave as each one is converted
+        # or discarded as silent, so what remains at the end is what a failure
+        # left unconverted — see the `finally` below, which keeps it (#520).
         raw_track_files: list[Path] = list(audio_files.values())
         session_dir: Path | None = None
+        # discord_user_id → display_name, filled in as each track converts.
+        # Out here rather than in the try because the failure path below writes
+        # what it holds: a speaker converted before the failure has no raw track
+        # left to name them from, so a name dropped here is one the backend
+        # cannot recover (#520).
+        speakers: dict[str, str] = {}
 
         try:
             if not audio_files:
@@ -1402,7 +1469,6 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
 
             # ── Resample each user's streamed raw WAV to 16 kHz mono ──────────
-            speakers: dict[str, str] = {}   # discord_user_id → display_name
             total_size = 0
             speech_bytes = rec.sink.speech_bytes_written()
             silent_user_ids: list[str] = []
@@ -1440,9 +1506,10 @@ class RecordingCog(commands.Cog, name="Recording"):
                         raw_track_files.remove(raw_track)
                     continue
 
-                # Resample the already-on-disk headerless 48 kHz stereo s16le
-                # track to a Whisper-compatible 16 kHz mono WAV. The input has
-                # no header, so its format must be declared explicitly.
+                # Wrap the already-on-disk headerless track in a WAV header.
+                # Since #176 it is already 16 kHz mono, so this writes 44 bytes
+                # of RIFF rather than re-encoding; the input carries no header,
+                # so its format is declared rather than read.
                 out_wav = session_dir / f"{user_id_str}.wav"
                 await finalise_raw_track(raw_track, out_wav)
                 total_size += out_wav.stat().st_size
@@ -1616,9 +1683,32 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
 
         finally:
-            # Clean up any leftover raw capture files.
-            for p in raw_track_files:
-                p.unlink(missing_ok=True)
+            # Anything still listed here was never converted, and a raw track
+            # is the only copy of that speaker's audio.
+            #
+            # This used to unlink the lot. On the success path the list is
+            # already empty — each track is removed the moment its WAV is
+            # written, or when it is discarded as silent — so the sweep only
+            # ever ran after a failure, and destroyed exactly the audio that
+            # failure had left behind (#520). Disk full partway through the
+            # loop was the worst case: the tracks that had not been reached
+            # yet were still intact, and were deleted anyway.
+            #
+            # Leaving them is what lets recover_interrupted_recordings convert
+            # and hand them off at the next start (#399), which treats leftover
+            # raw tracks as the signal that a recording never finished. An
+            # operator can also take them by hand; either way they are on disk
+            # to take.
+            survivors = [p for p in raw_track_files if p.exists()]
+            if survivors:
+                log.warning(
+                    "Session %s: %d raw capture track(s) were never converted. "
+                    "Leaving them on disk for recovery at the next start: %s",
+                    rec.session_id,
+                    len(survivors),
+                    ", ".join(p.name for p in survivors),
+                )
+                _mark_conversion_incomplete(session_dir, speakers, duration_s)
 
 
 # ── Data class ─────────────────────────────────────────────────────────────────
@@ -1770,7 +1860,16 @@ async def _recover_one_recording(
         _drop_raw_tracks([p for _, p in tracks])
         return False
 
-    duration_s = raw_duration_seconds(tracks)
+    # What a previous run already knows about this session. Read before
+    # anything is written, because a stop that failed partway through
+    # conversion leaves a half-finished directory here (#520): some speakers
+    # converted, their raw tracks already released, and the session's true
+    # length recorded because the surviving raws understate it whenever the
+    # longest track was one of the converted ones.
+    prior = read_recording_manifest(session_dir) or {}
+    duration_s = max(
+        raw_duration_seconds(tracks), int(prior.get("duration_seconds") or 0)
+    )
     if duration_s <= 0:
         # Tracks were opened but nothing was ever written — the genuinely
         # never-recorded case the sweep is entitled to clear.
@@ -1829,7 +1928,16 @@ async def _recover_one_recording(
         session_dir, session_id=session_id, guild_id=guild_id, channel_id=channel_id
     )
 
-    speakers: dict[str, str] = {}
+    # Not a candidate for the handoff retry until the conversion below
+    # finishes — for the same reason a failed stop marks its own directory
+    # (#520). If this pass dies partway, what is here is a fragment, and the
+    # raw tracks that would complete it are still on disk for the next one.
+    _mark_conversion_incomplete(session_dir, {}, duration_s)
+
+    # Start from the names the interrupted run attributed, so finishing its
+    # directory adds speakers rather than replacing them with only the ones
+    # this pass converted (#520).
+    speakers: dict[str, str] = read_speakers_map(session_dir)
     converted: list[Path] = []
     for user_id_str, raw_track in audible:
         out_wav = session_dir / f"{user_id_str}.wav"
@@ -1838,10 +1946,14 @@ async def _recover_one_recording(
         speakers[user_id_str] = _resolve_speaker_name(bot, guild_id, user_id_str)
 
     (session_dir / "speakers.json").write_text(json.dumps(speakers, ensure_ascii=False))
+    # Complete: every audible track has its WAV and every name is in
+    # speakers.json, so the handoff retry may have it if the POST below fails.
     update_recording_manifest(
         session_dir,
         duration_seconds=duration_s,
         uncaptured_member_ids=sorted(silent_user_ids),
+        retry=True,
+        last_error=None,
     )
 
     try:
