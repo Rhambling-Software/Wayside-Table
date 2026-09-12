@@ -12,6 +12,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Approving a wiki suggestion you had already deleted now says so**
+  (#630). It previously reported success and then did nothing you could see:
+  the suggestion left the review queue but stayed in the trash, so it never
+  appeared in the wiki and was eventually cleared out with the rest of the
+  trash. It took a stale browser tab or a repeated request to hit — the review
+  page itself never offers a deleted suggestion — but there was no way to tell
+  it had happened. Approving a deleted suggestion is now refused, and the
+  suggestion stays in the trash as a suggestion, so restoring it puts it back
+  in the queue where you can approve it properly.
+
 - **[webapp] The count of suggested wiki updates matches the page it links to**
   (#524). The number shown beside "suggested wiki updates" counted suggestions
   a GM had already deleted, so it could promise more than the review page

@@ -3445,6 +3445,14 @@ async def approve_lore_entry(
     from sqlalchemy import select as sel
     from sqlalchemy.orm import selectinload
 
+    # `deleted_at IS NULL` because this is one of the few proposal paths that
+    # does not funnel through `lore_service.get_lore_entry`, which applies it
+    # for everyone else (#630). Approving a trashed proposal used to flip
+    # `proposed_by_bot` to False while leaving `deleted_at` set, producing an
+    # entry that is neither a proposal nor visible anywhere — sitting in the
+    # trash, counting down to the purge, with the GM shown a success response.
+    # A stale tab or a replayed request is all it takes; the listing itself
+    # filters correctly, so the id simply has to be a little out of date.
     entry = await db.scalar(
         sel(LoreEntry)
         .options(selectinload(LoreEntry.session_appearances))
@@ -3452,6 +3460,7 @@ async def approve_lore_entry(
             LoreEntry.id == entry_id,
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
+            LoreEntry.deleted_at.is_(None),
         )
     )
     if entry is None:

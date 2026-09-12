@@ -220,6 +220,49 @@ async def test_a_trashed_entry_cannot_be_edited(
     assert resp.status_code == 404
 
 
+async def test_a_trashed_proposal_cannot_be_approved(
+    gm_client: AsyncClient, db, campaign: Campaign
+):
+    """Approving it used to half-resurrect it into nothing at all (#630).
+
+    `approve_lore_proposal` clears `proposed_by_bot` but not `deleted_at`, so
+    the entry came out neither a proposal nor a visible entry: in the trash,
+    counting down to the purge, with the GM shown a success response. This is
+    the one proposal path that does not funnel through `get_lore_entry`.
+    """
+    entry = await _entry(
+        db, campaign, proposed_by_bot=True, bot_proposed_at=datetime.now(timezone.utc)
+    )
+    await _trash(db, entry)
+
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/lore/{entry.id}/approve")
+
+    assert resp.status_code == 404
+
+    await db.refresh(entry)
+    assert entry.deleted_at is not None, "it must still be in the trash"
+    assert (
+        entry.proposed_by_bot is True
+    ), "and still a proposal, so restoring it puts it back in the queue"
+
+
+async def test_a_live_proposal_can_still_be_approved(
+    gm_client: AsyncClient, db, campaign: Campaign
+):
+    """The guard must not cost the ordinary case."""
+    entry = await _entry(
+        db, campaign, proposed_by_bot=True, bot_proposed_at=datetime.now(timezone.utc)
+    )
+
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/lore/{entry.id}/approve")
+
+    assert resp.status_code == 200
+
+    await db.refresh(entry)
+    assert entry.proposed_by_bot is False
+    assert entry.deleted_at is None
+
+
 # ── Restore ───────────────────────────────────────────────────────────────────
 
 
