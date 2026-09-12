@@ -12,7 +12,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Extract changelog for this version
         id: changelog
@@ -67,7 +67,7 @@ jobs:
     # fails at login; the release job above still runs (separate job).
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Log in to the Forgejo container registry
         run: echo "${{ secrets.REGISTRY_TOKEN }}" | docker login git.rhoving.com -u "${{ secrets.REGISTRY_USER }}" --password-stdin
