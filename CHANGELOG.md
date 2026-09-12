@@ -12,6 +12,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **Fewer phantom lines in a transcript, and your names spelled the way you
+  wrote them** (#574, #576). Quest Board tells the transcriber your campaign's
+  names before it listens, which makes it far better at getting them right — but
+  on quiet stretches the transcriber sometimes hands one straight back as if
+  somebody had said it. It was already dropping lines that were nothing but a
+  whole name; now it also catches the far commoner case of a *piece* of one
+  ("Fulfillment" on its own, from *Office of Prophetic Fulfillment*), and a
+  character's name repeated with nothing else around it. A name said once on
+  its own is still kept — that is somebody calling out. Separately, names with
+  a bracket or an abbreviation in them were being sent to the transcriber with
+  the end chopped off, so "Viquilonto (Viq)" went as "Viquilonto (Viq" and
+  "Whispering Lantern Supply Co." lost its full stop; they now go whole.
+
 - **[webapp] Approving a wiki suggestion you had already deleted now says so**
   (#630). It previously reported success and then did nothing you could see:
   the suggestion left the review queue but stayed in the trash, so it never
