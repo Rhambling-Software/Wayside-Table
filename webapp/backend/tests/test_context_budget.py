@@ -18,9 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services import audio_service, settings_service
 from app.services.llm_service import (
     PROMPT_BUDGET_FRACTION,
+    effective_prompt_budget_tokens,
     estimate_tokens,
     fits_in_context,
     prompt_budget_tokens,
+    record_context_ratio,
 )
 from app.services.settings_service import (
     LLM_DEFAULT_CONTEXT_TOKENS,
@@ -152,6 +154,110 @@ async def test_llm_config_honours_an_explicit_window(db: AsyncSession):
     cfg = await settings_service.get_llm_config(db)
     assert cfg is not None
     assert cfg.context_tokens == 65_536
+
+
+# ── Per-endpoint calibration, learned from a rejection (#613, #614) ───────────
+#
+# A real prompt this estimator sized at 27174 tokens was counted by llama.cpp
+# at 43382 against a 40960-token window. estimate_tokens itself is out of
+# scope (#613's decision) — these test the recovery path built on top of it: a
+# cache of how wrong the estimate ran on a given endpoint, and a budget
+# function that applies the correction only once one exists.
+
+_ENDPOINT = "http://llm.local:8090"
+_OTHER_ENDPOINT = "http://other.llm.local:8090"
+
+
+def test_an_uncalibrated_endpoint_gets_the_plain_budget():
+    """Every call that already succeeds today must be unaffected (#613's scope
+    boundary) — this is the state of every endpoint before its first rejection."""
+    assert effective_prompt_budget_tokens(32_768, _ENDPOINT) == prompt_budget_tokens(
+        32_768
+    )
+
+
+def test_a_ratio_at_or_below_one_is_ignored():
+    """The estimate was already pessimistic (or exact) — nothing to correct."""
+    record_context_ratio(_ENDPOINT, n_prompt_tokens=1000, estimated_tokens=1000)
+    record_context_ratio(_ENDPOINT, n_prompt_tokens=900, estimated_tokens=1000)
+    assert effective_prompt_budget_tokens(32_768, _ENDPOINT) == prompt_budget_tokens(
+        32_768
+    )
+
+
+def test_a_ratio_above_one_narrows_the_budget():
+    # 43382 / 27174 ~= 1.596 — the real measurement behind #613.
+    record_context_ratio(_ENDPOINT, n_prompt_tokens=43382, estimated_tokens=27174)
+    plain = prompt_budget_tokens(32_768)
+    narrowed = effective_prompt_budget_tokens(32_768, _ENDPOINT)
+    assert narrowed < plain
+    assert narrowed == max(1, int(plain / (43382 / 27174)))
+
+
+def test_the_highest_ratio_observed_is_kept_not_the_latest():
+    """A better (lower) ratio measured later must not erase a worse one on
+    file — the budget has to survive the worst under-count seen so far."""
+    record_context_ratio(_ENDPOINT, n_prompt_tokens=2000, estimated_tokens=1000)  # 2.0x
+    worse_budget = effective_prompt_budget_tokens(32_768, _ENDPOINT)
+
+    record_context_ratio(_ENDPOINT, n_prompt_tokens=1100, estimated_tokens=1000)  # 1.1x
+    still_worse_budget = effective_prompt_budget_tokens(32_768, _ENDPOINT)
+
+    assert still_worse_budget == worse_budget
+
+
+def test_calibration_is_keyed_by_endpoint_not_shared_globally():
+    record_context_ratio(_ENDPOINT, n_prompt_tokens=2000, estimated_tokens=1000)
+    assert effective_prompt_budget_tokens(
+        32_768, _OTHER_ENDPOINT
+    ) == prompt_budget_tokens(32_768)
+    assert effective_prompt_budget_tokens(32_768, _ENDPOINT) < prompt_budget_tokens(
+        32_768
+    )
+
+
+def test_a_zero_estimate_records_nothing():
+    """A caller that measured nothing usable must not poison the cache."""
+    assert (
+        record_context_ratio(_ENDPOINT, n_prompt_tokens=5000, estimated_tokens=0)
+        is None
+    )
+    assert effective_prompt_budget_tokens(32_768, _ENDPOINT) == prompt_budget_tokens(
+        32_768
+    )
+
+
+def test_a_trailing_slash_on_the_endpoint_does_not_split_the_cache():
+    """The same endpoint with and without a trailing slash is the same cache
+    entry — the transports themselves ``rstrip("/")`` before every request."""
+    record_context_ratio(f"{_ENDPOINT}/", n_prompt_tokens=2000, estimated_tokens=1000)
+    assert effective_prompt_budget_tokens(32_768, _ENDPOINT) < prompt_budget_tokens(
+        32_768
+    )
+
+
+def test_calibration_never_touches_the_operator_s_llm_config():
+    """The learned ratio is process-local and in-memory only (#613, #614) — it
+    must never be written to ``LLMConfig`` or persisted settings.
+
+    ``LLMConfig`` is a frozen dataclass specifically so this cannot happen by
+    accident: there is no attribute to assign the ratio into even if a caller
+    tried.
+    """
+    import dataclasses
+
+    from app.providers.llm import LLMConfig
+
+    target = LLMConfig(
+        endpoint_url=_ENDPOINT, api_key="", model="m", context_tokens=32_768
+    )
+    record_context_ratio(_ENDPOINT, n_prompt_tokens=43382, estimated_tokens=27174)
+    effective_prompt_budget_tokens(target.context_tokens, target.endpoint_url)
+
+    # Unchanged — the correction lives only in the module-level cache.
+    assert target.context_tokens == 32_768
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        target.context_tokens = 999
 
 
 # ── Admin surface ─────────────────────────────────────────────────────────────

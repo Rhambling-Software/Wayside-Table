@@ -57,9 +57,11 @@ from app.services.provider_slots import raise_for_rate_limit
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     DEFAULT_CONTEXT_TOKENS,
+    ContextWindowExceededError,
     _check_usage,
     _reject_if_truncated,
     _warn_if_prompt_truncated,
+    effective_prompt_budget_tokens,
     estimate_tokens,
     extract_json_object,
     fits_in_context,
@@ -67,6 +69,7 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
     preflight_prompt,
     prompt_budget_tokens,
     rank_by_word_overlap,
+    record_context_ratio,
     repair_json_object,
     resolve_window,
     sample_evenly,
@@ -3132,8 +3135,24 @@ _WINDOW_EMPTY = "empty"
 _WINDOW_ERROR = "error"
 
 
+def _beats_prompt(header: str, window) -> str:
+    """The user prompt for one beats-extraction excerpt (shared with the retry below)."""
+    return (
+        f"{header}"
+        f"Transcript excerpt {window.index + 1} of {window.total} "
+        f"({window.range_label}):\n{window.text}\n\n"
+        f"Extract the beats from this excerpt now."
+    )
+
+
 async def _extract_one_pass(
-    windows, header: str, *, extract, attempt: int
+    windows,
+    header: str,
+    *,
+    extract,
+    attempt: int,
+    context_tokens: int | None = None,
+    endpoint_url: str | None = None,
 ) -> tuple[list, dict[int, str]]:
     """One extraction pass over every window.
 
@@ -3153,16 +3172,25 @@ async def _extract_one_pass(
     Each window gets ``_WINDOW_ATTEMPTS`` calls before it is given up on, since
     the failures are intermittent per window rather than a property of the
     excerpt.
+
+    **A** :class:`~app.services.llm_service.ContextWindowExceededError` **is not
+    one of those intermittent failures** (#613, #614): the endpoint rejected
+    this exact prompt as too large, and asking again with the same prompt would
+    reject it again for the same reason, spending a call to learn nothing.
+    Instead, this window's excerpt is re-split at the ratio the endpoint just
+    demonstrated (``llm_service.record_context_ratio`` /
+    ``effective_prompt_budget_tokens``) and each resulting piece is tried
+    **once** — not looped, matching the "one retry" rule everywhere else this
+    error is handled — before the window is given up on for this pass. Only
+    happens when *context_tokens* and *endpoint_url* are given; callers that
+    omit them (the #349 eval harness, today) get the pre-#614 behaviour: the
+    rejection falls through to the generic ``except Exception`` below and is
+    retried against the unchanged prompt like any other failure.
     """
     raw_beats: list = []
     outcomes: dict[int, str] = {}
     for window in windows:
-        prompt = (
-            f"{header}"
-            f"Transcript excerpt {window.index + 1} of {window.total} "
-            f"({window.range_label}):\n{window.text}\n\n"
-            f"Extract the beats from this excerpt now."
-        )
+        prompt = _beats_prompt(header, window)
         outcomes[window.index] = _WINDOW_ERROR
         for call in range(1, _WINDOW_ATTEMPTS + 1):
             try:
@@ -3171,6 +3199,82 @@ async def _extract_one_pass(
                     window_index=window.index,
                     total_windows=window.total,
                 )
+            except ContextWindowExceededError as exc:
+                if context_tokens is None or endpoint_url is None:
+                    log.warning(
+                        "Beat extraction: window %d/%d rejected as too large "
+                        "for the endpoint's context window, but no endpoint "
+                        "was given to calibrate against — falling back to a "
+                        "plain retry (pass %d, attempt %d/%d)",
+                        window.index + 1,
+                        window.total,
+                        attempt + 1,
+                        call,
+                        _WINDOW_ATTEMPTS,
+                    )
+                    continue
+                log.warning(
+                    "Beat extraction: window %d/%d rejected as too large for "
+                    "the endpoint's context window (estimated %d tokens; the "
+                    "endpoint counted %d against a %d-token window) — "
+                    "recording the ratio and retrying once with a smaller "
+                    "split (pass %d)",
+                    window.index + 1,
+                    window.total,
+                    exc.estimated_tokens,
+                    exc.n_prompt_tokens,
+                    exc.n_ctx,
+                    attempt + 1,
+                )
+                record_context_ratio(
+                    endpoint_url,
+                    n_prompt_tokens=exc.n_prompt_tokens,
+                    estimated_tokens=exc.estimated_tokens,
+                )
+                corrected_budget = max(
+                    1,
+                    effective_prompt_budget_tokens(
+                        min(context_tokens, _EXTRACTION_CONTEXT_CAP), endpoint_url
+                    )
+                    - estimate_tokens(header)
+                    - 512,
+                )
+                sub_windows = split_transcript_windows(window.text, corrected_budget)
+                sub_found: list = []
+                sub_ok = bool(sub_windows)
+                for sub in sub_windows:
+                    sub_prompt = _beats_prompt(
+                        header, replace(sub, index=window.index, total=window.total)
+                    )
+                    try:
+                        sub_result = await extract(
+                            sub_prompt,
+                            window_index=window.index,
+                            total_windows=window.total,
+                        )
+                    except Exception as retry_exc:  # noqa: BLE001
+                        log.warning(
+                            "Beat extraction: retry after re-split still "
+                            "failed for window %d/%d: %s: %r",
+                            window.index + 1,
+                            window.total,
+                            type(retry_exc).__name__,
+                            retry_exc,
+                        )
+                        sub_ok = False
+                        continue
+                    if sub_result:
+                        sub_found.extend(sub_result)
+                if sub_found:
+                    outcomes[window.index] = _WINDOW_BEATS
+                    raw_beats.extend(sub_found)
+                elif sub_ok:
+                    # Every piece answered, and every answer was "nothing
+                    # here" — a legitimate quiet excerpt, not a loss.
+                    outcomes[window.index] = _WINDOW_EMPTY
+                # else: outcomes[window.index] stays _WINDOW_ERROR — at least
+                # one piece of this window is genuinely unaccounted for.
+                break
             except Exception as exc:  # noqa: BLE001 — one window is not a session
                 log.warning(
                     "Beat extraction failed for window %d/%d (pass %d, attempt "
@@ -3214,6 +3318,8 @@ async def gather_validated_beats(
     identities: list,
     record: "SummarisationRecord | None" = None,
     failed_windows: list | None = None,
+    context_tokens: int | None = None,
+    endpoint_url: str | None = None,
 ) -> list:
     """Extract, validate and merge beats, taking more passes while they pay off.
 
@@ -3222,6 +3328,13 @@ async def gather_validated_beats(
     loop, which is how a compose fix once measured as changing nothing — it was
     never running the code under test. Anything the pipeline does to gather
     beats belongs here, not in two places free to drift apart.
+
+    *context_tokens* and *endpoint_url*, both optional, are forwarded to
+    :func:`_extract_one_pass` so a window rejected as too large for the
+    endpoint's context window can be re-split and retried once against the
+    endpoint it was actually rejected by (#613, #614). Omitted by the #349 eval
+    harness, which has no live endpoint to calibrate against — a rejection
+    there falls back to the pre-#614 plain retry, unchanged.
 
     Passes continue until one adds no new validated beat, bounded by
     ``MIN_``/``MAX_BEAT_EXTRACTION_PASSES``. A fixed two passes raised the mean
@@ -3256,7 +3369,12 @@ async def gather_validated_beats(
     removed: dict[str, int] = {}
     for attempt in range(max(1, beat_service.MAX_BEAT_EXTRACTION_PASSES)):
         raw, outcomes = await _extract_one_pass(
-            windows, header, extract=extract, attempt=attempt
+            windows,
+            header,
+            extract=extract,
+            attempt=attempt,
+            context_tokens=context_tokens,
+            endpoint_url=endpoint_url,
         )
         for index, outcome in outcomes.items():
             if outcome == _WINDOW_BEATS:
@@ -3517,6 +3635,8 @@ async def _summarise_from_beats(
         identities=identities,
         record=record,
         failed_windows=failed_windows,
+        context_tokens=context_tokens,
+        endpoint_url=target.endpoint_url,
     )
     missing_ranges = [
         windows[index].range_label
@@ -4527,6 +4647,93 @@ def _interleave(per_window: list[list], limit: int) -> list:
     return taken
 
 
+@dataclass(frozen=True)
+class HighlightsExtraction:
+    """What :func:`extract_highlights` produced, and how much of it is missing.
+
+    ``highlights`` alone was the whole return value before #614, and that was
+    the bug: a caller receiving a nonempty list had no way to tell "this is
+    the session's quote board" from "this is the quote board minus the window
+    that got rejected" — and ``tasks.reminder_tasks.process_audio`` persisted
+    both cases identically, by delete-then-reinsert. On the session that
+    motivated the fix, window 1 of 2 was rejected as too large for the
+    endpoint's context window, the retry (see ``ContextWindowExceededError``
+    in ``llm_service``) also failed, and the board that got written held only
+    the last twenty minutes of the session — after the delete had already
+    destroyed the good one from an earlier run.
+
+    ``failed_windows`` counts windows whose LLM call never returned something
+    usable, even after the one #614 retry — never windows that answered "no
+    memorable lines here", which is a legitimate and silent outcome recorded
+    nowhere, same as it always was. A caller that persists ``highlights`` by
+    replacing what is already stored must treat any nonzero count as "this is
+    not the whole board" and skip the replace — see ``process_audio``.
+    """
+
+    highlights: list[dict]
+    failed_windows: int = 0
+
+
+def _highlights_from_response(
+    data: dict, *, max_quotes: int, normalized_transcript: str
+) -> tuple[list[dict], list[dict]]:
+    """Turn one parsed highlights response into ``(quotes, moments)``.
+
+    Split out of ``extract_highlights`` so the #614 retry path — which calls
+    this once per re-split sub-excerpt — validates a retried response exactly
+    as the first attempt would have, rather than by a second, drifting copy of
+    the same filtering.
+    """
+    quotes: list[dict] = []
+    raw_quotes = data.get("quotes")
+    if isinstance(raw_quotes, list):
+        for item in raw_quotes:
+            if len(quotes) >= max_quotes:
+                break
+            if not isinstance(item, dict):
+                continue
+            quote_text = item.get("quote")
+            if not isinstance(quote_text, str) or not quote_text.strip():
+                continue
+            # Hallucination filter: the quote must appear verbatim (modulo
+            # whitespace/case) in the transcript. Checked against the whole
+            # transcript rather than the excerpt, because the excerpts
+            # overlap and a quote from the seam is still a real quote.
+            if _normalize_for_match(quote_text) not in normalized_transcript:
+                continue
+            speaker = item.get("speaker")
+            timestamp_ref = item.get("timestamp_ref")
+            quotes.append(
+                {
+                    "kind": "quote",
+                    "speaker": speaker
+                    if isinstance(speaker, str) and speaker
+                    else None,
+                    "text": quote_text.strip(),
+                    "timestamp_ref": (
+                        timestamp_ref
+                        if isinstance(timestamp_ref, str) and timestamp_ref
+                        else None
+                    ),
+                }
+            )
+
+    moments: list[dict] = []
+    raw_moments = data.get("moments")
+    if isinstance(raw_moments, list):
+        for moment in raw_moments:
+            if isinstance(moment, str) and moment.strip():
+                moments.append(
+                    {
+                        "kind": "moment",
+                        "speaker": None,
+                        "text": moment.strip(),
+                        "timestamp_ref": None,
+                    }
+                )
+    return quotes, moments
+
+
 async def extract_highlights(
     transcript: str,
     campaign_name: str,
@@ -4534,10 +4741,11 @@ async def extract_highlights(
     target: LLMConfig,
     *,
     max_quotes: int = 5,
-) -> list[dict]:
+) -> HighlightsExtraction:
     """Extract validated quotes + key moments from a diarized *transcript*.
 
-    Returns a list of dicts::
+    Returns a :class:`HighlightsExtraction` — see its docstring for why a bare
+    list stopped being enough (#614). ``.highlights`` is a list of dicts::
 
         {"kind": "quote"|"moment", "speaker": str|None,
          "text": str, "timestamp_ref": str|None}
@@ -4564,13 +4772,26 @@ async def extract_highlights(
     merged with the session-wide cap applied here rather than trusted to the
     model.
 
+    **A window the endpoint itself rejects as too large gets one retry**
+    (#613, #614). ``estimate_tokens`` under-counts a merged transcript — every
+    line carries a ``[HH:MM:SS] Speaker: `` stamp plus short disfluent
+    fragments its char/token ratio was never tuned against — so a window sized
+    to fit the estimate can still overrun what the endpoint actually counts.
+    On a :class:`ContextWindowExceededError`, the ratio the endpoint just
+    demonstrated is recorded (``llm_service.record_context_ratio``) and this
+    window's own text is re-split at the corrected budget and asked again,
+    once. A window that fails twice running is not retried a third time — see
+    ``llm_service.ContextWindowExceededError`` and #572 for the same "one
+    retry, not a policy" reasoning applied to a different failure.
+
     Sequential, not concurrent, for the same reason ``_summarise_chunked`` is: a
     local llama.cpp server has a small fixed slot count and firing every window
     at once queues behind it anyway.
 
-    Never raises: a window whose call fails is logged and skipped, and on total
-    failure this returns whatever was validated (possibly ``[]``). The
-    transcript itself is never logged.
+    Never raises: a window whose call fails (initial call, and retry if one was
+    attempted) is logged, counted in ``failed_windows``, and skipped — this
+    returns whatever was validated (possibly ``[]``) even when every window
+    failed. The transcript itself is never logged.
     """
     if max_quotes < 0:
         max_quotes = 0
@@ -4582,17 +4803,17 @@ async def extract_highlights(
     # and a config that declares nothing gets the conservative default rather
     # than no budgeting at all.
     context_tokens = resolve_window(target.context_tokens)
-    budget = max(
-        1,
-        prompt_budget_tokens(context_tokens)
-        - estimate_tokens(header)
-        - estimate_tokens(_HIGHLIGHTS_SYSTEM_PROMPT)
-        # Room for the response, which is quotes copied out of the excerpt.
-        - 512,
+    # Overhead outside the excerpt itself — header, system prompt, and room for
+    # the response — subtracted from whichever prompt budget is in effect.
+    # Kept as one number so the #614 retry below asks for exactly the same
+    # shape of budget the first attempt did, just against a corrected total.
+    overhead = (
+        estimate_tokens(header) + estimate_tokens(_HIGHLIGHTS_SYSTEM_PROMPT) + 512
     )
+    budget = max(1, prompt_budget_tokens(context_tokens) - overhead)
     windows = split_transcript_windows(transcript, budget)
     if not windows:
-        return []
+        return HighlightsExtraction(highlights=[])
     if len(windows) > 1:
         log.info(
             "Extracting highlights from %d window(s) of a %d-token context",
@@ -4603,6 +4824,25 @@ async def extract_highlights(
     normalized_transcript = _normalize_for_match(transcript)
     quotes_by_window: list[list[dict]] = []
     moments_by_window: list[list[dict]] = []
+    failed_windows = 0
+
+    async def _call(prompt: str) -> tuple[list[dict], list[dict]] | None:
+        """One LLM call for one excerpt. ``None`` on a parse failure or an
+        empty answer (both legitimate, neither a retry candidate);
+        ``ContextWindowExceededError`` propagates so the caller can retry."""
+        raw = await generate_structured_text(
+            prompt,
+            target,
+            system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
+            json_mode=True,
+            json_schema=_HIGHLIGHTS_SCHEMA,
+        )
+        data = _parse_highlights_json(raw)
+        if not data:
+            return None
+        return _highlights_from_response(
+            data, max_quotes=max_quotes, normalized_transcript=normalized_transcript
+        )
 
     for window in windows:
         prompt = _highlights_prompt(header, window, len(windows))
@@ -4623,13 +4863,64 @@ async def extract_highlights(
             prompt = _highlights_prompt(header, sampled, len(windows))
 
         try:
-            raw = await generate_structured_text(
-                prompt,
-                target,
-                system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
-                json_mode=True,
-                json_schema=_HIGHLIGHTS_SCHEMA,
+            outcome = await _call(prompt)
+        except ContextWindowExceededError as exc:
+            log.warning(
+                "extract_highlights: window %d/%d rejected as too large for "
+                "the endpoint's context window (estimated %d tokens; the "
+                "endpoint counted %d against a %d-token window) — recording "
+                "the ratio and retrying once with a smaller split",
+                window.index + 1,
+                len(windows),
+                exc.estimated_tokens,
+                exc.n_prompt_tokens,
+                exc.n_ctx,
             )
+            record_context_ratio(
+                target.endpoint_url,
+                n_prompt_tokens=exc.n_prompt_tokens,
+                estimated_tokens=exc.estimated_tokens,
+            )
+            corrected_budget = max(
+                1,
+                effective_prompt_budget_tokens(context_tokens, target.endpoint_url)
+                - overhead,
+            )
+            sub_windows = split_transcript_windows(window.text, corrected_budget)
+            all_sub_ok = bool(sub_windows)
+            for sub in sub_windows:
+                # Labelled as the original window's position, not the
+                # sub-split's own — otherwise the model is told "excerpt 2 of
+                # 3" using the resplit's numbering while every other prompt in
+                # this call uses the outer windows', which is not a label
+                # anything downstream reads but would be a confusing thing to
+                # show a model mid-session.
+                sub = replace(sub, index=window.index, total=window.total)
+                sub_prompt = _highlights_prompt(header, sub, len(windows))
+                try:
+                    sub_outcome = await _call(sub_prompt)
+                except Exception as retry_exc:
+                    # One retry, not a loop (#572's reasoning, applied here):
+                    # a sub-excerpt that fails after the re-split is given up
+                    # on rather than split again.
+                    log.warning(
+                        "extract_highlights: retry for window %d/%d still "
+                        "failed (%s) — giving up on this window",
+                        window.index + 1,
+                        len(windows),
+                        type(retry_exc).__name__,
+                    )
+                    all_sub_ok = False
+                    continue
+                if sub_outcome is not None:
+                    quotes_by_window.append(sub_outcome[0])
+                    moments_by_window.append(sub_outcome[1])
+            if not all_sub_ok:
+                # However much of the re-split came back, at least one piece
+                # of this window's text is unaccounted for — the caller must
+                # not trust this as a complete board (see HighlightsExtraction).
+                failed_windows += 1
+            continue
         except Exception as exc:
             # One window is not the session: the rest of the quote board is
             # still worth having. The type, never the message, which a provider
@@ -4640,67 +4931,19 @@ async def extract_highlights(
                 len(windows),
                 type(exc).__name__,
             )
+            failed_windows += 1
             continue
 
-        data = _parse_highlights_json(raw)
-        if not data:
+        if outcome is None:
             continue
-
-        quotes: list[dict] = []
-        raw_quotes = data.get("quotes")
-        if isinstance(raw_quotes, list):
-            for item in raw_quotes:
-                if len(quotes) >= max_quotes:
-                    break
-                if not isinstance(item, dict):
-                    continue
-                quote_text = item.get("quote")
-                if not isinstance(quote_text, str) or not quote_text.strip():
-                    continue
-                # Hallucination filter: the quote must appear verbatim (modulo
-                # whitespace/case) in the transcript. Checked against the whole
-                # transcript rather than the excerpt, because the excerpts
-                # overlap and a quote from the seam is still a real quote.
-                if _normalize_for_match(quote_text) not in normalized_transcript:
-                    continue
-                speaker = item.get("speaker")
-                timestamp_ref = item.get("timestamp_ref")
-                quotes.append(
-                    {
-                        "kind": "quote",
-                        "speaker": speaker
-                        if isinstance(speaker, str) and speaker
-                        else None,
-                        "text": quote_text.strip(),
-                        "timestamp_ref": (
-                            timestamp_ref
-                            if isinstance(timestamp_ref, str) and timestamp_ref
-                            else None
-                        ),
-                    }
-                )
-        quotes_by_window.append(quotes)
-
-        moments: list[dict] = []
-        raw_moments = data.get("moments")
-        if isinstance(raw_moments, list):
-            for moment in raw_moments:
-                if isinstance(moment, str) and moment.strip():
-                    moments.append(
-                        {
-                            "kind": "moment",
-                            "speaker": None,
-                            "text": moment.strip(),
-                            "timestamp_ref": None,
-                        }
-                    )
-        moments_by_window.append(moments)
+        quotes_by_window.append(outcome[0])
+        moments_by_window.append(outcome[1])
 
     # The caps are the session's, not each call's. Taken round-robin so a long
     # session's quotes come from all of it rather than from its first window.
     results = _interleave(quotes_by_window, max_quotes)
     results.extend(_interleave(moments_by_window, _moments_cap(max_quotes)))
-    return results
+    return HighlightsExtraction(highlights=results, failed_windows=failed_windows)
 
 
 # ── Anchoring highlights to real utterances (#346) ────────────────────────────
