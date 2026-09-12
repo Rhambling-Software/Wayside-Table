@@ -15,6 +15,7 @@ from questboard_bot.api_client import (
     API_UNREACHABLE,
     QuestBoardApiError,
     QuestBoardClient,
+    VotingClosedError,
     user_message_for,
 )
 
@@ -85,6 +86,26 @@ async def test_it_is_still_an_httpx_status_error(client, http):
 async def test_success_does_not_raise(client, http):
     http.get.return_value = _resp(200, [])
     assert await client.get_guild_campaigns("123") == []
+
+
+# ── A raise of the wrong shape (#522) ─────────────────────────────────────────
+
+
+def test_the_response_argument_must_be_a_response():
+    """Passing the detail where the response goes has to fail here.
+
+    It used to produce status_code 0 and an empty detail, which
+    user_message_for renders as the generic "could not reach Quest Board" —
+    the bot announcing an outage because the bot got its own arguments wrong.
+    """
+    with pytest.raises(TypeError):
+        QuestBoardApiError("Voting on this session is closed.")
+
+
+def test_the_guard_names_the_type_that_was_raised():
+    """A subclass must not report its parent's name in the message."""
+    with pytest.raises(TypeError, match="VotingClosedError"):
+        VotingClosedError("Voting on this session is closed.")
 
 
 # ── What the user is shown ────────────────────────────────────────────────────

@@ -253,8 +253,13 @@ class LoreEntry(Base):
     # A GM who deleted the wrong entry had nothing to recover from — not the
     # entry, and not the version list they could have rebuilt it from.
     #
-    # NULL means live. Every read filters on it; see `live_lore_entries` in
-    # lore_service for the one helper they all go through.
+    # NULL means live, and every read path has to filter on it itself — there
+    # is no helper they funnel through. This comment used to name one
+    # (`live_lore_entries`), which has never existed; a reader who trusted it
+    # would conclude the filtering was handled centrally, when in fact each
+    # query carries its own predicate and missing one is invisible until a
+    # trashed entry turns up somewhere it should not. `count_bot_proposals` was
+    # missing it for four releases (#524).
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

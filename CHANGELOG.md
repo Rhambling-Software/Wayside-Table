@@ -12,6 +12,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] The count of suggested wiki updates matches the page it links to**
+  (#524). The number shown beside "suggested wiki updates" counted suggestions
+  a GM had already deleted, so it could promise more than the review page
+  listed — and it disagreed with the dashboard's "Needs you" figure, which has
+  always counted correctly. Because that number is also what the review page
+  pages on, a large enough gap offered a page of suggestions that came back
+  empty. Deleted suggestions are now excluded from both.
+
 - **[bot] A recording that fails while being packaged up no longer loses the
   audio it had not got to yet** (#520). When a session stops, each speaker's
   track is packaged one at a time and the original released as it goes. If

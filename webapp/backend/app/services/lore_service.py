@@ -693,7 +693,15 @@ async def list_bot_proposals(
 
 
 async def count_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> int:
-    """Return the total number of pending bot-proposed lore entries."""
+    """Return the total number of pending bot-proposed lore entries.
+
+    Filtered exactly like ``list_bot_proposals`` above, trashed entries
+    included (#524). This is the ``X-Total-Count`` the proposals page pages on,
+    so a count that does not match the listing is not merely a cosmetic
+    disagreement with the dashboard's "Needs you" figure — it promises a page
+    of proposals that comes back empty, and the gap grows with every proposal
+    a GM deletes.
+    """
     from sqlalchemy import func
 
     return int(
@@ -703,6 +711,7 @@ async def count_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> int:
             .where(
                 LoreEntry.campaign_id == campaign_id,
                 LoreEntry.proposed_by_bot == True,  # noqa: E712
+                LoreEntry.deleted_at.is_(None),
             )
         )
         or 0
