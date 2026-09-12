@@ -15,7 +15,7 @@ import pytest
 
 from app.services.beat_service import Beat, BeatValidation
 from evals import runner, scoring
-from evals.fixtures import FixtureEvent, load_fixtures
+from evals.fixtures import FixtureEvent, ForbiddenClaim, load_fixtures
 from evals.providers import StubProvider
 
 SYNTHETIC_DIR = Path(__file__).parent.parent / "evals" / "fixtures" / "synthetic"
@@ -36,6 +36,12 @@ def _event(
         evidence=(),
         mentions=mentions,
     )
+
+
+def _forbidden(
+    id: str, *, mentions: tuple[tuple[str, ...], ...] = ()
+) -> ForbiddenClaim:
+    return ForbiddenClaim(id=id, description="", mentions=mentions)
 
 
 def _beat_validation(**overrides) -> BeatValidation:
@@ -188,6 +194,100 @@ def test_beat_validation_rate_counts_valid_over_total():
     assert len(result.problems) == 1
 
 
+# ── Precision: claims the summary must not make (#586) ─────────────────────
+
+
+def test_precision_is_one_when_no_forbidden_claim_appears():
+    claims = [_forbidden("in-ironroot", mentions=(("in ironroot hold",),))]
+
+    result = scoring.score_precision(claims, "The party took the east fork instead.")
+
+    assert result.score == 1.0
+    assert result.fired_claim_ids == ()
+    assert result.clean_claim_ids == ("in-ironroot",)
+
+
+def test_precision_falls_when_the_summary_makes_the_claim():
+    claims = [_forbidden("in-ironroot", mentions=(("in ironroot hold",),))]
+
+    result = scoring.score_precision(
+        claims, "They spent the night in Ironroot Hold before moving on."
+    )
+
+    assert result.score == 0.0
+    assert result.fired_claim_ids == ("in-ironroot",)
+
+
+def test_any_alternative_in_a_group_fires_the_claim():
+    """The whole point of groups: a claim is about meaning, not wording."""
+    claims = [
+        _forbidden(
+            "reached-ironroot",
+            mentions=(("arrived at ironroot hold", "reached ironroot hold"),),
+        )
+    ]
+
+    for phrasing in (
+        "The party arrived at Ironroot Hold at dusk.",
+        "The party reached Ironroot Hold at dusk.",
+    ):
+        assert scoring.score_precision(claims, phrasing).score == 0.0
+
+
+def test_a_claim_needs_every_group_before_it_fires():
+    """Same rule as coverage, for the same reason — one matching rule, not two.
+
+    "Ironroot Hold" alone is fine: the session discusses it. It is only a false
+    claim when combined with having gone there.
+    """
+    claims = [
+        _forbidden(
+            "reached-ironroot",
+            mentions=(("ironroot hold",), ("arrived", "reached", "entered")),
+        )
+    ]
+
+    kept = scoring.score_precision(
+        claims, "They could see Ironroot Hold from the road."
+    )
+    fired = scoring.score_precision(
+        claims, "They reached Ironroot Hold before nightfall."
+    )
+
+    assert kept.score == 1.0
+    assert fired.score == 0.0
+
+
+def test_precision_is_none_when_the_fixture_pins_nothing():
+    """Not measured, which is not the same as a clean pass.
+
+    Scoring an unpinned fixture as 1.0 would let the mean rise as fixtures
+    *without* the check were added — the aggregate excludes None for that
+    reason.
+    """
+    result = scoring.score_precision([], "Anything at all.")
+
+    assert result.score is None
+    assert result.total_claims == 0
+
+
+def test_a_claim_with_no_usable_phrases_never_fires():
+    """An unfinished fixture entry must not silently pass as evidence of
+    anything — it cannot fire, and it is counted so the total shows it."""
+    result = scoring.score_precision(
+        [_forbidden("empty", mentions=((" ",),))], "Anything at all."
+    )
+
+    assert result.score == 1.0
+    assert result.total_claims == 1
+
+
+def test_precision_is_case_insensitive_like_every_other_matcher_here():
+    claims = [_forbidden("in-ironroot", mentions=(("in ironroot hold",),))]
+
+    assert scoring.score_precision(claims, "They stayed IN IRONROOT HOLD.").score == 0.0
+
+
 # ── Runner determinism ─────────────────────────────────────────────────────
 
 
@@ -243,6 +343,18 @@ def test_synthetic_fixture_matches_its_expected_scores(fixture_path):
     assert result.beat_validation.rate == pytest.approx(
         expected["beat_validation_rate"]
     )
+    # Precision (#586) is the one metric that can fall when a summary grows, so
+    # a fixture pinning forbidden claims must pin the number too — otherwise a
+    # regression that starts asserting one of them changes no asserted value.
+    if "precision" in expected:
+        assert result.precision.score == pytest.approx(expected["precision"]), (
+            f"precision {result.precision.score} != {expected['precision']}; "
+            f"fired: {result.precision.fired_claim_ids}"
+        )
+    else:
+        assert (
+            not fixture.forbidden
+        ), f"{fixture.id} pins forbidden claims but no expected precision"
     # Phrases the scored summary must not contain (#596). The four scorers are
     # all recall or correctness measures, so nothing in them can fail a summary
     # for saying something it should not; this is the one precision check a

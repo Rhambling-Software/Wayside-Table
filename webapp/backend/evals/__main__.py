@@ -109,6 +109,16 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Checked against the normalised (0-1) chronology score, not raw tau",
     )
     parser.add_argument("--fail-under-beat-validation", type=float, default=None)
+    parser.add_argument(
+        "--fail-under-precision",
+        type=float,
+        default=None,
+        help=(
+            "Mean precision (#586): the share of each fixture's forbidden "
+            "claims the summary did NOT make. Only fixtures that pin forbidden "
+            "claims count toward the mean."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -190,6 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         fail_under_attribution=args.fail_under_attribution,
         fail_under_chronology=args.fail_under_chronology,
         fail_under_beat_validation=args.fail_under_beat_validation,
+        fail_under_precision=args.fail_under_precision,
     )
     if breaches:
         print("\nThreshold breach(es):", file=sys.stderr)

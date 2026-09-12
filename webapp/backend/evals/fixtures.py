@@ -46,6 +46,31 @@ class FixtureEvent:
 
 
 @dataclass(frozen=True)
+class ForbiddenClaim:
+    """Something the summary must **not** say about this session (#586).
+
+    The mirror image of :class:`FixtureEvent`. An event is a thing that
+    happened and ``mentions`` proves a summary described it; a forbidden claim
+    is a thing that did *not* happen, and ``mentions`` — matched exactly the
+    same way — proves a summary asserted it anyway.
+
+    This exists because every other scorer measures recall or correctness of
+    what a summary *does* contain, so a summary that invents an extra, false
+    claim scores 1.000 on all four. #584 was exactly that: a verified-but-wrong
+    beat that put the party in the wrong town, survived every model tried, and
+    was found by a person reading the prose rather than by the harness.
+
+    ``mentions`` must be groups of *alternatives*, not one phrase, or the claim
+    measures wording rather than meaning — "is in Ironroot Hold", "arrived at
+    Ironroot Hold" and "reached Ironroot Hold" are the same false claim.
+    """
+
+    id: str
+    description: str
+    mentions: tuple[tuple[str, ...], ...]
+
+
+@dataclass(frozen=True)
 class Fixture:
     id: str
     title: str
@@ -55,6 +80,10 @@ class Fixture:
     reference_summary: str | None
     identities: tuple[SpeakerIdentity, ...]
     events: tuple[FixtureEvent, ...]
+    forbidden: tuple[ForbiddenClaim, ...]
+    """Claims a summary of this session must not make (#586). Empty for a
+    fixture that pins none, which scores as "not measured" rather than as a
+    clean pass — see ``scoring.score_precision``."""
     stub_beats: tuple[dict, ...] | None
     """The exact beat list ``StubProvider`` returns for this fixture. ``None``
     (rather than an empty tuple) means the fixture carries none at all — the
@@ -114,6 +143,17 @@ def _build_event(raw: dict) -> FixtureEvent:
     )
 
 
+def _build_forbidden(raw: dict) -> ForbiddenClaim:
+    mentions = tuple(
+        tuple(str(alt) for alt in group) for group in (raw.get("mentions") or [])
+    )
+    return ForbiddenClaim(
+        id=str(raw["id"]),
+        description=str(raw.get("description") or ""),
+        mentions=mentions,
+    )
+
+
 def load_fixture(path: Path) -> Fixture:
     """Load one fixture JSON file, resolving any sibling transcript/summary files."""
     raw = json.loads(path.read_text(encoding="utf-8"))
@@ -131,6 +171,7 @@ def load_fixture(path: Path) -> Fixture:
 
     identities = tuple(_build_identity(i) for i in raw.get("identities") or [])
     events = tuple(_build_event(e) for e in raw.get("events") or [])
+    forbidden = tuple(_build_forbidden(f) for f in raw.get("forbidden") or [])
 
     raw_stub_beats = raw.get("stub_beats")
     stub_beats = tuple(raw_stub_beats) if raw_stub_beats is not None else None
@@ -144,6 +185,7 @@ def load_fixture(path: Path) -> Fixture:
         reference_summary=reference_summary,
         identities=identities,
         events=events,
+        forbidden=forbidden,
         stub_beats=stub_beats,
         expected=raw.get("expected"),
         path=path,
