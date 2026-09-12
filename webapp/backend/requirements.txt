@@ -28,7 +28,7 @@ pydantic-settings==2.15.0
 slowapi==0.1.10
 
 # ── Structured logging ─────────────────────────────────────────────────────────
-python-json-logger==3.3.0
+python-json-logger==4.2.0
 
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
 cryptography==50.0.1
