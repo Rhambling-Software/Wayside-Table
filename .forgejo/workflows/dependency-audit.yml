@@ -15,7 +15,7 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v4
 
       - name: Set up Node
-        uses: https://data.forgejo.org/actions/setup-node@v4
+        uses: https://data.forgejo.org/actions/setup-node@v7
         with:
           # Keep in step with ci.yml and the Dockerfile frontend stages (#284).
           node-version: "22"
