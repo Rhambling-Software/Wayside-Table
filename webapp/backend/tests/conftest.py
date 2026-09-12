@@ -174,6 +174,24 @@ def reset_asr_capability_cache():
     reset_capability_cache()
 
 
+@pytest.fixture(autouse=True)
+def reset_llm_context_ratio_cache():
+    """Forget every calibrated LLM endpoint between tests (#613, #614).
+
+    Same cross-test-channel risk as ``reset_asr_capability_cache`` above, and
+    the same fix: ``llm_service._context_ratio_cache`` is process-wide and
+    keyed by endpoint URL, so a test that scripts one endpoint's context-window
+    rejection must not leave a ratio behind for the next test that happens to
+    reuse the same URL (``_LLAMACPP_URL`` and friends are reused across many
+    files).
+    """
+    from app.services.llm_service import reset_context_ratio_cache
+
+    reset_context_ratio_cache()
+    yield
+    reset_context_ratio_cache()
+
+
 # ── Session-scoped engine + schema ────────────────────────────────────────────
 
 

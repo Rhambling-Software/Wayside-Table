@@ -166,6 +166,155 @@ async def test_an_answered_window_is_never_called_twice():
     assert calls == [0, 1]
 
 
+# ── A context-window rejection is re-split, not just retried (#613, #614) ────
+#
+# estimate_tokens under-counts a diarized transcript, so a window sized to fit
+# it can still be rejected by the real endpoint. Retrying with the same prompt
+# would just reject it again — deterministically, unlike the intermittent
+# failures section 2 above is for — so this is a different code path with a
+# different, one-shot recovery: re-split the window's own text at the ratio
+# the endpoint just measured, and try each piece exactly once.
+
+
+def _context_rejection(estimated_tokens: int = 200, n_prompt_tokens: int = 1000):
+    return audio_service.ContextWindowExceededError(
+        "too big",
+        n_ctx=100,
+        n_prompt_tokens=n_prompt_tokens,
+        estimated_tokens=estimated_tokens,
+        provider="llamacpp",
+    )
+
+
+async def test_a_context_rejection_is_resplit_and_recovers():
+    """The retry doing its job: the window that would have been lost still
+    contributes a beat, via smaller sub-excerpts."""
+    calls: list[str] = []
+
+    async def _extract(prompt, *, window_index, total_windows):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise _context_rejection()
+        return [_beat()]
+
+    raw, outcomes = await audio_service._extract_one_pass(
+        [_window(0, total=1)],
+        "Campaign: X\n\n",
+        extract=_extract,
+        attempt=0,
+        context_tokens=2048,
+        endpoint_url="http://llm.local",
+    )
+
+    assert outcomes == {0: audio_service._WINDOW_BEATS}
+    assert raw
+    # More than the one call a plain retry would have made for this window.
+    assert len(calls) > 1
+
+
+async def test_a_context_rejection_whose_resplit_also_fails_is_not_retried_again():
+    """One retry, not a loop: every resplit piece failing must not trigger a
+    second full retry cycle — that is what ``_WINDOW_ATTEMPTS`` is for
+    intermittent failures, and this is a deterministic one."""
+    calls: list[str] = []
+
+    async def _extract(prompt, *, window_index, total_windows):
+        calls.append(prompt)
+        raise _context_rejection()
+
+    raw, outcomes = await audio_service._extract_one_pass(
+        [_window(0, total=1)],
+        "Campaign: X\n\n",
+        extract=_extract,
+        attempt=0,
+        context_tokens=2048,
+        endpoint_url="http://llm.local",
+    )
+
+    assert outcomes == {0: audio_service._WINDOW_ERROR}
+    assert raw == []
+    # The initial attempt plus each resplit piece, once each — never doubled
+    # by _WINDOW_ATTEMPTS, which this failure kind does not go through.
+    assert len(calls) == len(audio_service.split_transcript_windows(TRANSCRIPT, 1)) + 1
+
+
+async def test_a_context_rejection_without_calibration_info_falls_back_to_plain_retry():
+    """Callers that give no endpoint to calibrate against (the #349 eval
+    harness, today) get the pre-#614 behaviour: the same prompt, retried."""
+    calls: list[str] = []
+
+    async def _extract(prompt, *, window_index, total_windows):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise _context_rejection()
+        return [_beat()]
+
+    raw, outcomes = await audio_service._extract_one_pass(
+        [_window(0, total=1)], "Campaign: X\n\n", extract=_extract, attempt=0
+    )
+
+    assert len(calls) == 2
+    assert calls[0] == calls[1]  # the unchanged prompt, sent again
+    assert outcomes == {0: audio_service._WINDOW_BEATS}
+
+
+async def test_the_rejection_calibrates_the_endpoint_for_later_calls():
+    """The ratio the endpoint just measured is not thrown away with the
+    exception — it narrows the budget for whatever asks about this endpoint
+    next, with no setting touched (#613)."""
+    from app.services.llm_service import (
+        effective_prompt_budget_tokens,
+        prompt_budget_tokens,
+    )
+
+    endpoint = "http://llm.local.beats-calibration-test:9999"
+    calls: list[str] = []
+
+    async def _extract(prompt, *, window_index, total_windows):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise _context_rejection(estimated_tokens=200, n_prompt_tokens=5000)
+        return [_beat()]
+
+    await audio_service._extract_one_pass(
+        [_window(0, total=1)],
+        "Campaign: X\n\n",
+        extract=_extract,
+        attempt=0,
+        context_tokens=8192,
+        endpoint_url=endpoint,
+    )
+
+    assert effective_prompt_budget_tokens(8192, endpoint) < prompt_budget_tokens(8192)
+
+
+async def test_gather_validated_beats_forwards_calibration_to_the_retry():
+    """The end-to-end wiring: ``gather_validated_beats`` (what
+    ``_summarise_from_beats`` actually calls) passes *context_tokens* and
+    *endpoint_url* down to ``_extract_one_pass`` rather than the retry only
+    working when the lower-level function is called directly."""
+    calls: list[str] = []
+
+    async def _extract(prompt, *, window_index, total_windows):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise _context_rejection()
+        return [_beat()]
+
+    validations = await audio_service.gather_validated_beats(
+        [_window(0, total=1)],
+        "Campaign: X\n\n",
+        extract=_extract,
+        transcript=TRANSCRIPT,
+        identities=IDENTITIES,
+        context_tokens=2048,
+        endpoint_url="http://llm.local",
+    )
+
+    assert [v.beat.summary for v in validations]
+    assert len(calls) > 1
+
+
 # ── 3. The run remembers ──────────────────────────────────────────────────────
 
 

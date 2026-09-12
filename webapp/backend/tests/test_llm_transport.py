@@ -231,6 +231,140 @@ async def test_ollama_rejects_truncated_json():
             )
 
 
+# --- A prompt the endpoint itself rejected as too large (#613, #614) ---------
+#
+# A real prompt llm_service.estimate_tokens sized at 27174 tokens was counted
+# by llama.cpp at 43382 against a 40960-token window and rejected with:
+#
+#     {"error":{"code":400,"message":"...","type":"exceed_context_size_error",
+#       "n_prompt_tokens":43382,"n_ctx":40960}}
+#
+# These pin the parsing of that shape into a typed, recoverable exception, and
+# that every other 400 shape is completely unaffected.
+
+_EXCEED_CONTEXT_BODY = (
+    '{"error":{"code":400,"message":"the request exceeds the available '
+    'context size","type":"exceed_context_size_error","n_prompt_tokens":'
+    '43382,"n_ctx":40960}}'
+)
+
+
+def _erroring_post(status_code: int, body: str):
+    async def _post(self, url, **kwargs):
+        return httpx.Response(status_code, text=body)
+
+    return _post
+
+
+async def test_llamacpp_exceed_context_size_error_is_typed_and_fully_populated():
+    with patch.object(
+        httpx.AsyncClient, "post", _erroring_post(400, _EXCEED_CONTEXT_BODY)
+    ):
+        with pytest.raises(llm_service.ContextWindowExceededError) as caught:
+            await llm_service.generate_structured_text(
+                "a very long prompt",
+                _target(_LLAMACPP_URL, model="qwen3.5"),
+                json_mode=True,
+            )
+
+    exc = caught.value
+    # Still a RuntimeError: every caller matching broadly keeps working.
+    assert isinstance(exc, RuntimeError)
+    assert exc.n_ctx == 40960
+    assert exc.n_prompt_tokens == 43382
+    assert exc.provider == "llamacpp"
+    assert exc.estimated_tokens == llm_service.estimate_tokens(
+        "a very long prompt"
+    ) + llm_service.estimate_tokens(llm_service._LORE_PROPOSAL_SYSTEM_PROMPT)
+
+
+async def test_ollama_exceed_context_size_error_is_typed_and_fully_populated():
+    with patch.object(
+        httpx.AsyncClient, "post", _erroring_post(400, _EXCEED_CONTEXT_BODY)
+    ):
+        with pytest.raises(llm_service.ContextWindowExceededError) as caught:
+            await llm_service.generate_structured_text(
+                "a very long prompt",
+                _target(_OLLAMA_URL, model="llama3"),
+                json_mode=True,
+            )
+
+    exc = caught.value
+    assert exc.n_ctx == 40960
+    assert exc.n_prompt_tokens == 43382
+    assert exc.provider == "ollama"
+
+
+async def test_a_differently_shaped_400_stays_a_plain_runtime_error():
+    """The defensive match: a 400 that is not this shape must be untouched."""
+    body = '{"error": "model not found"}'
+    with patch.object(httpx.AsyncClient, "post", _erroring_post(400, body)):
+        with pytest.raises(RuntimeError) as caught:
+            await llm_service.generate_structured_text(
+                "make some json",
+                _target(_LLAMACPP_URL, model="qwen3.5"),
+                json_mode=True,
+            )
+
+    assert not isinstance(caught.value, llm_service.ContextWindowExceededError)
+    # The message is unchanged, character for character — a reworded message
+    # is exactly the drive-by "improvement" that would break an operator's grep.
+    assert str(caught.value) == f"llama.cpp returned 400: {body}"
+
+
+async def test_a_non_json_400_body_stays_a_plain_runtime_error():
+    """A body that is not JSON at all must not blow up the parser either."""
+    body = "<html>502 Bad Gateway</html>"
+    with patch.object(httpx.AsyncClient, "post", _erroring_post(400, body)):
+        with pytest.raises(RuntimeError) as caught:
+            await llm_service.generate_structured_text(
+                "make some json", _target(_OLLAMA_URL, model="llama3"), json_mode=True
+            )
+
+    assert not isinstance(caught.value, llm_service.ContextWindowExceededError)
+    assert str(caught.value) == f"Ollama returned 400: {body}"
+
+
+async def test_exceed_context_error_body_longer_than_200_chars_still_parses():
+    """The existing ``resp.text[:200]`` truncation is for the generic message
+    only — parsing must run on the untruncated body, since a longer message
+    field would otherwise push n_ctx/n_prompt_tokens past the 200-char cut."""
+    body = (
+        '{"error":{"code":400,"message":"'
+        + ("padding " * 40)
+        + '","type":"exceed_context_size_error","n_prompt_tokens":50000,'
+        '"n_ctx":40960}}'
+    )
+    assert len(body) > 200
+    with patch.object(httpx.AsyncClient, "post", _erroring_post(400, body)):
+        with pytest.raises(llm_service.ContextWindowExceededError) as caught:
+            await llm_service.generate_structured_text(
+                "make some json",
+                _target(_LLAMACPP_URL, model="qwen3.5"),
+                json_mode=True,
+            )
+
+    assert caught.value.n_prompt_tokens == 50000
+    assert caught.value.n_ctx == 40960
+
+
+async def test_anthropic_and_openai_400s_are_unaffected():
+    """Only the llama.cpp and Ollama transports gained this — the two hosted
+    providers' 400 handling is completely untouched by #614."""
+    for url, model, label in (
+        (_OPENAI_URL, "gpt-4o-mini", "OpenAI API"),
+        (_ANTHROPIC_URL, "claude-haiku-4-5", "Anthropic API"),
+    ):
+        body = _EXCEED_CONTEXT_BODY
+        with patch.object(httpx.AsyncClient, "post", _erroring_post(400, body)):
+            with pytest.raises(RuntimeError) as caught:
+                await llm_service.generate_structured_text(
+                    "make some json", _target(url, model=model), json_mode=True
+                )
+        assert not isinstance(caught.value, llm_service.ContextWindowExceededError)
+        assert str(caught.value) == f"{label} returned 400: {body}"
+
+
 # --- Structured outputs, four spellings (#339) -------------------------------
 #
 # JSON output on Anthropic used to be steered by prefilling the assistant turn

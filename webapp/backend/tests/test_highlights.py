@@ -53,19 +53,26 @@ _TRANSCRIPT = (
 
 
 async def _run(fake_response: str, **kwargs):
+    """Run the real extractor and hand back ``.highlights`` — the shape almost
+    every test here cares about. ``extract_highlights`` returns a
+    ``HighlightsExtraction`` (#614); tests that need ``.failed_windows`` too
+    call ``audio_service.extract_highlights`` directly instead of this helper.
+    """
+
     async def _fake_generate(*args, **_kw):
         return fake_response
 
     orig = audio_service.generate_structured_text
     audio_service.generate_structured_text = _fake_generate
     try:
-        return await audio_service.extract_highlights(
+        result = await audio_service.extract_highlights(
             _TRANSCRIPT,
             "Test Campaign",
             "D&D 5e",
             _target("http://llm.local", api_key="", model="model"),
             **kwargs,
         )
+        return result.highlights
     finally:
         audio_service.generate_structured_text = orig
 
@@ -247,12 +254,13 @@ async def test_llm_exception_returns_empty_list():
     orig = audio_service.generate_structured_text
     audio_service.generate_structured_text = _boom
     try:
-        results = await audio_service.extract_highlights(
+        result = await audio_service.extract_highlights(
             _TRANSCRIPT, "C", None, _target("http://llm.local", api_key="", model="m")
         )
     finally:
         audio_service.generate_structured_text = orig
-    assert results == []
+    assert result.highlights == []
+    assert result.failed_windows == 1
 
 
 # ── API: endpoints, visibility gate, approval flip, quote board ──────────────────
@@ -485,7 +493,7 @@ async def _run_windowed(*, max_quotes=5, fail_on=None, moments_per_call=1):
     orig = audio_service.generate_structured_text
     audio_service.generate_structured_text = _fake_generate
     try:
-        results = await audio_service.extract_highlights(
+        result = await audio_service.extract_highlights(
             transcript,
             "Test Campaign",
             "D&D 5e",
@@ -498,7 +506,7 @@ async def _run_windowed(*, max_quotes=5, fail_on=None, moments_per_call=1):
         )
     finally:
         audio_service.generate_structured_text = orig
-    return results, calls, transcript
+    return result.highlights, calls, transcript
 
 
 async def test_an_oversized_transcript_becomes_several_in_budget_calls():
@@ -539,7 +547,7 @@ async def test_a_transcript_that_fits_is_still_one_call():
     orig = audio_service.generate_structured_text
     audio_service.generate_structured_text = _fake_generate
     try:
-        results = await audio_service.extract_highlights(
+        result = await audio_service.extract_highlights(
             _TRANSCRIPT,
             "Test Campaign",
             "D&D 5e",
@@ -550,7 +558,8 @@ async def test_a_transcript_that_fits_is_still_one_call():
 
     assert len(calls) == 1
     assert "Transcript:" in calls[0] and "excerpt" not in calls[0]
-    assert len(results) == 1
+    assert len(result.highlights) == 1
+    assert result.failed_windows == 0
 
 
 async def test_the_quote_cap_is_the_session_s_not_each_call_s():
@@ -604,7 +613,7 @@ async def test_every_window_failing_still_returns_empty_rather_than_raising():
     orig = audio_service.generate_structured_text
     audio_service.generate_structured_text = _boom
     try:
-        results = await audio_service.extract_highlights(
+        result = await audio_service.extract_highlights(
             transcript,
             "C",
             None,
@@ -613,7 +622,10 @@ async def test_every_window_failing_still_returns_empty_rather_than_raising():
     finally:
         audio_service.generate_structured_text = orig
 
-    assert results == []
+    assert result.highlights == []
+    # Every window failed, so the caller must be told the whole board is
+    # missing, not just that nothing came back (#614).
+    assert result.failed_windows > 0
 
 
 async def test_a_single_line_bigger_than_the_budget_is_sampled_not_sent_anyway(caplog):
@@ -650,3 +662,182 @@ async def test_a_single_line_bigger_than_the_budget_is_sampled_not_sent_anyway(c
     assert any("sampling it to fit" in message for message in caplog.messages)
     # The transcript is never logged, sampled or not.
     assert "uninterrupted rant" not in caplog.text
+
+
+# ── A window the endpoint itself rejects gets one retry, not a policy (#614) ──
+#
+# estimate_tokens under-counts a diarized transcript, so a window sized to fit
+# the estimate can still be rejected by the real endpoint. These exercise the
+# recovery: the ratio the endpoint just measured is recorded, the rejected
+# window is re-split at the corrected size, and it is asked again exactly once.
+
+
+def _rejection(prompt: str, *, n_ctx: int = 2048, n_prompt_tokens: int = 6000):
+    return audio_service.ContextWindowExceededError(
+        "too big",
+        n_ctx=n_ctx,
+        n_prompt_tokens=n_prompt_tokens,
+        estimated_tokens=estimate_tokens(prompt),
+        provider="llamacpp",
+    )
+
+
+async def test_a_rejected_window_is_resplit_and_retried_once_and_recovers():
+    """The retry, doing its job: the window that would have been lost still
+    contributes real, validated quotes."""
+    transcript = _long_transcript()
+    calls: list[str] = []
+    rejected: set[int] = set()
+
+    async def _fake_generate(prompt, *args, **kwargs):
+        call_number = len(calls)
+        calls.append(prompt)
+        # Reject the very first excerpt exactly once — after the resplit, the
+        # sub-excerpts sent for the same stretch of session must succeed.
+        if call_number == 0:
+            rejected.add(call_number)
+            raise _rejection(prompt)
+        lines = _quotable(prompt)[:3]
+        return json.dumps(
+            {
+                "quotes": [
+                    {"speaker": "Alice", "quote": line, "timestamp_ref": None}
+                    for line in lines
+                ],
+                "moments": [],
+            }
+        )
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _fake_generate
+    try:
+        result = await audio_service.extract_highlights(
+            transcript,
+            "Test Campaign",
+            "D&D 5e",
+            _target(
+                "http://llm.local", model="model", context_tokens=_HIGHLIGHTS_WINDOW
+            ),
+            max_quotes=5,
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+
+    assert rejected  # the scripted rejection actually fired
+    assert result.failed_windows == 0
+    assert [r for r in result.highlights if r["kind"] == "quote"]
+    # The resplit means more calls happened than there were original windows.
+    original_windows = audio_service.split_transcript_windows(
+        transcript,
+        prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
+        - estimate_tokens(
+            "Campaign: Test Campaign (D&D 5e)\nReturn at most 5 quotes.\n\n"
+        )
+        - estimate_tokens(audio_service._HIGHLIGHTS_SYSTEM_PROMPT)
+        - 512,
+    )
+    assert len(calls) > len(original_windows)
+
+
+async def test_a_rejected_window_whose_retry_also_fails_counts_once():
+    """One retry, not a loop: a window whose re-split also fails is counted
+    as one failed window, and the rest of the board is still built.
+
+    Every call tied to window 1 — the original attempt and every resplit
+    sub-excerpt — is labelled "excerpt 1 of N" (the #614 fix keeps the
+    original window's numbering across the retry, see the ``replace()`` in
+    ``extract_highlights``), so rejecting on that substring rejects the whole
+    window, retry included, without rejecting any other window.
+    """
+    transcript = _long_transcript()
+
+    async def _fake_generate(prompt, *args, **kwargs):
+        if "excerpt 1 of" in prompt:
+            raise _rejection(prompt)
+        lines = _quotable(prompt)[:3]
+        return json.dumps(
+            {
+                "quotes": [
+                    {"speaker": "Alice", "quote": line, "timestamp_ref": None}
+                    for line in lines
+                ],
+                "moments": [],
+            }
+        )
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _fake_generate
+    try:
+        result = await audio_service.extract_highlights(
+            transcript,
+            "Test Campaign",
+            "D&D 5e",
+            _target(
+                "http://llm.local", model="model", context_tokens=_HIGHLIGHTS_WINDOW
+            ),
+            max_quotes=5,
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+
+    # Window 1's first call and every resplit retry all reject — one window
+    # lost, not more, and the rest of the board (other windows) still exists.
+    assert result.failed_windows == 1
+    assert [r for r in result.highlights if r["kind"] == "quote"]
+
+
+async def test_a_calibrated_endpoint_shrinks_windows_on_the_next_call():
+    """The learned ratio persists process-wide (#613's calibration cache) with
+    no settings write: a second, otherwise-identical call against the same
+    endpoint gets smaller excerpts than an uncalibrated one would, without
+    anything raising the second time.
+    """
+    transcript = _long_transcript()
+    # Unique to this test so no other test's calibration can leak in via the
+    # module-wide cache (the autouse fixture also clears it between tests).
+    endpoint = "http://llm.local.614-calibration-test:9999"
+    target = _target(endpoint, model="model", context_tokens=_HIGHLIGHTS_WINDOW)
+
+    state = {"already_rejected": False}
+
+    async def _reject_first_excerpt_once(prompt, *args, **kwargs):
+        if "excerpt 1 of" in prompt and not state["already_rejected"]:
+            state["already_rejected"] = True
+            raise _rejection(prompt, n_ctx=4096, n_prompt_tokens=8000)
+        return json.dumps({"quotes": [], "moments": []})
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _reject_first_excerpt_once
+    try:
+        first_result = await audio_service.extract_highlights(
+            transcript, "Test Campaign", "D&D 5e", target, max_quotes=5
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+    assert first_result.failed_windows == 0  # the retry recovered it
+
+    # Second, independent call: nothing here ever raises, so any excerpt
+    # smaller than the uncalibrated budget is smaller only because the ratio
+    # learned above is still cached for this endpoint.
+    second_calls: list[str] = []
+
+    async def _fake_generate(prompt, *args, **kwargs):
+        second_calls.append(prompt)
+        return json.dumps({"quotes": [], "moments": []})
+
+    audio_service.generate_structured_text = _fake_generate
+    try:
+        await audio_service.extract_highlights(
+            transcript, "Test Campaign", "D&D 5e", target, max_quotes=5
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+
+    uncalibrated_budget = prompt_budget_tokens(_HIGHLIGHTS_WINDOW)
+    uncalibrated_windows = audio_service.split_transcript_windows(
+        transcript, uncalibrated_budget
+    )
+    # More, and therefore smaller, excerpts than an uncalibrated call over the
+    # same transcript and window would produce — the only way that can happen
+    # with no setting touched is the cached ratio narrowing the budget.
+    assert len(second_calls) > len(uncalibrated_windows)

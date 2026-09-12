@@ -1037,6 +1037,22 @@ def lore_chunk_extract(
     """Phase 2 — extract candidate lore entities from one transcript chunk.
 
     Saves results to lore_extract_cache so they survive worker restarts.
+
+    A chunk the endpoint rejects as too large for its context window gets one
+    retry (#613, #614): ``chunk_transcript_for_extraction`` sizes chunks by
+    character count, which is only a proxy for the token count the endpoint
+    itself enforces, and a diarized transcript's stamps and short disfluent
+    fragments push the real token count above what that proxy assumed more
+    often than ordinary prose would. On a
+    ``llm_service.ContextWindowExceededError`` the ratio the endpoint just
+    measured is recorded and *this chunk's own text* — not the whole
+    session's — is re-chunked at the corrected size and tried again, once. If
+    every re-chunked piece still fails, this re-raises rather than absorbing
+    it into "found nothing": that is exactly what happened before #614 (a
+    plain ``RuntimeError``, indistinguishable from any other call failure),
+    and this task's existing retry/failure handling
+    (``_retry_unless_permanent`` / ``LoreGenerationTask.on_failure``) is where
+    a chunk that could not be read at all is supposed to end up.
     """
     import asyncio
     import logging as _logging
@@ -1046,7 +1062,19 @@ def lore_chunk_extract(
     try:
         from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
-        from app.services import audio_service, session_service, settings_service
+        from app.services import (
+            audio_service,
+            lore_service,
+            session_service,
+            settings_service,
+        )
+        from app.services.llm_service import (
+            ContextWindowExceededError,
+            chars_for_token_budget,
+            effective_prompt_budget_tokens,
+            record_context_ratio,
+            resolve_window,
+        )
 
         async def _run():
             async with task_session() as db:
@@ -1061,10 +1089,61 @@ def lore_chunk_extract(
                 llm_cfg = await settings_service.require_llm_config(
                     db, campaign_id=campaign_id
                 )
-                extracts = await audio_service.extract_lore_from_chunk(
-                    chunk_text,
-                    llm_cfg,
-                )
+                try:
+                    extracts = await audio_service.extract_lore_from_chunk(
+                        chunk_text,
+                        llm_cfg,
+                    )
+                except ContextWindowExceededError as exc:
+                    _logger.warning(
+                        "lore_chunk_extract: chunk %d rejected as too large "
+                        "for the endpoint's context window (session=%s, "
+                        "estimated %d tokens; the endpoint counted %d against "
+                        "a %d-token window) — recording the ratio and "
+                        "re-chunking this piece once",
+                        chunk_index,
+                        session_id,
+                        exc.estimated_tokens,
+                        exc.n_prompt_tokens,
+                        exc.n_ctx,
+                    )
+                    record_context_ratio(
+                        llm_cfg.endpoint_url,
+                        n_prompt_tokens=exc.n_prompt_tokens,
+                        estimated_tokens=exc.estimated_tokens,
+                    )
+                    corrected_tokens = effective_prompt_budget_tokens(
+                        resolve_window(llm_cfg.context_tokens), llm_cfg.endpoint_url
+                    )
+                    corrected_chars = chars_for_token_budget(corrected_tokens)
+                    sub_chunks = lore_service.chunk_text(
+                        chunk_text, corrected_chars
+                    ) or [chunk_text]
+                    extracts = []
+                    sub_ok = False
+                    for sub in sub_chunks:
+                        try:
+                            sub_extracts = await audio_service.extract_lore_from_chunk(
+                                sub, llm_cfg
+                            )
+                        except Exception as retry_exc:  # noqa: BLE001
+                            _logger.warning(
+                                "lore_chunk_extract: retry after re-chunk "
+                                "still failed for chunk %d (session=%s): %s",
+                                chunk_index,
+                                session_id,
+                                type(retry_exc).__name__,
+                            )
+                            continue
+                        sub_ok = True
+                        extracts.extend(sub_extracts)
+                    if not sub_ok:
+                        # One retry, not a loop (#572's reasoning, applied
+                        # here) — every re-chunked piece failed too, so this
+                        # chunk is given up on exactly as it would have been
+                        # before #614: re-raise into the task's existing
+                        # retry/failure handling below.
+                        raise
                 import uuid as _uuid
 
                 cache_row = LoreExtractCache(
@@ -3302,14 +3381,40 @@ def process_audio(
                     # counting it as LLM time would inflate the number a
                     # self-hoster reads as GPU occupancy.
                     with meter_scope(usage_meter):
-                        highlights = await extract_highlights(
+                        highlights_result = await extract_highlights(
                             transcript,
                             campaign_name,
                             game_system,
                             llm_cfg,
                             max_quotes=max_quotes,
                         )
-                    if not highlights:
+                    highlights = highlights_result.highlights
+                    if highlights_result.failed_windows:
+                        # A partial result (#614) — at least one window never
+                        # returned usable data, even after extract_highlights'
+                        # own retry. This is the case the empty-result guard
+                        # below does NOT cover and used to get wrong: on the
+                        # session that motivated this fix, one window of two
+                        # was rejected as too large for the endpoint's context
+                        # window, the retry also failed, and the *nonempty*
+                        # result that came back — real quotes, just only from
+                        # the other window — was written by the delete-then-
+                        # reinsert below as if it were the whole board. It
+                        # replaced a full, previously-good quote board with one
+                        # built from the last twenty minutes of the session,
+                        # and the delete had already destroyed the original by
+                        # the time anyone could tell. Skipping the replace here
+                        # keeps whatever was already stored instead.
+                        logger.warning(
+                            "process_audio: highlight extraction partially "
+                            "failed (session=%s): %d window(s) never returned "
+                            "usable data — keeping any existing highlights "
+                            "rather than replacing them with an incomplete "
+                            "board",
+                            session_id_str,
+                            highlights_result.failed_windows,
+                        )
+                    elif not highlights:
                         # Extraction yielded nothing. Deliberately do NOT run the
                         # delete below: extract_highlights returns [] both when
                         # the model genuinely found nothing AND when the response

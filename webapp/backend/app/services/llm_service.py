@@ -90,6 +90,65 @@ class OutputBudgetExhausted(RuntimeError):
         self.max_tokens = max_tokens
 
 
+# ── A prompt the endpoint itself rejected as too large (#613, #614) ──────────
+
+
+class ContextWindowExceededError(RuntimeError):
+    """The endpoint refused the request because the prompt overran its context.
+
+    Raised where a transport's non-200 response body parses as llama.cpp's
+    ``exceed_context_size_error`` shape::
+
+        {"error":{"code":400,"message":"...","type":"exceed_context_size_error",
+          "n_prompt_tokens":43382,"n_ctx":40960}}
+
+    which is the server's own, measured token count — a real tokenizer, not
+    the char-count estimate this module uses everywhere else. The gap between
+    the two is the whole reason this exists: a real merged-transcript prompt
+    that :func:`estimate_tokens` sized at 27174 tokens was counted by llama.cpp
+    at 43382 against a 40960-token window, a 1.6x under-count, because every
+    line of a diarized transcript carries a ``[01:12:47] Name (label): ``
+    stamp plus short disfluent fragments that this estimator's constant was
+    never tuned against.
+
+    A ``RuntimeError`` subclass, deliberately, for the same reason
+    :class:`OutputBudgetExhausted` is one: every caller that already writes
+    ``except Exception`` or ``except RuntimeError`` around a
+    ``generate_structured_text`` call keeps working completely unchanged if it
+    ignores this type, and a caller that *can* recover — the three windowing
+    callers this shipped with (#614) — catches the type instead of matching
+    English prose in a message an operator is free to reword.
+
+    *n_ctx* and *n_prompt_tokens* are the endpoint's own numbers, verbatim from
+    the error body. *estimated_tokens* is what :func:`estimate_tokens` said
+    about the prompt actually sent (prompt + system prompt), captured here
+    because it is the other half of the ratio a caller needs to calibrate
+    against this endpoint — see :func:`record_context_ratio`. *provider* is the
+    normalised provider name (``"ollama"``, ``"llamacpp"``), not the
+    human-readable label each transport's message text uses.
+
+    Deliberately does **not** carry the endpoint URL: a caller that wants to
+    calibrate against it already has ``target.endpoint_url`` in scope, and
+    duplicating it here would just be one more thing that could disagree with
+    the config the caller is about to retry against.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        n_ctx: int,
+        n_prompt_tokens: int,
+        estimated_tokens: int,
+        provider: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.n_ctx = n_ctx
+        self.n_prompt_tokens = n_prompt_tokens
+        self.estimated_tokens = estimated_tokens
+        self.provider = provider
+
+
 # ── Prompt budgeting (#331, #336) ─────────────────────────────────────────────
 #
 # Nothing here estimated prompt size before sending, and nothing checked
@@ -139,6 +198,19 @@ def estimate_tokens(text: str) -> int:
     return int(len(text) / _CHARS_PER_TOKEN) + 1
 
 
+def chars_for_token_budget(tokens: int) -> int:
+    """The inverse of :func:`estimate_tokens`: characters for a *tokens* budget.
+
+    Exists for the one caller (the lore extraction pipeline, #614) that chunks
+    by character count rather than by ``estimate_tokens`` over rendered lines,
+    and therefore needs a token budget translated back into characters to
+    re-chunk a rejected prompt at a corrected size. Uses the same
+    ``_CHARS_PER_TOKEN`` constant ``estimate_tokens`` does, so the two stay
+    consistent by construction rather than by two constants that could drift.
+    """
+    return max(1, int(tokens * _CHARS_PER_TOKEN))
+
+
 def prompt_budget_tokens(context_tokens: int) -> int:
     """Largest prompt, in tokens, that may be sent against *context_tokens*."""
     return max(1, int(context_tokens * PROMPT_BUDGET_FRACTION))
@@ -147,6 +219,111 @@ def prompt_budget_tokens(context_tokens: int) -> int:
 def fits_in_context(text: str, context_tokens: int) -> bool:
     """True when *text* fits within the prompt budget for *context_tokens*."""
     return estimate_tokens(text) <= prompt_budget_tokens(context_tokens)
+
+
+# ── Per-endpoint calibration, learned from a rejection (#613, #614) ───────────
+#
+# estimate_tokens() is a fixed char/token ratio, picked to be "roughly right
+# and slightly pessimistic" for ordinary prose (see the constant's own
+# comment) — and #613's scope decision is that it stays that way: the beats
+# pipeline's summaries are good today on the strength of it, and are not being
+# re-tuned. What follows is a recovery path for the callers whose text does
+# not look like the prose it was tuned on, discovered only when the endpoint
+# itself says so.
+#
+# One process-wide cache keyed by endpoint URL, not one per LLMConfig or
+# provider adapter — the same reasoning as the ASR capability cache
+# (``app.providers.asr``, see the comment above ``_capability_cache`` there):
+# a fresh LLMConfig/adapter is built per call, so anything held on an instance
+# would never be seen again by the next call that needs it, and the thing
+# being learned — how far off this *endpoint's* tokenizer runs from our
+# estimate for this *kind* of text — is a property of the endpoint, not of
+# whichever caller happened to trip the rejection first.
+#
+# Not keyed on API key or model, for the same reason the ASR cache is not
+# keyed on API key: a rotated key does not change how the server counts
+# tokens, and keying on it would silently double the cache on every rotation
+# for no benefit. A model swap behind the same URL could in principle change
+# the tokenizer — accepted, because the alternative (probing per model) is not
+# available from a 400 response, and the cost of being wrong is a window sized
+# a little more conservatively than necessary, not a rejected request.
+_context_ratio_cache: dict[str, float] = {}
+
+
+def reset_context_ratio_cache() -> None:
+    """Forget every calibrated endpoint. For tests, and for nothing else.
+
+    Mirrors ``app.providers.asr.reset_capability_cache`` — a test that scripts
+    one endpoint's rejection must not leave a ratio behind for the next test's
+    endpoint of the same URL.
+    """
+    _context_ratio_cache.clear()
+
+
+def record_context_ratio(
+    endpoint_url: str, *, n_prompt_tokens: int, estimated_tokens: int
+) -> float | None:
+    """Record how far *endpoint_url*'s own count ran past our estimate.
+
+    Keeps the **highest** ratio observed per endpoint: the budget a caller
+    re-splits against has to survive the worst under-count seen so far, not
+    the average one, so a better (lower) ratio measured later must never
+    overwrite a worse one already on file.
+
+    A ratio at or below 1.0 is ignored outright — the estimate was already
+    pessimistic, or exactly right, so there is nothing to correct, and storing
+    it would let one lucky prompt erase a real measurement made moments
+    earlier. ``estimated_tokens <= 0`` (a caller that measured nothing usable)
+    is likewise a no-op.
+
+    Returns the ratio now in effect for *endpoint_url* — the one just
+    recorded, or whatever higher ratio was already cached — or ``None`` when
+    there was nothing to record and nothing was cached before. Callers do not
+    need the return value to apply the correction; :func:`effective_prompt_budget_tokens`
+    reads the cache itself. It exists so a caller can log what it just learned
+    without a second lookup.
+    """
+    key = endpoint_url.rstrip("/")
+    if estimated_tokens <= 0:
+        return _context_ratio_cache.get(key)
+    ratio = n_prompt_tokens / estimated_tokens
+    if ratio <= 1.0:
+        return _context_ratio_cache.get(key)
+    if ratio > _context_ratio_cache.get(key, 0.0):
+        _context_ratio_cache[key] = ratio
+    return _context_ratio_cache.get(key)
+
+
+def effective_prompt_budget_tokens(context_tokens: int, endpoint_url: str) -> int:
+    """:func:`prompt_budget_tokens`, narrowed by whatever *endpoint_url* has taught us.
+
+    Behaves exactly as :func:`prompt_budget_tokens` when nothing has been
+    calibrated for this endpoint, which is every endpoint until its first
+    rejection — a call that already succeeds today is completely unaffected by
+    this function existing (#613's scope boundary: nothing here changes
+    ``estimate_tokens``, ``_CHARS_PER_TOKEN`` or ``PROMPT_BUDGET_FRACTION``,
+    and no successful call ever reaches the code path that populates the
+    cache). Once a rejection has recorded a ratio, the ordinary budget is
+    divided by it, so a caller re-splitting after a
+    :class:`ContextWindowExceededError` asks for windows sized against what
+    this endpoint has already demonstrated it can actually hold, not against
+    the estimate that just got a request rejected.
+
+    Deliberately **never written back to settings.** ``target.context_tokens``
+    is the operator's own hand-set value, ``Settings.llm_config`` is stored
+    encrypted, and ``LLMConfig`` is a frozen dataclass — persisting a learned
+    correction into any of them would be a silent, unauditable config edit,
+    exactly the shape of bug this module exists to avoid elsewhere (see
+    ``num_ctx`` in :func:`_structured_ollama`). This cache is process-local and
+    in-memory on purpose: a fresh process re-learns the ratio on its first
+    rejection rather than trusting a stale one, and no operator-visible number
+    ever moves without the operator moving it.
+    """
+    budget = prompt_budget_tokens(context_tokens)
+    ratio = _context_ratio_cache.get(endpoint_url.rstrip("/"))
+    if not ratio:
+        return budget
+    return max(1, int(budget / ratio))
 
 
 _WORD_RE = re.compile(r"[a-z0-9']+")
@@ -266,6 +443,89 @@ def sample_evenly(text: str | None, limit: int, blocks: int = 8) -> str:
 # is a full json.loads of the (already small) response, so this only exists to
 # keep a pathological response from turning into quadratic work.
 _MAX_JSON_REPAIR_ATTEMPTS = 200
+
+
+def _parse_context_exceeded_error(body_text: str) -> tuple[int, int] | None:
+    """Return ``(n_ctx, n_prompt_tokens)`` when *body_text* is llama.cpp's
+    ``exceed_context_size_error``, else ``None``.
+
+    The shape being matched, verbatim from a real rejection (#613)::
+
+        {"error":{"code":400,"message":"...","type":"exceed_context_size_error",
+          "n_prompt_tokens":43382,"n_ctx":40960}}
+
+    Deliberately defensive at every step — a malformed body, a body that is
+    valid JSON but not an object, an ``error`` that is not an object, a
+    ``type`` that is not this one, or ``n_ctx``/``n_prompt_tokens`` that are
+    missing or not coercible to ``int`` all return ``None`` rather than raise.
+    A 400 of any other shape must still become the plain, unchanged
+    ``RuntimeError`` every caller already catches — see
+    :func:`_raise_for_transport_error`, which is the only caller of this
+    function and treats ``None`` exactly that way.
+    """
+    try:
+        payload = json.loads(body_text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return None
+    if error.get("type") != "exceed_context_size_error":
+        return None
+    try:
+        n_ctx = int(error.get("n_ctx"))
+        n_prompt_tokens = int(error.get("n_prompt_tokens"))
+    except (TypeError, ValueError):
+        return None
+    return n_ctx, n_prompt_tokens
+
+
+def _raise_for_transport_error(
+    resp: httpx.Response,
+    *,
+    label: str,
+    provider: str,
+    prompt: str,
+    system_prompt: str,
+) -> None:
+    """Raise for a non-200 *resp*: :class:`ContextWindowExceededError` when the
+    body says the prompt overran the endpoint's context window, else the same
+    plain ``RuntimeError`` every transport has always raised. A no-op when
+    *resp* is a 200.
+
+    *label* is the exact word each transport's message has always used
+    ("Ollama", "llama.cpp") — kept separate from *provider* (the normalised
+    ``capabilities.name``, e.g. ``"ollama"``, carried on the raised exception)
+    so the generic-shaped-400 message is unchanged, character for character
+    (#614: a reworded message is exactly the kind of drive-by "improvement"
+    that would silently break a test — or an operator's grep — matching the
+    old one for no functional gain).
+
+    Parses the **untruncated** ``resp.text``. Every call site's own
+    ``resp.text[:200]`` truncation, kept below for the generic message, exists
+    only for a human reading a log line; the ``exceed_context_size_error``
+    body only just fits inside 200 characters, so truncating before parsing
+    would silently disable recognising the one payload this function exists
+    to recognise.
+    """
+    if resp.status_code == 200:
+        return
+    parsed = _parse_context_exceeded_error(resp.text)
+    if parsed is not None:
+        n_ctx, n_prompt_tokens = parsed
+        estimated = estimate_tokens(prompt) + estimate_tokens(system_prompt)
+        raise ContextWindowExceededError(
+            f"{label} returned {resp.status_code}: the prompt "
+            f"({n_prompt_tokens} tokens, counted by the endpoint) exceeds its "
+            f"{n_ctx}-token context window (estimated {estimated} tokens here).",
+            n_ctx=n_ctx,
+            n_prompt_tokens=n_prompt_tokens,
+            estimated_tokens=estimated,
+            provider=provider,
+        )
+    raise RuntimeError(f"{label} returned {resp.status_code}: {resp.text[:200]}")
 
 
 def _is_ollama_url(url: str) -> bool:
@@ -776,8 +1036,13 @@ async def _structured_ollama(
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
-    if resp.status_code != 200:
-        raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
+    _raise_for_transport_error(
+        resp,
+        label="Ollama",
+        provider="ollama",
+        prompt=prompt,
+        system_prompt=system_prompt,
+    )
     data = resp.json()
     _check_usage(
         provider=provider,
@@ -866,8 +1131,13 @@ async def _structured_llamacpp(
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
-    if resp.status_code != 200:
-        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
+    _raise_for_transport_error(
+        resp,
+        label="llama.cpp",
+        provider="llamacpp",
+        prompt=prompt,
+        system_prompt=system_prompt,
+    )
     data = resp.json()
     choices = data.get("choices", [])
     if not choices:
