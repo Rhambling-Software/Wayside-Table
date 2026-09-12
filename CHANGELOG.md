@@ -10,6 +10,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.4.1] — 2026-09-12
+
+**Fixed**
+
+- **[webapp] A session's quote board is no longer built from only part of the
+  session** (#613, #614). A long session is read by the AI in windows, and how
+  much text fits in one window was estimated with a character count tuned for
+  ordinary prose. A transcript is not ordinary prose — every line carries a
+  timestamp, a speaker's name, and often half a sentence — so the estimate ran
+  around 60% under, and a window could be refused by the AI server as too big
+  to read. A refused window was then dropped with nothing in the log but the
+  word `RuntimeError`. For the quote board that was worse than it sounds: a
+  partial set of quotes replaced the previous complete one, so a board could
+  end up holding only the last twenty minutes of an evening, with the good
+  version already deleted. Now a refusal teaches Quest Board how far its
+  estimate was off *for that server*, the window is split smaller and asked
+  again once, and a quote board is replaced only when every window came back.
+  The same recovery covers the two other places a long session is read in
+  windows: the events behind a summary, and the scan that suggests wiki
+  updates. Nothing needs configuring — the correction is measured from the
+  refusal itself, is not written into your settings, and sessions that already
+  summarised correctly send exactly the same windows they did before.
+
 ## [4.4.0] — 2026-09-11
 
 **Added**
