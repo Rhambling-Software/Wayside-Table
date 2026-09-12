@@ -158,6 +158,35 @@ def test_surrounding_punctuation_is_stripped_and_the_inside_is_left_alone():
     assert clean_term("Ka-Tet") == "Ka-Tet"
 
 
+def test_a_closing_bracket_whose_opener_is_inside_the_term_survives():
+    """The campaign's own name, sent whole (#574).
+
+    Stripping it sent Whisper "Viquilonto (Viq" — an unbalanced bracket in the
+    initial_prompt, which is one more shape for the decoder to echo back (#569).
+    """
+    assert clean_term("Viquilonto (Viq)") == "Viquilonto (Viq)"
+
+
+def test_a_stray_closing_bracket_is_still_stripped():
+    """Nothing opened it, so it is a typo rather than part of the name."""
+    assert clean_term("Aramore)") == "Aramore"
+
+
+def test_a_trailing_period_that_ends_an_abbreviation_survives():
+    assert clean_term("Whispering Lantern Supply Co.") == "Whispering Lantern Supply Co."
+    assert clean_term("Mt. Caradhras") == "Mt. Caradhras"
+
+
+def test_an_ordinary_trailing_period_is_still_stripped():
+    """The rule is for abbreviations, not for every full stop a GM types."""
+    assert clean_term("Aramore.") == "Aramore"
+
+
+def test_the_kept_edges_do_not_rescue_the_rest_of_the_punctuation():
+    """A term wearing both still loses the parts that are not its own."""
+    assert clean_term('"Viquilonto (Viq)",') == "Viquilonto (Viq)"
+
+
 @pytest.mark.parametrize("term", ["", "   ", None, "X", "-", '"'])
 def test_empty_and_single_character_terms_are_dropped(term):
     assert clean_term(term) is None
