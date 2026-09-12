@@ -107,7 +107,7 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -160,7 +160,7 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -194,7 +194,7 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -228,7 +228,7 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -266,7 +266,7 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
 
