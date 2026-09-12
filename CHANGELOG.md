@@ -10,6 +10,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **Moving a campaign to another Quest Board keeps how its names are heard**
+  (#580). A character can list the ways the transcriber mishears their name —
+  "Vic" for Viquilonto — and it is what stops a whole evening's transcript
+  spelling them wrong. Exporting a campaign and importing it elsewhere dropped
+  that list silently: the export never carried it, and an imported member is
+  held as a placeholder until you assign it to a real account, with nowhere to
+  keep one. Exports now carry the list, the placeholder holds it, and assigning
+  the placeholder puts it back on the character. Older exports still import
+  exactly as before — they simply have no list to carry.
+
 **Added**
 
 - **The eval harness can now fail a summary for saying something that never

@@ -4263,7 +4263,7 @@ async def regenerate_session_title_suggestions(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "9"
+EXPORT_SCHEMA_VERSION = "10"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -4593,6 +4593,11 @@ async def export_campaign(
                         else None,
                         "sheet_url": c.sheet_url,
                         "sheet_notes": c.sheet_notes,
+                        # What the transcriber actually writes for this name
+                        # (#579). New in v10 — without it an imported campaign
+                        # spells the character the way the ASR mishears it,
+                        # with nothing to say why (#580).
+                        "heard_as": list(c.heard_as or []),
                         "is_active": c.is_active,
                         "position": c.position,
                     }

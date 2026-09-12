@@ -44,9 +44,10 @@ from app.models.session_note import NoteVisibility, SessionNote
 from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
+from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9", "10"}
 
 
 class ImportError(Exception):
@@ -77,6 +78,27 @@ def _first_present(obj: dict, *keys: str):
     return None
 
 
+def _clean_heard_as(raw, character_name) -> list[str]:
+    """The export's aliases, put through the same rules the API applies (#580).
+
+    ``data.json`` is hand-editable text from another instance, so the list is
+    normalised rather than trusted — an alias with a stray space silently never
+    matches anything once the transcription pipeline builds its alias map, which
+    is a feature that does nothing rather than an error.
+
+    A list the rules reject refuses the import with a message naming the
+    character, exactly as an invalid member role does. Dropping the aliases and
+    carrying on would restore a campaign whose transcripts quietly spell a name
+    wrong — the failure this whole change exists to prevent — and doing it
+    silently would be worse than not carrying them at all.
+    """
+    try:
+        return normalise_heard_as(raw)
+    except ValueError as exc:
+        name = character_name or "an unnamed character"
+        raise ImportError(f"Invalid heard-as aliases for {name}: {exc}") from exc
+
+
 def _stub_character_fields(m: dict) -> dict:
     """The one character an UnlinkedMember stub carries (#330).
 
@@ -96,6 +118,9 @@ def _stub_character_fields(m: dict) -> dict:
             "sheet_url": m.get("character_sheet_url"),
             "sheet_notes": m.get("character_sheet_notes"),
             "lore_entry_key": m.get("character_lore_entry_key"),
+            # No export before v10 could carry aliases, so an empty list here
+            # is the true value and not a missing one (#580).
+            "heard_as": [],
         }
     chosen = next((c for c in characters if c.get("is_active")), characters[0])
     return {
@@ -103,6 +128,7 @@ def _stub_character_fields(m: dict) -> dict:
         "pronouns": chosen.get("pronouns"),
         "sheet_url": chosen.get("sheet_url"),
         "sheet_notes": chosen.get("sheet_notes"),
+        "heard_as": _clean_heard_as(chosen.get("heard_as"), chosen.get("name")),
         "lore_entry_key": chosen.get("lore_entry_key"),
     }
 
@@ -204,6 +230,7 @@ async def import_campaign(
             character_pronouns=char_fields["pronouns"],
             character_sheet_url=char_fields["sheet_url"],
             character_sheet_notes=char_fields["sheet_notes"],
+            character_heard_as=char_fields["heard_as"],
             original_joined_at=_parse_dt(m.get("joined_at")),
         )
         db.add(stub)

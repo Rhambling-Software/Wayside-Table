@@ -9,8 +9,8 @@ to real users from the campaign settings page once those users have logged in.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -44,6 +44,24 @@ class UnlinkedMember(Base):
     )
     character_sheet_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     character_sheet_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    character_heard_as: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    """The stub's character's ``heard_as`` aliases, carried through an import (#580).
+
+    Mirrors :attr:`app.models.campaign_character.CampaignCharacter.heard_as`,
+    which is where it goes when a GM claims the stub. It has to be held here in
+    between because an import does not create characters — it creates these
+    stubs — and without somewhere to put the list, a campaign exported and
+    imported elsewhere lost every alias and its transcripts quietly went back
+    to spelling the character's name the way the ASR mishears it.
+
+    Not nullable and defaulted to ``[]``: a stub from an export that predates
+    the field genuinely has no aliases, rather than unmeasured ones.
+    """
     # Original joined_at preserved from the export for historical accuracy.
     original_joined_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
