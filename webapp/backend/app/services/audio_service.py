@@ -33,7 +33,7 @@ import subprocess
 import tempfile
 import unicodedata
 import wave
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path
 
@@ -1904,6 +1904,98 @@ def _repeated_units(tokens: list[str]) -> list[str]:
     return units
 
 
+#: Longest piece of a term that still reads as an echo rather than as speech.
+#: Two, because "Prophetic Fulfillment" alone is not something anybody says and
+#: a three-word run is most of a short term anyway — the whole-term rule has it.
+_ECHO_FRAGMENT_MAX_TOKENS = 2
+
+#: How much of a word has to be there before a fragment counts. A long word is
+#: distinctive on its own; a short one has to have been capitalised in the term
+#: to qualify, which is what separates "Office" from "of".
+_ECHO_FRAGMENT_MIN_LETTERS = 5
+_ECHO_FRAGMENT_MIN_CAPITALISED = 4
+
+
+def _echo_fragments(terms: Iterable[str]) -> set[str]:
+    """One- and two-word pieces of *terms* distinctive enough to be an echo (#576).
+
+    The whole-term rule missed most of what the prompt actually gives back.
+    Whisper regurgitates a *piece*: on the session that motivated this, the
+    survivors were "Fulfillment" (the last word of *Office of Prophetic
+    Fulfillment*), "Mimic" and "Mimic's" (the head of *Mimic's Slime*) — each
+    alone on a line, several times, across different speakers, on near-silent
+    audio.
+
+    A token qualifies on length, or on having been capitalised in the term if it
+    is at least ``_ECHO_FRAGMENT_MIN_CAPITALISED`` long. Both bars exist to keep
+    the function words out: "of" is neither, so no fragment containing it is
+    ever built, and "s" — what normalisation leaves of a possessive — is short
+    enough to fail even though *Mimic's* is capitalised.
+
+    **The accepted cost.** A fragment that is also an ordinary word ("Office")
+    is dropped when it is the entire segment, so a player who says just that
+    loses a one-word line. That is the module's standing trade, stated at the
+    top of this section: a false positive costs one contentless line, which is
+    what lets the rules be exact instead of clever. Keeping it would mean
+    shipping a dictionary to ask whether a word is ordinary, and being wrong
+    about that in a way nobody could review.
+    """
+    fragments: set[str] = set()
+    for term in terms:
+        marked: list[tuple[str, bool]] = []
+        for raw_word in term.split():
+            capitalised = raw_word[:1].isupper()
+            for token in _drop_tokens(raw_word):
+                significant = len(token) >= _ECHO_FRAGMENT_MIN_LETTERS or (
+                    capitalised and len(token) >= _ECHO_FRAGMENT_MIN_CAPITALISED
+                )
+                marked.append((token, significant))
+
+        for start in range(len(marked)):
+            run: list[str] = []
+            for token, significant in marked[start : start + _ECHO_FRAGMENT_MAX_TOKENS]:
+                if not significant:
+                    break
+                run.append(token)
+                fragments.add(" ".join(run))
+    return fragments
+
+
+def _echo_core(tokens: list[str]) -> list[str]:
+    """*tokens* without the single-letter remnants normalisation leaves behind.
+
+    "Mimic's" arrives as ``["mimic", "s"]``; the "s" is punctuation's ghost, not
+    a word, and matching would fail on it. Dropping single-letter tokens is
+    safe here because the result is only ever compared against a fragment set.
+    """
+    return [token for token in tokens if len(token) > 1]
+
+
+def _is_echo_fragment(tokens: list[str], fragments: set[str]) -> bool:
+    """True when the whole segment is a distinctive piece of a vocabulary term."""
+    core = _echo_core(tokens)
+    if not core or len(core) > _ECHO_FRAGMENT_MAX_TOKENS:
+        return False
+    return " ".join(core) in fragments
+
+
+def _is_repeated_person(tokens: list[str], people_keys: set[str]) -> bool:
+    """True when the segment is one person's name, said twice or more, alone (#576).
+
+    A person's name alone is plausible speech, which is the whole point of the
+    allow-list — but "The Miller, The Miller" is the prompt talking. A real
+    speaker repeating a name is possible and rare; the doubled form with nothing
+    else around it is the echo's signature, so the repeat is what is judged and
+    the single form is left alone.
+    """
+    if not people_keys:
+        return False
+    for unit in _repeated_units(tokens):
+        if len(unit.split()) < len(tokens) and unit in people_keys:
+            return True
+    return False
+
+
 def _latin_letter_share(text: str) -> float | None:
     """Fraction of *text*'s letters written in Latin script, or None if it has none.
 
@@ -1975,11 +2067,16 @@ def drop_hallucinations(
     latin_expected = (language or "").strip().lower() in _LATIN_SCRIPT_LANGUAGES
     people_keys = {" ".join(_drop_tokens(name)) for name in people}
     people_keys.discard("")
-    echoes = {
-        key
+    non_person_terms = [
+        term
         for term in vocabulary
         if (key := " ".join(_drop_tokens(term))) and key not in people_keys
-    }
+    ]
+    echoes = {" ".join(_drop_tokens(term)) for term in non_person_terms}
+    # Pieces of those same terms (#576). Built from the non-person list for the
+    # same reason the whole-term set is: a fragment of a person's name ("Viq")
+    # is plausible speech, and the allow-list is what says so.
+    fragments = _echo_fragments(non_person_terms) if echoes else set()
 
     kept: list[dict] = []
     dropped: list[DroppedSegment] = []
@@ -1998,6 +2095,10 @@ def drop_hallucinations(
         elif _is_repetition_loop(tokens):
             reason = DROP_REPETITION
         elif echoes and any(unit in echoes for unit in _repeated_units(tokens)):
+            reason = DROP_PROMPT_ECHO
+        elif fragments and _is_echo_fragment(tokens, fragments):
+            reason = DROP_PROMPT_ECHO
+        elif _is_repeated_person(tokens, people_keys):
             reason = DROP_PROMPT_ECHO
         elif latin_expected:
             share = _latin_letter_share(text)

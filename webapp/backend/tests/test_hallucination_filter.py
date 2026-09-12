@@ -317,6 +317,96 @@ def test_a_segment_that_is_nothing_but_a_vocabulary_term_is_an_echo(text):
     assert _reasons(dropped) == [DROP_PROMPT_ECHO]
 
 
+# ── Fragments of a term, and doubled names (#576) ─────────────────────────────
+#
+# The whole-term rule caught one segment on the session that motivated it; nine
+# echoes survived because Whisper gives back a *piece* of a term rather than the
+# term. Each was alone on a line, several times, across different speakers.
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Fulfillment",  # last word of "Office of Prophetic Fulfillment"
+        "Fulfillment.",
+        "Mimic",  # head of "Mimic's Slime"
+        "Mimic's",
+        "Prophetic Fulfillment",  # two words of one term, contiguous
+    ],
+)
+def test_a_distinctive_piece_of_a_term_is_an_echo(text):
+    kept, dropped = drop_hallucinations(
+        [_seg(text)], vocabulary=VOCABULARY, people=PEOPLE
+    )
+
+    assert kept == []
+    assert _reasons(dropped) == [DROP_PROMPT_ECHO]
+
+
+@pytest.mark.parametrize("text", ["of", "Of."])
+def test_a_function_word_from_a_term_is_not_a_fragment(text):
+    """ "of" is short and lowercase in the term, so no fragment is built from it."""
+    kept, dropped = drop_hallucinations(
+        [_seg(text)], vocabulary=VOCABULARY, people=PEOPLE
+    )
+
+    assert _texts(kept) == [text]
+    assert dropped == []
+
+
+def test_a_fragment_inside_a_sentence_is_speech():
+    """The rule stays whole-segment, like every other rule here."""
+    text = "The office was empty when we got there, and the slime had gone."
+    kept, dropped = drop_hallucinations(
+        [_seg(text)], vocabulary=VOCABULARY, people=PEOPLE
+    )
+
+    assert _texts(kept) == [text]
+    assert dropped == []
+
+
+def test_a_fragment_of_a_persons_name_is_still_plausible_speech():
+    """The allow-list covers the pieces too — "Wilhelmina" is nobody's fragment
+    to drop, and a person's name is why the allow-list exists at all."""
+    kept, dropped = drop_hallucinations(
+        [_seg("Wilhelmina")], vocabulary=VOCABULARY, people=PEOPLE
+    )
+
+    assert _texts(kept) == ["Wilhelmina"]
+    assert dropped == []
+
+
+def test_a_persons_name_said_twice_with_nothing_else_is_an_echo():
+    """A real speaker repeating a name is possible and rare; this is the shape
+    the prompt gives back."""
+    kept, dropped = drop_hallucinations(
+        [_seg("Wilhelmina, Wilhelmina")], vocabulary=VOCABULARY, people=PEOPLE
+    )
+
+    assert kept == []
+    assert _reasons(dropped) == [DROP_PROMPT_ECHO]
+
+
+def test_the_single_form_of_that_same_name_still_stays():
+    """The repeat is what is judged, not the name."""
+    kept, dropped = drop_hallucinations(
+        [_seg("Wilhelmina!")], vocabulary=VOCABULARY, people=PEOPLE
+    )
+
+    assert _texts(kept) == ["Wilhelmina!"]
+    assert dropped == []
+
+
+def test_a_doubled_name_inside_a_sentence_is_speech():
+    text = "Wilhelmina, Wilhelmina, are you even listening to me?"
+    kept, dropped = drop_hallucinations(
+        [_seg(text)], vocabulary=VOCABULARY, people=PEOPLE
+    )
+
+    assert _texts(kept) == [text]
+    assert dropped == []
+
+
 def test_a_persons_name_alone_is_plausible_speech_and_stays():
     """The whole reason the allow-list exists.
 

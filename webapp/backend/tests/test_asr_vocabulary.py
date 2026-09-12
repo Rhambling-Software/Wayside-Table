@@ -173,7 +173,9 @@ def test_a_stray_closing_bracket_is_still_stripped():
 
 
 def test_a_trailing_period_that_ends_an_abbreviation_survives():
-    assert clean_term("Whispering Lantern Supply Co.") == "Whispering Lantern Supply Co."
+    assert (
+        clean_term("Whispering Lantern Supply Co.") == "Whispering Lantern Supply Co."
+    )
     assert clean_term("Mt. Caradhras") == "Mt. Caradhras"
 
 
