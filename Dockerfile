@@ -96,7 +96,7 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--worker
 # building on one major and testing on another is how a runtime-only break
 # reaches production green. See #284.
 
-FROM node:22-alpine AS frontend-dev
+FROM node:24-alpine AS frontend-dev
 
 WORKDIR /app
 
@@ -112,7 +112,7 @@ EXPOSE 5173
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
 
-FROM node:22-alpine AS frontend-builder
+FROM node:24-alpine AS frontend-builder
 
 WORKDIR /app
 
