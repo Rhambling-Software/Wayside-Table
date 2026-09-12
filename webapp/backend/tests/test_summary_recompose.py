@@ -1514,10 +1514,20 @@ async def test_the_gm_sees_what_each_event_was_and_which_are_emphasised(
     assert beats[IRONROOT]["gm_original_kind"] is None
 
 
-def test_the_relabel_migration_is_the_one_head_and_chains_on_the_corrections():
-    """The tip of the chain, pinned here until the next migration lands."""
-    assert list(_scripts().get_heads()) == ["a0f1a2b3c4d5"]
-    assert _scripts().get_revision("a0f1a2b3c4d5").down_revision == "9e0f1a2b3c4d"
+def test_the_relabel_migration_is_on_the_one_chain():
+    """It was the tip; #580 chained ``b1c2d3e4f5a6`` onto it.
+
+    Same shape as the test above, for the same reason: what stays true as
+    migrations land is that there is exactly one head and this one is still on
+    the way to it. The current tip is pinned in ``test_campaigns.py``, beside
+    the change that added it.
+    """
+    scripts = _scripts()
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "a0f1a2b3c4d5" in chain
+    assert scripts.get_revision("a0f1a2b3c4d5").down_revision == "9e0f1a2b3c4d"
 
 
 def test_the_relabel_migration_is_raw_ddl():

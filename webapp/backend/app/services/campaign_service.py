@@ -679,6 +679,9 @@ async def assign_unlinked_member(
             pronouns=stub.character_pronouns,
             sheet_url=stub.character_sheet_url,
             sheet_notes=stub.character_sheet_notes,
+            # Carried from the export through the stub to the real row (#580).
+            # This is the point of holding them on the stub at all.
+            heard_as=list(stub.character_heard_as or []),
             lore_entry_id=character_lore_entry_id,
             make_active=True,
             actor_id=user_id,
