@@ -146,6 +146,35 @@ async def test_a_trashed_proposal_is_gone_from_the_proposal_queue(
     assert entry.id not in {e.id for e in proposals}
 
 
+async def test_a_trashed_proposal_is_gone_from_the_proposal_count(
+    db, campaign: Campaign
+):
+    """The count is the pager's X-Total-Count, not just a badge (#524).
+
+    It was the one proposal surface without the filter, so it promised a page
+    of suggestions that came back empty — and disagreed with the dashboard's
+    "Needs you" figure, which has always counted correctly.
+    """
+    live = await _entry(
+        db, campaign, proposed_by_bot=True, bot_proposed_at=datetime.now(timezone.utc)
+    )
+    trashed = await _entry(
+        db,
+        campaign,
+        title="Withdrawn suggestion",
+        proposed_by_bot=True,
+        bot_proposed_at=datetime.now(timezone.utc),
+    )
+    await _trash(db, trashed)
+
+    total = await lore_service.count_bot_proposals(db, campaign.id)
+    listed = await lore_service.list_bot_proposals(db, campaign.id)
+
+    assert total == 1
+    assert total == len(listed), "the count and the page it describes must agree"
+    assert {e.id for e in listed} == {live.id}
+
+
 async def test_the_single_entry_getter_does_not_return_it(db, campaign: Campaign):
     """The getter almost every endpoint funnels through."""
     entry = await _entry(db, campaign)
