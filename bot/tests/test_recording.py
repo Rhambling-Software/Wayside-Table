@@ -10,8 +10,10 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 import discord
 import pytest
 
+import questboard_bot.cogs.recording
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
+    RECORDING_MANIFEST,
     PerUserPCMSink,
     RecordingCog,
     _RecordingSession,
@@ -1082,6 +1084,86 @@ async def test_sink_no_packets_produces_no_files(tmp_path):
     assert sink.bytes_written() == {}
     assert sink.speech_bytes_written() == {}
 
+
+
+# ── A failed conversion must not take the audio with it (#520) ───────────────
+#
+# Every raw track is the only copy of that speaker's audio until its WAV is
+# written. The cleanup at the end of _process used to unlink every track still
+# outstanding — which on the success path is none, because each one is released
+# as it converts, and after a failure is precisely the audio the failure left
+# behind.
+
+
+def _current_format_raw(tmp_path, uid, seconds=10):
+    """A raw capture track in the format the sink writes today (#176)."""
+    raw = tmp_path / f"{SESSION_UUID}_{uid}_raw{PerUserPCMSink.RAW_SUFFIX}"
+    raw.write_bytes(b"" * int(seconds * PerUserPCMSink.BYTES_PER_SECOND / 2))
+    return raw
+
+
+async def _process_failing_on(cog, channel, tmp_path, fail_uid, uids=(111, 222, 333)):
+    """Drive _process over *uids*, raising while converting *fail_uid*."""
+    audio_files = {uid: _current_format_raw(tmp_path, uid) for uid in uids}
+
+    sink = MagicMock()
+    sink.audio_files = audio_files
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 10 * PerUserPCMSink.BYTES_PER_SECOND for uid in uids}
+    )
+
+    real = questboard_bot.cogs.recording.finalise_raw_track
+
+    async def flaky(raw_track, out_wav):
+        if f"_{fail_uid}_raw" in raw_track.name:
+            raise OSError(28, "No space left on device")
+        await real(raw_track, out_wav)
+
+    with patch("questboard_bot.cogs.recording.finalise_raw_track", flaky):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 3600)
+
+    return audio_files, tmp_path / str(SESSION_UUID)
+
+
+async def test_a_failed_conversion_keeps_every_track_it_never_converted(
+    cog, bot, channel, tmp_path
+):
+    """Disk full on the second of three tracks must not cost the third (#520)."""
+    audio_files, session_dir = await _process_failing_on(cog, channel, tmp_path, 222)
+
+    assert (session_dir / "111.wav").exists(), "the track that converted is kept"
+    assert not audio_files[111].exists(), "and its raw is released, as on success"
+
+    assert audio_files[222].exists(), "the track that failed to convert is the only copy"
+    assert audio_files[333].exists(), "the track never reached is untouched"
+
+
+async def test_a_half_converted_directory_is_left_for_recovery_not_for_retry(
+    cog, bot, channel, tmp_path
+):
+    """The two startup passes must not fight over a half-finished session (#520).
+
+    _retry_pending_handoffs runs first and would post this directory as though
+    it were complete — and recover_interrupted_recordings would then see the
+    handoff marker and drop the surviving raw tracks as already submitted, so
+    the audio kept above would be deleted on the next start after all.
+    """
+    _, session_dir = await _process_failing_on(cog, channel, tmp_path, 222)
+
+    manifest = json.loads((session_dir / RECORDING_MANIFEST).read_text())
+    assert manifest["retry"] is False, "the handoff retry must not claim this directory"
+    assert manifest["handed_off"] is False
+    assert manifest["duration_seconds"] == 3600, (
+        "only this run knows the session's true length — the surviving raw "
+        "tracks understate it whenever the longest track already converted"
+    )
+
+    speakers = json.loads((session_dir / "speakers.json").read_text())
+    assert "111" in speakers, (
+        "a speaker converted before the failure has no raw track left to be "
+        "named from, so their name has to be written down here"
+    )
 
 # ── Silent tracks are never uploaded (#348) ──────────────────────────────────
 #

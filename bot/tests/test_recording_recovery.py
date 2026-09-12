@@ -18,6 +18,7 @@ import pytest
 
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
+    RECORDING_MANIFEST,
     PerUserPCMSink,
     RecordingCog,
     group_raw_tracks,
@@ -226,6 +227,105 @@ async def test_silent_tracks_are_reported_as_present_not_as_speakers(tmp_path):
     speakers = json.loads((tmp_path / SESSION_ID / "speakers.json").read_text())
     assert list(speakers) == ["111"]
     assert api.posts[0]["uncaptured_member_ids"] == ["222"]
+
+
+# ── Finishing what a failed stop started (#520) ───────────────────────────────
+#
+# A conversion that fails partway leaves the session in two halves: the
+# speakers already converted, in the session directory, and the raw tracks of
+# the ones that were not, in the audio_temp root. Recovery is the pass that
+# puts them back together — so it has to add to that directory rather than
+# replace what is in it.
+
+
+def _half_finished(tmp_path, *, converted="111", duration=3600):
+    """The on-disk state a stop that failed midway through conversion leaves."""
+    session_dir = tmp_path / SESSION_ID
+    session_dir.mkdir()
+    with wave.open(str(session_dir / f"{converted}.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16_000)
+        w.writeframes(b"" * 16_000)
+    (session_dir / "speakers.json").write_text(json.dumps({converted: "Thorin"}))
+    (session_dir / RECORDING_MANIFEST).write_text(json.dumps({
+        "session_id": SESSION_ID,
+        "guild_id": "900001",
+        "channel_id": "900002",
+        "handed_off": False,
+        "retry": False,
+        "duration_seconds": duration,
+        "last_error": "conversion did not finish",
+    }))
+    return session_dir
+
+
+async def test_recovery_finishes_a_half_converted_session(tmp_path):
+    """The speakers already converted must survive the pass that finishes it."""
+    survivor = _raw(tmp_path, "222", 30)
+    api = _Api()
+    bot = _Bot(api, guilds={900001: _Guild({222: _Member("Bilbo")})})
+    session_dir = _half_finished(tmp_path)
+
+    counts = await recover_interrupted_recordings(bot, str(tmp_path))
+
+    assert counts == {"sessions": 1, "recovered": 1, "failed": 0}
+    assert (session_dir / "111.wav").exists(), "the earlier run's WAV is the only copy"
+    assert (session_dir / "222.wav").exists()
+    assert not survivor.exists(), "released only once the backend has it"
+
+    speakers = json.loads((session_dir / "speakers.json").read_text())
+    assert speakers == {"111": "Thorin", "222": "Bilbo"}, (
+        "a speaker converted by the interrupted run has no raw track left to "
+        "be named from, so their name must be carried, not overwritten"
+    )
+
+
+async def test_recovery_keeps_the_length_the_interrupted_run_measured(tmp_path):
+    """The surviving raws understate the session when the longest one converted.
+
+    duration_seconds drives the backend's transcript coverage guards; taking
+    the 30 s of what happens to be left would silently disable them (#421).
+    """
+    _raw(tmp_path, "222", 30)
+    api = _Api()
+    bot = _Bot(api, guilds={900001: _Guild({222: _Member("Bilbo")})})
+    _half_finished(tmp_path, duration=3600)
+
+    await recover_interrupted_recordings(bot, str(tmp_path))
+
+    assert api.posts[0]["duration_seconds"] == 3600
+
+
+async def test_a_recovery_that_dies_partway_does_not_leave_a_postable_fragment(
+    tmp_path, monkeypatch
+):
+    """The directory is only a candidate for the handoff retry once it is whole.
+
+    _retry_pending_handoffs runs before this pass on the next start. If it
+    posted a fragment, the handoff marker it wrote would make this pass drop
+    the very raw tracks that would have completed it (#520).
+    """
+    a = _raw(tmp_path, "111", 60)
+    b = _raw(tmp_path, "222", 30)
+
+    async def _boom(raw_track, out_wav):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("questboard_bot.cogs.recording.finalise_raw_track", _boom)
+    bot = _Bot(_Api(), guilds={900001: _Guild({111: _Member("Thorin")})})
+
+    counts = await recover_interrupted_recordings(bot, str(tmp_path))
+
+    assert counts == {"sessions": 1, "recovered": 0, "failed": 1}
+    assert a.exists() and b.exists()
+
+    manifest = json.loads((tmp_path / SESSION_ID / RECORDING_MANIFEST).read_text())
+    assert manifest["retry"] is False
+    assert manifest["duration_seconds"] == 60, (
+        "the length this pass measured, so the next one does not have to "
+        "re-derive it from whatever is left"
+    )
 
 
 # ── The things that must not happen ───────────────────────────────────────────
