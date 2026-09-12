@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from questboard_bot.cogs.recording import PerUserPCMSink
 from questboard_bot.main import _build_web_app, _discord_bot_enabled
 
 
@@ -162,8 +163,9 @@ async def test_record_status_includes_uncaptured_voice_members(client, mock_bot)
         # position tracks elapsed time for everyone and is the capture tripwire,
         # while speech still answers "is this person's mic reaching us?".
         sink=SimpleNamespace(
-            bytes_written=lambda: {111: 384_000},        # 2 s of track
-            speech_bytes_written=lambda: {111: 192_000},  # 1 s of actual speech
+            BYTES_PER_SECOND=PerUserPCMSink.BYTES_PER_SECOND,
+            bytes_written=lambda: {111: 64_000},         # 2 s of track
+            speech_bytes_written=lambda: {111: 32_000},  # 1 s of actual speech
         ),
     )
     mock_bot.get_cog.return_value = SimpleNamespace(_active={guild_id: rec})

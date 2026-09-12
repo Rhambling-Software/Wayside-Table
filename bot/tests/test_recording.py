@@ -597,6 +597,7 @@ async def test_live_dashboard_also_uses_the_placeholder_on_a_cache_miss(bot):
     """
     bot.get_user = MagicMock(return_value=None)
     sink = MagicMock()
+    sink.BYTES_PER_SECOND = PerUserPCMSink.BYTES_PER_SECOND
     sink.bytes_written = MagicMock(return_value={123456: 1_920_000})
     sink.speech_bytes_written = MagicMock(return_value={123456: 1_920_000})
 
@@ -613,6 +614,65 @@ async def test_live_dashboard_also_uses_the_placeholder_on_a_cache_miss(bot):
 
     status = build_recording_status(bot, rec)
     assert status["speakers"][0]["display_name"] == "Unknown speaker 3456"
+
+
+def _status_sink(track_bytes: dict[int, int], speech_bytes: dict[int, int]):
+    """A sink stand-in that reports bytes in the real capture format."""
+    sink = MagicMock()
+    sink.BYTES_PER_SECOND = PerUserPCMSink.BYTES_PER_SECOND
+    sink.bytes_written = MagicMock(return_value=track_bytes)
+    sink.speech_bytes_written = MagicMock(return_value=speech_bytes)
+    return sink
+
+
+async def test_live_status_converts_bytes_at_the_sinks_own_rate(bot):
+    """Seconds must be derived from the rate the sink actually writes (#565).
+
+    recording_status.py kept a private 192_000 (48 kHz stereo) constant after
+    #176 moved the conversion into the capture path, so every figure on the
+    live panel came out at a sixth of its true value.
+    """
+    bot.get_user = MagicMock(return_value=SimpleNamespace(display_name="Aster"))
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=_status_sink({111: 90 * rate}, {111: 30 * rate}),
+        voice_client=SimpleNamespace(channel=SimpleNamespace(members=[])),
+    )
+
+    speaker = build_recording_status(bot, rec)["speakers"][0]
+    assert speaker["track_seconds"] == 90
+    assert speaker["seconds_captured"] == 30
+
+
+async def test_live_status_does_not_trip_the_lag_warning_on_a_healthy_track(bot):
+    """The panel's tripwire must stay quiet for a track level with the clock.
+
+    The frontend flags a speaker when `track_seconds < elapsed_seconds - 60`
+    once two minutes have passed (RecordingPanel.jsx, #327). At a sixth of the
+    true length every speaker cleared that bar on every session, which made the
+    one warning that would show a real clock loss (#320) meaningless.
+    """
+    import time as _time
+
+    bot.get_user = MagicMock(return_value=SimpleNamespace(display_name="Aster"))
+    elapsed = 40 * 60
+    rate = PerUserPCMSink.BYTES_PER_SECOND
+    rec = SimpleNamespace(
+        started_at=_time.monotonic() - elapsed,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        # Gap-filled against the session clock, so the track is level with it.
+        sink=_status_sink({111: elapsed * rate}, {111: 12 * 60 * rate}),
+        voice_client=SimpleNamespace(channel=SimpleNamespace(members=[])),
+    )
+
+    status = build_recording_status(bot, rec)
+    speaker = status["speakers"][0]
+    assert speaker["track_seconds"] >= status["elapsed_seconds"] - 60
+    assert speaker["seconds_captured"] == 12 * 60
 
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):

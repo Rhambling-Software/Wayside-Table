@@ -376,7 +376,7 @@ def _started_at_stamp(state: dict) -> str:
 
 
 class PerUserPCMSink(voice_recv.AudioSink):
-    """Streams 48 kHz stereo s16le PCM per Discord user to on-disk raw files.
+    """Streams 16 kHz mono s16le PCM per Discord user to on-disk raw files.
 
     Requests raw Opus bytes (wants_opus=True) and decodes them ourselves so we
     can skip the jitter buffer's PLC frames.  Rather than accumulating each
@@ -752,7 +752,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
     @property
     def audio_files(self) -> dict[int, Path]:
-        """Dict of user_id → on-disk headerless 48 kHz stereo s16le path."""
+        """Dict of user_id → on-disk headerless 16 kHz mono s16le path."""
         return dict(self._paths)
 
     def bytes_written(self) -> dict[int, int]:
@@ -1440,9 +1440,10 @@ class RecordingCog(commands.Cog, name="Recording"):
                         raw_track_files.remove(raw_track)
                     continue
 
-                # Resample the already-on-disk headerless 48 kHz stereo s16le
-                # track to a Whisper-compatible 16 kHz mono WAV. The input has
-                # no header, so its format must be declared explicitly.
+                # Wrap the already-on-disk headerless track in a WAV header.
+                # Since #176 it is already 16 kHz mono, so this writes 44 bytes
+                # of RIFF rather than re-encoding; the input carries no header,
+                # so its format is declared rather than read.
                 out_wav = session_dir / f"{user_id_str}.wav"
                 await finalise_raw_track(raw_track, out_wav)
                 total_size += out_wav.stat().st_size

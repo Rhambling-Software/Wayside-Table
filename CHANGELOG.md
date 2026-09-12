@@ -10,6 +10,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[bot] The Recording panel no longer claims every session is falling behind**
+  (#565). The live panel showed each speaker's captured time at one sixth of
+  its true value, which tripped the amber "Recording timeline is falling
+  behind" warning on every recording longer than about two minutes and told
+  GMs to stop and report a recording that was, in fact, perfectly healthy. The
+  panel was still converting bytes to seconds at the old 48 kHz stereo rate;
+  recordings have been converted to 16 kHz mono as they are captured since
+  v4.1.0. The figures are now derived from the rate the recorder itself
+  writes, so they cannot drift apart again — and the warning is once more
+  worth reading, because it now only fires when a track really has fallen
+  behind the session clock.
+
 ## [4.4.1] — 2026-09-12
 
 **Fixed**
