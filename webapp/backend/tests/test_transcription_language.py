@@ -231,12 +231,17 @@ async def test_the_language_endpoint_offers_detect_first(gm_client):
 
 
 async def test_campaign_response_exposes_the_setting(db, campaign, gm_user):
-    from app.schemas.campaign import CampaignResponse
+    from app.services import campaign_service
 
     campaign.transcription_language = "pt"
     await db.flush()
     await db.refresh(campaign)
 
-    payload = CampaignResponse.model_validate(campaign, from_attributes=True)
+    # Through the builder every route uses. A bare `model_validate` passed here
+    # while `to_campaign_response` never copied the field, so the edit form
+    # always read "detect automatically" back (fixed alongside #644, which made
+    # the builder the only way to produce a response: `owner` is not a column).
+    loaded = await campaign_service.get_campaign(db, campaign.id)
+    payload = await campaign_service.to_campaign_response(db, loaded)
     assert payload.transcription_language == "pt"
     assert isinstance(campaign.id, uuid.UUID)

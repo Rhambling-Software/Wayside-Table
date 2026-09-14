@@ -201,7 +201,7 @@ async def test_a_trashed_campaign_leaves_the_dashboard(
     gm_client: AsyncClient, db, campaign: Campaign, gm_user: User
 ):
     """Seeds a live campaign too, so dropping the filter actually changes something."""
-    live = Campaign(name="Still Running")
+    live = Campaign(name="Still Running", owner_id=gm_user.id)
     db.add(live)
     await db.flush()
     db.add(CampaignMember(campaign_id=live.id, user_id=gm_user.id, role=MemberRole.gm))
@@ -297,7 +297,7 @@ async def test_the_trash_lists_the_campaign_with_a_purge_date(
     with a single trashed row, dropping the filter changes nothing and the test
     passes for the wrong reason.
     """
-    live = Campaign(name="Not Deleted")
+    live = Campaign(name="Not Deleted", owner_id=gm_user.id)
     db.add(live)
     await db.flush()
     db.add(CampaignMember(campaign_id=live.id, user_id=gm_user.id, role=MemberRole.gm))

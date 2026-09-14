@@ -426,7 +426,7 @@ export default function Dashboard() {
           >
             <h3 className="font-medium">Import Campaign from Backup</h3>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Upload a Quest Board export zip. A new campaign will be created and you will become its GM.
+              Upload a Quest Board export zip. A new campaign will be created and you will become its owner and its GM.
               Existing members will appear as unlinked stubs — assign them to accounts in campaign settings.
             </p>
             {importResult ? (

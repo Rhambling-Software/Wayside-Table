@@ -9,9 +9,10 @@ user" instead of dangling — while genuinely personal rows (memberships,
 platform links, availability, private notes, transcript feedback, attendance
 proposals) are deleted.
 
-Deletion is refused (409) while the user is the *sole* GM of any campaign: there
-is no one to inherit the campaign, so the caller must transfer GM or delete the
-campaign first. The sole-GM check runs before any mutation.
+Deletion is refused (409) while the user **owns** any campaign (#644), trashed
+ones included: a campaign always has an owner, so the caller must transfer
+ownership first. The check runs before any mutation. Being a campaign's only GM
+no longer blocks — the campaign is simply left with no GM, which is allowed.
 
 Deletion is local only — the OIDC provider identity is untouched. Logging in
 again with the same (oidc_sub, oidc_issuer) creates a brand-new empty user.
@@ -19,11 +20,11 @@ again with the same (oidc_sub, oidc_issuer) creates a brand-new empty user.
 
 import uuid
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.attendance_proposal import AttendanceProposal
-from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign import CampaignMember
 from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
 from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreRelationship
 from app.models.lore_entry_draft import LoreEntryDraft
@@ -49,51 +50,27 @@ from app.models.vote import Vote
 from app.services import audit_service
 
 
-class SoleGMError(Exception):
-    """Raised when the target user is the only GM of one or more campaigns.
+class CampaignOwnerError(Exception):
+    """Raised when the target user owns one or more campaigns (#644).
 
     Carries the blocking campaigns as ``[(id, name), ...]`` so the endpoint can
     return a 409 listing them.
+
+    Replaces the old sole-GM block. That one counted GMs, and told a sole GM to
+    "transfer GM", which no endpoint could do; and now that a campaign may have
+    no GM, a sole GM leaving loses nothing that cannot be reassigned. What a
+    campaign cannot lose is its owner, so ownership is what blocks.
     """
 
     def __init__(self, campaigns: list[tuple[uuid.UUID, str]]):
         self.campaigns = campaigns
         super().__init__(
-            "User is the sole GM of one or more campaigns; transfer GM or delete "
-            "the campaign first."
+            "User owns one or more campaigns; transfer ownership of each first."
         )
 
 
 class SystemUserDeletionError(Exception):
     """Raised when a caller attempts to delete the reserved tombstone/system user."""
-
-
-async def get_sole_gm_campaigns(
-    db: AsyncSession, user_id: uuid.UUID
-) -> list[tuple[uuid.UUID, str]]:
-    """Return campaigns where ``user_id`` is a GM and the ONLY GM member.
-
-    Read-only — mutates nothing.
-    """
-    # Campaigns that have exactly one gm member.
-    single_gm = (
-        select(CampaignMember.campaign_id)
-        .where(CampaignMember.role == MemberRole.gm)
-        .group_by(CampaignMember.campaign_id)
-        .having(func.count() == 1)
-        .subquery()
-    )
-    rows = await db.execute(
-        select(Campaign.id, Campaign.name)
-        .join(
-            CampaignMember,
-            (CampaignMember.campaign_id == Campaign.id)
-            & (CampaignMember.user_id == user_id)
-            & (CampaignMember.role == MemberRole.gm),
-        )
-        .where(Campaign.id.in_(select(single_gm.c.campaign_id)))
-    )
-    return [(cid, name) for cid, name in rows.all()]
 
 
 async def _ensure_tombstone(db: AsyncSession) -> User:
@@ -250,17 +227,19 @@ async def delete_user_account(
 
     Raises:
         SystemUserDeletionError: if ``user`` is the reserved tombstone/system user.
-        SoleGMError: if the user is the sole GM of any campaign (nothing mutated).
+        CampaignOwnerError: if the user owns any campaign (nothing mutated).
     """
+    from app.services.ownership_service import get_owned_campaigns
+
     if user.is_system or user.id == TOMBSTONE_USER_ID:
         raise SystemUserDeletionError("The reserved system user cannot be deleted.")
 
     uid = user.id
 
-    # ── Sole-GM gate FIRST — mutate nothing before this passes. ────────────────
-    blocking = await get_sole_gm_campaigns(db, uid)
+    # ── Ownership gate FIRST (#644) — mutate nothing before this passes. ───────
+    blocking = await get_owned_campaigns(db, uid)
     if blocking:
-        raise SoleGMError(blocking)
+        raise CampaignOwnerError(blocking)
 
     tombstone = await _ensure_tombstone(db)
     tid = tombstone.id

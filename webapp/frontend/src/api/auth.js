@@ -53,7 +53,7 @@ export const setAdminStatus = (userId, isAdmin) =>
  * Self-service account deletion (#117). Immediate and irreversible; local
  * only (the OIDC identity at the provider is untouched). 204 on success.
  *
- * 409 when the caller is the sole GM of one or more campaigns — the backend
+ * 409 when the caller owns one or more campaigns (#644) — the backend
  * body is `{ detail, campaigns: [{id, name}] }`. The shared client attaches
  * the full parsed body to the thrown `ApiError` as `.body`, so callers can
  * read `err.body?.campaigns` to list the blocking campaigns instead of
@@ -67,7 +67,7 @@ export const deleteMe = () =>
   });
 
 /**
- * Admin: delete another user's account (#117). Same 409 sole-GM contract as
+ * Admin: delete another user's account (#117). Same 409 campaign-owner contract as
  * `deleteMe` (see above). 404 if the user doesn't exist, 400 for the
  * reserved system/tombstone user.
  */

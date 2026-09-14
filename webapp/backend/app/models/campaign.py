@@ -1,8 +1,9 @@
 """ORM models for campaigns and campaign membership.
 
 A Campaign is the top-level grouping for TTRPG play.  Each campaign has
-one or more CampaignMembers — one GM who administers it and any number of
-players.
+one or more CampaignMembers — GMs who run the game and any number of
+players — and exactly one owner (#644), who is always one of those members.
+A campaign may have no GM at all; it can never have no owner.
 """
 
 import enum
@@ -49,6 +50,18 @@ class Campaign(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    # The one account accountable for the campaign (#644). A property of the
+    # campaign, not a role: the owner is always a member, as a `player` or a
+    # `gm`, and owning grants **no content access** — an owner who is a player
+    # sees exactly what players see. Owner-only: setting roles, archive and
+    # un-archive, trash and untrash, transferring ownership (and billing, once
+    # hosted, #642). RESTRICT, so deleting the account that owns a campaign
+    # fails at the database even if the account-deletion gate is bypassed.
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     game_system: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Optional link into the game system registry (#133). Never overwritten by
     # linking — the free-text `game_system` column above is left untouched;

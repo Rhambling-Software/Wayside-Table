@@ -211,7 +211,8 @@ async def test_two_concurrent_redemptions_of_a_single_use_invite_admit_exactly_o
             for who in ("gm", "first", "second")
         )
         setup.add_all([gm, first_user, second_user])
-        campaign = Campaign(name=f"Race {suffix}")
+        await setup.flush()
+        campaign = Campaign(name=f"Race {suffix}", owner_id=gm.id)
         setup.add(campaign)
         await setup.flush()
         setup.add(
@@ -550,7 +551,7 @@ async def test_revoking_kills_the_link_at_once(
 async def test_another_campaigns_invite_cannot_be_revoked_from_here(
     gm_client: AsyncClient, db, campaign
 ):
-    elsewhere = Campaign(name="Someone Else's")
+    elsewhere = Campaign(name="Someone Else's", owner_id=campaign.owner_id)
     db.add(elsewhere)
     await db.flush()
     invite = await _invite(db, elsewhere, "not-yours")
@@ -636,7 +637,7 @@ async def test_declining_clears_the_request_and_admits_nobody(
 async def test_another_campaigns_request_cannot_be_approved_from_here(
     gm_client: AsyncClient, db, campaign, player_user
 ):
-    elsewhere = Campaign(name="Someone Else's")
+    elsewhere = Campaign(name="Someone Else's", owner_id=campaign.owner_id)
     db.add(elsewhere)
     await db.flush()
     join_request = await _request(db, elsewhere, player_user)
@@ -679,10 +680,18 @@ def _alembic_scripts():
     return ScriptDirectory.from_config(config)
 
 
-def test_the_campaign_invites_migration_is_the_one_head():
-    """The tip of the chain, pinned here until the next migration lands."""
+def test_the_campaign_invites_migration_is_on_the_one_chain():
+    """It was the head; #644 chained ``e4f5a6b7c8da`` onto it.
+
+    What stays true as migrations land: exactly one head, and this migration is
+    still on the way to it. The current tip is pinned by
+    ``tests/test_campaign_ownership.py``.
+    """
     scripts = _alembic_scripts()
-    assert list(scripts.get_heads()) == ["d3e4f5a6b7c8"]
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "d3e4f5a6b7c8" in chain
     assert scripts.get_revision("d3e4f5a6b7c8").down_revision == "c2d3e4f5a6b7"
 
 

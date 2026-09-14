@@ -110,6 +110,13 @@ vi.mock("../api/invites.js", () => ({
 }));
 
 vi.mock("../api/campaigns.js", () => ({
+  // Ownership (#644).
+  acceptOwnershipOffer: vi.fn(),
+  cancelOwnershipOffer: vi.fn(),
+  declineOwnershipOffer: vi.fn(),
+  fetchOwnershipOffer: vi.fn(),
+  offerOwnership: vi.fn(),
+  setMemberRole: vi.fn(),
   activateCharacter: vi.fn(),
   addMember: vi.fn(),
   assignUnlinkedMember: vi.fn(),
@@ -169,6 +176,11 @@ function buildCampaign(overrides = {}) {
   return {
     id: "campaign-1",
     name: "Campaign One",
+    // Owned by someone other than the signed-in user unless a test says so
+    // (#644), so the owner-only controls are opt-in per test.
+    owner: { id: "owner-1", display_name: "Olive Owner" },
+    is_owner: false,
+    has_gm: true,
     game_system: "PF2e",
     game_system_ref: null,
     description: null,
@@ -211,8 +223,10 @@ async function renderPage(
     proposalsFail = false,
     invites = [LIVE_INVITE],
     joinRequests = [],
+    ownershipOffer = null,
   } = {},
 ) {
+  campaignsApi.fetchOwnershipOffer.mockResolvedValue(ownershipOffer);
   invitesApi.listCampaignInvites.mockResolvedValue(invites);
   invitesApi.listJoinRequests.mockResolvedValue(joinRequests);
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
@@ -269,11 +283,24 @@ describe("CampaignDetail", () => {
     vi.clearAllMocks();
   });
 
-  it("shows an archive action to GMs on active campaigns", async () => {
-    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+  it("shows archive and delete to the owner on active campaigns", async () => {
+    await renderPage(
+      { is_owner: true, owner: { id: "user-1", display_name: "GM" } },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
 
     expect(await screen.findByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore Campaign" })).not.toBeInTheDocument();
+  });
+
+  // #644 — archiving and deleting moved from every GM to the owner.
+  it("does not show archive or delete to a GM who is not the owner", async () => {
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
   });
 
   it("shows a restore action only for admins on archived campaigns", async () => {
@@ -288,8 +315,8 @@ describe("CampaignDetail", () => {
     expect(screen.queryByText(/instance administrator/i)).not.toBeInTheDocument();
   });
 
-  // #382 — archiving is a GM action, restoring is not, and the banner said
-  // nothing about that: a GM who archived by mistake had no idea who to ask.
+  // #382 — the banner has to say who can undo an archive. Since #644 that is
+  // the owner (and an instance admin), and the owner is named.
   it("names who can undo it, for the GM who cannot", async () => {
     await renderPage(
       { is_archived: true, archived_at: "2026-04-21T22:00:00Z" },
@@ -298,9 +325,24 @@ describe("CampaignDetail", () => {
 
     expect(await screen.findByText("Archived campaign")).toBeInTheDocument();
     expect(
-      screen.getByText(/Restoring it takes an instance administrator/),
+      screen.getByText(/Restoring it takes the campaign's owner, Olive Owner, or\s+an instance administrator/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore Campaign" })).not.toBeInTheDocument();
+  });
+
+  it("gives the owner the restore action on their archived campaign", async () => {
+    await renderPage(
+      {
+        is_archived: true,
+        archived_at: "2026-04-21T22:00:00Z",
+        is_owner: true,
+        owner: { id: "user-1", display_name: "Player" },
+      },
+      [{ user_id: "user-1", role: "player", display_name: "Player" }],
+    );
+
+    expect(await screen.findByRole("button", { name: "Restore Campaign" })).toBeInTheDocument();
+    expect(screen.queryByText(/Restoring it takes/)).not.toBeInTheDocument();
   });
 
   it("says what archiving did to the sessions already on the calendar", async () => {
@@ -1804,5 +1846,211 @@ describe("CampaignDetail - the first-run checklist (#387)", () => {
       screen.queryByRole("heading", { name: "Getting this campaign going" }),
     ).not.toBeInTheDocument();
     expect(localStorage.getItem("qb:firstRunDismissed:campaign-1")).toBe("1");
+  });
+});
+
+describe("CampaignDetail - campaign ownership (#644)", () => {
+  // user-1 owns the campaign as a player; user-2 runs it.
+  const OWNED_AS_PLAYER = { is_owner: true, owner: { id: "user-1", display_name: "Me" } };
+  const ME_PLAYER_THEM_GM = [
+    { user_id: "user-2", role: "gm", display_name: "Gail GM" },
+    { user_id: "user-1", role: "player", display_name: "Me" },
+  ];
+  const OFFER_TO_ME = {
+    id: "offer-1",
+    campaign_id: "campaign-1",
+    from_user: { id: "owner-1", display_name: "Olive Owner" },
+    to_user: { id: "user-1", display_name: "Me" },
+    created_at: "2026-09-13T10:00:00Z",
+    expires_at: "2026-09-20T10:00:00Z",
+  };
+
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "Me" };
+    localStorage.clear();
+    confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  let confirmSpy;
+
+  afterEach(() => {
+    confirmSpy.mockRestore();
+    vi.clearAllMocks();
+  });
+
+  it("badges the owner in the member list", async () => {
+    await renderPage(
+      { owner: { id: "user-2", display_name: "Gail GM" } },
+      ME_PLAYER_THEM_GM,
+    );
+
+    const badge = await screen.findByTestId("owner-badge");
+    expect(badge.closest("li")).toHaveTextContent("Gail GM");
+    expect(screen.getAllByTestId("owner-badge")).toHaveLength(1);
+  });
+
+  it("gives an owner who is a player the owner controls, and no GM ones", async () => {
+    await renderPage(OWNED_AS_PLAYER, ME_PLAYER_THEM_GM);
+
+    expect(await screen.findByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove GM" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make GM" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Transfer ownership…" })).toBeInTheDocument();
+    // Membership is theirs to manage too…
+    expect(screen.getByRole("button", { name: "Invite players" })).toBeInTheDocument();
+    // …but owning shows nothing a player cannot see.
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Erase recordings" })).not.toBeInTheDocument();
+    // And the owner cannot leave; they transfer first.
+    expect(screen.queryByRole("button", { name: "Leave" })).not.toBeInTheDocument();
+  });
+
+  it("fetches join requests for an owner who is a player", async () => {
+    await renderPage(OWNED_AS_PLAYER, ME_PLAYER_THEM_GM);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    await waitFor(() => expect(invitesApi.listJoinRequests).toHaveBeenCalled());
+  });
+
+  it("offers a GM who is not the owner no role controls, but lets them leave", async () => {
+    await renderPage(
+      { owner: { id: "user-3", display_name: "Olive" } },
+      [
+        { user_id: "user-1", role: "gm", display_name: "Me" },
+        { user_id: "user-2", role: "gm", display_name: "Co-GM" },
+        { user_id: "user-3", role: "player", display_name: "Olive" },
+        { user_id: "user-4", role: "player", display_name: "Pat" },
+      ],
+    );
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByRole("button", { name: "Make GM" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Transfer ownership…" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Leave" })).toBeInTheDocument();
+    // A GM removes players — not another GM, and never the owner.
+    const removable = screen
+      .getAllByRole("button", { name: "Remove" })
+      .map((button) => button.closest("li").textContent);
+    expect(removable).toHaveLength(1);
+    expect(removable[0]).toContain("Pat");
+  });
+
+  it("makes a member a GM through the role endpoint", async () => {
+    const user = userEvent.setup();
+    campaignsApi.setMemberRole.mockResolvedValue({
+      user_id: "user-2",
+      role: "gm",
+      display_name: "Gail GM",
+    });
+    await renderPage(OWNED_AS_PLAYER, [
+      { user_id: "user-1", role: "player", display_name: "Me" },
+      { user_id: "user-2", role: "player", display_name: "Gail GM" },
+    ]);
+
+    const row = (await screen.findByText("Gail GM")).closest("li");
+    await user.click(within(row).getByRole("button", { name: "Make GM" }));
+
+    expect(campaignsApi.setMemberRole).toHaveBeenCalledWith("campaign-1", "user-2", "gm");
+    expect(await within(row).findByRole("button", { name: "Remove GM" })).toBeInTheDocument();
+  });
+
+  it("tells the owner the campaign has no GM, and clears it once they appoint one", async () => {
+    const user = userEvent.setup();
+    campaignsApi.setMemberRole.mockResolvedValue({
+      user_id: "user-1",
+      role: "gm",
+      display_name: "Me",
+    });
+    await renderPage({ ...OWNED_AS_PLAYER, has_gm: false }, [
+      { user_id: "user-1", role: "player", display_name: "Me" },
+    ]);
+
+    expect(await screen.findByTestId("no-gm-banner")).toHaveTextContent(
+      "This campaign has no GM.",
+    );
+    await user.click(screen.getByRole("button", { name: "Make GM" }));
+
+    await waitFor(() => expect(screen.queryByTestId("no-gm-banner")).not.toBeInTheDocument());
+  });
+
+  it("does not show the no-GM banner to someone who cannot fix it", async () => {
+    await renderPage({ has_gm: false }, [
+      { user_id: "user-1", role: "player", display_name: "Me" },
+      { user_id: "owner-1", role: "player", display_name: "Olive Owner" },
+    ]);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByTestId("no-gm-banner")).not.toBeInTheDocument();
+  });
+
+  it("offers ownership to a chosen member and shows the offer as pending", async () => {
+    const user = userEvent.setup();
+    campaignsApi.offerOwnership.mockResolvedValue({
+      ...OFFER_TO_ME,
+      from_user: { id: "user-1", display_name: "Me" },
+      to_user: { id: "user-2", display_name: "Gail GM" },
+    });
+    campaignsApi.cancelOwnershipOffer.mockResolvedValue(null);
+    await renderPage(OWNED_AS_PLAYER, ME_PLAYER_THEM_GM);
+
+    await user.click(await screen.findByRole("button", { name: "Transfer ownership…" }));
+    const picker = screen.getByLabelText("New owner");
+    // The owner is not offered to themselves.
+    expect(within(picker).queryByRole("option", { name: "Me" })).not.toBeInTheDocument();
+    await user.selectOptions(picker, "user-2");
+    await user.click(screen.getByRole("button", { name: "Offer ownership" }));
+
+    expect(campaignsApi.offerOwnership).toHaveBeenCalledWith("campaign-1", "user-2");
+    const pending = await screen.findByTestId("ownership-offer-pending");
+    expect(pending).toHaveTextContent("Ownership offered to Gail GM");
+    expect(screen.queryByRole("button", { name: "Transfer ownership…" })).not.toBeInTheDocument();
+
+    await user.click(within(pending).getByRole("button", { name: "Cancel offer" }));
+    expect(campaignsApi.cancelOwnershipOffer).toHaveBeenCalledWith("campaign-1");
+    await waitFor(() =>
+      expect(screen.queryByTestId("ownership-offer-pending")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("lets the recipient accept, after which they have the owner controls", async () => {
+    const user = userEvent.setup();
+    campaignsApi.acceptOwnershipOffer.mockResolvedValue(
+      buildCampaign({ is_owner: true, owner: { id: "user-1", display_name: "Me" } }),
+    );
+    await renderPage({}, [
+      { user_id: "owner-1", role: "gm", display_name: "Olive Owner" },
+      { user_id: "user-1", role: "player", display_name: "Me" },
+    ], [], [], [], undefined, { ownershipOffer: OFFER_TO_ME });
+
+    const notice = await screen.findByTestId("ownership-offer-received");
+    expect(notice).toHaveTextContent("Olive Owner has offered you ownership");
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+
+    campaignsApi.fetchOwnershipOffer.mockResolvedValue(null);
+    await user.click(within(notice).getByRole("button", { name: "Accept" }));
+
+    expect(campaignsApi.acceptOwnershipOffer).toHaveBeenCalledWith("campaign-1");
+    expect(await screen.findByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(screen.queryByTestId("ownership-offer-received")).not.toBeInTheDocument();
+  });
+
+  it("lets the recipient decline, and nothing else changes", async () => {
+    const user = userEvent.setup();
+    campaignsApi.declineOwnershipOffer.mockResolvedValue(null);
+    await renderPage({}, [
+      { user_id: "owner-1", role: "gm", display_name: "Olive Owner" },
+      { user_id: "user-1", role: "player", display_name: "Me" },
+    ], [], [], [], undefined, { ownershipOffer: OFFER_TO_ME });
+
+    const notice = await screen.findByTestId("ownership-offer-received");
+    await user.click(within(notice).getByRole("button", { name: "Decline" }));
+
+    expect(campaignsApi.declineOwnershipOffer).toHaveBeenCalledWith("campaign-1");
+    await waitFor(() =>
+      expect(screen.queryByTestId("ownership-offer-received")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
   });
 });

@@ -218,16 +218,20 @@ async def get_my_attention(
     )
 
 
-def _sole_gm_conflict_response(
-    exc: account_deletion_service.SoleGMError,
+def _campaign_owner_conflict_response(
+    exc: account_deletion_service.CampaignOwnerError,
 ) -> JSONResponse:
-    """Build the 409 body listing the campaigns blocking deletion."""
+    """Build the 409 body listing the campaigns blocking deletion.
+
+    Same shape as the sole-GM 409 it replaced (#644) — ``detail`` plus a
+    ``campaigns`` list — so a client that renders the list keeps working.
+    """
     return JSONResponse(
         status_code=status.HTTP_409_CONFLICT,
         content={
             "detail": (
-                "You are the only GM of one or more campaigns. Transfer GM to "
-                "another member or delete the campaign first."
+                "You own one or more campaigns. Transfer ownership of each to "
+                "another member first."
             ),
             "campaigns": [
                 {"id": str(cid), "name": name} for cid, name in exc.campaigns
@@ -245,15 +249,15 @@ async def delete_my_account(
 
     Personal data is removed and authored/historical contributions are
     anonymized to the reserved "Deleted user". Refused with 409 while the caller
-    is the sole GM of any campaign. On success returns 204 — the session cookie
+    owns any campaign (#644). On success returns 204 — the session cookie
     is now invalid because the user no longer exists.
     """
     try:
         await account_deletion_service.delete_user_account(
             db, current_user, actor_id=current_user.id
         )
-    except account_deletion_service.SoleGMError as exc:
-        return _sole_gm_conflict_response(exc)
+    except account_deletion_service.CampaignOwnerError as exc:
+        return _campaign_owner_conflict_response(exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -519,7 +523,8 @@ async def admin_delete_user(
     """Delete a user account (admin only), same cascade as self-service.
 
     404 if unknown, 400 for the reserved system/tombstone user, 409 if the user
-    is the sole GM of any campaign (the admin must transfer/resolve first).
+    owns any campaign (#644) — the admin can reassign each one with
+    ``PUT /api/admin/campaigns/{id}/owner`` first.
     """
     from sqlalchemy import select
 
@@ -538,8 +543,8 @@ async def admin_delete_user(
         await account_deletion_service.delete_user_account(
             db, target, actor_id=current_user.id
         )
-    except account_deletion_service.SoleGMError as exc:
-        return _sole_gm_conflict_response(exc)
+    except account_deletion_service.CampaignOwnerError as exc:
+        return _campaign_owner_conflict_response(exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

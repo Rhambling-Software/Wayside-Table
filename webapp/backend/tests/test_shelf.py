@@ -302,7 +302,11 @@ async def test_add_card_cross_campaign_generation_is_422(
     confirmed_session: Session,
     db: AsyncSession,
 ):
-    other_campaign = Campaign(name="Other Campaign", game_system="D&D 5e")
+    other_campaign = Campaign(
+        name="Other Campaign",
+        game_system="D&D 5e",
+        owner_id=confirmed_session.created_by,
+    )
     db.add(other_campaign)
     await db.flush()
 
@@ -1033,7 +1037,11 @@ async def test_copy_shelf_from_cross_campaign_is_422(
     confirmed_session: Session,
     db: AsyncSession,
 ):
-    other_campaign = Campaign(name="Other Campaign", game_system="D&D 5e")
+    other_campaign = Campaign(
+        name="Other Campaign",
+        game_system="D&D 5e",
+        owner_id=confirmed_session.created_by,
+    )
     db.add(other_campaign)
     await db.flush()
     other_session = Session(

@@ -99,3 +99,6 @@ from app.models.content_notice import ContentNotice as ContentNotice  # noqa: F4
 from app.models.reference_entry import (
     ReferenceEntry as ReferenceEntry,
 )  # noqa: F401
+from app.models.campaign_ownership_offer import (
+    CampaignOwnershipOffer as CampaignOwnershipOffer,
+)  # noqa: F401

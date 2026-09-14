@@ -27,7 +27,7 @@ async def test_guild_campaigns_lists_the_bound_campaign(
     db: AsyncSession,
     gm_user: User,
 ):
-    c = Campaign(name="Bound Campaign", guild_id="guild-bound-1")
+    c = Campaign(name="Bound Campaign", guild_id="guild-bound-1", owner_id=gm_user.id)
     db.add(c)
     await db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
@@ -57,9 +57,11 @@ async def test_guild_campaigns_resolves_the_game_system(
     bot_client: AsyncClient,
     db: AsyncSession,
     game_systems: dict,
+    gm_user: User,
 ):
     c = Campaign(
         name="Linked System Campaign",
+        owner_id=gm_user.id,
         guild_id="guild-bound-system",
         game_system="freeform",
         game_system_id=game_systems["dnd5e"].id,
@@ -76,11 +78,13 @@ async def test_guild_campaigns_resolves_the_game_system(
 async def test_guild_campaigns_excludes_a_deleted_campaign(
     bot_client: AsyncClient,
     db: AsyncSession,
+    gm_user: User,
 ):
     """It has to agree with /gms, which excludes them (#405): a deleted campaign
     must not authorise a recording the diagnostics say cannot exist."""
     c = Campaign(
         name="Deleted Campaign",
+        owner_id=gm_user.id,
         guild_id="guild-deleted-1",
         deleted_at=datetime.now(timezone.utc),
     )
@@ -116,7 +120,9 @@ async def test_ask_carries_no_reason_when_there_is_something_to_search(
     db: AsyncSession,
     gm_user: User,
 ):
-    c = Campaign(name="Recorded Campaign", guild_id="guild-has-summaries")
+    c = Campaign(
+        name="Recorded Campaign", guild_id="guild-has-summaries", owner_id=gm_user.id
+    )
     db.add(c)
     await db.flush()
     db.add(

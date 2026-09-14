@@ -418,7 +418,7 @@ async def test_a_gm_of_another_campaign_is_refused(
     One authenticated client per test (the GM's), with the *other* campaign
     being the one the GM has no role in, rather than a second client.
     """
-    other = Campaign(name="Someone else's game")
+    other = Campaign(name="Someone else's game", owner_id=player_user.id)
     db.add(other)
     await db.flush()
     db.add(

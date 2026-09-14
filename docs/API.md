@@ -212,6 +212,31 @@ Updates the current user's profile. Only provided fields are changed.
 
 ---
 
+### `DELETE /api/me` and `DELETE /api/admin/users/{user_id}`
+
+Deletes an account (#117): personal data is removed and authored history is
+reassigned to the reserved "Deleted user". The admin route runs the same
+cascade on someone else's account.
+
+Refused while the user **owns** any campaign, trashed ones included (#644) —
+ownership has to move first, by transfer or by
+`PUT /api/admin/campaigns/{id}/owner`. Before #644 the block was being a
+campaign's *only GM*; that no longer blocks, and the campaign is simply left
+with no GM.
+
+**Response `204 No Content`**
+
+**Error responses:**
+- `409` — The user owns campaigns. Body:
+  ```json
+  {
+    "detail": "You own one or more campaigns. Transfer ownership of each to another member first.",
+    "campaigns": [{ "id": "uuid", "name": "string" }]
+  }
+  ```
+
+---
+
 ### `GET /api/me/attention`
 
 Everything currently waiting on the signed-in user, across every campaign they
@@ -333,7 +358,7 @@ Lists all campaigns the authenticated user belongs to.
 
 ### `POST /api/campaigns`
 
-Creates a new campaign. The creator is automatically assigned the GM role.
+Creates a new campaign. The creator becomes its owner and is assigned the GM role (#644).
 
 **Request body:**
 ```json
@@ -368,6 +393,9 @@ Returns full details for a campaign. Requires campaign membership.
 {
   "id": "uuid",
   "name": "string",
+  "owner": { "id": "uuid", "display_name": "string" },
+  "is_owner": "boolean",
+  "has_gm": "boolean",
   "game_system": "string | null",
   "description": "string | null",
   "discord_webhook_url": "string | null",
@@ -382,6 +410,11 @@ Returns full details for a campaign. Requires campaign membership.
   "created_at": "datetime"
 }
 ```
+
+`owner` is the campaign's owner (#644), visible to every member. `is_owner` is
+relative to the caller. `has_gm` is `false` when nobody holds the GM role, which
+is allowed: GM-only routes then answer `403` to everyone until the owner
+appoints a GM.
 
 `quorum_min_players` is the minimum number of confirmed attendees the GM
 expects for a session to go ahead; it drives the `at_risk` flag on
@@ -403,11 +436,75 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 
 ---
 
-### `DELETE /api/campaigns/{campaign_id}`
+### `DELETE /api/campaigns/{campaign_id}?confirm_name=…`
 
-Deletes the campaign and all associated data. Requires GM role.
+Moves the campaign to the trash (#405); it is purged once the grace period
+ends. **Owner only** (#644) — any GM could before. `confirm_name` must match the
+campaign's name exactly (`400` otherwise).
 
-**Response `204 No Content`**
+**Response `204 No Content`** · `403` for anyone but the owner.
+
+---
+
+### Archive, un-archive and the trash
+
+| Route | Who |
+|---|---|
+| `POST /api/campaigns/{campaign_id}/archive` | **Owner** (was any GM). Returns `CampaignArchiveResponse`, a `CampaignResponse` plus `silenced_future_sessions`. |
+| `POST /api/campaigns/{campaign_id}/restore` | **Owner or instance admin** (was admin only). Un-archives. |
+| `GET /api/campaigns/trash/mine` | Trashed campaigns the caller **owns** (was: is a GM of). |
+| `POST /api/campaigns/{campaign_id}/undelete` | **Owner or instance admin** (was any GM). Takes a campaign out of the trash. |
+
+---
+
+### Ownership — `/api/campaigns/{campaign_id}/ownership` (#644)
+
+The owner is a property of the campaign, not a role: always a member, as a GM
+or a player, and owning grants no content access. Ownership moves only when the
+recipient accepts an offer. At most one offer is open per campaign; an offer
+expires 7 days after it is made, and an expired offer is resolved as `expired`
+the moment it is read or acted on. Every offer, cancellation, decline and
+transfer is written to the audit log.
+
+**Offer object:**
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "from_user": { "id": "uuid", "display_name": "string" },
+  "to_user": { "id": "uuid", "display_name": "string" },
+  "created_at": "datetime",
+  "expires_at": "datetime"
+}
+```
+
+#### `GET /api/campaigns/{campaign_id}/ownership/offer`
+
+The pending offer, for the owner and the recipient. **Response `200`:** the
+offer, or `null` — also `null` for any other member, so the page can ask on
+every load.
+
+#### `POST /api/campaigns/{campaign_id}/ownership/offer`
+
+**Owner only.** `{ "user_id": "uuid" }`. **Response `201`:** the offer.
+`400` if the recipient is not a member or is the owner; `409` if an offer is
+already open (cancel it first).
+
+#### `DELETE /api/campaigns/{campaign_id}/ownership/offer`
+
+**Owner only.** Cancels the open offer. **Response `204`.** `404` if none.
+
+#### `POST /api/campaigns/{campaign_id}/ownership/accept`
+
+**The recipient only.** Sets the owner in the same transaction, under a row
+lock, so a double accept transfers once. Roles are not changed.
+**Response `200`:** the updated `CampaignResponse`. `404` if there is no open
+offer to the caller; `409` if it has expired, if the caller is no longer a
+member, or if the offer was made by someone who no longer owns the campaign.
+
+#### `POST /api/campaigns/{campaign_id}/ownership/decline`
+
+**The recipient only.** **Response `204`.** Same `404`/`409` as accept.
 
 ---
 
@@ -483,9 +580,10 @@ An invite never makes anyone a GM.
 ### Invite links (GM) — `/api/campaigns/{campaign_id}/invites`
 
 Issued, listed and revoked by whoever may manage the campaign's membership —
-today its GMs; campaign owners too once #644 lands. Every route below, and the
-join-request routes after them, is authorised by the one helper
-`invite_service.can_manage_membership`, and answers `403` otherwise.
+its GMs and its owner, even when the owner is a player (#644). Every route
+below, the join-request routes after them, and `POST /members` and
+`GET /members/search`, are authorised by the one helper
+`invite_service.can_manage_membership`, and answer `403` otherwise.
 
 #### `GET /api/campaigns/{campaign_id}/invites`
 
@@ -724,29 +822,48 @@ rewrite every mention of the other character.
 
 ---
 
+### `PUT /api/campaigns/{campaign_id}/members/{user_id}/role`
+
+Makes a member a GM or a player (#644). **Owner only**, including on
+themselves. Removing the last GM is allowed; the campaign then has no GM. A
+change is written to the audit log (`campaign.member.role_changed`, with
+`from` and `to`); setting the role a member already has is a no-op.
+
+**Request body:** `{ "role": "gm | player" }`
+
+**Response `200`:** the updated `MemberResponse`. `403` for anyone but the
+owner; `404` if the user is not a member.
+
+---
+
 ### `DELETE /api/campaigns/{campaign_id}/members/me`
 
-Leave a campaign voluntarily. The last GM cannot leave.
+Leave a campaign voluntarily. Anyone but the owner may leave — the last GM
+included, since #644. An open ownership offer to the leaver is cancelled.
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Caller is the last GM of the campaign
+- `400` — Caller owns the campaign (transfer ownership first)
 
 ---
 
 ### `DELETE /api/campaigns/{campaign_id}/members/{user_id}`
 
-Removes a member from the campaign. Requires GM role.
+Removes a member from the campaign (#644):
 
-**Constraints:**
-- A GM cannot remove themselves.
-- The last GM cannot be removed.
+- **The owner** may remove any other member, GMs included.
+- **A GM** may remove players only.
+- **Nobody** removes the owner, or themselves (use `members/me`).
+
+There is no last-GM rule. An open ownership offer to the removed member is
+cancelled.
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Attempted to remove self, or last GM
+- `400` — Removing yourself, removing the owner, or not a member
+- `403` — Caller is neither a GM nor the owner, or a GM removing another GM
 
 ---
 
@@ -2519,6 +2636,7 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
     "id": "uuid",
     "name": "string",
     "game_system": "string | null",
+    "owner": { "id": "uuid", "display_name": "string" },
     "gms": [{ "id": "uuid", "display_name": "string" }],
     "gm_count": 1,
     "member_count": 5,
@@ -2536,7 +2654,8 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
 | Field | Notes |
 |-------|-------|
-| `gms` | Members holding the `gm` role, in join order. `gm_count > 1` is the co-GM shape worth spotting |
+| `owner` | The campaign's owner (#644) — the account accountable for it, who may be a player rather than a GM |
+| `gms` | Members holding the `gm` role, in join order. `gm_count > 1` is the co-GM shape worth spotting; `0` is allowed since #644 |
 | `session_count` | Every session in the campaign, cancelled ones included |
 | `has_guild` / `has_notification_channel` | Booleans, not IDs — this answers "is it wired up", not "to what" |
 | `discord_delivery_failing` | `true` only when the bot's last delivery report was `state: "failing"`. A campaign nothing has been tried against yet reads `false` — untested is not the same as failing |
@@ -2545,6 +2664,30 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
 **Error responses:**
 - `403` — Caller is not an admin
+
+---
+
+### `PUT /api/admin/campaigns/{campaign_id}/owner`
+
+Recovery for a campaign whose owner has disappeared (#644): hands ownership to
+another member without an offer. The target must already be a member, so this
+never gives a campaign to someone outside its group. Any open ownership offer is
+cancelled, and the change is written to the audit log
+(`campaign.owner.reassigned`). Reaches trashed campaigns too.
+
+**Request body:** `{ "user_id": "uuid" }`
+
+**Response `200`:**
+```json
+{ "campaign_id": "uuid", "owner_id": "uuid", "previous_owner_id": "uuid" }
+```
+
+**Error responses:**
+- `400` — The target is not a member of the campaign
+- `403` — Caller is not an admin
+- `404` — No such campaign
+
+API only; there is no admin UI control for it yet.
 
 ---
 

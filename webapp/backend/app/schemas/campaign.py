@@ -266,6 +266,43 @@ class AddMemberRequest(BaseModel):
     user_id: uuid.UUID
 
 
+class CampaignOwnerRef(BaseModel):
+    """A person named in an ownership context (#644): the owner, or either side
+    of a transfer offer."""
+
+    id: uuid.UUID
+    display_name: str
+
+
+class MemberRoleUpdate(BaseModel):
+    """PUT /{campaign_id}/members/{user_id}/role — owner only (#644)."""
+
+    role: MemberRole
+
+
+class OwnershipOfferCreate(BaseModel):
+    """POST /{campaign_id}/ownership/offer — the member to offer ownership to."""
+
+    user_id: uuid.UUID
+
+
+class OwnershipOfferResponse(BaseModel):
+    """An open offer to transfer ownership (#644)."""
+
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    from_user: CampaignOwnerRef
+    to_user: CampaignOwnerRef
+    created_at: datetime
+    expires_at: datetime
+
+
+class AdminOwnerUpdate(BaseModel):
+    """PUT /api/admin/campaigns/{campaign_id}/owner — recovery (#644)."""
+
+    user_id: uuid.UUID
+
+
 class AssignUnlinkedMemberRequest(BaseModel):
     user_id: uuid.UUID
 
@@ -314,6 +351,15 @@ class CampaignResponse(BaseModel):
 
     id: uuid.UUID
     name: str
+    # Ownership (#644). Visible to every member: who is accountable for the
+    # campaign is not a secret, and the member list badges them anyway.
+    owner: CampaignOwnerRef
+    # Relative to the caller. The page uses it to show the owner-only controls;
+    # the routes enforce them regardless.
+    is_owner: bool = False
+    # False when nobody holds the GM role, which #644 allows. The owner's page
+    # turns it into "This campaign has no GM. Assign one."
+    has_gm: bool = True
     # Resolved effective display name — see CampaignSummary.game_system.
     game_system: str | None
     game_system_ref: GameSystemRef | None = None

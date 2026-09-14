@@ -110,7 +110,9 @@ async def test_a_session_from_another_campaign_is_a_404(
     """
     from app.models.campaign import Campaign
 
-    other = Campaign(name="Someone else's game", game_system="D&D 5e")
+    other = Campaign(
+        name="Someone else's game", game_system="D&D 5e", owner_id=gm_user.id
+    )
     db.add(other)
     await db.flush()
     db.add(CampaignMember(campaign_id=other.id, user_id=gm_user.id, role=MemberRole.gm))

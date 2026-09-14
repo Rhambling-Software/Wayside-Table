@@ -481,6 +481,7 @@ async def dnd5e_campaign(db: AsyncSession, gm_user: User) -> Campaign:
         name="D&D Campaign",
         game_system="D&D 5e",
         game_system_id=game_system_service.DND5E_SYSTEM_ID,
+        owner_id=gm_user.id,
     )
     db.add(c)
     await db.flush()
@@ -495,7 +496,7 @@ async def dnd5e_campaign(db: AsyncSession, gm_user: User) -> Campaign:
 @pytest_asyncio.fixture
 async def campaign(db: AsyncSession, gm_user: User) -> Campaign:
     """A campaign with gm_user as GM."""
-    c = Campaign(name="Test Campaign", game_system="D&D 5e")
+    c = Campaign(name="Test Campaign", game_system="D&D 5e", owner_id=gm_user.id)
     db.add(c)
     await db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))

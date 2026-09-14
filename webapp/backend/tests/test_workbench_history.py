@@ -227,7 +227,9 @@ async def test_result_from_other_campaign_is_404(
 ):
     """A result belonging to a different campaign must not be reachable via this
     campaign's path — it 404s rather than leaking across campaigns."""
-    other = Campaign(name="Other Campaign", game_system="D&D 5e")
+    other = Campaign(
+        name="Other Campaign", game_system="D&D 5e", owner_id=campaign.owner_id
+    )
     db.add(other)
     await db.flush()
     foreign = await _seed(db, other.id)

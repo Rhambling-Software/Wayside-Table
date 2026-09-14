@@ -187,6 +187,11 @@ async def import_campaign(
     campaign = Campaign(
         id=uuid.uuid4(),
         name=name.strip(),
+        # The importer owns the new campaign and is its GM (#644). Ownership is
+        # never read from the bundle: the exporting instance's owner is an
+        # account that does not exist here, and an import must not be a way to
+        # hand a campaign to someone who never accepted it.
+        owner_id=importing_user.id,
         game_system=campaign_data.get("game_system"),
         description=campaign_data.get("description"),
         timezone=campaign_data.get("timezone"),

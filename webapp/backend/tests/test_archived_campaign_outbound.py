@@ -182,6 +182,7 @@ async def test_a_session_reminder_is_not_sent_for_an_archived_campaign(
     now = datetime.now(timezone.utc)
     still_playing = Campaign(
         name="Still Playing",
+        owner_id=gm_user.id,
         discord_webhook_url="https://discord.com/api/webhooks/2/tok",
         reminder_offsets_minutes=[60],
     )

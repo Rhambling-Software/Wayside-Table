@@ -708,7 +708,7 @@ async def test_the_same_key_may_be_loaded_by_two_campaigns(
 ):
     from app.models.campaign import Campaign, CampaignMember, MemberRole
 
-    other = Campaign(name="Second Table", game_system="D&D 5e")
+    other = Campaign(name="Second Table", game_system="D&D 5e", owner_id=gm_user.id)
     db.add(other)
     await db.flush()
     db.add(CampaignMember(campaign_id=other.id, user_id=gm_user.id, role=MemberRole.gm))

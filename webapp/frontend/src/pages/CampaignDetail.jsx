@@ -36,12 +36,14 @@ import {
   fetchLoreProposals,
   fetchRelationshipProposals,
   fetchMembers,
+  fetchOwnershipOffer,
   fetchTranscriptionLanguages,
   fetchMilestones,
   fetchUnlinkedMembers,
   leaveCampaign,
   removeMember,
   restoreCampaign,
+  setMemberRole,
   testCampaignDiscord,
   updateCampaign,
   updateCharacter,
@@ -62,6 +64,7 @@ import CampaignAiSettings from "../components/CampaignAiSettings.jsx";
 import ContentPacks from "../components/ContentPacks.jsx";
 import FirstRunChecklist from "../components/FirstRunChecklist.jsx";
 import InvitePanel from "../components/InvitePanel.jsx";
+import { OwnershipNotices, TransferOwnership } from "../components/CampaignOwnership.jsx";
 import { approveJoinRequest, declineJoinRequest, listJoinRequests } from "../api/invites.js";
 import {
   formatSessionTime,
@@ -307,6 +310,22 @@ export default function CampaignDetail() {
   const [actionError, setActionError] = useState(null);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+  // Ownership (#644) is a property of the campaign, not a role: the owner may
+  // be a player. It gates the campaign-level decisions — roles, archive,
+  // delete, transfer — and grants no GM content, so nothing that reads
+  // `isGm` for content should ever read this as well.
+  const isOwner = Boolean(campaign?.is_owner);
+  const ownerId = campaign?.owner?.id ?? null;
+  // "GM or owner", the backend's `can_manage_membership`: invites, the
+  // approval toggle, join requests, adding a member by name.
+  const canManageMembership = isGm || isOwner;
+  // Read from the member list once it has loaded, so a role change on this
+  // page moves the no-GM banner without another round trip.
+  const hasGm = members.length > 0
+    ? members.some((m) => m.role === "gm")
+    : campaign?.has_gm !== false;
+  const [ownershipOffer, setOwnershipOffer] = useState(null);
+  const [roleBusyFor, setRoleBusyFor] = useState(null);
   // Members by id, so the content-pack panel can name whoever imported a pack:
   // the pack API returns `imported_by` as a bare uuid (#553).
   const memberNames = Object.fromEntries(
@@ -384,8 +403,7 @@ export default function CampaignDetail() {
   const [activatingCharacterId, setActivatingCharacterId] = useState(null);
   const [deletingCharacterId, setDeletingCharacterId]     = useState(null);
   // People waiting for approval (#643). Fetched for anyone who may manage
-  // membership, which the UI approximates as the GM: the backend's rule is
-  // "GM or owner", and #644 widens this check when ownership exists.
+  // membership — the GM or, since #644, the owner even as a player.
   const [joinRequests, setJoinRequests] = useState([]);
   const [joinRequestBusy, setJoinRequestBusy] = useState(null);
 
@@ -557,19 +575,39 @@ export default function CampaignDetail() {
   useEffect(() => {
     if (!isGm) {
       setUnlinkedMembers([]);
-      setJoinRequests([]);
       setIncludeTranscriptSearch(false);
+      return;
+    }
+    const controller = new AbortController();
+    fetchUnlinkedMembers(id, { signal: controller.signal })
+      .then(setUnlinkedMembers)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [id, isGm]);
+
+  useEffect(() => {
+    if (!canManageMembership) {
+      setJoinRequests([]);
       return;
     }
     const controller = new AbortController();
     listJoinRequests(id, { signal: controller.signal })
       .then((rows) => setJoinRequests(rows ?? []))
       .catch(() => {});
-    fetchUnlinkedMembers(id, { signal: controller.signal })
-      .then(setUnlinkedMembers)
-      .catch(() => {});
     return () => controller.abort();
-  }, [id, isGm]);
+  }, [id, canManageMembership]);
+
+  // A pending ownership offer (#644). The backend answers null for anyone who
+  // is neither the owner nor the recipient, so every member can ask. Re-read
+  // when the owner changes, since the old answer was about the old owner.
+  useEffect(() => {
+    if (!ownerId) return undefined;
+    const controller = new AbortController();
+    fetchOwnershipOffer(id, { signal: controller.signal })
+      .then((offer) => setOwnershipOffer(offer ?? null))
+      .catch(() => setOwnershipOffer(null));
+    return () => controller.abort();
+  }, [id, ownerId]);
 
   // Game system registry (#135) — only GMs can link/edit it or see the nudge.
   useEffect(() => {
@@ -1068,6 +1106,36 @@ export default function CampaignDetail() {
     }
   };
 
+  // Owner only (#644). The member list is updated in place, which is also what
+  // moves the no-GM banner: `hasGm` is read from it.
+  const handleRoleChange = async (member, role) => {
+    const verb = role === "gm" ? "Make" : "Remove";
+    const what = role === "gm"
+      ? `${member.display_name} a GM`
+      : `the GM role from ${member.display_name}`;
+    if (!confirm(`${verb} ${what}?`)) return;
+    setRoleBusyFor(member.user_id);
+    try {
+      const updated = await setMemberRole(id, member.user_id, role);
+      setMembers((prev) =>
+        prev.map((m) => (m.user_id === member.user_id ? { ...m, ...(updated ?? { role }) } : m)),
+      );
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setRoleBusyFor(null);
+    }
+  };
+
+  // Who may remove whom (#644): nobody removes the owner or themselves; the
+  // owner removes anyone else; a GM removes players only, because removing a
+  // GM also takes their role and roles are the owner's call.
+  const canRemoveMember = (m) => {
+    if (m.user_id === user?.id || m.user_id === ownerId) return false;
+    if (isOwner) return true;
+    return isGm && m.role !== "gm";
+  };
+
   const handleRemoveMember = async (memberId, displayName) => {
     if (!confirm(`Remove ${displayName} from this campaign?`)) return;
     try {
@@ -1456,7 +1524,8 @@ export default function CampaignDetail() {
   const upcomingSessions  = sessions.filter((s) => s.status === "proposed" || s.status === "confirmed" || s.status === "in_progress");
   const completedSessions = sessions.filter((s) => s.status === "completed");
   const cancelledSessions = sessions.filter((s) => s.status === "cancelled");
-  const canRestoreArchivedCampaign = Boolean(user?.is_admin && campaign.is_archived);
+  // Un-archiving is the owner's, and an instance admin keeps it for recovery (#644).
+  const canRestoreArchivedCampaign = Boolean((isOwner || user?.is_admin) && campaign.is_archived);
   const playerCharacterEntries = loreEntries
     .filter((entry) => entry.entry_type === "player_character")
     .sort((a, b) => a.title.localeCompare(b.title));
@@ -1487,6 +1556,16 @@ export default function CampaignDetail() {
             {eraseSuccess}
           </p>
         )}
+
+        <OwnershipNotices
+          campaign={campaign}
+          currentUserId={user?.id}
+          hasGm={hasGm}
+          offer={ownershipOffer}
+          onOfferChange={setOwnershipOffer}
+          onCampaignChange={setCampaign}
+          onError={setActionError}
+        />
 
         {/* Discord notifications are going nowhere (#369).
             Deliberately here, at the top of the page, and not inside the
@@ -1539,13 +1618,14 @@ export default function CampaignDetail() {
                 <p className="mt-1 text-sm text-amber-100/80">
                   This campaign is hidden from the default active dashboard list, but its history stays available here for reference and export. Scheduled sessions stay put and stop sending reminders.
                 </p>
-                {/* Archiving is a GM action; un-archiving is not, and the
-                    banner said nothing about that — so a GM who archived by
-                    mistake had no idea who to ask (#382). The button below is
-                    only rendered for an instance admin. */}
+                {/* Name who can undo it, for everyone who cannot (#382). Since
+                    #644 that is the campaign's owner, and an instance admin
+                    for a campaign whose owner has gone. */}
                 {!canRestoreArchivedCampaign && (
                   <p className="mt-1 text-sm text-amber-100/80">
-                    Restoring it takes an instance administrator — ask whoever runs this Quest Board.
+                    Restoring it takes the campaign&apos;s owner
+                    {campaign.owner?.display_name ? `, ${campaign.owner.display_name}` : ""}, or
+                    an instance administrator.
                   </p>
                 )}
                 {campaign.archived_at && (
@@ -1655,6 +1735,12 @@ export default function CampaignDetail() {
                         >
                           {exportingCampaign ? "Exporting…" : "Export"}
                         </button>
+                      </>
+                    )}
+                    {/* The campaign's lifecycle is the owner's, not every GM's
+                        (#644) — and the owner may be a player. */}
+                    {isOwner && (
+                      <>
                         {!campaign.is_archived && (
                           <button
                             onClick={handleArchiveCampaign}
@@ -1686,7 +1772,7 @@ export default function CampaignDetail() {
                             disclosure below the Archive/Delete row, nowhere
                             near the members, offering a bare code with no
                             instructions and no link. */}
-                        {isGm && (
+                        {canManageMembership && (
                           <button
                             ref={inviteSectionRef}
                             onClick={() => setShowInvite((v) => !v)}
@@ -1695,7 +1781,7 @@ export default function CampaignDetail() {
                             {showInvite ? "Hide invite" : "Invite players"}
                           </button>
                         )}
-                        {isGm && (
+                        {canManageMembership && (
                           <button
                             // "+ Add" on its own is meaningless read aloud, and
                             // the milestone rail has a button by the same name.
@@ -1706,7 +1792,9 @@ export default function CampaignDetail() {
                             + Add
                           </button>
                         )}
-                        {!isGm && (
+                        {/* Anyone but the owner can leave — the last GM too,
+                            since #644. The owner transfers first. */}
+                        {!isOwner && (
                           <button
                             onClick={handleLeaveCampaign}
                             className="text-xs text-red-500 hover:text-red-400 transition"
@@ -1717,7 +1805,19 @@ export default function CampaignDetail() {
                       </div>
                     </div>
 
-                    {isGm && showInvite && (
+                    {isOwner && (
+                      <div className="mb-2">
+                        <TransferOwnership
+                          campaign={campaign}
+                          members={members}
+                          offer={ownershipOffer}
+                          onOfferChange={setOwnershipOffer}
+                          onError={setActionError}
+                        />
+                      </div>
+                    )}
+
+                    {canManageMembership && showInvite && (
                       <div className="mb-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950/40 p-3">
                         <InvitePanel
                           campaignId={id}
@@ -1730,7 +1830,7 @@ export default function CampaignDetail() {
                     {/* Waiting for approval (#643). Not members: they are listed
                         apart, above the members, and nothing about the campaign
                         is visible to them until someone presses Approve. */}
-                    {isGm && joinRequests.length > 0 && (
+                    {canManageMembership && joinRequests.length > 0 && (
                       <div className="mb-3 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 p-2">
                         <p className="mb-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
                           Waiting for approval ({joinRequests.length})
@@ -1766,8 +1866,8 @@ export default function CampaignDetail() {
                       </div>
                     )}
 
-                    {/* Add member search (GM only) */}
-                    {isGm && showAddMember && (
+                    {/* Add member search (GM or owner) */}
+                    {canManageMembership && showAddMember && (
                       <div className="mb-2">
                         <input
                           type="text"
@@ -1833,6 +1933,14 @@ export default function CampaignDetail() {
                               }`}>
                                 {m.role === "gm" ? "GM" : "Player"}
                               </span>
+                              {m.user_id === ownerId && (
+                                <span
+                                  data-testid="owner-badge"
+                                  className="rounded-full border border-indigo-800 px-2 py-0.5 text-xs font-medium text-indigo-300 shrink-0"
+                                >
+                                  Owner
+                                </span>
+                              )}
                               <span className="text-sm">{m.display_name}</span>
                               {m.user_id === user?.id && (
                                 <span className="text-xs text-gray-500 dark:text-gray-600">(you)</span>
@@ -1971,21 +2079,31 @@ export default function CampaignDetail() {
                                   </button>
                                 </>
                               )}
+                              {/* Roles are the owner's to set (#644), their own included. */}
+                              {isOwner && (
+                                <button
+                                  onClick={() => handleRoleChange(m, m.role === "gm" ? "player" : "gm")}
+                                  disabled={roleBusyFor === m.user_id}
+                                  className="text-xs text-amber-500/90 hover:text-amber-400 transition disabled:opacity-50"
+                                >
+                                  {m.role === "gm" ? "Remove GM" : "Make GM"}
+                                </button>
+                              )}
                               {isGm && m.user_id !== user?.id && (
-                                <>
-                                  <button
-                                    onClick={() => startEraseMember(m)}
-                                    className="text-xs text-red-500/80 dark:text-red-500/70 hover:text-red-400 transition"
-                                  >
-                                    Erase recordings
-                                  </button>
-                                  <button
-                                    onClick={() => handleRemoveMember(m.user_id, m.display_name)}
-                                    className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
-                                  >
-                                    Remove
-                                  </button>
-                                </>
+                                <button
+                                  onClick={() => startEraseMember(m)}
+                                  className="text-xs text-red-500/80 dark:text-red-500/70 hover:text-red-400 transition"
+                                >
+                                  Erase recordings
+                                </button>
+                              )}
+                              {canRemoveMember(m) && (
+                                <button
+                                  onClick={() => handleRemoveMember(m.user_id, m.display_name)}
+                                  className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
+                                >
+                                  Remove
+                                </button>
                               )}
                             </div>
 

@@ -891,11 +891,25 @@ export default function Profile() {
               />
             </div>
 
+            {/* Ownership blocks deletion since #644, not being the only GM: a
+                campaign may be left without a GM, never without an owner. Each
+                one links to its page, where "Transfer ownership…" lives. */}
             {blockingCampaigns && blockingCampaigns.length > 0 ? (
-              <p className="text-sm text-red-400">
-                You're the sole GM of: {blockingCampaigns.map((c) => c.name).join(", ")} —
-                transfer GM or delete those campaigns first.
-              </p>
+              <div className="text-sm text-red-400" data-testid="owned-campaigns-block">
+                <p>You own these campaigns. Transfer ownership of each to another member first:</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {blockingCampaigns.map((c) => (
+                    <li key={c.id}>
+                      <Link to={`/campaigns/${c.id}`} className="underline hover:text-red-300">
+                        {c.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs text-red-300/80">
+                  The new owner has to accept. A campaign in the trash needs restoring first.
+                </p>
+              </div>
             ) : (
               deleteError && <p className="text-sm text-red-400">{deleteError}</p>
             )}

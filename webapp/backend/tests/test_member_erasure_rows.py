@@ -58,7 +58,7 @@ async def _seed(db, *, rows, with_discord=True, transcript=None):
     db.add_all([gm, member])
     await db.flush()
 
-    campaign = Campaign(name=f"Rows Campaign {suffix}")
+    campaign = Campaign(name=f"Rows Campaign {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     db.add_all(
@@ -320,7 +320,7 @@ async def test_row_derived_holds_and_ranges_survive_for_an_overlapping_session(d
     db.add_all([gm, member])
     await db.flush()
 
-    campaign = Campaign(name=f"Overlap Campaign {suffix}")
+    campaign = Campaign(name=f"Overlap Campaign {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     db.add_all(

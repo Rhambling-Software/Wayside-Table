@@ -59,7 +59,7 @@ async def _seed_two_alexes(
     db.add_all([gm, leaver, stayer])
     await db.flush()
 
-    campaign = Campaign(name=f"Two Alexes {suffix}")
+    campaign = Campaign(name=f"Two Alexes {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     db.add_all(
@@ -161,7 +161,7 @@ async def test_the_members_own_name_does_not_make_itself_ambiguous(db):
     )
     db.add(user)
     await db.flush()
-    campaign = Campaign(name=f"Solo Campaign {suffix}")
+    campaign = Campaign(name=f"Solo Campaign {suffix}", owner_id=user.id)
     db.add(campaign)
     await db.flush()
     db.add(
