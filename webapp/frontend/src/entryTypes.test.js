@@ -1,9 +1,7 @@
 import {
-  ENTRY_TYPES,
   ENTRY_TYPE_LABELS,
   ENTRY_TYPE_PLURAL_LABELS,
   ENTRY_TYPE_COLOURS,
-  entryTypeLabel,
 } from "./entryTypes.js";
 
 describe("entryTypes", () => {
@@ -18,7 +16,6 @@ describe("entryTypes", () => {
 
     expect(pluralKeys).toEqual(labelKeys);
     expect(colourKeys).toEqual(labelKeys);
-    expect(ENTRY_TYPES).toEqual(labelKeys);
   });
 
   it("has no duplicate or blank keys or values in any map", () => {
@@ -30,16 +27,5 @@ describe("entryTypes", () => {
         expect(String(value).trim()).not.toBe("");
       }
     }
-  });
-
-  describe("entryTypeLabel", () => {
-    it("returns the singular label for a known type", () => {
-      expect(entryTypeLabel("npc")).toBe("NPC");
-      expect(entryTypeLabel("player_character")).toBe("Player Character");
-    });
-
-    it("falls back to the raw type for one it doesn't know, rather than throwing", () => {
-      expect(entryTypeLabel("some_future_type")).toBe("some_future_type");
-    });
   });
 });

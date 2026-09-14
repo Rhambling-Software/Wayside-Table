@@ -74,9 +74,3 @@ export const ENTRY_TYPE_COLOURS = {
  * the labels.
  */
 export const ENTRY_TYPES = Object.keys(ENTRY_TYPE_LABELS);
-
-/**
- * The label for an entry type, falling back to the type itself. A type added
- * to the backend before this map knows about it should read oddly, not throw.
- */
-export const entryTypeLabel = (type) => ENTRY_TYPE_LABELS[type] ?? type;
