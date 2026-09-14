@@ -10,7 +10,47 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Every campaign now has an owner, and GMs can be appointed and can
+  step down** (#644). "GM" used to mean both *runs the game* and *is
+  responsible for the campaign*, which left nobody able to make someone a GM, a
+  GM who quit the group stuck in it, and account deletion telling a sole GM to
+  "transfer GM" with no way to. The **owner** is now a property of the campaign,
+  marked **Owner** in the member list. They can be a GM or a player — the
+  person who organises the group can own it — and owning shows them nothing a
+  player cannot see: no prep notes, GM notes or GM transcript views. The owner
+  sets roles with **Make GM** / **Remove GM**, themselves included, and hands
+  the campaign on with **Transfer ownership…**: the other member sees the offer
+  on the campaign page and has seven days to **Accept** or **Decline**, and
+  nothing changes until they accept. The owner, like a GM, can manage invites
+  and approve join requests. An instance administrator can reassign ownership
+  to another member when an owner has disappeared (API only for now,
+  `PUT /api/admin/campaigns/{id}/owner`).
+
 **Changed**
+
+- **[webapp] Only a campaign's owner can now archive, delete, un-archive or
+  restore it, or change anyone's role** (#644). Any GM could archive or delete
+  a campaign before, and only an instance administrator could un-archive one;
+  now all four belong to the owner, and administrators keep un-archive and
+  restore-from-trash for recovery. GMs keep everything else — sessions,
+  recording, the wiki, invites, characters — and can remove players, but not
+  another GM and not the owner. **When you upgrade, each existing campaign is
+  owned by its earliest-joined GM**, which for nearly every campaign is its only
+  GM; co-GMs of an imported campaign should check who that turned out to be. If
+  your database somehow holds a campaign with no GM at all, the upgrade stops
+  and names it, rather than guessing an owner: add a GM to it and upgrade again.
+
+- **[webapp] A GM can now step down, even the last one** (#644). The last GM
+  could neither leave nor be removed. Now they can leave, or the owner can take
+  the role away, and the campaign simply has no GM until the owner appoints one
+  — the owner sees "This campaign has no GM" at the top of the page, and
+  anything that needs a GM is unavailable meanwhile. The owner is the one member
+  who cannot leave or be removed; they transfer ownership first. Deleting your
+  account is now refused while you **own** a campaign, trashed ones included,
+  and no longer while you are merely its only GM; the profile page lists each
+  owned campaign with a link to it.
 
 - **[webapp] Invite links now expire, can run out, and can be revoked — and
   every existing invite link stops working 7 days after you upgrade** (#643).
@@ -42,6 +82,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+
+- **[webapp] A campaign's spoken language setting sticks** (#419). The campaign
+  page always read it back as "Detect automatically", whatever had been saved,
+  so saving the edit form for any other reason quietly put it back to detect —
+  and a group that had set its language got the auto-detection it had opted
+  out of. The setting was stored correctly; it was simply never sent back to
+  the page.
 
 - **[webapp] Signing up works again on an instance with `INVITE_CODE` set**
   (#643). When the login page lost its invite-code box, the check behind it

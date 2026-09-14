@@ -16,7 +16,44 @@ all that is required. The game system is optional — if you type something Ques
 Board recognises, it offers to link it to its built-in system, which is what
 lets it read stat blocks later. You can link or unlink that at any time.
 
-You are the GM of anything you create.
+You are the GM of anything you create, and its **owner**.
+
+### Owner and GM are different jobs
+
+The **GM** runs the game: sessions, recording, the wiki, invites, characters.
+A campaign can have more than one.
+
+The **owner** is the one person responsible for the campaign. There is exactly
+one, marked **Owner** in the member list, and only they can:
+
+- make someone a GM, or take the GM role away (**Make GM** / **Remove GM** in
+  the member list)
+- archive the campaign, and restore it from the archive
+- delete it, and bring it back from the Deleted list
+- hand ownership to someone else
+
+The owner does not have to be a GM. A player can own the campaign — say, the
+one who organises the group — and still sees exactly what every other player
+sees: owning it does not show them your prep notes, GM notes or the GM's view
+of transcripts. What the owner does get, along with the GMs, is managing who
+joins: invite links, the approval setting, and approving join requests.
+
+**Handing it over.** **Transfer ownership…** in the member list offers the
+campaign to another member. Nothing changes until they accept: they see the
+offer at the top of the campaign page with **Accept** and **Decline**, and you
+see it waiting, with **Cancel offer**. An unanswered offer expires after seven
+days. Only one offer can be open at a time. If the owner has disappeared, an
+instance administrator can reassign ownership to another member.
+
+The owner cannot leave the campaign or be removed from it while they own it —
+transfer first. A GM can remove players, but not the owner and not another GM
+(taking someone's GM role away is the owner's call).
+
+**A campaign with no GM.** A GM can step down, including the last one — by
+leaving, or by the owner removing their GM role. Then nothing that needs a GM
+works (scheduling, for one) until the owner appoints someone. The owner sees
+**This campaign has no GM** at the top of the page; they can make any member
+GM, themselves included.
 
 A brand-new campaign shows a short **Getting this campaign going** card with
 four things to do. Each one takes you to the control that does it. Dismiss it
@@ -193,13 +230,17 @@ table knows that before you press start.
 ## 9. Housekeeping
 
 - **Export** downloads the whole campaign as a zip. **Import**, on the
-  dashboard, brings one back — you become its GM, and members who are not on
-  this instance come in as stubs you can assign to real accounts.
-- **Archive** hides a finished campaign from the active list and stops it
-  accepting new members. Everything stays readable, and you can restore it.
-- **Delete** is soft: the campaign goes to a Deleted list on your dashboard and
-  is restorable until it is purged. It asks you to type the campaign's name
-  first, because it takes every session, transcript and wiki entry with it.
+  dashboard, brings one back — you become its owner and its GM, and members who
+  are not on this instance come in as stubs you can assign to real accounts.
+- **Archive** (owner only) hides a finished campaign from the active list and
+  stops it accepting new members. Everything stays readable, and the owner can
+  restore it.
+- **Delete** (owner only) is soft: the campaign goes to a Deleted list on the
+  owner's dashboard and is restorable until it is purged. It asks you to type
+  the campaign's name first, because it takes every session, transcript and
+  wiki entry with it.
+- **Deleting your account** is refused while you own a campaign. Transfer
+  ownership of each one first; being the only GM does not block it.
 - **Retention** settings per campaign control how long audio and transcripts are
   kept.
 

@@ -339,13 +339,19 @@ async def test_archive_campaign_marks_campaign_archived(
     assert data["archived_at"] is not None
 
 
-async def test_restore_campaign_requires_admin(
+async def test_the_owner_can_restore_their_archived_campaign(
     gm_client: AsyncClient,
     campaign: Campaign,
 ):
+    """Un-archive was admin-only until #644; the owner has it now.
+
+    `gm_user` owns the `campaign` fixture. That a GM who is *not* the owner is
+    still refused is pinned in `test_campaign_ownership.py`.
+    """
     await gm_client.post(f"/api/campaigns/{campaign.id}/archive")
     resp = await gm_client.post(f"/api/campaigns/{campaign.id}/restore")
-    assert resp.status_code == 403
+    assert resp.status_code == 200
+    assert resp.json()["is_archived"] is False
 
 
 async def test_admin_can_restore_archived_campaign(
@@ -2658,7 +2664,7 @@ def test_the_heard_as_stub_migration_is_on_the_one_chain():
 
     What stays true as migrations land: exactly one head, and this migration is
     still on the way to it. The current tip is pinned by
-    ``tests/test_campaign_invites.py``.
+    ``tests/test_campaign_ownership.py``.
     """
     scripts = _alembic_scripts()
     heads = list(scripts.get_heads())

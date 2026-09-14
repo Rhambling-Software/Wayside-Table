@@ -139,6 +139,59 @@ async def require_gm(
     return current_user
 
 
+def is_campaign_owner(campaign: Campaign | None, user: User) -> bool:
+    """Whether *user* owns *campaign* (#644). The one comparison every owner gate uses."""
+    return campaign is not None and campaign.owner_id == user.id
+
+
+async def require_owner(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Require the current user to own the campaign (#644).
+
+    Deliberately **not** "GM or owner", and deliberately not implied by
+    `require_gm`: the owner may be a player, and a GM who is not the owner must
+    be refused. Guards what the campaign's accountable account decides — roles,
+    archive, trash, transferring ownership — and nothing that reads content, so
+    an owner who is a player still gets 403 from every `require_gm` route.
+
+    No separate membership query: the owner is always a member, because
+    ownership can only be offered to, accepted by, or reassigned to a member,
+    and the owner can neither leave nor be removed.
+    """
+    await _reject_if_trashed(db, campaign_id)
+    campaign = await db.get(Campaign, campaign_id)
+    if not is_campaign_owner(campaign, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the campaign's owner can do this",
+        )
+    return current_user
+
+
+async def require_owner_or_admin(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """`require_owner`, but an instance admin also passes (#644).
+
+    Only for un-archive. It was admin-only before #644, as the way back for a
+    GM who archived by mistake (#382); the owner gains it and admins keep it,
+    for a campaign whose owner has disappeared.
+    """
+    await _reject_if_trashed(db, campaign_id)
+    campaign = await db.get(Campaign, campaign_id)
+    if not (current_user.is_admin or is_campaign_owner(campaign, current_user)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the campaign's owner or an instance admin can do this",
+        )
+    return current_user
+
+
 async def require_membership_manager(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
@@ -146,10 +199,9 @@ async def require_membership_manager(
 ) -> Campaign:
     """Require someone who may decide who joins the campaign (#643).
 
-    Invites, the approval toggle and join requests use this rather than
-    `require_gm`, because the rule is "GM or owner" and ownership (#644) is
-    coming: `invite_service.can_manage_membership` is the one place that rule
-    lives, so #644 changes it there and every one of these routes follows.
+    Invites, the approval toggle, join requests and adding a member by name use
+    this rather than `require_gm`, because the rule is "GM or owner" (#644):
+    `invite_service.can_manage_membership` is the one place that rule lives.
 
     Returns the campaign, which every caller needs next.
     """
@@ -162,7 +214,7 @@ async def require_membership_manager(
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only this campaign's GM can manage who joins",
+            detail="Only this campaign's GM or owner can manage who joins",
         )
     return campaign
 

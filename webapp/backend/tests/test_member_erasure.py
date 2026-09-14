@@ -64,7 +64,7 @@ async def _seed(db, *, with_discord=True):
     db.add_all([gm, member])
     await db.flush()
 
-    campaign = Campaign(name=f"Erase Campaign {suffix}")
+    campaign = Campaign(name=f"Erase Campaign {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     db.add_all(

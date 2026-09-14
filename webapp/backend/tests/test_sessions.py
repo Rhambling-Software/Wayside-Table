@@ -1285,7 +1285,7 @@ def test_the_processing_started_at_migration_is_on_the_one_chain():
 
     What stays true as migrations land: exactly one head, and this migration is
     still on the way to it. The current tip is pinned by
-    ``tests/test_campaign_invites.py``.
+    ``tests/test_campaign_ownership.py``.
     """
     scripts = _alembic_scripts()
     heads = list(scripts.get_heads())

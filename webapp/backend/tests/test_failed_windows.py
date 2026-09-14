@@ -780,7 +780,7 @@ async def _session_row(db):
     )
     db.add(gm)
     await db.flush()
-    campaign = Campaign(name=f"Windows Campaign {suffix}")
+    campaign = Campaign(name=f"Windows Campaign {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     session = Session(

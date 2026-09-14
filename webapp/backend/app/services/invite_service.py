@@ -15,8 +15,8 @@ names a campaign they may not be entitled to know about.
 
 **"GM or owner."** Managing who joins — issuing and revoking invites, the
 approval toggle, approving and declining requests — is decided by
-``can_manage_membership`` and nothing else, so campaign ownership (#644) only
-has to fill in the owner half there.
+``can_manage_membership`` and nothing else; campaign ownership (#644) filled in
+the owner half there.
 """
 
 from __future__ import annotations
@@ -212,13 +212,16 @@ async def can_manage_membership(
     toggle, and approving or declining join requests. Every one of those checks
     this function and nothing else.
 
-    Today that is the campaign's GMs. **Campaign ownership (#644) fills in the
-    other half here**: once campaigns carry an owner, the owner may manage
-    membership too, even while they are only a player, because membership is
-    part of what they are accountable for. A campaign with no GM (which #644
-    allows) then still has someone who can approve a waiting request.
+    The campaign's GMs, and its **owner** (#644) — even while the owner is only
+    a player, because membership is part of what they are accountable for. That
+    is also what keeps a campaign with no GM (which #644 allows) from stranding
+    a waiting request: the owner can still approve it.
+
+    Membership only. This grants the owner nothing that reads campaign content;
+    those routes stay on `require_gm`.
     """
-    # Owner half (#644): `if campaign.owner_id == user.id: return True`.
+    if campaign.owner_id == user.id:
+        return True
     role = await db.scalar(
         select(CampaignMember.role).where(
             CampaignMember.campaign_id == campaign.id,

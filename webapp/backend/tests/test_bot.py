@@ -327,6 +327,7 @@ async def test_bot_session_timeslots_game_system_resolved_from_link(
     even when its free-text column disagrees (#133)."""
     c = Campaign(
         name="Linked Campaign",
+        owner_id=gm_user.id,
         game_system="some old freeform text",
         game_system_id=game_systems["pf2e"].id,
     )
@@ -416,7 +417,7 @@ async def test_bot_guild_next_session_found(
     gm_user: User,
 ):
     # Create campaign with guild_id and a confirmed session
-    c = Campaign(name="Guild Campaign", guild_id="guild-abc-123")
+    c = Campaign(name="Guild Campaign", guild_id="guild-abc-123", owner_id=gm_user.id)
     db.add(c)
     await db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
@@ -447,7 +448,9 @@ async def test_bot_guild_next_session_game_system_free_text(
     gm_user: User,
 ):
     """No free text and no link resolves to null, not an error (#133)."""
-    c = Campaign(name="Guild Campaign 2", guild_id="guild-freetext-1")
+    c = Campaign(
+        name="Guild Campaign 2", guild_id="guild-freetext-1", owner_id=gm_user.id
+    )
     db.add(c)
     await db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
@@ -477,6 +480,7 @@ async def test_bot_guild_next_session_game_system_resolved_from_link(
     overriding a stale free-text value (#133)."""
     c = Campaign(
         name="Guild Linked Campaign",
+        owner_id=gm_user.id,
         guild_id="guild-linked-1",
         game_system="freeform",
         game_system_id=game_systems["dnd5e"].id,
@@ -505,7 +509,9 @@ async def test_bot_guild_session_history(
     db: AsyncSession,
     gm_user: User,
 ):
-    c = Campaign(name="History Campaign", guild_id="guild-hist-456")
+    c = Campaign(
+        name="History Campaign", guild_id="guild-hist-456", owner_id=gm_user.id
+    )
     db.add(c)
     await db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))

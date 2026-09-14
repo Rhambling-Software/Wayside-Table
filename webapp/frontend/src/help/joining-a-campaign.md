@@ -152,7 +152,9 @@ campaign's encyclopedia that you can edit yourself.
 ## Leaving
 
 **Leave** on the campaign page removes you from a campaign. You will need a
-working invite link to come back.
+working invite link to come back. The campaign's **owner** is the one person who
+cannot leave: they transfer ownership to another member first.
 
 Deleting your Quest Board account entirely is under **Profile**. It will refuse
-if you are the only GM of a campaign — hand that over first.
+while you own a campaign — transfer ownership of it first. Being a campaign's
+only GM does not block it.

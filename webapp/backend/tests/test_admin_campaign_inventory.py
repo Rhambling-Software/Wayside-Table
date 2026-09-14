@@ -35,6 +35,7 @@ EXPECTED_KEYS = {
     "id",
     "name",
     "game_system",
+    "owner",
     "gms",
     "gm_count",
     "member_count",
@@ -62,8 +63,14 @@ async def _user(db: AsyncSession, name: str) -> User:
     return user
 
 
-async def _campaign(db: AsyncSession, name: str, **kwargs) -> Campaign:
-    c = Campaign(name=name, **kwargs)
+async def _campaign(
+    db: AsyncSession, name: str, owner: User | None = None, **kwargs
+) -> Campaign:
+    # Every campaign has an owner (#644). Tests that are not about ownership get
+    # one of their own, who joins nothing and so changes none of the counts.
+    if owner is None:
+        owner = await _user(db, f"Owner of {name}")
+    c = Campaign(name=name, owner_id=owner.id, **kwargs)
     db.add(c)
     await db.flush()
     return c
@@ -418,6 +425,34 @@ async def test_response_carries_no_campaign_content(
         "share-me",
     ):
         assert secret not in serialised
+
+
+async def test_the_owner_is_listed_even_when_they_are_not_a_gm(
+    admin_client: AsyncClient, db: AsyncSession, gm_user: User, player_user: User
+):
+    """Who is accountable, not only who runs it (#644).
+
+    A player can own a campaign, so reading the owner off ``gms`` would name
+    the wrong person for a support request, and a campaign with no GM would
+    appear to belong to nobody.
+    """
+    owned = await _campaign(db, "Player Owned", owner=player_user)
+    await _join(db, owned, gm_user, MemberRole.gm)
+    await _join(db, owned, player_user, MemberRole.player)
+    no_gm = await _campaign(db, "Nobody Runs It", owner=player_user)
+    await _join(db, no_gm, player_user, MemberRole.player)
+
+    resp = await admin_client.get("/api/admin/campaigns")
+
+    rows = _by_name(resp.json())
+    assert rows["Player Owned"]["owner"] == {
+        "id": str(player_user.id),
+        "display_name": "Test Player",
+    }
+    assert rows["Player Owned"]["gms"][0]["id"] == str(gm_user.id)
+    assert rows["Nobody Runs It"]["gm_count"] == 0
+    assert rows["Nobody Runs It"]["gms"] == []
+    assert rows["Nobody Runs It"]["owner"]["id"] == str(player_user.id)
 
 
 async def test_empty_instance_returns_an_empty_list(admin_client: AsyncClient):

@@ -100,7 +100,7 @@ async def _completed_session(db: AsyncSession):
     )
     db.add(gm)
     await db.flush()
-    campaign = Campaign(name=f"Gaps Campaign {suffix}")
+    campaign = Campaign(name=f"Gaps Campaign {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     session = Session(

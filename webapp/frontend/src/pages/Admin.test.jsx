@@ -223,8 +223,8 @@ describe("Admin", () => {
     });
   });
 
-  it("shows the sole-GM blocking message on a 409 and keeps the row", async () => {
-    const err = new Error("You are the only GM of one or more campaigns.");
+  it("shows the owned-campaigns blocking message on a 409 and keeps the row", async () => {
+    const err = new Error("You own one or more campaigns.");
     err.status = 409;
     err.body = { campaigns: [{ id: "camp-1", name: "Lost Mines" }] };
     authApi.adminDeleteUser.mockRejectedValue(err);
@@ -237,7 +237,7 @@ describe("Admin", () => {
     await user.type(screen.getByLabelText("Type user name to confirm deletion"), "Alice");
     await user.click(screen.getByRole("button", { name: "Delete permanently" }));
 
-    expect(await screen.findByText(/sole GM of: Lost Mines/)).toBeInTheDocument();
+    expect(await screen.findByText(/They own: Lost Mines/)).toBeInTheDocument();
     expect(screen.getByText("alice@example.com")).toBeInTheDocument();
   });
 

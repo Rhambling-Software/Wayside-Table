@@ -236,6 +236,7 @@ users
 campaigns
   ├── id (UUID PK)
   ├── name, game_system, description (TEXT)
+  ├── owner_id (UUID FK → users, RESTRICT, NOT NULL) ← always a member; not a role (#644)
   ├── discord_webhook_url (TEXT nullable)
   ├── join_requires_approval (BOOLEAN)          ← invite use queues a join request (#643)
   ├── guild_id (TEXT nullable)                  ← Discord server ID for bot routing
@@ -274,7 +275,24 @@ campaign_join_requests            ← waiting for approval; NOT a campaign_membe
   ├── campaign_id, user_id (UUID FKs, CASCADE; unique together)
   ├── invite_id (UUID FK → campaign_invites, SET NULL)
   └── created_at (TIMESTAMPTZ)
+
+campaign_ownership_offers         ← transfer needs the recipient's acceptance (#644)
+  ├── campaign_id, from_user_id, to_user_id (UUID FKs, CASCADE)
+  ├── created_at, expires_at (TIMESTAMPTZ) ← 7 days; expiry is lazy, resolved on read
+  ├── resolved_at (TIMESTAMPTZ nullable)
+  └── outcome (TEXT CHECK: accepted | declined | cancelled | expired)
+                                    partial unique index: one open offer per campaign
 ```
+
+**Owner and GM (#644).** `campaign_members.role` says who runs the game;
+`campaigns.owner_id` says who is responsible for the campaign. The owner is
+always a member, as a GM or a player, and owning grants **no content access**.
+Owner-only (`require_owner`): setting roles, archive, trash, untrash, transfer;
+un-archive is `require_owner_or_admin`. Membership management (invites, join
+approval, adding members) is "GM or owner", decided by
+`invite_service.can_manage_membership`. A campaign may have no GM; it can never
+have no owner — the owner cannot leave or be removed, and account deletion is
+refused while the user owns a campaign.
 
 Every way into a campaign by invite — the dashboard Join box, `/join/<code>`,
 and signing up through one — goes through `invite_service.redeem_invite`, which
@@ -480,7 +498,7 @@ Whisper and LLM configuration belongs entirely to the backend (Admin → Bot Set
 | Session management | Server-side Redis sessions, opaque cookie |
 | CSRF | SameSite=Lax cookie + state parameter in OIDC flow |
 | PKCE replay | Atomic `GETDEL` — state token consumed in a single Redis command |
-| Authorisation | FastAPI dependency chain checks campaign membership / GM role per request |
+| Authorisation | FastAPI dependency chain checks campaign membership / GM role / campaign ownership (#644) per request |
 | Bot authentication | `X-Bot-Key` header + `secrets.compare_digest` (both directions) |
 | Bot key storage | Stored in `app_settings` via `settings_service`; rotatable without redeploy |
 | Invite code comparison | `hmac.compare_digest` — constant-time, prevents timing attacks |

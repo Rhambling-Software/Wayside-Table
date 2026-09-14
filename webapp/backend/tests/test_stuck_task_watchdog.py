@@ -47,7 +47,7 @@ async def _seed(db, **session_kwargs):
     )
     db.add(user)
     await db.flush()
-    campaign = Campaign(name=f"Watchdog Campaign {suffix}")
+    campaign = Campaign(name=f"Watchdog Campaign {suffix}", owner_id=user.id)
     db.add(campaign)
     await db.flush()
     db.add(CampaignMember(campaign_id=campaign.id, user_id=user.id, role=MemberRole.gm))

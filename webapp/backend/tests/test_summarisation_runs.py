@@ -56,7 +56,7 @@ async def _session(db):
     )
     db.add(gm)
     await db.flush()
-    campaign = Campaign(name=f"Beats Campaign {suffix}")
+    campaign = Campaign(name=f"Beats Campaign {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     session = Session(

@@ -95,7 +95,7 @@ async def test_lore_consolidate_finds_match_rows_written_by_helper(engine):
         )
         db.add(gm)
         await db.flush()
-        campaign = Campaign(name=f"Lore Campaign {suffix}")
+        campaign = Campaign(name=f"Lore Campaign {suffix}", owner_id=gm.id)
         db.add(campaign)
         await db.flush()
         session = Session(
@@ -200,7 +200,7 @@ async def _make_matching_session(db, *, match_types: tuple[str, ...]):
     )
     db.add(gm)
     await db.flush()
-    campaign = Campaign(name=f"Lore Campaign {suffix}")
+    campaign = Campaign(name=f"Lore Campaign {suffix}", owner_id=gm.id)
     db.add(campaign)
     await db.flush()
     session = Session(
@@ -376,7 +376,7 @@ async def test_clear_wiki_suggestions_deletes_pending_leaves_approved_resets_sta
         )
         db.add(gm)
         await db.flush()
-        campaign = Campaign(name=f"Lore Campaign {suffix}")
+        campaign = Campaign(name=f"Lore Campaign {suffix}", owner_id=gm.id)
         db.add(campaign)
         await db.flush()
         session = Session(
