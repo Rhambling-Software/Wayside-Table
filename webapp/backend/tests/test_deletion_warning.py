@@ -12,12 +12,10 @@ grace. What it did not add is anyone telling the GM. The countdown existed only
 on the admin recordings page, which is exactly where a GM on holiday is not.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.session import AudioProcessingStatus, Session
 from app.retention import permanent_deletion_at
@@ -26,17 +24,8 @@ from app.tasks.reminder_tasks import (
     _warn_before_audio_deletion_async,
 )
 
-
-@asynccontextmanager
-async def _same_task_session(db: AsyncSession):
-    """The task's own session would not see fixture rows — see #457."""
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db: AsyncSession):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 @pytest.fixture

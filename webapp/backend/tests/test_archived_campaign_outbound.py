@@ -25,11 +25,9 @@ SMTP harness it needs.
 
 import ast
 import inspect
-from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -53,18 +51,9 @@ from app.services import campaign_service, series_service
 
 
 # ── Harness ───────────────────────────────────────────────────────────────────
-
-
-@asynccontextmanager
-async def _yield_db(db: AsyncSession):
-    """The task's own session would not see this test's rows — see #457."""
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db: AsyncSession):
-    with patch("app.database.task_session", lambda: _yield_db(db)):
-        yield
+#
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 async def _archive(db: AsyncSession, campaign: Campaign) -> None:
@@ -120,12 +109,11 @@ async def _weekly_series(db: AsyncSession, campaign: Campaign, gm_user: User):
 async def _materialize(db: AsyncSession) -> None:
     from app.tasks.reminder_tasks import _materialize_session_series_async
 
-    with patch("app.database.task_session", lambda: _yield_db(db)):
-        await _materialize_session_series_async()
+    await _materialize_session_series_async()
 
 
 async def test_an_archived_campaigns_series_stops_materialising(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     """The hourly Beat task is where the sessions being reminded about came from."""
     await _weekly_series(db, campaign, gm_user)
@@ -137,7 +125,7 @@ async def test_an_archived_campaigns_series_stops_materialising(
 
 
 async def test_un_archiving_resumes_materialisation(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     """Archiving suppresses; it does not deactivate the series.
 
@@ -159,7 +147,7 @@ async def test_un_archiving_resumes_materialisation(
 
 
 async def test_a_trashed_campaigns_series_stops_materialising_too(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     """Same query, same argument: a campaign queued for permanent deletion
     (#405) has even less business growing new sessions, and the old code
@@ -178,7 +166,7 @@ async def test_a_trashed_campaigns_series_stops_materialising_too(
 
 
 async def test_a_session_reminder_is_not_sent_for_an_archived_campaign(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     """Sessions already materialised before the archive stop being announced.
 
@@ -218,9 +206,7 @@ async def test_a_session_reminder_is_not_sent_for_an_archived_campaign(
     quiet = await db.scalar(select(Session).where(Session.title == "Gone Quiet"))
 
     backend = MagicMock()
-    with patch("app.database.task_session", lambda: _yield_db(db)), patch(
-        "app.tasks.reminder_tasks._BACKENDS", [backend]
-    ):
+    with patch("app.tasks.reminder_tasks._BACKENDS", [backend]):
         await _poll_session_reminders_async()
 
     assert backend.send_reminder.call_count == 1, "archived campaign still posted"
@@ -237,7 +223,7 @@ async def test_a_session_reminder_is_not_sent_for_an_archived_campaign(
 
 
 async def test_an_at_risk_warning_is_not_sent_for_an_archived_campaign(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     from app.tasks.reminder_tasks import _poll_session_at_risk_async
 
@@ -260,9 +246,7 @@ async def test_an_at_risk_warning_is_not_sent_for_an_archived_campaign(
     db.add(UserAbsence(user_id=absent.id, start_date=when.date(), end_date=when.date()))
     await _archive(db, campaign)
 
-    with patch("app.database.task_session", lambda: _yield_db(db)), patch(
-        "app.tasks.reminder_tasks.publish_bot_event"
-    ) as mock_publish:
+    with patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
         await _poll_session_at_risk_async()
 
     mock_publish.assert_not_called()
@@ -275,7 +259,10 @@ async def test_an_at_risk_warning_is_not_sent_for_an_archived_campaign(
 
 
 async def test_the_vote_nudge_is_not_sent_for_an_archived_campaign(
-    db: AsyncSession, campaign_with_player: Campaign, player_user: User
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    player_user: User,
+    same_task_session,
 ):
     """The three-day nudge at vote-mode non-responders — the one vote
     notification that fires with nobody in the loop."""
@@ -298,9 +285,9 @@ async def test_the_vote_nudge_is_not_sent_for_an_archived_campaign(
     await db.flush()
     await _archive(db, campaign_with_player)
 
-    with patch("app.database.task_session", lambda: _yield_db(db)), patch(
-        "app.tasks.reminder_tasks._post_bot_notification"
-    ) as mock_post, patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
+    with patch("app.tasks.reminder_tasks._post_bot_notification") as mock_post, patch(
+        "app.tasks.reminder_tasks.publish_bot_event"
+    ) as mock_publish:
         sent = await _send_vote_nonresponders_reminder_async(str(session.id))
 
     assert sent is False
