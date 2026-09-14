@@ -15,30 +15,12 @@ import {
   applySuggestionToBody,
   applySuggestionsToBody,
 } from "../utils/wikiLinkSuggestions.js";
+import {
+  ENTRY_TYPES as LORE_TYPES,
+  ENTRY_TYPE_LABELS as TYPE_LABELS,
+} from "../entryTypes.js";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
-
-const LORE_TYPES = [
-  "player_character", "npc", "settlement", "country", "geography",
-  "organization", "deity", "business", "historical_event", "artifact",
-  "creature", "concept", "document",
-];
-
-const TYPE_LABELS = {
-  player_character: "Player Character",
-  npc:              "NPC",
-  settlement:       "Settlement",
-  country:          "Country",
-  geography:        "Geography",
-  organization:     "Organization",
-  deity:            "Deity",
-  business:         "Business",
-  historical_event: "Historical Event",
-  artifact:         "Artifact",
-  creature:         "Creature",
-  concept:          "Concept",
-  document:         "Document",
-};
 
 function makeClientId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();

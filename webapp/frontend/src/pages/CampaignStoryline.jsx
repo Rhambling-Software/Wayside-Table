@@ -17,6 +17,10 @@ import { Link, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { SUGGESTED_WIKI_UPDATES, WIKI, WIKI_HOME } from "../vocabulary.js";
 import {
+  ENTRY_TYPES as LORE_TYPES,
+  ENTRY_TYPE_LABELS as TYPE_LABELS,
+} from "../entryTypes.js";
+import {
   fetchCampaign,
   fetchMembers,
   fetchLoreEntriesPage,
@@ -37,28 +41,6 @@ import WikiSearch from "../components/WikiSearch.jsx";
  * as "there is nothing" (#375). The same sentence appears on CampaignDetail.
  */
 const PROPOSALS_ERROR = "Couldn't load suggested wiki updates.";
-
-const LORE_TYPES = [
-  "player_character", "npc", "settlement", "country", "geography",
-  "organization", "deity", "business", "historical_event", "artifact",
-  "creature", "concept", "document",
-];
-
-const TYPE_LABELS = {
-  player_character: "Player Character",
-  npc:              "NPC",
-  settlement:       "Settlement",
-  country:          "Country",
-  geography:        "Geography",
-  organization:     "Organization",
-  deity:            "Deity",
-  business:         "Business",
-  historical_event: "Historical Event",
-  artifact:         "Artifact",
-  creature:         "Creature",
-  concept:          "Concept",
-  document:         "Document",
-};
 
 // ── Sidebar section (same as WikiArticle) ─────────────────────────────────────
 
