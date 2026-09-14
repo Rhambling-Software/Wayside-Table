@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import CampaignDetail from "./CampaignDetail.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as gameSystemsApi from "../api/gameSystems.js";
+import * as invitesApi from "../api/invites.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
@@ -95,6 +96,19 @@ vi.mock("../api/contentPacks.js", () => ({
   listStarters: vi.fn(),
 }));
 
+// Invites and join requests (#643). The panel itself is covered in
+// InvitePanel.test.jsx; here the page only has to wire it up and render the
+// requests waiting for approval.
+vi.mock("../api/invites.js", () => ({
+  listCampaignInvites: vi.fn(),
+  createCampaignInvite: vi.fn(),
+  revokeCampaignInvite: vi.fn(),
+  setJoinApproval: vi.fn(),
+  listJoinRequests: vi.fn(),
+  approveJoinRequest: vi.fn(),
+  declineJoinRequest: vi.fn(),
+}));
+
 vi.mock("../api/campaigns.js", () => ({
   activateCharacter: vi.fn(),
   addMember: vi.fn(),
@@ -127,7 +141,6 @@ vi.mock("../api/campaigns.js", () => ({
   fetchSessionTitleSuggestions: vi.fn(),
   fetchTranscriptionLanguages: vi.fn(),
   leaveCampaign: vi.fn(),
-  regenerateInviteCode: vi.fn(),
   regenerateSessionTitleSuggestions: vi.fn(),
   removeMember: vi.fn(),
   restoreCampaign: vi.fn(),
@@ -141,6 +154,17 @@ vi.mock("../api/campaigns.js", () => ({
   updateNpc: vi.fn(),
 }));
 
+const LIVE_INVITE = {
+  id: "invite-1",
+  code: "ABC123",
+  label: null,
+  created_at: "2026-01-01T00:00:00Z",
+  expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+  max_uses: null,
+  use_count: 0,
+  is_live: true,
+};
+
 function buildCampaign(overrides = {}) {
   return {
     id: "campaign-1",
@@ -152,7 +176,7 @@ function buildCampaign(overrides = {}) {
     guild_id: null,
     notification_channel_id: null,
     discord_delivery_status: null,
-    invite_code: "ABC123",
+    join_requires_approval: false,
     timezone: null,
     reminder_offsets_minutes: null,
     vote_notification_mode: null,
@@ -181,8 +205,16 @@ async function renderPage(
   sessionsPage = { items: [], total: 0 },
   // #375 — the suggested-wiki-updates summary row has three states, and a
   // failed read is one of them, so the harness has to be able to fail.
-  { loreProposals = [], relProposals = [], proposalsFail = false } = {},
+  {
+    loreProposals = [],
+    relProposals = [],
+    proposalsFail = false,
+    invites = [LIVE_INVITE],
+    joinRequests = [],
+  } = {},
 ) {
+  invitesApi.listCampaignInvites.mockResolvedValue(invites);
+  invitesApi.listJoinRequests.mockResolvedValue(joinRequests);
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
   campaignsApi.fetchMembers.mockResolvedValue(members);
   campaignsApi.fetchUnlinkedMembers.mockResolvedValue([]);
@@ -1551,10 +1583,37 @@ describe("CampaignDetail - inviting players (#387)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Invite players" }));
 
-    expect(screen.getByTestId("invite-link")).toHaveTextContent(
+    expect(await screen.findByTestId("invite-link")).toHaveTextContent(
       `${window.location.origin}/join/ABC123`,
     );
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+    expect(invitesApi.listCampaignInvites).toHaveBeenCalledWith("campaign-1", expect.anything());
+  });
+
+  it("puts the approval toggle beside the links, and keeps the page's campaign in step", async () => {
+    const user = userEvent.setup();
+    invitesApi.setJoinApproval.mockResolvedValue(buildCampaign({ join_requires_approval: true }));
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(await screen.findByRole("button", { name: "Invite players" }));
+    const toggle = await screen.findByRole("checkbox", { name: /New members need my approval/ });
+    await user.click(toggle);
+
+    expect(invitesApi.setJoinApproval).toHaveBeenCalledWith("campaign-1", true);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: /New members need my approval/ }),
+      ).toBeChecked(),
+    );
+  });
+
+  it("no longer offers Regenerate", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(await screen.findByRole("button", { name: "Invite players" }));
+    await screen.findByTestId("invite-link");
+    expect(screen.queryByRole("button", { name: "Regenerate" })).not.toBeInTheDocument();
   });
 
   it("does not offer it to a player", async () => {
@@ -1575,9 +1634,80 @@ describe("CampaignDetail - inviting players (#387)", () => {
     expect(
       await screen.findByText(/No account found\. Share the invite link instead/),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("invite-link")).toHaveTextContent(
+    expect(await screen.findByTestId("invite-link")).toHaveTextContent(
       `${window.location.origin}/join/ABC123`,
     );
+  });
+});
+
+describe("CampaignDetail - join requests (#643)", () => {
+  const WAITING = [
+    {
+      id: "request-1",
+      user_id: "user-9",
+      display_name: "Sam",
+      avatar_url: null,
+      requested_at: "2026-09-13T10:00:00Z",
+      invite_label: "for Sam",
+    },
+  ];
+
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows a GM who is waiting, and through which link", async () => {
+    await renderPage({}, ONBOARDING_GM, [], [], [], undefined, { joinRequests: WAITING });
+
+    const row = await screen.findByTestId("join-request");
+    expect(within(row).getByText("Sam")).toBeInTheDocument();
+    expect(within(row).getByText("via for Sam")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for approval (1)")).toBeInTheDocument();
+  });
+
+  it("approves: the request goes and the member list is re-read", async () => {
+    const user = userEvent.setup();
+    invitesApi.approveJoinRequest.mockResolvedValue(null);
+    await renderPage({}, ONBOARDING_GM, [], [], [], undefined, { joinRequests: WAITING });
+
+    const row = await screen.findByTestId("join-request");
+    campaignsApi.fetchMembers.mockResolvedValue([
+      ...ONBOARDING_GM,
+      { user_id: "user-9", role: "player", display_name: "Sam" },
+    ]);
+    await user.click(within(row).getByRole("button", { name: "Approve" }));
+
+    expect(invitesApi.approveJoinRequest).toHaveBeenCalledWith("campaign-1", "request-1");
+    await waitFor(() => expect(screen.queryByTestId("join-request")).not.toBeInTheDocument());
+    expect(await screen.findByText("Members (2)")).toBeInTheDocument();
+  });
+
+  it("declines: the request goes and nobody is added", async () => {
+    const user = userEvent.setup();
+    invitesApi.declineJoinRequest.mockResolvedValue(null);
+    await renderPage({}, ONBOARDING_GM, [], [], [], undefined, { joinRequests: WAITING });
+
+    const row = await screen.findByTestId("join-request");
+    await user.click(within(row).getByRole("button", { name: "Decline" }));
+
+    expect(invitesApi.declineJoinRequest).toHaveBeenCalledWith("campaign-1", "request-1");
+    await waitFor(() => expect(screen.queryByTestId("join-request")).not.toBeInTheDocument());
+    expect(invitesApi.approveJoinRequest).not.toHaveBeenCalled();
+    expect(screen.getByText("Members (1)")).toBeInTheDocument();
+  });
+
+  it("neither fetches nor shows requests for a player", async () => {
+    await renderPage({}, ONBOARDING_PLAYER, [], [], [], undefined, { joinRequests: WAITING });
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByTestId("join-request")).not.toBeInTheDocument();
+    expect(invitesApi.listJoinRequests).not.toHaveBeenCalled();
   });
 });
 
@@ -1641,7 +1771,7 @@ describe("CampaignDetail - the first-run checklist (#387)", () => {
 
     await user.click(await screen.findByRole("button", { name: "Get the invite link" }));
 
-    expect(screen.getByTestId("invite-link")).toBeInTheDocument();
+    expect(await screen.findByTestId("invite-link")).toBeInTheDocument();
   });
 
   it("takes 'Set timezone' into the open edit form, at the timezone field", async () => {

@@ -105,7 +105,7 @@ Copy `.env.example` to `.env` and fill in the values. The complete reference is 
 |----------|-------------|
 | `APP_URL` | Public URL of the frontend (e.g. `http://localhost:5173` in dev) |
 | `SECRET_KEY` | Random secret — generate with `openssl rand -hex 32` |
-| `INVITE_CODE` | Optional registration gate. Leave blank for open registration |
+| `INVITE_CODE` | Optional registration gate. Leave blank for open registration. When set, a new account needs this code or a working campaign invite link (#643) |
 | `DATABASE_URL` | asyncpg connection string for FastAPI |
 | `DATABASE_MIGRATE_URL` | asyncpg connection string for Alembic (uses the privileged migrate user) |
 | `OIDC_DISCOVERY_URL` | URL of the OIDC provider's `.well-known/openid-configuration` |
@@ -364,7 +364,8 @@ There is no global state library. State is managed with React's `useState` and `
 Each resource has a dedicated file in `src/api/`:
 
 - `auth.js` — `/api/me`, `PATCH /api/me`, admin user management
-- `campaigns.js` — campaign CRUD, members, invite codes, milestones, lore entries
+- `campaigns.js` — campaign CRUD, members, joining by invite, milestones, lore entries
+- `invites.js` — the public invite preview, and a GM's invite links and join requests (#643)
 - `sessions.js` — sessions, time slots, votes, attendance, notes, audio pipeline
 - `users.js` — platform links, bot settings (admin)
 

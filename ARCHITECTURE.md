@@ -148,8 +148,11 @@ Quest Board uses OpenID Connect with PKCE. No passwords are stored.
    ├── Validates & atomically consumes PKCE state (Redis GETDEL)
    ├── Exchanges authorization code + code_verifier for tokens
    ├── Fetches user profile from provider's userinfo_endpoint
+   ├── New user + INVITE_CODE set: admitted only by the instance code, or by
+   │   the campaign invite in a /join/<code> `next` if it is redeemable now
+   │   (the user row and the invite redemption share one transaction, so a
+   │   refusal creates no account). Refusal is a 302 to /auth-error (#643)
    ├── Upserts User record in PostgreSQL (keyed on oidc_issuer + oidc_sub)
-   ├── Checks invite code gate (if INVITE_CODE env var is set)
    ├── Creates server-side session in Redis  TTL=8h sliding window
    └── Sets HttpOnly Secure SameSite=Lax cookie: qb_session=<token>
 
@@ -234,7 +237,7 @@ campaigns
   ├── id (UUID PK)
   ├── name, game_system, description (TEXT)
   ├── discord_webhook_url (TEXT nullable)
-  ├── invite_code (TEXT unique nullable)
+  ├── join_requires_approval (BOOLEAN)          ← invite use queues a join request (#643)
   ├── guild_id (TEXT nullable)                  ← Discord server ID for bot routing
   ├── notification_channel_id (TEXT nullable)   ← Discord channel for bot embeds
   ├── reminder_offsets_minutes (JSONB)          ← e.g. [10080, 1440, 60] for 7d/24h/1h
@@ -251,7 +254,34 @@ campaign_members                  ← PK is (campaign_id, user_id)
   ├── character_sheet_url (TEXT nullable)
   ├── character_sheet_notes (TEXT nullable)
   └── joined_at (TIMESTAMPTZ)
+
+campaign_invites                  ← one row per invite link a GM issued (#643)
+  ├── campaign_id (UUID FK → campaigns, CASCADE)
+  ├── code (TEXT unique)          ← plaintext on purpose: a GM re-copies live links
+  ├── label (TEXT nullable)       ← e.g. "for Sam"; never shown to the link holder
+  ├── created_by (UUID FK → users, SET NULL), created_at
+  ├── expires_at (TIMESTAMPTZ nullable)
+  ├── max_uses (INTEGER nullable) ← NULL = unlimited
+  ├── use_count (INTEGER)
+  └── revoked_at (TIMESTAMPTZ nullable)
+
+invite_redemptions                ← audit trail: who arrived through which link
+  ├── invite_id, user_id, campaign_id (UUID FKs, CASCADE)
+  ├── redeemed_at (TIMESTAMPTZ)
+  └── outcome (TEXT CHECK: joined | requested)
+
+campaign_join_requests            ← waiting for approval; NOT a campaign_members status
+  ├── campaign_id, user_id (UUID FKs, CASCADE; unique together)
+  ├── invite_id (UUID FK → campaign_invites, SET NULL)
+  └── created_at (TIMESTAMPTZ)
 ```
+
+Every way into a campaign by invite — the dashboard Join box, `/join/<code>`,
+and signing up through one — goes through `invite_service.redeem_invite`, which
+locks the invite row, refuses dead invites with one generic message, and
+consumes no use for someone already in (or already waiting). Pending requesters
+live in their own table so that no membership check anywhere can let them in
+by forgetting a status filter.
 
 ### Session tables
 

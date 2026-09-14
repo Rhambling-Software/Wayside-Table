@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -204,7 +205,61 @@ class CampaignUpdate(BaseModel):
 
 
 class JoinRequest(BaseModel):
-    invite_code: str
+    # Bounded like the `/join/<code>` pattern the login flow accepts.
+    invite_code: str = Field(min_length=1, max_length=64)
+
+
+class JoinResponse(BaseModel):
+    """What redeeming an invite did (#643).
+
+    Not a `CampaignResponse`: a person whose request is waiting for approval is
+    not a member, and must not be handed the campaign's webhook URL, share
+    token or Discord IDs. The name is safe to return — the invite preview
+    already shows it to anyone holding the code.
+    """
+
+    outcome: Literal["joined", "requested", "already_member"]
+    campaign_id: uuid.UUID
+    campaign_name: str
+
+
+class InviteCreate(BaseModel):
+    """A new invite link (#643). The UI offers 1/7/30 days and 1/5/10/unlimited uses."""
+
+    label: str | None = Field(default=None, max_length=100)
+    expires_in_days: int = Field(default=7, ge=1, le=30)
+    # None = unlimited.
+    max_uses: int | None = Field(default=None, ge=1, le=100)
+
+
+class InviteResponse(BaseModel):
+    """One invite in a GM's list."""
+
+    id: uuid.UUID
+    code: str
+    label: str | None
+    created_at: datetime
+    expires_at: datetime | None
+    max_uses: int | None
+    use_count: int
+    # False once expired or used up. Revoked invites are not listed at all.
+    is_live: bool
+
+
+class JoinApprovalUpdate(BaseModel):
+    join_requires_approval: bool
+
+
+class JoinRequestResponse(BaseModel):
+    """A pending join request, for the member list's Approve / Decline row."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    display_name: str
+    avatar_url: str | None
+    requested_at: datetime
+    # The label of the invite they used, if it had one and still exists.
+    invite_label: str | None
 
 
 class AddMemberRequest(BaseModel):
@@ -272,7 +327,8 @@ class CampaignResponse(BaseModel):
     # visible to every member, not just the GM: a player wondering why the
     # reminders stopped deserves the same answer.
     discord_delivery_status: dict | None = None
-    invite_code: str | None
+    # Invites themselves are listed by `GET /campaigns/{id}/invites` (#643).
+    join_requires_approval: bool = False
     timezone: str | None
     reminder_offsets_minutes: list[int] | None
     vote_notification_mode: str | None

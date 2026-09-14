@@ -4,7 +4,6 @@ All functions take an AsyncSession and return plain Python / SQLAlchemy objects.
 HTTP concerns (status codes, HTTPException) are handled in the router layer.
 """
 
-import secrets
 import uuid
 from datetime import datetime, timezone
 
@@ -42,7 +41,7 @@ def to_campaign_response(campaign: Campaign) -> CampaignResponse:
         guild_id=campaign.guild_id,
         notification_channel_id=campaign.notification_channel_id,
         discord_delivery_status=campaign.discord_delivery_status,
-        invite_code=campaign.invite_code,
+        join_requires_approval=campaign.join_requires_approval,
         timezone=campaign.timezone,
         reminder_offsets_minutes=campaign.reminder_offsets_minutes,
         vote_notification_mode=campaign.vote_notification_mode,
@@ -101,7 +100,6 @@ async def create_campaign(
         discord_webhook_url=data.discord_webhook_url,
         timezone=data.timezone,
         reminder_offsets_minutes=data.reminder_offsets_minutes,
-        invite_code=secrets.token_urlsafe(8),
     )
     db.add(campaign)
     await db.flush()  # populate campaign.id before creating the member row
@@ -400,59 +398,6 @@ async def restore_campaign(
     return await _reload_with_game_system(db, campaign)
 
 
-async def join_campaign(
-    db: AsyncSession,
-    user: User,
-    invite_code: str,
-) -> Campaign:
-    """Add user to a campaign as a player.  Raises ValueError for invalid states."""
-    result = await db.execute(
-        select(Campaign).where(
-            Campaign.invite_code == invite_code,
-            # A trashed campaign's invite code stops working, and says the same
-            # thing an unknown code says (#405) — "this campaign was deleted"
-            # would tell a stranger holding an old link that it once existed.
-            Campaign.deleted_at.is_(None),
-        )
-    )
-    campaign = result.scalar_one_or_none()
-    if campaign is None:
-        raise ValueError("Invalid invite code")
-    if campaign.is_archived:
-        raise ValueError("This campaign is archived and cannot accept new members")
-
-    existing = await db.execute(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign.id,
-            CampaignMember.user_id == user.id,
-        )
-    )
-    if existing.scalar_one_or_none() is not None:
-        raise ValueError("You are already a member of this campaign")
-
-    db.add(
-        CampaignMember(
-            campaign_id=campaign.id,
-            user_id=user.id,
-            role=MemberRole.player,
-        )
-    )
-    await db.commit()
-    await db.refresh(campaign)
-    return await _reload_with_game_system(db, campaign)
-
-
-async def regenerate_invite_code(
-    db: AsyncSession,
-    campaign: Campaign,
-) -> Campaign:
-    """Replace the existing invite code with a fresh one, invalidating the old one."""
-    campaign.invite_code = secrets.token_urlsafe(8)
-    await db.commit()
-    await db.refresh(campaign)
-    return await _reload_with_game_system(db, campaign)
-
-
 async def add_member(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -475,6 +420,11 @@ async def add_member(
             role=MemberRole.player,
         )
     )
+    # Someone added by hand while their join request was pending (#643) is in;
+    # leaving the request would show the GM an Approve button for a member.
+    from app.services import invite_service
+
+    await invite_service.clear_join_request(db, campaign_id, user_id)
     await db.commit()
 
 

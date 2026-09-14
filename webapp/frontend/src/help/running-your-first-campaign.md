@@ -33,27 +33,42 @@ clock, labelled as the campaign's.
 
 ## 3. Invite your players
 
-**Invite players**, in the member list on the campaign page.
+**Invite players**, in the member list on the campaign page, then **New invite
+link**.
+
+Choose how long the link lasts — 1 day, 7 days or 30 days, a week unless you
+say otherwise — and how many times it can be used: once, 5, 10, or unlimited.
+You can give it a label, like "for Sam", so you can tell your links apart
+later. Nobody holding the link sees the label.
 
 You get a link that looks like `https://your-quest-board/join/xxxxxxxxx`. Paste
 it wherever your group talks. Whoever opens it sees the campaign's name, who
 invited them, and a button to join — signing in first if they need to, and
 coming straight back to the invite afterwards. They do not need an account
-before they click it.
+before they click it. A player who would rather type can paste the whole link
+under **Join** on their own dashboard.
 
-The raw code is there too, for when a link will not survive the trip. Players
-can enter it under **Join** on their own dashboard.
+Each link in the list shows how long it has left and how many of its uses are
+gone. When a link expires or runs out it stops working and says so in the list;
+anyone who opens it is told to ask you for a new one. **Revoke** stops a link
+immediately — do that if one escapes somewhere you did not intend, then make a
+new one. There is no single permanent link any more: a link pasted into a chat
+once should not stay a way into your campaign's transcripts for ever.
 
-**Regenerate** issues a new code and kills the old one. Do that if a link
-escapes somewhere you did not intend.
+**New members need my approval**, beside the links, changes what a link does.
+With it on, someone who uses a link does not join straight away. They appear in
+the member list under **Waiting for approval**, and see nothing of the campaign
+until you press **Approve**. **Decline** turns them away. Use it when a link is
+going somewhere bigger than your table, like a community server.
 
 **+ Add** next to the member list is a different thing: it searches people who
 *already* have an account on this Quest Board and adds them directly, no invite
 needed.
 
-One thing to check with whoever runs your Quest Board: some installations also
-gate *registration* behind a separate, instance-wide invite code. If yours does,
-a player who has never signed in will need that as well as the campaign link.
+Some installations gate *registration* behind an instance-wide invite code. A
+working campaign link is enough to get a new player through that gate, so you
+do not need to pass the instance code along as well — but the link has to still
+be working when they finish signing in.
 
 ## 4. Connect Discord
 

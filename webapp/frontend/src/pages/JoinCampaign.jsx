@@ -1,5 +1,5 @@
 /**
- * JoinCampaign — what a `/join/<code>` link lands on (#387).
+ * JoinCampaign — what a `/join/<code>` link lands on (#387, #643).
  *
  * Public on purpose, and outside the authenticated shell: the person most
  * likely to open one of these has no account yet, and bouncing them to a login
@@ -11,20 +11,37 @@
  *
  * The states, all of which a real link reaches:
  *
- *   loading → invalid (404) → archived → already a member → signed out → join
+ *   loading → no longer valid → requested → already a member → signed out → join
+ *
+ * **No longer valid** is one message for every dead link (#643): unknown,
+ * revoked, expired, used up, or into a campaign that is archived or deleted.
+ * The backend does not say which, so neither can this page — and a player can
+ * do the same thing about all of them, which is ask the GM for a new one.
+ *
+ * **Requested** is a campaign whose GM approves new members. Using the link
+ * queued a request rather than a membership, so there is no campaign to open
+ * yet. It is reached two ways: pressing Join here, or signing up through the
+ * link on an instance with `INVITE_CODE` set, where the callback redeems the
+ * invite itself and sends the player back with `?requested=1`. That second
+ * route is why the state does not depend on the preview: when the player took
+ * the invite's last use, the preview now says the link is dead, and "your
+ * request has been sent" is still the true answer.
  *
  * "Already a member" is checked before offering the button rather than only
- * handled as a failed join, because the most common re-click of an invite link
- * is by somebody who already used it, and "You're already in this campaign,
- * here it is" is the answer they want. The race is still handled: the backend's
- * 400 is folded into the same state.
+ * handled after a join, because the most common re-click of an invite link is
+ * by somebody who already used it, and "You're already in this campaign, here
+ * it is" is the answer they want.
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { fetchInvite } from "../api/invites.js";
 import { fetchCampaigns, joinCampaign } from "../api/campaigns.js";
+
+/** Kept in step with the backend's `DEAD_INVITE_MESSAGE`. */
+export const DEAD_INVITE_TEXT =
+  "This invite link is no longer valid. Ask your GM for a new one.";
 
 function Shell({ children }) {
   return (
@@ -36,8 +53,47 @@ function Shell({ children }) {
   );
 }
 
+function HelpFooter() {
+  return (
+    // The reader most likely to be here has never used Quest Board (#390).
+    <p className="mt-6 text-center text-xs text-gray-500">
+      New to Quest Board?{" "}
+      <Link to="/help/player" className="text-indigo-500 hover:underline">
+        What joining a campaign gets you
+      </Link>
+    </p>
+  );
+}
+
+function Requested({ campaignName }) {
+  return (
+    <Shell>
+      <h1 className="text-xl font-bold">Request sent</h1>
+      <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+        {campaignName ? (
+          <>
+            The GM of <span className="font-medium">{campaignName}</span> approves new
+            members.
+          </>
+        ) : (
+          "This campaign's GM approves new members."
+        )}{" "}
+        You&apos;ll be able to open it from your dashboard once they let you in.
+      </p>
+      <Link
+        to="/dashboard"
+        className="mt-6 block w-full rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-center text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
+      >
+        Go to your dashboard
+      </Link>
+      <HelpFooter />
+    </Shell>
+  );
+}
+
 export default function JoinCampaign() {
   const { code } = useParams();
+  const [searchParams] = useSearchParams();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
@@ -50,8 +106,12 @@ export default function JoinCampaign() {
   const loading = loadedFor !== code;
   const [error, setError] = useState(null);
   const [alreadyMember, setAlreadyMember] = useState(false);
+  const [requested, setRequested] = useState(null);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState(null);
+
+  // Arrived back from a sign-up that already redeemed the invite (#643).
+  const arrivedRequested = searchParams.get("requested") === "1" && Boolean(user);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,15 +149,17 @@ export default function JoinCampaign() {
     setJoining(true);
     setJoinError(null);
     try {
-      const campaign = await joinCampaign(code);
-      navigate(`/campaigns/${campaign.id}`);
-    } catch (e) {
-      // Two clicks, two tabs, or a stale list: the join is the authority.
-      if (/already a member/i.test(e.message ?? "")) {
+      const result = await joinCampaign(code);
+      if (result?.outcome === "requested") {
+        setRequested({ campaignName: result.campaign_name });
+      } else if (result?.outcome === "already_member") {
+        // Two clicks, two tabs, or a stale list: the join is the authority.
         setAlreadyMember(true);
       } else {
-        setJoinError(e.message);
+        navigate(`/campaigns/${result.campaign_id}`);
       }
+    } catch (e) {
+      setJoinError(e.message);
     } finally {
       setJoining(false);
     }
@@ -111,14 +173,15 @@ export default function JoinCampaign() {
     );
   }
 
+  if (requested || arrivedRequested) {
+    return <Requested campaignName={requested?.campaignName ?? invite?.campaign_name} />;
+  }
+
   if (error || !invite) {
     return (
       <Shell>
-        <h1 className="text-xl font-bold">This invite link doesn't work</h1>
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          It may have been replaced by a newer one, or the campaign may no longer
-          exist. Ask whoever sent it for a fresh link.
-        </p>
+        <h1 className="text-xl font-bold">This invite link doesn&apos;t work</h1>
+        <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{DEAD_INVITE_TEXT}</p>
         <Link
           to="/dashboard"
           className="mt-6 block w-full rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-center text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
@@ -141,12 +204,7 @@ export default function JoinCampaign() {
         {`${invite.member_count} member${invite.member_count === 1 ? "" : "s"}${invitedBy}`}
       </p>
 
-      {invite.archived ? (
-        <p className="mt-6 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
-          This campaign is archived, so it isn&apos;t taking new members right now.
-          Its GM can restore it if the group picks it back up.
-        </p>
-      ) : alreadyMember ? (
+      {alreadyMember ? (
         <>
           <p className="mt-6 text-sm text-gray-700 dark:text-gray-300">
             You&apos;re already in this campaign.
@@ -186,13 +244,7 @@ export default function JoinCampaign() {
         </>
       )}
 
-      {/* The reader most likely to be here has never used Quest Board (#390). */}
-      <p className="mt-6 text-center text-xs text-gray-500">
-        New to Quest Board?{" "}
-        <Link to="/help/player" className="text-indigo-500 hover:underline">
-          What joining a campaign gets you
-        </Link>
-      </p>
+      <HelpFooter />
     </Shell>
   );
 }

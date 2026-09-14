@@ -40,7 +40,6 @@ import {
   fetchMilestones,
   fetchUnlinkedMembers,
   leaveCampaign,
-  regenerateInviteCode,
   removeMember,
   restoreCampaign,
   testCampaignDiscord,
@@ -63,6 +62,7 @@ import CampaignAiSettings from "../components/CampaignAiSettings.jsx";
 import ContentPacks from "../components/ContentPacks.jsx";
 import FirstRunChecklist from "../components/FirstRunChecklist.jsx";
 import InvitePanel from "../components/InvitePanel.jsx";
+import { approveJoinRequest, declineJoinRequest, listJoinRequests } from "../api/invites.js";
 import {
   formatSessionTime,
   formatZoned,
@@ -383,7 +383,11 @@ export default function CampaignDetail() {
   const [characterFormError, setCharacterFormError] = useState(null);
   const [activatingCharacterId, setActivatingCharacterId] = useState(null);
   const [deletingCharacterId, setDeletingCharacterId]     = useState(null);
-  const [copied, setCopied] = useState(false);
+  // People waiting for approval (#643). Fetched for anyone who may manage
+  // membership, which the UI approximates as the GM: the backend's rule is
+  // "GM or owner", and #644 widens this check when ownership exists.
+  const [joinRequests, setJoinRequests] = useState([]);
+  const [joinRequestBusy, setJoinRequestBusy] = useState(null);
 
   // ── Erase member recordings (#118) ─────────────────────────────────────────
   const [eraseTarget, setEraseTarget]               = useState(null); // member obj or null
@@ -553,10 +557,14 @@ export default function CampaignDetail() {
   useEffect(() => {
     if (!isGm) {
       setUnlinkedMembers([]);
+      setJoinRequests([]);
       setIncludeTranscriptSearch(false);
       return;
     }
     const controller = new AbortController();
+    listJoinRequests(id, { signal: controller.signal })
+      .then((rows) => setJoinRequests(rows ?? []))
+      .catch(() => {});
     fetchUnlinkedMembers(id, { signal: controller.signal })
       .then(setUnlinkedMembers)
       .catch(() => {});
@@ -1041,20 +1049,23 @@ export default function CampaignDetail() {
     }
   };
 
-  const handleRegenerate = async () => {
-    if (!confirm("Generate a new invite code? The old one will stop working.")) return;
+  const handleJoinRequest = async (joinRequest, approve) => {
+    setJoinRequestBusy(joinRequest.id);
     try {
-      const updated = await regenerateInviteCode(id);
-      setCampaign(updated);
+      if (approve) {
+        await approveJoinRequest(id, joinRequest.id);
+        // Re-fetch rather than inventing the member row: it carries role and
+        // character fields this request does not.
+        setMembers(await fetchMembers(id));
+      } else {
+        await declineJoinRequest(id, joinRequest.id);
+      }
+      setJoinRequests((prev) => prev.filter((r) => r.id !== joinRequest.id));
     } catch (e) {
       setActionError(e.message);
+    } finally {
+      setJoinRequestBusy(null);
     }
-  };
-
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(campaign.invite_code ?? "");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleRemoveMember = async (memberId, displayName) => {
@@ -1675,7 +1686,7 @@ export default function CampaignDetail() {
                             disclosure below the Archive/Delete row, nowhere
                             near the members, offering a bare code with no
                             instructions and no link. */}
-                        {isGm && campaign.invite_code && (
+                        {isGm && (
                           <button
                             ref={inviteSectionRef}
                             onClick={() => setShowInvite((v) => !v)}
@@ -1706,9 +1717,52 @@ export default function CampaignDetail() {
                       </div>
                     </div>
 
-                    {isGm && showInvite && campaign.invite_code && (
+                    {isGm && showInvite && (
                       <div className="mb-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950/40 p-3">
-                        <InvitePanel code={campaign.invite_code} onRegenerate={handleRegenerate} />
+                        <InvitePanel
+                          campaignId={id}
+                          joinRequiresApproval={campaign.join_requires_approval ?? false}
+                          onApprovalChange={setCampaign}
+                        />
+                      </div>
+                    )}
+
+                    {/* Waiting for approval (#643). Not members: they are listed
+                        apart, above the members, and nothing about the campaign
+                        is visible to them until someone presses Approve. */}
+                    {isGm && joinRequests.length > 0 && (
+                      <div className="mb-3 rounded-lg border border-amber-300 dark:border-amber-900/50 bg-amber-50 dark:bg-amber-950/30 p-2">
+                        <p className="mb-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+                          Waiting for approval ({joinRequests.length})
+                        </p>
+                        <ul className="space-y-1">
+                          {joinRequests.map((r) => (
+                            <li key={r.id} data-testid="join-request" className="flex items-center gap-2 text-sm">
+                              <span className="min-w-0 flex-1 truncate">
+                                {r.display_name}
+                                {r.invite_label && (
+                                  <span className="ml-1.5 text-xs text-gray-500">via {r.invite_label}</span>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleJoinRequest(r, true)}
+                                disabled={joinRequestBusy === r.id}
+                                className="shrink-0 rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 transition disabled:opacity-50"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleJoinRequest(r, false)}
+                                disabled={joinRequestBusy === r.id}
+                                className="shrink-0 rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 transition disabled:opacity-50"
+                              >
+                                Decline
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     )}
 
@@ -1757,9 +1811,7 @@ export default function CampaignDetail() {
                               No account found. Share the invite link instead — it works for
                               people who haven&apos;t signed up yet.
                             </p>
-                            {campaign.invite_code && (
-                              <InvitePanel code={campaign.invite_code} compact />
-                            )}
+                            <InvitePanel campaignId={id} compact />
                           </div>
                         )}
                       </div>
@@ -2245,24 +2297,6 @@ export default function CampaignDetail() {
                       />
                     )}
                   </div>
-
-                  {/* Invite code management (inside edit) */}
-                  {campaign.invite_code && (
-                    <div className="rounded-lg bg-gray-200/40 dark:bg-gray-800/60 border border-gray-300 dark:border-gray-700 px-3 py-2">
-                      <p className="text-xs text-gray-600 dark:text-gray-400 mb-1.5">Invite code</p>
-                      <div className="flex items-center gap-2">
-                        <code className="flex-1 font-mono text-xs tracking-widest text-gray-700 dark:text-gray-300 truncate">
-                          {campaign.invite_code}
-                        </code>
-                        <button type="button" onClick={handleCopyCode} className="text-xs text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition shrink-0">
-                          {copied ? "Copied!" : "Copy"}
-                        </button>
-                        <button type="button" onClick={handleRegenerate} className="text-xs text-gray-500 dark:text-gray-500 hover:text-red-400 transition shrink-0">
-                          Regenerate
-                        </button>
-                      </div>
-                    </div>
-                  )}
 
                   <div>
                     <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Campaign timezone</label>

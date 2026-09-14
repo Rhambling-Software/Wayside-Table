@@ -92,8 +92,8 @@ Initiates the OIDC PKCE authorization flow. Redirects the browser to the identit
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `invite_code` | string | No | Required for first-time registration if `INVITE_CODE` is set in config |
-| `next` | string | No | Path to redirect to after login. Allowlisted, not merely same-origin checked: either a path starting with `/auth/` (the Discord linking flow, returning to `/auth/link?token=…`) or exactly `/join/<code>` (the invite link, returning to the acceptance page). Anything else is dropped and login falls back to `/dashboard`. |
+| `invite_code` | string | No | The instance `INVITE_CODE`, if set. Admits a first-time user by itself. Not needed when `next` is a campaign invite link that can still be redeemed (#643). |
+| `next` | string | No | Path to redirect to after login. Allowlisted, not merely same-origin checked: either a path starting with `/auth/` (the Discord linking flow, returning to `/auth/link?token=…`) or exactly `/join/<code>` (the invite link, returning to the acceptance page). Anything else is dropped and login falls back to `/dashboard`. For a `/join/<code>` next, the code is also kept in the OIDC state, because with `INVITE_CODE` set it is what admits a new user. A code anywhere else — a query string, a refused `next` — is ignored. |
 
 **Response:** `302 Redirect` to the provider's authorization endpoint.
 
@@ -112,12 +112,14 @@ Handles the redirect from the OIDC provider after successful authentication.
 | `code` | string | Authorization code from the provider |
 | `state` | string | CSRF state token |
 
-**Response:** `302 Redirect` to `next` (if provided and valid) or `/dashboard`, with `qb_session` cookie set.
+**Response:** `302 Redirect` with the `qb_session` cookie set, to:
+- `/campaigns/<id>` for a new user admitted by a campaign invite, which the callback redeems in the same transaction that creates the account;
+- `/join/<code>?requested=1` for the same, when the campaign needs the GM's approval (the account exists; the membership does not yet);
+- otherwise `next` (if provided and valid) or `/dashboard`.
 
-**Error responses:**
-- `400` — Invalid or expired state parameter (CSRF protection)
-- `403` — Invalid invite code (registration gate)
-- `502` — Failed to communicate with OIDC provider
+**Registration gate (#643).** When `INVITE_CODE` is set, a first-time user is created only if the `invite_code` passed to login matches it, or the `/join/<code>` they followed is a campaign invite that can be redeemed right now. A refused sign-up creates no `users` row. Existing users are never gated.
+
+**Errors.** Handled failures are a `302 Redirect` to `{APP_URL}/auth-error?message=…`, not a 4xx status — the browser is mid-redirect from the identity provider and has nowhere to show a JSON body. That includes an invalid or expired `state`, a failed token exchange, an invalid ID token or failed profile fetch, and the registration gate: "Signing up to this Quest Board needs an invite…" when nothing admits a new user, and "That invite link is no longer valid…" when the invite they followed is revoked, expired, used up, or its campaign is archived or deleted.
 
 ---
 
@@ -375,7 +377,7 @@ Returns full details for a campaign. Requires campaign membership.
   "vote_auto_close_hours": "number | null",
   "guild_id": "string | null",
   "notification_channel_id": "string | null",
-  "invite_code": "string | null",
+  "join_requires_approval": "boolean",
   "quorum_min_players": "integer | null",
   "created_at": "datetime"
 }
@@ -424,46 +426,145 @@ requests/minute per IP so the code space cannot be walked.
   "campaign_id": "uuid",
   "campaign_name": "string",
   "gm_display_name": "string | null",
-  "member_count": 0,
-  "archived": false
+  "member_count": 0
 }
 ```
 
 Nothing else is exposed: no member list, no session history, no Discord IDs.
 `gm_display_name` is the founding GM, not any co-GM added later.
 
-An archived campaign resolves with `archived: true` rather than 404 — the link
-is real, and the join that follows will refuse it for a reason worth stating.
+**Only a redeemable invite resolves (#643).** An invite that is revoked,
+expired or used up, or whose campaign is archived or soft-deleted, answers
+exactly as an unknown code does. The `archived` flag this used to return is
+gone for the same reason: telling the holder of a dead link *why* it is dead
+confirms it once opened something, and names the campaign.
 
 **Error responses:**
-- `404` — no such code, **or** the campaign has been soft-deleted. The two are
-  deliberately indistinguishable, so an old link cannot confirm that a campaign
-  once existed.
+- `404` — `{"detail": "This invite link is no longer valid. Ask your GM for a new one."}`
+  for every code that does not open anything, whatever the reason.
 
 ---
 
 ### `POST /api/campaigns/join`
 
-Joins a campaign using its invite code. The joining user becomes a player.
-This is the authenticated half of the `/join/<code>` flow above.
+Redeems an invite code (#643). The dashboard Join box and the `/join/<code>`
+page both call this; so, internally, does the OIDC callback when an invite
+admits a new user. All three share `invite_service.redeem_invite`, which locks
+the invite row so two people cannot both take its last use.
 
 **Request body:**
 ```json
-{ "invite_code": "string" }
+{ "invite_code": "string (1–64 chars; surrounding whitespace ignored)" }
 ```
 
-**Response `200`:** `CampaignResponse` for the joined campaign.
+**Response `200`:**
+```json
+{
+  "outcome": "joined | requested | already_member",
+  "campaign_id": "uuid",
+  "campaign_name": "string"
+}
+```
+
+- `joined` — now a player. One use of the invite is consumed and a redemption recorded.
+- `requested` — the campaign's GM approves new members. A join request is queued
+  and one use consumed; the caller is **not** a member and gets no campaign details.
+  Redeeming again while still waiting consumes nothing.
+- `already_member` — nothing happened and no use was consumed.
+
+An invite never makes anyone a GM.
 
 **Error responses:**
-- `400` — Invalid invite code or user is already a member
+- `400` — the same generic dead-invite `detail` as the preview, for unknown,
+  revoked, expired and used-up invites and for archived or deleted campaigns.
 
 ---
 
-### `POST /api/campaigns/{campaign_id}/invite/regenerate`
+### Invite links (GM) — `/api/campaigns/{campaign_id}/invites`
 
-Generates a new invite code, invalidating the previous one. Requires GM role.
+Issued, listed and revoked by whoever may manage the campaign's membership —
+today its GMs; campaign owners too once #644 lands. Every route below, and the
+join-request routes after them, is authorised by the one helper
+`invite_service.can_manage_membership`, and answers `403` otherwise.
 
-**Response `200`:** Updated `CampaignResponse`.
+#### `GET /api/campaigns/{campaign_id}/invites`
+
+Every invite not revoked, newest first — dead ones included, so a GM can see
+that a link has stopped working.
+
+**Response `200`:** a list of
+```json
+{
+  "id": "uuid",
+  "code": "string",
+  "label": "string | null",
+  "created_at": "datetime",
+  "expires_at": "datetime | null",
+  "max_uses": "integer | null (null = unlimited)",
+  "use_count": 0,
+  "is_live": true
+}
+```
+
+#### `POST /api/campaigns/{campaign_id}/invites`
+
+**Request body** (all optional):
+```json
+{ "label": "string ≤ 100 | null", "expires_in_days": "1–30, default 7", "max_uses": "1–100 | null (default null = unlimited)" }
+```
+
+The UI offers 1, 7 or 30 days and 1, 5, 10 or unlimited uses. Rate limited to 60/hour.
+
+**Response `201`:** the new invite, as above.
+
+#### `DELETE /api/campaigns/{campaign_id}/invites/{invite_id}`
+
+Revokes the invite: it stops working at once and leaves the list. The row is
+kept, because redemptions point at it. **Response `204`.** `404` if the invite
+belongs to another campaign.
+
+---
+
+### Join approval — `/api/campaigns/{campaign_id}/join-approval` and `/join-requests`
+
+#### `PUT /api/campaigns/{campaign_id}/join-approval`
+
+```json
+{ "join_requires_approval": true }
+```
+
+The "New members need my approval" setting. Its own route, not a `PATCH` field,
+because it is authorised as membership management rather than GM-only.
+Requests already waiting stay waiting when it is turned off.
+**Response `200`:** updated `CampaignResponse`.
+
+#### `GET /api/campaigns/{campaign_id}/join-requests`
+
+People waiting for approval, oldest first.
+
+**Response `200`:** a list of
+```json
+{
+  "id": "uuid",
+  "user_id": "uuid",
+  "display_name": "string",
+  "avatar_url": "string | null",
+  "requested_at": "datetime",
+  "invite_label": "string | null"
+}
+```
+
+#### `POST /api/campaigns/{campaign_id}/join-requests/{request_id}/approve`
+
+Adds the requester as a player and clears the request. **Response `204`.**
+
+#### `POST /api/campaigns/{campaign_id}/join-requests/{request_id}/decline`
+
+Clears the request without adding anyone. The use it consumed stays consumed.
+**Response `204`.** Both return `404` for a request belonging to another campaign.
+
+A requester is not in `campaign_members`, so every campaign, session, transcript
+and wiki read refuses them with `403` until they are approved.
 
 ---
 

@@ -24,6 +24,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_invite import CampaignInvite
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.user import User
@@ -220,17 +221,20 @@ async def test_a_trashed_campaign_leaves_the_dashboard(
 async def test_a_trashed_campaigns_invite_code_stops_working(
     player_client: AsyncClient, db, campaign: Campaign
 ):
-    campaign.invite_code = "trashed-invite"
+    db.add(CampaignInvite(campaign_id=campaign.id, code="trashed-invite"))
     await _trash(db, campaign)
     await db.commit()
 
     resp = await player_client.post(
         "/api/campaigns/join", json={"invite_code": "trashed-invite"}
     )
+    unknown = await player_client.post(
+        "/api/campaigns/join", json={"invite_code": "never-issued"}
+    )
     assert resp.status_code == 400
     # Says the same thing an unknown code says — "this campaign was deleted"
     # would tell a stranger holding an old link that it once existed.
-    assert "Invalid invite code" in resp.json()["detail"]
+    assert resp.json() == unknown.json()
 
 
 # ── Door 3: the unauthenticated public analytics link ─────────────────────────
