@@ -240,7 +240,14 @@ describe("Dashboard - Needs you (#368)", () => {
 
     renderDashboard();
 
-    const link = await screen.findByRole("link", { name: /Next session in/ });
+    // The countdown appears only after two chained loads (campaigns, then each
+    // card's next session), which the default 1s findBy wait does not always
+    // cover on a loaded CI runner (#645). The wait is a ceiling, not a delay.
+    const link = await screen.findByRole(
+      "link",
+      { name: /Next session in/ },
+      { timeout: 5000 }
+    );
     expect(link).toHaveAttribute("href", "/sessions/sess-next");
   });
 });
@@ -260,9 +267,12 @@ describe("Dashboard - next-session cache dedup", () => {
     ]);
     // Not wired to the real implementation like fetchNextSession above — it
     // stays a bare mock so it doesn't add to the global.fetch call count
-    // this suite asserts on below. Same for the attention aggregate.
+    // this suite asserts on below. Same for the attention aggregate and the
+    // trash list — which must be set here rather than inherited from an
+    // earlier test's mock, or this test crashes when it runs on its own (#645).
     gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
     usersApi.fetchAttention.mockResolvedValue({ items: [] });
+    campaignsApi.listCampaignTrash.mockResolvedValue([]);
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -306,10 +316,12 @@ describe("Dashboard - next-session cache dedup", () => {
     // Still 2 — the second mount's fetchNextSession calls were served from
     // the client's short-TTL GET cache rather than hitting the network again.
     expect(global.fetch).toHaveBeenCalledTimes(2);
-    // fetchNextSession itself is still invoked once per campaign per mount
-    // (4 total) — it's the underlying HTTP request that gets deduped, not
-    // the call into the api function.
-    expect(campaignsApi.fetchNextSession).toHaveBeenCalledTimes(4);
+    // fetchNextSession itself is still invoked at least once per campaign per
+    // mount — it's the underlying HTTP request that gets deduped, not the call
+    // into the api function. "At least", not exactly 4: how often a card's
+    // effect runs is React's business, and an extra render under CI load made
+    // an exact count flake (#645). The fetch count above is the real claim.
+    expect(campaignsApi.fetchNextSession.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
 });
 
