@@ -1280,10 +1280,18 @@ def _alembic_scripts():
     return ScriptDirectory.from_config(config)
 
 
-def test_the_processing_started_at_migration_is_the_one_head():
-    """The tip of the chain, pinned here until the next migration lands."""
+def test_the_processing_started_at_migration_is_on_the_one_chain():
+    """It was the head; #643 chained ``d3e4f5a6b7c8`` onto it.
+
+    What stays true as migrations land: exactly one head, and this migration is
+    still on the way to it. The current tip is pinned by
+    ``tests/test_campaign_invites.py``.
+    """
     scripts = _alembic_scripts()
-    assert list(scripts.get_heads()) == ["c2d3e4f5a6b7"]
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "c2d3e4f5a6b7" in chain
     assert scripts.get_revision("c2d3e4f5a6b7").down_revision == "b1c2d3e4f5a6"
 
 

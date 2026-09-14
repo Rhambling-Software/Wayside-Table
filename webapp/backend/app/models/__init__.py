@@ -6,6 +6,11 @@
 
 from app.models.user import User as User  # noqa: F401
 from app.models.campaign import Campaign as Campaign, CampaignMember as CampaignMember  # noqa: F401
+from app.models.campaign_invite import (
+    CampaignInvite as CampaignInvite,
+    CampaignJoinRequest as CampaignJoinRequest,
+    InviteRedemption as InviteRedemption,
+)  # noqa: F401
 from app.models.session import Session as Session  # noqa: F401
 from app.models.timeslot import TimeSlot as TimeSlot  # noqa: F401
 from app.models.vote import Vote as Vote  # noqa: F401

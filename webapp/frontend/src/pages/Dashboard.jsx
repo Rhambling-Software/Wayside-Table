@@ -3,8 +3,9 @@
  *
  * Shows all campaigns the user belongs to, with role badges (GM / Player).
  * Provides inline forms to create a new campaign or join one via invite code.
- * Newly created/joined campaigns are prepended to the list optimistically
- * so the page doesn't need to re-fetch from the server.
+ * A newly created campaign is prepended to the list optimistically; a joined
+ * one is re-fetched, and a join that only *requested* membership (the GM
+ * approves new members, #643) adds nothing and says so instead.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import {
   undeleteCampaign,
 } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
+import { inviteCodeFrom } from "../api/invites.js";
 
 /**
  * Format a countdown from now to a future date.
@@ -150,6 +152,7 @@ export default function Dashboard() {
   const [showJoin, setShowJoin] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
   const [joinError, setJoinError] = useState(null);
+  const [joinNotice, setJoinNotice] = useState(null);
   const [joining, setJoining] = useState(false);
 
   const [showImport, setShowImport] = useState(false);
@@ -251,13 +254,24 @@ export default function Dashboard() {
     e.preventDefault();
     setJoining(true);
     setJoinError(null);
+    setJoinNotice(null);
     try {
-      const campaign = await joinCampaign(inviteCode.trim());
-      setCampaigns((prev) => [
-        { ...campaign, my_role: "player" },
-        ...prev,
-      ]);
-      setShowJoin(false);
+      // Takes the bare code or the whole link a GM copied from their list.
+      const result = await joinCampaign(inviteCodeFrom(inviteCode));
+      if (result.outcome === "joined") {
+        // Re-fetch rather than splicing a row in: the join answers with the
+        // outcome only (#643), not the card's fields.
+        setCampaigns(await fetchCampaigns());
+        setShowJoin(false);
+      } else if (result.outcome === "requested") {
+        // Not a member yet, so there is no card to add. Say what happens next.
+        setJoinNotice(
+          `Request sent. The GM of ${result.campaign_name} approves new members — ` +
+            "it will appear here once they let you in.",
+        );
+      } else {
+        setJoinNotice(`You're already in ${result.campaign_name}.`);
+      }
       setInviteCode("");
     } catch (e) {
       setJoinError(e.message);
@@ -374,12 +388,18 @@ export default function Dashboard() {
             <h3 className="font-medium">Join a Campaign</h3>
             <input
               required
-              placeholder="Invite code"
+              placeholder="Invite link or code"
+              aria-label="Invite link or code"
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value)}
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             {joinError && <p className="text-sm text-red-400">{joinError}</p>}
+            {joinNotice && (
+              <p role="status" className="text-sm text-gray-700 dark:text-gray-300">
+                {joinNotice}
+              </p>
+            )}
             <div className="flex gap-2 justify-end">
               <button
                 type="button"

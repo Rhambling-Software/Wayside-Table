@@ -12,6 +12,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Invite links now expire, can run out, and can be revoked — and
+  every existing invite link stops working 7 days after you upgrade** (#643).
+  A campaign used to have one invite code that anyone could use any number of
+  times, for ever; a link pasted into a group chat once stayed a way into that
+  campaign's transcripts and summaries until somebody remembered to press
+  Regenerate. **Invite players** is now a list of links. Each one lasts 1, 7 or
+  30 days (a week unless you choose otherwise), can be limited to 1, 5 or 10
+  uses or left unlimited, can carry a label like "for Sam", and shows how long
+  it has left and how many uses are gone. **Revoke** stops a link at once;
+  Regenerate is gone, because revoke-then-new says what it does. Your
+  campaign's current link carries over as "Original invite link", with no use
+  limit, and **stops working seven days after the upgrade** — make a new one
+  before then if your group is still passing the old one around. A dead link,
+  whatever killed it, says only that it is no longer valid and to ask the GM
+  for a new one: it no longer tells whoever holds it which campaign it was for.
+  Someone who pastes a link they have already used is told they are already
+  in, and it does not use up a place.
+
 - **The "session at risk" warning now listens to RSVPs** (#525). It judged a
   confirmed session only on who voted against that time slot — an answer given
   weeks earlier, while the date was still being chosen — and ignored the RSVPs
@@ -24,6 +42,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+
+- **[webapp] Signing up works again on an instance with `INVITE_CODE` set**
+  (#643). When the login page lost its invite-code box, the check behind it
+  stayed, so every new player was refused — after signing in with their
+  identity provider, with a message telling them to enter a code there was no
+  longer anywhere to type, and with the invite link they had followed thrown
+  away. Following a working campaign invite link now gets a new player through
+  the gate: they are signed up and put straight into the campaign (or into its
+  approval queue) in one step, and if the link has died in the meantime no
+  account is created at all. The instance code itself still works as before.
+  A code containing non-ASCII characters no longer surfaces as "a database
+  error occurred".
 
 - **[webapp] The "Processing…" clock no longer restarts when a session is
   edited** (#534). The elapsed timer on a session page counted from the
@@ -45,6 +75,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   exactly as before — they simply have no list to carry.
 
 **Added**
+
+- **[webapp] GMs can approve new members before they get in** (#643). Turn on
+  **New members need my approval** beside a campaign's invite links, and
+  someone who uses a link waits under **Waiting for approval** in the member
+  list — with the link they came through — instead of joining straight away.
+  **Approve** makes them a player; **Decline** turns them away. Until then they
+  can see nothing of the campaign: they are kept apart from its members
+  entirely rather than marked as pending among them. Their invite page and
+  dashboard tell them the request has been sent. Off by default, so nothing
+  changes for a campaign that does not ask for it.
 
 - **The eval harness can now fail a summary for saying something that never
   happened** (#586). Its four existing measures all ask whether the summary

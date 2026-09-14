@@ -31,6 +31,7 @@ from app.auth.dependencies import (
     require_admin,
     require_campaign_member,
     require_gm,
+    require_membership_manager,
 )
 from app.concurrency import require_unmodified_since
 from app.database import get_db
@@ -52,7 +53,12 @@ from app.schemas.campaign import (
     CharacterResponse,
     CharacterUpdate,
     EraseRecordingsRequest,
+    InviteCreate,
+    InviteResponse,
+    JoinApprovalUpdate,
     JoinRequest,
+    JoinRequestResponse,
+    JoinResponse,
     MemberResponse,
     MemberUpdate,
 )
@@ -68,6 +74,7 @@ from app.services import (
     campaign_service,
     discord_delivery_service,
     game_system_service,
+    invite_service,
     lore_service,
     loot_service,
     milestone_service,
@@ -913,22 +920,34 @@ async def import_campaign_endpoint(
 # ── Join (literal path — must precede /{campaign_id}) ─────────────────────────
 
 
-@router.post("/join", response_model=CampaignResponse)
+@router.post("/join", response_model=JoinResponse)
 @limiter.limit("20/minute")
 async def join_campaign(
     request: Request,
     body: JoinRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> CampaignResponse:
-    """Join a campaign using its invite code.  Joining user becomes a player."""
+) -> JoinResponse:
+    """Redeem an invite code (#643).
+
+    Used by the dashboard Join box and the `/join/<code>` landing page alike.
+    ``outcome`` is ``joined`` (now a player), ``requested`` (waiting for the
+    GM's approval — not a member, so no campaign details are returned) or
+    ``already_member`` (nothing happened and no use was consumed). Every dead
+    invite is the same 400 with the same message.
+    """
     try:
-        campaign = await campaign_service.join_campaign(
-            db, current_user, body.invite_code
+        redemption = await invite_service.redeem_invite(
+            db, body.invite_code.strip(), current_user
         )
-    except ValueError as exc:
+    except invite_service.InviteRefused as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return campaign_service.to_campaign_response(campaign)
+    await db.commit()
+    return JoinResponse(
+        outcome=redemption.outcome,
+        campaign_id=redemption.campaign.id,
+        campaign_name=redemption.campaign.name,
+    )
 
 
 # ── Single-campaign endpoints ──────────────────────────────────────────────────
@@ -1345,23 +1364,222 @@ async def restore_campaign(
     return campaign_service.to_campaign_response(restored)
 
 
-# ── Invite code ────────────────────────────────────────────────────────────────
+# ── Invites and join approval (#643) ───────────────────────────────────────────
+#
+# Every route here authorises through `require_membership_manager`, i.e.
+# `invite_service.can_manage_membership` — "GM or owner", with the owner half
+# arriving in #644. Do not swap one of them to `require_gm`.
 
 
-@router.post("/{campaign_id}/invite/regenerate", response_model=CampaignResponse)
-async def regenerate_invite_code(
+def _invite_response(invite) -> InviteResponse:
+    return InviteResponse(
+        id=invite.id,
+        code=invite.code,
+        label=invite.label,
+        created_at=invite.created_at,
+        expires_at=invite.expires_at,
+        max_uses=invite.max_uses,
+        use_count=invite.use_count,
+        is_live=invite_service.invite_is_live(invite),
+    )
+
+
+@router.get("/{campaign_id}/invites", response_model=list[InviteResponse])
+async def list_invites(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    campaign: Campaign = Depends(require_membership_manager),
+    db: AsyncSession = Depends(get_db),
+) -> list[InviteResponse]:
+    """Every invite not revoked, newest first, with whether each still works."""
+    invites = await invite_service.list_invites(db, campaign.id)
+    return [_invite_response(invite) for invite in invites]
+
+
+@router.post(
+    "/{campaign_id}/invites",
+    response_model=InviteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("60/hour")
+async def create_invite(
+    request: Request,
+    campaign_id: uuid.UUID,
+    body: InviteCreate,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> InviteResponse:
+    """Issue a new invite link that expires and, optionally, runs out."""
+    invite = await invite_service.create_invite(
+        db,
+        campaign,
+        current_user,
+        expires_in_days=body.expires_in_days,
+        max_uses=body.max_uses,
+        label=body.label,
+    )
+    await audit_service.log_event(
+        db,
+        event="campaign.invite.created",
+        description=f"Invite link created for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="invite",
+        target_id=str(invite.id),
+        context={
+            "expires_in_days": body.expires_in_days,
+            "max_uses": body.max_uses,
+        },
+    )
+    await db.commit()
+    return _invite_response(invite)
+
+
+@router.delete(
+    "/{campaign_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def revoke_invite(
+    campaign_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Revoke an invite. It stops working at once and leaves the GM's list."""
+    invite = await invite_service.get_invite(db, campaign.id, invite_id)
+    if invite is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found"
+        )
+    await invite_service.revoke_invite(db, invite)
+    await audit_service.log_event(
+        db,
+        event="campaign.invite.revoked",
+        description=f"Invite link revoked for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="invite",
+        target_id=str(invite.id),
+    )
+    await db.commit()
+
+
+@router.put("/{campaign_id}/join-approval", response_model=CampaignResponse)
+async def set_join_approval(
+    campaign_id: uuid.UUID,
+    body: JoinApprovalUpdate,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
-    """Generate a new invite code, invalidating the previous one."""
-    campaign = await campaign_service.get_campaign(db, campaign_id)
-    if campaign is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+    """The "New members need my approval" toggle.
+
+    Its own endpoint rather than a field on the campaign PATCH, because that
+    PATCH is GM-only and this setting is "GM or owner" (#644). Turning it off
+    leaves requests already waiting where they are: they were made under the
+    rule the GM had then, and approving them is still one click.
+    """
+    campaign.join_requires_approval = body.join_requires_approval
+    await audit_service.log_event(
+        db,
+        event="campaign.join_approval.updated",
+        description=(
+            f"Join approval {'required' if body.join_requires_approval else 'not required'}"
+            f" for campaign {campaign.id}"
+        ),
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="campaign",
+        target_id=str(campaign.id),
+        context={"join_requires_approval": body.join_requires_approval},
+    )
+    await db.commit()
+    refreshed = await campaign_service.get_campaign(db, campaign.id)
+    return campaign_service.to_campaign_response(refreshed)
+
+
+@router.get("/{campaign_id}/join-requests", response_model=list[JoinRequestResponse])
+async def list_join_requests(
+    campaign_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    db: AsyncSession = Depends(get_db),
+) -> list[JoinRequestResponse]:
+    """People waiting for approval, oldest first."""
+    rows = await invite_service.list_join_requests(db, campaign.id)
+    return [
+        JoinRequestResponse(
+            id=join_request.id,
+            user_id=user.id,
+            display_name=user.effective_display_name,
+            avatar_url=user.avatar_url,
+            requested_at=join_request.created_at,
+            invite_label=invite.label if invite is not None else None,
         )
-    campaign = await campaign_service.regenerate_invite_code(db, campaign)
-    return campaign_service.to_campaign_response(campaign)
+        for join_request, user, invite in rows
+    ]
+
+
+async def _get_join_request_or_404(db, campaign_id, request_id):
+    join_request = await invite_service.get_join_request(db, campaign_id, request_id)
+    if join_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Join request not found"
+        )
+    return join_request
+
+
+@router.post(
+    "/{campaign_id}/join-requests/{request_id}/approve",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def approve_join_request(
+    campaign_id: uuid.UUID,
+    request_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Let a waiting person in as a player."""
+    join_request = await _get_join_request_or_404(db, campaign.id, request_id)
+    user_id = join_request.user_id
+    await invite_service.approve_join_request(db, join_request)
+    await audit_service.log_event(
+        db,
+        event="campaign.join_request.approved",
+        description=f"Join request from {user_id} approved for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="member",
+        target_id=str(user_id),
+    )
+    await db.commit()
+
+
+@router.post(
+    "/{campaign_id}/join-requests/{request_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def decline_join_request(
+    campaign_id: uuid.UUID,
+    request_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Turn a waiting person away. They are not told; they simply never get in."""
+    join_request = await _get_join_request_or_404(db, campaign.id, request_id)
+    user_id = join_request.user_id
+    await invite_service.decline_join_request(db, join_request)
+    await audit_service.log_event(
+        db,
+        event="campaign.join_request.declined",
+        description=f"Join request from {user_id} declined for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="user",
+        target_id=str(user_id),
+    )
+    await db.commit()
 
 
 # ── Members ────────────────────────────────────────────────────────────────────

@@ -66,14 +66,14 @@ export const listCampaignTrash = () => request(`${BASE}/trash/mine`);
 export const undeleteCampaign = (id) =>
   request(`${BASE}/${id}/undelete`, { method: "POST" });
 
+// Redeems an invite (#643). Resolves to `{ outcome, campaign_id,
+// campaign_name }`, where outcome is "joined", "requested" (waiting for the
+// GM's approval — not a member yet) or "already_member".
 export const joinCampaign = (inviteCode) =>
   request(`${BASE}/join`, {
     method: "POST",
     body: JSON.stringify({ invite_code: inviteCode }),
   });
-
-export const regenerateInviteCode = (id) =>
-  request(`${BASE}/${id}/invite/regenerate`, { method: "POST" });
 
 export const fetchMembers = (id, options = {}) => request(`${BASE}/${id}/members`, options);
 export const fetchUnlinkedMembers = (id, options = {}) =>

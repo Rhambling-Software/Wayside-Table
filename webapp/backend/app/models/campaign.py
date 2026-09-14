@@ -76,7 +76,13 @@ class Campaign(Base):
     discord_delivery_status: Mapped[dict | None] = mapped_column(
         JSONB(astext_type=Text()), nullable=True
     )
-    invite_code: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)
+    # Whether a redeemed invite adds a player straight away (false) or queues a
+    # `CampaignJoinRequest` for a GM to approve (true) (#643). The invites
+    # themselves live in `campaign_invites`; this campaign had a single
+    # never-expiring `invite_code` column until then.
+    join_requires_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     timezone: Mapped[str | None] = mapped_column(Text, nullable=True)
     # ISO 639-1 code for the language this table speaks, or NULL to detect it
     # from the audio (#419). NULL is the default and must stay that way: a

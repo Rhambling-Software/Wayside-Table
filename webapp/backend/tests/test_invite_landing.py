@@ -1,14 +1,15 @@
-"""The shareable invite link: `GET /api/invites/{code}` and the join behind it (#387).
+"""The shareable invite link: `GET /api/invites/{code}` and the join behind it (#387, #643).
 
 Three things have to hold for a `/join/<code>` URL to be safe to paste into a
 group chat:
 
   * it resolves without a session, or a player who has never signed in cannot
     be told what they are being invited to;
-  * it says nothing a stranger with a wrong code could mine — a wrong code is
-    404, and so is a deleted campaign's old code;
-  * the join it leads to is the existing authenticated one, with the existing
-    archived guard and the existing already-a-member answer.
+  * it says nothing a stranger holding a dead link could mine — unknown,
+    revoked, expired and used-up invites, and invites into a trashed or
+    archived campaign, are all the same 404 with the same sentence (#643);
+  * the join it leads to is `invite_service.redeem_invite`, the one path every
+    way in shares.
 """
 
 import uuid
@@ -18,14 +19,19 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_invite import CampaignInvite
 from app.models.user import User
 from app.routers.auth import _safe_next
+from app.services.invite_service import DEAD_INVITE_MESSAGE
 
 
-async def _with_code(db: AsyncSession, campaign: Campaign, code: str) -> Campaign:
-    campaign.invite_code = code
+async def _with_code(
+    db: AsyncSession, campaign: Campaign, code: str, **fields
+) -> CampaignInvite:
+    invite = CampaignInvite(campaign_id=campaign.id, code=code, **fields)
+    db.add(invite)
     await db.flush()
-    return campaign
+    return invite
 
 
 # ── Resolving a code ──────────────────────────────────────────────────────────
@@ -44,7 +50,6 @@ async def test_a_known_code_resolves_without_a_session(
     assert body["campaign_name"] == campaign.name
     assert body["gm_display_name"] == gm_user.effective_display_name
     assert body["member_count"] == 1
-    assert body["archived"] is False
 
 
 async def test_the_preview_says_nothing_beyond_the_landing_page(
@@ -53,7 +58,7 @@ async def test_the_preview_says_nothing_beyond_the_landing_page(
     """The code is the secret, so the payload is the whole exposure."""
     campaign.guild_id = "123456789012345678"
     campaign.description = "Spoilers for act three"
-    await _with_code(db, campaign, "narrow-code")
+    await _with_code(db, campaign, "narrow-code", label="for Sam", max_uses=5)
 
     body = (await anon_client.get("/api/invites/narrow-code")).json()
 
@@ -62,7 +67,6 @@ async def test_the_preview_says_nothing_beyond_the_landing_page(
         "campaign_name",
         "gm_display_name",
         "member_count",
-        "archived",
     }
 
 
@@ -79,35 +83,59 @@ async def test_member_count_follows_the_membership(
 async def test_an_unknown_code_is_404(anon_client):
     resp = await anon_client.get("/api/invites/no-such-code")
     assert resp.status_code == 404
-    assert resp.json() == {"detail": "Invite not found"}
+    assert resp.json() == {"detail": DEAD_INVITE_MESSAGE}
 
 
-async def test_a_deleted_campaigns_code_is_indistinguishable_from_an_unknown_one(
-    anon_client, db, campaign
+@pytest.mark.parametrize(
+    "dead",
+    ["revoked", "expired", "used_up", "archived", "trashed"],
+)
+async def test_a_dead_invite_is_indistinguishable_from_an_unknown_one(
+    anon_client, db, campaign, dead
 ):
-    """#405: an old link must not confirm that a campaign ever existed."""
-    from datetime import datetime, timezone
+    """#643: the preview names a campaign only for an invite you could use now.
 
-    await _with_code(db, campaign, "binned-code")
-    campaign.deleted_at = datetime.now(timezone.utc)
+    "This invite expired" would confirm the link once worked; "archived" would
+    name a campaign to whoever holds an old link (#405 made the trashed case
+    behave this way first).
+    """
+    now = datetime.now(timezone.utc)
+    fields = {
+        "revoked": {"revoked_at": now},
+        "expired": {"expires_at": now - timedelta(minutes=1)},
+        "used_up": {"max_uses": 2, "use_count": 2},
+    }.get(dead, {})
+    await _with_code(db, campaign, f"dead-{dead}", **fields)
+    if dead == "archived":
+        campaign.is_archived = True
+    if dead == "trashed":
+        campaign.deleted_at = now
     await db.flush()
 
-    resp = await anon_client.get("/api/invites/binned-code")
+    resp = await anon_client.get(f"/api/invites/dead-{dead}")
+    unknown = await anon_client.get("/api/invites/never-issued")
 
     assert resp.status_code == 404
-    assert resp.json() == {"detail": "Invite not found"}
+    assert resp.json() == unknown.json() == {"detail": DEAD_INVITE_MESSAGE}
+    assert campaign.name not in resp.text
 
 
-async def test_an_archived_campaign_resolves_and_says_so(anon_client, db, campaign):
-    """Not 404 — the link is real, and the player deserves the real reason."""
-    await _with_code(db, campaign, "archived-code")
-    campaign.is_archived = True
-    await db.flush()
+async def test_an_invite_with_uses_and_time_left_still_resolves(
+    anon_client, db, campaign
+):
+    """The guards are thresholds, not "was ever used" or "has an expiry"."""
+    await _with_code(
+        db,
+        campaign,
+        "still-good",
+        max_uses=2,
+        use_count=1,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
 
-    body = (await anon_client.get("/api/invites/archived-code")).json()
+    resp = await anon_client.get("/api/invites/still-good")
 
-    assert body["archived"] is True
-    assert body["campaign_name"] == campaign.name
+    assert resp.status_code == 200
 
 
 async def test_the_founding_gm_is_named_not_a_later_co_gm(
@@ -162,28 +190,30 @@ async def test_a_signed_in_visitor_joins_through_the_existing_path(
     )
 
     assert resp.status_code == 200
-    assert resp.json()["id"] == str(campaign.id)
+    assert resp.json()["outcome"] == "joined"
+    assert resp.json()["campaign_id"] == str(campaign.id)
     member = await db.get(CampaignMember, (campaign.id, player_user.id))
     assert member is not None
     assert member.role == MemberRole.player
 
 
-async def test_joining_twice_is_refused_rather_than_duplicated(
+async def test_joining_twice_is_answered_rather_than_duplicated(
     player_client, db, campaign
 ):
     """The landing page turns this into "you're already in this campaign"."""
-    await _with_code(db, campaign, "twice-code")
+    invite = await _with_code(db, campaign, "twice-code")
     first = await player_client.post(
         "/api/campaigns/join", json={"invite_code": "twice-code"}
     )
-    assert first.status_code == 200
+    assert first.json()["outcome"] == "joined"
 
     second = await player_client.post(
         "/api/campaigns/join", json={"invite_code": "twice-code"}
     )
 
-    assert second.status_code == 400
-    assert "already a member" in second.json()["detail"]
+    assert second.status_code == 200
+    assert second.json()["outcome"] == "already_member"
+    assert invite.use_count == 1
 
 
 async def test_an_archived_campaign_refuses_the_join(player_client, db, campaign):
@@ -196,7 +226,7 @@ async def test_an_archived_campaign_refuses_the_join(player_client, db, campaign
     )
 
     assert resp.status_code == 400
-    assert "archived" in resp.json()["detail"]
+    assert resp.json() == {"detail": DEAD_INVITE_MESSAGE}
 
 
 async def test_joining_requires_a_session(anon_client, db, campaign):

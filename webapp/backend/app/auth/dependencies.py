@@ -78,7 +78,7 @@ async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
 
     What this does *not* cover, and what therefore filters explicitly instead:
     the unauthenticated public analytics link, the bot's guild lookup, the
-    invite-code join, and the scheduled tasks (which go through
+    invite join (`invite_service.redeem_invite`, #643), and the scheduled tasks (which go through
     `campaign_service.get_live_campaign`). Those are the four doors that do not
     open with a session cookie.
 
@@ -137,6 +137,34 @@ async def require_gm(
             detail="GM role required for this campaign",
         )
     return current_user
+
+
+async def require_membership_manager(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Campaign:
+    """Require someone who may decide who joins the campaign (#643).
+
+    Invites, the approval toggle and join requests use this rather than
+    `require_gm`, because the rule is "GM or owner" and ownership (#644) is
+    coming: `invite_service.can_manage_membership` is the one place that rule
+    lives, so #644 changes it there and every one of these routes follows.
+
+    Returns the campaign, which every caller needs next.
+    """
+    from app.services import invite_service
+
+    await _reject_if_trashed(db, campaign_id)
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or not await invite_service.can_manage_membership(
+        db, campaign, current_user
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only this campaign's GM can manage who joins",
+        )
+    return campaign
 
 
 # ── Session-scoped authorisation ───────────────────────────────────────────────

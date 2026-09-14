@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
+from app.models.campaign_invite import CampaignInvite
 from app.models.lore_entry import (
     LoreEntry,
     LoreEntryAlias,
@@ -397,15 +398,19 @@ async def test_join_campaign_by_invite_code(
     campaign: Campaign,
     db: AsyncSession,
 ):
-    # Set invite code directly to avoid multi-client auth override conflict
-    campaign.invite_code = "TESTJOIN8"
+    # Seed the invite directly to avoid multi-client auth override conflict
+    db.add(CampaignInvite(campaign_id=campaign.id, code="TESTJOIN8"))
     await db.flush()
 
     resp = await player_client.post(
         "/api/campaigns/join", json={"invite_code": "TESTJOIN8"}
     )
     assert resp.status_code == 200
-    assert resp.json()["id"] == str(campaign.id)
+    assert resp.json() == {
+        "outcome": "joined",
+        "campaign_id": str(campaign.id),
+        "campaign_name": campaign.name,
+    }
 
 
 async def test_join_campaign_invalid_code(player_client: AsyncClient):
@@ -420,7 +425,7 @@ async def test_join_campaign_rejects_archived_campaign(
     campaign: Campaign,
     db: AsyncSession,
 ):
-    campaign.invite_code = "ARCHIVE01"
+    db.add(CampaignInvite(campaign_id=campaign.id, code="ARCHIVE01"))
     campaign.is_archived = True
     await db.flush()
 
@@ -428,7 +433,9 @@ async def test_join_campaign_rejects_archived_campaign(
         "/api/campaigns/join", json={"invite_code": "ARCHIVE01"}
     )
     assert resp.status_code == 400
-    assert "archived" in resp.json()["detail"]
+    # The generic dead-invite answer (#643), not "archived": a link holder is
+    # told nothing about a campaign the link no longer opens.
+    assert "no longer valid" in resp.json()["detail"]
 
 
 # ── Members ────────────────────────────────────────────────────────────────────
@@ -575,15 +582,6 @@ async def test_session_search_non_member_forbidden(
     resp = await player_client.get(f"/api/campaigns/{campaign.id}/search?q=moonlit")
 
     assert resp.status_code == 403
-
-
-# -- Invite code ---------------------------------------------------------------
-
-
-async def test_regenerate_invite_code(gm_client: AsyncClient, campaign: Campaign):
-    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/invite/regenerate")
-    assert resp.status_code == 200
-    assert resp.json()["invite_code"] is not None
 
 
 # ── Milestones ─────────────────────────────────────────────────────────────────
@@ -2659,7 +2657,8 @@ def test_the_heard_as_stub_migration_is_on_the_one_chain():
     """It was the head; #534 chained ``c2d3e4f5a6b7`` onto it.
 
     What stays true as migrations land: exactly one head, and this migration is
-    still on the way to it. The current tip is pinned by ``tests/test_sessions.py``.
+    still on the way to it. The current tip is pinned by
+    ``tests/test_campaign_invites.py``.
     """
     scripts = _alembic_scripts()
     heads = list(scripts.get_heads())

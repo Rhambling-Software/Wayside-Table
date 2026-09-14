@@ -32,6 +32,7 @@ from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
 from app.models.user import User
+from app.services import invite_service
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,29 @@ _COOKIE_NAME = "qb_session"
 #: dashboard with no hint of which campaign they were invited to.  The invite
 #: pattern is a full match on the exact shape `secrets.token_urlsafe` produces,
 #: so no query string, no traversal and no `//host` can ride in on it.
-_SAFE_NEXT_INVITE = re.compile(r"^/join/[A-Za-z0-9_-]{1,64}$")
+#:
+#: The code it captures matters beyond the redirect since #643: with
+#: `INVITE_CODE` set, a redeemable campaign invite is what admits a new player,
+#: so `login` lifts the code out of an allowlisted `next` into the OIDC state.
+#: A code anywhere else — a query string, a `next` this pattern refuses — is
+#: never read, because only what survives `_safe_next` reaches the match.
+_SAFE_NEXT_INVITE = re.compile(r"^/join/([A-Za-z0-9_-]{1,64})$")
+
+#: The registration refusal when nothing admits a new user. It used to say
+#: "ask your GM for an invite code and try again", pointing at a login-page
+#: field bb77ceb removed — there was nowhere left to type one.
+_REGISTRATION_CLOSED_MESSAGE = (
+    "Signing up to this Quest Board needs an invite. Ask your GM for an "
+    "invite link, open it, and sign in from there."
+)
+
+#: The refusal when a new user arrived through a campaign invite that no longer
+#: opens anything. One sentence for revoked, expired, used up and archived, as
+#: everywhere else invites are refused (#643).
+_DEAD_INVITE_SIGNUP_MESSAGE = (
+    "That invite link is no longer valid, so it can't be used to sign up. "
+    "Ask your GM for a new one."
+)
 
 
 def _safe_next(next_url: str | None) -> str:
@@ -70,6 +93,21 @@ def _safe_next(next_url: str | None) -> str:
     if _SAFE_NEXT_INVITE.match(next_url):
         return next_url
     return ""
+
+
+def _passes_instance_gate(invite_code: str) -> bool:
+    """Whether the instance-wide registration gate admits a new user by itself.
+
+    Open when ``INVITE_CODE`` is unset; otherwise only for the matching code.
+    Compared as bytes: ``hmac.compare_digest`` raises ``TypeError`` for a ``str``
+    with non-ASCII characters, which used to surface inside the callback's
+    broad ``except`` as "A database error occurred".
+    """
+    if not settings.invite_code:
+        return True
+    return hmac.compare_digest(
+        (invite_code or "").encode("utf-8"), settings.invite_code.encode("utf-8")
+    )
 
 
 def _cookie_secure() -> bool:
@@ -98,7 +136,11 @@ def _error_redirect(message: str) -> RedirectResponse:
 async def login(
     request: Request,
     invite_code: str | None = Query(
-        default=None, description="Required if INVITE_CODE is set"
+        default=None,
+        description=(
+            "The instance INVITE_CODE, if set. Not needed when `next` is a "
+            "/join/<code> invite link that can still be redeemed."
+        ),
     ),
     next: str | None = Query(
         default=None, description="Path to redirect to after login"
@@ -106,8 +148,9 @@ async def login(
 ) -> RedirectResponse:
     """Initiate the OIDC authorization flow with PKCE.
 
-    Stores (state → code_verifier + invite_code + next_url) in Redis for
-    10 minutes, then redirects the browser to the provider's authorization
+    Stores (state → code_verifier + invite_code + next_url + the campaign
+    invite code from an allowlisted `/join/<code>` next) in Redis for 10
+    minutes, then redirects the browser to the provider's authorization
     endpoint.  next is filtered through `_safe_next` to prevent open redirects.
     """
     logger.info("login_initiated", extra={"ip": _client_ip(request)})
@@ -122,11 +165,21 @@ async def login(
 
     # Validate next to prevent open redirect — see _SAFE_NEXT_INVITE above.
     safe_next = _safe_next(next)
+    # The campaign invite being followed, if any (#643) — read only from a
+    # `next` that already passed the allowlist.
+    invite_match = _SAFE_NEXT_INVITE.match(safe_next)
+    campaign_invite_code = invite_match.group(1) if invite_match else ""
 
     code_verifier, code_challenge = generate_pkce_pair()
     state = generate_state()
 
-    await store_pkce_state(state, code_verifier, invite_code or "", next_url=safe_next)
+    await store_pkce_state(
+        state,
+        code_verifier,
+        invite_code or "",
+        next_url=safe_next,
+        campaign_invite_code=campaign_invite_code,
+    )
     auth_url = build_authorization_url(discovery, state, code_challenge)
     return RedirectResponse(url=auth_url, status_code=302)
 
@@ -156,6 +209,7 @@ async def callback(
     code_verifier: str = pkce_data["code_verifier"]
     invite_code: str = pkce_data.get("invite_code", "")
     next_url: str = pkce_data.get("next_url", "")
+    campaign_invite_code: str = pkce_data.get("campaign_invite_code", "")
 
     # ── 2. Exchange code for tokens ────────────────────────────────────────────
     discovery = await fetch_oidc_discovery()
@@ -193,6 +247,7 @@ async def callback(
     issuer: str = discovery["issuer"]
 
     # ── 4. Upsert user record ──────────────────────────────────────────────────
+    redemption = None
     try:
         result = await db.execute(
             select(User).where(User.oidc_sub == sub, User.oidc_issuer == issuer)
@@ -201,14 +256,18 @@ async def callback(
         is_new_user = user is None
 
         if user is None:
-            # New user — check invite code gate
-            if settings.invite_code and not hmac.compare_digest(
-                invite_code, settings.invite_code
-            ):
-                return _error_redirect(
-                    "A valid invite code is required to register. "
-                    "Please ask your GM for an invite code and try again."
+            # New user — the registration gate (#643). Admitted if INVITE_CODE
+            # is unset or matched, or if the campaign invite they followed can
+            # be redeemed right now. Between bb77ceb and #643 this refused
+            # everyone, because nothing sent a code any more.
+            admitted_by_instance = _passes_instance_gate(invite_code)
+            if not admitted_by_instance and not campaign_invite_code:
+                logger.info(
+                    "auth_registration_refused",
+                    extra={"ip": _client_ip(request), "reason": "no_invite"},
                 )
+                return _error_redirect(_REGISTRATION_CLOSED_MESSAGE)
+
             # First user ever becomes admin automatically. Exclude the reserved
             # "Deleted user" tombstone (is_system) so a fresh install whose only
             # row is the seeded tombstone still auto-admins its first real user.
@@ -222,20 +281,37 @@ async def callback(
                 )
                 or 0
             )
-            user = User(
-                id=uuid.uuid4(),
-                oidc_sub=sub,
-                oidc_issuer=issuer,
-                display_name=(
-                    userinfo.get("name") or userinfo.get("preferred_username") or sub
-                ),
-                email=userinfo.get("email"),
-                avatar_url=userinfo.get("picture"),
-                is_admin=(user_count == 0),
-                last_login_at=datetime.now(timezone.utc),
-            )
-            db.add(user)
-            await db.flush()
+            # The user and the redemption in one savepoint, so an invite that
+            # is refused — revoked since the login began, or its last use taken
+            # by someone else under the row lock — leaves no account behind.
+            try:
+                async with db.begin_nested():
+                    user = User(
+                        id=uuid.uuid4(),
+                        oidc_sub=sub,
+                        oidc_issuer=issuer,
+                        display_name=(
+                            userinfo.get("name")
+                            or userinfo.get("preferred_username")
+                            or sub
+                        ),
+                        email=userinfo.get("email"),
+                        avatar_url=userinfo.get("picture"),
+                        is_admin=(user_count == 0),
+                        last_login_at=datetime.now(timezone.utc),
+                    )
+                    db.add(user)
+                    await db.flush()
+                    if not admitted_by_instance:
+                        redemption = await invite_service.redeem_invite(
+                            db, campaign_invite_code, user
+                        )
+            except invite_service.InviteRefused:
+                logger.info(
+                    "auth_registration_refused",
+                    extra={"ip": _client_ip(request), "reason": "dead_invite"},
+                )
+                return _error_redirect(_DEAD_INVITE_SIGNUP_MESSAGE)
         else:
             # Existing user — refresh profile from provider
             user.display_name = (
@@ -252,6 +328,10 @@ async def callback(
         await db.commit()
         await db.refresh(user)
     except Exception:
+        # Logged, because the redirect below says only "a database error" and
+        # the cause was otherwise recorded nowhere — which is how a non-ASCII
+        # compare_digest crash hid behind this message.
+        logger.exception("auth_user_upsert_failed", extra={"ip": _client_ip(request)})
         return _error_redirect(
             "A database error occurred while creating your account. "
             "Please contact the administrator."
@@ -269,9 +349,20 @@ async def callback(
     # ── 5. Create server-side session and set cookie ───────────────────────────
     session_id = await create_session(str(user.id))
 
-    # Redirect to next_url if set (must start with /auth/ — validated at login time),
-    # otherwise fall back to the frontend dashboard.
-    redirect_target = next_url if next_url else f"{settings.app_url}/dashboard"
+    # Redirect to next_url if set (validated by _safe_next at login time),
+    # otherwise fall back to the frontend dashboard. A player admitted by a
+    # campaign invite has already been redeemed above, so they go straight to
+    # the campaign — or, when it needs approval, back to the invite page to be
+    # told they are waiting. `/join/<code>` unqualified would say "this invite
+    # link is no longer valid" whenever theirs was its last use.
+    if redemption is not None and redemption.outcome == "joined":
+        redirect_target = f"{settings.app_url}/campaigns/{redemption.campaign.id}"
+    elif redemption is not None:
+        redirect_target = f"{settings.app_url}/join/{campaign_invite_code}?requested=1"
+    elif next_url:
+        redirect_target = next_url
+    else:
+        redirect_target = f"{settings.app_url}/dashboard"
     response = RedirectResponse(url=redirect_target, status_code=302)
     response.set_cookie(
         key=_COOKIE_NAME,

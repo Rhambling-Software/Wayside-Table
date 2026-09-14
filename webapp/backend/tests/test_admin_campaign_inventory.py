@@ -24,6 +24,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_invite import CampaignInvite
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.user import User
 
@@ -396,10 +397,12 @@ async def test_response_carries_no_campaign_content(
         "Private Matters",
         description="Spoilers for the players, in the GM's own words.",
         discord_webhook_url="https://discord.com/api/webhooks/secret",
-        invite_code="join-me",
         analytics_share_token="share-me",
     )
     await _join(db, campaign, gm_user, MemberRole.gm)
+    # Invite codes moved to their own table in #643; still not the admin's.
+    db.add(CampaignInvite(campaign_id=campaign.id, code="join-me"))
+    await db.flush()
 
     resp = await admin_client.get("/api/admin/campaigns")
 
