@@ -12,11 +12,8 @@ results" long after the change that caused it, so there is a test per surface
 here rather than one test for the flag.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
@@ -26,22 +23,8 @@ from app.models.lore_entry_version import LoreEntryVersion
 from app.services import lore_service
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
 
-
-@asynccontextmanager
-async def _same_task_session(db):
-    """The purge runs in a Celery task, which opens its own session.
-
-    That session is a different connection and cannot see rows the test fixture
-    has not committed — so without this the sweep looks at an empty table and
-    every assertion about what it deleted passes for the wrong reason (#457).
-    """
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 async def _entry(db, campaign: Campaign, **overrides) -> LoreEntry:

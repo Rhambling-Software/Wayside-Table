@@ -18,11 +18,8 @@ That makes the interesting tests the ones that prove each *door* is shut, not
 one test for the flag — so there is a test per door here.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
@@ -33,22 +30,8 @@ from app.models.user import User
 from app.services import campaign_service
 from app.tasks.reminder_tasks import _purge_trashed_campaigns_async
 
-
-@asynccontextmanager
-async def _same_task_session(db):
-    """The purge runs in a Celery task, which opens its own session.
-
-    That session is a different connection and cannot see rows the test fixture
-    has not committed — so without this the sweep looks at an empty table and
-    every assertion about what it deleted passes for the wrong reason (#457).
-    """
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 async def _trash(db, campaign: Campaign, *, days_ago: float = 0.0) -> Campaign:

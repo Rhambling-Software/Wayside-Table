@@ -18,7 +18,6 @@ it says and nothing else:
 """
 
 import re
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -176,12 +175,6 @@ async def _add_player(db, campaign, player_user):
         )
     )
     await db.commit()
-
-
-@asynccontextmanager
-async def _yield_db(db):
-    """The task's own session would not see this test's rows — see #457."""
-    yield db
 
 
 @pytest.fixture
@@ -472,21 +465,20 @@ async def test_a_reprocess_that_finished_meanwhile_is_not_overwritten(
 
 
 async def test_the_celery_task_runs_the_job(
-    db, confirmed_session, gm_user, llm, fanout, wire
+    db, confirmed_session, gm_user, llm, fanout, wire, same_task_session
 ):
     run = await _seed(db, confirmed_session, _three_events())
     requested_at = summary_recompose_service.mark_pending(confirmed_session)
     await db.commit()
 
-    with patch("app.database.task_session", lambda: _yield_db(db)):
-        await reminder_tasks._recompose_session_summary_async(
-            str(confirmed_session.id),
-            str(run.id),
-            _corrections(run),
-            str(gm_user.id),
-            requested_at.isoformat(),
-            str(run.id),
-        )
+    await reminder_tasks._recompose_session_summary_async(
+        str(confirmed_session.id),
+        str(run.id),
+        _corrections(run),
+        str(gm_user.id),
+        requested_at.isoformat(),
+        str(run.id),
+    )
 
     assert confirmed_session.summary_recompose_status == "done"
     assert confirmed_session.summary == PROSE

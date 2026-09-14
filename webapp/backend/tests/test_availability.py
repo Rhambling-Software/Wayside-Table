@@ -5,7 +5,6 @@ live in the USER's own zone, so verdicts must convert the session's absolute UTC
 instant into that zone before comparing weekday/time or date.
 """
 
-from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import patch
 
@@ -398,11 +397,6 @@ async def test_quorum_off_is_never_at_risk(
 # ── poll_session_at_risk idempotency ────────────────────────────────────────────
 
 
-@asynccontextmanager
-async def _yield_db(db: AsyncSession):
-    yield db
-
-
 async def _setup_at_risk_campaign(
     db: AsyncSession, campaign: Campaign, gm_user: User, when: datetime
 ) -> Session:
@@ -427,7 +421,7 @@ async def _setup_at_risk_campaign(
 
 
 async def test_at_risk_task_notifies_once_per_confirmed_time(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     """One warning per (session, confirmed_time); a repeat run does not re-notify.
 
@@ -440,9 +434,7 @@ async def test_at_risk_task_notifies_once_per_confirmed_time(
     session = await _setup_at_risk_campaign(db, campaign, gm_user, when)
 
     async def _run():
-        with patch("app.database.task_session", lambda: _yield_db(db)), patch(
-            "app.tasks.reminder_tasks.publish_bot_event"
-        ) as mock_publish:
+        with patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
             await _poll_session_at_risk_async()
             return mock_publish
 
@@ -474,7 +466,7 @@ async def test_at_risk_task_notifies_once_per_confirmed_time(
 
 
 async def test_at_risk_task_rearms_on_reschedule(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     """A new confirmed_time is a new dedup key → exactly one further warning."""
     from app.tasks.reminder_tasks import _poll_session_at_risk_async
@@ -483,9 +475,7 @@ async def test_at_risk_task_rearms_on_reschedule(
     session = await _setup_at_risk_campaign(db, campaign, gm_user, when)
 
     async def _run():
-        with patch("app.database.task_session", lambda: _yield_db(db)), patch(
-            "app.tasks.reminder_tasks.publish_bot_event"
-        ) as mock_publish:
+        with patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
             await _poll_session_at_risk_async()
             return mock_publish
 
@@ -522,7 +512,7 @@ async def test_at_risk_task_rearms_on_reschedule(
 
 
 async def test_at_risk_task_ignores_campaign_without_quorum(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     from app.tasks.reminder_tasks import _poll_session_at_risk_async
 
@@ -531,9 +521,7 @@ async def test_at_risk_task_ignores_campaign_without_quorum(
     campaign.quorum_min_players = None  # quorum off
     await db.flush()
 
-    with patch("app.database.task_session", lambda: _yield_db(db)), patch(
-        "app.tasks.reminder_tasks.publish_bot_event"
-    ) as mock_publish:
+    with patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
         await _poll_session_at_risk_async()
 
     assert mock_publish.call_count == 0

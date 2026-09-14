@@ -9,7 +9,6 @@ Covers three layers:
 """
 
 import json
-from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
@@ -239,25 +238,19 @@ async def test_post_generate_non_gm_member_forbidden(
 
 
 # ── Celery task ────────────────────────────────────────────────────────────────
-
-
-@asynccontextmanager
-async def _same_task_session(db: AsyncSession):
-    """An async contextmanager that yields the test's own `db` in place of
-    the task's real `task_session()` (which opens a separate connection that
-    can't see this test's uncommitted fixture rows)."""
-    yield db
+#
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 async def test_task_stores_suggestions_on_campaign(
-    campaign: Campaign, db: AsyncSession
+    campaign: Campaign, db: AsyncSession, same_task_session
 ):
     from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
 
     fake_llm_cfg = _target("http://llm.local", model="m", context_tokens=128_000)
 
     with (
-        patch("app.database.task_session", lambda: _same_task_session(db)),
         patch(
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=fake_llm_cfg),
@@ -279,12 +272,11 @@ async def test_task_stores_suggestions_on_campaign(
 
 
 async def test_task_is_noop_when_llm_not_configured(
-    campaign: Campaign, db: AsyncSession
+    campaign: Campaign, db: AsyncSession, same_task_session
 ):
     from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
 
     with (
-        patch("app.database.task_session", lambda: _same_task_session(db)),
         patch(
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=None),
@@ -298,7 +290,7 @@ async def test_task_is_noop_when_llm_not_configured(
 
 
 async def test_confirmed_session_with_summary_is_included_in_context(
-    campaign: Campaign, gm_user, db: AsyncSession
+    campaign: Campaign, gm_user, db: AsyncSession, same_task_session
 ):
     """A 'confirmed' (not just 'completed') summarised session must feed the
     context — process_audio fires before auto_complete_sessions, so a
@@ -325,7 +317,6 @@ async def test_confirmed_session_with_summary_is_included_in_context(
         return [{"title": "Fake Title", "description": "d"}]
 
     with (
-        patch("app.database.task_session", lambda: _same_task_session(db)),
         patch(
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=fake_llm_cfg),
@@ -342,7 +333,7 @@ async def test_confirmed_session_with_summary_is_included_in_context(
 
 
 async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
-    campaign: Campaign, db: AsyncSession
+    campaign: Campaign, db: AsyncSession, same_task_session
 ):
     from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
 
@@ -355,7 +346,6 @@ async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
     fake_llm_cfg = _target("http://llm.local", model="m")
 
     with (
-        patch("app.database.task_session", lambda: _same_task_session(db)),
         patch(
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(return_value=fake_llm_cfg),
