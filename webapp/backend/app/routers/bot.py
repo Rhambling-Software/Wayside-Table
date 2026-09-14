@@ -1237,6 +1237,7 @@ async def bot_upload_audio(
 
     session.audio_file_path = str(session_dir)
     session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
     await db.commit()
 

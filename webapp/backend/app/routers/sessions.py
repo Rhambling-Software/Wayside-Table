@@ -1298,7 +1298,10 @@ async def retry_audio(
             detail=f"Stored audio path is invalid: {exc}",
         )
 
+    from datetime import datetime, timezone
+
     session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
     session.audio_file_path = str(audio_path)
     await db.commit()

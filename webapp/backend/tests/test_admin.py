@@ -391,15 +391,25 @@ async def test_admin_retry_audio(
     failed_audio_session: Session,
     db: AsyncSession,
 ):
+    from datetime import datetime, timedelta, timezone
+
     mock_task.delay = lambda *a, **kw: None
     audio_dir = Path(settings.audio_temp_dir) / str(failed_audio_session.id)
     audio_dir.mkdir(parents=True, exist_ok=True)
     failed_audio_session.audio_file_path = str(audio_dir)
+    # Same as the GM retry: a new run restarts the elapsed timer (#534).
+    stale = datetime.now(timezone.utc) - timedelta(days=1)
+    failed_audio_session.audio_processing_started_at = stale
     await db.flush()
     resp = await admin_client.post(
         f"/api/admin/sessions/{failed_audio_session.id}/audio/retry"
     )
     assert resp.status_code == 202
+
+    await db.refresh(failed_audio_session)
+    assert failed_audio_session.audio_processing_started_at > stale + timedelta(
+        hours=23
+    )
 
 
 @patch("app.tasks.reminder_tasks.process_audio")
