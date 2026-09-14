@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `a0f1a2b3c4d5`** (relabel and emphasise events).
+> **Current head: `d3e4f5a6b7c8`** (campaign invites).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
@@ -233,7 +233,10 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 101. `7c8d9e0f1a2b` — which extraction windows the summariser never answered for (#572): a window whose every call failed was logged and skipped, so a summary could be missing a stretch of the session with nothing on the run to say so.
 102. `8d9e0f1a2b3c` — an empty closing hook, and exact duplicate beats, recorded per run (#595, #588).
 103. `9e0f1a2b3c4d` — a GM's corrections to the events behind a summary, and the job that recomposes it (#424): strike, rewrite, and a new run composed from the corrected set, with the originals kept.
-104. `a0f1a2b3c4d5` — **(head)** relabel an event, or mark it essential, before recomposing (#607): story ↔ table note, plus emphasis that is added on top of the compose cap rather than competing for a slot.
+104. `a0f1a2b3c4d5` — relabel an event, or mark it essential, before recomposing (#607): story ↔ table note, plus emphasis that is added on top of the compose cap rather than competing for a slot.
+105. `b1c2d3e4f5a6` — a character's "heard as" aliases on an import stub (#580), so moving a campaign between instances keeps how its names are transcribed.
+106. `c2d3e4f5a6b7` — `sessions.audio_processing_started_at` (#534): the "Processing…" timer counts from the hand-off instead of the session's last edit.
+107. `d3e4f5a6b7c8` — **(head)** campaign invites (#643): `campaign_invites`, `invite_redemptions`, `campaign_join_requests`, `campaigns.join_requires_approval`; every old `campaigns.invite_code` becomes an invite expiring 7 days after upgrade, and the column is dropped.
 
 Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
 `j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)
