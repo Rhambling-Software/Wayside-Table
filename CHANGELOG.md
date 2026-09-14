@@ -10,6 +10,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Changed**
+
+- **The "session at risk" warning now listens to RSVPs** (#525). It judged a
+  confirmed session only on who voted against that time slot — an answer given
+  weeks earlier, while the date was still being chosen — and ignored the RSVPs
+  people gave days before the evening itself. Now the most recent answer is the
+  one that counts: a "no" removes that player, a "maybe" counts as half of one,
+  and a "yes" replaces an older vote against the slot, so somebody who changed
+  their mind is no longer counted absent forever. Recorded absences are
+  unchanged and still count regardless of what anyone answered. The practical
+  effect is that the warning fires on tables it used to miss, and stops nagging
+  about ones where everybody has since said they are coming.
+
 **Fixed**
 
 - **Moving a campaign to another Quest Board keeps how its names are heard**

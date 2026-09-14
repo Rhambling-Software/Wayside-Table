@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session
+from app.models.session_attendance import RsvpStatus, SessionAttendance
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.user_availability import UserAbsence, UserWeeklyAvailability
@@ -178,20 +179,53 @@ async def availability_for_times(
     return result
 
 
+#: What a "maybe" RSVP costs the attendance figure (#525).
+#:
+#: Half a person, because a maybe is real information and neither of the other
+#: readings survives a GM looking at the same screen: counting it as a yes makes
+#: a session where everyone answered "maybe" look perfectly healthy, and
+#: counting it as a no cries wolf on the tables where "maybe" is simply the
+#: polite answer.
+_MAYBE_WEIGHT = 0.5
+
+
 async def evaluate_session_at_risk(
     db: AsyncSession,
     session: Session,
 ) -> tuple[bool, int, int | None]:
     """Assess a confirmed session against its campaign's quorum.
 
-    ``likely_attendance`` = total campaign members − members who are either
-    absent over the session's time OR cast an explicit ``no`` vote on the
-    confirmed time slot (the union — a member counted once even if both apply).
-    Weekly-window mismatches are deliberately NOT counted here; they are a softer
-    signal used only by the availability grid.
+    Each member contributes 1, ``_MAYBE_WEIGHT`` or 0 to ``likely_attendance``:
 
-    Returns ``(at_risk, likely_attendance, quorum)``. When the campaign has no
-    quorum set, ``at_risk`` is always False.
+    * **0** if they are absent over the session's time. An absence is a recorded
+      fact about the calendar rather than an opinion about the evening, so it is
+      not overridden by anything below.
+    * otherwise, their **most recent answer** decides it (#525). An RSVP on the
+      session (``session_attendance.rsvp_status``) wins when there is one —
+      ``no`` scores 0, ``maybe`` scores a half, ``yes`` scores 1 — because it is
+      about *this evening* and is typically given days before it, where a slot
+      vote was cast weeks earlier while the date was still being chosen.
+    * with no RSVP, the slot vote stands as before: an explicit ``no`` on the
+      confirmed time slot scores 0, anything else scores 1.
+
+    That "most recent answer wins" rule is slightly wider than the letter of
+    #525, which asks only that ``no`` and ``maybe`` be counted. It is the same
+    sentence's intent — the warning should reflect what people said most
+    recently — and without it a member who voted ``no`` weeks ago and has since
+    RSVP'd ``yes`` would be counted absent forever, which is the confusing half
+    of the old behaviour rather than a safe part of it.
+
+    Weekly-window mismatches are deliberately NOT counted here; they are a
+    softer signal used only by the availability grid.
+
+    Returns ``(at_risk, likely_attendance, quorum)``. ``at_risk`` is judged on
+    the exact fractional figure; ``likely_attendance`` is that figure **rounded
+    down**, because it is rendered to players in a Discord message and in a log
+    line, where "4.5 people" is not a thing anybody is expecting to read.
+    Rounding down rather than up keeps the number a GM sees from ever
+    overstating the figure the warning was decided on.
+
+    When the campaign has no quorum set, ``at_risk`` is always False.
     """
     campaign = await db.get(Campaign, session.campaign_id)
     quorum = campaign.quorum_min_players if campaign else None
@@ -200,7 +234,11 @@ async def evaluate_session_at_risk(
     total = len(members)
     member_ids = {user.id for _, user in members}
 
-    not_attending: set[uuid.UUID] = set()
+    # user_id → how much of a person this member is *missing* from the count.
+    # 1.0 is "not coming", 0.5 a maybe, and an absent member is set once and
+    # never revised downward by an answer they gave about a different question.
+    weight_missing: dict[uuid.UUID, float] = {}
+    absent: set[uuid.UUID] = set()
 
     if session.confirmed_time is not None and member_ids:
         confirmed = _to_utc(session.confirmed_time)
@@ -210,7 +248,29 @@ async def evaluate_session_at_risk(
         for _, user in members:
             local_date = confirmed.astimezone(_zone(user.timezone)).date()
             if _is_absent(absences_by_user.get(user.id, []), local_date):
-                not_attending.add(user.id)
+                absent.add(user.id)
+                weight_missing[user.id] = 1.0
+
+        # ── RSVPs on this session, which outrank a slot vote (#525) ───────────
+        rsvps = (
+            await db.execute(
+                select(SessionAttendance.user_id, SessionAttendance.rsvp_status).where(
+                    SessionAttendance.session_id == session.id,
+                    SessionAttendance.rsvp_status.is_not(None),
+                )
+            )
+        ).all()
+        answered: set[uuid.UUID] = set()
+        for user_id, status in rsvps:
+            if user_id not in member_ids or user_id in absent:
+                continue
+            answered.add(user_id)
+            if status == RsvpStatus.no:
+                weight_missing[user_id] = 1.0
+            elif status == RsvpStatus.maybe:
+                weight_missing[user_id] = _MAYBE_WEIGHT
+            # `yes` contributes nothing missing, and having answered at all is
+            # what stops the slot-vote pass below from overriding it.
 
         # ── Explicit "no" votes on the confirmed slot ─────────────────────────
         # The confirmed time slot is the one whose proposed_time equals the
@@ -241,11 +301,15 @@ async def evaluate_session_at_risk(
                 .all()
             )
             for user_id in no_voters:
-                if user_id in member_ids:
-                    not_attending.add(user_id)
+                # Skipped for anyone who has since RSVP'd: the vote chose a
+                # date, the RSVP answers this evening, and the later answer is
+                # the one the warning should reflect.
+                if user_id in member_ids and user_id not in answered:
+                    weight_missing[user_id] = 1.0
 
-    likely_attendance = total - len(not_attending)
-    at_risk = quorum is not None and likely_attendance < quorum
+    likely_exact = float(total) - sum(weight_missing.values())
+    likely_attendance = int(likely_exact)  # floor; see the docstring
+    at_risk = quorum is not None and likely_exact < quorum
     return at_risk, likely_attendance, quorum
 
 
