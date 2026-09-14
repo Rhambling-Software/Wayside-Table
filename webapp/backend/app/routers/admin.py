@@ -8,7 +8,7 @@ Covers:
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
@@ -198,6 +198,7 @@ async def admin_retry_audio(
         )
 
     session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
     session.audio_file_path = str(audio_path)
     await db.commit()

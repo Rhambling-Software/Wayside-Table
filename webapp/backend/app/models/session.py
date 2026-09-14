@@ -204,6 +204,12 @@ class Session(Base):
     )
     # Error message stored when status=failed so the admin panel can display it.
     audio_processing_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the status last became `processing` — the anchor for the session
+    # page's elapsed timer (#381/#534). Set at hand-off and on retry, not when
+    # the task picks the job up, so a Celery retry does not restart the clock.
+    audio_processing_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Set when GM moves status to trashed; used to calculate grace-period expiry.
     audio_trashed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

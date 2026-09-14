@@ -650,6 +650,14 @@ async def test_bot_upload_audio(
     assert resp.status_code == 202
     assert resp.json()["detail"] == "processing queued"
 
+    # The hand-off is where the session page's elapsed timer starts (#534).
+    from datetime import datetime, timedelta, timezone
+
+    await db.refresh(s)
+    started = s.audio_processing_started_at
+    assert started is not None
+    assert datetime.now(timezone.utc) - started < timedelta(minutes=1)
+
 
 @patch("app.tasks.reminder_tasks.process_audio")
 async def test_bot_upload_audio_refuses_to_replace_an_existing_transcript(

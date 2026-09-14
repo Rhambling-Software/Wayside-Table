@@ -25,6 +25,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] The "Processing…" clock no longer restarts when a session is
+  edited** (#534). The elapsed timer on a session page counted from the
+  session's last change, because nothing recorded when processing began — so a
+  GM renaming the session twenty minutes into transcription saw the clock drop
+  back to zero, and a long run could look like a fresh one. It now counts from
+  the moment the recording was handed over (or retried), which the session
+  records. Sessions already mid-processing when you upgrade keep the time they
+  were showing.
+
 - **Moving a campaign to another Quest Board keeps how its names are heard**
   (#580). A character can list the ways the transcriber mishears their name —
   "Vic" for Viquilonto — and it is what stops a whole evening's transcript

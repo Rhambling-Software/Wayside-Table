@@ -1912,6 +1912,23 @@ describe("SessionDetail", () => {
     vi.useRealTimers();
   });
 
+  it("times processing from the hand-off, not the last edit (#534)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-05T12:00:00Z"));
+
+    // A GM renamed the session a minute ago, mid-pipeline. That edit moved
+    // updated_at; it must not restart a clock that has been running for 25m.
+    await renderPage("completed", {
+      audio_processing_status: "processing",
+      audio_processing_started_at: "2026-09-05T11:35:00Z",
+      updated_at: "2026-09-05T11:59:00Z",
+    });
+
+    expect(screen.getByTestId("elapsed-timer")).toHaveTextContent("Elapsed 25m 00s");
+
+    vi.useRealTimers();
+  });
+
   it("shows no clock once processing has finished", async () => {
     await renderPage("completed", { audio_processing_status: "ready" });
 
