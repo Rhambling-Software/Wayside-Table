@@ -59,6 +59,7 @@
 - **States to mock:** catch-all "not found" (redirects to Home, which then bounces a signed-out visitor again to PUB-1); route-level crash ("Something went wrong.", optional detail); pre-router boot crash (same message, resets state instead of reloading); lazy-chunk loading fallback; stale-deploy auto-reload; session-check loading screen; offline with the cached app shell still rendering (not the browser's native offline page); offline authenticated calls failing visibly instead of showing stale data.
 - **Opens:** "Try again" (reload or reset) and "Go to dashboard" on the crash screens; nothing on the others.
 - **Watch for:** there is no real 404 page — an unmatched URL and a signed-out visit look identical, both bouncing through Home to Login (see SH-7 notes).
+- **Decided (D13, 2026-09-15):** a quiet "Updated — reload" notice when a new version is ready; installation stays with the browser.
 
 ### PUB-8
 - **Who:** the instance admin, on a fresh install only.
@@ -81,11 +82,12 @@
 ### PUB-10
 - **Who:** public — anyone wanting to know the app's accessibility target or report a barrier.
 - **Devices:** not specified — nothing is built yet.
-- **Reached from:** proposed link from the account menu (SH-4); nothing links here today.
-- **In Design A:** not drawn; proposed and inferred from #367, not a settled placement.
-- **States to mock:** none exist — the page would state the WCAG 2.2 AA target, list known gaps, and explain how to report a barrier.
+- **Reached from:** the account menu (SH-4) and the Help pages (PUB-5); nothing links here today.
+- **In Design A:** not drawn; added by decision D4.
+- **States to mock:** none exist — the page states the WCAG 2.2 AA target, lists known gaps, and explains how to report a barrier.
 - **Opens:** nothing.
-- **Watch for:** this surface itself is inferred, not literally named in #367; owner decision D4 is still pending on whether/where to build it.
+- **Watch for:** #367 sets the WCAG 2.2 AA target but doesn't name this page; its known-gaps list has to stay honest as the rebuild lands.
+- **Decided (D4, 2026-09-15):** add an accessibility statement page: the WCAG 2.2 AA target, known gaps, and how to report a barrier.
 
 ### SH-1
 - **Who:** every signed-in user; the bar wraps every route in the shell (dashboard, campaign, session, profile, admin, wiki).
@@ -148,6 +150,7 @@
 - **States to mock:** confirm-dialog tiers (plain vs typed-name); browser-native and in-app unsaved-changes prompts; inline error with retry (plain and boxed); the "not for you" blocked full-page state; empty states; busy states (elapsed timer, queue position); toasts; a stale-connection indicator.
 - **Opens:** confirmation dialogs, the BlockedState full-page view, inline error/retry controls — whichever the calling surface needs.
 - **Watch for:** today's generic error banner shows the raw exception message verbatim, reused by ~15 different handlers on one page alone; the in-app unsaved-changes prompt only fires on a pathname change, so any editor using query-param or hash-based tabs (e.g. a `#recording` anchor) won't trigger it.
+- **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 
 ### SH-8
 - **Who:** every campaign member sees the banners; the paired action is gated (owner: Make GM, Accept/Decline/Cancel offer; GM: Fix the channel ID; owner/admin: Restore).
@@ -264,6 +267,7 @@
 - **States to mock:** loading; Audio Retention Mode = trash-after-processing (shows an explanatory info box) / keep-for-N-days (days field appears) / keep-indefinitely; Transcript Retention Mode = keep-indefinitely / keep-for-N-months (months field appears); save busy "Saving…" and success "Retention policy saved."
 - **Opens:** nothing — a single settings form.
 - **Watch for:** this tab's audio-retention mode is a separate setting from the similarly-named "Audio Trash Retention (days)" field on the Recordings tab (ADMIN-6), which controls something different (how long already-trashed audio survives) — the two are easy to conflate and flagged as worth consolidating (see ledger-AD notes).
+- **Decided (D8, 2026-09-15):** one "Recording & retention" admin section replaces the two retention settings.
 
 ### ADMIN-6
 - **Who:** instance admins.
@@ -273,6 +277,7 @@
 - **States to mock:** table loading and empty ("No recordings on disk."); status badge variants (Processing / Ready / Failed / In trash / Approved); a failed row's inline processing-error message; a trashed row's trashed-by + deletes-at timestamps; Restore and Retry busy states; the separate "Audio Trash Retention" days field save busy/success.
 - **Opens:** nothing — row actions are inline (Restore, Retry).
 - **Watch for:** this tab's "Audio Trash Retention" days field is a second, differently-scoped retention control from ADMIN-5's Data retention tab — easy to conflate, flagged as worth consolidating (see ledger-AD notes).
+- **Decided (D8, 2026-09-15):** one "Recording & retention" admin section replaces the two retention settings.
 
 ### ADMIN-7
 - **Who:** instance admins.
@@ -408,6 +413,7 @@
 - **States to mock:** installed identity (icons, splash/theme colour, light-vs-dark browser chrome); theme applied before first paint, including the private-browsing fallback when localStorage throws; offline with the cached app shell still rendering real UI (not a native offline page) while any `/api/`/`/auth/` call fails visibly instead of serving stale data; a silent auto-update after a new deploy.
 - **Opens:** nothing.
 - **Watch for:** there is no "update available" prompt today — a new version activates and reloads with zero user-visible choice, so a redesign wanting one is new work, not a re-skin; likewise there's no custom install-prompt UI to redesign, only the browser's native one.
+- **Decided (D13, 2026-09-15):** a quiet "Updated — reload" notice when a new version is ready; installation stays with the browser.
 
 ### EXT-8
 - **Who:** none today — a future GM/player-facing integration.
@@ -435,6 +441,7 @@
 - **States to mock:** checklist visible with a remaining-item count vs. hidden (dismissed, or all 4 done, or an archived campaign); each item done/not-done (timezone set, member count > 1, guild/channel set, session count > 0); dismiss silently failing to persist under private-browsing/quota, reappearing next visit with no error; a brand-new campaign (one member, nothing scheduled) vs. an established one.
 - **Opens:** "Set timezone" and "Connect Discord" open the Edit form scrolled/focused to that field (CAMP-9, CAMP-12); "Get the invite link" opens the invite panel (CAMP-10); "New session" opens the new-session form (CAMP-3).
 - **Watch for:** checklist "done" state is derived from data already on the page, not a server flag — nothing to migrate, but nothing stopping a redesign from wanting persisted onboarding state instead; the checklist is keyed per campaign, so switching campaigns resets dismissal.
+- **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
 
 ### CAMP-2
 - **Who:** every member reads the list and searches; New Session, End session, Undo complete, Reuse, Merge notes and Reinstate are GM-only, and the Cancelled tab itself is GM-only.
@@ -480,6 +487,7 @@
 - **States to mock:** "No story yet" with three distinct wordings (GM + generatable sessions exist → prompts Append chapter/Full regenerate/wait; GM + nothing generatable → needs a completed+summarised session first; non-GM → "check back after the first session is completed"); editing the narrative (20-row textarea, save in-flight, save-error); rendered story with `Chapter N —` lines auto-styled as headings; "Last updated" footer only when generated and not editing; Journal empty "No notes written yet." vs. GM Notes with per-author attribution once there's more than one GM; suggested-updates row (pending count / "No pending suggestions" / load-error); milestones empty state (GM vs. player copy differs); a milestone card generated from NPC-appearance history (no Edit/Delete); milestone inline edit busy "Saving…"; delete confirm.
 - **Opens:** the new-milestone form; milestone inline edit; delete confirm ("Delete this milestone?"); "Review" leads to WIKI-10, "Open wiki" to WIKI-1.
 - **Watch for:** in the tab bar only "Campaign Journal" is a real (in-page) tab — "Wiki" is styled identically but is actually a navigation link to a different route; a 404 on the storyline fetch is deliberately treated as "no story yet," while any other fetch failure is a real page error — don't collapse that distinction.
+- **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
 
 ### CAMP-7
 - **Who:** every member reads the stat cards and member table; only the GM manages the public share link.
@@ -507,6 +515,7 @@
 - **States to mock:** game-system text hidden when blank vs. shown with a "Linked" badge; the registry-match nudge, shown only while unlinked/non-blank/matching, dismissible (persists per campaign); description hidden when blank; "No campaign timezone set…" warning while blank; reminders 0–4, label switching to "+ Optional fourth reminder" at 3 already set; the stat-conversion panel appearing only once a system is linked, with its own loading/empty/error/per-row-busy states.
 - **Opens:** the Edit-campaign form (inline); "Convert" navigates onward to the wiki draft-review page (WIKI-9).
 - **Watch for:** the registry-match "Link it" nudge only ever writes `game_system_id` and never touches the free-text `game_system` string, so a "Linked" badge can sit next to stale free text indefinitely; stat conversion is really three disjoint UI locations for one workflow (link here, queue further down this same page, review on an entirely different route).
+- **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 
 ### CAMP-10
 - **Who:** GM or owner manage invite links and the approval toggle; there is no player-facing view of this surface.
@@ -582,11 +591,12 @@
 ### CAMP-18
 - **Who:** any member can submit an anonymous suggestion; the GM edits the registry and reviews suggestions.
 - **Devices:** no rows exist yet to show a device split.
-- **Reached from:** not yet placed — #656 only *proposes* a "Table rules & safety" Contents entry, and a flag-a-concern control in Table mode's bar and on This week (also CAMP-1, TABLE-1).
-- **In Design A:** not drawn at all; Design A has no drawn place yet for #121, and its Contents entry is only a proposal awaiting an owner decision.
+- **Reached from:** Campaign Contents → Table rules & safety; the flag-a-concern button in Table mode and on This week (CAMP-1, TABLE-1, TABLE-2).
+- **In Design A:** not drawn; decision D2 gives it its own Contents entry.
 - **States to mock:** nothing is built today — mock the registry list (line/veil entries, GM-editable, visible to all); an anonymous suggestion submission; the GM's review queue (accept → registry entry / dismiss → deleted) with a pending-count badge.
 - **Opens:** the GM's accept/dismiss review action; no dialogs specified yet.
-- **Watch for:** suggestions are anonymous by design — no author is ever stored, so don't add an attribution affordance; both the placement of this surface and its final shape are still open owner decisions, not settled.
+- **Watch for:** suggestions are anonymous by design — no author is ever stored, so don't add an attribution affordance.
+- **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
 
 ### CAMP-19
 - **Who:** any member or GM starts a thread; the GM can also target chosen players.
@@ -614,6 +624,7 @@
 - **States to mock:** Vote mode (2–5 slots, grid) vs. Tentative (single slot, needs GM confirm) vs. Direct; own-vote cell cycling Yes → Maybe → No → cleared, per-slot busy; a "⚠ N unavailable" conflict tooltip; a ★ best-slot highlight only once the top score is above zero; a vote-save failure with "Try again"; the grid rendering nothing at all with zero slots; GM slot-removal only offered above 2 remaining slots, its confirm text naming the vote count; GM add-slot up to 5 total.
 - **Opens:** GM "Reopen for voting" and "add another time" (DateTimePicker rows); the Cancel Session confirm.
 - **Watch for:** `STATUS_CLASSES` has no `in_progress` entry, so an in-progress session's status badge silently loses its colour; "Reopen for voting" (replaces the whole slate, deletes every existing vote) and "add one more option" (#371, keeps existing votes) sit side by side and solve overlapping problems very differently — easy to reach for the more destructive one out of habit.
+- **Decided (D11, 2026-09-15):** "add an option" is the primary action; "Reopen for voting" is secondary, with a confirmation saying every vote will be lost.
 
 ### SESS-2
 - **Who:** every member RSVPs and reads; the GM reschedules, reopens for voting, edits, and completes the session.
@@ -623,6 +634,7 @@
 - **States to mock:** RSVP selected/saving/error, with distinct saved-confirmation text per choice, an "N of M answered" counter, and a "No answer" pill per non-responder; an at-risk warning shown only on confirmed sessions below quorum; the cold-open recap collapsed/expanded (persisted per session) and its load-error-with-retry-no-dismiss state; a secondary viewer-timezone line shown only when it actually differs; the audio section entirely absent until audio data exists or a GM is viewing a confirmed/in-progress/completed session; the Add-to-Calendar panel appearing whenever `confirmed_time` is set, with no status check at all (also SESS-5).
 - **Opens:** the reschedule DateTimePicker; the reopen-for-voting form (2–5 slot rows, "at least 2" validation); the title/description Edit form; the Complete Session confirm.
 - **Watch for:** RSVP is deliberately absent for a vote-mode proposed session — choosing time-slot availability there already counts as "are you in"; ten separate native `confirm()` dialogs gate destructive actions on this page and none use a typed-name confirmation, unlike CAMP-8/17's erase/delete flows.
+- **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 
 ### SESS-3
 - **Who:** every member reads this view.
@@ -632,6 +644,7 @@
 - **States to mock:** transcript status Processing…/Ready for review/Processing failed/Approved (in trash)/Approved, each with its own badge and timestamp; an elapsed timer with a duration hint while processing; a queue-position note with a vague ETA; an audio-in-trash deletion countdown, with an extra clause when transcription also failed (recording is the only copy); "recorded before a timeline fix" (audio gone, cannot reprocess); "summarised under a limited configuration" listing capability gaps; the event log collapsed by default, showing a verified count, with struck-event strikethrough; the post-session checklist hidden until at least one of six tasks has any record, each row showing No record/Queued/Running…/Done/Skipped/Failed ("Sent" for the recap-email row); Highlights loading, and a non-GM seeing no panel at all when nothing is approved yet.
 - **Opens:** nothing on this reading view — event corrections and highlight edit/add live on SESS-4.
 - **Watch for:** the recordings-erased and pre-timeline-fix notices both describe permanently lost audio and should read as final states, not as something to retry.
+- **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 
 ### SESS-4
 - **Who:** GM only.
@@ -649,7 +662,8 @@
 - **In Design A:** not drawn.
 - **States to mock:** nothing is placed on this surface as rows of its own — its content today is only what other surfaces leave running on a cancelled session: Loot & XP, both note panels (SESS-7), the time-slots list (SESS-1), the recording panel (TABLE-4, which has no lifecycle gate at all and still offers Start/Stop), and the Add-to-Calendar panel (SESS-2, if `confirmed_time` survives cancellation) can all still render; a mock should decide deliberately what a cancelled session actually shows. Also mock the GM Reinstate confirm and the Merge-notes modal (moves this session's public note into another, replacing its content).
 - **Opens:** the merge-notes modal (CAMP-2); the Reinstate confirm.
-- **Watch for:** this surface has no dedicated feature rows in the catalogue at all — everything above is inferred from cross-references on CAMP-2, SESS-2, SESS-7 and TABLE-4, and the ledgers flag "cancelled" as barely designed for as its own state today; treat it as needing a fresh decision, not a copy of today's incidental leakage.
+- **Watch for:** this surface has no dedicated feature rows in the catalogue at all — everything above is inferred from cross-references on CAMP-2, SESS-2, SESS-7 and TABLE-4, and the ledgers flag "cancelled" as barely designed for as its own state today; decision D9 settles what it shows, so don't copy today's incidental leakage.
+- **Decided (D9, 2026-09-15):** a cancelled session shows its title, when it was, why it was cancelled, and "merge notes into another session"; nothing else is actionable.
 
 ### SESS-6
 - **Who:** every member.
@@ -677,6 +691,8 @@
 - **States to mock:** empty shelf (with a "Copy from…" fallback when other sessions exist) vs. a populated card grid; the scene bar hidden until at least one card is scene-tagged, with "Unfiled" appearing only if any card is untagged; a card's glance face vs. its expanded body ("Show more"/"Show less"); pin/unpin with a "· carried" tag; the reveal modal pre-filled from the last reveal, disabled at zero targets, a 422 staying in the modal vs. other errors closing it; the "Shown to the table" strip hidden when nothing is live, but still listing an orphan reveal whose source card was deleted; a card mid-drag/resize vs. saved vs. a failed-save banner naming the card with retry; the Ctrl-K palette open/typing/grouped results/no-matches; the reduced phone-only header.
 - **Opens:** the per-card scene picker (including an inline "+ New scene…" text input); the reveal modal; the Ctrl-K quick-switcher; the end-of-session sweep panel (TABLE-5); onward links to Recording (TABLE-4) and Table view (TABLE-2).
 - **Watch for:** the Shelf's own top-level load error has no retry button, unlike the position-save and reveals-list errors on the very same page; the reveal modal's target list (Players/Discord) is a fixed hardcoded pair, not derived from whether Discord is actually connected; scenes have no rename/delete control of their own — a scene is purely a free-text tag shared by its cards, so renaming means retyping it on every card.
+- **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
+- **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
@@ -686,6 +702,7 @@
 - **States to mock:** loading "Loading…"; an initial-load error banner, distinct from the stale one; empty "Nothing has been shown to the table yet…"; a populated reveal list, newest first, with the revealed-at time; a "Connection lost, retrying…" banner that keeps the last-known list on screen rather than blanking it; the deliberate absences — no scenes, no un-reveal control, no keyboard shortcuts, a flat read-only list.
 - **Opens:** nothing — there are no controls beyond reading.
 - **Watch for:** the stale-poll banner is a deliberate design choice so a connection stall isn't mistaken for "the GM hasn't revealed anything"; this page is open to any member, not gated to a "player" role the way its name might suggest.
+- **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
 
 ### TABLE-3
 - **Who:** player/GM — a shared display driven from the GM's own device.
@@ -695,6 +712,7 @@
 - **States to mock:** pairing / paired / disconnected are the only states defined (IS-016); nothing else is built. The related native voice/video/text chat idea (#127) is explicitly research-only with no committed code path — its only deliverable is a written go/no-go report, so don't design UI for it.
 - **Opens:** nothing — no controls of its own by design.
 - **Watch for:** #127 has no committed build even if greenlit next — treat it as fully out of scope for this mock, not a smaller version of a real feature.
+- **Decided (D7, 2026-09-15):** no voice, video or text chat surface unless #127's research says go; if it does, it gets its own.
 
 ### TABLE-4
 - **Who:** GM only, via the web dashboard — not visible in Discord itself.
@@ -704,6 +722,7 @@
 - **States to mock:** the status badge Live/Idle/Unknown (Unknown until the server answers even once); a connection-lost banner showing "last reading from X ago" vs. "nothing heard yet," never overwriting the last known live state; another session's recording already live in the same Discord server, named; an elapsed clock past an hour; a "timeline falling behind" warning naming the lagging speaker(s); a per-speaker captured list vs. a "present, not captured yet" list vs. the "waiting for speakers" empty state; Start disabled with its reason shown both as a tooltip and as on-page text; a "no confirmed time yet" hint that still allows a test recording on a proposed session.
 - **Opens:** nothing — all controls are inline, no dialogs.
 - **Watch for:** this panel has no lifecycle gate at all — Start/Stop stay live even on a completed or cancelled session (SESS-5), with only the copy changing; its SSE stream opens on every GM session-page view regardless of status, flagged as worth revisiting only if a deployment grows, not urgent today.
+- **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 
 ### TABLE-5
 - **Who:** GM only.
@@ -731,6 +750,7 @@
 - **States to mock:** per-tool empty states (no arcs/threads yet, no upcoming sessions, no NPC available, no suggestions yet); busy state with elapsed timer and per-tool hint text; async-run timeout pointing at Generation History; result states per tool (Arc Board list, Quest Tracker with open/closed toggle, Rumor Mill's true/distorted/false tags, Instant NPC card, Names' 13 categories and "served from cache" badge, Description/Random Table/Loot Parcel results); inline error banners.
 - **Opens:** confirm-delete dialogs (an arc, a plot thread); the wiki-article picker and result actions (save as article / append to entry, opening draft review, WIKI-9); the generic "Add to shelf" session picker (TABLE-1); a new wiki article (WIKI-8).
 - **Watch for:** "At the Table" here is a false cognate with the live in-session TABLE-* surfaces — these three tools are pre-session generators whose only route onto the table is "Add to shelf"; the Names tool skips the shared run pipeline entirely (no async mode, no shelf action, and its Generation History "Re-open" opens a blank sheet instead of the clicked run); the Arc Board can only reorder by moving an item up, never down.
+- **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 
 ### PREP-3
 - **Who:** GM only.
@@ -757,7 +777,8 @@
 - **In Design A:** not separately drawn — coded in A but not drawn as its own screen.
 - **States to mock:** empty campaign (no categories render at all); a category collapsed vs. expanded (state persists per-tab across the wiki home and every article); "Load more" in flight and its own inline failure, separate from any page-level error; the current article highlighted within its section.
 - **Opens:** an article (WIKI-3); the rail's own "New article" link (WIKI-8, GM only).
-- **Watch for:** phone users have no path to browse-by-category or in-article search at all; the server-side NPC tracker (API-001–004) duplicates what People articles already do and has no screen — an owner decision (fold into People vs. retire) is needed before mocking it.
+- **Watch for:** phone users have no path to browse-by-category or in-article search at all; the server-side NPC tracker (API-001–004) duplicates what People articles already do and has no screen — decision D1 folds it into People articles, so mock appearances on People, not a separate tracker.
+- **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
 
 ### WIKI-3
 - **Who:** every member reads it, with GM-only and owner-only layers (GM notes, private character notes visible to GM plus the character's primary owner, owner management, relationship editing).
@@ -767,6 +788,7 @@
 - **States to mock:** loading ("Loading article…"); load error / access denied (both share one generic blocked-state screen today); empty per-section states (no GM notes yet, no private notes yet, no explicit owners yet, no outgoing relationships yet); the varying field sets across the 13 entry types (pronouns/stat block/timeline only apply to some, WK-119–131); infobox image present vs. GM-only "+ Add image" prompt.
 - **Opens:** infobox image editor (upload/URL tabs, remove with confirm); GM notes / private notes edit boxes; the Owner Manager (add/remove/change role — remove has no confirm); add/edit/delete relationship form (delete has confirm); onward to Talk (WIKI-4), History (WIKI-5) and a More menu (WIKI-6) per Design A.
 - **Watch for:** a private article's access denial renders through the same generic error path as any other load failure — there's no dedicated "access denied" screen; GM blocks, per-item visibility, hover previews, and the Read · Talk · History tabs are accepted or planned but not built (IS-026–030, IS-201); the stat block only appears at all because the server already omits it for viewers without permission.
+- **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
 
 ### WIKI-4
 - **Who:** not yet designed — presumably inherits the article's own visibility, but this isn't stated anywhere in the one planned row.
@@ -794,6 +816,7 @@
 - **States to mock:** actions hidden vs. shown per entry type (backstory/stat-block generation is npc/creature only) and hidden while a draft is already pending for this article; no-upcoming-session empty state on "Add to shelf"; the draft-start modal's three copy variants (rephrase / expand_backstory / generate_statblock) with submitting/error states; delete confirm.
 - **Opens:** "Add to shelf" session picker (TABLE-1); the draft-start modal (Cancel / Start draft); draft review (WIKI-9) once a draft exists; a delete confirm dialog.
 - **Watch for:** article-delete failure is the one remaining `alert()` left in the product — every other error here surfaces inline; the planned "Send to Foundry"/"Push update" actions (IS-279–288) still need their own stale-push and confirm-before-overwrite states designed.
+- **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 
 ### WIKI-7
 - **Who:** GM for most entries; the article's char-owner can also edit their own PC article; anyone else visiting `/edit` sees a read-only denial notice with the read view still rendered underneath.
@@ -821,6 +844,7 @@
 - **States to mock:** access-denied non-GM; "no draft in progress"; generating (with iteration count); generating-stalled (>3 min, offers "Check again" / reset); poll failure while still retrying; failed-generic vs. failed "nothing to convert" (reframed as an expected outcome, not an LLM error); ready (with feedback-round count); each of six draft kinds' distinct heading/copy (rephrase, merge, expand_backstory, generate_statblock, convert_stats, promote); autosave idle/dirty/saving/saved.
 - **Opens:** "Send back to the LLM" comments box; a discard confirm ("Any unsaved edits will be lost."); Approve, whose label and effect vary by draft kind; Cancel returns to the article (WIKI-3), draft untouched.
 - **Watch for:** `convert_stats` reuses this whole screen but replaces the body diff with a read-only "unchanged" panel and matches its failure case against a hardcoded string rather than a status code — fragile, but a real distinction to keep; the "stuck — reset" action is itself refused by the server for a draft's first 15 minutes, on top of the 3-minute stall banner — both timeouts need distinct representation.
+- **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 
 ### WIKI-10
 - **Who:** GM only.
@@ -848,6 +872,8 @@
 - **States to mock:** loading; empty loot/XP/gold lists; the holder filter (All / party pool / each member); inline add forms; per-entry edit/transfer/delete, each delete with a named confirm; the session-level summary simply absent (not erroring) when there's nothing to show.
 - **Opens:** per-row confirm dialogs before deleting a loot, XP, or gold entry, each naming what it's deleting; inline edit/transfer forms, not separate screens.
 - **Watch for:** the UI doesn't hide edit/transfer/delete controls on someone else's entry — the server rejects those instead; almost everything else Design A wants here (multiple parties, membership history, companions, map-linked location, reputation, allies/enemies, a party timeline, downtime) is still planned, not a redesign of something existing.
+- **Decided (D3, 2026-09-15):** downtime is a section on the party page, beside "What we carry".
+- **Decided (D6, 2026-09-15):** all loot & XP editing moves to the party page and all quest editing to quest articles, not just the display; players keep adding loot where the campaign allows it.
 
 ### WIKI-13
 - **Who:** every member reads the quest log; the GM manages plot threads today from Prep's Quest Tracker (PREP-2).
@@ -857,6 +883,7 @@
 - **States to mock:** empty ("No quests yet."); active-quests cards (title, status badge, player summary, links to session/wiki entry); rumored-quests section; resolved-quests section, collapsed by default; the five status colours (Rumored/Active/Completed/Failed/Abandoned).
 - **Opens:** nothing on this read-only panel — quest management itself lives in Prep's Quest Tracker (PREP-2), not here.
 - **Watch for:** today's panel silently shows nothing on a load error instead of an error banner; a quest becoming its own wiki article type, objective checklists, rumour threads replacing the old "post a rumour" idea (#654 supersedes IS-106), and GM confirm/deny of a rumour are all still planned.
+- **Decided (D6, 2026-09-15):** all loot & XP editing moves to the party page and all quest editing to quest articles, not just the display; players keep adding loot where the campaign allows it.
 
 ### WIKI-14
 - **Who:** GM creates and reveals; players receive per the reveal and, reversing the original spec, can also upload their own handouts, subject to the campaign's edit-permission setting.

@@ -1,4 +1,4 @@
-﻿[
+[
     {
         "id":  "PUB-1",
         "group":  "PUB",
@@ -65,8 +65,8 @@
     {
         "id":  "PUB-10",
         "group":  "PUB",
-        "name":  "Accessibility statement (proposed)",
-        "today":  "new; inferred from #367",
+        "name":  "Accessibility statement",
+        "today":  "new (decision D4; #367)",
         "notes":  "the WCAG 2.2 AA target, known gaps, how to report a barrier"
     },
     {

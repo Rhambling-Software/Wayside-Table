@@ -61,11 +61,11 @@ mismatch.
   - `char-owner`: the player who owns a character
 - **Row references** (e.g. `CA-112`) point into the sweep's ledger.
 
-## Decisions for the owner
+## Decisions
 
-The sweeps found these choices that the mockups cannot make on their own. Each has a proposal.
+The sweeps found these choices that the mockups could not make on their own. **The owner accepted every proposal on 2026-09-15.** Each affected surface carries its decision in its summary.
 
-| # | Question | Proposal | Surfaces |
+| # | Question | Decision | Surfaces |
 |---|---|---|---|
 | D1 | **The NPC tracker** is live on the server (campaign export; the automatic "X reappeared" milestones) but has no screen, and it duplicates the wiki's People articles. | Fold it into People articles, which already record appearances, and retire the separate tracker. | WIKI-2, WIKI-3, CAMP-6 |
 | D2 | **Safety tools (#121)** have no home in Design A. | A "Table rules & safety" Contents entry for the lines and veils registry, plus a flag button in Table mode and on This week. | CAMP-18, TABLE-1, TABLE-2, CAMP-1 |

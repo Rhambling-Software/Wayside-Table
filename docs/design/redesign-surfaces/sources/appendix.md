@@ -3,6 +3,7 @@
 Each sweep ended with the things in its area that are easiest to lose or get wrong in a redesign. They are reproduced as written, by sweep. References like `SE-154` point into that sweep's ledger.
 
 **Corrections after checking:**
+- **Decisions D1–D13** were accepted by the owner on 2026-09-15. Notes below that call a placement a proposal or an open decision (for example the IS notes on #121 and #124) are now settled; see the Decisions table at the top.
 - **Session page, note 4:** the full transcript *is* GM-only. The server withholds it from anyone who isn't a GM (`webapp/backend/app/services/session_service.py:277`), and the page relies on that.
 - **Shelf and Table view:** "who's here" is shown today in the recording panel on the session page, not on the Shelf. Design A puts it in Table mode (TABLE-1, TABLE-4).
 
