@@ -1,31 +1,31 @@
-﻿{
+{
     "API-001":  {
                     "primary":  "WIKI-2",
                     "secondary":  [
                                       "CAMP-6"
                                   ],
-                    "note":  "Owner decision D1: the NPC tracker is live on the server (campaign export, automatic \u0027X reappeared\u0027 milestones) but has no screen and duplicates the wiki\u0027s People articles. Fold it into People, or retire it."
+                    "note":  "Decided (D1): fold the NPC tracker into People articles and retire it. It is live on the server today (campaign export, automatic \u0027X reappeared\u0027 milestones) with no screen."
                 },
     "API-002":  {
                     "primary":  "WIKI-2",
                     "secondary":  [
 
                                   ],
-                    "note":  "Owner decision D1 (NPC tracker)."
+                    "note":  "Decided (D1): folded into People articles."
                 },
     "API-003":  {
                     "primary":  "WIKI-2",
                     "secondary":  [
 
                                   ],
-                    "note":  "Owner decision D1 (NPC tracker)."
+                    "note":  "Decided (D1): folded into People articles."
                 },
     "API-004":  {
                     "primary":  "WIKI-2",
                     "secondary":  [
 
                                   ],
-                    "note":  "Owner decision D1 (NPC tracker)."
+                    "note":  "Decided (D1): folded into People articles."
                 },
     "API-005":  {
                     "primary":  "WIKI-18",
@@ -123,7 +123,7 @@
                                      "SH-4"
                                  ],
                    "primary":  "PUB-10",
-                   "note":  "Proposed, inferred from #367; owner decision D4."
+                   "note":  "Decided (D4): add the page. Inferred from #367\u0027s WCAG 2.2 AA target."
                },
     "IS-291":  {
                    "secondary":  [
@@ -144,6 +144,6 @@
                                      "TABLE-2"
                                  ],
                    "primary":  "TABLE-3",
-                   "note":  "Speculative (#127 is research only). If it goes ahead it needs its own call or room surface; owner decision D7."
+                   "note":  "Decided (D7): speculative (#127 is research only); no surface unless the research says go."
                }
 }

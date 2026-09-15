@@ -34,8 +34,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in Discord, email and calendars — and places on one of them each of the 1,566
   things a person can see or do today or that an open issue plans. It is built
   from ten read-only sweeps of the code and the issues (kept in `ledgers/`), and
-  its build fails if any feature is left without a surface. It opens with
-  thirteen design decisions for the owner.
+  its build fails if any feature is left without a surface. It records the
+  thirteen design decisions the owner accepted before mockups begin.
 
 **Changed**
 
