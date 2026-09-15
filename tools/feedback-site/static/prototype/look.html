@@ -8,7 +8,7 @@
    bar further down reads and updates this same state. */
 (function () {
   var html = document.documentElement;
-  var LOOKS = ['board', 'dice', 'ink'];
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
   function readLook() {
     try {
       var q = new URLSearchParams(location.search).get('look');
@@ -418,6 +418,12 @@
       <button type="button" class="btn btn--sm" data-look-btn="board" aria-pressed="true">Notice Board</button>
       <button type="button" class="btn btn--sm" data-look-btn="dice" aria-pressed="false">Game Night</button>
       <button type="button" class="btn btn--sm" data-look-btn="ink" aria-pressed="false">Illuminated</button>
+    </div>
+    <div class="lookbar__group" role="group" aria-label="Illuminated and Game Night together">
+      <span class="label">Both</span>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook" aria-pressed="false">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable" aria-pressed="false">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright" aria-pressed="false">Lapis Bright</button>
     </div>
     <div class="lookbar__group" role="group" aria-label="Page theme">
       <span class="label">Theme</span>
@@ -1514,6 +1520,18 @@ const LOOK_INFO = {
   dice: {
     label: 'Game Night',
     desc: 'The look takes its colour from the table itself: everyone’s colour is their own die, the app around them stays clean and bright, and Table mode turns to green baize. Its boldest touch is player colours everywhere a person appears, and the felt table.',
+  },
+  lapisbook: {
+    label: 'Lapis Book',
+    desc: 'Illuminated and Game Night together: the manuscript blues and the opening initial, set in Game Night’s type. The page stays light and quiet, icons are finely engraved, and each kind of thing keeps its own pigment. The initial stays in a serif, the one letterform left from the manuscript.',
+  },
+  lapistable: {
+    label: 'Lapis Table',
+    desc: 'Game Night’s shape in Illuminated’s blues: deep navy chrome, hexagonal dice tokens for people, rounder cards and fuller icons, with the pigments kept for kinds. Table mode is midnight blue rather than baize.',
+  },
+  lapisbright: {
+    label: 'Lapis Bright',
+    desc: 'The same blue table with the colour turned up: each kind of thing colours its article head and chips, the shapes are rounder still, and a recap or article opens with its initial set in a tinted block of its own colour.',
   },
   ink: {
     label: 'Illuminated',
