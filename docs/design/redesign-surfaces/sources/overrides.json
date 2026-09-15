@@ -1,0 +1,149 @@
+﻿{
+    "API-001":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+                                      "CAMP-6"
+                                  ],
+                    "note":  "Owner decision D1: the NPC tracker is live on the server (campaign export, automatic \u0027X reappeared\u0027 milestones) but has no screen and duplicates the wiki\u0027s People articles. Fold it into People, or retire it."
+                },
+    "API-002":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Owner decision D1 (NPC tracker)."
+                },
+    "API-003":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Owner decision D1 (NPC tracker)."
+                },
+    "API-004":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Owner decision D1 (NPC tracker)."
+                },
+    "API-005":  {
+                    "primary":  "WIKI-18",
+                    "secondary":  [
+                                      "WIKI-5"
+                                  ],
+                    "note":  "New surface: the wiki has a trash on the server and no way to see it."
+                },
+    "API-006":  {
+                    "primary":  "WIKI-18",
+                    "secondary":  [
+                                      "WIKI-5"
+                                  ],
+                    "note":  "New surface: restore a deleted article before it is purged."
+                },
+    "API-010":  {
+                    "primary":  "ADMIN-14",
+                    "secondary":  [
+                                      "ADMIN-4"
+                                  ],
+                    "note":  "New surface: instance health."
+                },
+    "API-011":  {
+                    "primary":  "ADMIN-14",
+                    "secondary":  [
+                                      "ADMIN-4"
+                                  ],
+                    "note":  "New surface: instance health."
+                },
+    "API-016":  {
+                    "primary":  "PUB-6",
+                    "secondary":  [
+                                      "ADMIN-13"
+                                  ]
+                },
+    "API-017":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+                                      "PUB-6"
+                                  ],
+                    "note":  "New surface: content notices and takedowns."
+                },
+    "API-018":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-019":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-020":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-021":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-022":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+                                      "ADMIN-11"
+                                  ]
+                },
+    "EX-016":  {
+                   "primary":  "TABLE-4",
+                   "secondary":  [
+                                     "EXT-1"
+                                 ],
+                   "note":  "The bot computes the live recording status; it is shown on TABLE-4."
+               },
+    "EX-047":  {
+                   "primary":  "PUB-9",
+                   "secondary":  [
+                                     "EXT-4"
+                                 ],
+                   "note":  "New surface: pages the backend serves outside the React app."
+               },
+    "EX-048":  {
+                   "primary":  "PUB-9",
+                   "secondary":  [
+                                     "EXT-4"
+                                 ]
+               },
+    "IS-293":  {
+                   "secondary":  [
+                                     "SH-4"
+                                 ],
+                   "primary":  "PUB-10",
+                   "note":  "Proposed, inferred from #367; owner decision D4."
+               },
+    "IS-291":  {
+                   "secondary":  [
+
+                                 ],
+                   "primary":  "DEV-1",
+                   "note":  "New surface: the design system documentation #364 asks for."
+               },
+    "IS-290":  {
+                   "secondary":  [
+                                     "EXT-4"
+                                 ],
+                   "primary":  "EXT-1",
+                   "note":  "Research only (#17): no screen unless Matrix support goes ahead."
+               },
+    "IS-297":  {
+                   "secondary":  [
+                                     "TABLE-2"
+                                 ],
+                   "primary":  "TABLE-3",
+                   "note":  "Speculative (#127 is research only). If it goes ahead it needs its own call or room surface; owner decision D7."
+               }
+}

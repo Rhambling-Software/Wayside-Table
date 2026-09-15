@@ -1,0 +1,709 @@
+﻿[
+    {
+        "id":  "PUB-1",
+        "group":  "PUB",
+        "name":  "Sign in",
+        "today":  "`/login`",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "PUB-2",
+        "group":  "PUB",
+        "name":  "Sign-in failed",
+        "today":  "`/auth-error`",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "PUB-3",
+        "group":  "PUB",
+        "name":  "Invite landing / join a campaign",
+        "today":  "`/join/:code`",
+        "notes":  "states incl. request-sent (approval, #643); not drawn"
+    },
+    {
+        "id":  "PUB-4",
+        "group":  "PUB",
+        "name":  "Public analytics share",
+        "today":  "`/analytics/share/:token`",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "PUB-5",
+        "group":  "PUB",
+        "name":  "Help: index and guides",
+        "today":  "`/help`, `/help/:guide`",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "PUB-6",
+        "group":  "PUB",
+        "name":  "Rules content licences and notices",
+        "today":  "new (#553)",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "PUB-7",
+        "group":  "PUB",
+        "name":  "Not found, crash (error boundary), app loading, offline",
+        "today":  "catch-all route, ErrorBoundary, LoadingScreen, PWA",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "PUB-8",
+        "group":  "PUB",
+        "name":  "First-run instance setup",
+        "today":  "new (#439)",
+        "notes":  "admin, fresh install; not drawn"
+    },
+    {
+        "id":  "PUB-9",
+        "group":  "PUB",
+        "name":  "Discord account linking: result pages",
+        "today":  "backend-served HTML, `webapp/backend/app/auth/link_pages.py`",
+        "notes":  "expired link, account conflict; the only pages outside the React app"
+    },
+    {
+        "id":  "PUB-10",
+        "group":  "PUB",
+        "name":  "Accessibility statement (proposed)",
+        "today":  "new; inferred from #367",
+        "notes":  "the WCAG 2.2 AA target, known gaps, how to report a barrier"
+    },
+    {
+        "id":  "SH-1",
+        "group":  "SH",
+        "name":  "App bar (desktop and phone)",
+        "today":  "NavBar",
+        "notes":  "brand, breadcrumb/title, bell, identity disc, phone \"Contents\" button; Design A all screens"
+    },
+    {
+        "id":  "SH-2",
+        "group":  "SH",
+        "name":  "Contents: Home variant",
+        "today":  "NavBar campaign switcher",
+        "notes":  "Home, Needs you, campaigns list, You"
+    },
+    {
+        "id":  "SH-3",
+        "group":  "SH",
+        "name":  "Contents: campaign variant",
+        "today":  "NavBar in-campaign links",
+        "notes":  "This week, Sessions, Highlights, Storyline, Analytics, Discussions (#654), Table rules \u0026 safety (#121), Members \u0026 characters, Settings; the wiki group; the GM\u0027s \"Running it\" group"
+    },
+    {
+        "id":  "SH-4",
+        "group":  "SH",
+        "name":  "Account menu",
+        "today":  "NavBar user cluster (Profile, Admin, theme, Sign out)",
+        "notes":  "Profile, Help, Admin (admins), Theme, Sign out, later Plan \u0026 billing (#642)"
+    },
+    {
+        "id":  "SH-5",
+        "group":  "SH",
+        "name":  "Notifications panel (the bell)",
+        "today":  "new (#655)",
+        "notes":  "history, unread, mark read"
+    },
+    {
+        "id":  "SH-6",
+        "group":  "SH",
+        "name":  "Live-session bar",
+        "today":  "new in A",
+        "notes":  "strip on every campaign page while a session is in progress"
+    },
+    {
+        "id":  "SH-7",
+        "group":  "SH",
+        "name":  "Shared patterns",
+        "today":  "across the app",
+        "notes":  "confirmation dialogs (all tiers), typed-name confirmation, unsaved-changes prompt, inline error and retry, blocked (\"not for you\") state, empty states, busy states (elapsed timer, queue position), toasts, stale-connection indicator"
+    },
+    {
+        "id":  "SH-8",
+        "group":  "SH",
+        "name":  "Campaign-wide banners",
+        "today":  "CampaignDetail top banners",
+        "notes":  "Discord failing, archived campaign, lapsed plan (#642), ownership offer (#644)"
+    },
+    {
+        "id":  "HOME-1",
+        "group":  "HOME",
+        "name":  "Home: Needs you and your campaigns",
+        "today":  "`/dashboard`, NeedsYou",
+        "notes":  "Design A screen 1"
+    },
+    {
+        "id":  "HOME-2",
+        "group":  "HOME",
+        "name":  "New campaign (create, start from a template, import a file)",
+        "today":  "Dashboard create/import forms",
+        "notes":  "template (#125); not drawn"
+    },
+    {
+        "id":  "HOME-3",
+        "group":  "HOME",
+        "name":  "Join with a code or invite link",
+        "today":  "Dashboard join form",
+        "notes":  "accepts links (#643); not drawn"
+    },
+    {
+        "id":  "HOME-4",
+        "group":  "HOME",
+        "name":  "Archived and deleted campaigns (restore)",
+        "today":  "Dashboard archived/trash sections",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "HOME-5",
+        "group":  "HOME",
+        "name":  "Profile",
+        "today":  "`/profile`",
+        "notes":  "display name, pronouns (#653), time zone, availability and absences, connected accounts, calendar feed, export, delete account; not drawn"
+    },
+    {
+        "id":  "HOME-6",
+        "group":  "HOME",
+        "name":  "Notification settings",
+        "today":  "new (#655); today recap-email and calendar-invite opt-ins on Profile",
+        "notes":  "per category and channel, per-campaign mute, digest (#11); not drawn"
+    },
+    {
+        "id":  "HOME-7",
+        "group":  "HOME",
+        "name":  "Plan \u0026 billing",
+        "today":  "new (#642, later)",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "CAMP-1",
+        "group":  "CAMP",
+        "name":  "This week",
+        "today":  "parts of CampaignDetail and SessionDetail",
+        "notes":  "Design A screen 2: next session, \"Are you in?\", time, still needed, prep/table links, last time; first-run checklist (GM)"
+    },
+    {
+        "id":  "CAMP-2",
+        "group":  "CAMP",
+        "name":  "Sessions list",
+        "today":  "CampaignDetail sessions panel, session search",
+        "notes":  "upcoming, completed, cancelled; not drawn as a screen"
+    },
+    {
+        "id":  "CAMP-3",
+        "group":  "CAMP",
+        "name":  "New / edit session (schedule, propose times, title suggestions)",
+        "today":  "CampaignDetail new-session form, SessionDetail reschedule",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "CAMP-4",
+        "group":  "CAMP",
+        "name":  "Recurring series",
+        "today":  "SeriesManager",
+        "notes":  "GM; not drawn"
+    },
+    {
+        "id":  "CAMP-5",
+        "group":  "CAMP",
+        "name":  "Highlights (campaign quotes)",
+        "today":  "`/campaigns/:id/highlights`",
+        "notes":  "coded in A, not drawn"
+    },
+    {
+        "id":  "CAMP-6",
+        "group":  "CAMP",
+        "name":  "Storyline: the campaign story, milestones, campaign timeline",
+        "today":  "wiki front page\u0027s narrative, CampaignDetail milestones and timeline, #593 campaign timeline",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "CAMP-7",
+        "group":  "CAMP",
+        "name":  "Analytics",
+        "today":  "`/campaigns/:id/analytics`",
+        "notes":  "coded in A, not drawn"
+    },
+    {
+        "id":  "CAMP-8",
+        "group":  "CAMP",
+        "name":  "Members \u0026 characters",
+        "today":  "CampaignDetail member list, characters, InvitePanel\u0027s member side, CampaignOwnership",
+        "notes":  "visible to all; GM and owner controls inline; not drawn"
+    },
+    {
+        "id":  "CAMP-9",
+        "group":  "CAMP",
+        "name":  "Settings: General",
+        "today":  "CampaignDetail edit form",
+        "notes":  "name, system, time zone, description"
+    },
+    {
+        "id":  "CAMP-10",
+        "group":  "CAMP",
+        "name":  "Settings: Invites \u0026 joining",
+        "today":  "InvitePanel (#643)",
+        "notes":  "links, expiry, limits, approval and waiting list"
+    },
+    {
+        "id":  "CAMP-11",
+        "group":  "CAMP",
+        "name":  "Settings: Ownership \u0026 GMs",
+        "today":  "CampaignOwnership (#644)",
+        "notes":  "transfer, make or remove GM"
+    },
+    {
+        "id":  "CAMP-12",
+        "group":  "CAMP",
+        "name":  "Settings: Discord",
+        "today":  "CampaignDetail Discord channel and test rows",
+        "notes":  "channel, vote notification mode, delivery status"
+    },
+    {
+        "id":  "CAMP-13",
+        "group":  "CAMP",
+        "name":  "Settings: Recording, retention \u0026 AI",
+        "today":  "CampaignAiSettings, retention overrides, recap/journal toggles",
+        "notes":  "per-campaign AI provider; recording retention; recap email; journal"
+    },
+    {
+        "id":  "CAMP-14",
+        "group":  "CAMP",
+        "name":  "Settings: Wiki",
+        "today":  "new (#593, #126)",
+        "notes":  "edit permissions, reputation levels, calendar"
+    },
+    {
+        "id":  "CAMP-15",
+        "group":  "CAMP",
+        "name":  "Settings: Content packs",
+        "today":  "ContentPacks (campaign scope)",
+        "notes":  ""
+    },
+    {
+        "id":  "CAMP-16",
+        "group":  "CAMP",
+        "name":  "Settings: Foundry",
+        "today":  "new (#5, #6)",
+        "notes":  "connection, health"
+    },
+    {
+        "id":  "CAMP-17",
+        "group":  "CAMP",
+        "name":  "Settings: Archive, export, clone \u0026 delete",
+        "today":  "CampaignDetail archive, export, delete (typed name)",
+        "notes":  "clone (#125)"
+    },
+    {
+        "id":  "CAMP-18",
+        "group":  "CAMP",
+        "name":  "Table rules \u0026 safety",
+        "today":  "new (#121)",
+        "notes":  "lines \u0026 veils registry, anonymous suggestions, flags to the GM"
+    },
+    {
+        "id":  "CAMP-19",
+        "group":  "CAMP",
+        "name":  "Discussions board",
+        "today":  "new (#654)",
+        "notes":  "the campaign\u0027s forum"
+    },
+    {
+        "id":  "CAMP-20",
+        "group":  "CAMP",
+        "name":  "Discussion thread",
+        "today":  "new (#654)",
+        "notes":  "posts, audience, GM notes, follow, mark canon, rumour confirm or deny"
+    },
+    {
+        "id":  "SESS-1",
+        "group":  "SESS",
+        "name":  "Session: proposed (voting on a time)",
+        "today":  "SessionDetail time slots, VotingGrid",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "SESS-2",
+        "group":  "SESS",
+        "name":  "Session: confirmed (before play)",
+        "today":  "SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel",
+        "notes":  "overlaps CAMP-1 for the next session"
+    },
+    {
+        "id":  "SESS-3",
+        "group":  "SESS",
+        "name":  "Session: after (reading view)",
+        "today":  "SessionDetail completed: summary, highlights, loot \u0026 XP, attendance",
+        "notes":  "Design A screen 4"
+    },
+    {
+        "id":  "SESS-4",
+        "group":  "SESS",
+        "name":  "Session: after, GM review mode",
+        "today":  "SessionDetail GM: transcript, approve, retry, processing states, event corrections, attendance marking, post-session checklist",
+        "notes":  "not drawn; character pin (#422) and speaker naming (#542) have no screen yet"
+    },
+    {
+        "id":  "SESS-5",
+        "group":  "SESS",
+        "name":  "Session: cancelled",
+        "today":  "SessionDetail cancelled, merge-notes dialog",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "SESS-6",
+        "group":  "SESS",
+        "name":  "Session: Talk tab",
+        "today":  "new (#654)",
+        "notes":  ""
+    },
+    {
+        "id":  "SESS-7",
+        "group":  "SESS",
+        "name":  "Notes: session notes, my notes, GM notes",
+        "today":  "SessionDetail notes panels",
+        "notes":  "may be part of SESS-2/3; list separately so nothing is lost"
+    },
+    {
+        "id":  "TABLE-1",
+        "group":  "TABLE",
+        "name":  "Table mode: GM face",
+        "today":  "`/sessions/:id/shelf` (SessionShelf), RecordingPanel",
+        "notes":  "Design A screen 3 desktop: cards, scenes, spotlight, reveal, find, look up, quick note, who\u0027s here, recording, sweep"
+    },
+    {
+        "id":  "TABLE-2",
+        "group":  "TABLE",
+        "name":  "Table mode: player face",
+        "today":  "`/sessions/:id/table` (SessionTable)",
+        "notes":  "Design A screen 3 phone"
+    },
+    {
+        "id":  "TABLE-3",
+        "group":  "TABLE",
+        "name":  "Table mode: shared screen",
+        "today":  "new (#542)",
+        "notes":  "a TV or tablet driven by the GM; not drawn"
+    },
+    {
+        "id":  "TABLE-4",
+        "group":  "TABLE",
+        "name":  "Recording controls and source",
+        "today":  "RecordingPanel; recording source (#542)",
+        "notes":  "start, stop, live status, speakers; source selector not drawn"
+    },
+    {
+        "id":  "TABLE-5",
+        "group":  "TABLE",
+        "name":  "End-of-session sweep",
+        "today":  "SessionShelf SweepPanel",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "PREP-1",
+        "group":  "PREP",
+        "name":  "Prep sheet for a session",
+        "today":  "`/campaigns/:id/planning` (CampaignPlanning)",
+        "notes":  "Design A screen 5: where we left it, intent, beats, generated, rules cards, shelf cards"
+    },
+    {
+        "id":  "PREP-2",
+        "group":  "PREP",
+        "name":  "Prep tools (the margin\u0027s drawers)",
+        "today":  "GeneratorPanel, workbenchTools",
+        "notes":  "story arcs, quests, NPCs, names, at the table, rules \u0026 bestiary, wiki; each tool\u0027s own inputs and results"
+    },
+    {
+        "id":  "PREP-3",
+        "group":  "PREP",
+        "name":  "Generation history",
+        "today":  "GenerationHistory",
+        "notes":  ""
+    },
+    {
+        "id":  "WIKI-1",
+        "group":  "WIKI",
+        "name":  "Wiki front page \u0026 search",
+        "today":  "`/campaigns/:id/wiki` (CampaignStoryline), WikiSearch",
+        "notes":  "Design A screen 6"
+    },
+    {
+        "id":  "WIKI-2",
+        "group":  "WIKI",
+        "name":  "Browse a group (People, Places, Groups, Things, Events, Lore)",
+        "today":  "wiki category sidebar",
+        "notes":  "coded in A, not drawn"
+    },
+    {
+        "id":  "WIKI-3",
+        "group":  "WIKI",
+        "name":  "Article: Read tab",
+        "today":  "`/campaigns/:id/wiki/:entryId` (WikiArticle)",
+        "notes":  "Design A screen 7; variants per type; GM blocks, visibility blocks, View as…, references"
+    },
+    {
+        "id":  "WIKI-4",
+        "group":  "WIKI",
+        "name":  "Article: Talk tab",
+        "today":  "new (#654)",
+        "notes":  ""
+    },
+    {
+        "id":  "WIKI-5",
+        "group":  "WIKI",
+        "name":  "Article: History tab",
+        "today":  "WikiArticle version history",
+        "notes":  "versions, compare, restore"
+    },
+    {
+        "id":  "WIKI-6",
+        "group":  "WIKI",
+        "name":  "Article: More menu",
+        "today":  "WikiArticle header buttons",
+        "notes":  "rephrase, backstory, stat block, convert stats, add to shelf, send to Foundry, delete, merge duplicates"
+    },
+    {
+        "id":  "WIKI-7",
+        "group":  "WIKI",
+        "name":  "Editing an article",
+        "today":  "`/campaigns/:id/wiki/:entryId/edit`",
+        "notes":  "Design A screen 8"
+    },
+    {
+        "id":  "WIKI-8",
+        "group":  "WIKI",
+        "name":  "New article",
+        "today":  "`/campaigns/:id/wiki/new` (WikiNewEntry)",
+        "notes":  "A has a stub"
+    },
+    {
+        "id":  "WIKI-9",
+        "group":  "WIKI",
+        "name":  "Draft review (compare and edit a generated draft)",
+        "today":  "`/campaigns/:id/wiki/:entryId/draft` (WikiDraftReview)",
+        "notes":  "not drawn"
+    },
+    {
+        "id":  "WIKI-10",
+        "group":  "WIKI",
+        "name":  "Suggested wiki updates",
+        "today":  "`/campaigns/:id/wiki/proposals` (WikiProposals)",
+        "notes":  "own page (gap 6)"
+    },
+    {
+        "id":  "WIKI-11",
+        "group":  "WIKI",
+        "name":  "The map",
+        "today":  "new (#593)",
+        "notes":  "Design A screen 9"
+    },
+    {
+        "id":  "WIKI-12",
+        "group":  "WIKI",
+        "name":  "The party",
+        "today":  "new (#593); today loot ledger, quest log on CampaignDetail",
+        "notes":  "Design A screen 10; party fund, loot, XP, reputation, downtime (#124)"
+    },
+    {
+        "id":  "WIKI-13",
+        "group":  "WIKI",
+        "name":  "A quest and the quest log",
+        "today":  "QuestLog, plot threads in Prep; #593 quests",
+        "notes":  "Design A screen 11; rumours (#654)"
+    },
+    {
+        "id":  "WIKI-14",
+        "group":  "WIKI",
+        "name":  "Handouts",
+        "today":  "new (#593, #123)",
+        "notes":  ""
+    },
+    {
+        "id":  "WIKI-15",
+        "group":  "WIKI",
+        "name":  "Rules",
+        "today":  "rules and reference entries (#553)",
+        "notes":  ""
+    },
+    {
+        "id":  "WIKI-16",
+        "group":  "WIKI",
+        "name":  "Wiki health",
+        "today":  "new (#593)",
+        "notes":  "GM"
+    },
+    {
+        "id":  "WIKI-17",
+        "group":  "WIKI",
+        "name":  "Recent changes",
+        "today":  "new (#593)",
+        "notes":  ""
+    },
+    {
+        "id":  "WIKI-18",
+        "group":  "WIKI",
+        "name":  "Deleted articles (wiki trash)",
+        "today":  "backend only: `GET /lore-trash`, `POST /lore/{id}/restore`",
+        "notes":  "GM; restore before purge"
+    },
+    {
+        "id":  "ADMIN-1",
+        "group":  "ADMIN",
+        "name":  "Users",
+        "today":  "Admin Users tab",
+        "notes":  "list, detail, grant or revoke admin, delete"
+    },
+    {
+        "id":  "ADMIN-2",
+        "group":  "ADMIN",
+        "name":  "Campaigns",
+        "today":  "new UI (#437; backend shipped)",
+        "notes":  "metadata only; reassign owner (#644)"
+    },
+    {
+        "id":  "ADMIN-3",
+        "group":  "ADMIN",
+        "name":  "Notifications \u0026 email",
+        "today":  "Admin Notification Settings tab",
+        "notes":  "SMTP, Discord test, fallback webhook"
+    },
+    {
+        "id":  "ADMIN-4",
+        "group":  "ADMIN",
+        "name":  "Bot, AI \u0026 hardware",
+        "today":  "Admin Bot Settings tab, AdminHardwareProfile, AdminAiUsage",
+        "notes":  "bot key, ASR and LLM endpoints, providers, usage"
+    },
+    {
+        "id":  "ADMIN-5",
+        "group":  "ADMIN",
+        "name":  "Data retention",
+        "today":  "Admin tab",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-6",
+        "group":  "ADMIN",
+        "name":  "Recordings",
+        "today":  "Admin tab",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-7",
+        "group":  "ADMIN",
+        "name":  "Backup",
+        "today":  "Admin tab",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-8",
+        "group":  "ADMIN",
+        "name":  "Wiki pipeline",
+        "today":  "Admin tab",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-9",
+        "group":  "ADMIN",
+        "name":  "Import campaign",
+        "today":  "Admin tab",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-10",
+        "group":  "ADMIN",
+        "name":  "Audit log",
+        "today":  "Admin tab",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-11",
+        "group":  "ADMIN",
+        "name":  "Content packs (instance)",
+        "today":  "Admin tab (#553)",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-12",
+        "group":  "ADMIN",
+        "name":  "Plans \u0026 entitlements",
+        "today":  "new (#642, later)",
+        "notes":  ""
+    },
+    {
+        "id":  "ADMIN-13",
+        "group":  "ADMIN",
+        "name":  "Content notices \u0026 takedowns",
+        "today":  "backend only: `routers/content_notices.py`",
+        "notes":  "file, track and act on rightsholder notices; publish the notice contact"
+    },
+    {
+        "id":  "ADMIN-14",
+        "group":  "ADMIN",
+        "name":  "Instance health",
+        "today":  "backend only: secrets health, AI queue",
+        "notes":  "undecryptable settings after a restore, provider queue; overlaps #439"
+    },
+    {
+        "id":  "EXT-1",
+        "group":  "EXT",
+        "name":  "Discord: slash commands and their replies",
+        "today":  "bot cogs",
+        "notes":  ""
+    },
+    {
+        "id":  "EXT-2",
+        "group":  "EXT",
+        "name":  "Discord: channel posts and embeds",
+        "today":  "bot notifications",
+        "notes":  "announcements, reminders, recaps, recording notices"
+    },
+    {
+        "id":  "EXT-3",
+        "group":  "EXT",
+        "name":  "Discord: voting",
+        "today":  "bot voting cog",
+        "notes":  "polls, reactions"
+    },
+    {
+        "id":  "EXT-4",
+        "group":  "EXT",
+        "name":  "Discord: direct messages",
+        "today":  "account linking, errors, #121 /concern, #122, #655",
+        "notes":  ""
+    },
+    {
+        "id":  "EXT-5",
+        "group":  "EXT",
+        "name":  "Email",
+        "today":  "recap email, calendar invites, #655 alerts, #11 digest",
+        "notes":  ""
+    },
+    {
+        "id":  "EXT-6",
+        "group":  "EXT",
+        "name":  "Calendar feed and invite content",
+        "today":  "webcal feed, .ics",
+        "notes":  ""
+    },
+    {
+        "id":  "EXT-7",
+        "group":  "EXT",
+        "name":  "Installed app (PWA)",
+        "today":  "manifest, install, update, push (#655 later)",
+        "notes":  ""
+    },
+    {
+        "id":  "EXT-8",
+        "group":  "EXT",
+        "name":  "Foundry VTT (content Quest Board writes there)",
+        "today":  "future (#9, #13, #152, #154, #156, #157)",
+        "notes":  "not a Quest Board screen; listed for completeness"
+    },
+    {
+        "id":  "DEV-1",
+        "group":  "DEV",
+        "name":  "Design system reference",
+        "today":  "new (#364)",
+        "notes":  "components, tokens, interaction rules, touch-target minimum"
+    }
+]

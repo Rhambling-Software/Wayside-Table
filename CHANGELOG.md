@@ -27,6 +27,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and approve join requests. An instance administrator can reassign ownership
   to another member when an owner has disappeared (API only for now,
   `PUT /api/admin/campaigns/{id}/owner`).
+- **[repo] A catalogue of every surface in Quest Board, for the redesign's
+  mockup round** (#657). `docs/design/redesign-surfaces/CATALOGUE.md` lists
+  every page and surface anyone can see — public pages, the shell, Home,
+  campaign, session, table, prep, wiki, admin, and what appears outside the app
+  in Discord, email and calendars — and places on one of them each of the 1,566
+  things a person can see or do today or that an open issue plans. It is built
+  from ten read-only sweeps of the code and the issues (kept in `ledgers/`), and
+  its build fails if any feature is left without a surface. It opens with
+  thirteen design decisions for the owner.
 
 **Changed**
 
