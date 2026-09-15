@@ -36,6 +36,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from ten read-only sweeps of the code and the issues (kept in `ledgers/`), and
   its build fails if any feature is left without a surface. It records the
   thirteen design decisions the owner accepted before mockups begin.
+- **[repo] Three look directions for the redesign, on the feedback site**
+  (#661). `/feedback/prototype/look` shows Design A's screens in three looks —
+  Notice Board, Game Night and Illuminated — each with its own palette in light
+  and dark, type, shape and a rendering of one new set of 67 custom icons, and
+  a live WCAG contrast table for the look on screen. It sits under a new
+  `/prototype` area so the round-two mockups and their form keep collecting
+  answers.
 
 **Changed**
 

@@ -347,6 +347,47 @@ async def mockup_wiki_js() -> FileResponse:
     return _asset("mockups", "shared", "wiki.js", media_type="application/javascript; charset=utf-8")
 
 
+# The redesign prototype area (#661): a landing page and, for now, one look
+# direction switcher built on Design A. Served the same way as /mockups --
+# no key needed, GET and HEAD only -- because these are review pages, not
+# the product.
+@app.api_route("/prototype", **PAGE)
+async def prototype_landing() -> FileResponse:
+    return _asset("prototype", "index.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/look", **ASSET, response_class=HTMLResponse)
+async def prototype_look() -> FileResponse:
+    return _asset("prototype", "look.html", media_type="text/html; charset=utf-8")
+
+
+# static/prototype/shared/ grows on its own (three look directions' tokens,
+# the custom icon set) independently of the round-two mockups, so it gets one
+# route rather than one per file. ``name`` must be a bare lowercase filename
+# -- no path separators, so no way out of the folder -- with an extension on
+# the whitelist below; the resolved path is also checked to stay inside the
+# folder, as a second line of defence against whatever the name regex misses.
+_PROTOTYPE_SHARED_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+_PROTOTYPE_SHARED_MEDIA_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+@app.api_route("/prototype/shared/{name}", **ASSET)
+async def prototype_shared(name: str) -> FileResponse:
+    media_type = _PROTOTYPE_SHARED_MEDIA_TYPES.get(Path(name).suffix)
+    if not media_type or not _PROTOTYPE_SHARED_NAME_RE.match(name):
+        raise HTTPException(404, "not found")
+    folder = (STATIC_DIR / "prototype" / "shared").resolve()
+    path = (folder / name).resolve()
+    if path.parent != folder or not path.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type=media_type)
+
+
 @app.api_route("/health", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 async def health() -> str:
     DATA_DIR.mkdir(parents=True, exist_ok=True)

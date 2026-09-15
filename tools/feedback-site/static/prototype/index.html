@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — redesign prototype</title>
+<style>
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
+  --accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;
+  --display:"Bricolage Grotesque",system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+    --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body)}
+a{color:var(--accent-ink)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font-family:var(--display);font-size:clamp(26px,4.5vw,36px);font-weight:700;line-height:1.15;margin:0 0 .5em}
+p{margin:0 0 1em;max-width:64ch;color:var(--ink-2)}
+.wrap{max-width:760px;margin:0 auto;padding:36px 22px 90px}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin-bottom:8px}
+a.card{display:inline-block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 20px;text-decoration:none;color:var(--ink);font-weight:700}
+a.card:hover{border-color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Quest Board · redesign</div>
+  <h1>The prototype area</h1>
+  <p>This is where the redesign gets built up screen by screen, ahead of it becoming the real app. It shares nothing with Quest Board itself and holds no real session data.</p>
+  <p>The first thing to look at is the look-and-feel switcher: the same Design A screens rendered three different ways, so a look can be picked before every surface gets its own mockup.</p>
+  <p><a class="card" href="prototype/look">Open the look-and-feel switcher →</a></p>
+</div>
+</body>
+</html>

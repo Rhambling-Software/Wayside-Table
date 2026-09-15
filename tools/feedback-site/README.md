@@ -112,6 +112,25 @@ pointing a hostname at `<docker host>:18090`. The app sends a strict
 Content-Security-Policy (self plus Google Fonts) and `X-Forwarded-*` headers
 are honoured for the rate limit.
 
+## The prototype area
+
+The redesign proper lives under `/prototype`, alongside round two, sharing
+nothing with it. Like `/mockups`, none of it needs a key — these are static
+review pages, and only the reaction form's write endpoint is gated.
+
+- `/prototype` — a short landing page explaining the area, linking to the
+  look switcher below.
+- `/prototype/look` — the three look directions for Design A (colour, icons,
+  type, shape), side by side with a switcher for look, theme and a contrast
+  panel that computes WCAG ratios live from the CSS. See
+  `docs/design/redesign-surfaces/look/DIRECTIONS.md` for what the three
+  directions are and why.
+- `/prototype/shared/{name}` — static assets for the pages above (`.css`,
+  `.js`, `.svg`, `.json` only; the file must exist directly inside
+  `static/prototype/shared/`). One route rather than one per file, because
+  this folder grows as the redesign does — unlike `/mockups/shared/`, which
+  is frozen at round two's two files.
+
 ## Rebuilding the pages
 
 `static/players.html` and `static/gms.html` are generated from the design
