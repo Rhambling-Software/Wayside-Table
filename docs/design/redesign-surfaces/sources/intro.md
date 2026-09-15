@@ -1,0 +1,82 @@
+# Quest Board surface catalogue
+
+Every page and surface anyone can see in Quest Board, and every feature, current and planned,
+placed on one of them. It is the checklist for the redesign's mockup round: nothing gets built
+until every surface below has been mocked up for the people who use it and reviewed (#535,
+#656). Tracked in #657.
+
+**Written:** 2026-09-15, from `main` at the time.
+
+**Structure:** Design A, "Book & Table" (#363), with the six shell decisions accepted on #656:
+1. an account menu on the identity disc
+2. the notifications bell
+3. Settings in sections
+4. Members & characters visible to every member
+5. Read · Talk · History tabs and a More menu on articles, and a Talk tab on sessions
+6. a separate Suggested wiki updates page
+
+This is a list, not a verdict. It does not check that features work, and it implements nothing.
+
+## How it was built
+
+Ten read-only sweeps each listed every thing a person can see or do in their area, and placed
+each one on a surface. Each sweep's full list, with the files it read and what it found, is in
+[`ledgers/`](ledgers/).
+
+| Sweep | Area | Rows |
+|---|---|---:|
+| SH | Shell, sign-in, invite, help, public analytics, Home, Profile | 167 |
+| CA | Campaign page and its panels, Highlights, Analytics | 243 |
+| SE | Session page through its lifecycle, recording panel | 157 |
+| TB | Shelf (the GM's live board) and the players' Table view | 112 |
+| PR | Prep and all thirteen generation tools | 158 |
+| WK | Wiki front page, articles, editor, draft review, suggestions | 199 |
+| AD | Admin (every tab) and content packs | 151 |
+| EX | Outside the web app: Discord bot, email, calendar, installed app, backend pages | 55 |
+| API | Server capabilities that no screen uses | 27 |
+| IS | Planned features from open issues and design records | 297 |
+| | **Total** | **1,566** |
+
+**Every row sits on exactly one primary surface,** and some also appear on others. The
+**Coverage check** at the end is generated from the rows, so a dropped feature would show as a
+mismatch.
+
+## How to read a surface
+
+- **The summary** under each heading: who sees it, on which devices, where it is reached from,
+  whether Design A draws it, the states a mockup must show, what it opens, and what to watch for.
+- **Built today:** what exists in the app now, with the file it lives in.
+- **Built on the server, no screen yet:** the backend can already do it, but no page offers it.
+- **Planned:** from an open issue.
+- **"Also shown or reached here":** features whose main home is elsewhere but which this surface
+  must link to or show.
+- **Who:**
+  - `public`: not signed in
+  - `user`: any signed-in user
+  - `member`: any campaign member
+  - `player`
+  - `GM`
+  - `owner`: campaign owner (#644)
+  - `admin`: instance admin
+  - `char-owner`: the player who owns a character
+- **Row references** (e.g. `CA-112`) point into the sweep's ledger.
+
+## Decisions for the owner
+
+The sweeps found these choices that the mockups cannot make on their own. Each has a proposal.
+
+| # | Question | Proposal | Surfaces |
+|---|---|---|---|
+| D1 | **The NPC tracker** is live on the server (campaign export; the automatic "X reappeared" milestones) but has no screen, and it duplicates the wiki's People articles. | Fold it into People articles, which already record appearances, and retire the separate tracker. | WIKI-2, WIKI-3, CAMP-6 |
+| D2 | **Safety tools (#121)** have no home in Design A. | A "Table rules & safety" Contents entry for the lines and veils registry, plus a flag button in Table mode and on This week. | CAMP-18, TABLE-1, TABLE-2, CAMP-1 |
+| D3 | **Downtime (#124)** has no between-sessions area. | A section on the party page beside "What we carry". | WIKI-12 |
+| D4 | **An accessibility statement page** is implied by #367's WCAG 2.2 AA target, but no issue names it. | Add it: the target, known gaps, how to report a barrier. | PUB-10 |
+| D5 | **Stat conversion** is split across three places today: link a system in the campaign's info, a convert queue panel, and approval in draft review. | Link the system in Settings → General; convert from an article's More menu, or in bulk from a Prep tool; approve in draft review. | CAMP-9, WIKI-6, PREP-2, WIKI-9 |
+| D6 | **Loot & XP and the quest log** are full editing panels on today's campaign page; Design A moves them to the party page and quest articles. | Move all of their editing, not just the display, and keep a player's right to add loot where the campaign allows it. | WIKI-12, WIKI-13 |
+| D7 | **Native voice, video and text chat (#127)** is research only. | No surface unless the research says go; if it does, it needs its own. | TABLE-3 |
+| D8 | **Recording retention is set in two admin tabs** with different settings: a policy on Data retention, and trash days on Recordings. | One "Recording & retention" section. | ADMIN-5, ADMIN-6 |
+| D9 | **A cancelled session** still shows loot, notes, recording controls and the calendar link, because almost nothing on the session page checks for "cancelled". | Cancelled shows the title, when it was, why, and "merge notes into another session"; nothing else is actionable. | SESS-5 |
+| D10 | **Recording controls** appear in every session state, including completed and cancelled. | Only while confirmed or in progress. | TABLE-4, SESS-2, SESS-3 |
+| D11 | **"Reopen for voting"** (deletes every vote) sits beside **"add an option"** (keeps them). | Make reopening the secondary action, with a confirmation that says the votes will be lost. | SESS-1 |
+| D12 | **How strongly to confirm** each destructive action has no rule today: typed names, browser `confirm()`, or nothing (removing a shelf card, "Copy from"). | Typed name for irreversible deletes that reach a whole campaign, account or member; a confirmation that states the consequence for other irreversible actions; an undo for reversible ones. Written into #364. | SH-7 |
+| D13 | **Install and update prompts** don't exist: the installed app updates itself silently, and install is left to the browser. | Add a quiet "Updated — reload" notice; leave installation to the browser. | EXT-7, PUB-7 |
