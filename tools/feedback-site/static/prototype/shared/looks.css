@@ -23,7 +23,7 @@
   --pc-1: #2a4d9c; --pc-2: #a3262d; --pc-3: #22683f; --pc-4: #7a4f0e; --pc-5: #6a3d8f; --pc-6: #0f6e7a;
   --kind-people: var(--pc-1); --kind-places: var(--pc-3); --kind-groups: var(--pc-2);
   --kind-things: var(--pc-4); --kind-events: var(--pc-5); --kind-lore: var(--ink-soft);
-  --i-stroke: 1.75; --i-cap: round; --i-join: round; --i-s-fill: .22; --i-s-stroke: 0;
+  --i-stroke: 1.75; --i-cap: round; --i-join: round; --i-s-fill: .22; --i-s-stroke: 0; --initial-font: var(--display);
   --card-shadow: none;
   --label-style: normal; --label-weight: 600;
 }
@@ -210,7 +210,7 @@
 /* Illuminated: articles and recaps open with an initial in the kind's pigment. */
 :root[data-look="ink"] .initial > p:first-of-type::first-letter,
 :root[data-look="ink"] .initial::first-letter {
-  float: left; font-family: var(--display); font-weight: 700; font-size: 3.1em; line-height: .82;
+  float: left; font-family: var(--initial-font); font-weight: 700; font-size: 3.1em; line-height: .82;
   padding: .08em .12em 0 0; color: var(--kind, var(--live));
 }
 
@@ -238,8 +238,8 @@
 }
 
 /* Chrome: brand, breadcrumb and the current Contents entry. */
-:root[data-look] .appbar .appbar__brand { color: var(--chrome-ink); }
-:root[data-look] .appbar .appbar__brand span { color: var(--chrome-accent); }
+:root[data-look] .appbar .appbar__brand { color: var(--chrome-accent); }
+:root[data-look] .appbar .appbar__brand span { color: var(--chrome-ink); }
 :root[data-look] .appbar .crumb { color: var(--chrome-soft); }
 :root[data-look] .appbar .crumb b { color: var(--chrome-ink); }
 :root[data-look] .rail .toc button:hover, :root[data-look] .rail .toc a:hover { background: var(--chrome-rule); color: var(--chrome-ink); }
@@ -289,4 +289,181 @@
   :root[data-look] .appbar .appbar__title, :root[data-look] .appbar .appbar__sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   :root[data-look="dice"] .appbar .appbar__brand { font-size: .8125rem; letter-spacing: 0; }
   :root[data-look="dice"] .hero__when { font-size: var(--step-2); }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   HYBRIDS (owner, 2026-09-15): Illuminated's blues and its opening initial,
+   with Game Night's type. They differ in how much chrome and colour they
+   carry. The initial keeps a serif face (--initial-font) so the manuscript
+   touch survives in a sans design.
+   ════════════════════════════════════════════════════════════════════════ */
+
+/* Shared by all three: type, and the blue-weighted pigments. */
+:root[data-look="lapisbook"], :root[data-look="lapistable"], :root[data-look="lapisbright"] {
+  --display: "Unbounded", system-ui, sans-serif; --serif: var(--sans);
+  --sans: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif; --prose: var(--sans);
+  --initial-font: "Alegreya", Georgia, serif;
+}
+
+/* ── Lapis Book: Illuminated's quiet page, set in Game Night's type ────── */
+:root[data-look="lapisbook"] {
+  --paper: #f3f5f9; --paper-raised: #ffffff; --paper-sunk: #e8ecf3;
+  --rule: #d5dbe6; --rule-strong: #868fa1;
+  --ink: #171b26; --ink-soft: #434a5c; --ink-faint: #5a6277;
+  --accent: #1d4ea6; --accent-soft: #e4ebf9; --accent-ink: #163d84; --on-accent: #ffffff;
+  --warn: #7f5500; --warn-soft: #f8eed9;
+  --live: #b3261e; --live-soft: #fbe7e4;
+  --good: #106b4f; --good-soft: #e0f1ea;
+  --gm: #5f46ad; --gm-soft: #ebe7fa; --gm-hatch: rgba(95, 70, 173, .12);
+  --chrome-bg: #ffffff; --chrome-ink: #171b26; --chrome-soft: #434a5c; --chrome-rule: #d5dbe6;
+  --chrome-current: #e4ebf9; --chrome-current-ink: #163d84; --chrome-accent: #1d4ea6;
+  --table-bg: #141a2b; --table-raised: #1d2437; --table-rule: #333c55; --table-ink: #eceff8; --table-soft: #b4bdd2;
+  --pc-1: #1f57c4; --pc-2: #0d6d6f; --pc-3: #5138b8; --pc-4: #9c2f78; --pc-5: #7a5310; --pc-6: #10657f; --on-pc: #ffffff;
+  --kind-people: #1d4ea6; --kind-places: #106b63; --kind-groups: #8c2f6f;
+  --kind-things: #7f5500; --kind-events: #4b3fb0; --kind-lore: #3c4a63;
+  --r-1: 3px; --r-2: 5px; --r-3: 8px; --r-4: 12px;
+  --shadow: none; --card-shadow: none;
+  --i-stroke: 1.5; --i-cap: round; --i-join: round; --i-s-fill: .16; --i-s-stroke: 1;
+}
+:root[data-look="lapisbook"][data-mode="dark"] {
+  --paper: #11141c; --paper-raised: #181d27; --paper-sunk: #0c0f15;
+  --rule: #262d3a; --rule-strong: #6b7589;
+  --ink: #e9ecf4; --ink-soft: #b6bdcc; --ink-faint: #939cae;
+  --accent: #93b4ff; --accent-soft: #1a2540; --accent-ink: #c3d4ff; --on-accent: #0e1630;
+  --warn: #e3b35c; --warn-soft: #2f2615;
+  --live: #ff8f84; --live-soft: #3a1c1f;
+  --good: #5ec8a6; --good-soft: #10291f;
+  --gm: #b3a4ff; --gm-soft: #211c3a; --gm-hatch: rgba(179, 164, 255, .14);
+  --chrome-bg: #181d27; --chrome-ink: #e9ecf4; --chrome-soft: #b6bdcc; --chrome-rule: #262d3a;
+  --chrome-current: #1a2540; --chrome-current-ink: #c3d4ff; --chrome-accent: #93b4ff;
+  --pc-1: #8fb2ff; --pc-2: #4fd0cf; --pc-3: #b0a2ff; --pc-4: #ff92d0; --pc-5: #e6b662; --pc-6: #6fc9e8; --on-pc: #0f1219;
+  --kind-people: #8fb2ff; --kind-places: #5ecfc4; --kind-groups: #e08fd0;
+  --kind-things: #e3b35c; --kind-events: #a6a4ff; --kind-lore: #aab6cc;
+}
+
+/* ── Lapis Table: Game Night's shape and tokens, in blue ──────────────── */
+:root[data-look="lapistable"] {
+  --paper: #eef1f7; --paper-raised: #ffffff; --paper-sunk: #e3e8f1;
+  --rule: #d3d9e5; --rule-strong: #848da0;
+  --ink: #161a24; --ink-soft: #414859; --ink-faint: #596175;
+  --accent: #1d4ea6; --accent-soft: #e2eafa; --accent-ink: #163d84; --on-accent: #ffffff;
+  --warn: #7c5400; --warn-soft: #f8eed9;
+  --live: #b3261e; --live-soft: #fbe7e4;
+  --good: #0f6a4e; --good-soft: #def0e9;
+  --gm: #5f46ad; --gm-soft: #eae6fa; --gm-hatch: rgba(95, 70, 173, .12);
+  --chrome-bg: #1b2a4a; --chrome-ink: #eaf0fb; --chrome-soft: #b9c8e4; --chrome-rule: #2c4066;
+  --chrome-current: #27406e; --chrome-current-ink: #ffffff; --chrome-accent: #8fb2ff;
+  --table-bg: #10182c; --table-raised: #18223a; --table-rule: #2c3a58; --table-ink: #eaeff9; --table-soft: #b2bdd4;
+  --pc-1: #1f57c4; --pc-2: #0d6d6f; --pc-3: #5138b8; --pc-4: #9c2f78; --pc-5: #7a5310; --pc-6: #10657f; --on-pc: #ffffff;
+  --kind-people: #1d4ea6; --kind-places: #106b63; --kind-groups: #8c2f6f;
+  --kind-things: #7f5500; --kind-events: #4b3fb0; --kind-lore: #3c4a63;
+  --r-1: 6px; --r-2: 10px; --r-3: 14px; --r-4: 20px;
+  --shadow: 0 2px 0 var(--rule); --card-shadow: none;
+  --i-stroke: 2; --i-cap: round; --i-join: round; --i-s-fill: .25; --i-s-stroke: 0;
+}
+:root[data-look="lapistable"][data-mode="dark"] {
+  --paper: #0f131c; --paper-raised: #161c28; --paper-sunk: #0a0d14;
+  --rule: #252d3c; --rule-strong: #69738a;
+  --ink: #e8ecf5; --ink-soft: #b4bccd; --ink-faint: #919bb0;
+  --accent: #93b4ff; --accent-soft: #19243f; --accent-ink: #c3d4ff; --on-accent: #0e1630;
+  --warn: #e3b35c; --warn-soft: #2f2615;
+  --live: #ff8f84; --live-soft: #3a1c1f;
+  --good: #5ec8a6; --good-soft: #10291f;
+  --gm: #b3a4ff; --gm-soft: #211c3a; --gm-hatch: rgba(179, 164, 255, .14);
+  --chrome-bg: #131c30; --chrome-ink: #e8eff9; --chrome-soft: #b0bfd8; --chrome-rule: #223052;
+  --chrome-current: #1e2f52; --chrome-current-ink: #ffffff; --chrome-accent: #8fb2ff;
+  --pc-1: #8fb2ff; --pc-2: #4fd0cf; --pc-3: #b0a2ff; --pc-4: #ff92d0; --pc-5: #e6b662; --pc-6: #6fc9e8; --on-pc: #0f1219;
+  --kind-people: #8fb2ff; --kind-places: #5ecfc4; --kind-groups: #e08fd0;
+  --kind-things: #e3b35c; --kind-events: #a6a4ff; --kind-lore: #aab6cc;
+}
+
+/* ── Lapis Bright: the most colour; kinds colour their cards and chips ── */
+:root[data-look="lapisbright"] {
+  --paper: #eef2f8; --paper-raised: #ffffff; --paper-sunk: #e2e9f3;
+  --rule: #d2dae7; --rule-strong: #828ca1;
+  --ink: #151a25; --ink-soft: #3f475a; --ink-faint: #576076;
+  --accent: #2a5fd0; --accent-soft: #e4ecfc; --accent-ink: #1b428f; --on-accent: #ffffff;
+  --warn: #8a5c00; --warn-soft: #f9efd8;
+  --live: #be2a1d; --live-soft: #fce8e5;
+  --good: #0d7355; --good-soft: #ddf2ea;
+  --gm: #6a4fd0; --gm-soft: #ece7fd; --gm-hatch: rgba(106, 79, 208, .13);
+  --chrome-bg: #1d2c56; --chrome-ink: #ecf1fd; --chrome-soft: #bccbe9; --chrome-rule: #30436f;
+  --chrome-current: #2c4377; --chrome-current-ink: #ffffff; --chrome-accent: #9dbaff;
+  --table-bg: #101833; --table-raised: #192444; --table-rule: #2e3c62; --table-ink: #ebf0fc; --table-soft: #b4c0d9;
+  --pc-1: #2a5fd0; --pc-2: #0d6d6f; --pc-3: #5b46d6; --pc-4: #b3247f; --pc-5: #8a5c00; --pc-6: #0d6a8a; --on-pc: #ffffff;
+  --kind-people: #2a5fd0; --kind-places: #0f7266; --kind-groups: #a8267a;
+  --kind-things: #8a5c00; --kind-events: #5b46d6; --kind-lore: #3d4a66;
+  --r-1: 8px; --r-2: 14px; --r-3: 18px; --r-4: 24px;
+  --shadow: 0 2px 0 var(--rule); --card-shadow: none;
+  --i-stroke: 2.1; --i-cap: round; --i-join: round; --i-s-fill: .32; --i-s-stroke: 0;
+}
+:root[data-look="lapisbright"][data-mode="dark"] {
+  --paper: #0e1320; --paper-raised: #151c2c; --paper-sunk: #090d16;
+  --rule: #242d40; --rule-strong: #68738c;
+  --ink: #e9edf7; --ink-soft: #b3bccf; --ink-faint: #909ab2;
+  --accent: #9dbaff; --accent-soft: #1a2545; --accent-ink: #c8d8ff; --on-accent: #0d1530;
+  --warn: #e8b85f; --warn-soft: #302617;
+  --live: #ff9084; --live-soft: #3b1d20;
+  --good: #58cfa6; --good-soft: #0f2b21;
+  --gm: #b9a6ff; --gm-soft: #221c3d; --gm-hatch: rgba(185, 166, 255, .15);
+  --chrome-bg: #141d3a; --chrome-ink: #ecf1fd; --chrome-soft: #b6c5e6; --chrome-rule: #25335c;
+  --chrome-current: #21325e; --chrome-current-ink: #ffffff; --chrome-accent: #9dbaff;
+  --pc-1: #9dbaff; --pc-2: #4fd0cf; --pc-3: #b6a4ff; --pc-4: #ff95d2; --pc-5: #e8bb66; --pc-6: #6ccdea; --on-pc: #0d1018;
+  --kind-people: #9dbaff; --kind-places: #5ed3c6; --kind-groups: #e895d4;
+  --kind-things: #e8b85f; --kind-events: #b6a4ff; --kind-lore: #aab5cb;
+}
+
+/* Table mode keeps each hybrid's dark palette whatever the page theme. */
+:root[data-look="lapisbook"] .tablemode {
+  --paper: var(--table-bg); --paper-raised: var(--table-raised); --paper-sunk: #0c1120; --rule: var(--table-rule); --rule-strong: #6b7793;
+  --ink: var(--table-ink); --ink-soft: var(--table-soft); --ink-faint: #97a2bb;
+  --accent: #93b4ff; --accent-soft: #1a2540; --accent-ink: #c3d4ff; --on-accent: #0e1630;
+  --warn: #e3b35c; --warn-soft: #2f2615; --live: #ff8f84; --live-soft: #3a1c1f; --good: #5ec8a6; --good-soft: #10291f;
+  --gm: #b3a4ff; --gm-soft: #211c3a; --gm-hatch: rgba(179, 164, 255, .14);
+  --pc-1: #8fb2ff; --pc-2: #4fd0cf; --pc-3: #b0a2ff; --pc-4: #ff92d0; --pc-5: #e6b662; --pc-6: #6fc9e8; --on-pc: #0f1219;
+  --kind-people: #8fb2ff; --kind-places: #5ecfc4; --kind-groups: #e08fd0; --kind-things: #e3b35c; --kind-events: #a6a4ff; --kind-lore: #aab6cc;
+}
+:root[data-look="lapistable"] .tablemode {
+  --paper: var(--table-bg); --paper-raised: var(--table-raised); --paper-sunk: #0c1120; --rule: var(--table-rule); --rule-strong: #6b7793;
+  --ink: var(--table-ink); --ink-soft: var(--table-soft); --ink-faint: #97a2bb;
+  --accent: #93b4ff; --accent-soft: #1a2540; --accent-ink: #c3d4ff; --on-accent: #0e1630;
+  --warn: #e3b35c; --warn-soft: #2f2615; --live: #ff8f84; --live-soft: #3a1c1f; --good: #5ec8a6; --good-soft: #10291f;
+  --gm: #b3a4ff; --gm-soft: #211c3a; --gm-hatch: rgba(179, 164, 255, .14);
+  --pc-1: #8fb2ff; --pc-2: #4fd0cf; --pc-3: #b0a2ff; --pc-4: #ff92d0; --pc-5: #e6b662; --pc-6: #6fc9e8; --on-pc: #0f1219;
+  --kind-people: #8fb2ff; --kind-places: #5ecfc4; --kind-groups: #e08fd0; --kind-things: #e3b35c; --kind-events: #a6a4ff; --kind-lore: #aab6cc;
+}
+:root[data-look="lapisbright"] .tablemode {
+  --paper: var(--table-bg); --paper-raised: var(--table-raised); --paper-sunk: #0c1120; --rule: var(--table-rule); --rule-strong: #6b7793;
+  --ink: var(--table-ink); --ink-soft: var(--table-soft); --ink-faint: #97a2bb;
+  --accent: #93b4ff; --accent-soft: #1a2540; --accent-ink: #c3d4ff; --on-accent: #0e1630;
+  --warn: #e3b35c; --warn-soft: #2f2615; --live: #ff8f84; --live-soft: #3a1c1f; --good: #5ec8a6; --good-soft: #10291f;
+  --gm: #b3a4ff; --gm-soft: #211c3a; --gm-hatch: rgba(179, 164, 255, .14);
+  --pc-1: #8fb2ff; --pc-2: #4fd0cf; --pc-3: #b0a2ff; --pc-4: #ff92d0; --pc-5: #e6b662; --pc-6: #6fc9e8; --on-pc: #0f1219;
+  --kind-people: #8fb2ff; --kind-places: #5ecfc4; --kind-groups: #e08fd0; --kind-things: #e3b35c; --kind-events: #a6a4ff; --kind-lore: #aab6cc;
+}
+
+/* People: Lapis Book keeps a filled disc; the two table looks use dice tokens. */
+:root[data-look="lapistable"] .who__disc, :root[data-look="lapisbright"] .who__disc {
+  clip-path: polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%); border-radius: 0;
+}
+
+/* Lapis Bright: kinds colour the article head and its chips, and the opening
+   initial sits in a tinted block. */
+:root[data-look="lapisbright"] .kind-head[data-kind] { border-top-width: 5px; }
+:root[data-look="lapisbright"] .chip { border-radius: 999px; border-width: 2px; font-weight: 600; }
+:root[data-look="lapisbright"] .initial > p:first-of-type::first-letter,
+:root[data-look="lapisbright"] .initial::first-letter {
+  background: color-mix(in srgb, var(--kind, var(--accent)) 14%, transparent);
+  padding: .1em .14em .02em; margin-right: .08em; border-radius: var(--r-1);
+}
+
+/* All three hybrids open a recap or article with an initial, as Illuminated does. */
+:root[data-look="lapisbook"] .initial > p:first-of-type::first-letter,
+:root[data-look="lapisbook"] .initial::first-letter,
+:root[data-look="lapistable"] .initial > p:first-of-type::first-letter,
+:root[data-look="lapistable"] .initial::first-letter,
+:root[data-look="lapisbright"] .initial > p:first-of-type::first-letter,
+:root[data-look="lapisbright"] .initial::first-letter {
+  float: left; font-family: var(--initial-font); font-weight: 700; font-size: 3.1em; line-height: .82;
+  padding: .08em .12em 0 0; color: var(--kind, var(--accent));
 }

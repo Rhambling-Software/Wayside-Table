@@ -103,3 +103,28 @@ It was right for round two, where the looks had to be plain and identical so peo
 - **One page** at `/feedback/prototype/look` shows Design A's screens with a switcher for **Direction** (Notice Board / Game Night / Illuminated), **Theme** (auto / light / dark) and, where a screen has both, **Phone / Desktop**.
 - **Each direction is a set of token overrides** in `prototype/shared/looks.css`, plus a few component rules (chips, avatars, labels, initials). The screens themselves are the same markup for all three.
 - **A palette panel** for the current direction and theme lists the colour pairs the app relies on (text on page, links, buttons, status, player and kind colours). It computes each pair's WCAG contrast from the live CSS, so the check is always true to what's on screen.
+
+## Round two of the look (owner, 2026-09-15)
+
+After seeing the three directions the owner asked for two changes.
+
+**The brand flips.** "Quest" now takes the accent colour and "Board" the chrome's ink, in every direction.
+
+**Three hybrids of Illuminated and Game Night.** The owner liked both: Illuminated's bluer tones and its opening initial, and Game Night's type. All three hybrids therefore share:
+- **Illuminated's blues,** with pigments weighted towards blue: lapis for People, deep teal for Places, plum for Groups, ochre for Things, indigo-violet for Events, slate for Lore.
+- **Game Night's type:** Unbounded for headings, Figtree for everything else.
+- **The opening initial,** kept in a serif (Alegreya) so the manuscript's one letterform survives in a sans design.
+
+They differ in chrome and in how much colour they carry.
+
+| | Lapis Book | Lapis Table | Lapis Bright |
+|---|---|---|---|
+| **Chrome** | light, like the page | deep navy | deep navy, richer |
+| **Icons** | engraved, fine | duotone | duotone, fuller |
+| **Shape** | small radii, hairlines | rounded | roundest |
+| **People** | a filled disc | hexagonal dice tokens | hexagonal dice tokens |
+| **Colour** | pigments on links and heads | pigments, plus player colours | kinds colour article heads and chips |
+| **The initial** | pigment letter | pigment letter | letter in a tinted block |
+| **Table mode** | midnight blue | midnight blue | midnight blue |
+
+Every pairing in all six directions passes WCAG AA, and 3:1 for UI edges, in light, dark and Table mode.
