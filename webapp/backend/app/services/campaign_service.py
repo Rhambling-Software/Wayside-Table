@@ -25,6 +25,33 @@ from app.schemas.campaign import (
 from app.services import campaign_character_service, game_system_service
 
 
+async def viewer_holds_gm_role(
+    db: AsyncSession, campaign_id: uuid.UUID, viewer: User | None
+) -> bool:
+    """Whether *viewer* holds the GM role in this campaign (#671).
+
+    Deliberately GM, and deliberately **not** "GM or owner". An owner who is
+    only a player reads nothing GM-only — `invite_service.can_manage_membership`
+    says so in as many words, and grants them membership management and nothing
+    that reads campaign content — and an owner who wants the webhook back can
+    simply give themselves the role. A viewer of None reads as *not* a GM,
+    which is the safe direction for the callers that pass none.
+    """
+    if viewer is None:
+        return False
+    return (
+        await db.scalar(
+            select(CampaignMember.user_id)
+            .where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == viewer.id,
+                CampaignMember.role == MemberRole.gm,
+            )
+            .limit(1)
+        )
+    ) is not None
+
+
 async def to_campaign_response(
     db: AsyncSession, campaign: Campaign, viewer: User | None = None
 ) -> CampaignResponse:
@@ -38,10 +65,34 @@ async def to_campaign_response(
     campaign has any GM are each a query, and `has_gm` is what lets the owner's
     page say "This campaign has no GM" instead of every GM control silently
     failing. `is_owner` is relative to *viewer*, and False without one.
+
+    **Four fields are GM-only and come back None for everyone else (#671):**
+    `discord_webhook_url`, `analytics_share_token`, `guild_id` and
+    `notification_channel_id`. A Discord webhook URL is a credential rather
+    than a setting — anyone holding it can post to the group's channel as Quest
+    Board, unauthenticated and with nothing tying the message back to them —
+    and the share token hands out a link carrying every member's name and
+    attendance rate. Both are *written* behind `require_gm`, but until #671
+    both were *readable* by every member, because `GET /campaigns/{id}` is
+    gated on membership and one response model serves both "show me the
+    campaign" and "fill in the settings form". The two Discord ids go with
+    them on the plain principle that nothing member-facing reads them.
+
+    Redacting here rather than at the route is the whole point: this is the
+    only place a `CampaignResponse` is constructed, so every existing route and
+    every route added tomorrow is covered by construction rather than by
+    someone remembering.
+
+    `discord_delivery_status` is **not** redacted and must stay that way — it
+    carries no secret and a player wondering why the reminders stopped deserves
+    the same answer their GM gets; the schema field carries the reasoning.
+    `analytics_share_link_exists` keeps the one thing the token honestly told a
+    player: that a public link to their own attendance exists at all.
     """
     from app.services import ownership_service
 
     owner = await db.get(User, campaign.owner_id)
+    viewer_is_gm = await viewer_holds_gm_role(db, campaign.id, viewer)
     return CampaignResponse(
         id=campaign.id,
         name=campaign.name,
@@ -54,9 +105,13 @@ async def to_campaign_response(
         game_system=game_system_service.resolve_effective_system_name(campaign),
         game_system_ref=game_system_service.build_game_system_ref(campaign),
         description=campaign.description,
-        discord_webhook_url=campaign.discord_webhook_url,
-        guild_id=campaign.guild_id,
-        notification_channel_id=campaign.notification_channel_id,
+        # GM-only — see the note above on what each of these is and why.
+        discord_webhook_url=campaign.discord_webhook_url if viewer_is_gm else None,
+        guild_id=campaign.guild_id if viewer_is_gm else None,
+        notification_channel_id=(
+            campaign.notification_channel_id if viewer_is_gm else None
+        ),
+        # Deliberately not redacted. Do not "tidy" this into the block above.
         discord_delivery_status=campaign.discord_delivery_status,
         join_requires_approval=campaign.join_requires_approval,
         timezone=campaign.timezone,
@@ -80,7 +135,9 @@ async def to_campaign_response(
         audio_retention_days=campaign.audio_retention_days,
         transcript_retention_mode=campaign.transcript_retention_mode,
         transcript_retention_months=campaign.transcript_retention_months,
-        analytics_share_token=campaign.analytics_share_token,
+        # GM-only, with the bare fact of a link kept for everyone (#671).
+        analytics_share_token=campaign.analytics_share_token if viewer_is_gm else None,
+        analytics_share_link_exists=campaign.analytics_share_token is not None,
         is_archived=campaign.is_archived,
         archived_at=campaign.archived_at,
         created_at=campaign.created_at,
