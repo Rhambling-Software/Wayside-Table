@@ -18,15 +18,23 @@ window.QB = {
     members: 6,
   },
 
-  gm: { name: "Dana", initial: "D" },
+  gm: { name: "Dana", initial: "D", pron: "she/her" },
 
-  /* Five players and their characters, plus the party's animal companion. */
+  /* Five players and their characters, plus the party's animal companion.
+   *
+   * `pron` belongs to the CHARACTER. `playerPron` belongs to the PERSON, and
+   * they are deliberately not always the same — Priya plays a he/him rogue,
+   * Marcus plays a she/her druid. That is the whole of #653: a character's
+   * pronouns are a fact about the fiction, a player's are a fact about a
+   * person, and a screen that shows one where it means the other gets a real
+   * human wrong. Any surface naming someone must say which it is using.
+   */
   party: [
-    { char: "Ossian Vale", player: "Priya", pron: "he/him", cls: "Rogue 6", initial: "O", rsvp: "yes" },
-    { char: "Wren Halloway", player: "Marcus", pron: "she/her", cls: "Druid 6", initial: "W", rsvp: "yes" },
-    { char: "Bastian Crowe", player: "Tomás", pron: "he/him", cls: "Fighter 6", initial: "B", rsvp: "yes" },
-    { char: "Nix Tallow", player: "Ines", pron: "they/them", cls: "Alchemist 6", initial: "N", rsvp: "maybe" },
-    { char: "Sister Quill", player: "Ade", pron: "she/her", cls: "Cleric 6", initial: "Q", rsvp: "no" },
+    { char: "Ossian Vale", player: "Priya", pron: "he/him", playerPron: "she/her", cls: "Rogue 6", initial: "O", rsvp: "yes" },
+    { char: "Wren Halloway", player: "Marcus", pron: "she/her", playerPron: "he/him", cls: "Druid 6", initial: "W", rsvp: "yes" },
+    { char: "Bastian Crowe", player: "Tomás", pron: "he/him", playerPron: "he/him", cls: "Fighter 6", initial: "B", rsvp: "yes" },
+    { char: "Nix Tallow", player: "Ines", pron: "they/them", playerPron: "they/them", cls: "Alchemist 6", initial: "N", rsvp: "maybe" },
+    { char: "Sister Quill", player: "Ade", pron: "she/her", playerPron: "she/her", cls: "Cleric 6", initial: "Q", rsvp: "no" },
   ],
   companion: { name: "Pike", what: "a marsh hound, mostly loyal" },
 
@@ -165,6 +173,28 @@ window.QB = {
 
   /* A second campaign, so the home screen is not a single-item list. */
   other: { name: "Hollow & Ash", system: "Dungeons & Dragons 5e", next: "voting on a time", members: 4 },
+
+  /* ── The bell (#655) ───────────────────────────────────────────────────
+   * What Dana would actually have waiting five days after Session 13, with
+   * Session 14 not yet answered for. Newest first, which is the order the
+   * panel shows them in.
+   *
+   * `kind` picks the icon and is the field IS-048's forward-compatibility
+   * rule applies to: a kind this build does not know is dropped rather than
+   * drawn wrong. `gone` is IS-162 — the thread was deleted, or its campaign
+   * archived, so the reader may no longer see what it was about; the row
+   * survives, its text does not.
+   */
+  notifications: [
+    { kind: "question", unread: true, what: "Marcus asked the table: “Did anyone actually keep the brass split-key?”", where: "The Amberwake Accord", when: "20 minutes ago" },
+    { kind: "reply", unread: true, what: "Ines replied to “What did the ledger say about the twelfth landing?”", where: "The Amberwake Accord", when: "2 hours ago" },
+    { kind: "suggestions", unread: true, what: "3 wiki suggestions are waiting from Session 13", where: "The Amberwake Accord", when: "Yesterday" },
+    { kind: "canon", unread: false, what: "Your answer about the Tidewatch Ledger is now canon on “The Tidewatch Ledger”", where: "The Amberwake Accord", when: "Yesterday" },
+    { kind: "vote", unread: false, what: "A time vote opened for Tuesday’s session — 4 options", where: "Hollow & Ash", when: "2 days ago" },
+    { kind: "rsvp", unread: false, what: "Ade is out for Session 14", where: "The Amberwake Accord", when: "3 days ago" },
+    { kind: "transcript", unread: false, what: "Session 13’s summary is ready to review", where: "The Amberwake Accord", when: "6 days ago" },
+    { kind: "question", unread: false, gone: true, what: "", where: "Hollow & Ash", when: "8 days ago" },
+  ],
 };
 
 /* ── Wiki layer ────────────────────────────────────────────────────────────

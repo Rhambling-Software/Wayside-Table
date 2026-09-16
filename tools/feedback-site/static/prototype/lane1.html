@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — the shell</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A still frame: the shell drawn in one state, captioned. */
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+/* A desktop bar drawn in a 340px column is a lie: the breadcrumb wraps and
+   the search box clips at a width no desktop has. These get the full page. */
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.shot--tall .shot__box { min-height: 26rem; }
+/* Menus are absolutely positioned; a still needs room under the bar for one. */
+.shot__stage { position: relative; min-height: 24rem; }
+.shot__stage .menu { position: absolute; }
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-3); background: var(--paper-sunk); }
+.panelbed .menu { position: static; width: 100%; max-width: 26rem; margin: 0 auto; box-shadow: none; }
+/* A still should not end on a half-cut row; the scroll is shown in place, above. */
+.panelbed--full .notes { max-height: none; }
+/* The Contents is 236px wide in the product. Drawn on its own it gets a box
+   its own size, and no height limit, so the whole list can be read at once. */
+.shot--rail .shot__box { width: 237px; }
+.shot--rail .rail { height: auto; overflow: visible; border-right: 0; }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 1 of 8</span>
+      <h1>The shell</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Everything that wraps every other screen: the bar along the top, the Contents down the side, and the
+    three things the bar opens — your account, your notifications, and search. Nothing here is a page in its own right.
+    It is the furniture the other seven lanes sit inside, so it is worth getting right first.</p>
+  <p class="intro">Drawn in <b>Lapis Table</b>, the look you chose. Every drawing below uses the same invented campaign as
+    the look page: Dana runs <i>The Amberwake Accord</i> and plays in <i>Hollow &amp; Ash</i>.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#sh1">SH-1 The bar</a>
+    <a href="#sh9">SH-9 Search</a>
+    <a href="#sh5">SH-5 Notifications</a>
+    <a href="#sh4">SH-4 Account</a>
+    <a href="#sh2">SH-2 Contents: Home</a>
+    <a href="#sh3">SH-3 Contents: a campaign</a>
+    <a href="#open">What I need you to decide</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>What I need you to decide</h2></div>
+    <p class="screen__cap">Four things I have drawn both ways rather than picked for you. Tell me which, and I will
+      settle them into the kit before lane 2.</p>
+    <ol class="prose">
+      <li><b>The phone bar.</b> Five things want the same strip. Do we keep the wordmark and give search an icon, or
+        spend the wordmark's width on the search box? Both are drawn under SH-1.</li>
+      <li><b>Search results.</b> Grouped by kind, or ranked with the kind as a tag? Both are drawn under SH-9.</li>
+      <li><b>A footer.</b> There is none anywhere in Quest Board today — only a help link at the bottom of Home and of
+        each guide. Does the redesign want a real one, or do we keep that?</li>
+      <li><b>The phone account menu.</b> On a phone, Design A's Contents lists only Profile and Help under "You".
+        Where do Admin, Theme and Sign out go? My proposal is under SH-4; say if it is wrong.</li>
+    </ol>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="look">the six looks</a> · <a href="icons">the icon set</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, appbar2, accountMenu, bellPanel, searchPanel, rail, tocBody } = window.QBS;
+const QB = window.QB;
+
+/* The Contents this lane draws. Lane 2 will add Discussions, Members &
+   characters and Table rules & safety once those screens exist to link to;
+   they are listed here now so the shape is honest about what #656 accepted. */
+window.QBS.config.sections = [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'], ['settings', 'Settings'],
+];
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+const CRUMB = {
+  home: '<b>Home</b>',
+  campaign: `<b>${esc(QB.campaign.name)}</b><span>›</span><span>This week</span>`,
+};
+
+/* A still: the bar (and optionally a panel under it) in one named state. */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+function stage(bar, panel, align) {
+  return `${bar}<div class="shot__stage"><div style="position:absolute;top:0;${align || 'right'}:var(--sp-4);">${panel || ''}</div></div>`;
+}
+
+const SECTIONS = [];
+
+/* ── SH-1 ───────────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="sh1">
+  <div class="screen__head"><span class="sid">SH-1</span><h2>The bar along the top</h2></div>
+  <p class="screen__cap">It is the same bar everywhere, and it tells you three things without being asked: where you
+    are, whether anything is waiting for you, and who you are signed in as. On Home there is no search box, because
+    search only ever covers one campaign and on Home no campaign is in scope.</p>
+
+  <div class="grid grid--wide">
+    ${shot('Desktop · Home', 'No search box: nothing to scope it to.', appbar2({ pane: 'home', unread: 3 }, CRUMB.home))}
+    ${shot('Desktop · inside a campaign', 'Search appears, scoped to this campaign.', appbar2({ pane: 'campaign', unread: 3 }, CRUMB.campaign))}
+    ${shot('Desktop · a player', 'Same bar. The disc is the player’s own colour, not the GM’s.', appbar2({ pane: 'campaign', viewer: 'player', unread: 1 }, CRUMB.campaign))}
+    ${shot('Desktop · nothing waiting', 'No badge at all, rather than a zero.', appbar2({ pane: 'campaign', unread: 0 }, CRUMB.campaign))}
+  </div>
+
+  <div class="ask">
+    <p><b>The phone bar is the tight one.</b> It now wants five things in one strip: the wordmark, where you are, search,
+      the bell and the Contents. They do not all fit at a usable size, so something has to give. Two ways, and I would
+      rather you chose than guess.</p>
+  </div>
+  <div class="grid">
+    ${shot('Option A · search is an icon', 'Keeps the wordmark (shrunk to <b>QB</b>) and keeps <b>where you are</b>. Search costs two taps: the icon opens a full-screen search sheet.',
+      appbar2({ pane: 'campaign', phone: true, unread: 3 }, 'This week'), 'shot--phone')}
+    ${shot('Option B · search is a box', 'Spends the wordmark <i>and</i> the title on a real input. You lose “where am I” from the bar — though the page’s own heading and the Contents both still say.',
+      appbar2({ pane: 'campaign', phone: true, phoneBrand: 'off', unread: 3 }, 'This week'), 'shot--phone')}
+  </div>
+  <p class="screen__cap">Both drop the word "Contents" to its icon, which the sheet re-states the moment it opens.</p>
+</section>`);
+
+/* ── SH-9 ───────────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="sh9">
+  <div class="screen__head"><span class="sid">SH-9</span><h2>Search</h2></div>
+  <p class="screen__cap">New, from your decision on 15 September (#667). It searches the campaign you are in — its
+    sessions, its people, its wiki and its rules — and it never reaches into another campaign. The panel says so at the
+    top, every time, because that is the one thing about it that could surprise you.</p>
+  <p class="screen__cap">It is not a second search box. The wiki keeps its own big one on its front page; this is the
+    same search, reachable from anywhere in the campaign.</p>
+
+  <div class="grid grid--wide">
+    ${shot('Where it hangs from', 'Dana has typed “tide”. The panel drops from the box, and its first line names the campaign.',
+      stage(appbar2({ pane: 'campaign', q: 'tide' }, CRUMB.campaign), searchPanel({ q: 'tide' })), 'shot--tall')}
+  </div>
+
+  <div class="ask"><p><b>Decide:</b> grouped by kind, or ranked with the kind as a small tag? The first is easier to
+    scan when you half-know what you want. The second is better when you just want the top hit.</p></div>
+  <div class="grid grid--pair">
+    ${shot('Grouped by kind', 'Three per kind, then a way into the rest.', `<div class="panelbed">${searchPanel({ q: 'tide' })}</div>`)}
+    ${shot('Ranked, kind as a tag', 'One list, best first.', `<div class="panelbed">${searchPanel({ q: 'tide', flat: true })}</div>`)}
+  </div>
+
+  <div class="ask"><p><b>People carry two sets of pronouns (#653).</b> A character's are a fact about the fiction; a
+    player's are a fact about a person. Wren Halloway is she/her and is played by Marcus, who is he/him. The result
+    says both, each next to whom it belongs to, because showing one where you meant the other gets a real person
+    wrong.</p></div>
+  <div class="grid grid--pair">
+    ${shot('Searching a person', 'One word, two kinds: the character, and the session whose recap mentions her.',
+      `<div class="panelbed">${searchPanel({ q: 'wren' })}</div>`)}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The states it has to survive</h3>
+  <div class="grid grid--pair">
+    ${shot('Nothing typed yet', 'The scope line is already doing its work.', `<div class="panelbed">${searchPanel({ q: '' })}</div>`)}
+    ${shot('Nothing found', 'Says which campaign it looked in, and that it looked nowhere else.', `<div class="panelbed">${searchPanel({ q: 'zyzzyx' })}</div>`)}
+    ${shot('Working', '', `<div class="panelbed">${searchPanel({ q: 'tide', state: 'loading' })}</div>`)}
+    ${shot('Not answering', 'The shared failure pattern: what happened, and a way to try again.', `<div class="panelbed">${searchPanel({ q: 'tide', state: 'error' })}</div>`)}
+  </div>
+
+  <div class="ask"><p><b>Look at this pair closely.</b> The same search, run by Dana and by Priya. Two of the rules
+    records are GM-only, and a player does not merely not see them drawn — the server never sends them. The GM's copy
+    marks them, so Dana can tell at a glance what her players cannot see.</p></div>
+  <div class="grid grid--pair">
+    ${shot('Dana searches “blackfen”', 'The GM sees the creature, marked.', `<div class="panelbed">${searchPanel({ q: 'blackfen' })}</div>`)}
+    ${shot('Priya searches “blackfen”', 'The player gets the antidote her party carries, and nothing else.', `<div class="panelbed">${searchPanel({ q: 'blackfen', viewer: 'player' })}</div>`)}
+  </div>
+</section>`);
+
+/* ── SH-5 ───────────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="sh5">
+  <div class="screen__head"><span class="sid">SH-5</span><h2>The bell</h2></div>
+  <p class="screen__cap">New, from #655. A red count on the bell, and a panel listing everything you have been told
+    about, newest first. Unread rows are marked twice over — a dot and heavier text — because a colour alone is no use
+    to a reader who cannot see it.</p>
+  <div class="grid grid--wide">
+    ${shot('Where it hangs from', 'The list scrolls inside the panel once it is longer than the panel is tall.',
+      stage(appbar2({ pane: 'campaign', open: 'bell', unread: 3 }, CRUMB.campaign), bellPanel({ open: 'bell' })), 'shot--tall')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Three unread', 'A dot and heavier text, so the mark does not depend on seeing a colour.', `<div class="panelbed panelbed--full">${bellPanel({ open: 'bell' })}</div>`)}
+    ${shot('All read', 'No badge on the bell, and “Mark all read” has nothing to do, so it is not there.',
+      `<div class="panelbed panelbed--full">${bellPanel({ open: 'bell', notifications: QB.notifications.map(n => Object.assign({}, n, { unread: false })) })}</div>`)}
+    ${shot('Nothing yet', 'A new account. The empty state says what will turn up here rather than apologising.',
+      `<div class="panelbed">${bellPanel({ open: 'bell', notifications: [] })}</div>`)}
+    ${shot('A thread that was deleted', 'The bottom row. It keeps its place and loses its words — removing it instead would make the count wrong and read like a bug.',
+      `<div class="panelbed panelbed--full">${bellPanel({ open: 'bell', notifications: QB.notifications.slice(-3) })}</div>`)}
+  </div>
+</section>`);
+
+/* ── SH-4 ───────────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="sh4">
+  <div class="screen__head"><span class="sid">SH-4</span><h2>The account menu</h2></div>
+  <p class="screen__cap">Accepted in #656, drawn here for the first time. Your name and your pronouns at the top —
+    #653 asks for pronouns wherever a person is named, and this is the one place a person is named to themselves.</p>
+  <p class="screen__cap">Theme is three choices, not a switch. A two-state toggle cannot say "follow the system",
+    which is what most people want and what a fresh account gets.</p>
+  <div class="ask"><p><b>Worth checking against #653.</b> Priya's menu says <b>she/her</b>. Her character, Ossian Vale,
+    is he/him. A person's pronouns and their character's are two different facts, and a screen that shows one where it
+    means the other gets a real person wrong — so the mockup now carries both, separately, and every surface that names
+    someone has to say which it is using. SH-9 above shows the same thing in a search result.</p></div>
+
+  <div class="grid grid--wide">
+    ${shot('Where it hangs from', '',
+      stage(appbar2({ pane: 'campaign', open: 'account' }, CRUMB.campaign), accountMenu({ open: 'account', theme: 'auto' })), 'shot--tall')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The GM', 'Following the system, which is what a fresh account does.', `<div class="panelbed">${accountMenu({ open: 'account', theme: 'auto' })}</div>`)}
+    ${shot('A player', 'Same menu, one entry fewer — no Admin.', `<div class="panelbed">${accountMenu({ open: 'account', viewer: 'player', theme: 'dark' })}</div>`)}
+    ${shot('An instance admin', 'Admin is a link like any other, not a mode you enter.', `<div class="panelbed">${accountMenu({ open: 'account', admin: true, theme: 'light' })}</div>`)}
+  </div>
+
+  <div class="ask"><p><b>Decide:</b> on a phone there is no identity disc in the bar — the Contents sheet has a "You"
+    group instead, and Design A only ever listed Profile and Help in it. My proposal is that the sheet's "You" group
+    carries the same five entries this menu does, with your name and pronouns as its heading. That keeps one answer to
+    "where are my things" on both. Look at SH-2 below and say whether that reads right.</p></div>
+</section>`);
+
+/* ── SH-2 ───────────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="sh2">
+  <div class="screen__head"><span class="sid">SH-2</span><h2>Contents, on Home</h2></div>
+  <p class="screen__cap">On the desktop the Contents is a rail down the left. On a phone the same list is a sheet that
+    comes up from the bottom. It is the book's contents page: where you are in bold, everything else one tap away.</p>
+  <div class="grid grid--pair">
+    ${shot('Desktop', 'Two campaigns, so the list is a list. With one, it is still a row — not a dropdown that hides it, which is what happens today.',
+      rail('home', { viewer: 'gm' }), 'shot--rail')}
+  </div>
+</section>`);
+
+/* ── SH-3 ───────────────────────────────────────────────────────────────── */
+SECTIONS.push(`<section class="screen" id="sh3">
+  <div class="screen__head"><span class="sid">SH-3</span><h2>Contents, inside a campaign</h2></div>
+  <p class="screen__cap">The campaign's own chapters. Three entries here are new since the round-two mockups, all
+    accepted in #656: <b>Discussions</b> (#654), <b>Members &amp; characters</b>, and <b>Table rules &amp; safety</b>
+    (#121). The GM gets one extra group at the bottom; a player never sees a link that would only turn them away.</p>
+  <div class="grid grid--pair">
+    ${shot('The GM', 'Ends with “Running it” — prep, and the suggestions waiting on her. Wiki health is hers alone.',
+      rail('thisweek', { viewer: 'gm' }), 'shot--rail')}
+    ${shot('A player', 'The same book, two chapters shorter.',
+      rail('thisweek', { viewer: 'player', wviewer: 'Ossian Vale' }), 'shot--rail')}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('[data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('[data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+})();
+</script>
+</body>
+</html>
