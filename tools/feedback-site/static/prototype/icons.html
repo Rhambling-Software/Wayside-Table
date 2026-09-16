@@ -58,7 +58,7 @@
   padding: var(--sp-3) var(--sp-4); background: var(--paper-raised);
   border: 1px solid var(--rule); border-radius: var(--r-2);
 }
-.row--flagged { border-color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); }
+.row--changed { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .sizes { display: flex; align-items: baseline; gap: var(--sp-4); }
 .sizes .qi { color: var(--ink); }
 .s16 .qi { width: 16px; height: 16px; }
@@ -67,7 +67,7 @@
 .meaning b { font-family: var(--sans); font-weight: 600; }
 .meaning code { font: 500 var(--step--1)/1.4 var(--mono); color: var(--ink-faint); }
 .where { color: var(--ink-soft); font-size: var(--step--1); margin-top: 2px; }
-.flag { display: block; margin-top: var(--sp-1); color: var(--warn); font-size: var(--step--1); }
+.changed { display: block; margin-top: var(--sp-1); color: var(--accent-ink); font-size: var(--step--1); }
 .ondark {
   display: flex; align-items: center; gap: var(--sp-4); justify-content: flex-end;
   padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2);
@@ -206,12 +206,12 @@ const SECTIONS = [
 
 /* Redrawn on 15 September, at the owner's request. Kept visible so the change
    is easy to check against what it replaced. */
-const FLAGGED = {
-  lore: 'Redrawn: an open book, with a star to tell it apart from Contents (a plain open book) and Look something up (a book with a lens). The star is what makes it busiest of the five at 16px, so say if you would rather have the book alone.',
-  maybe: 'Redrawn: a question mark, kept in the same token as Yes and No so the three answers stay a set. Help is a thin ring, this is a filled disc.',
-  table: 'Redrawn: a table seen from the side, with something sitting on it.',
-  spotlight: 'Redrawn: a beam of light rather than the lantern, which read as a spray can.',
-  edit: 'Redrawn: a plain pencil. Prep keeps the quill in an inkpot.',
+const CHANGED = {
+  lore: 'an open book, with a star to tell it apart from Contents (a plain open book) and Look something up (a book with a lens). The star is what makes it busiest of the five at 16px, so say if you would rather have the book alone.',
+  maybe: 'a question mark, kept in the same token as Yes and No so the three answers stay a set. Help is a thin ring, this is a filled disc.',
+  table: 'a table seen from the side, with something sitting on it.',
+  spotlight: 'a beam of light rather than the lantern, which read as a spray can.',
+  edit: 'a plain pencil. Prep keeps the quill in an inkpot.',
 };
 
 const main = document.querySelector('[data-catalogue]');
@@ -222,7 +222,7 @@ main.innerHTML = SECTIONS.map(([id, title, note, icons]) => `
     <p class="sect__note">${note}</p>
     <div class="rows">
       ${icons.map(([name, meaning, where]) => `
-        <div class="row ${FLAGGED[name] ? 'row--flagged' : ''}">
+        <div class="row ${CHANGED[name] ? 'row--changed' : ''}">
           <div class="sizes">
             <span class="s16">${ic(name)}</span>
             <span class="s24">${ic(name)}</span>
@@ -231,7 +231,7 @@ main.innerHTML = SECTIONS.map(([id, title, note, icons]) => `
           <div class="meaning">
             <b>${meaning}</b> <code>${name}</code>
             <div class="where">${where}</div>
-            ${FLAGGED[name] ? `<span class="flag">Flagged: ${FLAGGED[name]}</span>` : ''}
+            ${CHANGED[name] ? `<span class="changed">Redrawn 15 September: ${CHANGED[name]}</span>` : ''}
           </div>
           <div class="ondark">
             <span class="s16">${ic(name)}</span>
