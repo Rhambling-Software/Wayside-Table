@@ -237,6 +237,7 @@ def test_every_shared_file_a_mockup_loads_has_a_route(client, app_module):
 @pytest.mark.parametrize("path, media_type", [
     ("/prototype", "text/html; charset=utf-8"),
     ("/prototype/look", "text/html; charset=utf-8"),
+    ("/prototype/icons", "text/html; charset=utf-8"),
     ("/prototype/shared/kit.css", "text/css; charset=utf-8"),
     ("/prototype/shared/looks.css", "text/css; charset=utf-8"),
     ("/prototype/shared/data.js", "application/javascript; charset=utf-8"),

@@ -128,3 +128,11 @@ They differ in chrome and in how much colour they carry.
 | **Table mode** | midnight blue | midnight blue | midnight blue |
 
 Every pairing in all six directions passes WCAG AA, and 3:1 for UI edges, in light, dark and Table mode.
+
+## Decided: Lapis Table (owner, 2026-09-15)
+
+**The redesign is drawn in Lapis Table.** Illuminated's blues and its opening initial, Game Night's type and shape: deep navy chrome, hexagonal dice tokens for people, rounded cards, duotone icons, and a midnight-blue Table mode.
+
+- The prototype and the look page open in it; the other five stay up for comparison.
+- Every surface in the full mockup (#659) is drawn in it.
+- The icon set has its own catalogue for review at `/feedback/prototype/icons`.

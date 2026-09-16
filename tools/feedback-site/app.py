@@ -361,6 +361,12 @@ async def prototype_look() -> FileResponse:
     return _asset("prototype", "look.html", media_type="text/html; charset=utf-8")
 
 
+@app.api_route("/prototype/icons", **ASSET, response_class=HTMLResponse)
+async def prototype_icons() -> FileResponse:
+    """The icon set, one row per icon, for the owner to review (#661)."""
+    return _asset("prototype", "icons.html", media_type="text/html; charset=utf-8")
+
+
 # static/prototype/shared/ grows on its own (three look directions' tokens,
 # the custom icon set) independently of the round-two mockups, so it gets one
 # route rather than one per file. ``name`` must be a bare lowercase filename

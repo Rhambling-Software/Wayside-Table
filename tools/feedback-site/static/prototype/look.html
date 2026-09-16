@@ -16,7 +16,7 @@
       var stored = localStorage.getItem('qb-look');
       if (LOOKS.indexOf(stored) !== -1) return stored;
     } catch (e) { /* storage may be unavailable (private mode, etc.) */ }
-    return 'board';
+    return 'lapistable';
   }
   function readTheme() {
     try {
@@ -415,14 +415,14 @@
   <div class="lookbar" data-lookbar>
     <div class="lookbar__group" role="group" aria-label="Look">
       <span class="label">Look</span>
-      <button type="button" class="btn btn--sm" data-look-btn="board" aria-pressed="true">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="board" aria-pressed="false">Notice Board</button>
       <button type="button" class="btn btn--sm" data-look-btn="dice" aria-pressed="false">Game Night</button>
       <button type="button" class="btn btn--sm" data-look-btn="ink" aria-pressed="false">Illuminated</button>
     </div>
     <div class="lookbar__group" role="group" aria-label="Illuminated and Game Night together">
       <span class="label">Both</span>
       <button type="button" class="btn btn--sm" data-look-btn="lapisbook" aria-pressed="false">Lapis Book</button>
-      <button type="button" class="btn btn--sm" data-look-btn="lapistable" aria-pressed="false">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable" aria-pressed="true">Lapis Table</button>
       <button type="button" class="btn btn--sm" data-look-btn="lapisbright" aria-pressed="false">Lapis Bright</button>
     </div>
     <div class="lookbar__group" role="group" aria-label="Page theme">
@@ -1609,7 +1609,7 @@ function renderContrast() {
 window.__qbOnModeChange = renderContrast;
 
 function syncLookControls() {
-  const look = document.documentElement.dataset.look || 'board';
+  const look = document.documentElement.dataset.look || 'lapistable';
   const theme = document.documentElement.dataset.theme || 'auto';
   document.querySelectorAll('.lookbar [data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
   document.querySelectorAll('.lookbar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));

@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — the icon set</title>
+<script>
+/* Set the look and theme before first paint, as the look page does. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  var look = stored('look', 'lapistable', LOOKS);
+  var theme = stored('theme', 'auto', ['auto', 'light', 'dark']);
+  el.setAttribute('data-look', look);
+  el.setAttribute('data-theme', theme);
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<script src="shared/icons.js"></script>
+<style>
+.page { max-width: 1100px; margin: 0 auto; padding: var(--sp-6) var(--sp-5) var(--sp-7); }
+.lede { max-width: 66ch; font-size: var(--step-1); color: var(--ink-soft); }
+.bar {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: var(--sp-4);
+  margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3);
+}
+.bar__group { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.bar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sect { margin-top: var(--sp-6); scroll-margin-top: 5.5rem; }
+.sect > h2 { margin-bottom: var(--sp-2); }
+.sect__note { color: var(--ink-soft); margin-bottom: var(--sp-4); max-width: 66ch; }
+.rows { display: grid; gap: var(--sp-2); }
+.row {
+  display: grid; grid-template-columns: 13rem 1fr 15rem; gap: var(--sp-4); align-items: center;
+  padding: var(--sp-3) var(--sp-4); background: var(--paper-raised);
+  border: 1px solid var(--rule); border-radius: var(--r-2);
+}
+.row--flagged { border-color: var(--warn); box-shadow: inset 3px 0 0 var(--warn); }
+.sizes { display: flex; align-items: baseline; gap: var(--sp-4); }
+.sizes .qi { color: var(--ink); }
+.s16 .qi { width: 16px; height: 16px; }
+.s24 .qi { width: 24px; height: 24px; }
+.s48 .qi { width: 48px; height: 48px; }
+.meaning b { font-family: var(--sans); font-weight: 600; }
+.meaning code { font: 500 var(--step--1)/1.4 var(--mono); color: var(--ink-faint); }
+.where { color: var(--ink-soft); font-size: var(--step--1); margin-top: 2px; }
+.flag { display: block; margin-top: var(--sp-1); color: var(--warn); font-size: var(--step--1); }
+.ondark {
+  display: flex; align-items: center; gap: var(--sp-4); justify-content: flex-end;
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2);
+  background: var(--table-bg); color: var(--table-ink);
+}
+.ondark .qi { color: var(--table-ink); }
+@media (max-width: 760px) {
+  .row { grid-template-columns: 1fr; }
+  .ondark { justify-content: flex-start; }
+}
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header>
+    <p class="label">Quest Board · the redesign</p>
+    <h1>The icon set</h1>
+    <p class="lede">Sixty-seven icons drawn for Quest Board. Each one is drawn once and rendered in the style of whichever look is showing, so the set survives a change of look. Every icon appears here at the three sizes it is used at, and again on the dark table background, where the at-the-table screens live.</p>
+    <p class="lede">Tell me any that are unclear, wrong for the thing they name, or hard to read at 16px, and I will redraw them. Four I already think are weak are marked.</p>
+  </header>
+
+  <div class="bar">
+    <div class="bar__group" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+    <div class="bar__group" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </div>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#shell">The shell</a>
+    <a href="#campaign">A campaign</a>
+    <a href="#wiki">The wiki</a>
+    <a href="#session">Sessions and the table</a>
+    <a href="#status">Who and what state</a>
+  </nav>
+
+  <main data-catalogue></main>
+
+  <p class="lede" style="margin-top: var(--sp-6)">Back to <a href="look">the three looks</a>.</p>
+</div>
+
+<script>
+/* One row per icon: the name the code uses, what it means, where it appears,
+   the three sizes, and the same icon on the table's dark ground. */
+const SECTIONS = [
+  ['shell', 'The shell', 'Around every page: the top bar, the Contents, and the actions that appear on most screens.', [
+    ['home', 'Home', 'Contents, first entry'],
+    ['needs-you', 'Something is waiting on you', 'Contents, and Home'],
+    ['bell', 'Notifications', 'the top bar'],
+    ['contents', 'Open the Contents', 'the top bar, on a phone'],
+    ['search', 'Search', 'the wiki, and Prep'],
+    ['back', 'Back', 'Contents, "All campaigns"'],
+    ['more', 'More actions', 'an article, and rows with extra actions'],
+    ['close', 'Close', 'dialogs and sheets'],
+    ['add', 'Add', '"New campaign", "New card"'],
+    ['edit', 'Edit', '"Edit this page", notes, names'],
+    ['settings', 'Settings', 'Contents, in a campaign'],
+    ['help', 'Help', 'Contents, under "You"'],
+    ['sign-out', 'Sign out', 'the account menu'],
+    ['theme', 'Light or dark', 'the account menu'],
+    ['campaigns', 'A campaign', 'Contents, the campaign list'],
+  ]],
+  ['campaign', 'A campaign', 'The campaign’s own chapters in the Contents.', [
+    ['this-week', 'This week', 'Contents, and the session heading'],
+    ['sessions', 'Sessions', 'Contents, the session list'],
+    ['highlights', 'Highlights, the quotes', 'Contents, and after a session'],
+    ['storyline', 'The storyline', 'Contents'],
+    ['analytics', 'Analytics', 'Contents'],
+    ['members', 'Members and characters', 'Contents, and Profile'],
+    ['discussions', 'Discussions', 'Contents, the board and Talk tabs'],
+    ['safety', 'Table rules and safety', 'Contents, and the flag at the table'],
+    ['prep', 'Prep', 'Contents for GMs, "Prep this session"'],
+    ['suggestions', 'Suggested wiki updates', 'Contents for GMs, and after a session'],
+    ['invite', 'Invite someone', 'Members, and Settings'],
+  ]],
+  ['wiki', 'The wiki', 'The book’s chapters. The six groups also colour their articles and links.', [
+    ['wiki', 'The wiki front page', 'Contents, "Front page & search"'],
+    ['people', 'People', 'the People chapter, and any person'],
+    ['places', 'Places', 'the Places chapter, and any place'],
+    ['groups', 'Groups', 'the Groups chapter, and any group'],
+    ['things', 'Things', 'the Things chapter, and any item'],
+    ['events', 'Events', 'the Events group'],
+    ['lore', 'Lore', 'the Lore group'],
+    ['quests', 'Quests', 'the Quests chapter, and the quest log'],
+    ['map', 'The map', 'Contents, and "Where the party is"'],
+    ['party', 'The party', 'Contents, the party page'],
+    ['handouts', 'Handouts', 'Contents, and a handout'],
+    ['rules', 'Rules and bestiary', 'Contents, and rules results'],
+    ['wiki-health', 'Wiki health', 'Contents, for GMs'],
+    ['gm-only', 'Only the GM sees this', 'GM blocks, and GM-only rows'],
+    ['view-as', 'See it as someone else', 'an article, for GMs'],
+  ]],
+  ['session', 'Sessions and the table', 'Scheduling, playing, and what comes after.', [
+    ['calendar-add', 'Add to your calendar', 'This week'],
+    ['clock', 'The time', 'This week, and the recording clock'],
+    ['yes', 'Yes, I’m in', '"Are you in?"'],
+    ['maybe', 'Maybe', '"Are you in?"'],
+    ['no', 'No', '"Are you in?"'],
+    ['vote', 'Vote on a time', 'Home, and a proposed session'],
+    ['table', 'The table', '"Open the table", Table mode'],
+    ['record', 'Recording', 'the table, and recording facts'],
+    ['live', 'Happening now', 'the live bar, and a session in progress'],
+    ['reveal', 'Reveal to the table', 'the Shelf'],
+    ['spotlight', 'Put in the spotlight', 'the Shelf'],
+    ['shelf', 'The shelf of cards', 'the table'],
+    ['note', 'Notes', 'quick notes, and my notes'],
+    ['look-up', 'Look something up', 'the table, and Prep'],
+    ['whos-here', 'Who is here', 'the table'],
+    ['leave', 'Leave the table', 'the table'],
+    ['recap', 'The recap', 'Home, This week, and after a session'],
+    ['event-log', 'What happened', 'after a session'],
+    ['loot', 'Loot and XP', 'after a session, and the party'],
+    ['xp', 'Experience', 'the party'],
+    ['attendance', 'Attendance', 'after a session'],
+  ]],
+  ['status', 'Who and what state', 'Small marks that sit beside a name or a row. Each is always paired with words.', [
+    ['gm', 'The GM', 'members, and rosters'],
+    ['owner', 'The campaign owner', 'members'],
+    ['warning', 'Something needs attention', 'banners, and failed steps'],
+    ['lock', 'Private', 'prep, and private notes'],
+    ['good', 'Done, or verified', 'approved summaries, finished tasks'],
+  ]],
+];
+
+/* The four I think are weakest; say so rather than hope they pass. */
+const FLAGGED = {
+  table: 'Reads more like a network diagram than a table. Worth redrawing.',
+  lore: 'Still close to a gravestone. Another shape for "old knowledge" may be better.',
+  maybe: 'The wave in a circle can read as a link or a chain. Could be a half-filled disc instead.',
+  map: 'No route line on it, so at 16px it is only a folded sheet.',
+};
+
+const main = document.querySelector('[data-catalogue]');
+const ic = (n, cls) => (window.QBI ? window.QBI.svg(n, { cls: cls || '' }) : '');
+main.innerHTML = SECTIONS.map(([id, title, note, icons]) => `
+  <section class="sect" id="${id}">
+    <h2>${title}</h2>
+    <p class="sect__note">${note}</p>
+    <div class="rows">
+      ${icons.map(([name, meaning, where]) => `
+        <div class="row ${FLAGGED[name] ? 'row--flagged' : ''}">
+          <div class="sizes">
+            <span class="s16">${ic(name)}</span>
+            <span class="s24">${ic(name)}</span>
+            <span class="s48">${ic(name)}</span>
+          </div>
+          <div class="meaning">
+            <b>${meaning}</b> <code>${name}</code>
+            <div class="where">${where}</div>
+            ${FLAGGED[name] ? `<span class="flag">Flagged: ${FLAGGED[name]}</span>` : ''}
+          </div>
+          <div class="ondark">
+            <span class="s16">${ic(name)}</span>
+            <span class="s24">${ic(name)}</span>
+          </div>
+        </div>`).join('')}
+    </div>
+  </section>`).join('');
+
+/* Any icon in the file but not in the lists above would be missed, so say so. */
+if (window.QBI) {
+  const listed = new Set(SECTIONS.flatMap(([, , , icons]) => icons.map(([n]) => n)));
+  const missing = window.QBI.names.filter((n) => !listed.has(n));
+  if (missing.length) {
+    const p = document.createElement('p');
+    p.className = 'sect__note';
+    p.textContent = 'Not yet described here: ' + missing.join(', ');
+    main.appendChild(p);
+  }
+}
+
+function setLook(look) {
+  document.documentElement.setAttribute('data-look', look);
+  try { localStorage.setItem('qb-look', look); } catch (e) {}
+  sync();
+}
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  try { localStorage.setItem('qb-theme', theme); } catch (e) {}
+  window.__qbMode();
+  sync();
+}
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('[data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.querySelector('.bar').addEventListener('click', (e) => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) return setLook(l.dataset.lookBtn);
+  const t = e.target.closest('[data-theme]');
+  if (t) return setTheme(t.dataset.theme);
+});
+sync();
+</script>
+</body>
+</html>
