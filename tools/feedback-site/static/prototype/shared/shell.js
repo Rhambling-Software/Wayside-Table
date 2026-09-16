@@ -83,9 +83,11 @@
   }
   function tocBody(active, o) {
     if (active === 'home') {
+      /* No "You" group here any more: on desktop the identity disc owns it,
+         and on a phone the sheet appends the full one (youGroup). Two
+         half-copies of the account menu was one too many. */
       return `<span class="label">Contents</span>${tocList([['home', 'Home'], ['needs', 'Needs you', QB.needs.length]], 'home')}
-        <div class="rail__group"><span class="label">Campaigns</span>${tocList([['thisweek', QB.campaign.name, null, null, 'campaigns'], ['other', QB.other.name, null, null, 'campaigns']], '')}</div>
-        <div class="rail__group"><span class="label">You</span>${tocList([['profile', 'Profile'], ['help', 'Help']], '')}</div>`;
+        <div class="rail__group"><span class="label">Campaigns</span>${tocList([['thisweek', QB.campaign.name, null, null, 'campaigns'], ['other', QB.other.name, null, null, 'campaigns']], '')}</div>`;
     }
     return `<span class="label">Contents</span>${tocList(window.QBS.config.sections, active, o)}
       ${window.QBS.config.wikiToc(active, o)}
@@ -104,7 +106,39 @@
       <nav class="sheet__panel" aria-label="Contents"><div class="sheet__grip" aria-hidden="true"></div>
         <div class="spread" style="margin-bottom: var(--sp-2)"><span class="rail__title">${esc(active === 'home' ? 'Quest Board' : QB.campaign.name)}</span><button type="button" class="btn btn--sm" data-sheet="close">Close</button></div>
         ${tocBody(active, o)}
+        ${window.QBS.youGroup(o)}
       </nav></div>`;
+  }
+
+  /* SH-4 on a phone (decided 15 September). There is no identity disc in the
+     phone bar, so the Contents sheet carries the account menu as its last
+     group: the same five entries, under the person's own name and pronouns.
+     It is here on every sheet, not only Home's — otherwise signing out from
+     inside a campaign would mean going Home first.
+
+     The desktop rail has no "You" group at all, because the disc is two
+     inches away on every page and a second copy is just a second place to
+     keep in step. */
+  function youGroup(o) {
+    const me = viewerOf(o);
+    const theme = ['auto', 'light', 'dark'];
+    const item = (icon, label) => `<li><button type="button"><span>${ic(icon)}${esc(label)}</span></button></li>`;
+    return `<div class="rail__group you">
+      <div class="you__me">
+        ${disc(me.initial, me.runs ? 'who__disc--gm' : '', { name: me.name, player: me.name })}
+        <div><div class="you__name">${esc(me.name)}</div><div class="you__pron">${esc(me.pron || '')}</div></div>
+      </div>
+      <ul class="toc">
+        ${item('members', 'Profile')}
+        ${item('help', 'Help')}
+        ${o.admin ? item('settings', 'Admin') : ''}
+      </ul>
+      <div class="you__theme" role="group" aria-label="Theme">
+        <span class="label">${ic('theme')} Theme</span>
+        <div class="seg">${theme.map(t => `<button type="button" class="seg__btn" aria-pressed="${(o.theme || 'auto') === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
+      </div>
+      <ul class="toc">${item('sign-out', 'Sign out')}</ul>
+    </div>`;
   }
   function appbar(o, crumb) {
     const brand = `<span class="appbar__brand">Quest <span>Board</span></span>`;
@@ -135,11 +169,11 @@
     return { name: QB.gm.name, initial: QB.gm.initial, pron: QB.gm.pron, runs: true };
   }
 
-  /* SH-9 (#667). The scope is the point: this searches ONE campaign and
-     never crosses between them, so the input only exists inside a campaign
-     and the results say which campaign they came from. The placeholder stays
-     short — a campaign's full name would be clipped in the bar — and the
-     panel's header carries the scope, where it matters. */
+  /* SH-9 (#667). This searches ONE campaign and never crosses between them,
+     which is why the input only exists inside a campaign. The placeholder
+     says "this campaign" and that is the whole of the scoping: the owner's
+     view is that the limit is what anyone would assume, so repeating it on
+     every set of results would be noise. */
   function appsearch(o) {
     const q = o.q || '';
     return `<form class="appsearch" role="search" data-appsearch onsubmit="return false">
@@ -159,19 +193,22 @@
     const me_ = `<button type="button" class="appbar__me" data-account aria-expanded="${o.open === 'account' ? 'true' : 'false'}" aria-haspopup="menu" aria-label="${esc(me.name)} — account menu">${disc(me.initial, me.runs ? 'who__disc--gm' : '', { name: me.name, player: me.name })}</button>`;
 
     if (o.phone) {
-      /* The phone bar is the tightest space in the app and now wants five
-         things. Option A keeps the wordmark and search collapses to an icon
-         that opens a full-screen sheet; option B spends the wordmark's width
-         on a real input, so search is one tap rather than two. The owner
-         picks — the two are drawn side by side on the lane page. */
+      /* Decided 15 September: inside a campaign the phone bar carries a real
+         search box, not an icon. It costs the wordmark and the page title —
+         the page's own heading says where you are, and the Contents says it
+         again, so the bar was the third place saying it.
+
+         Outside a campaign there is nothing to search, so the title comes
+         back and the bar reads as it always did. `phoneAlt` still draws the
+         rejected icon version, for the record on the lane page. */
       const contents = `<button type="button" class="btn btn--sm" data-sheet="open" aria-expanded="false" aria-haspopup="dialog" aria-label="Contents">${ic('contents')}</button>`;
-      if (o.phoneBrand === 'off' && inCampaign) {
+      const mark = `<span class="appbar__brand appbar__brand--mark">Q<span>B</span></span>`;
+      if (inCampaign && !o.phoneAlt) {
         return `<header class="appbar appbar--phone"><div class="grow" style="min-width:0">${appsearch(Object.assign({}, o, { phone: true }))}</div>${bell}${contents}</header>`;
       }
       const searchBtn = inCampaign
         ? `<button type="button" class="btn btn--sm btn--ghost" data-search-open aria-label="Search ${esc(QB.campaign.name)}">${ic('search')}</button>`
         : '';
-      const mark = `<span class="appbar__brand appbar__brand--mark">Q<span>B</span></span>`;
       return `<header class="appbar appbar--phone">${mark}<div class="grow" style="min-width:0"><div class="appbar__title">${crumb}</div><div class="appbar__sub" data-phone-sub>${inCampaign ? esc(QB.campaign.name) : ''}</div></div>${searchBtn}${bell}${contents}</header>`;
     }
     return `<header class="appbar">${brand}<span class="crumb">${crumb}</span><span class="grow"></span>${inCampaign ? appsearch(o) : ''}${bell}${me_}</header>`;
@@ -221,14 +258,14 @@
     const unread = known.filter(n => n.unread).length;
     const body = !known.length
       ? `<p class="menu__empty">Nothing waiting.<br><span class="faint">Questions, votes and finished summaries turn up here.</span></p>`
-      : `<ul class="notes">${known.map(n => `<li class="notes__row ${n.unread ? 'notes__row--unread' : ''}">
+      : `<div class="menu__scroll"><ul class="notes">${known.map(n => `<li class="notes__row ${n.unread ? 'notes__row--unread' : ''}">
           <span class="notes__mark">${n.unread ? '<span class="notes__dot" aria-hidden="true"></span>' : ''}</span>
           ${ic(NOTE_ICON[n.kind], 'notes__icon')}
           <span class="notes__body">
             <span class="notes__what">${n.gone ? '<em class="faint">This is no longer available to you.</em>' : esc(n.what)}</span>
             <span class="notes__meta">${esc(n.where)} · ${esc(n.when)}${n.unread ? '<span class="vh"> — unread</span>' : ''}</span>
           </span>
-        </li>`).join('')}</ul>`;
+        </li>`).join('')}</ul></div>`;
     return `<div class="menu menu--wide" data-bell-panel ${o.open === 'bell' ? '' : 'hidden'} role="dialog" aria-label="Notifications">
       <div class="menu__head">
         <b>Notifications</b>
@@ -283,25 +320,26 @@
       .filter(r => r.hay.toLowerCase().includes(needle));
   }
 
-  /* Grouped by kind is the default; `flat` draws the alternative the owner
-     has to choose between (ranked, kind as a tag), so both can be compared
-     side by side rather than described. */
+  /* Grouped by kind, decided by the owner on 15 September.
+     No standing "searching this campaign only" line either: the scope is
+     what anyone would assume, so saying it on every search is noise. The
+     nothing-found message still names the campaign, because there the name
+     is the useful part of the sentence rather than a disclaimer. */
   const GROUP_ORDER = ['Sessions', 'People', 'Wiki', 'Rules'];
   function searchPanel(o) {
     const q = o.q || '';
-    const scope = `<div class="menu__head"><span class="sr__scope">Searching <b>${esc(QB.campaign.name)}</b> only</span></div>`;
-    if (o.state === 'loading') return `<div class="menu menu--wide" data-search-panel>${scope}<p class="menu__empty">Searching…</p></div>`;
-    if (o.state === 'error') return `<div class="menu menu--wide" data-search-panel>${scope}<p class="menu__empty" style="color: var(--warn)">Search is not answering.<br><button type="button" class="btn btn--sm" style="margin-top:.5rem">Try again</button></p></div>`;
-    if (!q.trim()) return `<div class="menu menu--wide" data-search-panel>${scope}<p class="menu__empty">A name, a place, a session or a rule.</p></div>`;
+    if (o.state === 'loading') return `<div class="menu menu--wide" data-search-panel><p class="menu__empty">Searching…</p></div>`;
+    if (o.state === 'error') return `<div class="menu menu--wide" data-search-panel><p class="menu__empty" style="color: var(--warn)">Search is not answering.<br><button type="button" class="btn btn--sm" style="margin-top:.5rem">Try again</button></p></div>`;
+    if (!q.trim()) return `<div class="menu menu--wide" data-search-panel><p class="menu__empty">A name, a place, a session or a rule.</p></div>`;
     const hits = searchFor(q, o);
-    if (!hits.length) return `<div class="menu menu--wide" data-search-panel>${scope}<p class="menu__empty">Nothing in ${esc(QB.campaign.name)} for “${esc(q)}”.<br><span class="faint">Your other campaigns are not searched.</span></p></div>`;
+    if (!hits.length) return `<div class="menu menu--wide" data-search-panel><p class="menu__empty">Nothing in ${esc(QB.campaign.name)} for “${esc(q)}”.</p></div>`;
     const row = r => `<li class="sr__row"><button type="button">
       ${ic(r.icon, 'sr__icon')}
       <span class="sr__body">
         <span class="sr__title">${esc(r.title)}${o.flat ? `<span class="sr__kind">${esc(r.group)}</span>` : ''}${r.gm ? `<span class="chip qbw-chip qbw-chip--gm">${ic('gm-only')}GM only</span>` : ''}</span>
         <span class="sr__line">${esc(r.line)}</span>
       </span></button></li>`;
-    const body = o.flat
+    const body = o.flat /* kept only so the rejected alternative can still be shown beside the chosen one */
       ? `<ul class="sr">${hits.slice(0, 7).map(row).join('')}</ul>`
       : GROUP_ORDER.filter(g => hits.some(h => h.group === g)).map(g => {
           const inG = hits.filter(h => h.group === g);
@@ -311,7 +349,38 @@
     const foot = hits.length > 1
       ? `<div class="menu__foot"><button type="button" class="btn btn--sm btn--ghost">See all ${hits.length} results</button></div>`
       : '';
-    return `<div class="menu menu--wide" data-search-panel>${scope}${body}${foot}</div>`;
+    /* Same rule as the bell: the results scroll, "See all" stays reachable. */
+    return `<div class="menu menu--wide" data-search-panel><div class="menu__scroll">${body}</div>${foot}</div>`;
+  }
+
+  /* The footer (#659, lane 1). The case for having one is not that pages
+     ought to have footers; it is that two surfaces in the catalogue have no
+     door anywhere in the app:
+
+       PUB-10  the accessibility statement (decision D4, from #367)
+       PUB-6   rules licences and notices (#553)
+
+     Both are pages someone has to be able to reach without being told a URL,
+     and neither belongs in the Contents, which is for the campaign you are
+     reading. A footer is where a self-hosted app usually keeps exactly this.
+
+     The version is there for a different reason: this is software people run
+     themselves, and "what are you running?" is the first question any bug
+     report needs answered. Help joins them because it is currently linked
+     ad hoc from the bottom of Home and of each guide, which is a footer in
+     all but name.
+
+     Not shown in Table mode, where the screen is furniture at a table and
+     nobody wants a licence link. */
+  function footer(o) {
+    o = o || {};
+    const sep = '<span class="foot__sep" aria-hidden="true">·</span>';
+    return `<footer class="foot">
+      <span class="foot__v">Quest Board ${esc(o.version || '4.4.0')}</span>${sep}
+      <a href="#">Help</a>${sep}
+      <a href="#">Accessibility</a>${sep}
+      <a href="#">Licences &amp; notices</a>
+    </footer>`;
   }
 
   window.QBS = {
@@ -331,6 +400,8 @@
     searchPanel: searchPanel,
     searchFor: searchFor,
     viewerOf: viewerOf,
+    youGroup: youGroup,
+    footer: footer,
     config: {
       sections: [],
       gmSections: [],
