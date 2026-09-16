@@ -161,6 +161,15 @@
 - **Opens:** no dialogs — each is a direct inline action (Make GM, Accept/Decline, Cancel offer, Fix the channel ID, Restore Campaign).
 - **Watch for:** up to five of these can independently apply to the same campaign at once; the rows don't say how multiple banners stack or prioritise, which a mockup will need to decide.
 
+### SH-9
+- **Who:** every campaign member. A GM's results include GM-only material; a player's do not, filtered on the server.
+- **Devices:** desktop keeps an input in the app bar; the phone bar has no room for one, so a search icon opens a full-screen sheet (to settle when drawn).
+- **Reached from:** the app bar (SH-1) while inside a campaign; absent on Home and on every public page. The wiki front page (WIKI-1) keeps its own prominent box, feeding the same results.
+- **In Design A:** not drawn. New scope, decided by the owner on 2026-09-15 (#667), found while scoping lane 1.
+- **States to mock:** empty query (nothing yet typed); no results; loading; error with retry; many results across all four kinds; the same query as a player and as a GM, side by side.
+- **Opens:** nothing; results render in place or on their own page, which the mockup decides.
+- **Watch for:** it must not become a second search box — #593's rule is one box with results tagged by kind, and this widens that one rather than adding to it. Two campaigns never share a result list.
+
 ### HOME-1
 - **Who:** every signed-in user; two needs-you kinds (transcript to review, suggested wiki updates) are GM-only.
 - **Devices:** not distinguished in the rows; this is Design A screen 1.

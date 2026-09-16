@@ -126,6 +126,13 @@
         "notes":  "Discord failing, archived campaign, lapsed plan (#642), ownership offer (#644)"
     },
     {
+        "id":  "SH-9",
+        "group":  "SH",
+        "name":  "Search a campaign, and its results",
+        "today":  "new (#667)",
+        "notes":  "owner decision 2026-09-15: campaign-wide, never across campaigns; extends the wiki's one box (#593)"
+    },
+    {
         "id":  "HOME-1",
         "group":  "HOME",
         "name":  "Home: Needs you and your campaigns",

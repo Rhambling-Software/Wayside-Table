@@ -496,6 +496,12 @@ Scope read:
 | IS-295 | Status never conveyed by colour alone — every status pill/badge carries an icon or text too | user | #367 | — | SH-7 |
 | IS-296 | Focus managed on modal open/close and on route change | user | #367 | — | SH-7 |
 | IS-297 | Native voice/video/text chat inside Quest Board, as a Discord alternative (speculative, research-only: the issue's deliverable is a written go/no-go report, no code) | n/a | #127 | — | NO FIT → no existing surface; if greenlit, needs a new in-app call/room UI not in the skeleton (closest analogue is TABLE-3's shared screen, but this is a distinct live voice/video + text-chat capability for remote tables) |
+| IS-298 | Search box in the app bar, searching the campaign you are in: its sessions, its people and characters, its wiki articles, and the rules packs it has enabled | member | #667 (owner decision 2026-09-15) | shown only inside a campaign; absent on Home and on every public page | SH-9 + SH-1 |
+| IS-299 | Search never crosses between campaigns — two campaigns you are in never appear in one result list | member | #667 | — | SH-9 |
+| IS-300 | Result list, grouped or ranked (open question), each result naming its kind: Sessions, People, Wiki, Rules | member | #667 | empty ("nothing found"); loading; error with retry; many results | SH-9 |
+| IS-301 | Results are filtered on the server by the reader's audience, so a player never sees GM-only material in a result | member/GM | #667; same audience model as #593 | player view vs GM view of the same query | SH-9 |
+| IS-302 | GM-only results carry a visible mark, so a GM can tell what a player would not see (open question) | GM | #667 | — | SH-9 |
+| IS-303 | On a phone the app bar has no room for a permanent input: a search icon opens a full-screen search sheet (to settle when drawn) | member | #667 | phone vs desktop | SH-9 + SH-1 |
 
 ## Surfaces found
 
