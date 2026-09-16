@@ -503,6 +503,21 @@ Scope read:
 | IS-302 | GM-only results carry a visible mark, so a GM can tell what a player would not see (open question) | GM | #667 | — | SH-9 |
 | IS-303 | On a phone the app bar has no room for a permanent input: a search icon opens a full-screen search sheet (to settle when drawn) | member | #667 | phone vs desktop | SH-9 + SH-1 |
 
+## K. The live-session bar (#363 Design A), found unplaced while scoping lane 2
+
+SH-6 carried **no rows at all** — Design A asserts a live-session bar exists and nothing said what
+it contains. These six are drawn from Design A's own shell facts and from what the product can
+actually be in while a session runs; they are not new asks. Added 2026-09-16 (#659, lane 2).
+
+| Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
+|---|---|---|---|---|---|
+| IS-304 | A live-session bar on every page of a campaign while one of its sessions is in progress, carrying a one-tap way into the table | member | #363 Design A shell facts (`CONCEPTS.md:488-489`: "Table is entered automatically when a session is in progress, with a one-tap way back") | present / absent | SH-6 + SH-1 |
+| IS-305 | The bar names which session is live and, while the bot is recording, how long it has been running | member | #363; drawn in `look.html`'s live bar | elapsed time ticking; recording vs not | SH-6 |
+| IS-306 | The bar distinguishes "in progress" from "in progress and being recorded" — a session can be live with no bot in the channel, and the bar must not imply a recording that is not happening | member | #659 lane 2 scoping; session status and recording state are independent (TABLE-4) | in progress, not recording; in progress, recording; recording stalled/connection lost (IS-001) | SH-6 + TABLE-4 |
+| IS-307 | On a phone the bar is sticky, where it competes with the app bar for the only row of chrome the screen has | member | #363 (`CONCEPTS.md:507`: "a sticky 'Open the table' when in progress") | phone vs desktop | SH-6 + SH-1 |
+| IS-308 | What a live session looks like from outside its own campaign — on Home, or while reading the other campaign you are in (open question: Design A says only "on campaign pages") | member | #659 lane 2 scoping; open question | live here / live elsewhere / not live | SH-6 + HOME-1 |
+| IS-309 | The bar is absent inside Table mode itself, which is the place it points at | member | #363 (Table's only chrome is "Leave the table", `CONCEPTS.md:485-486`) | — | SH-6 + TABLE-1 |
+
 ## Surfaces found
 
 Every SKELETON.md surface a row above was placed on:

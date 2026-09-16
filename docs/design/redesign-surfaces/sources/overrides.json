@@ -1,4 +1,4 @@
-{
+﻿{
     "API-001":  {
                     "primary":  "WIKI-2",
                     "secondary":  [
@@ -145,5 +145,72 @@
                                  ],
                    "primary":  "TABLE-3",
                    "note":  "Decided (D7): speculative (#127 is research only); no surface unless the research says go."
+               },
+    "SE-025":  {
+                   "secondary":  [
+                                     "SESS-1",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-026":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-027":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-147":  {
+                   "secondary":  [
+                                     "SESS-3",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-148":  {
+                   "secondary":  [
+                                     "SESS-3",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-149":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-150":  {
+                   "secondary":  [
+                                     "SESS-5",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "IS-011":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "IS-231":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
                }
 }

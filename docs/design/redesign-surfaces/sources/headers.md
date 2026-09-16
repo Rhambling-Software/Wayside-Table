@@ -136,11 +136,12 @@
 
 ### SH-6
 - **Who:** campaign members; appears to everyone on a campaign page while that campaign has a session in progress.
-- **Devices:** not specified — no rows exist to check.
-- **Reached from:** shown automatically on campaign pages during a live session; not itself navigated to.
-- **In Design A:** new — the Design A shell facts state a live-session bar appears on campaign pages while a session is in progress.
-- **States to mock:** none — nothing is built yet; this is introduced by Design A as new shell chrome, not a redesign of an existing strip.
-- **Opens:** not specified.
+- **Devices:** phone and desktop; on a phone it is sticky and competes with the app bar for the only row of chrome the screen has.
+- **Reached from:** shown automatically on campaign pages during a live session; not itself navigated to. It is the one-tap way back into the table.
+- **In Design A:** new — the Design A shell facts state a live-session bar appears on campaign pages while a session is in progress, and that the table is entered automatically with a one-tap way back.
+- **States to mock:** in progress but **not** being recorded; in progress and recording, with the elapsed time running; a recording whose connection has been lost (IS-001's honesty rule applies here too); phone vs. desktop; absent entirely inside Table mode; and the open question — what a live session looks like from Home or from the other campaign you are in.
+- **Opens:** nothing; the bar is a single way into Table mode (TABLE-1/TABLE-2).
+- **Watch for:** a session's status and whether the bot is recording are independent, so a bar that says "recording" whenever a session is in progress will lie — this is the same honesty problem #542 raised for the recording panel. Six rows were added here on 2026-09-16 (#659, lane 2); before that the surface had none at all.
 
 ### SH-7
 - **Who:** every user; some patterns (typed-name destructive confirm) are really owner/GM-facing.
@@ -460,6 +461,7 @@
 - **States to mock:** Upcoming/Completed/Cancelled tabs with live counts, empty-state wording differing by tab and by GM/player; search disabled under 2 characters, busy "Searching...", "No matching sessions.", search error; a row per status (proposed/confirmed/in_progress/completed/cancelled); "Load more (N of Total)" pagination busy "Loading…"; merge-notes modal loading its source note, target-session select, busy "Saving…".
 - **Opens:** the new-session form (CAMP-3); the merge-cancelled-session-notes modal.
 - **Watch for:** the transcript-search checkbox is the only place transcript search exists, and it swaps in purely by role (GM sees "Include transcripts", a player sees "Summaries only"); "Merge notes" **replaces**, not appends, the target session's existing GM public note (also SESS-7).
+- **Open (D16, 2026-09-16):** this panel and lane 1's app-bar search (SH-9, #667) are now two search boxes inside one campaign, which #593's one-box rule forbids. Drawn both ways in lane 2 (#659). Whichever wins, `CA-094`'s GM-only transcript search has to survive the merge — it exists nowhere else.
 
 ### CAMP-3
 - **Who:** GM builds and edits the form; title-suggestion chips are also shown (read-only) to a non-GM member once suggestions exist.
@@ -506,6 +508,7 @@
 - **States to mock:** no share link yet ("anyone with the link can view these stats without logging in") vs. a live link with Copy ("Copied!" for 2s), Rotate (old link stops working), and Revoke (confirm, "Anyone with the current link will immediately lose access."); frequency card's sub-note when fewer than 2 completed sessions exist; member table rows colour-coded green ≥80% / yellow ≥50% / red below / "—" when nothing is eligible.
 - **Opens:** nothing; all actions are inline with their own confirm() where destructive.
 - **Watch for:** the public share link is genuinely anonymous, unauthenticated access to campaign stats — a mock should make that state visually distinct, not an afterthought; the attendance/vote-participation footnote only counts sessions created after each member joined, which is easy to get wrong when redesigning the table.
+- **Decided (D14, 2026-09-16):** the page stays open to every member, but a player sees the campaign-wide numbers and their own row only; the full member table is the GM's. Note this makes the public share link's contents differ from what a player sees in the app, which the share panel should say plainly.
 
 ### CAMP-8
 - **Who:** every member reads it; GM and owner get inline controls (add, remove, make GM, transfer).
