@@ -311,13 +311,40 @@
     }));
     return out;
   }
+  /* D16 (owner, 16 September). The sessions list keeps a *filter* and this box
+     becomes the campaign's only search — so CA-094, the GM-only transcript
+     search that lived in that list's panel, has to live here or be lost. It is
+     the only transcript search in the product.
+
+     Lines from Session 13, invented like the rest of the fiction. GM-only by
+     definition: a player's search never reaches a transcript, and the server
+     is what enforces that, not the panel. */
+  const TRANSCRIPT = [
+    { title: `Session ${QB.last.n} — ${QB.last.title}`, at: '00:19', who: 'Marcus (Wren)',
+      said: 'The tide has turned. That passage is under four feet of black water and the arrows are gone with it.' },
+    { title: `Session ${QB.last.n} — ${QB.last.title}`, at: '02:41', who: 'Dana',
+      said: 'The ledger opens on a coastal map. A dozen landings, and not one of them is named.' },
+    { title: 'Session 12 — Low Tide at Sallow Reach', at: '01:07', who: 'Tomás (Bastian)',
+      said: 'He would not take coin. That is the part I keep coming back to — he would not take coin.' },
+  ];
   function searchFor(q, o) {
     const needle = String(q || '').trim().toLowerCase();
     if (!needle) return [];
     const gm = (o && o.viewer) !== 'player';
-    return searchIndex()
+    const hits = searchIndex()
       .filter(r => !r.gm || gm)                    /* the server never sends a player a GM-only record */
       .filter(r => r.hay.toLowerCase().includes(needle));
+    if (gm && o && o.transcripts === 'on') {
+      TRANSCRIPT
+        .filter(t => t.said.toLowerCase().includes(needle))
+        .forEach(t => hits.push({
+          group: 'Sessions', icon: 'recap', gm: true, spoken: true,
+          title: t.title,
+          line: `“${t.said}” — ${t.who}, ${t.at}`,
+          hay: t.said,
+        }));
+    }
+    return hits;
   }
 
   /* Grouped by kind, decided by the owner on 15 September.
@@ -336,7 +363,7 @@
     const row = r => `<li class="sr__row"><button type="button">
       ${ic(r.icon, 'sr__icon')}
       <span class="sr__body">
-        <span class="sr__title">${esc(r.title)}${o.flat ? `<span class="sr__kind">${esc(r.group)}</span>` : ''}${r.gm ? `<span class="chip qbw-chip qbw-chip--gm">${ic('gm-only')}GM only</span>` : ''}</span>
+        <span class="sr__title">${esc(r.title)}${o.flat ? `<span class="sr__kind">${esc(r.group)}</span>` : ''}${r.spoken ? `<span class="chip">${ic('record')}Spoken</span>` : ''}${r.gm ? `<span class="chip qbw-chip qbw-chip--gm">${ic('gm-only')}GM only</span>` : ''}</span>
         <span class="sr__line">${esc(r.line)}</span>
       </span></button></li>`;
     const body = o.flat /* kept only so the rejected alternative can still be shown beside the chosen one */
@@ -349,8 +376,18 @@
     const foot = hits.length > 1
       ? `<div class="menu__foot"><button type="button" class="btn btn--sm btn--ghost">See all ${hits.length} results</button></div>`
       : '';
+    /* D16's switch. A switch on the one search, not a second box — and off by
+       default, because most searches are for a name and reading a hundred
+       hours of speech is slower and noisier. Absent entirely for a player:
+       there is nothing behind it they are allowed to have. */
+    const transcripts = o.viewer !== 'player' && o.transcripts
+      ? `<div class="menu__foot sr__tog">
+          <button type="button" class="tog__sw" aria-pressed="${o.transcripts === 'on'}" aria-label="Look inside transcripts"></button>
+          <span class="sr__tog__label"><b>Look inside transcripts</b><br><span class="faint">What people actually said, not just the summaries. Yours alone — a player's results never reach them.</span></span>
+        </div>`
+      : '';
     /* Same rule as the bell: the results scroll, "See all" stays reachable. */
-    return `<div class="menu menu--wide" data-search-panel><div class="menu__scroll">${body}</div>${foot}</div>`;
+    return `<div class="menu menu--wide" data-search-panel><div class="menu__scroll">${body}</div>${foot}${transcripts}</div>`;
   }
 
   /* The footer (#659, lane 1). The case for having one is not that pages
@@ -495,8 +532,16 @@
     noGm: {
       cls: 'banner--warn', icon: 'gm', rank: 4, name: 'nobody is GM',
       t: 'This campaign has no GM',
-      d: 'Nobody can schedule sessions, run prep or start a recording until someone is. You own it, so you can make the change.',
-      acts: () => ['Make someone GM'],
+      /* Shown to everyone, not just the owner (owner decision, 16 September).
+         A player whose campaign has quietly stopped working is owed the
+         reason, and the reason is not their fault — so the sentence names
+         who can put it right rather than leaving them to guess or to ask.
+         Same shape as the Discord banner: everyone sees it, one person acts. */
+      d: 'Nobody can schedule sessions, run prep or start a recording until someone is.',
+      acts: o => o.isOwner ? ['Make someone GM'] : [],
+      foot: o => o.isOwner
+        ? 'You own it, so you can make the change.'
+        : 'Dana owns this campaign and can make someone GM.',
     },
     lapsed: {
       cls: 'banner--warn', icon: 'lock', rank: 2, name: 'the plan has lapsed',

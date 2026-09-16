@@ -141,7 +141,8 @@
 - **In Design A:** new — the Design A shell facts state a live-session bar appears on campaign pages while a session is in progress, and that the table is entered automatically with a one-tap way back.
 - **States to mock:** in progress but **not** being recorded; in progress and recording, with the elapsed time running; a recording whose connection has been lost (IS-001's honesty rule applies here too); phone vs. desktop; absent entirely inside Table mode; and the open question — what a live session looks like from Home or from the other campaign you are in.
 - **Opens:** nothing; the bar is a single way into Table mode (TABLE-1/TABLE-2).
-- **Watch for:** a session's status and whether the bot is recording are independent, so a bar that says "recording" whenever a session is in progress will lie — this is the same honesty problem #542 raised for the recording panel. Six rows were added here on 2026-09-16 (#659, lane 2); before that the surface had none at all.
+- **Watch for:** a session's status and whether the bot is recording are independent, so a bar that says "recording" whenever a session is in progress will lie — this is the same honesty problem #542 raised for the recording panel. The state must be carried in **words**, not by the bar's colour: on a phone the second line is dropped, and a bar whose meaning lives there would distinguish "you are being recorded" from "you are not" by a tint alone (IS-295). Six rows were added here on 2026-09-16 (#659, lane 2); before that the surface had none at all.
+- **Decided (D19, 2026-09-16):** the bar stays inside the campaign it belongs to and does not follow the reader to Home or to their other campaign (`IS-308` resolved). A bar on every page is an interruption by the fourth Tuesday, and anyone who needs telling a session started is reached on Discord.
 
 ### SH-7
 - **Who:** every user; some patterns (typed-name destructive confirm) are really owner/GM-facing.
@@ -160,7 +161,9 @@
 - **In Design A:** not confirmed among the drawn screens; still implied campaign-page chrome pending a mockup.
 - **States to mock:** no GM ("Make GM" fix); ownership offer received (busy state disables both buttons) and pending (for the current owner, "Cancel offer"); Discord notifications failing (visible to all, fix button GM-only); archived campaign (viewer without restore rights told who can restore; owner/admin gets "Restore Campaign", busy "Restoring…"); planned: lapsed-campaign (active/lapsed) and a persistent setup-incomplete banner (dismissible-vs-blocking still open, see PUB-8).
 - **Opens:** no dialogs — each is a direct inline action (Make GM, Accept/Decline, Cancel offer, Fix the channel ID, Restore Campaign).
-- **Watch for:** up to five of these can independently apply to the same campaign at once; the rows don't say how multiple banners stack or prioritise, which a mockup will need to decide.
+- **Watch for:** up to five of these can independently apply to the same campaign at once; the rows don't say how multiple banners stack or prioritise.
+- **Decided (lane 2, 2026-09-16):** they stack **worst-first, one at a time**, with the rest folded into a line that names them rather than counts them ("Also: nobody is GM; Discord is not receiving notices"). Ranked by what it costs to miss: campaign read-only (archived, lapsed) → a decision addressed to you (an ownership offer) → something silently broken (no GM, then Discord) → something merely pending (an offer you made).
+- **Decided (D18, 2026-09-16):** the **"no GM" banner is shown to every member**, not only the owner, and names who can put it right. A player whose campaign has quietly stopped working is owed the reason and the right person to ask; only the action stays owner-gated. Same shape as the Discord-delivery banner, which already works this way.
 
 ### SH-9
 - **Who:** every campaign member. A GM's results include GM-only material; a player's do not, filtered on the server.
@@ -452,6 +455,8 @@
 - **Opens:** "Set timezone" and "Connect Discord" open the Edit form scrolled/focused to that field (CAMP-9, CAMP-12); "Get the invite link" opens the invite panel (CAMP-10); "New session" opens the new-session form (CAMP-3).
 - **Watch for:** checklist "done" state is derived from data already on the page, not a server flag — nothing to migrate, but nothing stopping a redesign from wanting persisted onboarding state instead; the checklist is keyed per campaign, so switching campaigns resets dismissal.
 - **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
+- **Decided (D17, 2026-09-16):** the session time is shown **once**, in the reader's own timezone, always with its abbreviation — not the campaign's zone and the reader's side by side. This supersedes `IS-003`, which is still listed below as the design record wrote it. A reconciling line ("the table calls this Monday's session") appears only when the reader's *day* differs from the campaign's, and the page offers a way through to the profile where the reader's zone is set.
+- **Also from lane 2 (#659):** nine rows drawn on this page sat on SESS-2 alone until 2026-09-16 — the RSVP control, its counter, its roster and the whole Add-to-Calendar panel — and now sit here too, so This week can be drawn from its own rows. A brand-new campaign's empty state must not name a day: nothing is scheduled, so "what needs doing before Monday" names a Monday that does not exist.
 
 ### CAMP-2
 - **Who:** every member reads the list and searches; New Session, End session, Undo complete, Reuse, Merge notes and Reinstate are GM-only, and the Cancelled tab itself is GM-only.
@@ -461,7 +466,7 @@
 - **States to mock:** Upcoming/Completed/Cancelled tabs with live counts, empty-state wording differing by tab and by GM/player; search disabled under 2 characters, busy "Searching...", "No matching sessions.", search error; a row per status (proposed/confirmed/in_progress/completed/cancelled); "Load more (N of Total)" pagination busy "Loading…"; merge-notes modal loading its source note, target-session select, busy "Saving…".
 - **Opens:** the new-session form (CAMP-3); the merge-cancelled-session-notes modal.
 - **Watch for:** the transcript-search checkbox is the only place transcript search exists, and it swaps in purely by role (GM sees "Include transcripts", a player sees "Summaries only"); "Merge notes" **replaces**, not appends, the target session's existing GM public note (also SESS-7).
-- **Open (D16, 2026-09-16):** this panel and lane 1's app-bar search (SH-9, #667) are now two search boxes inside one campaign, which #593's one-box rule forbids. Drawn both ways in lane 2 (#659). Whichever wins, `CA-094`'s GM-only transcript search has to survive the merge — it exists nowhere else.
+- **Decided (D16, 2026-09-16):** this panel and lane 1's app-bar search (SH-9, #667) were two search boxes inside one campaign, which #593's one-box rule forbids. The page keeps a **filter** — narrowing the list already on screen — and searching the campaign belongs to the app bar. `CA-094`'s GM-only transcript search moves to SH-9 as a switch rather than being lost with the panel; it exists nowhere else in the product. `CA-092`–`CA-098` are therefore re-homed on SH-9 in the rebuild, with only the filter remaining here.
 
 ### CAMP-3
 - **Who:** GM builds and edits the form; title-suggestion chips are also shown (read-only) to a non-GM member once suggestions exist.

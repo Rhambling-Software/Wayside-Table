@@ -88,8 +88,17 @@
 .shot--page .book__main { display: flex; flex-direction: column; }
 .shot--page .book__main > .foot { margin-top: auto; }
 /* A panel shown on its own, where the detail is what matters. */
-.panelbed { position: relative; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
 .panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
 /* A bar drawn on the page it would sit on, with a little of that page under it. */
 .under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
 </style>
@@ -154,16 +163,26 @@
         <code>IS-231</code> now also sit on <code>CAMP-1</code>, which went from 5 borrowed rows to 14.</li>
       <li><b>SH-6 had no features at all.</b> Design A asserts a live-session bar and nothing said what was in it.
         Six rows written and added: <code>IS-304</code>–<code>309</code>.</li>
-      <li><b>Lane 1 quietly created a second search box.</b> See CAMP-2 below — it needs your decision.</li>
+      <li><b>Lane 1 quietly created a second search box.</b> Now settled — see <b>D16</b> below.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Settled since lane 1</h3>
+    <h3 style="margin-top: var(--sp-5)">Settled</h3>
     <ul class="prose">
-      <li><b>Analytics</b> — a player sees the campaign-wide numbers and their own row; the full table stays the
-        GM's. Recorded as decision <b>D14</b>. It is drawn in lane 3, where CAMP-7 lives.</li>
-      <li><b>The footer</b> — a link to the project joins the four. It sits next to the version, because the person
-        reading either one is on their way to filing a bug. Recorded as <b>D15</b>; it is at the bottom of every
-        page drawn below.</li>
+      <li><b>D14 · Analytics</b> — a player sees the campaign-wide numbers and their own row; the full table stays the
+        GM's. Drawn in lane 3, where CAMP-7 lives.</li>
+      <li><b>D15 · The footer</b> — a link to the project joins the four, next to the version, because the person
+        reading either one is on their way to filing a bug. It is at the bottom of every page drawn here.</li>
+      <li><b>D16 · The two search boxes</b> — the filter wins. The sessions list narrows the list you are looking at;
+        searching the campaign is the app bar's job, and <b>GM transcript search moved there as a switch</b> rather
+        than being lost with the panel. Drawn under CAMP-2.</li>
+      <li><b>D17 · One clock</b> — the session time shows in the reader's own timezone, always with its
+        abbreviation, and only one time is shown. When the reader's <i>day</i> differs from the table's, a line
+        reconciles it. This supersedes <code>IS-003</code>'s side-by-side times.</li>
+      <li><b>IS-308 · The live bar stays in its campaign</b> — it does not follow you to Home or to your other
+        campaign. The version not taken is still drawn under SH-6, for the record.</li>
+      <li><b>The "no GM" banner is shown to everyone</b>, not just the owner, and names who can put it right — the
+        same shape as the Discord banner. A player whose campaign has quietly stopped working is owed the reason.</li>
+      <li><b>The GM's roster row</b> keeps her own pronouns beside her own name, as drawn.</li>
     </ul>
 
     <h3 style="margin-top: var(--sp-5)">What I decided myself, and would undo if you disagree</h3>
@@ -280,24 +299,22 @@ SECTIONS.push(`<section class="screen" id="sh6">
   </div>
 
   <div class="ask">
-    <p><b>One open question — and it is the interesting one.</b> Design A says the bar appears "on campaign pages".
-      Read strictly, that means if your group starts playing while you are on Home, or reading your other campaign,
-      <i>you are not told</i>. The one place a live bar earns its keep is telling someone who is not already looking.</p>
-    <p>Drawn below is what it would look like if it followed you. It is a different bar, not the same one: it names
-      the campaign, because you are not in it, and it says "go there" rather than "back".</p>
-    <p><b>Your call:</b> campaign pages only, as Design A literally says; or everywhere you are signed in. I would
-      follow you — but it is the kind of thing that is charming once and irritating on the fourth Tuesday, so it may
-      want to be a preference rather than a rule.</p>
+    <p><b>Settled 16 September (<code>IS-308</code>): the bar stays inside the campaign it belongs to.</b> If your
+      group starts playing while you are on Home or reading your other campaign, the bar does not follow you there.</p>
+    <p>That is the narrower reading of Design A, and the right one: a live bar that appears on every page you visit
+      is charming the first Tuesday and an interruption by the fourth, and the people who need telling a session
+      started are reached by Discord, which is where they already are.</p>
   </div>
   <div class="grid grid--wide">
-    ${shot('Reading your other campaign while this one plays', 'The open question, drawn.',
+    ${shot('The version not taken', 'For the record: what it would have looked like if it followed you into your other campaign. Not built.',
       appbar2({ pane: 'campaign' }, `<b>${esc(QB.other.name)}</b><span>›</span><span>This week</span>`) + liveBar({ state: 'elsewhere' }) + `<div class="under">…Hollow &amp; Ash, which is not the one playing.</div>`)}
   </div>
 </section>`);
 
 /* ══ SH-8 ════════════════════════════════════════════════════════════════ */
 const BAN_CASES = [
-  ['noGm', { show: ['noGm'] }, 'Nobody is GM', 'The owner sees it, because the owner is the only one who can fix it.'],
+  ['noGm-owner', { show: ['noGm'], isOwner: true }, 'Nobody is GM · the owner', 'The one person who can fix it gets the button.'],
+  ['noGm-player', { show: ['noGm'], viewer: 'player' }, 'Nobody is GM · a player', 'Shown to everyone, from 16 September. A player whose campaign has quietly stopped working is owed the reason — and told whose job it is, so they can ask the right person.'],
   ['offer', { show: ['offer'] }, 'You have been offered the campaign', 'Addressed to one person. It says what ownership does and does not change, because the two get confused.'],
   ['discord-gm', { show: ['discord'] }, 'Discord has stopped delivering · the GM', 'Names the reason, when it last tried, and what is still working.'],
   ['discord-player', { show: ['discord'], viewer: 'player' }, 'The same thing · a player', 'Shown to players on purpose: someone who stopped getting reminders is owed the reason. Only the fix is the GM’s.'],
@@ -361,12 +378,20 @@ function thisWeekDoc(o) {
     ${atRisk ? `<div class="banner banner--warn" style="margin-top: var(--sp-4)">${ic('warning')}<span class="banner__body"><span class="banner__t">At risk — below the ${gm ? 'quorum you set' : 'minimum the campaign needs'}</span><span class="banner__d">Three have said yes and this campaign needs four. It has not been cancelled; nobody has to do anything yet.</span></span></div>` : ''}
     <div class="doc__grid">
       <div>
+        <!-- D17 (owner, 16 September): ONE time, in the reader's own zone,
+             always carrying its abbreviation. Two times side by side made the
+             reader work out which one was theirs, and the wrong guess is the
+             expensive one. The abbreviation stays because it is what tells a
+             traveller their device has moved.
+             Broken deliberately after the date: left to itself the line wraps
+             between the time and the zone, and those two must not be read
+             apart. -->
         <section class="sec sec--first hero">
-          <!-- Broken deliberately after the date. Left to itself the line wraps
-               between "8:00 PM" and "CDT", which strands the zone on its own
-               and is the one part a reader must not read separately. -->
-          <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">Mon 22 Sep,</span> <span style="white-space: nowrap">8:00 PM <span class="faint">${esc(QB.campaign.tzLabel)}</span></span></div>
-          <div class="hero__alt">${esc(N.whenAlt)} <span class="faint">· your time</span></div>
+          <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">${esc(o.zoneDate || 'Mon 22 Sep,')}</span> <span style="white-space: nowrap">${esc(o.zoneTime || '8:00 PM')} <span class="faint">${esc(o.zone || QB.campaign.tzLabel)}</span></span></div>
+          <!-- Only when the reader's day differs from the table's. Otherwise
+               there is nothing to reconcile and the line would be noise. -->
+          ${o.zoneShift ? `<div class="hero__alt">${ic('warning')} The table calls this <b>Monday's</b> session — you are ${esc(o.zoneShift)} ahead.</div>` : ''}
+          <div class="hero__alt faint">Shown in your timezone. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Change it in your profile</button></div>
           <div class="row-wrap" style="margin-top: var(--sp-3)">
             ${gm ? '<button type="button" class="btn btn--sm">Change the time</button>' : ''}
             <button type="button" class="btn btn--ghost btn--sm">${ic('sessions')} Open the session</button>
@@ -420,8 +445,10 @@ function newCampaignDoc() {
     </section>
     <section class="sec">
       <h2>${ic('sessions')} Your first session</h2>
-      <p class="muted" style="max-width: 60ch">Nothing is scheduled. When there is a session, this page becomes it: the
-        time, who is coming, and what still needs doing before Monday.</p>
+      <!-- It cannot promise a day. Nothing is scheduled, so "before Monday"
+           names a Monday this campaign has never had. -->
+      <p class="muted" style="max-width: 60ch">Nothing is scheduled yet. Once there is a session, this page becomes it —
+        the time, who is coming, and what still needs doing before you play.</p>
       <button type="button" class="btn btn--primary" style="margin-top: var(--sp-3)">${ic('add')} New session</button>
     </section>
   </div>`;
@@ -443,9 +470,28 @@ SECTIONS.push(`<section class="screen" id="camp1">
       appPage({ viewer: 'player', wviewer: 'Ossian Vale' }, thisWeekDoc({ viewer: 'player' })), 'shot--page')}
   </div>
 
-  <div class="ask"><p><b>Two clocks, one line.</b> <code>IS-003</code> asks for the campaign's timezone and the
-    reader's side by side. Drawn as the big line plus a quiet second — not two equal times, which makes a reader do
-    the work of deciding which one is theirs. The second line only appears when the two actually differ.</p></div>
+  <div class="ask">
+    <p><b>One clock, not two — settled 16 September (D17).</b> <code>IS-003</code> asked for the campaign's timezone
+      and the reader's side by side. Two times makes the reader work out which one is theirs, and the wrong guess is
+      the expensive one. So there is one time, <b>always the reader's own</b>, and it always carries its
+      abbreviation — because the abbreviation is what tells someone their laptop has moved.</p>
+    <p>The one case that still needs saying out loud is when the reader's <i>day</i> differs from the table's. Ines
+      in London sees Tuesday; everyone else calls it Monday's session. That is not a second time, it is a
+      reconciliation, and it appears only when there is something to reconcile.</p>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Most people, most of the time', 'Same zone as the table. Nothing extra to say.',
+      `<div class="panelbed"><div class="hero" style="max-width: 32rem">
+        <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">Mon 22 Sep,</span> <span style="white-space: nowrap">8:00 PM <span class="faint">CDT</span></span></div>
+        <div class="hero__alt faint">Shown in your timezone. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Change it in your profile</button></div>
+      </div></div>`)}
+    ${shot('Ines, in London', 'A different day, so the line that reconciles it appears. 8pm Central is 2am the next morning for her.',
+      `<div class="panelbed"><div class="hero" style="max-width: 32rem">
+        <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">Tue 23 Sep,</span> <span style="white-space: nowrap">2:00 AM <span class="faint">BST</span></span></div>
+        <div class="hero__alt">${ic('warning')} The table calls this <b>Monday's</b> session — you are 6 hours ahead.</div>
+        <div class="hero__alt faint">Shown in your timezone. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Change it in your profile</button></div>
+      </div></div>`)}
+  </div>
 
   <h3 style="margin-top: var(--sp-6)">The states it has to survive</h3>
 
@@ -542,14 +588,30 @@ SECTIONS.push(`<section class="screen" id="camp2">
 
   <div class="found">
     <p><b>Lane 1 created a second search box and nobody noticed.</b> The app-bar search we settled last week
-      (<code>IS-298</code>) covers "sessions, people, wiki and rules". This page has its own <b>Session Search</b>
+      (<code>IS-298</code>) covers "sessions, people, wiki and rules". This page had its own <b>Session Search</b>
       panel. #593's rule, which we have been holding to all the way through, is <i>one box, results tagged by kind</i>.</p>
-    <p>And the panel is not redundant: it holds <code>CA-094</code>, the <b>GM-only "Include transcripts" toggle</b>,
-      which is the only transcript search that exists anywhere in the product. Delete the panel carelessly and that
-      capability goes with it.</p>
-    <p><b>What I have drawn:</b> the page keeps a <i>filter</i> — narrowing the list you are already looking at,
-      which is a different act from searching the campaign — and transcript search moves to the app-bar search as a
-      GM-only switch on its results. Both are below. It is recorded as open decision <b>D16</b>; tell me which.</p>
+    <p>And that panel was not redundant: it held <code>CA-094</code>, the <b>GM-only "Include transcripts" toggle</b>,
+      the only transcript search that exists anywhere in the product. Deleting the panel carelessly would have taken
+      that with it.</p>
+    <p><b>Settled 16 September (D16): the filter wins.</b> This page keeps a <i>filter</i> — narrowing the list you
+      are already looking at, which is a different act from searching a campaign — and transcript search moves into
+      the app-bar box as a switch. Drawn immediately below, because a capability that moves has to be shown arriving
+      somewhere.</p>
+  </div>
+
+  <h3>Where transcript search went</h3>
+  <p class="screen__cap">A switch on the one search, not a second box. Off by default: most searches are for a name,
+    and reading a hundred hours of speech is slower and noisier. It is absent entirely for a player — there is
+    nothing behind it they are allowed to have, and the server is what enforces that, not the switch.</p>
+  <div class="grid grid--pair">
+    ${shot('The GM searches “tide”, switch off', 'Summaries, people, wiki, rules — the ordinary search.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', transcripts: 'off' })}</div>`)}
+    ${shot('The same search, switch on', 'What people said, added to what was written. Marked “Spoken”, and marked GM only — a player would get neither.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', transcripts: 'on' })}</div>`)}
+    ${shot('A player searches “tide”', 'No switch at all. There is nothing to offer them.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', viewer: 'player', transcripts: 'on' })}</div>`)}
+    ${shot('“black water” — said, never written down', 'The case that justifies keeping the capability: a phrase nobody summarised. With the switch off there is nothing to find.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'black water', transcripts: 'on' })}</div>`)}
   </div>
 
   <div class="grid grid--wide">

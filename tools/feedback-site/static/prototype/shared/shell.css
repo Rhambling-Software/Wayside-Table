@@ -553,6 +553,10 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 .tog__sw[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .tog__sw[aria-pressed="true"]::after { left: 1.2rem; background: var(--accent); }
 
+/* D16's transcript switch, in the search panel's foot. */
+.sr__tog { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.sr__tog__label { font-size: var(--step--1); line-height: 1.4; }
+
 /* A row of buttons where one of them is the current choice. Without this the
    pressed state lives only in aria-pressed, which is to say only for a screen
    reader — the scheduling mode and the vote-notification setting both looked
