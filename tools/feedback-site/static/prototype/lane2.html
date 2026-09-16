@@ -183,6 +183,12 @@
       <li><b>The "no GM" banner is shown to everyone</b>, not just the owner, and names who can put it right — the
         same shape as the Discord banner. A player whose campaign has quietly stopped working is owed the reason.</li>
       <li><b>The GM's roster row</b> keeps her own pronouns beside her own name, as drawn.</li>
+      <li><b>D20 · No explanatory callouts on pages people open constantly.</b> "Shown in your timezone — change it
+        in your profile" has gone, and so have the <code>.ics</code> compatibility note and "change it any time
+        before Monday". Each is true, each is read once, and each is clutter on every visit after that. Someone who
+        needs to change a thing will look in Settings or in Help. This holds for every lane from here on; it does
+        <i>not</i> hold for settings forms, one-off flows, or a sentence that changes whether someone acts at all —
+        "anything you raise here is anonymous" stays.</li>
     </ul>
 
     <h3 style="margin-top: var(--sp-5)">What I decided myself, and would undo if you disagree</h3>
@@ -355,10 +361,13 @@ SECTIONS.push(`<section class="screen" id="sh8">
 /* This week. Nine of the rows drawn here were on the session page only until
    this lane corrected the catalogue — the RSVP control, its counter, its
    roster, and the whole Add-to-Calendar panel. */
+/* D20: no explanatory note under the buttons. SE-149's ".ics works with Apple
+   Calendar, Outlook and anything else that reads calendar files" is true and
+   is read once; on a page opened twice a week it is furniture from then on.
+   Anyone who needs it looks in Help. */
 function calendarPanel() {
   return `<div><span class="label">${ic('calendar-add')} Add to your calendar</span>
-    <div class="row-wrap"><button type="button" class="btn btn--sm">Google Calendar</button><button type="button" class="btn btn--sm">Download .ics</button></div>
-    <p class="faint" style="margin: var(--sp-2) 0 0; font-size: var(--step--1)">The file works with Apple Calendar, Outlook, and anything else that reads calendar files.</p></div>`;
+    <div class="row-wrap"><button type="button" class="btn btn--sm">Google Calendar</button><button type="button" class="btn btn--sm">Download .ics</button></div></div>`;
 }
 function thisWeekDoc(o) {
   const gm = o.viewer !== 'player';
@@ -370,7 +379,7 @@ function thisWeekDoc(o) {
   ].join('');
   const tableCard = o.live
     ? `<div class="card" style="border-color: var(--live)"><span class="label" style="color: var(--live)">${ic('live')} In progress</span><p style="margin: var(--sp-2) 0 var(--sp-3)">Session ${N.n} is being recorded right now.</p><button type="button" class="btn btn--primary btn--block">${ic('table')} Back to the table</button></div>`
-    : `<div class="card"><span class="label">${ic('table')} The table</span><p style="margin: var(--sp-2) 0 var(--sp-3)">When ${gm ? 'you start' : 'Dana starts'} recording on Monday, everyone's app turns into the table by itself. ${gm ? 'You can open it early to lay out the shelf.' : 'You can open it early to check your notes.'}</p><button type="button" class="btn btn--block">${ic('table')} Open the table</button></div>`;
+    : `<div class="card"><span class="label">${ic('table')} The table</span><p style="margin: var(--sp-2) 0 var(--sp-3)">Opens by itself when recording starts. ${gm ? 'Open it early to lay out the shelf.' : 'Open it early to check your notes.'}</p><button type="button" class="btn btn--block">${ic('table')} Open the table</button></div>`;
   return `<div class="doc">
     <span class="label">This week</span>
     <h1>Session ${N.n} <span class="faint" style="font-weight: 400">· no title yet</span></h1>
@@ -391,7 +400,6 @@ function thisWeekDoc(o) {
           <!-- Only when the reader's day differs from the table's. Otherwise
                there is nothing to reconcile and the line would be noise. -->
           ${o.zoneShift ? `<div class="hero__alt">${ic('warning')} The table calls this <b>Monday's</b> session — you are ${esc(o.zoneShift)} ahead.</div>` : ''}
-          <div class="hero__alt faint">Shown in your timezone. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Change it in your profile</button></div>
           <div class="row-wrap" style="margin-top: var(--sp-3)">
             ${gm ? '<button type="button" class="btn btn--sm">Change the time</button>' : ''}
             <button type="button" class="btn btn--ghost btn--sm">${ic('sessions')} Open the session</button>
@@ -404,7 +412,7 @@ function thisWeekDoc(o) {
             <button type="button" class="btn" aria-pressed="false">${ic('maybe')} Maybe</button>
             <button type="button" class="btn" aria-pressed="false">${ic('no')} No</button>
           </div>
-          <p class="faint" style="margin: var(--sp-2) 0 var(--sp-4)">Saved — you're in. Change it any time before Monday. <b>${o.pending ? '5 of 6 have answered' : '6 of 6 have answered'}.</b></p>
+          <p class="faint" style="margin: var(--sp-2) 0 var(--sp-4)">Saved — you're in. <b>${o.pending ? '5 of 6 have answered' : '6 of 6 have answered'}.</b></p>
           ${roster({ pending: o.pending })}
           <p class="faint" style="margin-top: var(--sp-2)">${esc(QB.companion.name)} comes with Wren — ${esc(QB.companion.what)}.</p>
         </section>
@@ -483,13 +491,11 @@ SECTIONS.push(`<section class="screen" id="camp1">
     ${shot('Most people, most of the time', 'Same zone as the table. Nothing extra to say.',
       `<div class="panelbed"><div class="hero" style="max-width: 32rem">
         <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">Mon 22 Sep,</span> <span style="white-space: nowrap">8:00 PM <span class="faint">CDT</span></span></div>
-        <div class="hero__alt faint">Shown in your timezone. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Change it in your profile</button></div>
       </div></div>`)}
     ${shot('Ines, in London', 'A different day, so the line that reconciles it appears. 8pm Central is 2am the next morning for her.',
       `<div class="panelbed"><div class="hero" style="max-width: 32rem">
         <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">Tue 23 Sep,</span> <span style="white-space: nowrap">2:00 AM <span class="faint">BST</span></span></div>
         <div class="hero__alt">${ic('warning')} The table calls this <b>Monday's</b> session — you are 6 hours ahead.</div>
-        <div class="hero__alt faint">Shown in your timezone. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Change it in your profile</button></div>
       </div></div>`)}
   </div>
 
