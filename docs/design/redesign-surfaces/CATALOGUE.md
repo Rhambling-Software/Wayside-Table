@@ -97,7 +97,7 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | [PUB-8](#pub-8) | First-run instance setup | 0 | 0 | 7 | 1 |
 | [PUB-9](#pub-9) | Discord account linking: result pages | 2 | 0 | 0 | 0 |
 | [PUB-10](#pub-10) | Accessibility statement | 0 | 0 | 1 | 0 |
-| [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 0 |
+| [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 2 |
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 0 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 1 |
@@ -105,6 +105,7 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 0 | 0 |
 | [SH-7](#sh-7) | Shared patterns | 6 | 0 | 6 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 2 | 0 |
+| [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 6 | 0 |
 | [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 1 |
 | [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 2 | 0 |
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 0 | 0 |
@@ -515,6 +516,8 @@ _Today:_ NavBar
 | IS-158 | Bell icon in the top bar with a red unread badge | user | #655 | unread / all read · also: SH-5 |
 | IS-198 | Bell sits in the top bar before the identity disc on desktop; the phone app bar makes room for it | user | #656 | desktop vs phone · also: SH-5 |
 
+**Also shown or reached here** (2): IS-298 (SH-9), IS-303 (SH-9)
+
 <a id="sh-2"></a>
 ### SH-2 · Contents: Home variant
 
@@ -704,6 +707,30 @@ _Today:_ CampaignDetail top banners
 |---|---|---|---|---|
 | IS-193 | Lapsed-campaign banner: read-only, grace period stated, export available | member | #642 | active / lapsed |
 | IS-258 | Persistent "setup incomplete" banner, if the wizard is dismissible rather than blocking (speculative) | admin | #439 | open question: dismissible vs blocking · also: PUB-8 |
+
+<a id="sh-9"></a>
+### SH-9 · Search a campaign, and its results
+
+_Today:_ new (#667)
+
+- **Who:** every campaign member. A GM's results include GM-only material; a player's do not, filtered on the server.
+- **Devices:** desktop keeps an input in the app bar; the phone bar has no room for one, so a search icon opens a full-screen sheet (to settle when drawn).
+- **Reached from:** the app bar (SH-1) while inside a campaign; absent on Home and on every public page. The wiki front page (WIKI-1) keeps its own prominent box, feeding the same results.
+- **In Design A:** not drawn. New scope, decided by the owner on 2026-09-15 (#667), found while scoping lane 1.
+- **States to mock:** empty query (nothing yet typed); no results; loading; error with retry; many results across all four kinds; the same query as a player and as a GM, side by side.
+- **Opens:** nothing; results render in place or on their own page, which the mockup decides.
+- **Watch for:** it must not become a second search box — #593's rule is one box with results tagged by kind, and this widens that one rather than adding to it. Two campaigns never share a result list.
+
+**Planned** (6)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-298 | Search box in the app bar, searching the campaign you are in: its sessions, its people and characters, its wiki articles, and the rules packs it has enabled | member | #667 (owner decision 2026-09-15) | shown only inside a campaign; absent on Home and on every public page · also: SH-1 |
+| IS-299 | Search never crosses between campaigns — two campaigns you are in never appear in one result list | member | #667 | — |
+| IS-300 | Result list, grouped or ranked (open question), each result naming its kind: Sessions, People, Wiki, Rules | member | #667 | empty ("nothing found"); loading; error with retry; many results |
+| IS-301 | Results are filtered on the server by the reader's audience, so a player never sees GM-only material in a result | member/GM | #667; same audience model as #593 | player view vs GM view of the same query |
+| IS-302 | GM-only results carry a visible mark, so a GM can tell what a player would not see (open question) | GM | #667 | — |
+| IS-303 | On a phone the app bar has no room for a permanent input: a search icon opens a full-screen search sheet (to settle when drawn) | member | #667 | phone vs desktop · also: SH-1 |
 
 ## HOME — outside any campaign
 
@@ -4165,12 +4192,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 297 | 297 |
+| IS | 303 | 303 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1566** | **1566** |
+| **Total** | **1572** | **1572** |
 
 Surfaces with nothing placed on them yet: SH-6, ADMIN-12, EXT-8. Each says why in its summary.
