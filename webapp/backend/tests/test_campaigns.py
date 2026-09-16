@@ -214,6 +214,82 @@ async def test_get_campaign_non_member_forbidden(
     assert resp.status_code == 403
 
 
+# ── Get campaign — GM-only fields (#671) ───────────────────────────────────────
+
+
+_WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/s3cr3t"
+_GUILD_ID = "700000000000000001"
+_CHANNEL_ID = "700000000000000002"
+_DELIVERY_STATUS = {
+    "state": "failing",
+    "reason": "forbidden",
+    "channel_id": _CHANNEL_ID,
+    "event_type": "session_reminder",
+    "at": "2026-09-01T12:00:00+00:00",
+    "message": "The bot is not allowed to post in that channel.",
+}
+
+
+async def _wire_up_discord_and_sharing(db: AsyncSession, campaign: Campaign) -> None:
+    """Give *campaign* every field #671 redacts, plus the one it must not."""
+    campaign.discord_webhook_url = _WEBHOOK
+    campaign.guild_id = _GUILD_ID
+    campaign.notification_channel_id = _CHANNEL_ID
+    campaign.analytics_share_token = "share-me-not"
+    campaign.discord_delivery_status = _DELIVERY_STATUS
+    await db.flush()
+
+
+async def test_get_campaign_hides_gm_only_fields_from_a_player(
+    player_client: AsyncClient, campaign_with_player: Campaign, db: AsyncSession
+):
+    """A plain member must not be able to read the campaign's credentials (#671).
+
+    The webhook URL is the one that matters: anyone holding it can post to the
+    group's Discord as Quest Board, unauthenticated, with nothing tying the
+    message back to them. The page never showed a player these — the Edit form
+    is GM-gated — but the response carried them all the same.
+    """
+    await _wire_up_discord_and_sharing(db, campaign_with_player)
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["discord_webhook_url"] is None
+    assert data["analytics_share_token"] is None
+    assert data["guild_id"] is None
+    assert data["notification_channel_id"] is None
+    # Neither credential may leak through the serialised body by any other
+    # route either — a field, a nested dict, anywhere.
+    for secret in (_WEBHOOK, "s3cr3t", "share-me-not", _GUILD_ID):
+        assert secret not in resp.text
+    # What a player does keep: that a public link to their own attendance
+    # exists, and why the reminders stopped. `discord_delivery_status` is
+    # member-visible on purpose (#369) and is left alone by #671 — note that it
+    # legitimately names the channel it could not deliver to, which is why the
+    # scan above does not look for the channel id.
+    assert data["analytics_share_link_exists"] is True
+    assert data["discord_delivery_status"] == _DELIVERY_STATUS
+
+
+async def test_get_campaign_still_gives_the_gm_the_settings_fields(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    """The Edit Campaign form loads from this response, so a GM keeps all four (#671)."""
+    await _wire_up_discord_and_sharing(db, campaign)
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["discord_webhook_url"] == _WEBHOOK
+    assert data["analytics_share_token"] == "share-me-not"
+    assert data["guild_id"] == _GUILD_ID
+    assert data["notification_channel_id"] == _CHANNEL_ID
+    assert data["analytics_share_link_exists"] is True
+
+
 # ── Update campaign ────────────────────────────────────────────────────────────
 
 

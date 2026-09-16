@@ -364,6 +364,12 @@ class CampaignResponse(BaseModel):
     game_system: str | None
     game_system_ref: GameSystemRef | None = None
     description: str | None
+    # GM-only, and None for every other member (#671). A webhook URL is a
+    # credential, not a setting: anyone holding it can post to the group's
+    # channel as Quest Board with no authentication and no audit trail. The two
+    # Discord ids go with it because nothing member-facing reads them. The
+    # redaction lives in `campaign_service.to_campaign_response`, the only
+    # place this model is built.
     discord_webhook_url: str | None
     guild_id: str | None
     notification_channel_id: str | None
@@ -393,7 +399,14 @@ class CampaignResponse(BaseModel):
     audio_retention_days: int | None = None
     transcript_retention_mode: str | None = None
     transcript_retention_months: int | None = None
+    # GM-only too (#671): the link it builds is public and carries every
+    # member's name and attendance rate, so handing the token to the people
+    # named in it lets any of them republish the rest.
     analytics_share_token: str | None
+    # The one part of that a player is owed. Whether a public link to their own
+    # attendance exists is their business; being able to hand it out is not, so
+    # this is a boolean and not the token.
+    analytics_share_link_exists: bool = False
     is_archived: bool = False
     archived_at: datetime | None = None
     created_at: datetime
