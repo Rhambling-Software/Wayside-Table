@@ -80,3 +80,11 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | D11 | **"Reopen for voting"** (deletes every vote) sits beside **"add an option"** (keeps them). | Make reopening the secondary action, with a confirmation that says the votes will be lost. | SESS-1 |
 | D12 | **How strongly to confirm** each destructive action has no rule today: typed names, browser `confirm()`, or nothing (removing a shelf card, "Copy from"). | Typed name for irreversible deletes that reach a whole campaign, account or member; a confirmation that states the consequence for other irreversible actions; an undo for reversible ones. Written into #364. | SH-7 |
 | D13 | **Install and update prompts** don't exist: the installed app updates itself silently, and install is left to the browser. | Add a quiet "Updated — reload" notice; leave installation to the browser. | EXT-7, PUB-7 |
+
+Three more were decided while the mockups were being drawn, and are recorded here with the rest.
+
+| # | Question | Decision | Surfaces |
+|---|---|---|---|
+| D14 | **Campaign Analytics shows every member's attendance and vote-participation rate, by name and colour-coded, to every member.** Nobody chose that; it is what the page happens to do. Found while drawing lane 1 (#659). | Keep the page for everyone, but a player sees the campaign-wide numbers and **their own row only**. The GM keeps the full table. The session counts and the cadence figure are genuinely useful to a player; a league table of who turns up is not. | CAMP-7 |
+| D15 | **What belongs in the footer.** Two catalogued pages — the accessibility statement (D4) and the rules licences and notices (#553) — have no door anywhere else in the app. | Five things: the version, a link to the project, Help, Accessibility, and Licences & notices. Not shown in Table mode. | SH-1, PUB-6, PUB-10 |
+| D16 | **Campaign search now exists twice.** Lane 1 put a search box in the app bar covering sessions, people, wiki and rules (#667); the sessions list keeps its own "Session Search" panel, which holds the only transcript search in the product. #593's rule is one box. | Open — drawn both ways in lane 2 (#659) for the owner to pick. Whichever wins, GM-only transcript search must survive it. | SH-9, CAMP-2 |

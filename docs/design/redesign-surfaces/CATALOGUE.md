@@ -83,6 +83,14 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | D12 | **How strongly to confirm** each destructive action has no rule today: typed names, browser `confirm()`, or nothing (removing a shelf card, "Copy from"). | Typed name for irreversible deletes that reach a whole campaign, account or member; a confirmation that states the consequence for other irreversible actions; an undo for reversible ones. Written into #364. | SH-7 |
 | D13 | **Install and update prompts** don't exist: the installed app updates itself silently, and install is left to the browser. | Add a quiet "Updated — reload" notice; leave installation to the browser. | EXT-7, PUB-7 |
 
+Three more were decided while the mockups were being drawn, and are recorded here with the rest.
+
+| # | Question | Decision | Surfaces |
+|---|---|---|---|
+| D14 | **Campaign Analytics shows every member's attendance and vote-participation rate, by name and colour-coded, to every member.** Nobody chose that; it is what the page happens to do. Found while drawing lane 1 (#659). | Keep the page for everyone, but a player sees the campaign-wide numbers and **their own row only**. The GM keeps the full table. The session counts and the cadence figure are genuinely useful to a player; a league table of who turns up is not. | CAMP-7 |
+| D15 | **What belongs in the footer.** Two catalogued pages — the accessibility statement (D4) and the rules licences and notices (#553) — have no door anywhere else in the app. | Five things: the version, a link to the project, Help, Accessibility, and Licences & notices. Not shown in Table mode. | SH-1, PUB-6, PUB-10 |
+| D16 | **Campaign search now exists twice.** Lane 1 put a search box in the app bar covering sessions, people, wiki and rules (#667); the sessions list keeps its own "Session Search" panel, which holds the only transcript search in the product. #593's rule is one box. | Open — drawn both ways in lane 2 (#659) for the owner to pick. Whichever wins, GM-only transcript search must survive it. | SH-9, CAMP-2 |
+
 ## Surface index
 
 | ID | Surface | Built today | Server only | Planned | Also placed here |
@@ -97,23 +105,23 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | [PUB-8](#pub-8) | First-run instance setup | 0 | 0 | 7 | 1 |
 | [PUB-9](#pub-9) | Discord account linking: result pages | 2 | 0 | 0 | 0 |
 | [PUB-10](#pub-10) | Accessibility statement | 0 | 0 | 1 | 0 |
-| [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 2 |
+| [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 4 |
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 0 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 1 |
 | [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
-| [SH-6](#sh-6) | Live-session bar | 0 | 0 | 0 | 0 |
+| [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
 | [SH-7](#sh-7) | Shared patterns | 6 | 0 | 6 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 2 | 0 |
 | [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 6 | 0 |
-| [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 1 |
+| [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 2 |
 | [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 2 | 0 |
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 0 | 0 |
 | [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 0 | 1 |
 | [HOME-5](#home-5) | Profile | 42 | 0 | 1 | 1 |
 | [HOME-6](#home-6) | Notification settings | 0 | 0 | 5 | 2 |
 | [HOME-7](#home-7) | Plan & billing | 0 | 0 | 3 | 1 |
-| [CAMP-1](#camp-1) | This week | 7 | 0 | 1 | 5 |
+| [CAMP-1](#camp-1) | This week | 7 | 0 | 1 | 14 |
 | [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 0 | 2 |
 | [CAMP-3](#camp-3) | New / edit session (schedule, propose times, title suggestions) | 19 | 0 | 0 | 9 |
 | [CAMP-4](#camp-4) | Recurring series | 11 | 0 | 0 | 4 |
@@ -140,10 +148,10 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 0 | 5 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 15 | 21 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 15 | 22 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 0 |
-| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 2 |
+| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 3 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 0 |
 | [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 0 | 1 |
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 98 | 0 | 5 | 19 |
@@ -516,7 +524,7 @@ _Today:_ NavBar
 | IS-158 | Bell icon in the top bar with a red unread badge | user | #655 | unread / all read · also: SH-5 |
 | IS-198 | Bell sits in the top bar before the identity disc on desktop; the phone app bar makes room for it | user | #656 | desktop vs phone · also: SH-5 |
 
-**Also shown or reached here** (2): IS-298 (SH-9), IS-303 (SH-9)
+**Also shown or reached here** (4): IS-298 (SH-9), IS-303 (SH-9), IS-304 (SH-6), IS-307 (SH-6)
 
 <a id="sh-2"></a>
 ### SH-2 · Contents: Home variant
@@ -632,13 +640,23 @@ _Today:_ new (#655)
 _Today:_ new in A
 
 - **Who:** campaign members; appears to everyone on a campaign page while that campaign has a session in progress.
-- **Devices:** not specified — no rows exist to check.
-- **Reached from:** shown automatically on campaign pages during a live session; not itself navigated to.
-- **In Design A:** new — the Design A shell facts state a live-session bar appears on campaign pages while a session is in progress.
-- **States to mock:** none — nothing is built yet; this is introduced by Design A as new shell chrome, not a redesign of an existing strip.
-- **Opens:** not specified.
+- **Devices:** phone and desktop; on a phone it is sticky and competes with the app bar for the only row of chrome the screen has.
+- **Reached from:** shown automatically on campaign pages during a live session; not itself navigated to. It is the one-tap way back into the table.
+- **In Design A:** new — the Design A shell facts state a live-session bar appears on campaign pages while a session is in progress, and that the table is entered automatically with a one-tap way back.
+- **States to mock:** in progress but **not** being recorded; in progress and recording, with the elapsed time running; a recording whose connection has been lost (IS-001's honesty rule applies here too); phone vs. desktop; absent entirely inside Table mode; and the open question — what a live session looks like from Home or from the other campaign you are in.
+- **Opens:** nothing; the bar is a single way into Table mode (TABLE-1/TABLE-2).
+- **Watch for:** a session's status and whether the bot is recording are independent, so a bar that says "recording" whenever a session is in progress will lie — this is the same honesty problem #542 raised for the recording panel. Six rows were added here on 2026-09-16 (#659, lane 2); before that the surface had none at all.
 
-_No features are placed here yet._
+**Planned** (6)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-304 | A live-session bar on every page of a campaign while one of its sessions is in progress, carrying a one-tap way into the table | member | #363 Design A shell facts (`CONCEPTS.md:488-489`: "Table is entered automatically when a session is in progress, with a one-tap way back") | present / absent · also: SH-1 |
+| IS-305 | The bar names which session is live and, while the bot is recording, how long it has been running | member | #363; drawn in `look.html`'s live bar | elapsed time ticking; recording vs not |
+| IS-306 | The bar distinguishes "in progress" from "in progress and being recorded" — a session can be live with no bot in the channel, and the bar must not imply a recording that is not happening | member | #659 lane 2 scoping; session status and recording state are independent (TABLE-4) | in progress, not recording; in progress, recording; recording stalled/connection lost (IS-001) · also: TABLE-4 |
+| IS-307 | On a phone the bar is sticky, where it competes with the app bar for the only row of chrome the screen has | member | #363 (`CONCEPTS.md:507`: "a sticky 'Open the table' when in progress") | phone vs desktop · also: SH-1 |
+| IS-308 | What a live session looks like from outside its own campaign — on Home, or while reading the other campaign you are in (open question: Design A says only "on campaign pages") | member | #659 lane 2 scoping; open question | live here / live elsewhere / not live · also: HOME-1 |
+| IS-309 | The bar is absent inside Table mode itself, which is the place it points at | member | #363 (Table's only chrome is "Leave the table", `CONCEPTS.md:485-486`) | — · also: TABLE-1 |
 
 <a id="sh-7"></a>
 ### SH-7 · Shared patterns
@@ -779,7 +797,7 @@ _Today:_ `/dashboard`, NeedsYou
 | IS-213 | Post-session prompt: one star + one wish, via web banner (default) or bot DM if the campaign opts in | player | #122 | — · also: CAMP-1, EXT-4 |
 | IS-216 | One prompt only, no follow-up nagging | player | #122 | — |
 
-**Also shown or reached here** (1): IS-195 (CAMP-11)
+**Also shown or reached here** (2): IS-195 (CAMP-11), IS-308 (SH-6)
 
 <a id="home-2"></a>
 ### HOME-2 · New campaign (create, start from a template, import a file)
@@ -1008,7 +1026,7 @@ _Today:_ parts of CampaignDetail and SessionDetail
 |---|---|---|---|---|
 | IS-003 | Session times shown in the campaign's timezone and the viewer's, side by side | member | `shell.html:219-227` | — · also: SESS-1, SESS-2, SESS-3 |
 
-**Also shown or reached here** (5): IS-006 (SESS-2), IS-205 (TABLE-1), IS-213 (HOME-1), SE-006 (SESS-2), SE-017 (SESS-2)
+**Also shown or reached here** (14): IS-006 (SESS-2), IS-011 (SESS-2), IS-205 (TABLE-1), IS-213 (HOME-1), IS-231 (SESS-2), SE-006 (SESS-2), SE-017 (SESS-2), SE-025 (SESS-2), SE-026 (SESS-2), SE-027 (SESS-2), SE-147 (SESS-2), SE-148 (SESS-2), SE-149 (SESS-2), SE-150 (SESS-2)
 
 <a id="camp-2"></a>
 ### CAMP-2 · Sessions list
@@ -1022,6 +1040,7 @@ _Today:_ CampaignDetail sessions panel, session search
 - **States to mock:** Upcoming/Completed/Cancelled tabs with live counts, empty-state wording differing by tab and by GM/player; search disabled under 2 characters, busy "Searching...", "No matching sessions.", search error; a row per status (proposed/confirmed/in_progress/completed/cancelled); "Load more (N of Total)" pagination busy "Loading…"; merge-notes modal loading its source note, target-session select, busy "Saving…".
 - **Opens:** the new-session form (CAMP-3); the merge-cancelled-session-notes modal.
 - **Watch for:** the transcript-search checkbox is the only place transcript search exists, and it swaps in purely by role (GM sees "Include transcripts", a player sees "Summaries only"); "Merge notes" **replaces**, not appends, the target session's existing GM public note (also SESS-7).
+- **Open (D16, 2026-09-16):** this panel and lane 1's app-bar search (SH-9, #667) are now two search boxes inside one campaign, which #593's one-box rule forbids. Drawn both ways in lane 2 (#659). Whichever wins, `CA-094`'s GM-only transcript search has to survive the merge — it exists nowhere else.
 
 **Built today** (21)
 
@@ -1207,6 +1226,7 @@ _Today:_ `/campaigns/:id/analytics`
 - **States to mock:** no share link yet ("anyone with the link can view these stats without logging in") vs. a live link with Copy ("Copied!" for 2s), Rotate (old link stops working), and Revoke (confirm, "Anyone with the current link will immediately lose access."); frequency card's sub-note when fewer than 2 completed sessions exist; member table rows colour-coded green ≥80% / yellow ≥50% / red below / "—" when nothing is eligible.
 - **Opens:** nothing; all actions are inline with their own confirm() where destructive.
 - **Watch for:** the public share link is genuinely anonymous, unauthenticated access to campaign stats — a mock should make that state visually distinct, not an afterthought; the attendance/vote-participation footnote only counts sessions created after each member joined, which is easy to get wrong when redesigning the table.
+- **Decided (D14, 2026-09-16):** the page stays open to every member, but a player sees the campaign-wide numbers and their own row only; the full member table is the GM's. Note this makes the public share link's contents differ from what a player sees in the app, which the share panel should say plainly.
 
 **Built today** (11)
 
@@ -1771,14 +1791,14 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | SE-019 | GM: reopen for voting | GM | `SessionDetail.jsx:1896-1914,1918` | 2–5 DateTimePicker rows, add/remove a row, "Please provide at least 2 proposed times." validation, Cancel · also: SESS-1, CAMP-3 |
 | SE-020 | GM: Edit button on the session card | GM | `SessionDetail.jsx:1928-1932` | opens SE-011's form |
 | SE-022 | GM: Complete Session | GM | `SessionDetail.jsx:1941-1949,1483-1492` | confirmed or in-progress; `confirm("Mark this session as completed?")` |
-| SE-025 | RSVP Yes/Maybe/No | player | `SessionRsvp.jsx:57-141`, `rsvpIsOpen` `:51-55` | renders nothing unless confirmed, or tentative-mode-and-proposed; selected state; "Saving…"; inline confirmation text differs per choice ("Saved — you're in." / "...a maybe." / "...you're out."); error text · also: SESS-1 |
-| SE-026 | "N of M answered" RSVP counter | member | `SessionRsvp.jsx:114-118` |  |
-| SE-027 | See every member's RSVP roster | member | `SessionRsvp.jsx:154-171` | "No answer" pill for anyone who hasn't responded |
+| SE-025 | RSVP Yes/Maybe/No | player | `SessionRsvp.jsx:57-141`, `rsvpIsOpen` `:51-55` | renders nothing unless confirmed, or tentative-mode-and-proposed; selected state; "Saving…"; inline confirmation text differs per choice ("Saved — you're in." / "...a maybe." / "...you're out."); error text · also: SESS-1, CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
+| SE-026 | "N of M answered" RSVP counter | member | `SessionRsvp.jsx:114-118` | also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
+| SE-027 | See every member's RSVP roster | member | `SessionRsvp.jsx:154-171` | "No answer" pill for anyone who hasn't responded · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 | SE-094 | Section renders nothing until there is audio data, or a GM viewing a confirmed/in-progress/completed session | member | `SessionDetail.jsx:343-346` | empty state = component entirely absent · also: SESS-3, SESS-4 |
-| SE-147 | Add to Calendar: Google Calendar link | member | `SessionDetail.jsx:2524-2531,98-108` | opens in a new tab; event length is a fixed +4h regardless of the session's actual length — see Notes · also: SESS-3 |
-| SE-148 | Add to Calendar: Download .ics | member | `SessionDetail.jsx:2532-2538` | server-generated, so it matches the feed and emailed invites (#389) · also: SESS-3 |
-| SE-149 | .ics compatibility note | member | `SessionDetail.jsx:2540-2543` | "works with Apple Calendar, Outlook and anything else that reads calendar files" |
-| SE-150 | Add to Calendar panel gate | member | `SessionDetail.jsx:2520` | shown whenever `confirmed_time` is set, with no status check — see Notes (a cancelled session that had a confirmed time keeps this panel) · also: SESS-5 |
+| SE-147 | Add to Calendar: Google Calendar link | member | `SessionDetail.jsx:2524-2531,98-108` | opens in a new tab; event length is a fixed +4h regardless of the session's actual length — see Notes · also: SESS-3, CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
+| SE-148 | Add to Calendar: Download .ics | member | `SessionDetail.jsx:2532-2538` | server-generated, so it matches the feed and emailed invites (#389) · also: SESS-3, CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
+| SE-149 | .ics compatibility note | member | `SessionDetail.jsx:2540-2543` | "works with Apple Calendar, Outlook and anything else that reads calendar files" · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
+| SE-150 | Add to Calendar panel gate | member | `SessionDetail.jsx:2520` | shown whenever `confirmed_time` is set, with no status check — see Notes (a cancelled session that had a confirmed time keeps this panel) · also: SESS-5, CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 | SH-007 | Legacy URL redirect: `/sessions/:id/recording` forwards to `/sessions/:id#recording` (kept because it's bookmarked/linked from Discord) | user | `App.jsx:68-71,163` | invisible redirect · also: TABLE-4 |
 
 **Planned** (5)
@@ -1786,10 +1806,10 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-006 | "Previously on" cold-open recap | member | `shell.html:219-227` | — · also: CAMP-1 |
-| IS-011 | "Are you in?" Yes / Maybe / No, with Maybe a real answer | member | `shell.html:219-227` | — |
+| IS-011 | "Are you in?" Yes / Maybe / No, with Maybe a real answer | member | `shell.html:219-227` | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 | IS-092 | Session records its in-world start and end date | GM | #593 | — · also: SESS-3 |
 | IS-210 | "Flag a concern to the GM" from the session page, anonymous free text | member | #121 | — · also: CAMP-18 |
-| IS-231 | Pronoun shown in the "Are you in?" roster | member | #653 | — |
+| IS-231 | Pronoun shown in the "Are you in?" roster | member | #653 | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 
 **Also shown or reached here** (14): CA-146 (CAMP-2), IS-003 (CAMP-1), IS-156 (WIKI-3), IS-267 (TABLE-1), SE-003 (PREP-1), SE-005 (TABLE-2), SE-011 (CAMP-3), SE-023 (SESS-1), SE-024 (CAMP-4), SE-114 (SESS-1), SE-116 (SESS-1), SE-132 (SESS-7), SH-043 (HOME-1), SH-065 (HOME-1)
 
@@ -2137,7 +2157,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-266 | Trigger a Foundry macro when a session is marked "started" (speculative) | GM | #16 | — |
 | IS-267 | Pull active Foundry scene/combat state into the session dashboard (speculative) | GM | #16 | — · also: SESS-2 |
 
-**Also shown or reached here** (21): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
+**Also shown or reached here** (22): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
 <a id="table-2"></a>
 ### TABLE-2 · Table mode: player face
@@ -2251,7 +2271,7 @@ _Today:_ RecordingPanel; recording source (#542)
 | IS-015 | Recording panel: a recording-source selector (Discord voice / this device's microphone / an uploaded file) | GM | `CONCEPTS.md:614-623`; #542 | Discord-only today; source choice is new |
 | IS-260 | Recording panel's SSE stream opens on every GM session-page view, not gated by status; revisit if a deployment grows | GM | #534 (remaining; #386) | negligible at self-hosted scale today |
 
-**Also shown or reached here** (2): SH-007 (SESS-2), TB-008 (TABLE-1)
+**Also shown or reached here** (3): IS-306 (SH-6), SH-007 (SESS-2), TB-008 (TABLE-1)
 
 <a id="table-5"></a>
 ### TABLE-5 · End-of-session sweep
@@ -4192,12 +4212,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 303 | 303 |
+| IS | 309 | 309 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1572** | **1572** |
+| **Total** | **1578** | **1578** |
 
-Surfaces with nothing placed on them yet: SH-6, ADMIN-12, EXT-8. Each says why in its summary.
+Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

@@ -371,16 +371,196 @@
      all but name.
 
      Not shown in Table mode, where the screen is furniture at a table and
-     nobody wants a licence link. */
+     nobody wants a licence link.
+
+     Round three (D15, 16 September): the owner added a link to the project.
+     It sits beside the version rather than out at the end, because the two
+     answer the same question — the person reading either one is on their way
+     to filing a bug. */
   function footer(o) {
     o = o || {};
     const sep = '<span class="foot__sep" aria-hidden="true">·</span>';
     return `<footer class="foot">
       <span class="foot__v">Quest Board ${esc(o.version || '4.4.0')}</span>${sep}
+      <a href="#">The project</a>${sep}
       <a href="#">Help</a>${sep}
       <a href="#">Accessibility</a>${sep}
       <a href="#">Licences &amp; notices</a>
     </footer>`;
+  }
+
+  /* ══ Lane 2 (#659) ═══════════════════════════════════════════════════════
+     The live-session bar and the campaign banners: the two pieces of shell
+     chrome that belong to a campaign rather than to the app.
+     ───────────────────────────────────────────────────────────────────────── */
+
+  /* SH-6 (IS-304..309). Nothing was placed on this surface until this lane;
+     the six rows behind it were written on 16 September while drawing it.
+
+     The state that matters is IS-306: a session's status and whether the bot
+     is recording are INDEPENDENT. A bar that says "recording" whenever a
+     session is in progress will eventually lie to a table that forgot to
+     start the bot — and worse, will keep saying it after the bot drops. So
+     there are three, each with its own words, not one with three colours.
+
+       live      in progress and recording, elapsed time running
+       quiet     in progress, nothing being recorded
+       stale     was recording, the reading is old (IS-001's honesty rule)
+
+     `elsewhere` is the open question (IS-308): Design A says the bar appears
+     "on campaign pages", which leaves a live session invisible from Home and
+     from the other campaign you are in. Drawn so the owner can see the gap. */
+  function liveBar(o) {
+    o = o || {};
+    const state = o.state || 'live';
+    const n = (o.session || QB.next).n;
+    const clock = `<span class="clock" data-clock>${esc(o.elapsed || '1:42:17')}</span>`;
+    const back = `<button type="button" class="btn btn--primary btn--sm">${ic('table')} ${o.phone ? 'Table' : 'Back to the table'}</button>`;
+    /* The state goes in the TITLE, not the meta line.
+       On a phone the meta line is dropped — there is one row of chrome and it
+       is shared with the app bar — so anything carried only in the meta is
+       carried, on a phone, by the bar's colour alone. That is precisely what
+       IS-295 forbids, and it fails in the worst direction: two bars that mean
+       "you are being recorded" and "you are not" would differ by a tint.
+       So each state names itself in words that survive the phone, and the
+       meta line only ever holds detail you can lose. */
+    const bar = (cls, icon, title, meta, btn) => `<div class="livebar ${cls}">${ic(icon)}
+      <span class="livebar__body">
+        <b>${title}</b>
+        <span class="livebar__meta">${meta}</span>
+      </span>${btn}</div>`;
+    if (state === 'elsewhere') {
+      return bar('livebar--quiet', 'live',
+        `${esc(QB.campaign.name)} is playing`,
+        `Session ${n}, 1h 42m in · you are reading ${esc(QB.other.name)}`,
+        `<button type="button" class="btn btn--sm">${ic('table')} Go there</button>`);
+    }
+    if (state === 'quiet') {
+      /* Deliberately NOT the live colour. Nothing is being captured, and a
+         red bar that means "playing" teaches people to read red as "fine". */
+      return bar('livebar--quiet', 'table',
+        `Session ${n} · not being recorded`,
+        `In progress since 8:04 PM${o.viewer === 'player' ? '' : ' — start the bot from the table'}`, back);
+    }
+    if (state === 'stale') {
+      return bar('livebar--stale', 'warning',
+        `Session ${n} · recording may have stopped`,
+        `Last heard from the bot 4 minutes ago, at ${clock}`, back);
+    }
+    return bar('', 'live', `Session ${n} · recording ${clock}`,
+      `In progress since 8:04 PM ${esc(QB.campaign.tzLabel)}`, back);
+  }
+
+  /* SH-8. Five of these can independently apply to one campaign at once and
+     the ledger never said how they stack — the summary explicitly hands that
+     to the mockup. This is the answer: sorted worst-first, ONE is shown, and
+     the rest fold into a line that names them rather than a count.
+
+     The order is by what it costs you to miss it: an archived campaign (the
+     page is read-only and you need to know why) > a decision only you can
+     make (an ownership offer is addressed to one person) > a thing that is
+     silently broken (Discord) > a thing that is merely unfinished. */
+  const BANNER = {
+    archived: {
+      cls: 'banner--quiet', icon: 'lock', rank: 1, name: 'this campaign is archived',
+      t: 'This campaign is archived',
+      d: 'It is hidden from your active list and reminders have stopped. Everything in it is kept and still readable. Archived on 2 August by Dana.',
+      acts: o => o.canRestore ? ['Restore campaign'] : [],
+      /* Someone who cannot restore is told who can, rather than shown a
+         button that refuses them. */
+      foot: o => o.canRestore ? '' : 'Dana, who owns it, can bring it back.',
+    },
+    offer: {
+      cls: 'banner--gm', icon: 'owner', rank: 3, name: 'an ownership offer for you',
+      t: 'Dana has offered you this campaign',
+      d: 'Owning it means you can archive, delete and transfer it. It does not make you a GM, and it does not change who runs the table. The offer expires on 23 September.',
+      acts: () => ['Accept', 'Decline'],
+    },
+    offerPending: {
+      cls: 'banner--quiet', icon: 'owner', rank: 6, name: 'your ownership offer to Priya',
+      t: 'You have offered this campaign to Priya',
+      d: 'Waiting for her to accept. The offer expires on 23 September.',
+      acts: () => ['Cancel offer'],
+    },
+    discord: {
+      cls: 'banner--warn', icon: 'warning', rank: 5, name: 'Discord is not receiving notices',
+      t: 'Discord is not receiving this campaign’s notices',
+      /* Shown to every member on purpose, not only the GM: the payload holds
+         no secrets and a player who stopped getting reminders is owed the
+         reason. Only the fix is GM-gated. */
+      d: 'The channel was not found. Last tried 14 minutes ago. Reminders and recaps are not arriving — everything else is working.',
+      acts: o => o.viewer === 'player' ? [] : ['Fix the channel'],
+      foot: o => o.viewer === 'player' ? 'Dana can fix this in Settings.' : '',
+    },
+    noGm: {
+      cls: 'banner--warn', icon: 'gm', rank: 4, name: 'nobody is GM',
+      t: 'This campaign has no GM',
+      d: 'Nobody can schedule sessions, run prep or start a recording until someone is. You own it, so you can make the change.',
+      acts: () => ['Make someone GM'],
+    },
+    lapsed: {
+      cls: 'banner--warn', icon: 'lock', rank: 2, name: 'the plan has lapsed',
+      t: 'This campaign is read-only',
+      d: 'The plan behind it lapsed on 9 September. Everything is kept and you can export it at any time. You have 21 days to renew before it is archived.',
+      acts: () => ['Renew', 'Export a copy'],
+    },
+  };
+  function banners(o) {
+    o = o || {};
+    const keys = (o.show || []).filter(k => BANNER[k]);
+    if (!keys.length) return '';
+    const sorted = keys.slice().sort((a, b) => BANNER[a].rank - BANNER[b].rank);
+    const top = BANNER[sorted[0]];
+    const rest = sorted.slice(1).map(k => BANNER[k].name);
+    const acts = (top.acts ? top.acts(o) : []);
+    const foot = top.foot ? top.foot(o) : '';
+    const more = rest.length
+      ? `<button type="button" class="banner__more">Also: ${esc(rest.join('; '))}</button>`
+      : '';
+    return `<div class="banners">
+      <div class="banner ${top.cls}">${ic(top.icon)}
+        <span class="banner__body">
+          <span class="banner__t">${top.t}</span>
+          <span class="banner__d">${top.d}${foot ? ` <b>${esc(foot)}</b>` : ''}</span>
+          ${acts.length ? `<span class="banner__acts">${acts.map((a, i) => `<button type="button" class="btn btn--sm ${i === 0 ? 'btn--primary' : ''}">${esc(a)}</button>`).join('')}</span>` : ''}
+        </span>
+      </div>${more}</div>`;
+  }
+
+  /* The RSVP roster. It lives on SESS-2 in the ledger and is drawn on This
+     week by Design A's screen 2 — a contradiction found while scoping this
+     lane and fixed in the catalogue (SE-025..027 now also sit on CAMP-1).
+     It is here rather than in the lane page because SESS-2 needs the same
+     one when lane 3 draws it.
+
+     Pronouns are the CHARACTER's here (IS-231 asks for them in this roster),
+     and the player's name is given plainly beneath — never the two mixed. */
+  const RSVP_WORD = { yes: 'In', maybe: 'Maybe', no: 'Out', none: 'No answer' };
+  function roster(o) {
+    o = o || {};
+    /* o.pending names the characters who have not answered at all, which is a
+       different thing from "no" and has to read as one (SE-027's "No answer"
+       pill). The shared fiction has everyone answered, so a surface that must
+       draw the un-answered state asks for it by name. */
+    const pending = o.pending || [];
+    const rows = QB.party.map(p => {
+      const state = o.none || pending.indexOf(p.char) !== -1 ? 'none' : p.rsvp;
+      return `<li>${disc(p.initial, state === 'none' || state === 'no' ? 'who__disc--off' : '', { name: p.char, player: p.player })}
+        <div class="list__main">
+          <div class="roster__char">${esc(p.char)} <span class="mem__pron">${esc(p.pron)}</span></div>
+          <div class="list__sub">${esc(p.player)} · ${esc(p.cls)}</div>
+        </div>
+        <span class="list__end">${dot(state)}${RSVP_WORD[state]}</span></li>`;
+    });
+    if (o.gm !== false) {
+      rows.unshift(`<li>${disc(QB.gm.initial, 'who__disc--gm', { name: QB.gm.name })}
+        <div class="list__main">
+          <div class="roster__char">${esc(QB.gm.name)} <span class="mem__pron">${esc(QB.gm.pron)}</span></div>
+          <div class="list__sub">runs the table</div>
+        </div>
+        <span class="list__end">${dot('yes')}In</span></li>`);
+    }
+    return `<ul class="list">${rows.join('')}</ul>`;
   }
 
   window.QBS = {
@@ -402,6 +582,9 @@
     viewerOf: viewerOf,
     youGroup: youGroup,
     footer: footer,
+    liveBar: liveBar,
+    banners: banners,
+    roster: roster,
     config: {
       sections: [],
       gmSections: [],
