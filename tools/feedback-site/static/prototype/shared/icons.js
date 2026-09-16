@@ -59,8 +59,9 @@
       p: ['<path d="M12 4.5v15M4.5 12h15"/>']
     },
     edit: {
-      s: ['<path d="M20.5 3.5c-6 .3-10.5 4.5-11 11 6.5-.5 10.7-5 11-11z"/>'],
-      p: ['<path d="M20.5 3.5c-6 .3-10.5 4.5-11 11 6.5-.5 10.7-5 11-11z"/>', '<path d="M3.5 20.5l9-9"/>']
+      /* A pencil on the diagonal; the sharpened cone is the fill. */
+      s: ['<path d="M15.42 5.48 19.8 4.2l-1.27 4.39z"/>'],
+      p: ['<path d="M4.44 16.46 15.42 5.48l3.11 3.11L7.55 19.57z"/>', '<path d="M15.42 5.48 19.8 4.2l-1.27 4.39z"/>', '<path d="M7.29 14.31 10.4 17.42"/>']
     },
     settings: {
       s: ['<circle cx="12" cy="12" r="2.75"/>'],
@@ -154,8 +155,11 @@
       p: ['<circle cx="16.5" cy="7.5" r="3.5"/>', '<path d="M13.5 10.5 4 20"/>', '<path d="M9 9l-4.5 4.5M15 15l-4.5 4.5"/>']
     },
     lore: {
-      s: ['<path d="M2.5 21.5c1.8-1.3 5.2-2 9.5-2s7.7.7 9.5 2z"/>'],
-      p: ['<path d="M6.5 19.5 5.5 10l5-7.5 6 2 2.5 6-1 9"/>', '<path d="M2.5 21.5c1.8-1.3 5.2-2 9.5-2s7.7.7 9.5 2z"/>', '<path d="M10.5 8v7.5M10.5 10.5 14 8M10.5 15.5 14 13"/>']
+      /* An open book under a star. contents fills its left page, look-up carries a
+         lens, wiki is shut: here the star is the only filled part, so the three
+         open books read apart at 16px. */
+      s: ['<path d="M12 3.2c.53 1.7 1.7 2.87 3.4 3.4-1.7.53-2.87 1.7-3.4 3.4-.53-1.7-1.7-2.87-3.4-3.4 1.7-.53 2.87-1.7 3.4-3.4z"/>'],
+      p: ['<path d="M3 11.5h5c2.2 0 4 1.2 4 3v6.5c-.6-1-2-1.5-4-1.5H3z"/>', '<path d="M21 11.5h-5c-2.2 0-4 1.2-4 3v6.5c.6-1 2-1.5 4-1.5h5z"/>', '<path d="M12 3.2c.53 1.7 1.7 2.87 3.4 3.4-1.7.53-2.87 1.7-3.4 3.4-.53-1.7-1.7-2.87-3.4-3.4 1.7-.53 2.87-1.7 3.4-3.4z"/>']
     },
     quests: {
       s: ['<path d="M15.5 8.5l-2 5-5 2 2-5z"/>'],
@@ -206,8 +210,10 @@
       p: ['<path d="M7.9 12.4l2.7 2.7 5.5-5.7"/>']
     },
     maybe: {
-      s: ['<path d="M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2zM15.6 7.7H8.4A4.3 4.3 0 0 0 8.4 16.3H15.6A4.3 4.3 0 0 0 15.6 7.7z"/>'],
-      p: ['<path d="M8.4 13.2C9.6 10.8 10.8 10.8 12 12S14.4 13.2 15.6 10.8"/>']
+      /* Same token as yes and no; the hole is the question mark's channel, so the
+         disc stays filled where help's thin ring is empty. */
+      s: ['<path d="M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2zM14.29 14.41A5.325 5.325 0 1 0 9.71 14.41A3.2 3.2 0 1 0 14.29 14.41z"/>'],
+      p: ['<path d="M9.88 9.03a2.2 2.2 0 1 1 2.5 2.74c-.2.3-.33.5-.33.6"/>', '<path d="M12 16.65h.01"/>']
     },
     no: {
       s: ['<path d="M12 2A10 10 0 1 1 12 22A10 10 0 1 1 12 2zM16.38 12L17.39 10.99A3.1 3.1 0 0 0 13.01 6.61L12 7.62L10.99 6.61A3.1 3.1 0 0 0 6.61 10.99L7.62 12L6.61 13.01A3.1 3.1 0 0 0 10.99 17.39L12 16.38L13.01 17.39A3.1 3.1 0 0 0 17.39 13.01z"/>'],
@@ -218,8 +224,9 @@
       p: ['<rect x="8" y="3" width="8" height="8"/>', '<rect x="3.5" y="11" width="17" height="10" rx="1.5"/>', '<path d="M9.5 16h5"/>']
     },
     table: {
-      s: ['<circle cx="12" cy="12" r="5"/>'],
-      p: ['<circle cx="12" cy="12" r="5"/>', '<circle cx="4.5" cy="4.5" r="1.5"/>', '<circle cx="19.5" cy="4.5" r="1.5"/>', '<circle cx="4.5" cy="19.5" r="1.5"/>', '<circle cx="19.5" cy="19.5" r="1.5"/>']
+      /* Side view: a trestle table with a die on it, so it is not a bench or a desk. */
+      s: ['<rect x="2.5" y="11" width="19" height="2.5" rx=".75"/>'],
+      p: ['<rect x="2.5" y="11" width="19" height="2.5" rx=".75"/>', '<path d="M6 13.5 4.5 20.5M18 13.5l1.5 7"/>', '<path d="M5.2 17.5h13.6"/>', '<rect x="9.75" y="6.5" width="4.5" height="4.5" rx="1"/>']
     },
     record: {
       s: ['<rect x="9" y="2.5" width="6" height="11" rx="3"/>'],
@@ -235,9 +242,9 @@
       p: ['<rect x="10.5" y="9" width="10" height="12.5" rx="1.5"/>', '<path d="M3.5 12l4-1.5v11l-4-1.5z"/>', '<path d="M5 7c1-2.5 3.5-3.5 7-2"/>', '<path d="M10.87 2.78 12 5l-2.39.73"/>']
     },
     spotlight: {
-      /* The light, not the glass: a filled glass turns the lantern into a pawn. */
-      s: ['<path d="M12 11.25c1 .9 1.75 1.7 1.75 2.6a1.75 1.75 0 0 1-3.5 0c0-.9.75-1.7 1.75-2.6z"/>'],
-      p: ['<path d="M9.5 5.5a2.5 2.5 0 0 1 5 0"/>', '<path d="M7 8.5 9 5.5h6l2 3z"/>', '<path d="M7 8.5h10v10H7z"/>', '<path d="M6.5 18.5h11V21h-11z"/>']
+      /* A fixture at the top and the lit cone below it; the light is the fill. */
+      s: ['<path d="M9.44 6.02 19.64 14.62 11.16 20.98 5.76 8.78z"/>'],
+      p: ['<path d="M6.72 3.56 9.44 6.02 5.76 8.78 4.16 5.48z"/>', '<path d="M9.44 6.02 19.64 14.62 11.16 20.98 5.76 8.78z"/>']
     },
     shelf: {
       /* The front card's face is its pip, for the same reason as reveal. */
