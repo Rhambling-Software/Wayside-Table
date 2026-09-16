@@ -87,7 +87,7 @@
     <p class="label">Quest Board · the redesign</p>
     <h1>The icon set</h1>
     <p class="lede">Sixty-seven icons drawn for Quest Board. Each one is drawn once and rendered in the style of whichever look is showing, so the set survives a change of look. Every icon appears here at the three sizes it is used at, and again on the dark table background, where the at-the-table screens live.</p>
-    <p class="lede">Tell me any that are unclear, wrong for the thing they name, or hard to read at 16px, and I will redraw them. Four I already think are weak are marked.</p>
+    <p class="lede">Tell me any that are unclear, wrong for the thing they name, or hard to read at 16px, and I will redraw them. Five were redrawn on 15 September at the owner's request, and are marked below.</p>
   </header>
 
   <div class="bar">
@@ -204,12 +204,14 @@ const SECTIONS = [
   ]],
 ];
 
-/* The four I think are weakest; say so rather than hope they pass. */
+/* Redrawn on 15 September, at the owner's request. Kept visible so the change
+   is easy to check against what it replaced. */
 const FLAGGED = {
-  table: 'Reads more like a network diagram than a table. Worth redrawing.',
-  lore: 'Still close to a gravestone. Another shape for "old knowledge" may be better.',
-  maybe: 'The wave in a circle can read as a link or a chain. Could be a half-filled disc instead.',
-  map: 'No route line on it, so at 16px it is only a folded sheet.',
+  lore: 'Redrawn: an open book, with a star to tell it apart from Contents (a plain open book) and Look something up (a book with a lens). The star is what makes it busiest of the five at 16px, so say if you would rather have the book alone.',
+  maybe: 'Redrawn: a question mark, kept in the same token as Yes and No so the three answers stay a set. Help is a thin ring, this is a filled disc.',
+  table: 'Redrawn: a table seen from the side, with something sitting on it.',
+  spotlight: 'Redrawn: a beam of light rather than the lantern, which read as a spray can.',
+  edit: 'Redrawn: a plain pencil. Prep keeps the quill in an inkpot.',
 };
 
 const main = document.querySelector('[data-catalogue]');
