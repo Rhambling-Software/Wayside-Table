@@ -407,6 +407,13 @@ jobs:
 
       # The guards, each watched firing on real audio, with the Whisper wire
       # format faked in process.
+      # Deliberately serial (#684). Running these under pytest-xdist was tried
+      # and measured: the work is ffmpeg spawn latency and serialised I/O, not
+      # CPU, so a serial run takes the same ~160s whether the container has 12
+      # cores or 2. Parallelism therefore buys little and costs a per-worker
+      # copy of the ~36s module-scoped session fixture -- -n 4 measured 132s on
+      # 12 cores but 236s on 2, against 156s serial. Unless the runner is known
+      # to be wide, -n is a regression risk for a 20% gain.
       - name: Guards and negative fixtures
         run: docker run --rm --env-file .harness.env questboard-harness:ci pytest -q --tb=short tests/test_synthetic_session_guards.py
 

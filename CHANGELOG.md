@@ -117,6 +117,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[repo] The synthetic session harness's guard tests run 40% faster** (#684).
+  They were spending almost half their time asleep: one test makes every
+  span of one track return 500, and the production span-retry backoff then
+  waited 1s and 2s between attempts on each of that track's 38 spans — 114
+  seconds of `asyncio.sleep` in a test measured at 127. The backoff is now
+  zero for that file only. The retry *count* is untouched, so the guard
+  still asserts what it always did. The file drops from 271s to 152s.
 - **[repo] The feedback site's tests now run in CI** (#675). The site is where
   the whole redesign is reviewed — one page per lane, eight lanes planned, each
   needing a route — and nothing ran its 80 tests. #673 shipped a lane page with
