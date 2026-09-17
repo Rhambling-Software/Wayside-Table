@@ -28,6 +28,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   to another member when an owner has disappeared (API only for now,
   `PUT /api/admin/campaigns/{id}/owner`).
 - **[repo] Lane 2b of the redesign mockups: the rest of Settings** (#659).
+  Reviewed and settled 17 September: the Contents opens into the nine sections
+  (**D21**), “Ownership & GMs” becomes **Ownership** (**D26**), and a content
+  pack that declared no licence can now be **given** one (`IS-315`) — the old
+  dead end locked a group out of exporting the one pack they certainly own, the
+  house rules they wrote themselves.
   `/feedback/prototype/lane2b` draws the seven settings sections lane 2 left —
   invites and joining, ownership, recording/retention/AI, the wiki's edit
   permissions, content packs, Foundry, and archive/export/clone/delete — plus

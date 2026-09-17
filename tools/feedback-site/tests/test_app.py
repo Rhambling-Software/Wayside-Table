@@ -255,6 +255,30 @@ def test_prototype_routes_answer_with_no_key(client, path, method, media_type):
     assert res.headers["content-type"] == media_type
 
 
+def test_prototype_files_are_clean_utf8(app_module):
+    # A page edited through a tool that reads UTF-8 as the Windows ANSI
+    # codepage and writes it back as UTF-8 comes out double-encoded: every
+    # "·" becomes "Â·" and every "—" becomes "â€”". It is valid UTF-8, so
+    # nothing errors -- it just renders as mojibake in front of a reviewer.
+    # Cheap to assert, and invisible until someone reads the page.
+    folder = app_module.STATIC_DIR / "prototype"
+    suspects = ("Â", "â€", "Ã¢", "Ã©", "ï»¿")
+    files = [p for p in folder.rglob("*") if p.suffix in {".html", ".css", ".js"}]
+    assert files, "the prototype folder should hold at least one page"
+    for path in files:
+        raw = path.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), f"{path.name} starts with a UTF-8 BOM"
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:  # pragma: no cover - only on a broken file
+            pytest.fail(f"{path.name} is not valid UTF-8: {exc}")
+        for bad in suspects:
+            assert bad not in text, (
+                f"{path.name} contains {bad!r} — it looks double-encoded. "
+                f"Re-save it as UTF-8 read as UTF-8."
+            )
+
+
 def _prototype_route_for(stem: str) -> str:
     """Where a static/prototype/<stem>.html is expected to be served."""
     return "/prototype" if stem == "index" else f"/prototype/{stem}"
