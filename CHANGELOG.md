@@ -99,6 +99,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[repo] The feedback site's tests now run in CI** (#675). The site is where
+  the whole redesign is reviewed — one page per lane, eight lanes planned, each
+  needing a route — and nothing ran its 80 tests. #673 shipped a lane page with
+  no route as a result: the test that would have caught it existed and was never
+  executed. There is now a "Feedback site tests" job, its dependencies are
+  pinned in `requirements.txt` (which the image installs too, so CI, the
+  container and a local run are one environment), and two new tests derive what
+  must answer from the folder rather than a hand-kept list — every
+  `static/prototype/*.html` at its route, and every shared asset reachable. A
+  page added without its route now fails in CI instead of 404ing in front of a
+  reviewer.
+
 - **[webapp] A campaign's spoken language setting sticks** (#419). The campaign
   page always read it back as "Detect automatically", whatever had been saved,
   so saving the edit form for any other reason quietly put it back to detect —

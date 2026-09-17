@@ -1,6 +1,10 @@
 FROM python:3.12-slim
 
-RUN pip install --no-cache-dir "fastapi==0.118.0" "uvicorn[standard]==0.37.0" \
+# The versions live in requirements.txt so the image and a local test run
+# install the same thing; repeating them here is how they drift (#675).
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt \
     && useradd --create-home --uid 10001 feedback \
     && mkdir -p /data && chown feedback:feedback /data
 
