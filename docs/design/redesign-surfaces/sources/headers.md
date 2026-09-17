@@ -534,6 +534,8 @@
 - **Opens:** the Edit-campaign form (inline); "Convert" navigates onward to the wiki draft-review page (WIKI-9).
 - **Watch for:** the registry-match "Link it" nudge only ever writes `game_system_id` and never touches the free-text `game_system` string, so a "Linked" badge can sit next to stale free text indefinitely; stat conversion is really three disjoint UI locations for one workflow (link here, queue further down this same page, review on an entirely different route).
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
+- **Decided (D22, 2026-09-17):** leaving a settings section with unsaved edits **asks first**. This applies to all nine sections. `SH-036`'s in-app prompt already does exactly this, but only on a change of *pathname* — so it is the reason `IS-310` matters: nine sections built as tabs of one page would silently lose an edit, and the guard that exists would never fire.
+- **Open (D21, 2026-09-17):** how a person moves between the nine sections (`IS-310`). Drawn both ways in lane 2b — a sub-list under Settings in the Contents, and a "‹ Settings" back bar above the document — for a decision. Settings has never been drawn on a phone, where there is no rail at all.
 
 ### CAMP-10
 - **Who:** GM or owner manage invite links and the approval toggle; there is no player-facing view of this surface.
@@ -543,6 +545,8 @@
 - **States to mock:** "No invite links yet."; a live row (label, "expires in N days/hours/minutes" or "never expires", use-count "N used · no limit" or "N of M used") vs. a dimmed dead row (Expired/Used up/No longer works); Copy → "Copied!" for 2s, with a silent fallback to selectable text if the clipboard API is refused; new-link form busy "Creating…"; loading and error states.
 - **Opens:** nothing new-window; Revoke asks `confirm()`, Remove (of an already-dead link) does not.
 - **Watch for:** the clipboard-refused fallback is silent — the link just becomes selectable text rather than surfacing an error; Revoke and Remove use different confirmation tiers even though both permanently take away a link.
+- **Decided (D23, 2026-09-17):** the invite panel **splits in two**. Getting a link — the common act, done to paste into Discord — stays on CAMP-8 as the compact single-link-and-Copy mode `CA-225` already describes, reached by the "Invite players" button that is already drawn there. Managing the set of links — creating, setting expiry and use limits, revoking — lives here. Moving the whole panel into Settings would have put the one-tap act behind a page a player cannot even open.
+- **Watch for (2026-09-17):** the "New members need my approval" toggle is here and the waiting list it fills (`CA-032`) is on CAMP-8, so turning it on with people already queued shows no sign of them. The drawing carries a pending count beside the toggle, linking to the list.
 
 ### CAMP-11
 - **Who:** the owner only — the form is hidden for anyone else, and it also disables itself with a tooltip when there is no other member to offer to.
@@ -552,6 +556,7 @@
 - **States to mock:** collapsed button vs. expanded form; disabled with tooltip "Add another member first" when there is no other member; busy "Offering…"; hidden entirely while an offer is already pending, replaced by a top-of-page pending-offer notice; on a hosted instance, accepting requires the recipient to have a free slot (planned, IS-195).
 - **Opens:** nothing (inline form); the result is a pending-offer banner shown up on CAMP-8/the ownership panel, not a dialog here.
 - **Watch for:** ownership and the GM role are orthogonal — the owner may be a plain player, so this control and CAMP-8's make/remove-GM control must both stay usable for a non-GM owner; the "offer pending" (owner's view) and "offer received" (recipient's view) banners are two separate call sites with their own test IDs — keep them visually distinguishable, not merged.
+- **Decided (D21, 2026-09-17):** the section is **Ownership**, not "Ownership & GMs". It was named for two things and held one: every GM control — Make GM / Remove GM (`CA-040`), the owner badge (`CA-035`), even the "Transfer ownership…" entry point (`CA-029`) — lives on CAMP-8, where it sits on the row of the person it affects, and it stays there. What belongs here is the transfer form and a plain statement of who owns the campaign and who runs it.
 
 ### CAMP-12
 - **Who:** GM only manages these fields; the failing-notifications banner itself (EX-038) is shown to every member.
@@ -570,6 +575,9 @@
 - **States to mock:** the "AI providers for this campaign" panel absent entirely when the instance doesn't allow per-campaign overrides (#128) vs. present with loading "Loading AI settings…"; LLM/ASR sections each showing "Using instance default" or "This campaign's own"; API keys as password fields that are never redisplayed ("a key is set" note) with a remove action; "Test connection" verdicts (reachable + ms / error / provider / capability-gap count), hidden while using the instance default; "Clear all and use instance defaults"; save busy "Saving…" with success/error banners; the "'Previously on…' in reminders" toggle explicitly skipped until a session has been approved.
 - **Opens:** nothing — all inline forms and toggles.
 - **Watch for:** the "players can add loot/XP" toggle is client-side only for display — the backend, not this UI, actually enforces that a player may edit/delete only their own entries, and a refusal shows a generic error with no special-cased message; the ASR endpoint field carries an explicit warning that audio is uploaded there, a real disclosure worth preserving.
+- **Decided (D24, 2026-09-17):** instance retention becomes **two** settings — a default every campaign starts from, and an absolute cap no campaign may exceed — and a campaign may set anything between them (`IS-311`, `IS-312`). Today a campaign override is unbounded above: `settings_service.get_effective_retention` lets any non-null campaign value win, clamped only by `max(1, …)`. The form names both numbers, so a GM can see the room they have before they use it.
+- **Decided (D25, 2026-09-17):** when an admin turns per-campaign AI overrides off instance-wide, the panel **says the campaign's endpoints and keys are kept and inert** rather than vanishing (`IS-314`). `CA-076` removes it entirely today, while the model keeps every override and restores it if the switch goes back on — so a GM who configured their own Whisper sees no panel, no explanation, and reasonably concludes their configuration was lost.
+- **Also (#680, D12):** shortening a retention window destroys data with no confirmation today, and the two sides are not alike — audio goes to a trash with a grace period and a three-day warning, a transcript is nulled on the next nightly sweep and is gone. `IS-313` puts a confirmation in front of the change, naming how much it would take and whether it is recoverable.
 
 ### CAMP-14
 - **Who:** GM/owner set the edit-permission level; it governs what every member can do across the whole wiki.

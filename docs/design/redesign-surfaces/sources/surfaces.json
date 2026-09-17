@@ -254,9 +254,9 @@
     {
         "id":  "CAMP-11",
         "group":  "CAMP",
-        "name":  "Settings: Ownership \u0026 GMs",
+        "name":  "Settings: Ownership",
         "today":  "CampaignOwnership (#644)",
-        "notes":  "transfer, make or remove GM"
+        "notes":  "transfer ownership; who owns it and who runs it"
     },
     {
         "id":  "CAMP-12",

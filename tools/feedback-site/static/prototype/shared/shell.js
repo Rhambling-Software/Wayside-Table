@@ -76,7 +76,13 @@
       if (on && sub && sub.length) {
         const headText = active === 'session13' ? `Session ${QB.last.n}` : o && o.subHead;
         const head = headText ? `<li><span class="label" style="display:block;margin:.3rem .6rem .1rem">${esc(headText)}</span></li>` : '';
-        html += `<ul class="toc toc--sub">${head}${sub.map(([a, l], i) => `<li><button type="button" data-anchor="${a}" ${i === 0 ? 'aria-current="location"' : ''}>${esc(l)}</button></li>`).join('')}</ul>`;
+        /* An article's sub-list is its own headings, so landing at the top
+           makes the first one current. Settings' sub-list is nine separate
+           pages (IS-310), where the current one is wherever you are -- so
+           o.subActive names it, and the first-item default stands when it
+           doesn't. */
+        const cur = (o && o.subActive) || (sub[0] && sub[0][0]);
+        html += `<ul class="toc toc--sub">${head}${sub.map(([a, l]) => `<li><button type="button" data-anchor="${a}" ${a === cur ? 'aria-current="location"' : ''}>${esc(l)}</button></li>`).join('')}</ul>`;
       }
       return html + '</li>';
     }).join('')}</ul>`;

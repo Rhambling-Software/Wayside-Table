@@ -27,6 +27,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and approve join requests. An instance administrator can reassign ownership
   to another member when an owner has disappeared (API only for now,
   `PUT /api/admin/campaigns/{id}/owner`).
+- **[repo] Lane 2b of the redesign mockups: the rest of Settings** (#659).
+  `/feedback/prototype/lane2b` draws the seven settings sections lane 2 left —
+  invites and joining, ownership, recording/retention/AI, the wiki's edit
+  permissions, content packs, Foundry, and archive/export/clone/delete — plus
+  how a person moves between all nine sections, and the parts of General lane 2
+  drew short (the registry-match nudge, the blank-timezone warning, and the
+  stat-conversion panel D5 put there). Five owner decisions recorded as D21–D25
+  in the catalogue, with five new feature rows for the scope they created:
+  retention becomes an instance **default** plus an **absolute cap** a campaign
+  may move between, shortening a retention window asks before it destroys
+  anything, and the per-campaign AI panel says it has been switched off instead
+  of vanishing. `CAMP-11` is renamed *Ownership* — every GM control it was
+  named for already lived on the member list.
 - **[repo] A catalogue of every surface in Quest Board, for the redesign's
   mockup round** (#657). `docs/design/redesign-surfaces/CATALOGUE.md` lists
   every page and surface anyone can see — public pages, the shell, Home,

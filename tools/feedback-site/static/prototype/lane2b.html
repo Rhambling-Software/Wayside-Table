@@ -1,0 +1,1196 @@
+﻿<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board â€” the nine settings sections</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board Â· the redesign Â· lane 2b of 8</span>
+      <h1>The rest of Settings</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Lane 2 drew the Settings <b>frame</b> â€” nine sections on one page â€” and two of the nine.
+    These are the other seven: <b>Invites</b>, <b>Ownership</b>, <b>Recording, retention &amp; AI</b>,
+    <b>Wiki</b>, <b>Content packs</b>, <b>Foundry</b>, and <b>Archive, export, clone &amp; delete</b>.
+    Eighty-four features, of which fifty-six are in two sections.</p>
+  <p class="intro">It also finishes <b>General</b>, which lane 2 drew at about thirteen of its eighteen rows â€”
+    the stat-conversion panel D5 put there was missing â€” and answers the question lane 2 left: how you get
+    <i>between</i> nine sections, and back out.</p>
+  <p class="intro">Same campaign throughout. Dana runs <i>The Amberwake Accord</i>; Priya, Marcus, TomÃ¡s,
+    Ines and Ade play in it. Fourteen sessions since March, eleven of them played.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#nav">Moving between sections</a>
+    <a href="#camp10">CAMP-10 Invites</a>
+    <a href="#camp11">CAMP-11 Ownership</a>
+    <a href="#camp13">CAMP-13 Recording &amp; AI</a>
+    <a href="#camp14">CAMP-14 Wiki</a>
+    <a href="#camp15">CAMP-15 Content packs</a>
+    <a href="#camp16">CAMP-16 Foundry</a>
+    <a href="#camp17">CAMP-17 Archive &amp; delete</a>
+    <a href="#gen">CAMP-9 General, finished</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>One thing to decide</h3>
+    <div class="ask">
+      <p><b>D21 â€” how you move between the nine sections.</b> Drawn both ways at the top of this page: the Contents
+        opening into the nine, or a back bar above the document. Either works; the sub-list shows you where you are
+        without reading the page, and the back bar keeps the Contents as short as it is everywhere else.</p>
+      <p>Whichever you pick, <b>each section gets its own address</b> â€” that part is not really a choice, because
+        <code>SH-036</code>'s unsaved-changes prompt only fires on a change of path. Nine sections as tabs of one page
+        would lose an edit with the guard sitting right there.</p>
+    </div>
+
+    <h3 style="margin-top: var(--sp-6)">Settled while drawing, and why</h3>
+    <ul class="prose">
+      <li><b>Ownership is one section, not two things in a bad marriage (D21).</b> Every GM control was already on
+        Members, on the row of the person it affects. Moving them into a cupboard would have been worse, so the
+        section lost the half of its name it never had.</li>
+      <li><b>Invites split (D23).</b> Getting a link stays on Members â€” <code>CA-225</code>'s compact mode already
+        exists for it. Creating, revoking and limiting them lives in Settings. Without this, CAMP-8's primary
+        <i>Invite players</i> button pointed at a page most of the campaign cannot open.</li>
+      <li><b>Retention names two numbers (D24).</b> The instance's default, and the cap it will not let a campaign
+        pass. Today an override is unbounded above and the "default" is a default in name only.</li>
+      <li><b>The AI panel says it is switched off rather than disappearing (D25).</b></li>
+      <li><b>Two confirmation tiers on invite links, where today there are one and a half.</b> The catalogue flags
+        this itself: Revoke asks and Remove does not, though both take a link away. Under <code>D12</code> the
+        difference is not which is scarier but whether anyone is holding the link â€” so revoking a live one states
+        its consequence, and removing a dead one just goes, with an undo.</li>
+      <li><b>A pack you cannot act on does not get the controls.</b> "Turn off" on a pack that would not load, and
+        "Export" on one still reading, were both drawn and then would have been refused. They are absent instead.</li>
+      <li><b>Destructive buttons are no longer the same blue as Save.</b> Lane 2 drew "Erase the recordings" as a
+        primary button, which is the colour the app uses for <i>yes, do the ordinary thing</i>. There is now a
+        <code>.btn--danger</code>, borrowing the amber <code>.modal__danger</code> already uses. <b>Lane 2's erase
+        modal should get it too</b> â€” say the word and I will change it there.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering it caught that reading the code did not</h3>
+    <p class="screen__cap">Six, this time. The first two are the ones that matter.</p>
+    <ol class="prose">
+      <li><b>The phone Contents sheet was not in the picture at all.</b> The caption promised the sheet open with the
+        sub-list in it; the still showed an ordinary page, because the sheet ships <code>hidden</code> and is opened
+        by a tap a screenshot does not make. Unhiding it revealed a second fault behind the first â€” the sheet is
+        positioned against the app, so on a page drawn at its natural height the panel landed at the foot of a
+        two-thousand-pixel document instead of over the screen.</li>
+      <li><b>Two desktop pages side by side wrap their app bar at a width no desktop has.</b> Exactly the fault lane 1
+        found and I reintroduced: "Quest Board" broke across two lines in a 740px column. Full-width, one per row.</li>
+      <li><b>The Contents sub-list was headed "Settings", one line under the row that says "Settings".</b> The wiki
+        needs that heading because its parent row is a group; this one repeated itself.</li>
+      <li><b>Every content pack said "Pathfinder 2e &amp;middot; 214 creatures".</b> The string was written with an
+        HTML entity and then escaped, so the entity became the text. Invisible in the source and unmissable in a
+        picture.</li>
+      <li><b>The transcripts row had an empty months box beside a "keep them" that was already chosen</b>, which
+        reads as a field somebody forgot to fill in rather than one that does not apply.</li>
+      <li><b>A pack that would not load had a lone em dash where its licence would go</b>, and offered Turn off and
+        Export on a pack with nothing in it.</li>
+    </ol>
+
+    <h3 style="margin-top: var(--sp-6)">Two things in the code, found while scoping</h3>
+    <div class="found">
+      <p><b>#680 â€” shortening transcript retention destroys transcripts with no bin, no grace and no warning.</b>
+        Filed. Audio is looked after three ways over; transcripts have none of them, and under the default posture
+        the transcript is the only record left. The confirmation on this page is the front half of the fix; the back
+        half is giving transcripts the same bin audio already has.</p>
+      <p><b><code>IS-188</code> â€” export withholds unlicensed records and only the downloaded file says so.</b> The
+        manifest inside the <code>.qbpack</code> lists every withheld record and why, and the response carries a
+        header with the count â€” but the button is a plain download link, so the page reads neither. Drawn here as a
+        line under the Export button. Not filed separately; it is a row on this surface and the rebuild will carry
+        it.</p>
+    </div>
+
+    <h3 style="margin-top: var(--sp-6)">And one correction to lane 2</h3>
+    <p class="prose"><b>General was drawn at about thirteen of its eighteen rows</b> and captioned as whole. The
+      registry-match nudge, the blank-timezone warning and the entire stat-conversion panel â€” which <b>D5</b>
+      explicitly put in Settings â†’ General â€” were all missing. They are drawn at the end of this page. Worth saying
+      because the caption is what made it look settled, and the same caption habit is what lane 1 caught me at.</p>
+  </section>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB;
+
+/* Same Contents lane 1 settled and lane 2 used. Settings is GM-only. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+window.QBS.config.gmSections = [['prep', `Prep Â· Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* The nine sections, in the order lane 2's index lists them. `key` is what the
+   Contents sub-list and the back bar both address (IS-310). */
+const SET = [
+  ['general',   'General',                      'settings',    'The name, the system, the timezone, and when reminders go out.', 'Everyone reads Â· GM edits'],
+  ['invites',   'Invites &amp; joining',        'invite',      'Links people join by, and whether you approve them first.',      'GM'],
+  ['ownership', 'Ownership',                    'owner',       'Who owns the campaign, and who runs the table.',                 'Owner'],
+  ['discord',   'Discord',                      'discussions', 'The channel, the bot, and what gets posted there.',              'GM'],
+  ['recording', 'Recording, retention &amp; AI','record',      'What is recorded, how long it is kept, and which models do the work.', 'GM'],
+  ['cwiki',     'Wiki',                         'wiki',        'Who may edit the campaign&rsquo;s pages.',                       'GM'],
+  ['packs',     'Content packs',                'rules',       'Rules and bestiary content loaded for this campaign only.',      'GM'],
+  ['foundry',   'Foundry',                      'table',       'The Foundry server this campaign talks to.',                     'GM'],
+  ['archive',   'Archive, export &amp; delete', 'lock',        'Take a copy, put it away, or end it.',                           'GM exports Â· owner archives and deletes'],
+];
+/* The Contents sub-list wants plain text, not entities -- tocList escapes. */
+const SUB = SET.map(([k, name]) => [k, name.replace(/&amp;/g, '&').replace(/&rsquo;/g, '\u2019')]);
+
+/* â”€â”€ Stills â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* A whole page, as lane 2 draws one. `o.set` names which settings section is
+   open, which is what puts the sub-list in the Contents and the label on the
+   back bar. */
+function appPage(o, doc) {
+  const where = o.where || 'Settings';
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Settings</span>${o.set ? `<span>&rsaquo;</span><span>${esc(o.setName || '')}</span>` : ''}`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? where : crumb);
+  /* The Contents sheet ships closed -- it is opened by a tap the product has
+     and a still does not. Unhiding it is reviewer furniture, the same kind as
+     lane 2 pulling .menu back into flow to photograph it. */
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${o.sheet ? sheet('settings', railOpts(o)).replace(' hidden>', '>') : ''}</div>`;
+  const r = rail('settings', railOpts(o));
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+/* Whether the Contents carries the sub-list at all is the open question (D21):
+   `o.subnav` false draws the flat Contents lane 2 already has. */
+function railOpts(o) {
+  /* No subHead: the parent row one line above already says "Settings", and a
+     heading that repeats the word directly beneath it is furniture. The wiki
+     needs one because its parent row is a group, not the article. */
+  return Object.assign({}, o, o.subnav === false ? {} : { sub: SUB, subActive: o.set });
+}
+/* The back bar, drawn above a section's document. The other half of D21. */
+function backBar() {
+  return `<div class="leafbar"><button type="button" class="btn btn--ghost btn--sm leafbar__back">&lsaquo; Settings</button></div>`;
+}
+/* Every section document opens the same way, so the nine feel like one page
+   rather than nine pages that happen to be adjacent. */
+function setDoc(key, lead, body, o) {
+  const s = SET.find(x => x[0] === key);
+  const name = s[1].replace(/&amp;/g, '&');
+  return `<div class="doc">
+    ${o && o.back ? backBar() : ''}
+    <span class="label">Settings &middot; ${name}</span>
+    <h1>${s[1]}</h1>
+    ${lead ? `<p class="doc__lead">${lead}</p>` : ''}
+    ${body}
+  </div>`;
+}
+const SECTIONS = [];
+
+/* â•â• CAMP-10 Â· Invites & joining â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* A link row. `dead` carries the reason it no longer works, and a dead row is
+   dimmed rather than removed -- a GM needs to see that the link they pasted in
+   a Discord message two weeks ago is the one that stopped working. */
+function linkRow(o) {
+  const dead = !!o.dead;
+  return `<li class="ilink ${dead ? 'ilink--dead' : ''}">
+    <div class="ilink__main">
+      <div class="ilink__top"><span class="ilink__label">${esc(o.label)}</span>
+        ${dead ? `<span class="chip">${esc(o.dead)}</span>` : ''}</div>
+      <div class="ilink__meta">${dead ? '' : `<em>${esc(o.expires)}</em> &middot; `}${esc(o.used)}</div>
+      <div class="ilink__url"><code>${esc(o.url)}</code></div>
+    </div>
+    <div class="ilink__acts">
+      ${dead
+        ? `<button type="button" class="btn btn--ghost btn--sm">Remove</button>`
+        : `<button type="button" class="btn btn--sm">${o.copied ? `${ic('good')} Copied` : 'Copy'}</button>
+           <button type="button" class="btn btn--ghost btn--sm">Revoke</button>`}
+    </div>
+  </li>`;
+}
+function invitesDoc(o) {
+  o = o || {};
+  const links = o.empty ? [] : [
+    { label: 'Autumn table', expires: 'expires in 6 days', used: '2 of 10 used', url: 'questboard.example/j/7qK2vR', copied: o.copied },
+    { label: 'For Ade', expires: 'never expires', used: '1 used \u00b7 no limit', url: 'questboard.example/j/mW4dLp' },
+    { label: 'Summer one-shot', dead: 'Expired', used: '3 of 5 used', url: 'questboard.example/j/aB8xQz' },
+    { label: 'Posted in #lfg', dead: 'Used up', used: '5 of 5 used', url: 'questboard.example/j/Ht1nCe' },
+  ];
+  return setDoc('invites',
+    'Anyone with a working link can join. You decide whether they wait for you first.',
+    `<section class="sec sec--first">
+      <div class="tog"><div class="tog__body"><b>New members need my approval</b>
+        <span class="form__hint">They wait in the member list until you say yes, and see nothing in the campaign meanwhile.</span>
+        ${o.waiting ? `<a class="tog__link" href="#">${ic('needs-you')} 2 people are waiting now</a>` : ''}</div>
+        <button type="button" class="tog__sw" aria-pressed="${o.waiting ? 'true' : 'false'}" aria-label="New members need my approval"></button></div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('invite')} Links</h2>
+      ${links.length
+        ? `<ul class="ilinks">${links.map(linkRow).join('')}</ul>`
+        : `<p class="muted" style="max-width: 60ch">No invite links yet. Make one and send it to whoever you want at the table \u2014 they do not need an account first.</p>`}
+    </section>
+
+    <section class="sec">
+      <h2>${ic('add')} A new link</h2>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="il">What it is for <span class="faint" style="font-weight: 400">\u00b7 optional</span></label>
+          <input class="field" id="il" placeholder="Autumn table">
+          <div class="form__hint">Only you see this. It is how you tell two links apart later.</div></div>
+        <div class="form__two">
+          <div class="form__row"><span class="form__lab">Stops working after</span>
+            <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">1 day</button><button type="button" class="btn btn--sm" aria-pressed="true">7 days</button><button type="button" class="btn btn--sm" aria-pressed="false">30 days</button><button type="button" class="btn btn--sm" aria-pressed="false">Never</button></div></div>
+          <div class="form__row"><span class="form__lab">Can be used</span>
+            <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Once</button><button type="button" class="btn btn--sm" aria-pressed="true">5 times</button><button type="button" class="btn btn--sm" aria-pressed="false">10 times</button><button type="button" class="btn btn--sm" aria-pressed="false">Any number</button></div></div>
+        </div>
+        <div class="form__acts"><button type="button" class="btn btn--primary">${o.busy ? 'Creating\u2026' : 'Make the link'}</button></div>
+      </form>
+    </section>`, o);
+}
+
+/* â•â• CAMP-11 Â· Ownership â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+function ownershipDoc(o) {
+  o = o || {};
+  return setDoc('ownership',
+    'The owner is responsible for the campaign. It is not the same thing as running the table \u2014 you can own a campaign you play in.',
+    `<section class="sec sec--first">
+      <h2>${ic('owner')} As it stands</h2>
+      <dl class="kv">
+        <dt>Owned by</dt><dd><b>${esc(QB.gm.name)}</b> \u2014 you</dd>
+        <dt>Run by</dt><dd>${esc(QB.gm.name)} (you)</dd>
+        <dt>Members</dt><dd>${QB.campaign.members}</dd>
+      </dl>
+      <p class="form__hint" style="margin-top: var(--sp-3)">Who runs the table is set beside each person on
+        <a href="#">Members &amp; characters</a>, where the rest of what you can do to someone already is.</p>
+    </section>
+
+    ${o.pending ? `<section class="sec">
+      <h2>${ic('clock')} An offer is out</h2>
+      <div class="banner banner--quiet">${ic('clock')}<span class="banner__body">
+        <span class="banner__t">You have offered the campaign to Tom\u00e1s</span>
+        <span class="banner__d">Nothing changes until he accepts. The offer runs out on 24 September.</span></span>
+        <span class="banner__acts"><button type="button" class="btn btn--sm">Cancel the offer</button></span></div>
+    </section>` : `<section class="sec">
+      <h2>${ic('members')} Hand it on</h2>
+      <p class="muted" style="max-width: 62ch">The person you choose gets an offer and has seven days to take it.
+        Nothing changes until they do. Afterwards they can archive, delete and export the campaign, and you cannot
+        \u2014 everything else you do here stays the same.</p>
+      <form class="form" style="margin-top: var(--sp-4)" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="ow">Offer it to</label>
+          <select class="field" id="ow" style="max-width: 24rem" ${o.alone ? 'disabled' : ''}>
+            ${o.alone ? '<option>Nobody else is in this campaign yet</option>' : QB.party.map(p => `<option>${esc(p.player)}</option>`).join('')}
+          </select>
+          ${o.alone ? `<div class="form__hint">${ic('warning')} Add someone to the campaign first. There is nobody to offer it to.</div>` : ''}</div>
+        <div class="form__acts"><button type="button" class="btn btn--primary" ${o.alone ? 'disabled style="opacity: .5"' : ''}>${o.busy ? 'Offering\u2026' : 'Offer ownership'}</button></div>
+      </form>
+    </section>`}`, o);
+}
+
+/* â•â• CAMP-13 Â· Recording, retention & AI â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* `title` is markup, and the switch needs the same words as plain text. Tags
+   come out, and named entities have to be resolved rather than escaped -- an
+   aria-label of "&ldquo;" is read aloud as "ampersand ldquo semicolon", which
+   is invisible on screen and is the whole of the label for anyone listening. */
+const ENTS = { amp: '&', lt: '<', gt: '>', ldquo: '“', rdquo: '”', rsquo: '’', mdash: '—', hellip: '…', nbsp: ' ' };
+function plain(markup) {
+  return markup.replace(/<[^>]+>/g, '').replace(/&([a-z]+);/gi, (m, n) => (n.toLowerCase() in ENTS ? ENTS[n.toLowerCase()] : m));
+}
+function tog(title, hint, on, note) {
+  return `<div class="tog"><div class="tog__body"><b>${title}</b>
+    ${hint ? `<span class="form__hint">${hint}</span>` : ''}
+    ${note ? `<span class="form__hint">${ic('warning')} ${note}</span>` : ''}</div>
+    <button type="button" class="tog__sw" aria-pressed="${on ? 'true' : 'false'}" aria-label="${esc(plain(title))}"></button></div>`;
+}
+/* The AI side is its own animal: operator-grade fields -- endpoints, keys,
+   context windows -- sitting in the same document as "email everyone a recap".
+   Drawn inside its own panel so the eye can skip the whole thing, because most
+   GMs never touch it and the ones who do are doing something else entirely. */
+function aiPanel(state) {
+  if (state === 'off') {
+    /* D25. CA-076 removes this panel outright when the instance switch is off,
+       while the model keeps every override and restores it if the switch comes
+       back. A GM sees an empty space where their configuration was. */
+    return `<div class="panel panel--muted">
+      <div class="spread" style="align-items: flex-start"><h3 style="margin: 0">${ic('lock')} Your own AI providers</h3>
+        <span class="chip">Turned off for this instance</span></div>
+      <p class="muted" style="max-width: 64ch; margin-top: var(--sp-3)">An administrator has turned per-campaign AI
+        providers off, so this campaign is using the instance&rsquo;s models. <b>What you set is still stored</b> &mdash;
+        your address, your model and your key are untouched, and they apply again the moment that switch goes back on.
+        Nothing has been lost.</p>
+      <dl class="kv" style="margin-top: var(--sp-4)">
+        <dt>Your summariser</dt><dd class="faint">llama.cpp &middot; <code>qwen3.5-32b</code> &mdash; not in use</dd>
+        <dt>Your transcriber</dt><dd class="faint">Nothing set &mdash; it was using the instance&rsquo;s anyway</dd>
+      </dl>
+    </div>`;
+  }
+  return `<div class="panel">
+    <h3 style="margin: 0">${ic('record')} Your own AI providers</h3>
+    <p class="muted" style="max-width: 64ch; margin-top: var(--sp-2)">Leave these alone and this campaign uses the
+      instance&rsquo;s models. Fill them in and it uses yours &mdash; and the bill is yours too. The two halves are
+      separate: your own summariser and the instance&rsquo;s transcriber is an ordinary way to set this up.</p>
+
+    <div class="aisec">
+      <div class="spread"><h4>Summaries, recaps and wiki drafts</h4><span class="chip chip--on">This campaign&rsquo;s own</span></div>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="lu">Where it runs</label>
+          <input class="field" id="lu" value="http://10.3.0.28:8090/v1">
+          <div class="form__hint">Clear it to go back to the instance&rsquo;s.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="lm">Model</label><input class="field" id="lm" value="qwen3.5-32b"></div>
+          <div class="form__row"><label class="form__lab" for="lp">Kind of server</label>
+            <select class="field" id="lp"><option>Work it out from the address</option><option selected>llama.cpp</option><option>Ollama</option><option>OpenAI-compatible</option></select></div>
+        </div>
+        <div class="form__row"><label class="form__lab" for="lk">Key</label>
+          <input class="field" id="lk" type="password" value="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;">
+          <div class="form__hint">${ic('lock')} A key is set. It is never shown again, and nobody else can read it &mdash; not another member, not an administrator.</div>
+          <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div></div>
+        <div class="form__row"><label class="form__lab" for="lc">How much it can read at once</label>
+          <input class="field" id="lc" value="32768" style="max-width: 12rem">
+          <div class="form__hint">Tokens. On llama.cpp this is <code>--ctx-size</code> divided by <code>--parallel</code>,
+            not <code>--ctx-size</code> itself &mdash; the commonest reason a long session comes back cut short.</div></div>
+        <div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button>
+          <span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered in 240&nbsp;ms &middot; llama.cpp &middot; does everything this campaign asks of it</span></div>
+      </form>
+    </div>
+
+    <div class="aisec">
+      <div class="spread"><h4>Turning speech into text</h4><span class="chip">The instance&rsquo;s</span></div>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="au">Where it runs</label>
+          <input class="field" id="au" placeholder="Using the instance&rsquo;s">
+          <div class="form__hint">${ic('warning')} <b>Every recording this campaign makes is uploaded to this address.</b>
+            Your players&rsquo; voices go wherever you point it. Left blank, they go to the instance&rsquo;s transcriber instead.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="am">Model</label><input class="field" id="am" placeholder="Using the instance&rsquo;s"></div>
+          <div class="form__row"><label class="form__lab" for="ap">Kind of server</label>
+            <select class="field" id="ap"><option>Work it out from the address</option><option>Whisper</option><option>OpenAI-compatible</option></select></div>
+        </div>
+        <div class="form__row"><label class="form__lab" for="ak">Key</label>
+          <input class="field" id="ak" type="password" placeholder="No key set">
+          <div class="form__hint">${ic('lock')} Never shown again once saved.</div></div>
+      </form>
+    </div>
+
+    <div class="form__acts" style="margin-top: var(--sp-4)">
+      <button type="button" class="btn btn--primary">Save</button>
+      <button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto">Clear both and use the instance&rsquo;s</button>
+    </div>
+  </div>`;
+}
+function recordingDoc(o) {
+  o = o || {};
+  return setDoc('recording',
+    'What the bot records, what gets made from it afterwards, and how long any of it is kept.',
+    `<section class="sec sec--first">
+      <h2>${ic('recap')} After a session</h2>
+      ${tog('Write a journal entry', 'From the transcript, once you have approved the summary. Needs the bot and a summariser.', true)}
+      ${tog('Email everyone a recap', 'Reaches only the people who have also asked for recap emails in their own settings.', true)}
+      ${tog('Open the next session with &ldquo;previously on&rdquo;', 'Skipped until a session has been approved, so the first one never opens with a blank.', true)}
+      ${tog('Players can add loot and XP', 'Each of them can only change their own entries. Yours stay yours.', true)}
+      <div class="form__row" style="margin-top: var(--sp-4)">
+        <span class="form__lab">Who was there</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Suggest it to me</button><button type="button" class="btn btn--sm" aria-pressed="false">Fill it in</button><button type="button" class="btn btn--sm" aria-pressed="false">Leave it alone</button></div>
+        <div class="form__hint">Worked out from who spoke. &ldquo;Fill it in&rdquo; never overwrites attendance you set yourself.</div>
+      </div>
+      <div class="form__two" style="margin-top: var(--sp-4)">
+        <div class="form__row"><label class="form__lab" for="sl">Spoken at the table</label>
+          <select class="field" id="sl"><option>Work it out</option><option selected>English</option><option>Fran&ccedil;ais</option><option>Deutsch</option></select>
+          <div class="form__hint">Working it out goes wrong on short sessions. Say so if you know.</div></div>
+        <div class="form__row"><label class="form__lab" for="mq">Quotes kept per session</label>
+          <input class="field" id="mq" value="8" style="max-width: 8rem">
+          <div class="form__hint">Up to 20. Zero turns quotes off.</div></div>
+      </div>
+      ${tog('Put one in the Discord recap', 'The best-scoring quote from the session, posted alongside it.', true)}
+    </section>
+
+    <section class="sec">
+      <h2>${ic('clock')} How long it is kept</h2>
+      <div class="ret">
+        <div class="ret__h"><b>Recordings</b><span class="faint">the audio itself</span></div>
+        <div class="row-wrap pick">
+          <button type="button" class="btn btn--sm" aria-pressed="false">The instance&rsquo;s</button>
+          <button type="button" class="btn btn--sm" aria-pressed="false">Bin it once transcribed</button>
+          <button type="button" class="btn btn--sm" aria-pressed="true">Keep for</button>
+          <input class="field" value="90" style="max-width: 5.5rem" aria-label="Days to keep recordings"><span class="faint">days</span>
+        </div>
+        <div class="form__hint">This instance keeps recordings <b>30 days</b>, and lets a campaign go up to <b>180</b>.
+          Audio that goes spends a week in a bin first, and you are told three days before it goes for good.</div>
+      </div>
+      <div class="ret">
+        <div class="ret__h"><b>Transcripts</b><span class="faint">the words</span></div>
+        <div class="row-wrap pick">
+          <button type="button" class="btn btn--sm" aria-pressed="false">The instance&rsquo;s</button>
+          <button type="button" class="btn btn--sm" aria-pressed="true">Keep them</button>
+          <button type="button" class="btn btn--sm" aria-pressed="false">Keep for</button>
+          <input class="field" value="" style="max-width: 5.5rem" aria-label="Months to keep transcripts" disabled><span class="faint">months</span>
+        </div>
+        <div class="form__hint">This instance keeps transcripts <b>for good</b>, and sets no limit.
+          ${ic('warning')} There is no bin behind a deleted transcript, the way there is for audio.</div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('settings')} The models that do the work</h2>
+      ${aiPanel(o.ai || 'own')}
+    </section>`, o);
+}
+/* IS-313 / D12: the confirmation this setting has never had. A consequence, a
+   count, and a way to take a copy -- the same three parts as the delete modal,
+   without its typed name. This destroys records; it does not destroy the
+   campaign, and the typed-name tier is for the thing itself going. */
+function retentionConfirm() {
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Keep transcripts for 3 months?</h3>
+    <p style="margin: 0"><b>Eight sessions have transcripts older than that</b> &mdash; Sessions&nbsp;1 to&nbsp;8, March
+      to June, including <i>The Amberwake Accord</i>. They go the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0"><b class="modal__danger">A deleted transcript is gone.</b> There is no bin behind
+      it the way there is for a recording &mdash; and for six of these eight the audio has already been binned, so the
+      transcript is the only record left of what was said.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
+      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Keep for 3 months</button></div>
+  </div></div>`;
+}
+
+/* â•â• CAMP-14 Â· Wiki â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* Two rows, both unbuilt, and one of those the catalogue itself flags as
+   speculative and says not to over-build. So: the four-option setting, drawn
+   properly, and nothing else. */
+function wikiDoc(o) {
+  const opts = [
+    ['Only me', 'Players read the wiki. Nobody but you writes in it.'],
+    ['Players write their own pages', 'Their character, their notes, anything they made. Everything else is yours. This is how it works today.'],
+    ['Players write anything', 'Any member can edit any page. Every change is kept, so nothing is lost to a bad edit.'],
+    ['Players suggest, I decide', 'They write, you see it in Suggested wiki updates, nothing changes until you accept it.'],
+  ];
+  return setDoc('cwiki',
+    'One setting, and it governs the whole wiki &mdash; every article, for every member.',
+    `<section class="sec sec--first">
+      <fieldset class="choices">
+        <legend class="form__lab">Who may edit</legend>
+        ${opts.map(([t, d], i) => `<label class="choice ${i === 1 ? 'choice--on' : ''}">
+          <input type="radio" name="wikiperm" ${i === 1 ? 'checked' : ''}>
+          <span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span>
+        </label>`).join('')}
+      </fieldset>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </section>`, o);
+}
+
+/* â•â• CAMP-15 Â· Content packs â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+function packRow(p) {
+  /* What you can do to a pack depends on what state it is in, and the two that
+     are not "in use" can do almost nothing. Turning off a pack that would not
+     load is meaningless, and exporting one that has not finished reading is
+     exporting nothing -- so neither control is drawn rather than drawn and
+     then refused. */
+  const settled = p.state !== 'loading' && p.state !== 'failed';
+  return `<li class="pk ${p.state === 'disabled' ? 'pk--off' : ''}">
+    <div class="pk__main">
+      <div class="pk__top"><span class="pk__name">${esc(p.name)}</span><span class="faint">${esc(p.ver)}</span>
+        <span class="chip ${p.chip || ''}">${esc(p.badge)}</span></div>
+      <div class="pk__meta">${esc(p.what)}</div>
+      ${p.detail ? `<div class="pk__detail ${p.bad ? 'pk__detail--bad' : ''}">${p.detail}</div>` : ''}
+      ${p.lic ? `<div class="pk__lic">${p.lic}</div>` : ''}
+      <div class="pk__by">Loaded by ${esc(p.by)}, ${esc(p.on)}</div>
+    </div>
+    <div class="pk__acts">
+      ${p.admin && settled ? `<button type="button" class="btn btn--ghost btn--sm">${p.state === 'disabled' ? 'Turn on' : 'Turn off'}</button>` : ''}
+      ${settled && p.exportable !== false ? `<button type="button" class="btn btn--ghost btn--sm">Export</button>` : ''}
+      <button type="button" class="btn btn--ghost btn--sm">${p.state === 'loading' ? 'Stop' : 'Remove'}</button>
+    </div>
+  </li>`;
+}
+function packsDoc(o) {
+  o = o || {};
+  const admin = !!o.admin;
+  const packs = o.empty ? [] : [
+    { name: 'Tidewater Bestiary', ver: 'v2.1', badge: 'In use', chip: 'chip--on', admin,
+      what: 'Pathfinder 2e Â· 214 creatures, 40 hazards',
+      lic: `${ic('good')} <b>CC BY 4.0</b> &middot; <a href="#">terms</a> &middot; <button type="button" class="linkish">what that means</button>`,
+      by: 'Dana', on: '2 August' },
+    { name: 'Amberwake house rules', ver: 'v1.0', badge: 'In use', chip: 'chip--on', admin,
+      what: 'Pathfinder 2e Â· 18 rules, 6 conditions',
+      lic: `${ic('warning')} <b>No licence given</b> &mdash; nothing in this pack can be exported.`,
+      by: 'Dana', on: '14 August', exportable: false },
+    { name: 'Sallow Reach gazetteer', ver: 'v0.3', badge: 'Loading', chip: 'chip--warn', state: 'loading', admin,
+      what: 'Pathfinder 2e Â· reading the file',
+      detail: `<span class="spin" aria-hidden="true"></span> Running for 1 min 40 s. You can leave this page; it carries on.`,
+      lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
+    { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin, bad: true,
+      what: 'Unknown system Â· nothing imported',
+      detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+      lic: null, by: 'Dana', on: '1 September', exportable: false },
+    ...(admin ? [{ name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', admin, state: 'disabled',
+      what: 'Pathfinder 2e Â· 600 spells',
+      detail: `Turned off by an administrator: &ldquo;Rightsholder asked us to, 12 Sept.&rdquo;`,
+      lic: `${ic('good')} <b>OGL 1.0a</b> &middot; <a href="#">terms</a>`, by: 'Dana', on: '20 July' }] : []),
+  ];
+  return setDoc('packs',
+    'Rules and bestiary content for this campaign alone. Only you can see it, unless you say otherwise.',
+    `<section class="sec sec--first">
+      <h2>${ic('rules')} Loaded here</h2>
+      ${packs.length
+        ? `<ul class="pks">${packs.map(packRow).join('')}</ul>`
+        : `<p class="muted" style="max-width: 60ch">Nothing loaded yet. A pack is a file of rules, monsters or items
+           that the wiki and the table can then look things up in.</p>`}
+      ${admin ? '' : `<p class="form__hint" style="margin-top: var(--sp-3)">Turning a pack off, rather than removing it,
+        is an administrator&rsquo;s job.</p>`}
+    </section>
+
+    <section class="sec">
+      <h2>${ic('add')} Load one</h2>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><span class="form__lab">From</span>
+          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">A file</button><button type="button" class="btn btn--sm" aria-pressed="false">A web address</button></div></div>
+        <div class="form__row"><label class="form__lab" for="pf">The file</label>
+          <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
+          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="ps">Game system</label>
+            <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
+          <div class="form__row"><label class="form__lab" for="pfm">Format</label>
+            <select class="field" id="pfm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
+        </div>
+        <div class="form__row"><span class="form__lab">Who can look things up in it</span>
+          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
+          <div class="form__hint">A campaign pack is yours alone unless you change this. It also wins over an instance-wide pack when both have something by the same name.</div></div>
+
+        <div class="affirm">
+          <label class="choice"><input type="checkbox">
+            <span class="choice__body"><span class="choice__t">I have the right to load this</span>
+            <span class="choice__d">I own this content, or its licence lets me use it here. Quest Board records that I
+              said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
+        </div>
+        <div class="form__acts"><button type="button" class="btn btn--primary">${o.busy ? 'Loading&hellip;' : 'Load the pack'}</button></div>
+      </form>
+    </section>`, o);
+}
+
+/* â•â• CAMP-16 Â· Foundry â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* Nothing exists today: four planned rows and no code at all. Drawn as it
+   would be once #5 and #6 land, because the Settings index already promises
+   the door and a reviewer will open it. */
+function foundryDoc(o) {
+  o = o || {};
+  return setDoc('foundry',
+    'If you run a Foundry server, Quest Board can talk to it &mdash; so a monster you look up here is the one on the map there.',
+    `<section class="sec sec--first">
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="fu">Your Foundry</label>
+          <input class="field" id="fu" value="${o.blank ? '' : 'https://foundry.amberwake.example'}" placeholder="https://foundry.example.com">
+          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Quest Board runs, which is not always the same as from your desk.</div></div>
+        <div class="form__row"><label class="form__lab" for="fk">Key</label>
+          <input class="field" id="fk" type="password" value="${o.blank ? '' : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;'}" placeholder="No key set">
+          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Quest Board module.' : 'A key is set. It is never shown again â€” replace it or remove it, but you cannot read it back.'}</div>
+          ${o.blank ? '' : `<div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`}</div>
+        <div class="form__row"><label class="form__lab" for="fs">System over there</label>
+          <select class="field" id="fs" style="max-width: 24rem"><option selected>Pathfinder 2e (pf2e)</option><option>D&amp;D 5e (dnd5e)</option></select>
+          <div class="form__hint">Guessed from this campaign&rsquo;s game system. Change it if your Foundry world uses another.</div></div>
+        <div class="row-wrap">
+          <button type="button" class="btn btn--sm">Test it</button>
+          ${o.fail
+            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Quest Board module&rsquo;s key and not a user&rsquo;s.</span>`
+            : o.blank ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered Â· Foundry v12 Â· world &ldquo;Amberwake&rdquo; Â· pf2e</span>`}
+        </div>
+        <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+      </form>
+    </section>`, o);
+}
+
+/* â•â• CAMP-17 Â· Archive, export, clone & delete â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+function archiveDoc(o) {
+  o = o || {};
+  return setDoc('archive',
+    'Take a copy of the campaign, put it away, start another one from it, or end it.',
+    `<section class="sec sec--first">
+      <h2>${ic('lore')} A copy of everything</h2>
+      <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
+        and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
+      <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
+        is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('campaigns')} Start another one from this</h2>
+      <p class="muted" style="max-width: 62ch">A new campaign with the same world and the same settings, and none of
+        what happened. No sessions, no transcripts, no votes, no attendance.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Make a copy&hellip;</button></div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('shelf')} Put it away</h2>
+      <p class="muted" style="max-width: 62ch">Archiving moves the campaign out of everyone&rsquo;s active list and stops
+        its reminders. Nothing is deleted, everyone keeps their access, and you can bring it back whenever you like.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Archive it</button></div>
+    </section>
+
+    <section class="sec sec--danger">
+      <h2>${ic('warning')} End it</h2>
+      <p class="muted" style="max-width: 62ch">Deleting takes the campaign and everything in it. If you are not sure,
+        archive it instead &mdash; that is reversible and this is not.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn btn--danger">Delete the campaign&hellip;</button></div>
+    </section>`, o);
+}
+/* The typed-name tier from D12 -- the same one CAMP-8 uses for erasing a
+   member's recordings. Drawn with the export inside it, because the moment
+   someone is about to lose six months of play is the only moment the offer of
+   a copy is actually useful. */
+function deleteModal() {
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Delete ${esc(QB.campaign.name)}?</h3>
+    <p style="margin: 0">This takes all fourteen sessions with it, and their recordings, transcripts and summaries;
+      every wiki article; every note; every loot and XP entry; and the campaign itself. The five people in it lose
+      access to all of it.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>You have 30 days to change your mind.</b> Until then it sits in your deleted
+      campaigns, and you can put it back. After that it is gone for good.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">One file with everything in it.</span></div>
+      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+    </div>
+    <div class="form__row"><label class="form__lab" for="dn">Type <b>${esc(QB.campaign.name)}</b> to be sure</label>
+      <input class="field" id="dn" placeholder="${esc(QB.campaign.name)}"></div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--danger" disabled style="opacity: .5">Delete it</button></div>
+  </div></div>`;
+}
+/* IS-226's checkbox tree. The default is everything the world needs and
+   nothing that happened in it, which is what "start another one from this"
+   means -- so the tree opens with the answer already right for most people. */
+function cloneModal() {
+  const groups = [
+    ['People', 24, 'on'], ['Places', 31, 'on'], ['Groups', 9, 'on'], ['Things', 46, 'part'],
+    ['Quests', 12, 'off'], ['Events', 58, 'off'], ['Handouts', 7, 'part'],
+  ];
+  return `<div class="panelbed panelbed--pad"><div class="modal modal--wide">
+    <h3>Start a campaign from ${esc(QB.campaign.name)}</h3>
+    <div class="form__row"><label class="form__lab" for="cn">Call it</label>
+      <input class="field" id="cn" value="The Amberwake Accord (2)"></div>
+    <div class="tog"><div class="tog__body"><b>Bring the same people</b>
+      <span class="form__hint">The five of them join without needing an invite. Their characters do not come.</span></div>
+      <button type="button" class="tog__sw" aria-pressed="true" aria-label="Bring the same people"></button></div>
+    <div class="form__row" style="margin-top: var(--sp-3)">
+      <span class="form__lab">Wiki articles to bring</span>
+      <div class="form__hint" style="margin-bottom: var(--sp-2)">The world, usually &mdash; not what happened in it.</div>
+      <ul class="tree">
+        ${groups.map(([n, c, s]) => `<li class="tree__row"><span class="tri tri--${s}" aria-hidden="true"></span>
+          <span class="tree__n">${n}</span><span class="tree__c">${s === 'part' ? `some of ${c}` : s === 'off' ? `none of ${c}` : c}</span>
+          <button type="button" class="linkish">${s === 'part' ? 'choose' : 'choose'}</button></li>`).join('')}
+      </ul>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Make the campaign</button></div>
+  </div></div>`;
+}
+
+/* â•â• CAMP-9 Â· General, finished â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+/* Lane 2 drew this at about thirteen of its eighteen rows. Missing were the
+   registry-match nudge (CA-018), the whole stat-conversion panel that D5 put
+   here (CA-099, CA-100, CA-101), and the blank-timezone warning. */
+function generalDoc(o) {
+  o = o || {};
+  return setDoc('general',
+    'Every member can read these. You are the only one who can change them.',
+    `<form class="form" onsubmit="return false">
+      <div class="form__row"><label class="form__lab" for="gn">Name</label><input class="field" id="gn" value="${esc(QB.campaign.name)}"></div>
+      <div class="form__row"><label class="form__lab" for="gs">Game system</label>
+        ${o.unlinked
+          ? `<input class="field" id="gs" value="Pathfinder 2nd ed.">
+             <div class="nudge">${ic('rules')}<div><b>This looks like Pathfinder 2e.</b>
+               <span class="form__hint">Linking it lets stat blocks and conditions be looked up at the table, and lets
+                 anything written for another system be converted.</span></div>
+               <div class="row-wrap"><button type="button" class="btn btn--sm btn--primary">Link it</button><button type="button" class="btn btn--ghost btn--sm">No thanks</button></div></div>`
+          : `<select class="field" id="gs"><option selected>Pathfinder 2e</option><option>Free text / other</option></select>
+             <div class="form__hint">${ic('good')} Linked to the rules registry, so stat blocks and conditions can be looked up at the table.</div>`}</div>
+      <div class="form__row"><label class="form__lab" for="gd">What it is about</label>
+        <textarea class="field" id="gd">${esc(QB.campaign.blurb)}</textarea></div>
+      <div class="form__row"><label class="form__lab" for="gtz">The campaign&rsquo;s timezone</label>
+        <select class="field" id="gtz">${o.notz ? '<option selected>Not set</option>' : ''}<option ${o.notz ? '' : 'selected'}>America/Chicago &mdash; Central</option></select>
+        ${o.notz
+          ? `<div class="form__hint">${ic('warning')} <b>Nothing has a time until this is set.</b> Sessions cannot be scheduled and reminders cannot go out.</div>`
+          : `<div class="form__hint">Every time in this campaign is written in this zone first, with the reader&rsquo;s own beneath it. It is not your timezone, it is the table&rsquo;s.</div>`}</div>
+      <div class="form__row">
+        <span class="form__lab">Reminders before a session</span>
+        <div class="slots">
+          <div class="slot"><span class="slot__n">1</span><input class="field" style="max-width: 6rem" value="3" aria-label="Amount"><select class="field" style="max-width: 9rem" aria-label="Unit"><option>days</option><option>hours</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>
+          <div class="slot"><span class="slot__n">2</span><input class="field" style="max-width: 6rem" value="2" aria-label="Amount"><select class="field" style="max-width: 9rem" aria-label="Unit"><option>hours</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" style="justify-self: start; padding: 0">+ Add a third reminder</button>
+        <div class="form__hint">Up to four. They go to Discord, and by email to anyone who asked for it.</div>
+      </div>
+      <div class="form__two">
+        <div class="form__row"><label class="form__lab" for="gq">Fewest players for a session to be worth it</label><input class="field" id="gq" value="4">
+          <div class="form__hint">Below this, the session is marked at risk. Leave it blank and nothing is ever marked.</div></div>
+        <div class="form__row"><label class="form__lab" for="gv">Close a time vote after</label><input class="field" id="gv" placeholder="never">
+          <div class="form__hint">Hours. Blank means it stays open until you confirm one.</div></div>
+      </div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </form>
+
+    ${o.unlinked ? '' : `<section class="sec" style="margin-top: var(--sp-6)">
+      <h2>${ic('rules')} Written for another system</h2>
+      <p class="muted" style="max-width: 62ch">Eleven articles carry stat blocks from a system this campaign is not
+        using. Converting one writes a draft for you to read before anything changes.</p>
+      <ul class="conv">
+        ${[['Odile Marsh', 'Person'], ['The assayer&rsquo;s clerk', 'Person'], ['Marsh hound', 'Creature'],
+           ['Tidewatch surveyor', 'Creature'], ['Sallow Reach ferry', 'Thing']].map(([n, t]) =>
+          `<li class="conv__row"><span class="chip">${t}</span><span class="conv__n">${n}</span>
+           <button type="button" class="btn btn--ghost btn--sm">Convert</button></li>`).join('')}
+        <li class="conv__more"><button type="button" class="linkish">and six more</button></li>
+      </ul>
+      <p class="form__hint" style="margin-top: var(--sp-3)">You can also convert a single article from its own page, or
+        the lot of them from Prep.</p>
+    </section>`}`, o);
+}
+
+/* â•â• Moving between the nine (D21, D22) â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="nav">
+  <div class="screen__head"><span class="sid">IS-310</span><h2>Getting between nine sections, and back out</h2></div>
+  <p class="screen__cap">Lane 2 settled <b>one page of nine sections</b> and drew the index plus two of them. It never
+    drew the way back. On a desktop the Contents highlights &ldquo;Settings&rdquo; and that is the only exit; on a
+    phone there is no Contents on screen at all, and Settings has never been drawn on one.</p>
+
+  <div class="ask">
+    <p><b>Drawn both ways, for you to pick.</b> Either the Contents opens into the nine, the way it already does for a
+      wiki article&rsquo;s headings &mdash; or the document carries a back bar and the Contents stays flat.</p>
+    <p>Whichever wins, <b>each section gets its own address.</b> That is what makes it linkable, makes Back work, and
+      makes the unsaved-changes prompt fire at all: <code>SH-036</code> only triggers on a change of path, so nine
+      sections built as tabs of one page would lose an edit with the guard sitting right there.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('A Â· the Contents opens into the nine', 'Nine more rows in a rail that already has fourteen â€” but they are only there while you are in Settings, and you can see where you are without reading the page.',
+      appPage({ viewer: 'gm', set: 'invites', setName: 'Invites & joining' }, invitesDoc({ waiting: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('B Â· a back bar, and the Contents left alone', 'One line above the document. The rail stays as short as it is everywhere else, and the way out is where you are looking rather than off to the side.',
+      appPage({ viewer: 'gm', set: 'invites', setName: 'Invites & joining', subnav: false }, invitesDoc({ waiting: true, back: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">On a phone, where there is no rail</h3>
+  <p class="screen__cap">Settings has never been drawn on a phone. It matters more here than anywhere: Content packs
+    opens a file picker, and Recording is twenty-six controls.</p>
+  <div class="grid">
+    ${shot('The section itself', 'The back bar earns its place here whichever way A goes â€” there is nothing else on screen pointing out.',
+      appPage({ viewer: 'gm', phone: true, set: 'invites', setName: 'Invites & joining', where: 'Invites & joining' }, invitesDoc({ waiting: true, back: true })), 'shot--phone shot--page')}
+    ${shot('The Contents sheet, opened', 'The sub-list comes along for free â€” the sheet and the rail draw from the same Contents.',
+      appPage({ viewer: 'gm', phone: true, sheet: true, set: 'recording', setName: 'Recording, retention & AI', where: 'Recording, retention & AI' }, recordingDoc({})), 'shot--phone shot--screen')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Leaving with something unsaved</h3>
+  <p class="screen__cap">Your answer was to ask. <code>SH-036</code> already does exactly this and its words are
+    generic; here it can say what is at stake, because it knows which section you are in.</p>
+  <div class="grid">
+    ${shot('D22', 'Three buttons, not two â€” &ldquo;save and go&rdquo; is what most people actually want, and without it they have to cancel, find Save, and set off again.',
+      `<div class="panelbed panelbed--pad"><div class="modal">
+        <h3>Save your changes to Recording?</h3>
+        <p style="margin: 0">You have changed how long transcripts are kept and turned off recap emails. Leaving now
+          loses both.</p>
+        <div class="modal__acts"><button type="button" class="btn">Stay here</button>
+          <button type="button" class="btn">Leave without saving</button>
+          <button type="button" class="btn btn--primary">Save and leave</button></div>
+      </div></div>`)}
+  </div>
+</section>`);
+
+/* â•â• CAMP-10 â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="camp10">
+  <div class="screen__head"><span class="sid">CAMP-10</span><h2>Invites &amp; joining</h2></div>
+  <p class="screen__cap">Eight features, and a boundary question. Today this panel lives on the member list and
+    expands in place. The Settings index puts it behind a door a player cannot open &mdash; while CAMP-8&rsquo;s
+    primary button is still <b>Invite players</b>.</p>
+
+  <div class="ask">
+    <p><b>Decided: it splits.</b> Getting a link &mdash; the common act, done to paste into Discord &mdash; stays on
+      Members, in the compact one-link-and-Copy form <code>CA-225</code> already describes. Managing the set of them
+      lives here. Moving the whole panel into Settings would have put a one-tap act behind a page most of the campaign
+      cannot reach.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('The section', 'Four links, two of them no longer working. A dead row is dimmed and keeps its reason â€” a GM needs to recognise the link they pasted somewhere a fortnight ago as the one that stopped.',
+      appPage({ viewer: 'gm', set: 'invites', setName: 'Invites & joining' }, invitesDoc({ waiting: true, copied: false })), 'shot--page')}
+  </div>
+
+  <div class="found">
+    <p><b>The toggle is here and the queue it fills is on another page.</b> &ldquo;New members need my approval&rdquo;
+      decides whether a link-join waits; the waiting list (<code>CA-032</code>) is on Members. Turn the toggle on with
+      three people already queued and nothing here says so. The drawing carries the count, and it is a link.</p>
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Two tiers, where today there is one and a half</h3>
+  <p class="screen__cap">The catalogue flags this itself: <b>Revoke</b> asks and <b>Remove</b> does not, though both
+    permanently take a link away. Under <code>D12</code> they are genuinely different, and the difference is not
+    which is scarier &mdash; it is whether anyone is holding the link.</p>
+  <div class="grid grid--pair">
+    ${shot('Revoke a working link', 'Somebody may have this open right now. It states the consequence, which is D12â€™s middle tier.',
+      `<div class="panelbed panelbed--pad"><div class="modal">
+        <h3>Stop &ldquo;Autumn table&rdquo; working?</h3>
+        <p style="margin: 0">Anyone who still has this link will not be able to join with it, including the two people
+          it has already let in â€” they stay, this only stops new ones. You cannot turn it back on; make a new link
+          instead.</p>
+        <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+          <button type="button" class="btn btn--primary">Stop it working</button></div>
+      </div></div>`)}
+    ${shot('Remove a dead one', 'It already does nothing. D12â€™s third tier: no question, and an undo.',
+      `<div class="panelbed panelbed--pad"><div class="under" style="padding: 0 0 var(--sp-4)">&hellip; the row goes, and:</div>
+      <div class="banner banner--quiet">${ic('good')}<span class="banner__body"><span class="banner__t">Removed &ldquo;Summer one-shot&rdquo;</span><span class="banner__d">It had expired and was not letting anyone in.</span></span><span class="banner__acts"><button type="button" class="btn btn--sm">Undo</button></span></div></div>`)}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Copying, and the first link</h3>
+  <div class="grid grid--wide">
+    ${shot('Copied', 'Two seconds, then back. If the browser refuses the clipboard the link simply becomes selectable text â€” silently, which is worth keeping: nobody wants an error for something they can just as well do by hand.',
+      appPage({ viewer: 'gm', set: 'invites', setName: 'Invites & joining' }, invitesDoc({ copied: true })), 'shot--page')}
+    ${shot('Nothing yet', 'A new campaign, which is the state every campaign starts in.',
+      appPage({ viewer: 'gm', set: 'invites', setName: 'Invites & joining' }, invitesDoc({ empty: true })), 'shot--page')}
+  </div>
+</section>`);
+
+/* â•â• CAMP-11 â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="camp11">
+  <div class="screen__head"><span class="sid">CAMP-11</span><h2>Ownership</h2></div>
+  <p class="screen__cap">The smallest section: <b>one built feature and one planned one</b>. It was called
+    &ldquo;Ownership &amp; GMs&rdquo; and held no GM controls at all &mdash; Make GM, Remove GM, the owner badge and
+    even the transfer button all live on Members, on the row of the person they affect.</p>
+
+  <div class="ask">
+    <p><b>Decided: it is &ldquo;Ownership&rdquo;, and the role controls stay where they are.</b> Changing what someone
+      is belongs next to their name, not in a cupboard on the other side of the app. What is left here is the transfer
+      itself and a plain statement of who holds what &mdash; which is worth a page, because ownership is the one thing
+      about a campaign nobody can see from anywhere else.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('The section', 'Ownership and running the table are different things, so the page says both in the same breath rather than making you infer it.',
+      appPage({ viewer: 'gm', set: 'ownership', setName: 'Ownership' }, ownershipDoc({})), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('An offer already out', 'The form goes while an offer is live â€” there is nothing useful to do until it is answered or cancelled.',
+      appPage({ viewer: 'gm', set: 'ownership', setName: 'Ownership' }, ownershipDoc({ pending: true })), 'shot--page')}
+    ${shot('Nobody to give it to', 'A campaign of one. The control says why rather than sitting there greyed and silent.',
+      appPage({ viewer: 'gm', set: 'ownership', setName: 'Ownership' }, ownershipDoc({ alone: true })), 'shot--page')}
+  </div>
+</section>`);
+
+/* â•â• CAMP-13 â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="camp13">
+  <div class="screen__head"><span class="sid">CAMP-13</span><h2>Recording, retention &amp; AI</h2></div>
+  <p class="screen__cap">Twenty-six features, the largest section, and really <b>three unrelated things</b>: what gets
+    made after a session, how long any of it is kept, and which models do the work. The third is operator-grade
+    &mdash; endpoints, keys, context windows &mdash; in the same list as &ldquo;email everyone a recap&rdquo;. It is
+    drawn inside its own panel so the eye can skip it whole.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The section', 'Three headings, in the order a GM thinks about them: what comes out of a session, how long it lasts, and â€” only if you care â€” what made it.',
+      appPage({ viewer: 'gm', set: 'recording', setName: 'Recording, retention & AI' }, recordingDoc({})), 'shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>Retention is now two numbers, not one.</b> Today a campaign override is unbounded above &mdash; a GM can set
+      a longer retention than the instance, and the instance &ldquo;default&rdquo; is a default in name only. Your
+      answer: the admin sets a <b>default</b> and an <b>absolute cap</b>, and a campaign lands anywhere between them.
+      The form names both, so a GM can see the room they have before they use it.</p>
+  </div>
+
+  <div class="found">
+    <p><b>Shortening a retention window destroys data, and nothing asks.</b> Audio is looked after &mdash; it goes to
+      a bin, waits at least a week, and you get three days&rsquo; warning. A transcript is nulled on the next nightly
+      sweep with no bin, no grace and no warning, and under the default posture the audio is already gone, so the
+      transcript is the only record left. Filed as <b>#680</b>; here is the confirmation it has never had.</p>
+  </div>
+
+  <div class="grid grid--pair">
+    ${shot('Shortening it', 'The count is the whole of it. &ldquo;Keep for 3 months&rdquo; is abstract; &ldquo;eight sessions, including the one the campaign is named after&rdquo; is not.',
+      retentionConfirm())}
+    ${shot('When an admin turns per-campaign AI off', 'Today the panel simply vanishes and a GM reasonably concludes their configuration went with it. It did not â€” every override is kept and comes back if the switch does.',
+      `<div class="panelbed panelbed--pad">${aiPanel('off')}</div>`)}
+  </div>
+</section>`);
+
+/* â•â• CAMP-14 â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="camp14">
+  <div class="screen__head"><span class="sid">CAMP-14</span><h2>Wiki</h2></div>
+  <p class="screen__cap">Two rows, neither built, and the catalogue flags one of them &mdash; a full in-world calendar
+    &mdash; as speculative and says not to over-build it. So: the four-option setting from <b>#593</b>, drawn
+    properly, and nothing else.</p>
+  <div class="grid grid--wide">
+    ${shot('The section', 'Four options rather than a toggle, because &ldquo;players suggest, I decide&rdquo; is a different shape from more-or-less permission, and a slider cannot say it. Each says what it means for a player, not what it is called.',
+      appPage({ viewer: 'gm', set: 'cwiki', setName: 'Wiki' }, wikiDoc({})), 'shot--page')}
+  </div>
+</section>`);
+
+/* â•â• CAMP-15 â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="camp15">
+  <div class="screen__head"><span class="sid">CAMP-15</span><h2>Content packs</h2></div>
+  <p class="screen__cap">Thirty rows, and about twenty distinct controls &mdash; seven of them say &ldquo;the same as
+    the instance version, except&hellip;&rdquo;. <b>ADMIN-11 is this same component at instance scope</b>, another
+    thirty-four rows in lane 7, so what is settled here is most of that lane already.</p>
+  <div class="grid grid--wide">
+    ${shot('The section, for a GM who is also an administrator', 'Every state at once: in use, loading with its timer, refused, and one an administrator turned off with a reason attached.',
+      appPage({ viewer: 'gm', set: 'packs', setName: 'Content packs' }, packsDoc({ admin: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('The same section, for an ordinary GM', 'No turn-on and no turn-off â€” those stay an administratorâ€™s, even inside your own campaign. They are absent rather than greyed: a control you can never use is not information.',
+      appPage({ viewer: 'gm', set: 'packs', setName: 'Content packs' }, packsDoc({ admin: false })), 'shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>The licence line is load-bearing, so it is a sentence rather than a badge.</b> &ldquo;No licence given
+      &mdash; nothing in this pack can be exported&rdquo; is the only warning a GM gets before an export quietly
+      leaves things out, and it has to be readable as a consequence, not a label.</p>
+  </div>
+</section>`);
+
+/* â•â• CAMP-16 â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="camp16">
+  <div class="screen__head"><span class="sid">CAMP-16</span><h2>Foundry</h2></div>
+  <p class="screen__cap">Four planned rows and <b>no code at all</b> &mdash; #5 and #6 have not started. Drawn as it
+    would be once they land, because the Settings index already promises the door and a reviewer will open it.</p>
+  <div class="grid grid--wide">
+    ${shot('Connected', 'The test says what it found, not just that it worked â€” the version and the world, which is how you tell you have pointed it at the right server.',
+      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({})), 'shot--page')}
+    ${shot('Refused', 'An error you can act on. &ldquo;Connection failed&rdquo; would send someone to check their firewall when the address was fine.',
+      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ fail: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Nothing set up', 'What almost everyone sees, since most groups do not run Foundry.',
+      appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ blank: true })), 'shot--page')}
+  </div>
+</section>`);
+
+/* â•â• CAMP-17 â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="camp17">
+  <div class="screen__head"><span class="sid">CAMP-17</span><h2>Archive, export, clone &amp; delete</h2></div>
+  <p class="screen__cap">Four things that all end with &ldquo;&hellip;and then what?&rdquo;, ordered by how much they
+    take away. Export takes nothing, cloning takes nothing, archiving is reversible, and deleting is not.</p>
+  <div class="grid grid--wide">
+    ${shot('The section', 'Delete sits in its own band at the bottom rather than as a fourth identical row. Ordering by consequence is the only ordering that stops someone reading it as a list of equivalent options.',
+      appPage({ viewer: 'gm', set: 'archive', setName: 'Archive, export & delete' }, archiveDoc({})), 'shot--page')}
+  </div>
+
+  <div class="found">
+    <p><b>Export silently leaves things out, and only the downloaded file says so.</b> Rules records without a
+      declared licence are withheld (<code>IS-188</code>); the manifest inside the <code>.qbpack</code> lists every
+      one and why, and the response carries a header with the count &mdash; but the button is a plain download link,
+      so the page never reads either. The drawing says it on the page, before the click.</p>
+  </div>
+
+  <div class="grid grid--pair">
+    ${shot('Deleting', 'The typed name from D12 â€” the same tier as erasing a memberâ€™s recordings. The export is inside the dialog because this is the one moment the offer of a copy is actually useful.',
+      deleteModal())}
+    ${shot('Cloning', 'The tree opens with the answer already right for most people: the world comes, what happened in it does not.',
+      cloneModal())}
+  </div>
+</section>`);
+
+/* â•â• CAMP-9, finished â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
+SECTIONS.push(`<section class="screen" id="gen">
+  <div class="screen__head"><span class="sid">CAMP-9</span><h2>General, finished</h2></div>
+  <p class="screen__cap">Lane 2 drew General and called it whole. It was about <b>thirteen of eighteen rows</b>: the
+    registry-match nudge was missing (<code>CA-018</code>), the blank-timezone warning was missing, and so was the
+    entire stat-conversion panel &mdash; which <b>D5</b> explicitly put here.</p>
+  <div class="grid grid--wide">
+    ${shot('With the missing rows', 'The conversion queue is the addition that matters. D5 makes Settings â†’ General the place you link a system, and this is what that linking is for.',
+      appPage({ viewer: 'gm', set: 'general', setName: 'General' }, generalDoc({})), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('A campaign that has not been set up yet', 'Free text that looks like a real system, and no timezone. Both are one-time states, and both are things a GM would rather be told than discover.',
+      appPage({ viewer: 'gm', set: 'general', setName: 'General' }, generalDoc({ unlinked: true, notz: true })), 'shot--page')}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* â”€â”€ Reviewer's controls â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ?only=camp13 shows one section and hides the rest, so a single screen can be
+   linked to and looked at on its own. Reviewer furniture; nothing in the
+   product. */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+})();
+</script>
+</body>
+</html>
