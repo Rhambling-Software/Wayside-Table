@@ -27,6 +27,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and approve join requests. An instance administrator can reassign ownership
   to another member when an owner has disappeared (API only for now,
   `PUT /api/admin/campaigns/{id}/owner`).
+- **[repo] Lane 3 of the redesign mockups: the session lifecycle** (#659).
+  `/feedback/prototype/lane3` draws one page through five lives — proposed
+  while people vote on a time, confirmed, cancelled, and afterwards the Read
+  and Review tabs that carry the transcript, summary and event log — plus the
+  notes panel. This lane was scoped into lane 2 and never drawn: Settings grew
+  to 109 features, forced the 2/2b split, and the session pages were dropped.
+  Six owner decisions as **D27–D32**: the GM's review becomes a tab rather
+  than a layer, the post-session checklist becomes the GM's rather than every
+  member's, the voting grid transposes on a phone, the three note panels become
+  one with an audience switch, and pending event corrections get persisted
+  (`IS-316`, `IS-317`). **D17 and D20 were also recorded against surfaces that
+  carried no note of them**, so anyone drawing those screens would have missed
+  two settled decisions.
 - **[repo] Lane 2b of the redesign mockups: the rest of Settings** (#659).
   Reviewed and settled 17 September: the Contents opens into the nine sections
   (**D21**), “Ownership & GMs” becomes **Ownership** (**D26**), and a content

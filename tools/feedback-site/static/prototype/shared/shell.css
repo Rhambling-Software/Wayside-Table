@@ -803,3 +803,117 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
   background: var(--paper-sunk); color: var(--ink-faint);
   border-color: var(--rule); cursor: not-allowed;
 }
+
+/* ── The session, start to finish (lane 3, #659) ─────────────────────────
+   SESS-1 to SESS-7. Product components, so they live here beside .setnav and
+   .mem rather than on the lane page. */
+
+/* ── SESS-1 · the voting grid ────────────────────────────────────────── */
+/* A real table, because it is one: slots are columns, people are rows, and a
+   screen reader should be able to say "Tuesday, Marcus, no" without being
+   told the shape by hand. */
+.vg-wrap { overflow-x: auto; }
+.vg { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 34rem; }
+.vg th, .vg td { border-bottom: 1px solid var(--rule); padding: var(--sp-2) var(--sp-3); }
+.vg__corner { width: 12rem; border-bottom-color: var(--rule-strong); }
+.vg__slot {
+  vertical-align: bottom; text-align: left; display: table-cell;
+  border-bottom: 2px solid var(--rule-strong); min-width: 6.5rem;
+}
+/* The best slot is marked three ways over -- a tick, a tint and a heavier
+   rule -- because on a five-column grid the one that matters must survive
+   being skimmed, and colour alone is IS-295's failure. */
+.vg__slot--best { background: var(--accent-soft); border-bottom-color: var(--accent); }
+.vg__star { color: var(--accent); }
+.vg__d { display: block; font: 600 var(--step-0)/1.25 var(--sans); }
+.vg__t { display: block; font-size: var(--step--1); color: var(--ink-soft); }
+.vg__score { display: block; margin-top: .2rem; font: 600 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.vg__clash { display: block; margin-top: .2rem; font-size: var(--step--1); color: var(--warn); }
+.vg__who { text-align: left; font-weight: 500; }
+.vg__who .who__disc { margin-right: var(--sp-2); vertical-align: -.35rem; }
+.vg__cell { text-align: center; }
+.vg__cell--mine { background: var(--paper-sunk); }
+.vg__btn {
+  width: 100%; min-height: 40px; display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--sp-2); cursor: pointer; font: 500 var(--step--1)/1 var(--sans);
+  background: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: var(--r-2); color: inherit;
+}
+.vg__btn:hover { border-color: var(--accent); }
+
+/* D29 · the same four times on a phone, turned ninety degrees. */
+.vl { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.vl__row {
+  display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-2);
+}
+.vl__row--best { border-color: var(--accent); background: var(--accent-soft); }
+.vl__when { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
+.vl__when b { font: 600 var(--step-0)/1.25 var(--sans); }
+.vl__when span { font-size: var(--step--1); color: var(--ink-soft); }
+.vl__tally { font-size: var(--step--1); color: var(--ink-soft); display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
+.vl__clash { color: var(--warn); margin-left: var(--sp-2); }
+.vl__mine { margin-top: var(--sp-1); }
+
+/* ── SESS-3 · is the summary ready? ──────────────────────────────────── */
+/* The one piece of machinery a player does want. An icon, a word and a
+   sentence -- never a colour on its own, and never a bare spinner. */
+.tstate {
+  display: flex; gap: var(--sp-3); align-items: flex-start;
+  padding: var(--sp-3) var(--sp-4); border: 1px solid var(--rule);
+  border-left: 3px solid var(--rule-strong); border-radius: 0 var(--r-2) var(--r-2) 0;
+  background: var(--paper-raised);
+}
+.tstate > div { display: grid; gap: .15rem; }
+.tstate__i { flex: none; line-height: 1.4; }
+.tstate--ready { border-left-color: var(--good); }
+.tstate--processing { border-left-color: var(--warn); }
+.tstate--failed { border-left-color: var(--live); }
+.tstate--gone { border-left-color: var(--rule-strong); background: var(--paper-sunk); }
+
+/* ── SESS-4 · correcting the events ──────────────────────────────────── */
+.evlist { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; }
+.evx {
+  display: grid; grid-template-columns: 4rem 9rem minmax(0, 1fr) auto;
+  gap: var(--sp-3); align-items: baseline;
+  padding: var(--sp-3) var(--sp-4); background: var(--paper-raised);
+}
+.evx__t { font: var(--step--1)/1.6 var(--mono); color: var(--ink-faint); }
+.evx__who { font-size: var(--step--1); color: var(--ink-soft); }
+.evx__what { min-width: 0; }
+/* A struck event keeps its words. The GM is saying "this did not happen", and
+   hiding it would make the correction unreviewable. */
+.evx--struck .evx__what { color: var(--ink-faint); text-decoration: line-through; }
+.evx--struck .evx__tag, .evx--rewritten .evx__tag, .evx--relabelled .evx__tag {
+  display: inline-block; margin-left: var(--sp-2); font: 600 var(--step--1)/1 var(--sans);
+  letter-spacing: .04em; text-transform: uppercase; color: var(--gm); text-decoration: none;
+}
+.evx__was { display: block; margin-top: .2rem; font-size: var(--step--1); color: var(--ink-faint); text-decoration: line-through; }
+.evx__acts { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; justify-content: flex-end; }
+@container app (max-width: 46rem) {
+  .evx { grid-template-columns: 4rem minmax(0, 1fr); }
+  .evx__who { grid-column: 2; }
+  .evx__what, .evx__acts { grid-column: 1 / -1; }
+  .evx__acts { justify-content: flex-start; }
+}
+
+/* ── SESS-7 · who can read this note ─────────────────────────────────── */
+/* D30. One editor, and a switch that says in words who the reader will be --
+   this is the one place where getting the audience wrong cannot be taken
+   back, so it never relies on remembering what a badge meant. */
+.aud { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-2); }
+.aud__btn {
+  display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer;
+  min-height: 40px; padding: var(--sp-2) var(--sp-4);
+  font: 500 var(--step-0)/1 var(--sans); color: var(--ink-soft);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: 999px;
+}
+.aud__btn:hover { border-color: var(--rule-strong); color: var(--ink); }
+.aud__btn[aria-pressed="true"] {
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); font-weight: 600;
+}
+.note-ta { min-height: 9rem; font: var(--step-0)/1.6 var(--sans); margin-top: var(--sp-2); }
+.vg__score abbr { text-decoration: none; border-bottom: 1px dotted var(--rule-strong); cursor: help; }
+/* A read-only vote says the word as well as showing the colour. Four of five
+   rows reading as a bare coloured dot is exactly IS-295's failure, and the
+   roster directly beneath this grid already gets it right. */
+.vg__said { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--step--1); color: var(--ink-soft); }
