@@ -95,11 +95,12 @@ All twelve are recorded here with the rest.
 | D18 | **The "no GM" banner was drawn for the owner only**, since only the owner can fix it. | Show it to **every member**, and name who can put it right. A player whose campaign has quietly stopped working is owed the reason and the right person to ask — the same shape the Discord-delivery banner already uses. Only the action stays owner-gated. | SH-8, CAMP-11 |
 | D19 | **The live-session bar's reach (`IS-308`).** Design A says "on campaign pages", which leaves a live session invisible from Home and from the reader's other campaign. | Keep it **inside the campaign it belongs to**. A bar on every page is charming once and an interruption by the fourth Tuesday, and anyone who needs telling that a session started is reached on Discord, where they already are. | SH-6 |
 | D20 | **Explanatory callouts on surfaces people open constantly.** Lane 2 had grown several — "shown in your timezone, change it in your profile", ".ics works with Apple Calendar and Outlook", "change it any time before Monday". Each is true, each is read once, and each is clutter on every visit after that. | **On a frequently-viewed surface, don't explain and don't point at Settings.** Assume someone who needs to change a thing will look in Settings, or in Help. This applies to This week, the sessions list, the session page, Table mode, the wiki's article view and Home — anywhere a person lands repeatedly. It does **not** apply to settings forms, one-off flows (creating a campaign, importing, a destructive confirmation) or a statement that changes whether someone acts at all, such as "anything you raise here is anonymous" — those earn their words. | CAMP-1, CAMP-2, SESS-2, SESS-3, TABLE-1, WIKI-3, HOME-1 |
-| D21 | **How a person moves between the nine settings sections.** Lane 2 settled one page of nine sections and drew the index plus two of them. It never drew the way back, and Settings has never been drawn on a phone at all — where there is no rail to go back through. `IS-199` asks for "labelled sections" and stops. | **Open.** Drawn both ways in lane 2b for a decision: a sub-list under Settings in the Contents (the shape the wiki already uses), and a "‹ Settings" back bar above the document. Whichever wins, each section gets its own address — which is also what makes D22 possible. | CAMP-9 to CAMP-17, SH-3 |
+| D21 | **How a person moves between the nine settings sections.** Lane 2 settled one page of nine sections and drew the index plus two of them. It never drew the way back, and Settings had never been drawn on a phone at all — where there is no rail to go back through. `IS-199` asks for "labelled sections" and stops. | **The Contents opens into the nine**, the shape a wiki article's headings already use: it says where you are without your having to read the page. Each section keeps its own address, which is also what makes D22 possible. On a phone the same sub-list arrives in the Contents sheet, and the section carries a ‹ Settings back bar as well, because there is no rail on screen to go back through. | CAMP-9 to CAMP-17, SH-3 |
 | D22 | **Leaving a settings section with unsaved edits.** Nine forms with Save and Cancel, and a navigation between them. Today Settings is one form on one page, so the question could not arise; splitting it creates it. | **Ask before leaving.** `SH-036`'s in-app prompt already does this — but only on a change of *pathname*, so nine sections built as tabs of one page would lose an edit silently with the guard sitting right there. This is the practical argument for D21's real addresses. | CAMP-9 to CAMP-17, SH-7 |
 | D23 | **Invites moved into Settings, where a player cannot go** — and CAMP-8's primary "Invite players" button now points across the app at a page most members cannot open. | **Split it.** Getting a link stays on Members, in the compact single-link-and-Copy form `CA-225` already describes. Managing links — expiry, use limits, revoking — lives in Settings. The common act stays one tap; the rare one moves to the cupboard. | CAMP-10, CAMP-8 |
 | D24 | **A campaign can set a longer retention than the instance.** `get_effective_retention` lets any non-null campaign value win, bounded only below by `max(1, …)`. The instance setting is a default in name and nothing in practice. | Instance retention becomes **two** numbers: a **default** every campaign starts from, and an **absolute cap** no campaign may pass. A campaign lands anywhere between them, and the form names both, so a GM can see the room they have. | ADMIN-5, ADMIN-6, CAMP-13 |
 | D25 | **Turning off per-campaign AI makes the panel vanish.** `CA-076` removes it entirely when the instance switch is off, while the model keeps every override and restores it if the switch comes back on. A GM sees no panel and no explanation. | **Say so instead of disappearing.** The panel states that the campaign's own endpoints and keys are kept, are not being used, and will apply again if an admin turns the switch back on. Nothing is lost; it should not look as though it was. | CAMP-13 |
+| D26 | **“Ownership & GMs” was named for two things and held one.** Every GM control — Make GM and Remove GM (`CA-040`), the owner badge (`CA-035`), even the “Transfer ownership…” entry point (`CA-029`) — lives on CAMP-8, on the row of the person it affects. What was left here was a single transfer form. | The section is **Ownership**. Changing what someone *is* belongs next to their name, not in a cupboard on the other side of the app, so the role controls stay on Members. What belongs here is the transfer itself and a plain statement of who owns the campaign and who runs it — the one fact about a campaign visible from nowhere else. | CAMP-11, CAMP-8 |
 
 ## Surface index
 
@@ -145,7 +146,7 @@ All twelve are recorded here with the rest.
 | [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 0 | 4 |
 | [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 3 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
-| [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 4 | 3 |
+| [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 5 | 3 |
 | [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 4 | 0 |
 | [CAMP-17](#camp-17) | Settings: Archive, export, clone & delete | 8 | 0 | 4 | 3 |
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
@@ -194,7 +195,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 0 |
 | [ADMIN-10](#admin-10) | Audit log | 8 | 0 | 0 | 0 |
-| [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 5 |
+| [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 6 |
 | [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 0 | 0 |
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
@@ -1339,7 +1340,7 @@ _Today:_ CampaignDetail edit form
 - **Watch for:** the registry-match "Link it" nudge only ever writes `game_system_id` and never touches the free-text `game_system` string, so a "Linked" badge can sit next to stale free text indefinitely; stat conversion is really three disjoint UI locations for one workflow (link here, queue further down this same page, review on an entirely different route).
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 - **Decided (D22, 2026-09-17):** leaving a settings section with unsaved edits **asks first**. This applies to all nine sections. `SH-036`'s in-app prompt already does exactly this, but only on a change of *pathname* — so it is the reason `IS-310` matters: nine sections built as tabs of one page would silently lose an edit, and the guard that exists would never fire.
-- **Open (D21, 2026-09-17):** how a person moves between the nine sections (`IS-310`). Drawn both ways in lane 2b — a sub-list under Settings in the Contents, and a "‹ Settings" back bar above the document — for a decision. Settings has never been drawn on a phone, where there is no rail at all.
+- **Decided (D21, 2026-09-17):** the **Contents opens into the nine**, the shape a wiki article’s headings already use — it says where you are without your having to read the page. Each section keeps its own address (`IS-310`), which is what makes D22 possible at all. On a phone the same sub-list arrives inside the Contents sheet, and a section also carries a “‹ Settings” back bar, because there is no rail on screen to go back through.
 
 **Built today** (16)
 
@@ -1414,7 +1415,7 @@ _Today:_ CampaignOwnership (#644)
 - **States to mock:** collapsed button vs. expanded form; disabled with tooltip "Add another member first" when there is no other member; busy "Offering…"; hidden entirely while an offer is already pending, replaced by a top-of-page pending-offer notice; on a hosted instance, accepting requires the recipient to have a free slot (planned, IS-195).
 - **Opens:** nothing (inline form); the result is a pending-offer banner shown up on CAMP-8/the ownership panel, not a dialog here.
 - **Watch for:** ownership and the GM role are orthogonal — the owner may be a plain player, so this control and CAMP-8's make/remove-GM control must both stay usable for a non-GM owner; the "offer pending" (owner's view) and "offer received" (recipient's view) banners are two separate call sites with their own test IDs — keep them visually distinguishable, not merged.
-- **Decided (D21, 2026-09-17):** the section is **Ownership**, not "Ownership & GMs". It was named for two things and held one: every GM control — Make GM / Remove GM (`CA-040`), the owner badge (`CA-035`), even the "Transfer ownership…" entry point (`CA-029`) — lives on CAMP-8, where it sits on the row of the person it affects, and it stays there. What belongs here is the transfer form and a plain statement of who owns the campaign and who runs it.
+- **Decided (D26, 2026-09-17):** the section is **Ownership**, not "Ownership & GMs". It was named for two things and held one: every GM control — Make GM / Remove GM (`CA-040`), the owner badge (`CA-035`), even the "Transfer ownership…" entry point (`CA-029`) — lives on CAMP-8, where it sits on the row of the person it affects, and it stays there. What belongs here is the transfer form and a plain statement of who owns the campaign and who runs it.
 
 **Built today** (1)
 
@@ -1548,6 +1549,7 @@ _Today:_ ContentPacks (campaign scope)
 - **States to mock:** "No content packs yet."; a pack's status badge (Active/Importing with an elapsed timer polled every 3s/Failed/Disabled), with status-detail text in red for failed and amber otherwise; "No licence declared — nothing…can be exported"; import-form source radio (file vs. URL, with URL constraints: http(s), 50 MiB, JSON/zip); the affirmation box loading, and its 422 "wording changed" re-arm state; import busy "Importing…", then an outcome banner (imported immediately vs. "importing in the background") plus a warnings list.
 - **Opens:** the file picker; the admin-only disable-pack reason form ("Recorded in the audit log"); the remove confirm naming the record count.
 - **Watch for:** this component serves both instance and campaign scope from one codebase — campaign scope's "Default" visibility reads "(GM only)" (vs. instance's "(members)"), and campaign scope has no Starter Packs section at all.
+- **Decided (2026-09-17, lane 2b review):** a pack that declared no licence can be **given** one (`IS-315`). Today “No licence declared — nothing…can be exported” is a dead end, and it lands hardest on the pack a group wrote itself: house rules and homebrew arrive with no licence and are locked out of export, which is backwards, since it is the one pack they certainly hold the rights to. A licence the GM sets is marked as theirs rather than the file’s; a licence the file declared stays read-only.
 
 **Built today** (26)
 
@@ -1580,7 +1582,7 @@ _Today:_ ContentPacks (campaign scope)
 | CA-119 | Import submit + outcome banner (imported immediately, or "is importing in the background") + warnings list | GM | `ContentPacks.jsx:365-397,631-652,788-794` | busy "Importing…" |
 | CA-120 | Import error message, including the affirmation-changed case | GM | `ContentPacks.jsx:353-363,786` |  |
 
-**Planned** (4)
+**Planned** (5)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1588,6 +1590,7 @@ _Today:_ ContentPacks (campaign scope)
 | IS-181 | Required affirmation checkbox at import time (versioned, server-recorded) | GM/admin | #553 | dialog · also: ADMIN-11 |
 | IS-182 | Supported import formats: native Quest Board pack, Foundry VTT documents, 5etools JSON, Dungeon Master's Vault `.orcbrew`, Open5e JSON, bare JSON array/CSV | GM/admin | #553 | — · also: ADMIN-11 |
 | IS-184 | Campaign-scope pack is GM-only-visible by default, and wins over an instance pack on a name clash | GM | #553 | — |
+| IS-315 | Give a pack a licence after it is loaded, when it did not declare one. Content a group wrote itself — house rules, a homebrew bestiary — arrives with no licence and is therefore locked out of export, which is backwards: it is the one pack they certainly hold the rights to | GM (campaign) / admin (instance) | #659 lane 2b review; today `export_service.decide()` withholds anything whose record or pack licence is not `redistributable`, and nothing can add one afterwards | no licence (the export block, with the way out); a licence the GM set, marked as theirs rather than the file's; a licence the file declared, which is not editable · also: ADMIN-11 |
 
 **Also shown or reached here** (3): AD-149 (ADMIN-11), AD-150 (ADMIN-11), IS-185 (ADMIN-11)
 
@@ -3760,7 +3763,7 @@ _Today:_ Admin tab (#553)
 | IS-185 | Content Packs screen listing imported packs (Admin tab; campaign GM panel) | admin/GM | #553 (PR #563) | — · also: CAMP-15 |
 | IS-187 | Rightsholder notice / takedown handling surface | admin | #553 (#555) | follow-up noted: notices screen still pending |
 
-**Also shown or reached here** (5): AD-151 (PUB-6), API-022 (ADMIN-13), CA-110 (CAMP-15), IS-181 (CAMP-15), IS-182 (CAMP-15)
+**Also shown or reached here** (6): AD-151 (PUB-6), API-022 (ADMIN-13), CA-110 (CAMP-15), IS-181 (CAMP-15), IS-182 (CAMP-15), IS-315 (CAMP-15)
 
 <a id="admin-12"></a>
 ### ADMIN-12 · Plans & entitlements
@@ -4253,12 +4256,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 314 | 314 |
+| IS | 315 | 315 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1583** | **1583** |
+| **Total** | **1584** | **1584** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

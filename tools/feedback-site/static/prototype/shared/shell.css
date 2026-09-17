@@ -532,7 +532,11 @@
 .form__lab { font: 600 var(--step--1)/1.3 var(--sans); }
 .form__hint { font-size: var(--step--1); color: var(--ink-soft); }
 .form__err { font-size: var(--step--1); color: var(--warn); display: flex; align-items: center; gap: var(--sp-2); }
-.form__two { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--sp-4); }
+/* align-items: start matters. Each cell is itself a grid of label/field/hint
+   with auto rows, so a stretched cell distributes the spare height between
+   those rows -- and the moment one side's hint wraps to two lines, the other
+   side's field slides down and the pair stops lining up. */
+.form__two { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--sp-4); align-items: start; }
 .form__acts { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; padding-top: var(--sp-2); }
 textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 
@@ -783,7 +787,10 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 .nudge .row-wrap { margin-left: auto; }
 
 .conv { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; }
-.conv__row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--paper-raised); }
+/* A grid, not a flex row: the type chips differ in width, and on a flex row
+   that leaves every title starting at a different place down the list. */
+.conv__row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); background: var(--paper-raised); }
+.conv__row > .chip { justify-self: start; }
 .conv__n { flex: 1; min-width: 0; }
 .conv__more { padding: var(--sp-2) var(--sp-4); background: var(--paper-raised); font-size: var(--step--1); }
 
