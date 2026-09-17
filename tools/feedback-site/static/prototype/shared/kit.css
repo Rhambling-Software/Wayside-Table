@@ -216,7 +216,10 @@ img { max-width: 100%; }
 .field::placeholder { color: var(--ink-faint); }
 
 /* Status dot for RSVP rosters and recording state. */
-.dot { width: .6rem; height: .6rem; border-radius: 999px; background: var(--rule-strong); flex: none; }
+/* display matters: every existing caller puts a dot inside a flex row, which
+   gives it a box. A bare inline span with a width and no display collapses
+   to nothing, which is how lane 3's vote grid lost four rows of dots. */
+.dot { display: inline-block; vertical-align: -.05em; width: .6rem; height: .6rem; border-radius: 999px; background: var(--rule-strong); flex: none; }
 .dot--yes { background: var(--good); }
 .dot--no { background: var(--live); }
 .dot--maybe { background: var(--warn); }

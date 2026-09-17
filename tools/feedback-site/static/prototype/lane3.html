@@ -1,0 +1,957 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — the session, start to finish</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 3 of 8</span>
+      <h1>The session, start to finish</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">One page, five lives. A session is <b>proposed</b> while people vote on a time, <b>confirmed</b> once
+    there is one, <b>cancelled</b> if it falls through, and afterwards it is the thing the whole product exists to
+    produce: a transcript, a summary, and a record of what happened. Plus the <b>notes</b> three different audiences
+    keep on it.</p>
+  <p class="intro">This lane was <b>lane 2's</b> — #659 scoped it as "This week, the session lifecycle, Members,
+    Settings". Settings turned out to be 109 features, forced the 2/2b split, and the session pages were quietly
+    dropped. <b>166 features across six surfaces</b>, none of them drawn until now.</p>
+  <p class="intro">Same campaign. Dana runs <i>The Amberwake Accord</i>; Priya, Marcus, Tomás, Ines and Ade play in it.
+    Session 13, <i>The Drowned Halls</i>, was played on 8 September and ran three hours forty-two.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#sess1">SESS-1 Voting on a time</a>
+    <a href="#sess2">SESS-2 Confirmed</a>
+    <a href="#sess5">SESS-5 Cancelled</a>
+    <a href="#read">SESS-3 After: reading</a>
+    <a href="#review">SESS-4 After: the GM's review</a>
+    <a href="#notes">SESS-7 Notes</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>Nothing open</h3>
+    <p class="prose">All six questions were answered before drawing, and they are recorded as <b>D27&ndash;D32</b> in the
+      catalogue with a line on each surface they govern. <b>D30 is the one marked provisional</b> &mdash; you asked to
+      see the notes panel before settling it, and it is above.</p>
+
+    <h3 style="margin-top: var(--sp-6)">Two decisions that were invisible</h3>
+    <p class="prose"><b>D17</b> (one time, always the reader&rsquo;s) and <b>D20</b> (no explanatory callouts) are
+      recorded in the catalogue&rsquo;s decisions table as governing <code>SESS-1</code>, <code>SESS-2</code>,
+      <code>SESS-3</code> and <code>TABLE-1</code> &mdash; but <b>no <code>Decided</code> line appeared on any of those
+      surfaces</b>, unlike every other decision. Someone reading the surface block, which is what you read when you
+      draw it, would have missed both. Added before drawing, along with the lane&rsquo;s own six.</p>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering it caught</h3>
+    <p class="screen__cap">Six again, and two of them are faults in the <b>shared kit</b> rather than in this lane
+      &mdash; so they were about to bite lanes 4 to 8 as well.</p>
+    <ol class="prose">
+      <li><b>Four of the five rows in the voting grid were empty.</b> <code>.dot</code> has a width and a height and
+        <i>no <code>display</code></i>, so as a bare inline span it collapses to nothing. Every existing caller happens
+        to put a dot inside a flex row, which gives it a box; a table cell does not. Fixed in <code>kit.css</code>, so
+        the next lane that reaches for a dot outside a flex parent does not lose an evening to it.</li>
+      <li><b>A Session 14 page said &ldquo;Session 13&rdquo; in its own Contents.</b> <code>shell.js</code> hardcoded
+        the heading whenever the active key was <code>session13</code> &mdash; true for look.html, which only ever
+        drew one session. It now prefers whatever the caller passes.</li>
+      <li><b>Four of five rows read as colour alone.</b> The reader&rsquo;s own row said &ldquo;Yes&rdquo;; everyone
+        else&rsquo;s was a bare coloured dot, which is <code>IS-295</code>&rsquo;s exact failure &mdash; and the roster
+        directly beneath the grid already does it correctly, dot <i>and</i> word.</li>
+      <li><b>Two slots tied on seven points and only one had the star.</b> A reviewer would have read that as a bug in
+        the scoring, and they would have been right to.</li>
+      <li><b>Ade voted on every slot while the roster beneath said she had not answered.</b> The lane 2 fault exactly
+        &mdash; a count disagreeing with the list under it. Her row now reads &ldquo;&mdash;&rdquo; across, and the
+        legend says that not answering is not the same as a no.</li>
+      <li><b>&ldquo;Who was there&rdquo; was showing RSVPs on a session that had already been played</b> &mdash;
+        &ldquo;Maybe&rdquo; for Nix, &ldquo;Out&rdquo; for Sister Quill &mdash; directly under a banner saying four
+        voices had been matched. <code>roster()</code> answers <i>who said they would come</i>, which is the right
+        question on Sunday and the wrong one on Tuesday.</li>
+    </ol>
+
+    <h3 style="margin-top: var(--sp-6)">Three things in the code worth knowing</h3>
+    <div class="found">
+      <p><b>A reload silently discards a GM&rsquo;s corrections.</b> Strikes, rewordings, relabels and emphasis live
+        in local state until Regenerate is pressed; <code>SE-154</code>&rsquo;s leave-page guard is the only thing
+        between a GM and twenty minutes of lost work on a three-hour transcript. <b>D31</b> keeps the batch and
+        persists the pending set &mdash; <code>IS-317</code>, because it needs a server change.</p>
+      <p><b>The recording panel has no lifecycle gate at all</b> (<code>SE-157</code>): Start and Stop stay live on a
+        completed <i>and</i> on a cancelled session. <b>D10</b> settles it, and drawing <code>SESS-5</code> from D9
+        rather than from today&rsquo;s behaviour is what makes that visible.</p>
+      <p><b>An in-progress session has no badge colour.</b> <code>STATUS_CLASSES</code> has no
+        <code>in_progress</code> entry, so the badge goes plain on the one status that matters while it is happening.
+        Drawn with a word in every state, which is <code>IS-295</code>&rsquo;s rule anyway and makes the missing entry
+        stop being a visible fault.</p>
+    </div>
+
+    <h3 style="margin-top: var(--sp-6)">Deferred on purpose</h3>
+    <p class="prose"><b><code>SESS-6</code>, the session Talk tab</b> (D32). One planned row, and it explicitly reuses
+      CAMP-19/20&rsquo;s thread model, which lane 6 owns and has not designed. Drawing a thread here would pre-empt
+      the lane that owns it, and being consistent with it is the whole point of the row.</p>
+
+    <h3 style="margin-top: var(--sp-6)">What is left of the original lane 3</h3>
+    <p class="prose">Table mode and recording &mdash; <code>TABLE-1</code> to <code>TABLE-5</code>, <b>153
+      features</b>, of which <code>TABLE-1</code> alone is 101 and is the largest surface in the catalogue. Its
+      biggest open question is already visible from here: <b>six header controls are hidden below the phone
+      breakpoint with no replacement</b> (<code>TB-070</code>), so a GM at a table holding a phone gets a back link
+      and a title.</p>
+  </section>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, dot, appbar2, rail, footer, sheet, roster } = window.QBS;
+const QB = window.QB;
+
+/* The Contents lane 1 settled. A session page is not itself a Contents entry --
+   it lives under Sessions, so it marks that row as its parent and hangs its own
+   headings underneath, exactly as a wiki article does. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+const N = QB.next, L = QB.last;
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* A whole page, as lanes 2 and 2b draw one. `o.sub` hangs the session's own
+   headings under Sessions in the Contents; shell.js already knows to head that
+   list with the session number. */
+function appPage(o, doc) {
+  const where = o.where || `Session ${o.n || L.n}`;
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Sessions</span><span>&rsaquo;</span><span>${esc(where)}</span>`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? where : crumb);
+  const ro = Object.assign({}, o, { parent: 'sessions', sub: o.sub, subHead: o.subHead });
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${o.sheet ? sheet('session13', ro).replace(' hidden>', '>') : ''}</div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${rail('session13', ro)}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const SECTIONS = [];
+
+/* The page's own heading list, for the Contents sub-list. Differs by state,
+   because a proposed session has no summary and a played one has no vote. */
+const SUB = {
+  proposed: [['times', 'Times'], ['who', 'Who is in'], ['notes', 'Notes']],
+  confirmed: [['when', 'When'], ['who', 'Who is in'], ['prev', 'Previously on'], ['notes', 'Notes']],
+  after: [['summary', 'What happened'], ['highlights', 'Highlights'], ['ledger', 'Loot & XP'], ['who', 'Who was there'], ['notes', 'Notes']],
+};
+
+/* The page head every state shares: what it is, when it is, and what state it
+   is in. The badge carries a word as well as a colour -- an in-progress
+   session has no colour at all today (STATUS_CLASSES has no entry for it), so
+   a badge that leaned on colour would simply go blank. */
+function sessHead(o) {
+  const chip = { proposed: ['chip--warn', 'Finding a time'], confirmed: ['chip--on', 'Confirmed'],
+    cancelled: ['', 'Cancelled'], played: ['', 'Played'] }[o.state];
+  return `<span class="label">Session ${o.n}</span>
+    <div class="spread" style="align-items: flex-start; flex-wrap: wrap; gap: var(--sp-3)">
+      <h1>${o.title ? esc(o.title) : `Session ${o.n}`}</h1>
+      <span class="chip ${chip[0]}">${chip[1]}</span>
+    </div>`;
+}
+
+/* ══ SESS-1 · proposed: voting on a time ═════════════════════════════════ */
+/* Five slots, six people. The scores decide the star, and the star only
+   appears once a slot is actually ahead -- a "best" slot when everybody has
+   said no to everything is worse than no star at all. */
+const SLOTS = [
+  { d: 'Mon 22 Sep', t: '8:00 PM', votes: ['yes', 'yes', 'yes', 'maybe', 'none'], best: true },
+  { d: 'Tue 23 Sep', t: '8:00 PM', votes: ['yes', 'no', 'yes', 'yes', 'none'], clash: 2 },
+  { d: 'Wed 24 Sep', t: '7:30 PM', votes: ['maybe', 'yes', 'no', 'yes', 'none'] },
+  { d: 'Sat 27 Sep', t: '2:00 PM', votes: ['no', 'no', 'maybe', 'yes', 'none'], clash: 1 },
+];
+const SCORE = { yes: 2, maybe: 1, no: 0, none: 0 };
+const WORD = { yes: 'Yes', maybe: 'Maybe', no: 'No', none: '—' };
+function slotScore(s) { return s.votes.reduce((a, v) => a + SCORE[v], 0); }
+
+/* The desktop grid: slots across, people down. */
+function voteGrid(o) {
+  o = o || {};
+  const me = 0;  /* the reader is the first player */
+  return `<div class="vg-wrap"><table class="vg">
+    <thead><tr><th class="vg__corner"><span class="vh">Who</span></th>
+      ${SLOTS.map(s => `<th class="vg__slot ${s.best ? 'vg__slot--best' : ''}">
+        ${s.best ? `<span class="vg__star" title="Best so far">${ic('good')}</span>` : ''}
+        <span class="vg__d">${s.d}</span><span class="vg__t">${s.t}</span>
+        <span class="vg__score">${slotScore(s)} <abbr title="two for a yes, one for a maybe">pts</abbr></span>
+        ${s.clash ? `<span class="vg__clash">${ic('warning')} ${s.clash} usually can't</span>` : ''}
+      </th>`).join('')}</tr></thead>
+    <tbody>
+      ${QB.party.map((p, r) => `<tr>
+        <th class="vg__who">${disc(p.initial, '', { name: p.char, player: p.player })}
+          <span>${esc(p.player)}${r === me ? ' <span class="faint">(you)</span>' : ''}</span></th>
+        ${SLOTS.map(s => {
+          const v = s.votes[r];
+          return `<td class="vg__cell vg__cell--${v} ${r === me ? 'vg__cell--mine' : ''}">
+            ${r === me
+              ? `<button type="button" class="vg__btn">${dot(v)}<span>${WORD[v]}</span></button>`
+              : `<span class="vg__said">${dot(v)}${WORD[v]}</span>`}</td>`;
+        }).join('')}
+      </tr>`).join('')}
+    </tbody>
+  </table></div>
+  <p class="form__hint">${ic('good')} Best so far. Your row is the one you can change &mdash; tap a cell to cycle it.
+    ${dot('none')} means they have not answered at all, which is not the same as a no.</p>`;
+}
+
+/* D29: the phone gets the same information the other way up. One slot per row,
+   your answer inline and full-size, everyone else's collapsed to a tally --
+   because on a phone the task is "answer for each time", and the other five
+   people are context. */
+function voteList() {
+  return `<ul class="vl">
+    ${SLOTS.map(s => {
+      const yes = s.votes.filter(v => v === 'yes').length;
+      const maybe = s.votes.filter(v => v === 'maybe').length;
+      const no = s.votes.filter(v => v === 'no').length;
+      return `<li class="vl__row ${s.best ? 'vl__row--best' : ''}">
+        <div class="vl__when"><b>${s.d}</b><span>${s.t}</span>
+          ${s.best ? `<span class="chip chip--on">${ic('good')} Best so far</span>` : ''}</div>
+        <div class="vl__tally">${dot('yes')}${yes} &middot; ${dot('maybe')}${maybe} &middot; ${dot('no')}${no}
+          ${s.clash ? `<span class="vl__clash">${ic('warning')} ${s.clash} usually can&rsquo;t</span>` : ''}</div>
+        <div class="rsvp vl__mine">
+          <button type="button" class="btn btn--sm" aria-pressed="${s.votes[0] === 'yes'}">Yes</button>
+          <button type="button" class="btn btn--sm" aria-pressed="${s.votes[0] === 'maybe'}">Maybe</button>
+          <button type="button" class="btn btn--sm" aria-pressed="${s.votes[0] === 'no'}">No</button>
+        </div>
+      </li>`;
+    }).join('')}
+  </ul>`;
+}
+
+function proposedDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${sessHead({ n: N.n, title: null, state: 'proposed' })}
+    <p class="doc__lead">No time yet. Five people need to answer, and four have.</p>
+
+    <section class="sec sec--first" id="times">
+      <h2>${ic('clock')} Times</h2>
+      ${o.empty
+        ? `<p class="muted" style="max-width: 60ch">No times to vote on yet. ${gm ? 'Add one and everyone can answer.' : 'Dana has not put any up yet.'}</p>`
+        : (o.phone ? voteList() : voteGrid(o))}
+      ${o.failed ? `<div class="banner banner--warn" style="margin-top: var(--sp-3)">${ic('warning')}<span class="banner__body">
+        <span class="banner__t">That answer did not save</span>
+        <span class="banner__d">Your other answers are fine. This one is still showing what it was before.</span></span>
+        <span class="banner__acts"><button type="button" class="btn btn--sm">Try again</button></span></div>` : ''}
+
+      ${gm ? `<div class="row-wrap" style="margin-top: var(--sp-4)">
+        <button type="button" class="btn btn--primary btn--sm">${ic('add')} Add another time</button>
+        <button type="button" class="btn btn--sm">Confirm Monday</button>
+        <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto">Start the vote again</button>
+      </div>
+      <div class="form__hint">${ic('good')} Adding a time keeps every answer you already have. Starting again does not.</div>` : ''}
+    </section>
+
+    <section class="sec" id="who">
+      <h2>${ic('members')} Who is in</h2>
+      <p class="form__hint" style="margin-bottom: var(--sp-3)">Answering the times above is how you say you are in
+        &mdash; there is no separate question until a time is settled.</p>
+      <ul class="list mlist">${roster({ pending: ['Sister Quill'] })}</ul>
+    </section>
+  </div>`;
+}
+
+/* ══ SESS-2 · confirmed, before play ═════════════════════════════════════ */
+function confirmedDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${sessHead({ n: N.n, title: null, state: 'confirmed' })}
+    <p class="doc__lead">Monday, in five days. Three in, one maybe, one out.</p>
+
+    ${o.atRisk ? `<div class="banner banner--warn">${ic('warning')}<span class="banner__body">
+      <span class="banner__t">At risk &mdash; below the ${gm ? 'four you set' : 'four this campaign needs'}</span>
+      <span class="banner__d">Three have said yes. Nothing has been cancelled and nobody has to do anything.</span></span></div>` : ''}
+
+    <section class="sec sec--first" id="when">
+      <h2>${ic('clock')} When</h2>
+      <p class="hero__when" style="margin: 0">${esc(N.when)} <span class="faint">CDT</span></p>
+      ${o.travelling ? `<p class="form__hint">${ic('warning')} That is <b>Tuesday 1:00 AM</b> where you are. The table calls it Monday&rsquo;s session.</p>` : ''}
+      <div class="row-wrap" style="margin-top: var(--sp-4)">
+        <button type="button" class="btn btn--sm">${ic('events')} Add to your calendar</button>
+        ${gm ? `<button type="button" class="btn btn--sm">Move it</button>
+        <button type="button" class="btn btn--ghost btn--sm">Back to voting</button>
+        <button type="button" class="btn btn--danger btn--sm" style="margin-left: auto">Cancel the session</button>` : ''}
+      </div>
+    </section>
+
+    <section class="sec" id="who">
+      <h2>${ic('vote')} Are you in?</h2>
+      <div class="rsvp" style="max-width: 26rem">
+        <button type="button" class="btn" aria-pressed="true">${ic('yes')} Yes</button>
+        <button type="button" class="btn" aria-pressed="false">${ic('maybe')} Maybe</button>
+        <button type="button" class="btn" aria-pressed="false">${ic('no')} No</button>
+      </div>
+      <p class="form__hint">${ic('good')} Saved &mdash; you are in.</p>
+      <div class="spread" style="margin-top: var(--sp-5); align-items: baseline">
+        <span class="label">At the table</span>
+        <span class="faint" style="font-size: var(--step--1)">4 of 5 have answered</span>
+      </div>
+      <ul class="list mlist">${roster({ pending: ['Sister Quill'] })}</ul>
+    </section>
+
+    <section class="sec" id="prev">
+      <h2>${ic('recap')} Previously on</h2>
+      <div class="plate" style="margin-top: 0">
+        <p class="prose" style="margin: 0">${esc(QB.recap[3])}</p>
+        <p class="prose" style="margin-top: var(--sp-3)">${esc(QB.recap[4])}</p>
+      </div>
+      <div class="qbw-qlog" style="margin-top: var(--sp-4)">
+        <span class="label">Still open</span>
+        <ul class="beats" style="font-size: var(--step-0)">
+          <li>Who the Tidewatch Company is, and why their ledger was under a stone.</li>
+          <li>How ninety miles happened in one night.</li>
+          <li>Where Sister Quill has been.</li>
+        </ul>
+      </div>
+      <p class="form__hint" style="margin-top: var(--sp-3)">${ic('shelf')} Three cards carried forward from last time.</p>
+    </section>
+  </div>`;
+}
+
+/* ══ SESS-5 · cancelled ══════════════════════════════════════════════════ */
+/* D9. This surface has no feature rows of its own in the catalogue -- what it
+   shows today is whatever the other surfaces leave running on it, including a
+   recording panel that still offers Start and Stop. Four things, and none of
+   them a control that pretends the session is still going to happen. */
+function cancelledDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${sessHead({ n: 9, title: 'A Civil Matter', state: 'cancelled' })}
+    <p class="doc__lead">Would have been Monday 14 July, 8:00 PM.</p>
+    <section class="sec sec--first">
+      <h2>${ic('note')} Why</h2>
+      <p class="prose" style="margin: 0">Called off the morning of &mdash; three of us were out and Dana was losing
+        her voice. Nobody rescheduled it; the next session picked up where Session&nbsp;8 left off.</p>
+      <p class="form__hint" style="margin-top: var(--sp-3)">Cancelled by Dana, 14 July.</p>
+    </section>
+    <section class="sec">
+      <h2>${ic('note')} The notes from it</h2>
+      <p class="muted" style="max-width: 62ch">Somebody wrote half a page before it was called off. It can go into
+        another session rather than sitting here on one that never happened.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">
+        <button type="button" class="btn btn--sm">Move these notes into another session&hellip;</button>
+        ${gm ? `<button type="button" class="btn btn--ghost btn--sm">Put it back on the calendar</button>` : ''}
+      </div>
+    </section>
+  </div>`;
+}
+
+/* Who was actually there, which is a different question from who said they
+   would be. roster() answers the RSVP -- right before a session, wrong after
+   it, where "Maybe" is not an answer anybody is still waiting for. */
+function attendanceList(o) {
+  o = o || {};
+  const rows = QB.party.map(p => {
+    const here = L.present.indexOf(p.char) !== -1;
+    return `<li>${disc(p.initial, here ? '' : 'who__disc--off', { name: p.char, player: p.player })}
+      <div class="list__main">
+        <div class="roster__char">${esc(p.char)} <span class="mem__pron">${esc(p.pron)}</span></div>
+        <div class="list__sub">${esc(p.player)} &middot; ${esc(p.cls)}</div>
+      </div>
+      <span class="list__end">${here ? `${dot('yes')}There` : `${dot('no')}Not there`}
+        ${o.gm && !here ? '<button type="button" class="linkish">Change</button>' : ''}</span></li>`;
+  });
+  rows.unshift(`<li>${disc(QB.gm.initial, 'who__disc--gm', { name: QB.gm.name })}
+    <div class="list__main">
+      <div class="roster__char">${esc(QB.gm.name)} <span class="mem__pron">${esc(QB.gm.pron)}</span></div>
+      <div class="list__sub">ran it</div>
+    </div>
+    <span class="list__end">${dot('yes')}There</span></li>`);
+  return rows.join('');
+}
+
+/* ══ SESS-3 / SESS-4 · after the session ═════════════════════════════════ */
+/* D27: two tabs, not two pages and not one page with the machinery layered
+   over it. Read is what every member gets; Review is the GM's, and it is 69
+   features -- transcript approval, event corrections, regeneration,
+   attendance. Layering that over a reading view is how the reading view ended
+   up carrying the GM's checklist (D28). */
+function afterTabs(active, gm) {
+  if (!gm) return '';
+  return `<div class="tabs" role="tablist" style="margin-top: var(--sp-4)">
+    <button type="button" class="tabs__btn" role="tab" aria-selected="${active === 'read'}">${ic('recap')} Read</button>
+    <button type="button" class="tabs__btn" role="tab" aria-selected="${active === 'review'}">${ic('edit')} Review
+      ${active === 'review' ? '' : `<span class="tabs__n">3 to do</span>`}</button>
+  </div>`;
+}
+
+/* The transcript's state, which is the one piece of machinery a player does
+   want -- it is the answer to "is the summary ready yet". D28 takes the
+   six-row checklist behind it away; this stays. */
+function transcriptState(state) {
+  const S = {
+    ready: [`${ic('good')}`, 'Ready', 'Approved by Dana on 9 September.'],
+    processing: [`<span class="spin" aria-hidden="true"></span>`, 'Still working', 'Transcribing &mdash; about 6 minutes in, usually takes ten. You can leave this page.'],
+    failed: [`${ic('warning')}`, 'Could not be transcribed', 'The transcriber refused four of Ade&rsquo;s spans. Dana can try again.'],
+    gone: [`${ic('lock')}`, 'Recording deleted', 'Kept 90 days, as this campaign asks. The transcript and summary stay.'],
+  }[state];
+  return `<div class="tstate tstate--${state}"><span class="tstate__i">${S[0]}</span>
+    <div><b>${S[1]}</b><span class="form__hint">${S[2]}</span></div></div>`;
+}
+
+function readDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${sessHead({ n: L.n, title: L.title, state: 'played' })}
+    <p class="doc__lead">${esc(L.when)} &middot; ran ${esc(L.ran)} &middot; four of five there.</p>
+    ${afterTabs('read', gm)}
+
+    <section class="sec sec--first" id="summary">
+      <h2>${ic('recap')} What happened</h2>
+      ${transcriptState(o.tstate || 'ready')}
+      <div class="plate" style="margin-top: var(--sp-4)">
+        ${QB.recap.map(p => `<p class="prose">${esc(p)}</p>`).join('')}
+      </div>
+      <details class="log" style="margin-top: var(--sp-5)">
+        <summary><span class="log__chev">&rsaquo;</span>
+          <span class="log__sum">Everything that happened</span>
+          <span class="log__sub">${QB.events.length} moments, in order, as the recording heard them</span></summary>
+        <div class="log__body">
+          <div class="log__filters">
+            <button type="button" class="chip chip--btn" aria-pressed="true">All</button>
+            <button type="button" class="chip chip--btn" aria-pressed="false">Reveals</button>
+            <button type="button" class="chip chip--btn" aria-pressed="false">Decisions</button>
+          </div>
+          <div class="events">
+            ${QB.events.slice(0, 8).map(e => `<div class="events__row">
+              <span class="events__t">${e.t}</span>
+              <span class="events__who">${esc(e.who)}</span>
+              <span class="events__what">${esc(e.what)}${e.kind !== 'other' ? `<span class="ev-kind ev-kind--${e.kind}">${e.kind}</span>` : ''}</span>
+            </div>`).join('')}
+            <div class="events__row"><span class="events__t"></span><span class="events__who"></span>
+              <span class="events__what faint">&hellip; and ${QB.events.length - 8} more</span></div>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="sec" id="highlights">
+      <h2>${ic('highlights')} Highlights</h2>
+      ${QB.quotes.map(q => `<blockquote class="quote">${esc(q.line)}<cite>${esc(q.who)}</cite></blockquote>`).join('')}
+    </section>
+
+    <section class="sec" id="ledger">
+      <h2>${ic('loot')} Loot &amp; XP</h2>
+      <div class="statline"><span>${L.xp} XP each</span><span>${esc(L.loot)}</span></div>
+      <p class="form__hint" style="margin-top: var(--sp-3)">Kept on the party page, where the rest of what you carry lives.</p>
+    </section>
+
+    <section class="sec" id="who">
+      <h2>${ic('attendance')} Who was there</h2>
+      <ul class="list mlist">${attendanceList()}</ul>
+    </section>
+  </div>`;
+}
+
+/* ── SESS-4, the Review tab ──────────────────────────────────────────── */
+/* An event the GM has changed. The corrections are held as a batch and applied
+   in one regeneration (D31) -- but they are saved as they are made, so a
+   reload does not take them. */
+function evRow(e, mark) {
+  const tag = { struck: ['struck', 'Struck'], rewritten: ['rewritten', 'Rewritten'], relabelled: ['relabelled', 'Now a table note'] }[mark];
+  return `<div class="evx ${mark ? `evx--${mark}` : ''}">
+    <span class="evx__t">${e.t}</span>
+    <span class="evx__who">${esc(e.who)}</span>
+    <span class="evx__what">${mark === 'rewritten'
+        ? `Ossian roped himself to Wren, tried the ledge, and went in.<span class="evx__was">was: ${esc(e.what)}</span>`
+        : esc(e.what)}${e.kind !== 'other' && !mark ? `<span class="ev-kind ev-kind--${e.kind}">${e.kind}</span>` : ''}
+      ${tag ? `<span class="evx__tag">${tag[1]}</span>` : ''}</span>
+    <span class="evx__acts">${mark
+        ? `<button type="button" class="linkish">Undo</button>`
+        : `<button type="button" class="btn btn--ghost btn--sm">Strike</button>
+           <button type="button" class="btn btn--ghost btn--sm">Reword</button>
+           <button type="button" class="btn btn--ghost btn--sm">${ic('more')}<span class="vh">More</span></button>`}</span>
+  </div>`;
+}
+
+function reviewDoc(o) {
+  o = o || {};
+  return `<div class="doc">
+    ${sessHead({ n: L.n, title: L.title, state: 'played' })}
+    <p class="doc__lead">${esc(L.when)} &middot; ran ${esc(L.ran)} &middot; four of five there.</p>
+    ${afterTabs('review', true)}
+
+    ${o.pending ? `<div class="banner banner--gm">${ic('edit')}<span class="banner__body">
+      <span class="banner__t">Three changes waiting to be applied</span>
+      <span class="banner__d">Saved as you made them &mdash; they will still be here if you close this.
+        Nothing changes in the summary until you rewrite it.</span></span>
+      <span class="banner__acts"><button type="button" class="btn btn--primary btn--sm">Rewrite the summary</button>
+      <button type="button" class="btn btn--sm">Discard the three</button></span></div>` : ''}
+
+    <section class="sec sec--first">
+      <h2>${ic('prep')} Still to do</h2>
+      <div class="ck">
+        ${[['Transcript &amp; summary', 'done', 'Approved 9 Sept'],
+           ['Suggested wiki updates', 'todo', '3 waiting for you'],
+           ['Campaign storyline', 'done', 'Added 9 Sept'],
+           ['Journal entry', 'run', 'Writing it now…'],
+           ['Next-session titles', 'todo', 'Not started'],
+           ['Recap email', 'fail', 'The mail server refused it — relay access denied']].map(([what, st, note]) => {
+          const pill = { done: ['chip--on', 'Done'], todo: ['', 'No record'], run: ['chip--warn', 'Running…'],
+            fail: ['chip--live', 'Failed'] }[st];
+          return `<div class="ck__row ${st === 'done' ? 'ck__row--done' : ''}">
+            <span class="ck__what">${what}<span class="form__hint">${note}</span></span>
+            <span class="chip ${pill[0]}">${pill[1]}</span></div>`;
+        }).join('')}
+      </div>
+      <p class="form__hint" style="margin-top: var(--sp-3)">${ic('lock')} Yours only. A player sees whether the summary
+        is ready, not the six things behind it.</p>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('recap')} The summary</h2>
+      <div class="plate" style="margin-top: 0"><p class="prose" style="margin: 0">${esc(QB.recap[0])}</p></div>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">
+        <button type="button" class="btn btn--sm">Edit it yourself</button>
+        <button type="button" class="btn btn--sm">Rewrite from the events</button>
+        <button type="button" class="btn btn--ghost btn--sm">Put back the version from before</button>
+        <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto">Un-approve</button>
+      </div>
+      <p class="form__hint">Approving posts it to Discord and publishes the three highlights.</p>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('events')} The events it was built from</h2>
+      <p class="form__hint" style="margin-bottom: var(--sp-3)">Strike what did not happen, reword what came out
+        garbled, and mark table talk as table talk. Then rewrite the summary once, not after every change.</p>
+      <div class="evlist">
+        ${evRow(QB.events[4], 'rewritten')}
+        ${evRow(QB.events[8], null)}
+        ${evRow(QB.events[9], 'relabelled')}
+        ${evRow(QB.events[10], null)}
+        ${evRow(QB.events[11], 'struck')}
+        ${evRow(QB.events[13], null)}
+      </div>
+      <p class="form__hint" style="margin-top: var(--sp-3)">${ic('good')} Each change is saved as you make it.
+        Closing this page keeps them.</p>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('attendance')} Who was there</h2>
+      <div class="banner banner--quiet">${ic('good')}<span class="banner__body">
+        <span class="banner__t">Worked out from who spoke</span>
+        <span class="banner__d">Four voices matched to members. One more spoke for about ninety seconds and
+          matched nobody &mdash; that is usually someone on a guest&rsquo;s account.</span></span>
+        <span class="banner__acts"><button type="button" class="btn btn--sm btn--primary">Use these</button>
+        <button type="button" class="btn btn--sm">Leave it</button></span></div>
+      <ul class="list mlist" style="margin-top: var(--sp-4)">${attendanceList({ gm: true })}</ul>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('highlights')} Highlights</h2>
+      <p class="form__hint" style="margin-bottom: var(--sp-3)">Two are published. One is still a draft and no player
+        can see it yet.</p>
+      ${QB.quotes.map((q, i) => `<blockquote class="quote">${esc(q.line)}
+        <cite>${esc(q.who)}${i === 2 ? ' <span class="chip chip--warn">Draft</span>' : ''}</cite></blockquote>`).join('')}
+      <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">+ Add one</button></div>
+    </section>
+  </div>`;
+}
+
+/* ══ SESS-7 · notes ══════════════════════════════════════════════════════ */
+/* D30, provisional. Three panels became one with an audience switch, using
+   #593's single audience model rather than a fourth bespoke one. A player has
+   two of the three audiences, so their switch is two buttons, not three
+   greyed out. */
+function notesDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  const who = o.who || 'table';
+  const opts = [['mine', `${ic('lock')} Just me`, 'Nobody else ever sees this, including Dana.'],
+    ['table', `${ic('members')} The table`, 'Everyone in the campaign can read this.'],
+    ['gm', `${ic('gm')} GM only`, 'Yours, and any other GM of this campaign.']];
+  const shown = gm ? opts : opts.filter(o2 => o2[0] !== 'gm');
+  const body = { mine: 'Ask Dana whether the split-key mark on the scrap is the same one as on the ledger board. Also: I still have two doses of the antidote and nobody has asked.',
+    table: 'Ledger found under a stone at the tideline. Coastal map, dozen unmarked landings, Tidewatch wren-and-key on the back board. Bastian has seen the mark before, behind the bar at Lowmoor.',
+    gm: 'They have not worked out that the ninety miles is the point. Do not explain it. If they ask Quill directly next session, let her be honest — she was at Kettlebridge and she did not tell them.' }[who];
+  return `<div class="doc">
+    ${sessHead({ n: L.n, title: L.title, state: 'played' })}
+    <p class="doc__lead">${esc(L.when)} &middot; ran ${esc(L.ran)} &middot; four of five there.</p>
+    ${afterTabs('read', gm)}
+    <section class="sec sec--first" id="notes">
+      <h2>${ic('note')} Notes</h2>
+      <div class="aud" role="group" aria-label="Who can read this note">
+        ${shown.map(([k, label]) => `<button type="button" class="aud__btn" aria-pressed="${k === who}">${label}</button>`).join('')}
+      </div>
+      <p class="form__hint">${shown.find(s => s[0] === who)[2]}</p>
+      <textarea class="field note-ta" rows="6">${esc(body)}</textarea>
+      <div class="form__acts"><button type="button" class="btn btn--primary btn--sm">Save</button>
+        <button type="button" class="btn btn--sm">Cancel</button></div>
+      ${o.conflict ? `<div class="banner banner--warn" style="margin-top: var(--sp-3)">${ic('warning')}<span class="banner__body">
+        <span class="banner__t">Marcus saved this note while you were writing</span>
+        <span class="banner__d">What you have typed is still here and has not been sent. Read his version first, then
+          decide &mdash; loading it will replace what is in the box.</span></span>
+        <span class="banner__acts"><button type="button" class="btn btn--sm">Show me his</button></span></div>` : ''}
+    </section>
+  </div>`;
+}
+
+/* ══ SESS-1 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="sess1">
+  <div class="screen__head"><span class="sid">SESS-1</span><h2>Voting on a time</h2></div>
+  <p class="screen__cap">Thirty-three features. The grid is the oldest thing in the product and the one the catalogue
+    says least about: <b>&ldquo;phone and desktop, no split called out&rdquo;</b> &mdash; for a table five slots wide
+    and six people tall.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The grid, on a desktop', 'Slots across, people down, your own row the only one you can touch. The star appears only once a slot is actually ahead — a &ldquo;best&rdquo; time when everyone has said no to everything is worse than no star.',
+      appPage({ viewer: 'player', n: 14, where: 'Session 14', sub: SUB.proposed, subHead: 'Session 14' }, proposedDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>D29: on a phone it turns ninety degrees.</b> One time per row, your answer full-size and inline, everyone
+      else&rsquo;s collapsed to a tally. Voting is &ldquo;answer for each time&rdquo;; the other five people are
+      context, not the task — and five columns of Yes/Maybe/No across 390px is not a grid, it is a puzzle.</p>
+  </div>
+
+  <div class="grid">
+    ${shot('The same four times, on a phone', 'The tally still says where the table is leaning, and the best slot still carries its badge.',
+      appPage({ viewer: 'player', phone: true, n: 14, where: 'Session 14' }, proposedDoc({ viewer: 'player', phone: true })), 'shot--phone shot--page')}
+    ${shot('The GM, with an answer that would not save', 'Two controls that read as siblings and are not: adding a time keeps every answer, starting again destroys them all (D11). The destructive one is the ghost button, off to the side, and it says so.',
+      appPage({ viewer: 'gm', phone: true, n: 14, where: 'Session 14' }, proposedDoc({ viewer: 'gm', phone: true, failed: true })), 'shot--phone shot--page')}
+  </div>
+
+  <div class="found">
+    <p><b>An in-progress session has no badge colour.</b> <code>STATUS_CLASSES</code> has no <code>in_progress</code>
+      entry, so the badge silently loses its colour on the one status that matters most while it is happening. Drawn
+      with a word in every state rather than a colour, which is <code>IS-295</code>&rsquo;s rule anyway &mdash; and
+      means the missing entry stops being a visible fault.</p>
+  </div>
+</section>`);
+
+/* ══ SESS-2 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="sess2">
+  <div class="screen__head"><span class="sid">SESS-2</span><h2>Confirmed, before play</h2></div>
+  <p class="screen__cap">Twenty-eight features. The page a player opens on Sunday night to check they said yes.</p>
+
+  <div class="grid grid--wide">
+    ${shot('A player', 'One time, theirs, with its abbreviation — D17. &ldquo;Previously on&rdquo; is the last two paragraphs of what happened, not a summary of a summary.',
+      appPage({ viewer: 'player', n: 14, where: 'Session 14', sub: SUB.confirmed, subHead: 'Session 14' }, confirmedDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('The GM, with the session at risk and a reader who has travelled', 'The at-risk line says nothing has been cancelled and nobody has to act — it exists to prevent a surprise, not to create one. The second line appears only because this reader’s day differs from the table’s (D17).',
+      appPage({ viewer: 'gm', n: 14, where: 'Session 14', sub: SUB.confirmed, subHead: 'Session 14' }, confirmedDoc({ viewer: 'gm', atRisk: true, travelling: true })), 'shot--page')}
+  </div>
+
+  <div class="found">
+    <p><b>Ten native <code>confirm()</code> dialogs on this page, and not one of them says what it will do.</b>
+      Cancelling a session, reopening a vote, completing a session &mdash; all get the browser&rsquo;s grey box, while
+      CAMP-8 and CAMP-17 use typed names for comparable damage. Under <code>D12</code> these are the middle tier:
+      state the consequence, no typed name.</p>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Cancelling', 'What it costs: five people have arranged their Monday around this.',
+      `<div class="panelbed panelbed--pad"><div class="modal">
+        <h3>Cancel Monday&rsquo;s session?</h3>
+        <p style="margin: 0">Everyone who said yes is told, on Discord and by email if they asked for it. The notes and
+          the times stay, so you can put it back on the calendar later.</p>
+        <div class="form__row"><label class="form__lab" for="cw">Why, for the people you are telling</label>
+          <input class="field" id="cw" placeholder="Three of us are out and I have no voice"></div>
+        <div class="modal__acts"><button type="button" class="btn">Keep it</button>
+          <button type="button" class="btn btn--danger">Cancel the session</button></div>
+      </div></div>`)}
+    ${shot('Going back to voting', 'The one that destroys something. D11 made this the secondary action; D12 makes it say what it takes.',
+      `<div class="panelbed panelbed--pad"><div class="modal">
+        <h3>Put this back to a vote?</h3>
+        <p style="margin: 0"><b class="modal__danger">The four answers you already have are deleted</b> and everyone is
+          asked again from scratch.</p>
+        <p style="margin: var(--sp-3) 0 0">If you only want to offer another time, <b>add one</b> instead &mdash; that
+          keeps every answer.</p>
+        <div class="modal__acts"><button type="button" class="btn">Add a time instead</button>
+          <button type="button" class="btn btn--danger">Start the vote again</button></div>
+      </div></div>`)}
+  </div>
+</section>`);
+
+/* ══ SESS-5 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="sess5">
+  <div class="screen__head"><span class="sid">SESS-5</span><h2>Cancelled</h2></div>
+  <p class="screen__cap"><b>This surface has no features at all in the catalogue</b> &mdash; not one row. What a
+    cancelled session shows today is whatever the other surfaces leave running on it: the loot ledger, both note
+    panels, the list of times, the Add-to-Calendar panel, and <b>a recording panel that still offers Start and
+    Stop</b> (<code>SE-157</code>: no lifecycle gate at all).</p>
+
+  <div class="ask">
+    <p><b>D9 settles it: the title, when it would have been, why, and somewhere for the notes to go.</b> Nothing else
+      is actionable. Drawn from the decision rather than from today&rsquo;s leakage, which is the whole point of
+      having decided it.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('All of it', 'Four things. A cancelled session is a fact, not a workspace — and D10 takes the recording controls away, which is also the fix for SE-157.',
+      appPage({ viewer: 'gm', n: 9, where: 'Session 9' }, cancelledDoc({ viewer: 'gm' })), 'shot--page')}
+  </div>
+</section>`);
+
+/* ══ SESS-3 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="read">
+  <div class="screen__head"><span class="sid">SESS-3</span><h2>After: what everyone reads</h2></div>
+  <p class="screen__cap">Twenty-six features, and the page this product exists to produce. <b>D27 makes it a Read
+    tab</b>, with the GM&rsquo;s sixty-nine features of machinery behind a Review tab beside it rather than layered
+    on top.</p>
+
+  <div class="grid grid--wide">
+    ${shot('A player', 'No tabs — a player has only this. The event log is folded away: the prose is the answer, and the twenty-four moments behind it are for anyone who wants to check.',
+      appPage({ viewer: 'player', n: 13, where: L.title, sub: SUB.after, subHead: `Session ${L.n}` }, readDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>D28: the checklist is gone from here.</b> <code>SE-095</code>&ndash;<code>SE-102</code> are catalogued
+      <code>member</code>, so today every player reads &ldquo;Recap email: Sent&rdquo; and &ldquo;Journal entry:
+      Queued&rdquo; &mdash; six rows of the GM&rsquo;s housekeeping. What a player actually wants is the one line above
+      the summary: <i>is it ready?</i> That stays.</p>
+  </div>
+
+  <div class="grid grid--pair">
+    ${shot('Still working', 'An honest wait: how long it has taken, how long it usually takes, and that you can leave.',
+      `<div class="panelbed panelbed--pad">${transcriptState('processing')}</div>`)}
+    ${shot('It failed, and the recording is gone', 'Two states that both mean &ldquo;this is not coming back&rdquo;. They have to read as final rather than as something to retry.',
+      `<div class="panelbed panelbed--pad">${transcriptState('failed')}
+        <div style="height: var(--sp-3)"></div>${transcriptState('gone')}</div>`)}
+  </div>
+</section>`);
+
+/* ══ SESS-4 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="review">
+  <div class="screen__head"><span class="sid">SESS-4</span><h2>After: the GM&rsquo;s review</h2></div>
+  <p class="screen__cap">Sixty-nine features &mdash; bigger than the whole of lane 2b, and the densest surface
+    outside Table mode. Approving the transcript, correcting the events, rewriting the summary, filling in who was
+    there, and the checklist D28 just moved here.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The Review tab, with three corrections waiting', 'The corrections are a batch — you rewrite once, not after every change — but they are saved as you make them (D31). Today they live in the browser tab, and a reload takes them.',
+      appPage({ viewer: 'gm', n: 13, where: L.title, sub: SUB.after, subHead: `Session ${L.n}` }, reviewDoc({ pending: true })), 'shot--page')}
+  </div>
+
+  <div class="found">
+    <p><b>Today a reload silently discards a GM&rsquo;s corrections.</b> Strikes, rewordings, relabels and emphasis
+      are held in local state until Regenerate is pressed; nothing reaches the server before that, and
+      <code>SE-154</code>&rsquo;s leave-page guard is the only thing standing between a GM and twenty minutes of lost
+      work on a three-hour transcript. <b>D31</b> keeps the batch and persists the pending set &mdash; filed as
+      <code>IS-317</code>, because it needs a server change and not just a drawing.</p>
+  </div>
+</section>`);
+
+/* ══ SESS-7 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="notes">
+  <div class="screen__head"><span class="sid">SESS-7</span><h2>Notes</h2></div>
+  <p class="screen__cap">Three panels today &mdash; session notes, &ldquo;My Notes&rdquo;, &ldquo;GM Notes&rdquo;
+    &mdash; each with its own badge, its own editor and its own save. #593 settled <b>one audience model</b> for the
+    whole product, and this is three bespoke ones.</p>
+
+  <div class="ask">
+    <p><b>D30, and you asked to see it before settling it: one panel, one editor, and a switch for who can read it.</b>
+      It is the same act with a different reader. A player gets two of the three, so their switch has two buttons
+      rather than three with one greyed out.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('The Notes section of the Read tab, for the GM', 'The line under the switch says who, in words, every time — this is the one place where getting the audience wrong is unrecoverable, so it does not rely on remembering what a badge meant.',
+      appPage({ viewer: 'gm', n: 13, where: L.title, sub: SUB.after, subHead: `Session ${L.n}` }, notesDoc({ viewer: 'gm', who: 'gm' })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The same section for a player, with two audiences', 'No GM-only option at all, rather than one they can see and cannot use.',
+      appPage({ viewer: 'player', phone: true, n: 13, where: L.title }, notesDoc({ viewer: 'player', who: 'mine' })), 'shot--phone shot--page')}
+    ${shot('Someone else saved first', 'What you typed is never thrown away on your behalf. The offer is to look at theirs, and replacing yours is a second, deliberate step.',
+      appPage({ viewer: 'player', phone: true, n: 13, where: L.title }, notesDoc({ viewer: 'player', who: 'table', conflict: true })), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+})();
+</script>
+</body>
+</html>

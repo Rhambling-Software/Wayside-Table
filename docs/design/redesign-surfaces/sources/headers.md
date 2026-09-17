@@ -652,6 +652,8 @@
 - **Opens:** GM "Reopen for voting" and "add another time" (DateTimePicker rows); the Cancel Session confirm.
 - **Watch for:** `STATUS_CLASSES` has no `in_progress` entry, so an in-progress session's status badge silently loses its colour; "Reopen for voting" (replaces the whole slate, deletes every existing vote) and "add one more option" (#371, keeps existing votes) sit side by side and solve overlapping problems very differently — easy to reach for the more destructive one out of habit.
 - **Decided (D11, 2026-09-15):** "add an option" is the primary action; "Reopen for voting" is secondary, with a confirmation saying every vote will be lost.
+- **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
+- **Decided (D29, 2026-09-17):** on a phone the voting grid **transposes** — one slot per row, the reader’s own answer inline, everyone else’s summarised. Five slots across a 390px screen is not a grid.
 
 ### SESS-2
 - **Who:** every member RSVPs and reads; the GM reschedules, reopens for voting, edits, and completes the session.
@@ -662,6 +664,8 @@
 - **Opens:** the reschedule DateTimePicker; the reopen-for-voting form (2–5 slot rows, "at least 2" validation); the title/description Edit form; the Complete Session confirm.
 - **Watch for:** RSVP is deliberately absent for a vote-mode proposed session — choosing time-slot availability there already counts as "are you in"; ten separate native `confirm()` dialogs gate destructive actions on this page and none use a typed-name confirmation, unlike CAMP-8/17's erase/delete flows.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
+- **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
+- **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 
 ### SESS-3
 - **Who:** every member reads this view.
@@ -672,6 +676,9 @@
 - **Opens:** nothing on this reading view — event corrections and highlight edit/add live on SESS-4.
 - **Watch for:** the recordings-erased and pre-timeline-fix notices both describe permanently lost audio and should read as final states, not as something to retry.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
+- **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
+- **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
+- **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
 
 ### SESS-4
 - **Who:** GM only.
@@ -681,6 +688,9 @@
 - **States to mock:** the lore-generation badge cycling Looking for updates…/Reading transcript…/Matching against wiki…/ready/failed; Approve wording differing by target (transcript approval mentions moving audio to trash, summary approval mentions the Discord post and quote publication); Withdraw approval unpublishing quotes; event corrections — strike/undo, rewrite (500-char cap)/undo, relabel to table-note or one of six hardcoded story kinds/undo, emphasise/un-emphasise/undo — all held only in local state until Regenerate is clicked; Regenerate running with an elapsed timer, a 30-minutes-stale notice, and a failed notice; Restore-prior-summary offered only when a prior version differs from the current one; the full-transcript disclosure, editable only pre-content-approval; the attendance auto-fill banner with per-proposal source badges and an unmatched-speaker list; a highlight's draft badge and "N still drafts" notice, with delete as the only way to un-publish one (no per-item reject).
 - **Opens:** the event-rewrite editor; the story-kind picker; the Regenerate confirm (wording differs once already approved); the Restore confirm; highlight add/edit forms and the delete-highlight confirm.
 - **Watch for:** event corrections have no autosave and no server round-trip until Regenerate — a reload silently discards pending strikes/rewrites/relabels, with only the leave-page confirm as a safety net; the full transcript is GM-only because the server withholds it from everyone else (`session_service.py:277`), not because the page hides it — keep it that way; the character pin (#422) and the summarisation run history and per-speaker transcript stats (API-023–025) have server support but no screen, so draw them fresh.
+- **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
+- **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
+- **Decided (D31, 2026-09-17):** pending event corrections are **persisted server-side**. The batch model stays (regenerate once, not eight times), but a reload must not silently discard a GM’s strikes and rewrites.
 
 ### SESS-5
 - **Who:** every member reads whatever still happens to render on a cancelled session; the GM's Reinstate and Merge-notes actions (taken from CAMP-2) act on it.
@@ -700,6 +710,7 @@
 - **States to mock:** nothing is built today — mock it like CAMP-19/20's discussion thread, scoped to one session: a Question or Discussion thread, replies, and an empty state.
 - **Opens:** the same thread interactions as CAMP-20 (reply, audience, canon-marking) once attached to a session.
 - **Watch for:** this reuses CAMP-19/20's thread model rather than being its own design — keep them visually and behaviourally consistent.
+- **Decided (D32, 2026-09-17):** deferred to lane 6, which owns CAMP-19/20’s thread model. Nothing is drawn here until that exists.
 
 ### SESS-7
 - **Who:** every member reads session notes and their own private note; the GM also owns the public GM notes.
@@ -709,6 +720,7 @@
 - **States to mock:** each of the three note types (session, private "My Notes", public "GM Notes") empty vs. populated, with their own "Private"/"Public — shared with players" badges; an edit textarea with Save/Cancel and no unsaved-changes guard on any of the three; a 409 save-conflict banner offering "Reload from server (replaces what you've typed here)," where the typed draft is never auto-discarded.
 - **Opens:** nothing here directly; the merge-notes modal (opened from CAMP-2) edits this session's GM public note.
 - **Watch for:** none of these three editors has an unsaved-changes guard, unlike SESS-4's summary/transcript editor; "Merge notes" replaces rather than appends the target's existing public note.
+- **Decided (D30, 2026-09-17, provisional):** the three note panels become **one panel with an audience switch**, using #593’s single audience model. Drawn first, settled after — the owner asked to see it.
 
 ### TABLE-1
 - **Who:** GM only.
@@ -720,6 +732,7 @@
 - **Watch for:** the Shelf's own top-level load error has no retry button, unlike the position-save and reveals-list errors on the very same page; the reveal modal's target list (Players/Discord) is a fixed hardcoded pair, not derived from whether Discord is actually connected; scenes have no rename/delete control of their own — a scene is purely a free-text tag shared by its cards, so renaming means retyping it on every card.
 - **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
+- **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.

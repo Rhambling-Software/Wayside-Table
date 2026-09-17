@@ -101,6 +101,12 @@ All twelve are recorded here with the rest.
 | D24 | **A campaign can set a longer retention than the instance.** `get_effective_retention` lets any non-null campaign value win, bounded only below by `max(1, …)`. The instance setting is a default in name and nothing in practice. | Instance retention becomes **two** numbers: a **default** every campaign starts from, and an **absolute cap** no campaign may pass. A campaign lands anywhere between them, and the form names both, so a GM can see the room they have. | ADMIN-5, ADMIN-6, CAMP-13 |
 | D25 | **Turning off per-campaign AI makes the panel vanish.** `CA-076` removes it entirely when the instance switch is off, while the model keeps every override and restores it if the switch comes back on. A GM sees no panel and no explanation. | **Say so instead of disappearing.** The panel states that the campaign's own endpoints and keys are kept, are not being used, and will apply again if an admin turns the switch back on. Nothing is lost; it should not look as though it was. | CAMP-13 |
 | D26 | **“Ownership & GMs” was named for two things and held one.** Every GM control — Make GM and Remove GM (`CA-040`), the owner badge (`CA-035`), even the “Transfer ownership…” entry point (`CA-029`) — lives on CAMP-8, on the row of the person it affects. What was left here was a single transfer form. | The section is **Ownership**. Changing what someone *is* belongs next to their name, not in a cupboard on the other side of the app, so the role controls stay on Members. What belongs here is the transfer itself and a plain statement of who owns the campaign and who runs it — the one fact about a campaign visible from nowhere else. | CAMP-11, CAMP-8 |
+| D27 | **GM review and the reading view are two surfaces on one page.** `SESS-4` is 68 rows of machinery — transcript approval, event corrections, regeneration, attendance — layered on top of `SESS-3`, whose job is reading. Found while scoping lane 3. | **Review is a tab.** The reading view stays a reading view; the GM gets a Review tab beside it, the same shape #656 already accepted for an article’s Read/Talk/History. Layering the machinery over the page is how the reading view ended up carrying the GM’s checklist (D28). | SESS-3, SESS-4 |
+| D28 | **Every player sees the GM’s post-session checklist.** `SE-095`–`SE-102` are all `member`, so a player reads “Recap email: Sent” and “Journal entry: Queued”. Only the failure text is withheld. Nobody chose this; it is what the page does — the same shape as D14. | **The checklist is the GM’s.** A player wants to know the summary is ready, and the transcript status badge already says so. The six-row account of the machinery behind it is housekeeping. | SESS-3, SESS-4 |
+| D29 | **The voting grid has no phone design.** `SESS-1` is catalogued “phone and desktop, no split called out”, but the grid is up to five slots wide by every member tall, and Design A never drew it narrow. | **Transpose it on a phone**: one slot per row, your own answer inline, everyone else’s summarised. Voting is “answer for each time”; the other people’s votes are context, not the task. | SESS-1 |
+| D30 | **Three note panels on one page** — session notes, My Notes (private), GM Notes (public) — each with its own badge and its own editor, while #593 settled a single audience model for the whole product. | **One notes panel with an audience switch.** It is the same act with a different reader. *Provisional: the owner asked to see it drawn before settling it.* | SESS-7 |
+| D31 | **Event corrections live only in a browser tab.** Strikes, rewrites, relabels and emphasis are held in local state until Regenerate is pressed; a reload discards them silently, with the leave-page guard as the only net. A GM correcting a long transcript can lose the lot to a stray refresh. | **Keep the batch model, persist the pending corrections.** Regenerating once rather than eight times is right; “pending” should not mean “in this tab”. Needs a server change, so it is a new row rather than only a drawing. | SESS-4 |
+| D32 | **The session Talk tab (`SESS-6`) reuses CAMP-19/20’s thread model**, which lane 6 owns and has not designed yet. | **Deferred to lane 6.** Drawing a thread here would pre-empt the lane that owns it, and being consistent with it is the whole point of the row. | SESS-6 |
 
 ## Surface index
 
@@ -155,10 +161,10 @@ All twelve are recorded here with the rest.
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 1 | 10 |
 | [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 5 | 14 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 1 | 14 |
-| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 16 | 16 |
+| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 17 | 16 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
-| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 0 | 5 |
+| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 5 |
 | [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 15 | 22 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 0 |
@@ -1746,6 +1752,8 @@ _Today:_ SessionDetail time slots, VotingGrid
 - **Opens:** GM "Reopen for voting" and "add another time" (DateTimePicker rows); the Cancel Session confirm.
 - **Watch for:** `STATUS_CLASSES` has no `in_progress` entry, so an in-progress session's status badge silently loses its colour; "Reopen for voting" (replaces the whole slate, deletes every existing vote) and "add one more option" (#371, keeps existing votes) sit side by side and solve overlapping problems very differently — easy to reach for the more destructive one out of habit.
 - **Decided (D11, 2026-09-15):** "add an option" is the primary action; "Reopen for voting" is secondary, with a confirmation saying every vote will be lost.
+- **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
+- **Decided (D29, 2026-09-17):** on a phone the voting grid **transposes** — one slot per row, the reader’s own answer inline, everyone else’s summarised. Five slots across a 390px screen is not a grid.
 
 **Built today** (31)
 
@@ -1810,6 +1818,8 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 - **Opens:** the reschedule DateTimePicker; the reopen-for-voting form (2–5 slot rows, "at least 2" validation); the title/description Edit form; the Complete Session confirm.
 - **Watch for:** RSVP is deliberately absent for a vote-mode proposed session — choosing time-slot availability there already counts as "are you in"; ten separate native `confirm()` dialogs gate destructive actions on this page and none use a typed-name confirmation, unlike CAMP-8/17's erase/delete flows.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
+- **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
+- **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 
 **Built today** (23)
 
@@ -1864,6 +1874,9 @@ _Today:_ SessionDetail completed: summary, highlights, loot & XP, attendance
 - **Opens:** nothing on this reading view — event corrections and highlight edit/add live on SESS-4.
 - **Watch for:** the recordings-erased and pre-timeline-fix notices both describe permanently lost audio and should read as final states, not as something to retry.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
+- **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
+- **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
+- **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
 
 **Built today** (25)
 
@@ -1915,6 +1928,9 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 - **States to mock:** the lore-generation badge cycling Looking for updates…/Reading transcript…/Matching against wiki…/ready/failed; Approve wording differing by target (transcript approval mentions moving audio to trash, summary approval mentions the Discord post and quote publication); Withdraw approval unpublishing quotes; event corrections — strike/undo, rewrite (500-char cap)/undo, relabel to table-note or one of six hardcoded story kinds/undo, emphasise/un-emphasise/undo — all held only in local state until Regenerate is clicked; Regenerate running with an elapsed timer, a 30-minutes-stale notice, and a failed notice; Restore-prior-summary offered only when a prior version differs from the current one; the full-transcript disclosure, editable only pre-content-approval; the attendance auto-fill banner with per-proposal source badges and an unmatched-speaker list; a highlight's draft badge and "N still drafts" notice, with delete as the only way to un-publish one (no per-item reject).
 - **Opens:** the event-rewrite editor; the story-kind picker; the Regenerate confirm (wording differs once already approved); the Restore confirm; highlight add/edit forms and the delete-highlight confirm.
 - **Watch for:** event corrections have no autosave and no server round-trip until Regenerate — a reload silently discards pending strikes/rewrites/relabels, with only the leave-page confirm as a safety net; the full transcript is GM-only because the server withholds it from everyone else (`session_service.py:277`), not because the page hides it — keep it that way; the character pin (#422) and the summarisation run history and per-speaker transcript stats (API-023–025) have server support but no screen, so draw them fresh.
+- **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
+- **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
+- **Decided (D31, 2026-09-17):** pending event corrections are **persisted server-side**. The batch model stays (regenerate once, not eight times), but a reload must not silently discard a GM’s strikes and rewrites.
 
 **Built today** (48)
 
@@ -1978,7 +1994,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | API-025 | Per-speaker transcript stats (segment counts vs. spoken duration) for spotting a speaker whose track under-transcribed (`GET /api/sessions/{id}/transcript-qa/speakers`) | GM | `sessions.py:1955` |  |
 | API-027 | Deprecated shim for `POST /api/sessions/{id}/approve` (content approval), kept only so old bookmarks/clients don't 404 (`POST /api/sessions/{id}/audio/approve`) | GM | `sessions.py:1108`; the code comment in `api/sessions.js:166-171` explains there is deliberately no wrapper for it. Not a design gap — `approveSessionContent` (matched) is the real, current path |  |
 
-**Planned** (16)
+**Planned** (17)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1998,6 +2014,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | IS-244 | "Regenerate summary" recomposes from the corrected events as a new run, with a confirmation explaining it replaces the current summary | GM | #424 (PR #602) | busy/async |
 | IS-245 | "Restore the summary from before" | GM | #424 (PR #602) | known limit: doesn't restore hand-edits made after a regenerate |
 | IS-246 | Async status while regenerating: busy, then success/failure shown, never swallowed | GM | #424 | — |
+| IS-317 | Pending event corrections survive a reload. A GM’s strikes, rewrites, relabels and emphasis are held server-side until Regenerate is pressed, instead of living in one browser tab | GM | #659 lane 3 scoping (D31); today they are local state only and a reload discards them silently, with `SE-154`’s leave-page guard as the only net | no pending corrections; pending and saved; pending, then regenerated; a second tab or device showing the same pending set |
 
 **Also shown or reached here** (16): IS-133 (WIKI-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-004 (TABLE-1), SE-015 (SESS-2), SE-028 (SESS-3), SE-048 (SESS-3), SE-051 (SESS-3), SE-052 (SESS-3), SE-054 (WIKI-10), SE-057 (SESS-3), SE-069 (SESS-3), SE-071 (SESS-3), SE-072 (SESS-3), SE-094 (SESS-2), SH-044 (HOME-1)
 
@@ -2029,6 +2046,7 @@ _Today:_ new (#654)
 - **States to mock:** nothing is built today — mock it like CAMP-19/20's discussion thread, scoped to one session: a Question or Discussion thread, replies, and an empty state.
 - **Opens:** the same thread interactions as CAMP-20 (reply, audience, canon-marking) once attached to a session.
 - **Watch for:** this reuses CAMP-19/20's thread model rather than being its own design — keep them visually and behaviourally consistent.
+- **Decided (D32, 2026-09-17):** deferred to lane 6, which owns CAMP-19/20’s thread model. Nothing is drawn here until that exists.
 
 **Planned** (1)
 
@@ -2050,6 +2068,7 @@ _Today:_ SessionDetail notes panels
 - **States to mock:** each of the three note types (session, private "My Notes", public "GM Notes") empty vs. populated, with their own "Private"/"Public — shared with players" badges; an edit textarea with Save/Cancel and no unsaved-changes guard on any of the three; a 409 save-conflict banner offering "Reload from server (replaces what you've typed here)," where the typed draft is never auto-discarded.
 - **Opens:** nothing here directly; the merge-notes modal (opened from CAMP-2) edits this session's GM public note.
 - **Watch for:** none of these three editors has an unsaved-changes guard, unlike SESS-4's summary/transcript editor; "Merge notes" replaces rather than appends the target's existing public note.
+- **Decided (D30, 2026-09-17, provisional):** the three note panels become **one panel with an audience switch**, using #593’s single audience model. Drawn first, settled after — the owner asked to see it.
 
 **Built today** (9)
 
@@ -2064,6 +2083,12 @@ _Today:_ SessionDetail notes panels
 | SE-139 | GM Notes (public, shared with players) display | GM | `SessionDetail.jsx:2387-2391` | "No public notes yet." placeholder; "Public — shared with players" badge |
 | SE-140 | GM: Add/Edit public note | GM | `SessionDetail.jsx:2336-2386` | textarea, Save/Cancel; no unsaved-changes guard |
 | SE-141 | Public-note save conflict (409) banner | GM | `SessionDetail.jsx:2350-2360` | same reload-on-request pattern as SE-138 |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-316 | One notes panel with an audience switch, replacing the three separate panels (session notes, private “My Notes”, public “GM Notes”). The same act with a different reader, using #593’s single audience model rather than a fourth bespoke one | member / GM | #659 lane 3 scoping (D30, provisional); today `SESS-7` has three panels, three editors and three badges | private; shared with the table; GM-only — and the switch absent for a player, who has only two of the three |
 
 **Also shown or reached here** (5): CA-149 (CAMP-2), CA-184 (CAMP-6), CA-194 (CAMP-2), CA-195 (CAMP-2), PR-030 (PREP-1)
 
@@ -2083,6 +2108,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 - **Watch for:** the Shelf's own top-level load error has no retry button, unlike the position-save and reveals-list errors on the very same page; the reveal modal's target list (Players/Discord) is a fixed hardcoded pair, not derived from whether Discord is actually connected; scenes have no rename/delete control of their own — a scene is purely a free-text tag shared by its cards, so renaming means retyping it on every card.
 - **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
+- **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 
 **Built today** (86)
 
@@ -4256,12 +4282,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 315 | 315 |
+| IS | 317 | 317 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1584** | **1584** |
+| **Total** | **1586** | **1586** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

@@ -74,7 +74,10 @@
       const iconHtml = ic(icon || ICON_BY_KEY[key]);
       let html = `<li><button type="button" data-go="${key}" ${on ? 'aria-current="page"' : ''}><span>${iconHtml}${esc(label)}${tag ? `<span class="toc__tag">${esc(tag)}</span>` : ''}</span>${count != null ? `<span class="toc__count">${count}</span>` : ''}</button>`;
       if (on && sub && sub.length) {
-        const headText = active === 'session13' ? `Session ${QB.last.n}` : o && o.subHead;
+        /* o.subHead wins: look.html's session page is always session 13, but a
+           lane drawing session 14 would otherwise be labelled 13 in its own
+           Contents. */
+        const headText = (o && o.subHead) || (active === 'session13' ? `Session ${QB.last.n}` : null);
         const head = headText ? `<li><span class="label" style="display:block;margin:.3rem .6rem .1rem">${esc(headText)}</span></li>` : '';
         /* An article's sub-list is its own headings, so landing at the top
            makes the first one current. Settings' sub-list is nine separate
