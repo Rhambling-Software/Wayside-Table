@@ -518,18 +518,34 @@ actually be in while a session runs; they are not new asks. Added 2026-09-16 (#6
 | IS-308 | What a live session looks like from outside its own campaign — on Home, or while reading the other campaign you are in (open question: Design A says only "on campaign pages") | member | #659 lane 2 scoping; open question | live here / live elsewhere / not live | SH-6 + HOME-1 |
 | IS-309 | The bar is absent inside Table mode itself, which is the place it points at | member | #363 (Table's only chrome is "Leave the table", `CONCEPTS.md:485-486`) | — | SH-6 + TABLE-1 |
 
+## L. Settings, found unplaced while scoping lane 2b
+
+Five rows the catalogue had nowhere for, all from the same cause: `IS-199` asks for "labelled
+sections, each stating who can see it" and stops, so nothing describes how a person moves between
+nine sections, and nothing describes what the retention and AI forms owe a GM who is about to
+destroy something. Settled with the owner on 2026-09-17 (D21, D24, D25) except `IS-310`, which is
+drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
+
+| Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
+|---|---|---|---|---|---|
+| IS-310 | Each settings section has its own address — listed under Settings in the Contents, reachable from the index, and linkable on its own — so Back works and one section can be sent to someone. It also makes SH-036's unsaved-changes prompt fire, which only triggers on a change of *pathname*: nine sections as tabs of one page would silently lose an edit (open question: a Contents sub-list, a back bar, or both) | GM/owner | #656 `IS-199` stops at "labelled sections"; #659 lane 2b scoping | sub-list in the Contents / back bar / both; phone, where there is no rail at all | CAMP-9 + SH-3 |
+| IS-311 | Instance retention is **two** settings, not one: a default every campaign starts from, and an absolute cap no campaign may exceed. A campaign may set anything between them | admin | #659 lane 2b scoping; today a campaign override is unbounded above (`settings_service.get_effective_retention`) | default below cap; default equal to cap (no campaign choice); audio and transcript set separately | ADMIN-5 + CAMP-13 |
+| IS-312 | The campaign retention form names the instance default it is departing from and the cap it cannot pass, so a GM can see the room they have before they use it | GM | #659 lane 2b scoping (with `IS-311`) | using the default; own value within range; at the cap | CAMP-13 |
+| IS-313 | Shortening a retention window asks first, naming how much it would destroy and whether that is recoverable — audio goes to a trash with a grace period, a transcript is gone (#680) | GM | #659 lane 2b scoping; D12; today the change is silent and the nightly sweep acts on it | nothing old enough to be affected (no prompt); audio only; transcripts only; both | CAMP-13 |
+| IS-314 | When an admin turns per-campaign AI overrides off instance-wide, the panel says the campaign's own endpoints and keys are kept and will apply again if it is turned back on — rather than vanishing and leaving a GM to conclude their configuration was lost | GM | #659 lane 2b scoping; `campaign_ai_settings` makes overrides inert without deleting them, and `CA-076` removes the panel entirely | never configured (no panel); configured then switched off (the new state); switched back on | CAMP-13 |
+
 ## Surfaces found
 
 Every SKELETON.md surface a row above was placed on:
 
 - **SH:** SH-1 (app bar), SH-3 (Contents: campaign variant), SH-4 (account menu), SH-5 (notifications panel), SH-7 (shared patterns), SH-8 (campaign-wide banners)
 - **HOME:** HOME-1 (Needs you), HOME-2 (new campaign), HOME-5 (Profile), HOME-6 (notification settings), HOME-7 (Plan & billing)
-- **CAMP:** CAMP-1 (This week), CAMP-6 (Storyline/timeline), CAMP-8 (Members & characters), CAMP-9 (Settings: General), CAMP-11 (Settings: Ownership & GMs), CAMP-14 (Settings: Wiki), CAMP-15 (Settings: Content packs), CAMP-16 (Settings: Foundry), CAMP-17 (Settings: Archive/export/clone/delete), CAMP-18 (Table rules & safety), CAMP-19 (Discussions board), CAMP-20 (Discussion thread)
+- **CAMP:** CAMP-1 (This week), CAMP-6 (Storyline/timeline), CAMP-8 (Members & characters), CAMP-9 (Settings: General), CAMP-11 (Settings: Ownership), CAMP-13 (Settings: Recording, retention & AI), CAMP-14 (Settings: Wiki), CAMP-15 (Settings: Content packs), CAMP-16 (Settings: Foundry), CAMP-17 (Settings: Archive/export/clone/delete), CAMP-18 (Table rules & safety), CAMP-19 (Discussions board), CAMP-20 (Discussion thread)
 - **SESS:** SESS-1 (proposed), SESS-2 (confirmed), SESS-3 (after/reading view), SESS-4 (after/GM review), SESS-6 (Talk tab)
 - **TABLE:** TABLE-1 (GM face), TABLE-2 (player face), TABLE-3 (shared screen), TABLE-4 (recording controls/source), TABLE-5 (end-of-session sweep)
 - **PREP:** PREP-2 (prep tools), PREP-3 (generation history)
 - **WIKI:** WIKI-1 through WIKI-17, all used (front page/search, browse, article Read/Talk/History/More, editing, new article, draft review, suggested updates, map, party, quest, handouts, rules, wiki health, recent changes)
-- **ADMIN:** ADMIN-2 (Campaigns), ADMIN-7 (Backup), ADMIN-11 (Content packs)
+- **ADMIN:** ADMIN-2 (Campaigns), ADMIN-5 (Recording & retention), ADMIN-7 (Backup), ADMIN-11 (Content packs)
 - **PUB:** PUB-3 (Join), PUB-6 (Rules licences), PUB-8 (First-run setup)
 - **EXT:** EXT-1 (slash commands), EXT-3 (voting), EXT-4 (DMs), EXT-5 (Email)
 - **New surfaces suggested (not in SKELETON.md):** `DEV-1` (component library / style guide docs, developer-facing), `PUB-9` (accessibility statement)

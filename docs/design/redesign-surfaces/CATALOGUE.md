@@ -83,7 +83,8 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | D12 | **How strongly to confirm** each destructive action has no rule today: typed names, browser `confirm()`, or nothing (removing a shelf card, "Copy from"). | Typed name for irreversible deletes that reach a whole campaign, account or member; a confirmation that states the consequence for other irreversible actions; an undo for reversible ones. Written into #364. | SH-7 |
 | D13 | **Install and update prompts** don't exist: the installed app updates itself silently, and install is left to the browser. | Add a quiet "Updated — reload" notice; leave installation to the browser. | EXT-7, PUB-7 |
 
-Seven more were decided while the mockups were being drawn, and are recorded here with the rest.
+Seven more were decided while lane 1 and lane 2 were being drawn, and five more while lane 2b was scoped.
+All twelve are recorded here with the rest.
 
 | # | Question | Decision | Surfaces |
 |---|---|---|---|
@@ -94,6 +95,11 @@ Seven more were decided while the mockups were being drawn, and are recorded her
 | D18 | **The "no GM" banner was drawn for the owner only**, since only the owner can fix it. | Show it to **every member**, and name who can put it right. A player whose campaign has quietly stopped working is owed the reason and the right person to ask — the same shape the Discord-delivery banner already uses. Only the action stays owner-gated. | SH-8, CAMP-11 |
 | D19 | **The live-session bar's reach (`IS-308`).** Design A says "on campaign pages", which leaves a live session invisible from Home and from the reader's other campaign. | Keep it **inside the campaign it belongs to**. A bar on every page is charming once and an interruption by the fourth Tuesday, and anyone who needs telling that a session started is reached on Discord, where they already are. | SH-6 |
 | D20 | **Explanatory callouts on surfaces people open constantly.** Lane 2 had grown several — "shown in your timezone, change it in your profile", ".ics works with Apple Calendar and Outlook", "change it any time before Monday". Each is true, each is read once, and each is clutter on every visit after that. | **On a frequently-viewed surface, don't explain and don't point at Settings.** Assume someone who needs to change a thing will look in Settings, or in Help. This applies to This week, the sessions list, the session page, Table mode, the wiki's article view and Home — anywhere a person lands repeatedly. It does **not** apply to settings forms, one-off flows (creating a campaign, importing, a destructive confirmation) or a statement that changes whether someone acts at all, such as "anything you raise here is anonymous" — those earn their words. | CAMP-1, CAMP-2, SESS-2, SESS-3, TABLE-1, WIKI-3, HOME-1 |
+| D21 | **How a person moves between the nine settings sections.** Lane 2 settled one page of nine sections and drew the index plus two of them. It never drew the way back, and Settings has never been drawn on a phone at all — where there is no rail to go back through. `IS-199` asks for "labelled sections" and stops. | **Open.** Drawn both ways in lane 2b for a decision: a sub-list under Settings in the Contents (the shape the wiki already uses), and a "‹ Settings" back bar above the document. Whichever wins, each section gets its own address — which is also what makes D22 possible. | CAMP-9 to CAMP-17, SH-3 |
+| D22 | **Leaving a settings section with unsaved edits.** Nine forms with Save and Cancel, and a navigation between them. Today Settings is one form on one page, so the question could not arise; splitting it creates it. | **Ask before leaving.** `SH-036`'s in-app prompt already does this — but only on a change of *pathname*, so nine sections built as tabs of one page would lose an edit silently with the guard sitting right there. This is the practical argument for D21's real addresses. | CAMP-9 to CAMP-17, SH-7 |
+| D23 | **Invites moved into Settings, where a player cannot go** — and CAMP-8's primary "Invite players" button now points across the app at a page most members cannot open. | **Split it.** Getting a link stays on Members, in the compact single-link-and-Copy form `CA-225` already describes. Managing links — expiry, use limits, revoking — lives in Settings. The common act stays one tap; the rare one moves to the cupboard. | CAMP-10, CAMP-8 |
+| D24 | **A campaign can set a longer retention than the instance.** `get_effective_retention` lets any non-null campaign value win, bounded only below by `max(1, …)`. The instance setting is a default in name and nothing in practice. | Instance retention becomes **two** numbers: a **default** every campaign starts from, and an **absolute cap** no campaign may pass. A campaign lands anywhere between them, and the form names both, so a GM can see the room they have. | ADMIN-5, ADMIN-6, CAMP-13 |
+| D25 | **Turning off per-campaign AI makes the panel vanish.** `CA-076` removes it entirely when the instance switch is off, while the model keeps every override and restores it if the switch comes back on. A GM sees no panel and no explanation. | **Say so instead of disappearing.** The panel states that the campaign's own endpoints and keys are kept, are not being used, and will apply again if an admin turns the switch back on. Nothing is lost; it should not look as though it was. | CAMP-13 |
 
 ## Surface index
 
@@ -111,7 +117,7 @@ Seven more were decided while the mockups were being drawn, and are recorded her
 | [PUB-10](#pub-10) | Accessibility statement | 0 | 0 | 1 | 0 |
 | [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 4 |
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
-| [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 0 |
+| [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 1 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 1 |
 | [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
@@ -133,11 +139,11 @@ Seven more were decided while the mockups were being drawn, and are recorded her
 | [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 1 | 9 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
 | [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 7 | 2 |
-| [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 2 | 3 |
+| [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 3 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
-| [CAMP-11](#camp-11) | Settings: Ownership & GMs | 1 | 0 | 1 | 7 |
+| [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 7 |
 | [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 0 | 4 |
-| [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 0 | 2 |
+| [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 3 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
 | [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 4 | 3 |
 | [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 4 | 0 |
@@ -182,7 +188,7 @@ Seven more were decided while the mockups were being drawn, and are recorded her
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 4 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
 | [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 0 | 3 |
-| [ADMIN-5](#admin-5) | Data retention | 7 | 0 | 0 | 1 |
+| [ADMIN-5](#admin-5) | Data retention | 7 | 0 | 1 | 1 |
 | [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 0 | 0 |
 | [ADMIN-7](#admin-7) | Backup | 10 | 0 | 1 | 0 |
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
@@ -576,6 +582,8 @@ _Today:_ NavBar in-campaign links
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-157 | Discussions board as its own entry in the campaign's navigation | member | #654 | — · also: CAMP-19 |
+
+**Also shown or reached here** (1): IS-310 (CAMP-9)
 
 <a id="sh-4"></a>
 ### SH-4 · Account menu
@@ -1330,6 +1338,8 @@ _Today:_ CampaignDetail edit form
 - **Opens:** the Edit-campaign form (inline); "Convert" navigates onward to the wiki draft-review page (WIKI-9).
 - **Watch for:** the registry-match "Link it" nudge only ever writes `game_system_id` and never touches the free-text `game_system` string, so a "Linked" badge can sit next to stale free text indefinitely; stat conversion is really three disjoint UI locations for one workflow (link here, queue further down this same page, review on an entirely different route).
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
+- **Decided (D22, 2026-09-17):** leaving a settings section with unsaved edits **asks first**. This applies to all nine sections. `SH-036`'s in-app prompt already does exactly this, but only on a change of *pathname* — so it is the reason `IS-310` matters: nine sections built as tabs of one page would silently lose an edit, and the guard that exists would never fire.
+- **Open (D21, 2026-09-17):** how a person moves between the nine sections (`IS-310`). Drawn both ways in lane 2b — a sub-list under Settings in the Contents, and a "‹ Settings" back bar above the document — for a decision. Settings has never been drawn on a phone, where there is no rail at all.
 
 **Built today** (16)
 
@@ -1352,12 +1362,13 @@ _Today:_ CampaignDetail edit form
 | CA-216 | `GameSystemSelect`: registry dropdown defaulting to "Free text / Other", with a "Linked" indicator when a registry system is chosen | GM | `GameSystemSelect.jsx:21-62` | loading state; "No registry systems available — use free text." |
 | CA-217 | `GameSystemSelect` free-text input, shown only while "Free text / Other" is selected | GM | `GameSystemSelect.jsx:63-71` |  |
 
-**Planned** (2)
+**Planned** (3)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-199 | Settings divided into labelled sections, each stating who can see it (member/GM/owner) | member/GM/owner | #656 | — · also: CAMP-17 |
 | IS-215 | Campaign setting: feedback attribution, attributed vs anonymous | GM/owner | #122 | — |
+| IS-310 | Each settings section has its own address — listed under Settings in the Contents, reachable from the index, and linkable on its own — so Back works and one section can be sent to someone. It also makes SH-036's unsaved-changes prompt fire, which only triggers on a change of *pathname*: nine sections as tabs of one page would silently lose an edit (open question: a Contents sub-list, a back bar, or both) | GM/owner | #656 `IS-199` stops at "labelled sections"; #659 lane 2b scoping | sub-list in the Contents / back bar / both; phone, where there is no rail at all · also: SH-3 |
 
 **Also shown or reached here** (3): CA-011 (CAMP-1), CA-062 (CAMP-3), CA-063 (CAMP-3)
 
@@ -1373,6 +1384,8 @@ _Today:_ InvitePanel (#643)
 - **States to mock:** "No invite links yet."; a live row (label, "expires in N days/hours/minutes" or "never expires", use-count "N used · no limit" or "N of M used") vs. a dimmed dead row (Expired/Used up/No longer works); Copy → "Copied!" for 2s, with a silent fallback to selectable text if the clipboard API is refused; new-link form busy "Creating…"; loading and error states.
 - **Opens:** nothing new-window; Revoke asks `confirm()`, Remove (of an already-dead link) does not.
 - **Watch for:** the clipboard-refused fallback is silent — the link just becomes selectable text rather than surfacing an error; Revoke and Remove use different confirmation tiers even though both permanently take away a link.
+- **Decided (D23, 2026-09-17):** the invite panel **splits in two**. Getting a link — the common act, done to paste into Discord — stays on CAMP-8 as the compact single-link-and-Copy mode `CA-225` already describes, reached by the "Invite players" button that is already drawn there. Managing the set of links — creating, setting expiry and use limits, revoking — lives here. Moving the whole panel into Settings would have put the one-tap act behind a page a player cannot even open.
+- **Watch for (2026-09-17):** the "New members need my approval" toggle is here and the waiting list it fills (`CA-032`) is on CAMP-8, so turning it on with people already queued shows no sign of them. The drawing carries a pending count beside the toggle, linking to the list.
 
 **Built today** (8)
 
@@ -1390,7 +1403,7 @@ _Today:_ InvitePanel (#643)
 **Also shown or reached here** (5): CA-012 (CAMP-1), CA-026 (CAMP-8), CA-031 (CAMP-8), CA-032 (CAMP-8), CA-225 (CAMP-8)
 
 <a id="camp-11"></a>
-### CAMP-11 · Settings: Ownership & GMs
+### CAMP-11 · Settings: Ownership
 
 _Today:_ CampaignOwnership (#644)
 
@@ -1401,6 +1414,7 @@ _Today:_ CampaignOwnership (#644)
 - **States to mock:** collapsed button vs. expanded form; disabled with tooltip "Add another member first" when there is no other member; busy "Offering…"; hidden entirely while an offer is already pending, replaced by a top-of-page pending-offer notice; on a hosted instance, accepting requires the recipient to have a free slot (planned, IS-195).
 - **Opens:** nothing (inline form); the result is a pending-offer banner shown up on CAMP-8/the ownership panel, not a dialog here.
 - **Watch for:** ownership and the GM role are orthogonal — the owner may be a plain player, so this control and CAMP-8's make/remove-GM control must both stay usable for a non-GM owner; the "offer pending" (owner's view) and "offer received" (recipient's view) banners are two separate call sites with their own test IDs — keep them visually distinguishable, not merged.
+- **Decided (D21, 2026-09-17):** the section is **Ownership**, not "Ownership & GMs". It was named for two things and held one: every GM control — Make GM / Remove GM (`CA-040`), the owner badge (`CA-035`), even the "Transfer ownership…" entry point (`CA-029`) — lives on CAMP-8, where it sits on the row of the person it affects, and it stays there. What belongs here is the transfer form and a plain statement of who owns the campaign and who runs it.
 
 **Built today** (1)
 
@@ -1455,6 +1469,9 @@ _Today:_ CampaignAiSettings, retention overrides, recap/journal toggles
 - **States to mock:** the "AI providers for this campaign" panel absent entirely when the instance doesn't allow per-campaign overrides (#128) vs. present with loading "Loading AI settings…"; LLM/ASR sections each showing "Using instance default" or "This campaign's own"; API keys as password fields that are never redisplayed ("a key is set" note) with a remove action; "Test connection" verdicts (reachable + ms / error / provider / capability-gap count), hidden while using the instance default; "Clear all and use instance defaults"; save busy "Saving…" with success/error banners; the "'Previously on…' in reminders" toggle explicitly skipped until a session has been approved.
 - **Opens:** nothing — all inline forms and toggles.
 - **Watch for:** the "players can add loot/XP" toggle is client-side only for display — the backend, not this UI, actually enforces that a player may edit/delete only their own entries, and a refusal shows a generic error with no special-cased message; the ASR endpoint field carries an explicit warning that audio is uploaded there, a real disclosure worth preserving.
+- **Decided (D24, 2026-09-17):** instance retention becomes **two** settings — a default every campaign starts from, and an absolute cap no campaign may exceed — and a campaign may set anything between them (`IS-311`, `IS-312`). Today a campaign override is unbounded above: `settings_service.get_effective_retention` lets any non-null campaign value win, clamped only by `max(1, …)`. The form names both numbers, so a GM can see the room they have before they use it.
+- **Decided (D25, 2026-09-17):** when an admin turns per-campaign AI overrides off instance-wide, the panel **says the campaign's endpoints and keys are kept and inert** rather than vanishing (`IS-314`). `CA-076` removes it entirely today, while the model keeps every override and restores it if the switch goes back on — so a GM who configured their own Whisper sees no panel, no explanation, and reasonably concludes their configuration was lost.
+- **Also (#680, D12):** shortening a retention window destroys data with no confirmation today, and the two sides are not alike — audio goes to a trash with a grace period and a three-day warning, a transcript is nulled on the next nightly sweep and is gone. `IS-313` puts a confirmation in front of the change, naming how much it would take and whether it is recoverable.
 
 **Built today** (26)
 
@@ -1487,7 +1504,15 @@ _Today:_ CampaignAiSettings, retention overrides, recap/journal toggles
 | CA-090 | "Clear all and use instance defaults" (drops endpoints and keys for both sides) | GM | `CampaignAiSettings.jsx:460-468,182-198` |  |
 | CA-091 | "Save AI settings" submit, success/error banners | GM | `CampaignAiSettings.jsx:469-476,154-180` | busy "Saving…" |
 
-**Also shown or reached here** (2): AD-075 (ADMIN-4), CA-072 (CAMP-6)
+**Planned** (3)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-312 | The campaign retention form names the instance default it is departing from and the cap it cannot pass, so a GM can see the room they have before they use it | GM | #659 lane 2b scoping (with `IS-311`) | using the default; own value within range; at the cap |
+| IS-313 | Shortening a retention window asks first, naming how much it would destroy and whether that is recoverable — audio goes to a trash with a grace period, a transcript is gone (#680) | GM | #659 lane 2b scoping; D12; today the change is silent and the nightly sweep acts on it | nothing old enough to be affected (no prompt); audio only; transcripts only; both |
+| IS-314 | When an admin turns per-campaign AI overrides off instance-wide, the panel says the campaign's own endpoints and keys are kept and will apply again if it is turned back on — rather than vanishing and leaving a GM to conclude their configuration was lost | GM | #659 lane 2b scoping; `campaign_ai_settings` makes overrides inert without deleting them, and `CA-076` removes the panel entirely | never configured (no panel); configured then switched off (the new state); switched back on |
+
+**Also shown or reached here** (3): AD-075 (ADMIN-4), CA-072 (CAMP-6), IS-311 (ADMIN-5)
 
 <a id="camp-14"></a>
 ### CAMP-14 · Settings: Wiki
@@ -3542,6 +3567,12 @@ _Today:_ Admin tab
 | AD-082 | Transcript Retention "Months" field, shown only when mode = Keep for N months | admin | `Admin.jsx:1292-1304` |  |
 | AD-083 | Data retention "Save Settings" submit | admin | `Admin.jsx:1185-1211, 1307-1315` | busy "Saving…"; success "Retention policy saved." |
 
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-311 | Instance retention is **two** settings, not one: a default every campaign starts from, and an absolute cap no campaign may exceed. A campaign may set anything between them | admin | #659 lane 2b scoping; today a campaign override is unbounded above (`settings_service.get_effective_retention`) | default below cap; default equal to cap (no campaign choice); audio and transcript set separately · also: CAMP-13 |
+
 **Also shown or reached here** (1): AD-084 (ADMIN-6)
 
 <a id="admin-6"></a>
@@ -4222,12 +4253,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 309 | 309 |
+| IS | 314 | 314 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1578** | **1578** |
+| **Total** | **1583** | **1583** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.
