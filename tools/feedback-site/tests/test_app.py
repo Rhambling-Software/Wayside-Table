@@ -254,6 +254,45 @@ def test_prototype_routes_answer_with_no_key(client, path, method, media_type):
     assert res.headers["content-type"] == media_type
 
 
+def _prototype_route_for(stem: str) -> str:
+    """Where a static/prototype/<stem>.html is expected to be served."""
+    return "/prototype" if stem == "index" else f"/prototype/{stem}"
+
+
+def test_every_prototype_page_has_a_route(client, app_module):
+    # The list above is hand-maintained, and the failure it exists to catch is
+    # "page added, route forgotten" -- the same forgetting that would leave the
+    # list stale (#673, #675). So derive the expectation from the folder:
+    # every page in it must answer, whether or not anyone remembered the list.
+    pages = sorted((app_module.STATIC_DIR / "prototype").glob("*.html"))
+    assert pages, "the prototype folder should hold at least one page"
+    for page in pages:
+        path = _prototype_route_for(page.stem)
+        res = client.get(path)
+        assert res.status_code == 200, (
+            f"{page.name} has no route: {path} -> {res.status_code}. "
+            f"Add it to app.py."
+        )
+        assert res.headers["content-type"] == "text/html; charset=utf-8"
+
+
+def test_every_prototype_shared_file_is_reachable(client, app_module):
+    # /prototype/shared/{name} whitelists by extension, so a shared file added
+    # with an extension nobody thought about is a silent 404 on a page that
+    # needs it.
+    shared = sorted(
+        p for p in (app_module.STATIC_DIR / "prototype" / "shared").iterdir() if p.is_file()
+    )
+    assert shared, "the shared folder should hold at least one file"
+    for path in shared:
+        res = client.get(f"/prototype/shared/{path.name}")
+        assert res.status_code == 200, (
+            f"{path.name} is in static/prototype/shared/ but /prototype/shared/"
+            f"{path.name} -> {res.status_code}. Its extension is probably not on "
+            f"_PROTOTYPE_SHARED_MEDIA_TYPES."
+        )
+
+
 @pytest.mark.parametrize("path", [
     "/prototype/shared/../app.py",  # path traversal out of the shared folder
     "/prototype/shared/kit.CSS",  # extension not on the whitelist (case-sensitive)

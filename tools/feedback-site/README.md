@@ -148,11 +148,19 @@ shared between them via relative links — which is why they are served at
 
 ## Tests
 
+CI runs these on every push and pull request (the "Feedback site tests" job).
+To run them yourself:
+
 ```sh
 cd tools/feedback-site
 docker run --rm -v "$PWD:/app" -w /app python:3.12-slim \
-  sh -c "pip install -q fastapi 'uvicorn[standard]' pydantic pytest httpx && python -m pytest -q"
+  sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
 ```
+
+`requirements.txt` holds the pinned runtime versions and is what the image
+installs; `requirements-dev.txt` adds pytest and httpx on top. Installing
+unpinned here would mean CI, the image and a local run were three different
+environments — which is how #673 shipped a lane page with no route.
 
 Covers: a round-one document (as already on disk in production) still loads
 and exports; a round-one write still succeeds; a round-two write with a valid
@@ -161,3 +169,9 @@ a round-two write missing the required `choice` is refused; a rating key from
 the wrong audience (a round-one concept key sent as `round2`, or vice versa)
 is rejected; and `/mockups`, `/mockups/a`, `/mockups/b`, and the two shared
 assets answer GET and HEAD with no key.
+
+Also, for the prototype area: every `static/prototype/*.html` answers at its
+route and every file in `static/prototype/shared/` is reachable — both derived
+from the folder rather than a list, so adding a page without its route fails
+here instead of 404ing in front of a reviewer. Plus the path-traversal and
+name-whitelist cases on `/prototype/shared/{name}`.

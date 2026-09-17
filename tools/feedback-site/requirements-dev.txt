@@ -1,0 +1,5 @@
+# Test-only, on top of requirements.txt. httpx is what fastapi's TestClient
+# drives; it is deliberately not in the runtime image.
+-r requirements.txt
+pytest==8.3.3
+httpx==0.27.2

@@ -248,6 +248,38 @@ jobs:
       - name: Ruff format check
         run: ruff format --check webapp/backend/ scripts/
 
+  # tools/feedback-site is not part of Quest Board and shares no code with it,
+  # but it is where the whole redesign is reviewed (#659) -- one page per lane,
+  # each needing a route. #673 shipped a lane page with no route and a test that
+  # would have caught it, because nothing ran that test (#675). It also serves
+  # /prototype/shared/{name}, the one piece of this service with real security
+  # logic, whose tests were equally unrun.
+  #
+  # Unconditional rather than path-gated: the suite is about a second, and a
+  # paths filter is one more thing to get wrong.
+  feedback-site:
+    name: Feedback site tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v7
+
+      - name: Set up Python
+        uses: https://data.forgejo.org/actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # From the file, not an inline list, so this and the README's local
+      # command install the same versions the image does.
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+        working-directory: tools/feedback-site
+
+      - name: Tests
+        run: python -m pytest -q
+        working-directory: tools/feedback-site
+
   # Cross-component gate: the backend and bot each carry version constants that
   # CLAUDE.md requires be bumped on both sides in the same commit. Nothing
   # enforced that, and BOT_EXPECTED_APP_VERSION silently drifted across six
