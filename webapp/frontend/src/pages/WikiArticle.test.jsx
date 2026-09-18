@@ -441,6 +441,10 @@ describe("WikiArticle — search and the complete tree (#396)", () => {
   // The rail used to call the unpaginated list, which the backend caps at 200 —
   // so a campaign with more articles than that had a rail that simply stopped.
   it("shows every article past the backend's 200-entry page", async () => {
+    // 30s, not the 15s default: this renders 250 entries and drives a real
+    // userEvent click, and the CI runner is roughly 4x slower than a dev
+    // machine (#684). It timed out under contention on a docs-only PR, which
+    // is a flake rather than a signal. Same override WikiDraftReview uses.
     const page = (start, count) =>
       Array.from({ length: count }, (_, i) => ({
         id: `entry-${start + i}`,
@@ -459,7 +463,7 @@ describe("WikiArticle — search and the complete tree (#396)", () => {
       "campaign-1",
       expect.objectContaining({ offset: 200 }),
     );
-  });
+  }, 30000);
 
   it("keeps the article on screen when loading more articles fails", async () => {
     const page = (start, count) =>
