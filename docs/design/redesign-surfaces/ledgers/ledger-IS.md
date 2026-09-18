@@ -582,7 +582,7 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-361 | Notification settings as a grid of category against channel; a channel appears only when it can work (email if the instance sends mail, Discord DM once linked); in-app always on | user | #659 lanes 1b/2c (D48) | no mail on this instance; Discord not linked; everything available | HOME-6 |
 | IS-362 | Plan & billing (provisional placeholders): $4 a month per campaign slot, no AI included; AI credits at $1 for 60; 60 credits per hour of transcription and summary; other AI features fewer. Hosted instances only | owner | #659 lanes 1b/2c (D49); #642 | no slots yet; slots in use; hosted only | HOME-7 + SH-4 |
 | IS-363 | AI credits are the owner’s, shared by the campaigns they own, with each campaign’s use shown; a campaign on its own AI keys uses none | owner | #659 lanes 1b/2c (D49); #642 open question | — | HOME-7 |
-| IS-364 | Buy credits, in blocks, from the plan page | owner | #659 lanes 1b/2c (D49) | buying; bought | HOME-7 |
+| IS-364 | Buy credits, in blocks, from the plan page | owner | #659 lanes 1b/2c (D49) | buying; then IS-373 | HOME-7 |
 | IS-365 | Low and out-of-credit states: out of credits, recording and summaries pause until more are added (#642’s /record start check) | owner | #659 lanes 1b/2c (D49); #642 | low; out | HOME-7 + TABLE-4 |
 | IS-366 | Profile as one page in sections, with the sections in the Contents (D21); its own duplicate header goes | user | #659 lanes 1b/2c | — | HOME-5 |
 | IS-367 | Archived and binned campaigns fold at the foot of Home, absent when there are none | user | #659 lanes 1b/2c | none; some archived; some in the bin | HOME-4 + HOME-1 |
@@ -590,6 +590,12 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-369 | No toasts: confirmations and undo appear where the action happened | user | #659 lanes 1b/2c | — | SH-7 |
 | IS-370 | An error says what happened in plain words, with Try again — never the raw exception (today’s CA-003 banner) | user | #659 lanes 1b/2c | — | SH-7 |
 | IS-371 | The unsaved-changes prompt also fires on a tab or hash change, not only a change of page | user | #659 lanes 1b/2c | — | SH-7 |
+| IS-372 | Paying happens on a hosted payment provider’s own page (Stripe or similar); Quest Board never sees or stores card details, which keeps card data out of its PCI scope | owner | #659 lane 1b review (D49) | — | HOME-7 |
+| IS-373 | Coming back from the payment page: the plan waits for the provider to confirm rather than claiming success, then says the credits landed — or that no payment was made | owner | #659 lane 1b review (D49) | confirming; added; left without paying | HOME-7 |
+| IS-374 | Payment details and invoices are managed on the provider’s page, linked from the plan | owner | #659 lane 1b review (D49) | — | HOME-7 |
+| IS-375 | A failed payment: the provider retries and emails; the campaigns carry on to the end of a grace period, then go read-only; it is fixed on the provider’s page | owner | #659 lane 1b review (D49); #642 | failed | HOME-7 |
+| IS-376 | Adding a slot to a plan that already pays asks first, with the new monthly total; a first slot goes to the provider’s page. Creating a campaign waits for a free slot | owner | #659 lane 1b review (D49) | first slot; later slots; no free slot | HOME-7 + HOME-2 |
+| IS-377 | The not-for-you page speaks in the game’s voice — “You have strayed from the path” — with a plain line beneath saying whose page it is | user | #659 lane 2c review | — | SH-7 |
 
 ## Surfaces found
 

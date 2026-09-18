@@ -627,8 +627,8 @@ function planningDoc() {
 
 /* ── When there is no sheet to show ───────────────────────────────────── */
 function stateDoc(kind) {
-  if (kind === 'blocked') return `<div class="doc"><span class="label">Prep</span><h1>Prep is for the GM of this campaign</h1>
-    <p class="prose">It is where Dana gets each session ready. What the table sees of it arrives on the night.</p>
+  if (kind === 'blocked') return `<div class="doc"><span class="label">Prep</span><h1>You have strayed from the path</h1>
+    <p class="prose">Prep is for the GM of this campaign: it is where Dana gets each session ready. What the table sees of it arrives on the night.</p>
     <div class="row-wrap">${b('Back to the campaign', { primary: true })}${b('Your campaigns', { ghost: true })}</div></div>`;
   if (kind === 'loading') return `<div class="doc"><span class="label">Prep</span><h1>Prep &mdash; Session ${N}</h1>
     <p class="save" style="margin: var(--sp-3) 0 0"><span class="spin" aria-hidden="true"></span>Loading the sheet&hellip;</p></div>`;

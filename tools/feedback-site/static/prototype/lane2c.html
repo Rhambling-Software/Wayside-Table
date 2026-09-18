@@ -65,6 +65,9 @@
 .grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
 .grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
 .grid + .grid { margin-top: var(--sp-6); }
+/* Four phones to a row: each still's own column shrinks to the grid cell, or the
+   390px box sizes the column and max-width: 100% resolves against itself. */
+.grid--phones .shot { grid-template-columns: minmax(0, 1fr); }
 .screen > h3 + .grid { margin-top: var(--sp-3); }
 .shot { display: grid; gap: var(--sp-2); min-width: 0; }
 .shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
@@ -165,6 +168,20 @@
     <p class="prose">D47 settled the storyline before drawing. Everything else here follows decisions already made:
       D12 for confirmations, D14 for analytics, D20 for what a much-visited page may say.</p>
 
+    <h3 style="margin-top: var(--sp-6)">Changed after your review</h3>
+    <ul class="prose">
+      <li><b>The highlighted session row had its content against its edges</b>, here and in every Sessions still in
+        lane 2. A more specific rule had kept its side padding at nothing. Every row is padded at the sides
+        now, so S14 and its date sit inside the highlight, line up with the rows around it, and the highlight stays
+        within the column.</li>
+      <li><b>&ldquo;The story was not saved&rdquo; sat almost on the Save button.</b> It is above the buttons now,
+        with room round it, and Save says &ldquo;Save again&rdquo;.</li>
+      <li><b>Analytics mixed a tall phone screen with short panels in one row</b>, leaving blocks of empty space. The
+        four whole-page states are phone screens together; the five sharing states are a row of their own.</li>
+      <li><b>Not for you now reads &ldquo;You have strayed from the path&rdquo;</b>, with the plain line &mdash; whose
+        page it is &mdash; beneath. Lane 5&rsquo;s Prep page says the same.</li>
+    </ul>
+
     <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
     <ul class="prose">
       <li><b>D47 &mdash; the story and the timeline.</b> Milestones are entries on the timeline; the journal leaves,
@@ -175,7 +192,7 @@
     </ul>
 
     <h3 style="margin-top: var(--sp-6)">What rendering and the coverage check caught</h3>
-    <p class="prose"><b>The coverage check: 105 placements, none missing.</b> 61 drawn, 8 replaced by a decision (mostly
+    <p class="prose"><b>The coverage check: 106 placements, none missing</b> (one added by your review). 62 drawn, 8 replaced by a decision (mostly
       D47&rsquo;s journal and wiki pieces), 5 behaviour, 30 belonging to other surfaces &mdash; SH-7 is a pattern many
       rows point at &mdash; and 1 deferred. The first draw had missed three, drawn now: the confirmation after making a
       series; the fields lane 2&rsquo;s session form never drew for one (how long, and when it ends); and what the
@@ -331,9 +348,9 @@ function storyPart(o) {
   if (o.editing) return `<section class="sec sec--first"><h2>The story</h2>
     <div class="form__row" style="max-width: 24rem"><label class="form__lab">Voice</label><input class="field" list="styles-${o.id}" value="Epic fantasy prose"><datalist id="styles-${o.id}"></datalist>
       <span class="form__hint">Or: a neutral chronicle, an in-world historian, a bard, a news report.</span></div>
-    <textarea class="field" rows="10" style="font-family: var(--mono); font-size: var(--step--1)">${STORY.map(([h, p]) => `${h}\n\n${p}`).join('\n\n')}</textarea>
-    <div class="form__acts">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div>
-    ${o.saveErr ? warn('The story was not saved', 'What you wrote is still here.') : ''}</section>`;
+    <textarea class="field" rows="10" style="margin-top: var(--sp-4); font-family: var(--mono); font-size: var(--step--1)">${STORY.map(([h, p]) => `${h}\n\n${p}`).join('\n\n')}</textarea>
+    ${o.saveErr ? `<div style="margin-top: var(--sp-4)">${warn('The story was not saved', 'Something went wrong on our side. What you wrote is still here — save again.')}</div>` : ''}
+    <div class="form__acts" style="margin-top: var(--sp-4)">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b(o.saveErr ? 'Save again' : 'Save', { primary: true })}${b('Cancel', { ghost: true })}</div></section>`;
   const note = o.adding ? `<p class="save" style="margin: var(--sp-2) 0 0"><span class="spin" aria-hidden="true"></span>Writing Chapter 5 from Session 13&hellip; it appears here when it is done.</p>`
     : o.addFailed ? `<div style="margin-top: var(--sp-2)">${warn('Chapter 5 could not be written', 'The story is as it was.', b('Try again'))}</div>`
     : o.nothingNew ? `<p class="form__hint" style="margin: var(--sp-2) 0 0">Nothing new to add: every played session is in the story already.</p>` : '';
@@ -418,7 +435,7 @@ function patternsSheet(kind) {
   if (kind === 'errBefore') return docBed(`<div class="banner banner--live">${ic('warning')}<span class="banner__body"><span class="banner__t">Request failed with status code 500: IntegrityError (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "uq_rsvp_session_user"</span></span></div>`);
   if (kind === 'errAfter') return docBed(warn('Your answer was not saved', 'Something went wrong on our side. Your choice is still selected — try again.', b('Try again')));
   if (kind === 'errInline') return docBed(`<div class="form__row" style="max-width: 24rem"><label class="form__lab">Discord channel ID</label><input class="field" value="4411"><span class="form__hint">${ic('warning')} <b>That is too short for a channel ID.</b> They are 17 to 20 digits.</span></div>`);
-  if (kind === 'blocked') return docBed(`<span class="label">Prep</span><h1>This is for the GM of this campaign</h1><p class="prose" style="margin: 0">It is where Dana gets each session ready.</p><div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back to the campaign', { primary: true })}${b('Your campaigns', { ghost: true })}</div>`);
+  if (kind === 'blocked') return docBed(`<span class="label">Prep</span><h1>You have strayed from the path</h1><p class="prose" style="margin: 0">Prep is for the GM of this campaign: it is where Dana gets each session ready.</p><div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back to the campaign', { primary: true })}${b('Your campaigns', { ghost: true })}</div>`);
   if (kind === 'empty') return docBed(`<h2>Discussions</h2><p class="muted">No threads yet.</p>${b(`${ic('add')} Start one`)}`);
   if (kind === 'busy') return docBed(`${busy('Transcribing Session 13 &middot; 4:12 so far &middot; usually about 10 minutes')}<p class="save" style="margin-top: var(--sp-2)"><span class="spin" aria-hidden="true"></span>Third in line behind two other campaigns</p>`);
   if (kind === 'leave') return modal('Leave without saving?', `<p style="margin: 0">Your changes to General are not saved.</p>`, b('Stay') + b('Leave without saving', { primary: true }));
@@ -519,16 +536,20 @@ SECTIONS.push(`<section class="screen" id="analytics">
   <div class="grid grid--wide">
     ${shot('The GM', 'A rate is a number as well as a colour, and “—” means nothing has counted yet.', appPage({ viewer: 'gm', active: 'analytics', where: 'Analytics' }, analyticsDoc({})), 'shot--page')}
   </div>
-  <div class="grid">
+  <h3 style="margin-top: var(--sp-6)">On a phone</h3>
+  <div class="grid grid--phones">
     ${shot('Priya', 'The same numbers, and her own row.', appPage({ viewer: 'player', phone: true, where: 'Analytics' }, analyticsDoc({ player: true })), 'shot--phone shot--screen')}
+    ${shot('Early days', 'Under two played, so no gap yet.', appPage({ viewer: 'gm', phone: true, where: 'Analytics' }, analyticsDoc({ few: true }).replace(/<section class="sec"><h2>Who comes[\s\S]*$/, '</div>')), 'shot--phone shot--screen')}
+    ${shot('Loading', 'The page, then the numbers.', appPage({ viewer: 'gm', phone: true, where: 'Analytics' }, analyticsDoc({ state: 'loading' })), 'shot--phone shot--screen')}
+    ${shot('It would not load', 'In words, with a way to try again.', appPage({ viewer: 'gm', phone: true, where: 'Analytics' }, analyticsDoc({ state: 'error' })), 'shot--phone shot--screen')}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Sharing the numbers</h3>
+  <div class="grid">
     ${shot('No link yet', '', docBed(analyticsDoc({ share: 'none' }).match(/<section class="sec"><h2>Share[\s\S]*?<\/section>/)[0].replace('class="sec"', 'class="sec sec--first"')))}
     ${shot('Making one', '', docBed(analyticsDoc({ share: 'none', generating: true }).match(/<section class="sec"><h2>Share[\s\S]*?<\/section>/)[0].replace('class="sec"', 'class="sec sec--first"')))}
     ${shot('Copied', '', docBed(analyticsDoc({ copied: true }).match(/<section class="sec"><h2>Share[\s\S]*?<\/section>/)[0].replace('class="sec"', 'class="sec sec--first"')))}
     ${shot('A new link', 'The old one stops working, and it says so first.', SHARE_DLG.rotate)}
     ${shot('Turning it off', '', SHARE_DLG.revoke)}
-    ${shot('Early days', 'Fewer than two played: the gap between sessions says why it is blank.', docBed(analyticsDoc({ few: true }).split('<section class="sec">')[0] + '</div>'))}
-    ${shot('Loading', '', docBed(analyticsDoc({ state: 'loading' })))}
-    ${shot('It would not load', '', docBed(analyticsDoc({ state: 'error' })))}
   </div>
 </section>`);
 
@@ -547,7 +568,7 @@ SECTIONS.push(`<section class="screen" id="patterns">
     ${shot('Today', 'The raw exception, verbatim, from one banner reused by fifteen handlers (CA-003).', patternsSheet('errBefore'))}
     ${shot('Instead', 'What happened, what was kept, and what to do (IS-370).', patternsSheet('errAfter'))}
     ${shot('Beside the field', 'Short, next to the thing that failed; nothing at all when nothing failed (SH-034).', patternsSheet('errInline'))}
-    ${shot('Not for you', 'A soft stop, with the way back (SH-033).', patternsSheet('blocked'))}
+    ${shot('Not for you', 'A soft stop, in the game’s own voice, with the way back (SH-033). The line under it still says plainly whose page it is.', patternsSheet('blocked'))}
     ${shot('Lost connection', 'Keep what is on screen and say how old it is.', patternsSheet('stale'))}
   </div>
   <h3 style="margin-top: var(--sp-6)">Waiting, emptiness, leaving</h3>
