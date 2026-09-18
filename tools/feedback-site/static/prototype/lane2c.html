@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — the rest of a campaign</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid + .grid { margin-top: var(--sp-6); }
+.screen > h3 + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 2c</span>
+      <h1>The rest of a campaign</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">The four campaign pages lane 2 did not reach &mdash; a recurring series, the highlights, the
+    storyline and the analytics &mdash; and the patterns every page shares. Found by the coverage check (#696): no lane
+    owned them. The storyline is the one with a decision in it (D47).</p>
+  <p class="intro">Same campaign. The Amberwake Accord has met every other Monday since March; from Session 14 the
+    sessions are made by a series.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#series">CAMP-4 A recurring series</a>
+    <a href="#highlights">CAMP-5 Highlights</a>
+    <a href="#storyline">CAMP-6 Storyline (D47)</a>
+    <a href="#analytics">CAMP-7 Analytics</a>
+    <a href="#patterns">SH-7 Shared patterns</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>Nothing open</h3>
+    <p class="prose">D47 settled the storyline before drawing. Everything else here follows decisions already made:
+      D12 for confirmations, D14 for analytics, D20 for what a much-visited page may say.</p>
+
+    <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D47 &mdash; the story and the timeline.</b> Milestones are entries on the timeline; the journal leaves,
+        because a session&rsquo;s notes live on the session (D30); the Wiki tab and the suggestions row go to the
+        wiki.</li>
+      <li><b>A series is managed from the Sessions list and from any of its sessions.</b></li>
+      <li><b>The patterns sheet has no toasts.</b> A confirmation or an undo appears where the action happened.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering and the coverage check caught</h3>
+    <p class="prose"><b>The coverage check: 105 placements, none missing.</b> 61 drawn, 8 replaced by a decision (mostly
+      D47&rsquo;s journal and wiki pieces), 5 behaviour, 30 belonging to other surfaces &mdash; SH-7 is a pattern many
+      rows point at &mdash; and 1 deferred. The first draw had missed three, drawn now: the confirmation after making a
+      series; the fields lane 2&rsquo;s session form never drew for one (how long, and when it ends); and what the
+      storyline says while a chapter is being written, when it fails, and when there is nothing new to add.</p>
+    <p class="prose" style="margin-top: var(--sp-3)"><b>Rendering caught five:</b></p>
+    <ol class="prose">
+      <li><b>&ldquo;Early days&rdquo; analytics</b> said fewer than two sessions had been played, above a count of eleven.</li>
+      <li><b>The leave-without-saving dialog carried a designer&rsquo;s note</b> &mdash; &ldquo;this asks on a tab switch
+        too&rdquo; &mdash; as if it were product text. It is in the caption now, where it belongs.</li>
+      <li><b>A campaign with no series</b> still labelled every session &ldquo;every other Monday&rdquo;.</li>
+      <li><b>The series editor said Session 14 had been retitled</b>; it has no title at all.</li>
+      <li><b>&ldquo;Removed, with an undo&rdquo;</b> still listed the milestone it said had been removed.</li>
+    </ol>
+  </section>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, dot, appbar2, rail, footer, banners } = window.QBS;
+const QB = window.QB;
+
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.gmSections = [['planning', 'Planning', null, null, 'map'], ['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+function appPage(o, doc) {
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>${esc(o.where || 'This week')}</span>`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? (o.where || 'This week') : crumb);
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  window.QBS.config.sections = sectionsFor(o.viewer === 'player' ? 'player' : 'gm');
+  const r = rail(o.active || 'thisweek', o);
+  window.QBS.config.sections = sectionsFor('gm');
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.disabled ? ' disabled' : ''}>${t}</button>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const warn = (t, d, acts) => `<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts) => `<div class="banner banner--quiet">${ic('good')}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const busy = t => `<p class="save" style="margin: 0"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+const SECTIONS = [];
+
+/* ══ CAMP-4 · a recurring series ═════════════════════════════════════════ */
+/* Managed from the Sessions list and from any session in it (IS-368). The
+   GM's alone: a player sees the sessions, never the machine that makes them. */
+const SERIES = 'Every other Monday &middot; 8:00 PM CDT &middot; 3 hours &middot; from Mon 22 Sep, no end &middot; titled &ldquo;Session {n}&rdquo;';
+function seriesLine(o) {
+  o = o || {};
+  return `<div class="card" style="display: grid; gap: var(--sp-2); margin-bottom: var(--sp-4)">
+    <div class="spread" style="align-items: baseline"><b>${ic('sessions')} A series${o.inactive ? ' <span class="chip">Stopped</span>' : ''}</b>${b(o.open ? 'Close' : 'Manage the series', { ghost: true })}</div>
+    <span class="muted" style="font-size: var(--step--1)">${SERIES}</span>${o.body || ''}</div>`;
+}
+function seriesEdit(o) {
+  o = o || {};
+  return `<form class="form" onsubmit="return false" style="display: grid; gap: var(--sp-3); margin-top: var(--sp-2)">
+    <div class="form__two"><div class="form__row"><label class="form__lab">Time</label><input class="field" value="8:00 PM"><span class="form__hint">In the campaign&rsquo;s time, CDT, whatever the clocks do.</span></div>
+      <div class="form__row"><label class="form__lab">How long</label><select class="field"><option>3 hours</option></select></div></div>
+    <fieldset class="choices"><legend class="form__lab">Ends</legend>${[['Never', ''], ['On a date', ''], ['After a number of sessions', '']].map(([t], i) => `<label class="choice ${i === 0 ? 'choice--on' : ''}"><input type="radio" name="end-${o.id}" ${i === 0 ? 'checked' : ''}><span class="choice__body"><span class="choice__t">${t}</span></span></label>`).join('')}</fieldset>
+    <fieldset class="choices"><legend class="form__lab">Change which sessions?</legend>
+      <label class="choice choice--on"><input type="radio" name="scope-${o.id}" checked><span class="choice__body"><span class="choice__t">Only ones not made yet</span><span class="choice__d">Session 14 and 15 stay as they are.</span></span></label>
+      <label class="choice"><input type="radio" name="scope-${o.id}"><span class="choice__body"><span class="choice__t">Every upcoming one you have not changed by hand</span><span class="choice__d">Session 15 moves too. Any you changed by hand stay as you left them.</span></span></label></fieldset>
+    <div class="form__acts">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save', { primary: true })}${b('Cancel', { ghost: true })}<span class="grow"></span>${b('Stop the series…', { ghost: true })}</div></form>`;
+}
+function sessionsWithSeries(o) {
+  o = o || {};
+  const rows = [[14, null, 'Mon 22 Sep', '3 in · Nix maybe · Sister Quill is out'], [15, null, 'Mon 6 Oct', 'Proposed · made by the series']];
+  return `<div class="doc"><span class="label">Sessions</span><div class="spread" style="align-items: flex-start"><h1>Sessions</h1>${o.player ? '' : b(`${ic('add')} New session`, { primary: true })}</div>
+    <div class="tabs" role="tablist" style="margin-top: var(--sp-4)"><button type="button" class="tabs__btn" role="tab" aria-selected="true">Upcoming <span class="tabs__n">2</span></button><button type="button" class="tabs__btn" role="tab" aria-selected="false">Completed <span class="tabs__n">11</span></button></div>
+    ${o.player ? '' : (o.loading ? `<div class="card" style="margin-bottom: var(--sp-4)">${busy('Loading the series&hellip;')}</div>` : o.none ? '' : seriesLine({ open: o.edit, body: o.edit ? seriesEdit({ id: 'e', saving: o.saving }) : '' }))}
+    ${o.made ? `<div style="margin-bottom: var(--sp-4)">${quiet('Series made', 'Its sessions appear here by themselves, two ahead at a time.')}</div>` : ''}
+    <ul class="slist">${rows.filter(r => !o.none || r[0] === 14).map(([n, t, when, line]) => `<li class="${n === 14 ? 'slist--up' : ''}"><span class="slist__n">S${n}</span><div><div class="slist__title">Session ${n}${o.none ? '' : ` <span class="faint" style="font-weight: 400">&middot; every other Monday</span>`}</div><div class="slist__line faint">${esc(line)}</div></div><span class="slist__when">${when}</span></li>`).join('')}</ul></div>`;
+}
+function seriesMake() {
+  return `<form class="form" onsubmit="return false" style="display: grid; gap: var(--sp-3)"><span class="label">A new session &middot; I know the time</span>
+    <div class="tog" style="border-top: 0"><div class="tog__body"><b>Make this a recurring series</b></div><button type="button" class="tog__sw" aria-pressed="true" aria-label="Make this a recurring series"></button></div>
+    <div class="row-wrap" role="group" aria-label="How often">${['Every week', 'Every other week', 'Every month, same weekday'].map((t, i) => `<button type="button" class="chip chip--btn" aria-pressed="${i === 1}">${t}</button>`).join('')}</div>
+    <div class="form__two"><div class="form__row"><label class="form__lab">Which day</label><select class="field"><option>Monday</option></select></div>
+      <div class="form__row"><label class="form__lab">Time</label><input class="field" value="8:00 PM"></div>
+      <div class="form__row"><label class="form__lab">How long</label><select class="field"><option>3 hours</option></select></div>
+      <div class="form__row"><label class="form__lab">Starting</label><input class="field" value="Mon 22 Sep"></div></div>
+    <fieldset class="choices"><legend class="form__lab">Ends</legend>${[['Never'], ['On a date'], ['After a number of sessions']].map(([t], i) => `<label class="choice ${i === 2 ? 'choice--on' : ''}"><input type="radio" name="mk-end" ${i === 2 ? 'checked' : ''}><span class="choice__body"><span class="choice__t">${t}</span>${i === 2 ? '<input class="field" value="12" style="max-width: 5rem; margin-top: var(--sp-2)" aria-label="How many sessions">' : ''}</span></label>`).join('')}</fieldset>
+    <div class="form__acts">${b('Make the series', { primary: true })}${b('Cancel', { ghost: true })}</div></form>`;
+}
+const SERIES_DLG = {
+  stop: modal('Stop the series?', `<p style="margin: 0">No more sessions will be made. The ones already made stay, unless you say otherwise.</p>
+    <label class="row" style="gap: var(--sp-2)"><input type="checkbox"> Also cancel the upcoming sessions it made (Session 15)</label>`,
+    b('Keep it going') + b('Stop the series', { primary: true })),
+  stopping: modal('Stop the series?', `<p style="margin: 0">No more sessions will be made.</p>`, b('Keep it going', { disabled: true }) + b('<span class="spin" aria-hidden="true"></span> Stopping…', { disabled: true })),
+  detach: modal('Take Session 15 out of the series?', `<p style="margin: 0">It stays on the calendar as it is, but the series will no longer move it, retitle it, or cancel it.</p>`,
+    b('Cancel') + b('Take it out', { primary: true })),
+};
+
+/* ══ CAMP-5 · highlights ═════════════════════════════════════════════════ */
+/* Every member reads it; nobody edits it here -- lines are added and approved
+   from a session's highlights. The speaker filter's choices come from the
+   whole list, so they never shrink as it filters (CA-228). */
+const HL = [[13, 'The Drowned Halls', 'Mon 8 Sep', QB.quotes], [12, 'Low Tide at Sallow Reach', 'Mon 25 Aug', [{ who: 'Wren Halloway', line: 'The water is not deep. The water is fast. Those are different problems.' }]]];
+function highlightsDoc(o) {
+  o = o || {};
+  let body;
+  if (o.state === 'loading') body = busy('Loading the highlights&hellip;');
+  else if (o.state === 'error') body = warn('The highlights could not be loaded', 'Nothing in them has been lost.', b('Try again'));
+  else if (o.state === 'empty') body = `<p class="muted">No highlights yet.${o.gm ? ' Lines are added from a session&rsquo;s transcript, after it is played.' : ''}</p>`;
+  else {
+    const who = o.who;
+    const hl = HL.map(([n, t, when, qs]) => [n, t, when, qs.filter(q => !who || q.who === who)]).filter(h => h[3].length);
+    body = `<div class="row-wrap" style="margin-bottom: var(--sp-3)"><label class="form__lab" for="spk-${o.id}" style="margin: 0">Said by</label><select class="field" id="spk-${o.id}" style="max-width: 14rem"><option>${who || 'Anyone'}</option></select></div>
+      ${hl.map(([n, t, when, qs]) => `<section class="sec sec--first" style="margin-bottom: var(--sp-4)"><h2 style="font-size: var(--step-1)"><button type="button" class="linkish">Session ${n} &middot; ${esc(t)}</button> <span class="faint" style="font-weight: 400; font-size: var(--step--1)">${when}</span></h2>
+        ${qs.map(q => `<blockquote class="quote">&ldquo;${esc(q.line)}&rdquo;<cite>${esc(q.who)}</cite></blockquote>`).join('')}</section>`).join('')}`;
+  }
+  return `<div class="doc"><span class="label">Highlights</span><h1>Highlights</h1><p class="doc__lead">Lines the table flagged and Dana approved. Newest first.</p>${body}</div>`;
+}
+
+/* ══ CAMP-6 · storyline (D47) ════════════════════════════════════════════ */
+const STORY = [
+  ['Chapter 1 — A ledger nobody asked for', 'Five strangers met over a crate that should have been empty and a manifest that was not. By the time Lowmoor’s charter came off the wall, they had a ledger they could not read and a company that wanted it back.'],
+  ['Chapter 2 — The Accord', 'The Amberwake Accord was read aloud in full, and it was worse than they thought: a promise, signed by people who are still alive, about a coast that is not theirs. Pike came with them from the marsh and did not leave.'],
+  ['Chapter 3 — Kettlebridge weighs in', 'Kettlebridge weighed what they had found and asked, politely, where it came from. The bridge out of town went into the river while they were standing on it.'],
+  ['Chapter 4 — Low tide', 'A ferryman would not take their coin. Below the Drowned Halls a camp had been left in a hurry, and a scrap of paper carried half of a split-key mark. They came out ninety miles from where they went in.'],
+];
+function storyPart(o) {
+  o = o || {};
+  const gm = !o.player;
+  if (o.none) return `<section class="sec sec--first"><h2>The story</h2><p class="muted" style="max-width: 60ch">${
+    o.none === 'gm-ready' ? 'No story yet. Eleven sessions have been summarised, so it can be written from them now.'
+    : o.none === 'gm-wait' ? 'No story yet. It is written from summarised sessions, and none has been played and summarised yet.'
+    : 'No story yet. It starts after the first session has been played and summarised.'}</p>
+    ${o.none === 'gm-ready' ? `<div class="row-wrap">${b('Write it from the recaps', { primary: true })}</div>` : ''}</section>`;
+  if (o.editing) return `<section class="sec sec--first"><h2>The story</h2>
+    <div class="form__row" style="max-width: 24rem"><label class="form__lab">Voice</label><input class="field" list="styles-${o.id}" value="Epic fantasy prose"><datalist id="styles-${o.id}"></datalist>
+      <span class="form__hint">Or: a neutral chronicle, an in-world historian, a bard, a news report.</span></div>
+    <textarea class="field" rows="10" style="font-family: var(--mono); font-size: var(--step--1)">${STORY.map(([h, p]) => `${h}\n\n${p}`).join('\n\n')}</textarea>
+    <div class="form__acts">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div>
+    ${o.saveErr ? warn('The story was not saved', 'What you wrote is still here.') : ''}</section>`;
+  const note = o.adding ? `<p class="save" style="margin: var(--sp-2) 0 0"><span class="spin" aria-hidden="true"></span>Writing Chapter 5 from Session 13&hellip; it appears here when it is done.</p>`
+    : o.addFailed ? `<div style="margin-top: var(--sp-2)">${warn('Chapter 5 could not be written', 'The story is as it was.', b('Try again'))}</div>`
+    : o.nothingNew ? `<p class="form__hint" style="margin: var(--sp-2) 0 0">Nothing new to add: every played session is in the story already.</p>` : '';
+  return `<section class="sec sec--first"><div class="sec__head"><h2>The story</h2>${gm ? `<span class="grow"></span>${b('Add a chapter', { disabled: o.adding || o.nothingNew })}${b('Edit', { ghost: true })}${b('Rewrite it all…', { ghost: true })}` : ''}</div>${note}
+    <div class="prose" style="max-width: 64ch">${STORY.slice(0, o.short ? 2 : 4).map(([h, p]) => `<h3 style="margin: var(--sp-4) 0 var(--sp-2)">${esc(h)}</h3><p style="margin: 0">${esc(p)}</p>`).join('')}</div>
+    <p class="faint" style="font-size: var(--step--1); margin-top: var(--sp-3)">Written from the recaps &middot; last updated after Session 13</p></section>`;
+}
+const TL = [
+  ['session', 13, 'Mon 8 Sep', 'The Drowned Halls', 'Flooded passage, an abandoned camp, and a ledger with a wren on it.'],
+  ['milestone', 13, 'Mon 8 Sep', 'The split key turns up', 'Half a brass key, and a mark Nix recognised.', 'good'],
+  ['wiki', 12, 'Mon 25 Aug', 'Odile Marsh first appears', 'From her page, People'],
+  ['session', 12, 'Mon 25 Aug', 'Low Tide at Sallow Reach', 'A ferryman who would not take coin.'],
+  ['wiki', 11, 'Mon 11 Aug', 'The Kettlebridge assay office enters the story', 'From its page, Groups'],
+  ['session', 11, 'Mon 11 Aug', 'The Assayer’s Thumb', 'Kettlebridge weighed their find.'],
+  ['milestone', 6, 'Mon 2 Jun', 'The Accord is read', 'The document the campaign is named for.', 'lore'],
+];
+function timelinePart(o) {
+  o = o || {};
+  const gm = !o.player;
+  const kinds = { session: ['sessions', 'Session'], milestone: ['xp', 'Milestone'], wiki: ['wiki', 'From the wiki'] };
+  const rows = TL.filter(r => (!o.only || r[0] === o.only) && !(o.removed && r[3] === 'The Accord is read'));
+  const add = o.adding ? `<div class="card" style="display: grid; gap: var(--sp-3); margin-bottom: var(--sp-3)">
+      <div class="form__row"><label class="form__lab">Milestone</label><input class="field" value="They reach Kettlebridge"></div>
+      <div class="form__two"><div class="form__row"><label class="form__lab">Session</label><select class="field"><option>Session 14</option></select></div>
+        <div class="form__row"><label class="form__lab">Date</label><input class="field" value="Mon 22 Sep"></div></div>
+      <div class="form__row"><label class="form__lab">Mark</label><div class="row-wrap">${['xp', 'good', 'map', 'quests', 'people', 'places', 'loot', 'lore'].map((i, k) => `<button type="button" class="chip chip--btn" aria-pressed="${k === 2}" aria-label="${i}">${ic(i)}</button>`).join('')}</div></div>
+      <div class="form__row"><label class="form__lab">A line about it <span class="faint" style="font-weight: 400">&middot; optional</span></label><input class="field"></div>
+      <div class="form__acts">${b('Add it', { primary: true })}${b('Cancel', { ghost: true })}</div></div>` : '';
+  return `<section class="sec${o.first ? ' sec--first' : ''}"><div class="sec__head"><h2>The timeline</h2>${gm ? `<span class="grow"></span>${b(`${ic('add')} Add a milestone`)}` : ''}</div>
+    <div class="filters" role="group" aria-label="Show">${[['', 'Everything'], ['session', 'Sessions'], ['milestone', 'Milestones'], ['wiki', 'From the wiki']].map(([k, l]) => `<button type="button" class="chip chip--btn" aria-pressed="${(o.only || '') === k}">${l}</button>`).join('')}</div>
+    ${add}
+    ${o.empty ? `<p class="muted">${gm ? 'Nothing on the timeline yet. Sessions arrive here as they are played; milestones are yours to add.' : 'Nothing on the timeline yet. It fills as sessions are played.'}</p>`
+      : `<ul class="list">${rows.map(([k, n, when, t, d, mark], i) => {
+        const [icon, label] = kinds[k];
+        const editing = o.edit && i === 1;
+        return `<li>${ic(k === 'milestone' ? mark : icon)}<div class="list__main">${editing ? `<input class="field" value="${esc(t)}" aria-label="Milestone"><div class="row-wrap" style="margin-top: var(--sp-2)">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div>`
+          : `<div class="list__title">${esc(t)}</div><div class="list__sub">${label} &middot; S${n} &middot; ${when} &middot; ${esc(d)}</div>`}</div>
+          ${gm && k === 'milestone' && !editing ? `<span class="hist__acts">${b('Edit', { ghost: true })}${b('Remove', { ghost: true })}</span>` : ''}</li>`;
+      }).join('')}</ul>`}
+    ${o.removed ? `<div style="margin-top: var(--sp-3)">${quiet('Removed “The Accord is read”', '', b('Undo'))}</div>` : ''}</section>`;
+}
+function storylineDoc(o) {
+  o = o || {};
+  return `<div class="doc"><span class="label">Storyline</span><h1>Storyline</h1>
+    ${o.error ? warn('The storyline could not be loaded', 'Nothing in it has been lost.', b('Try again')) : storyPart(o) + timelinePart(o)}</div>`;
+}
+
+/* ══ CAMP-7 · analytics (D14) ════════════════════════════════════════════ */
+/* A player sees the campaign-wide numbers and their own row; the member table
+   is the GM's. The share link shows the GM's view, so its panel says so. */
+const MEM = [['Dana', 'GM', '11 of 11', 100, '—', null], ['Priya', 'Ossian Vale', '11 of 11', 100, '6 of 6', 100], ['Marcus', 'Wren Halloway', '10 of 11', 91, '6 of 6', 100],
+  ['Tomás', 'Bastian Crowe', '9 of 11', 82, '5 of 6', 83], ['Ines', 'Nix Tallow', '8 of 11', 73, '4 of 6', 67], ['Ade', 'Sister Quill · joined at Session 6', '4 of 7', 57, '2 of 4', 50], ['Juno', 'joined yesterday', '—', null, '—', null]];
+const rate = (txt, pct) => pct == null ? `<span class="faint">—</span>` : `<span class="rate rate--${pct >= 80 ? 'hi' : pct >= 50 ? 'mid' : 'lo'}">${pct}%</span> <span class="faint">${txt}</span>`;
+function analyticsDoc(o) {
+  o = o || {};
+  const gm = !o.player;
+  const stats = `<div class="stat-row" style="margin-top: var(--sp-3)">${(o.few ? [[2, 'sessions'], [1, 'played'], [1, 'coming up'], [0, 'cancelled']] : [[14, 'sessions'], [11, 'played'], [1, 'coming up'], [2, 'cancelled']]).map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    <div class="stat-row" style="margin-top: var(--sp-4)"><div><b>${o.few ? '—' : '14 days'}</b><span>between sessions${o.few ? '' : ', on average'}</span></div><div><b>${o.few ? '3 h 10 m' : '3 h 38 m'}</b><span>a session, on average</span></div></div>
+    ${o.few ? `<p class="form__hint">The gap between sessions needs at least two played.</p>` : ''}`;
+  const rows = (gm ? MEM : MEM.filter(m => m[0] === 'Priya')).map(([n, c, a, ap, v, vp]) => `<tr><th>${esc(n)}${n === 'Dana' ? ' <span class="chip">GM</span>' : ''}<span class="sub">${esc(c)}</span></th><td>${rate(a, ap)}</td><td>${rate(v, vp)}</td></tr>`).join('');
+  const share = !gm ? '' : o.share === 'none'
+    ? `<section class="sec"><h2>Share these numbers</h2><p class="muted" style="margin: 0 0 var(--sp-3)">No link yet. Anyone with a link can see this page without signing in — the whole table, as you see it here, not the player&rsquo;s view.</p>${o.generating ? b('<span class="spin" aria-hidden="true"></span> Making it…', { disabled: true }) : b('Make a link')}</section>`
+    : `<section class="sec"><h2>Share these numbers</h2><p class="muted" style="margin: 0 0 var(--sp-3)">Anyone with this link can see this page without signing in &mdash; the whole table, as you see it here, which is more than a player sees in Quest Board.</p>
+      <div class="row-wrap" style="max-width: 44rem"><input class="field" readonly value="https://questboard.example/s/amberwake-4q8k" style="flex: 1; min-width: 14rem; font-family: var(--mono); font-size: var(--step--1)">${o.copied ? `<span class="save">${ic('good')}Copied</span>` : b('Copy')}${b('Make a new link…', { ghost: true })}${b('Turn it off…', { ghost: true })}</div></section>`;
+  let body = `${stats}<section class="sec"><h2>${gm ? 'Who comes' : 'You'}</h2><table class="ngrid"><thead><tr><th></th><th>Came</th><th>Voted on times</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="form__hint">Only sessions after each person joined count.</p></section>${share}`;
+  if (o.state === 'loading') body = busy('Loading the numbers&hellip;');
+  if (o.state === 'error') body = warn('The numbers could not be loaded', 'Try again in a moment.', b('Try again'));
+  return `<div class="doc"><span class="label">Analytics</span><h1>Analytics</h1><p class="doc__lead">Numbers about the table, not the story.</p>${body}</div>`;
+}
+const SHARE_DLG = {
+  rotate: modal('Make a new link?', `<p style="margin: 0">The current link stops working at once. Anyone who had it needs the new one.</p>`, b('Cancel') + b('Make a new link', { primary: true })),
+  revoke: modal('Turn off the link?', `<p style="margin: 0">Anyone with the current link loses access at once. You can make another later.</p>`, b('Cancel') + b('Turn it off', { primary: true })),
+};
+
+/* ══ SH-7 · shared patterns ══════════════════════════════════════════════ */
+function patternsSheet(kind) {
+  if (kind === 'undo') return docBed(quiet('Removed “The coast road” from the shelf', '', b('Undo')));
+  if (kind === 'confirm') return modal('Turn off the link?', `<p style="margin: 0">Anyone with the current link loses access at once.</p>`, b('Cancel') + b('Turn it off', { primary: true }));
+  if (kind === 'typed') return modal('Delete The Amberwake Accord?', `<p style="margin: 0">Fourteen sessions, their recordings and transcripts, and the wiki go with it. It waits in the bin for a week first.</p>
+    <div class="form__row"><label class="form__lab">Type <b>The Amberwake Accord</b> to confirm</label><input class="field" value="The Amberwake"></div>`, b('Cancel') + b('Delete it', { disabled: true }));
+  if (kind === 'errBefore') return docBed(`<div class="banner banner--live">${ic('warning')}<span class="banner__body"><span class="banner__t">Request failed with status code 500: IntegrityError (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "uq_rsvp_session_user"</span></span></div>`);
+  if (kind === 'errAfter') return docBed(warn('Your answer was not saved', 'Something went wrong on our side. Your choice is still selected — try again.', b('Try again')));
+  if (kind === 'errInline') return docBed(`<div class="form__row" style="max-width: 24rem"><label class="form__lab">Discord channel ID</label><input class="field" value="4411"><span class="form__hint">${ic('warning')} <b>That is too short for a channel ID.</b> They are 17 to 20 digits.</span></div>`);
+  if (kind === 'blocked') return docBed(`<span class="label">Prep</span><h1>This is for the GM of this campaign</h1><p class="prose" style="margin: 0">It is where Dana gets each session ready.</p><div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back to the campaign', { primary: true })}${b('Your campaigns', { ghost: true })}</div>`);
+  if (kind === 'empty') return docBed(`<h2>Discussions</h2><p class="muted">No threads yet.</p>${b(`${ic('add')} Start one`)}`);
+  if (kind === 'busy') return docBed(`${busy('Transcribing Session 13 &middot; 4:12 so far &middot; usually about 10 minutes')}<p class="save" style="margin-top: var(--sp-2)"><span class="spin" aria-hidden="true"></span>Third in line behind two other campaigns</p>`);
+  if (kind === 'leave') return modal('Leave without saving?', `<p style="margin: 0">Your changes to General are not saved.</p>`, b('Stay') + b('Leave without saving', { primary: true }));
+  if (kind === 'stale') return docBed(`<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">Connection lost — trying again</span><span class="banner__d">What you see is from 40 seconds ago.</span></span></div>`);
+  if (kind === 'skip') return `<div class="app" style="position: relative">${appbar2({ pane: 'campaign' }, `<b>${esc(QB.campaign.name)}</b>`)}<a href="#main" class="skip">Skip to the page</a></div>`;
+  if (kind === 'pills') return docBed(`<div class="row-wrap">${[['yes', 'In'], ['maybe', 'Maybe'], ['no', 'Out'], ['none', 'Not answered']].map(([d, w]) => `<span class="chip">${dot(d)}${w}</span>`).join('')}<span class="chip chip--live">${dot('live')}In progress</span><span class="chip chip--warn">${ic('warning')}Behind</span></div>`);
+  return '';
+}
+
+/* ══ sections ════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="series">
+  <div class="screen__head"><span class="sid">CAMP-4</span><h2>A recurring series</h2></div>
+  <p class="screen__cap">Managed where its sessions are: at the top of the Sessions list, and from any session it made
+    (IS-368). The GM&rsquo;s alone; a player sees the sessions and never the series. Making one is lane 2&rsquo;s
+    session form.</p>
+  <div class="grid grid--wide">
+    ${shot('The Sessions list, with a series', 'What it does in one line, above the sessions it made.', appPage({ viewer: 'gm', active: 'sessions', where: 'Sessions' }, sessionsWithSeries({})), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Managing it', 'Changing it asks which sessions to change — the choice that is easy to get wrong (CA-154).', docBed(sessionsWithSeries({ edit: true }).replace(/^<div class="doc">/, '<div>')))}
+    ${shot('A player', 'The same sessions, and no series.', docBed(sessionsWithSeries({ player: true }).replace(/^<div class="doc">/, '<div>')))}
+    ${shot('Making one', 'Lane 2’s session form drew how often and which day; these are all the fields (CA-135 to CA-140).', docBed(seriesMake()))}
+    ${shot('Just made', 'Said where the sessions will appear (CA-124).', docBed(sessionsWithSeries({ made: true }).replace(/^<div class="doc">/, '<div>')))}
+  </div>
+  <div class="grid">
+    ${shot('Stopping it', 'D12’s middle tier: a question that says what happens.', SERIES_DLG.stop)}
+    ${shot('Stopping', '', SERIES_DLG.stopping)}
+    ${shot('Stopped', 'It stays listed, marked, until the last session it made is past.', docBed(seriesLine({ inactive: true })))}
+    ${shot('From one of its sessions', 'Session 15, one line under its title.', docBed(`<span class="label">Sessions &middot; Session 15</span><h1>Session 15</h1><p class="muted" style="margin: 0">Every other Monday &middot; <button type="button" class="linkish">Manage the series</button> &middot; <button type="button" class="linkish">Take it out of the series</button></p>`))}
+    ${shot('Taking one out', 'It stays on the calendar and stops following the series (SE-024).', SERIES_DLG.detach)}
+    ${shot('Saving a change', '', docBed(seriesLine({ open: true, body: seriesEdit({ id: 's', saving: true }) })))}
+    ${shot('Loading', '', docBed(sessionsWithSeries({ loading: true }).replace(/^<div class="doc">/, '<div>')))}
+    ${shot('No series', 'Nothing at all: the sessions list is just the sessions.', docBed(sessionsWithSeries({ none: true }).replace(/^<div class="doc">/, '<div>')))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="highlights">
+  <div class="screen__head"><span class="sid">CAMP-5</span><h2>Highlights</h2></div>
+  <p class="screen__cap">The lines the table flagged and the GM approved, by session, newest first. Every member reads
+    it and nobody edits it here: lines are added from a session&rsquo;s transcript.</p>
+  <div class="grid grid--wide">
+    ${shot('Highlights', 'Each session heading goes to that session.', appPage({ viewer: 'player', active: 'highlights', where: 'Highlights' }, highlightsDoc({ id: 'a' })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Said by Nix', 'The choices come from the whole list, so they never shrink as it filters (CA-228).', docBed(highlightsDoc({ who: 'Nix Tallow', id: 'b' })))}
+    ${shot('None yet, for the GM', 'Where lines come from, once — the page is not visited often.', docBed(highlightsDoc({ state: 'empty', gm: true })))}
+    ${shot('None yet, for a player', '', docBed(highlightsDoc({ state: 'empty' })))}
+    ${shot('Loading', '', docBed(highlightsDoc({ state: 'loading' })))}
+    ${shot('It would not load', 'With Try again rather than a way out (CA-231).', docBed(highlightsDoc({ state: 'error' })))}
+    ${shot('On a phone', '', appPage({ viewer: 'player', phone: true, where: 'Highlights' }, highlightsDoc({ id: 'c' })), 'shot--phone shot--screen')}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="storyline">
+  <div class="screen__head"><span class="sid">CAMP-6</span><h2>Storyline</h2></div>
+  <p class="screen__cap"><b>D47: the story and the timeline.</b> The story is written from the recaps in chapters, and
+    the GM can edit it or rewrite it. The timeline is sessions, milestones and moments from the wiki, one line each.
+    The journal of everyone&rsquo;s notes has gone: each session keeps its own (D30).</p>
+  <div class="grid grid--wide">
+    ${shot('Storyline, for the GM', 'Milestones are entries on the timeline; the ones from the wiki are generated and cannot be edited here.', appPage({ viewer: 'gm', active: 'storyline', where: 'Storyline' }, storylineDoc({ id: 'a' })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('A player', 'The same story and timeline, and no controls.', appPage({ viewer: 'player', phone: true, where: 'Storyline' }, storylineDoc({ player: true, short: true, id: 'b' })), 'shot--phone shot--screen')}
+    ${shot('Editing the story', 'The voice is a free choice with five offered (CA-072).', docBed(storyPart({ editing: true, id: 'c' })))}
+    ${shot('Saving failed', '', docBed(storyPart({ editing: true, saveErr: true, id: 'd' })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">No story yet, three ways</h3>
+  <div class="grid">
+    ${shot('The GM, with sessions to write from', '', docBed(storyPart({ none: 'gm-ready' })))}
+    ${shot('The GM, with none yet', '', docBed(storyPart({ none: 'gm-wait' })))}
+    ${shot('A player', '', docBed(storyPart({ none: 'player', player: true })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">The timeline</h3>
+  <div class="grid grid--pair">
+    ${shot('Milestones only', '', docBed(timelinePart({ only: 'milestone', first: true })))}
+    ${shot('Adding a milestone', 'A session, a date, and a mark from eight.', docBed(timelinePart({ adding: true, first: true })))}
+    ${shot('Editing one', '', docBed(timelinePart({ edit: true, first: true })))}
+    ${shot('Removed, with an undo', 'D12’s lightest tier.', docBed(timelinePart({ removed: true, first: true })))}
+    ${shot('Empty, for the GM', '', docBed(timelinePart({ empty: true, first: true })))}
+    ${shot('Empty, for a player', '', docBed(timelinePart({ empty: true, player: true, first: true })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Adding to the story</h3>
+  <div class="grid">
+    ${shot('Adding a chapter', 'It says what it is doing; the chapter arrives without a refresh (WK-018).', docBed(storyPart({ adding: true, short: true })))}
+    ${shot('It could not be written', '', docBed(storyPart({ addFailed: true, short: true })))}
+    ${shot('Nothing new to add', 'The button is off, and the reason is on the page, not in a tooltip (WK-014).', docBed(storyPart({ nothingNew: true, short: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Rewriting it all', 'Adding a chapter asks nothing; rewriting replaces your edits, so it asks.', modal('Rewrite the whole story?', `<p style="margin: 0">It is written again from every recap, and your edits to it are replaced.</p>`, b('Cancel') + b('Rewrite it', { primary: true })))}
+    ${shot('It would not load', 'A missing story is not an error — it is “No story yet”. Anything else is (WK-028).', docBed(storylineDoc({ error: true })))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="analytics">
+  <div class="screen__head"><span class="sid">CAMP-7</span><h2>Analytics</h2></div>
+  <p class="screen__cap"><b>D14:</b> every member can open it; a player sees the campaign-wide numbers and their own
+    row, and the table of everyone is the GM&rsquo;s. A share link shows the GM&rsquo;s view, so its panel says so.</p>
+  <div class="grid grid--wide">
+    ${shot('The GM', 'A rate is a number as well as a colour, and “—” means nothing has counted yet.', appPage({ viewer: 'gm', active: 'analytics', where: 'Analytics' }, analyticsDoc({})), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Priya', 'The same numbers, and her own row.', appPage({ viewer: 'player', phone: true, where: 'Analytics' }, analyticsDoc({ player: true })), 'shot--phone shot--screen')}
+    ${shot('No link yet', '', docBed(analyticsDoc({ share: 'none' }).match(/<section class="sec"><h2>Share[\s\S]*?<\/section>/)[0].replace('class="sec"', 'class="sec sec--first"')))}
+    ${shot('Making one', '', docBed(analyticsDoc({ share: 'none', generating: true }).match(/<section class="sec"><h2>Share[\s\S]*?<\/section>/)[0].replace('class="sec"', 'class="sec sec--first"')))}
+    ${shot('Copied', '', docBed(analyticsDoc({ copied: true }).match(/<section class="sec"><h2>Share[\s\S]*?<\/section>/)[0].replace('class="sec"', 'class="sec sec--first"')))}
+    ${shot('A new link', 'The old one stops working, and it says so first.', SHARE_DLG.rotate)}
+    ${shot('Turning it off', '', SHARE_DLG.revoke)}
+    ${shot('Early days', 'Fewer than two played: the gap between sessions says why it is blank.', docBed(analyticsDoc({ few: true }).split('<section class="sec">')[0] + '</div>'))}
+    ${shot('Loading', '', docBed(analyticsDoc({ state: 'loading' })))}
+    ${shot('It would not load', '', docBed(analyticsDoc({ state: 'error' })))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="patterns">
+  <div class="screen__head"><span class="sid">SH-7</span><h2>Shared patterns</h2></div>
+  <p class="screen__cap">Not a page anyone visits: what every page does the same way, drawn once so the build does it
+    once. Most of it the lanes already drew; this is the reference.</p>
+  <h3 style="margin-top: var(--sp-5)">Asking before something happens (D12)</h3>
+  <div class="grid">
+    ${shot('Reversible: just do it, and offer Undo', 'Where the action happened. There are no toasts: a message that vanishes is one that can be missed (IS-369).', patternsSheet('undo'))}
+    ${shot('Irreversible: say what happens', '', patternsSheet('confirm'))}
+    ${shot('Irreversible and far-reaching: type the name', 'A campaign, an account, a member.', patternsSheet('typed'))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">When something goes wrong</h3>
+  <div class="grid">
+    ${shot('Today', 'The raw exception, verbatim, from one banner reused by fifteen handlers (CA-003).', patternsSheet('errBefore'))}
+    ${shot('Instead', 'What happened, what was kept, and what to do (IS-370).', patternsSheet('errAfter'))}
+    ${shot('Beside the field', 'Short, next to the thing that failed; nothing at all when nothing failed (SH-034).', patternsSheet('errInline'))}
+    ${shot('Not for you', 'A soft stop, with the way back (SH-033).', patternsSheet('blocked'))}
+    ${shot('Lost connection', 'Keep what is on screen and say how old it is.', patternsSheet('stale'))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Waiting, emptiness, leaving</h3>
+  <div class="grid">
+    ${shot('Busy', 'Time so far, what is usual, and a place in the queue when there is one.', patternsSheet('busy'))}
+    ${shot('Empty', 'What is missing and the way to fill it; no cheerful filler.', patternsSheet('empty'))}
+    ${shot('Leaving unsaved work', 'In the app, and on a tab or hash change too (IS-371). Closing the browser gets the browser’s own prompt (SH-035).', patternsSheet('leave'))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">For everyone</h3>
+  <div class="grid">
+    ${shot('Skip to the page', 'The first thing a keyboard reaches on every page (IS-292).', patternsSheet('skip'))}
+    ${shot('Never colour alone', 'Every status carries a word or a mark as well (IS-295).', patternsSheet('pills'))}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) { document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {} sync(); return; }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) { document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {} window.__qbMode(); sync(); }
+});
+sync();
+})();
+</script>
+</body>
+</html>
