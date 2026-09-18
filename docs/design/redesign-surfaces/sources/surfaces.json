@@ -427,6 +427,13 @@
         "notes":  ""
     },
     {
+        "id":  "PREP-4",
+        "group":  "PREP",
+        "name":  "Planning, for the whole campaign",
+        "today":  "new (D41); the Arc Board from CampaignPlanning",
+        "notes":  "lane 5, decided on review"
+    },
+    {
         "id":  "WIKI-1",
         "group":  "WIKI",
         "name":  "Wiki front page \u0026 search",

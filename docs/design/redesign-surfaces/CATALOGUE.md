@@ -115,7 +115,7 @@ All twelve are recorded here with the rest.
 | D38 | **The prep-sheet generator has no place in Design A’s sheet.** Today’s flagship Prep tool reads the beat notes, recent summaries, open quests and the wiki, and writes a five-part sheet — strong start, scenes, secrets & clues, NPCs, loose ends (`PR-022`–`PR-034`). Design A’s sheet runs What I want → Beats → Generated, and would have left it as one more block among the names and read-alouds. | **Its own section, “The plan”, under Beats.** It is the one tool that reads the whole sheet, so it earns a place in it. Drafted from everything above, redrafted on request and never on its own, marked when the beats have changed since, and each part can go to the shelf by itself. | PREP-1 |
 | D39 | **Two things are called “pin”, and only the sheet’s notes persist.** Generation history’s pin only stops a run being cleared after 30 days (`PR-152`); the shelf’s pin carries a card forward onto every later session (`TB-030`, `ShelfPin`, #254). Meanwhile “What I want” steers one generation and is thrown away (`PR-025`), and a generated result lasts only as long as history does. | **The sheet keeps everything in it, for good, and “pin” means carry forward.** What I want, the plan and every inserted result are kept with that session. A pinned item rides onto each later session’s sheet until it is unpinned, and the sheets it covered keep it — the owner’s case is an NPC travelling with the party for a few sessions. It is the shelf’s interval model, extended to the sheet, with one pin shared by an item and its shelf card. History’s retention-only pin is retired: a run in a sheet is kept by the sheet, and any other run clears after 30 days. | PREP-1, PREP-3, TABLE-1 |
 | D40 | **The beat notes save with a button.** With conflict protection (`PR-066`) and a leave-page guard (`PR-067`) — right for one text box, and D22 chose explicit Save for settings. A prep sheet is several sections written over several days. | **The sheet saves itself**, keeping the conflict protection, with the state in its header: saved, saving, could not save (the text stays and it retries), changed elsewhere. Settings keep their Save button; this is a document, not a form. | PREP-1 |
-| D41 | **Prep is per session, and not everything a GM prepares is.** Design A’s sheet is “Prep — Session 14”. That leaves no place for prep before a session is scheduled, for worldbuilding that is for no session in particular, or for the things that span sessions — what is carried forward, the scenes and their Foundry maps, the arcs. | **Proposed: a campaign-wide planning page, drawn to be judged.** The owner wants to see it before deciding. Drawn with the sessions ahead and their prep, what is carried forward, the scene library with Foundry pairing, the story arcs, and work kept for no session yet. Its rows are added to the catalogue once it is decided. | PREP-1, PREP-2 |
+| D41 | **Prep is per session, and not everything a GM prepares is.** Design A’s sheet is “Prep — Session 14”. That leaves no place for prep before a session is scheduled, for worldbuilding that is for no session in particular, or for the things that span sessions — what is carried forward, the scenes and their Foundry maps, the arcs. | **A campaign-wide planning page** (`PREP-4`), drawn in lane 5 and adopted on review, 2026-09-18. It holds the sessions ahead and their prep, everything pinned, the scene library with its Foundry pairing, the story arcs (the palette’s Arc Board moves here), and For later — tool output kept for no session yet. It answers “there is no session to prep”, too. | PREP-4, PREP-1, PREP-2 |
 | D42 | **Design A calls Prep desktop only; today a phone gets the tools in a dropdown** (`PR-011`) and the header links hidden. | **The same sheet in one column on a phone, with the tools behind a Tools button.** It is a document, so a phone costs little. Unlike Table mode (D34) there is no reduced surface: nothing on the sheet is a desk activity. | PREP-1, PREP-2 |
 | D43 | **D33 makes scenes things you build in prep, and does not say where.** The sheet’s Shelf section in Design A is a flat list, and the board where cards are arranged is in Table mode. | **Scenes are built in the sheet’s Shelf section**, which groups the session’s cards by scene, with New scene (empty is fine), rename and Pair a Foundry map. Arranging cards stays in Table mode, which is open before the session starts. | PREP-1, TABLE-1 |
 | D44 | **“At the table” names a Prep drawer and a mode of the app.** The drawer holds improv aids made before play; Table mode is play (`PR-114`). | **The drawer is called “Improv”.** It holds read-aloud, random tables, loot and the rumour mill, which moves in from Quests and keeps Add as plot thread. | PREP-2 |
@@ -177,14 +177,15 @@ All twelve are recorded here with the rest.
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 5 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 23 | 28 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 23 | 29 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 4 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
-| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 13 | 2 |
-| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 98 | 0 | 9 | 20 |
+| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 14 | 5 |
+| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 30 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
+| [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
 | [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 12 |
@@ -197,7 +198,7 @@ All twelve are recorded here with the rest.
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
 | [WIKI-11](#wiki-11) | The map | 0 | 0 | 14 | 1 |
 | [WIKI-12](#wiki-12) | The party | 22 | 0 | 20 | 3 |
-| [WIKI-13](#wiki-13) | A quest and the quest log | 5 | 0 | 10 | 9 |
+| [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
 | [WIKI-15](#wiki-15) | Rules | 0 | 2 | 8 | 4 |
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
@@ -1249,7 +1250,7 @@ _Today:_ wiki front page's narrative, CampaignDetail milestones and timeline, #5
 |---|---|---|---|---|
 | IS-094 | Campaign timeline merging every article's timeline items with session events, filterable by type or article | member | #593 | — |
 
-**Also shown or reached here** (10): API-001 (WIKI-2), CA-243 (CAMP-1), IS-228 (WIKI-3), IS-345 (PREP-2), PR-048 (PREP-2), SE-098 (SESS-3), WK-013 (WIKI-6), WK-014 (WIKI-6), WK-015 (WIKI-6), WK-018 (WIKI-6)
+**Also shown or reached here** (10): API-001 (WIKI-2), CA-243 (CAMP-1), IS-228 (WIKI-3), IS-345 (PREP-2), PR-048 (PREP-4), SE-098 (SESS-3), WK-013 (WIKI-6), WK-014 (WIKI-6), WK-015 (WIKI-6), WK-018 (WIKI-6)
 
 <a id="camp-7"></a>
 ### CAMP-7 · Analytics
@@ -2250,7 +2251,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-326 | Cards off to either side of the visible board are marked at that edge, with how many, so a card is never silently out of sight in the middle of a session | GM | #659 lane 4 review (D37); today nothing indicates a card exists beyond the visible width | nothing off-screen; cards off to the right; cards off both sides |
 | IS-327 | “See the whole board” — an optional overview that scales the canvas down to fit, for orientation, and returns to 1:1 afterwards. Never the default, so cards stay readable at a glance | GM | #659 lane 4 review (D37) | 1:1 (the default); the overview; returning to where you were |
 
-**Also shown or reached here** (28): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), IS-330 (PREP-1), IS-333 (PREP-1), IS-339 (PREP-1), IS-341 (PREP-2), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
+**Also shown or reached here** (29): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), IS-330 (PREP-1), IS-333 (PREP-1), IS-339 (PREP-1), IS-341 (PREP-2), IS-349 (PREP-4), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
 <a id="table-2"></a>
 ### TABLE-2 · Table mode: player face
@@ -2423,7 +2424,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 - **Decided (D38, 2026-09-18):** the session-prep generator becomes **“The plan”**, the sheet’s own section under Beats: drafted from everything above it, redrafted only on request, marked when the beats change after drafting, and each part can go to the shelf alone. `IS-328`–`IS-330`.
 - **Decided (D39, 2026-09-18):** the sheet **keeps everything in it, for good** — What I want, the plan, every inserted result. **Pin means carry forward:** a pinned item rides onto each later sheet until unpinned, and the sheets it covered keep it, using the shelf’s `ShelfPin` interval (#254) with one pin shared by an item and its card. `IS-331`–`IS-335`.
 - **Decided (D40, 2026-09-18):** the sheet **saves itself**, keeping `PR-066`’s conflict protection, with saved / saving / could not save / changed elsewhere in its header. Replaces Save (`PR-063`, `PR-064`). `IS-337`.
-- **Proposed (D41, 2026-09-18):** a **campaign-wide planning page** for what is not one session’s — sessions ahead, what is carried forward, the scene library and its Foundry maps, the arcs, work kept for no session yet. Drawn in lane 5 to be judged; rows follow the decision.
+- **Decided (D41, 2026-09-18):** a **campaign-wide planning page** (`PREP-4`) holds what is not one session’s. With no session scheduled, “Plan without a date” goes there (`IS-354`).
 - **Decided (D42, 2026-09-18):** on a phone, **the same sheet in one column**, tools behind a Tools button. No reduced surface: nothing here is a desk activity. `IS-338`.
 - **Decided (D43, 2026-09-18):** scenes are built in the sheet’s **Shelf section**, which groups the session’s cards by scene; arranging them stays in Table mode. `IS-339`.
 - **Also settled in lane 5 (2026-09-18):** Beat Planner folds into Beats — one editor, one unsaved guard (`IS-259`, #534); “Suggest a title” replaces the Series Titles tool on a recurring session’s sheet (`IS-342`).
@@ -2486,7 +2487,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | SE-003 | "Prep this session" quick link | GM | `SessionDetail.jsx:1766-1773` | carries the session id into the picker · also: SESS-2 |
 | TB-086 | Prep-page "Session Shelf" header link — the entry point from Prep into the shelf | GM | `CampaignPlanning.jsx:1050-1057` | shown only when an eligible upcoming/in-progress session exists; hidden on phone · also: TABLE-1 |
 
-**Planned** (13)
+**Planned** (14)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2503,8 +2504,9 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | IS-338 | On a phone, the same sheet in one column, with the tools behind a Tools button that opens them as a sheet over the page | GM | #659 lane 5 (D42) | sheet; tools open · also: PREP-2 |
 | IS-339 | The sheet’s Shelf section lists the session’s cards grouped by scene, with New scene, rename and Pair a Foundry map there, and Open the board to arrange them in Table mode | GM | #659 lane 5 (D43) | grouped; an empty scene; unfiled cards · also: TABLE-1 |
 | IS-342 | “Suggest a title” beside a recurring session’s name on its sheet, replacing the Series Titles tool | GM | #659 lane 5 | recurring only; suggestions; titled |
+| IS-354 | “Plan without a date” from the no-session state opens this page | GM | #659 lane 5 (D41) | — · also: PREP-4 |
 
-**Also shown or reached here** (2): CA-145 (CAMP-2), IS-318 (TABLE-1)
+**Also shown or reached here** (5): CA-145 (CAMP-2), IS-318 (TABLE-1), IS-347 (PREP-4), IS-348 (PREP-4), IS-352 (PREP-4)
 
 <a id="prep-2"></a>
 ### PREP-2 · Prep tools (the margin's drawers)
@@ -2523,7 +2525,7 @@ _Today:_ GeneratorPanel, workbenchTools
 - **Decided (D44, 2026-09-18):** “At the table” is renamed **“Improv”**, and the rumour mill moves into it, keeping Add as plot thread. `IS-340`.
 - **Also settled in lane 5 (2026-09-18):** every result can be inserted into the sheet; Add to shelf targets this sheet’s session, with no picker (`IS-341`); Names joins the shared pipeline (`IS-343`, #693); the arc and quest drawers show what is open, and full editing lives with the arcs and the quest log (`IS-345`).
 
-**Built today** (98)
+**Built today** (73)
 
 | Ref | Feature | Who | Where today | States, variants, notes |
 |---|---|---|---|---|
@@ -2534,33 +2536,8 @@ _Today:_ GeneratorPanel, workbenchTools
 | PR-015 | "Re-open" a past run from Generation History switches to its tool and re-seeds that tool's inputs/result | GM | `pages/CampaignPlanning.jsx:926-935`, `GeneratorPanel.jsx:254-260,276-279` | only for tool ids in `WORKBENCH_REOPEN_TOOL_IDS` (all GeneratorPanel tools); silently no-ops for other rows; **"names" is in this set but its renderer ignores the reopened run entirely** — see Notes · also: PREP-3 |
 | PR-016 | Leaving a tool clears any pending "reopened run" seed | GM | `pages/CampaignPlanning.jsx:939-942` | any edit/tool switch means the panel's own draft, not the reopened run's, going forward |
 | PR-018 | Confirm: discard unsaved prep notes when switching the Session Prep tool's session field | GM | `GeneratorPanel.jsx:398-413` | same confirm text/behavior as PR-017, triggered from any `sessionSelect` field paired with a dirty `beatNotes` field (in practice, `session_prep`'s Session field) |
-| PR-019 | Confirm: delete a Story Arc | GM | `pages/CampaignPlanning.jsx:130-137` | `confirm("Delete this arc?")` |
-| PR-020 | Confirm: delete a Quest/plot thread | GM | `pages/CampaignPlanning.jsx:375-382` | `confirm("Delete this thread?")` · also: WIKI-13 |
-| PR-047 | Story Arcs group: bundles the Arc Board and the Arc Suggester (#374) | GM | `pages/CampaignPlanning.jsx:839` |  |
-| PR-048 | Arc Board: list of story arcs in campaign order | GM | `workbenchTools.jsx` n/a; `pages/CampaignPlanning.jsx:91-234` | shows title, colored status label, notes (if any) · also: CAMP-6 |
-| PR-049 | Arc Board: empty state, no arcs yet | GM | `pages/CampaignPlanning.jsx:163-165` | "No arcs yet — add one below." |
-| PR-050 | Arc Board: add an arc (title only) | GM | `pages/CampaignPlanning.jsx:103-114,222-232` | button disabled while empty/submitting; label "Adding…" while busy |
-| PR-051 | Arc Board: edit an arc inline (title, status, notes) | GM | `pages/CampaignPlanning.jsx:116-128,173-198` | status options: Planned / Active / Concluded (colored blue/green/gray); Save / Cancel |
-| PR-052 | Arc Board: delete an arc | GM | `pages/CampaignPlanning.jsx:130-137,213` | confirm() — see PR-019 |
-| PR-053 | Arc Board: reorder — move an arc up one position | GM | `pages/CampaignPlanning.jsx:139-154,201-202` | ↑ button only (no explicit "down" — achieved by moving the item below it up); disabled/dimmed on the top row; swaps `sort_order` with the previous arc via two concurrent PATCHes |
-| PR-054 | Arc Board: inline error banner on any arc operation failure | GM | `pages/CampaignPlanning.jsx:93,161` | boxed `InlineError` |
-| PR-055 | Arc Suggester tool: propose candidate story arcs grounded in recent sessions, existing arcs, open threads, and the wiki | GM | `workbenchTools.jsx:1348-1374` | async; hint "usually under a minute on a warm model" |
-| PR-056 | Arc Suggester input: Count (1–6, default 3) | GM | `workbenchTools.jsx:1270-1272,1359-1366` |  |
-| PR-057 | Arc Suggester result: each suggestion shows title, premise, and bulleted hooks | GM | `workbenchTools.jsx:1300-1321` |  |
-| PR-058 | Arc Suggester result action: "Accept" — adds the suggestion to the Arc Board | GM | `workbenchTools.jsx:1278-1298` | creates a new arc with status "planned", notes composed from the premise and hooks; per-row busy/status |
 | PR-059 | Arc Suggester: generic "Add to shelf" also offered on the raw suggestion set | GM | `GeneratorPanel.jsx:610-629` (not `ownsSaveActions`) | also: TABLE-1 |
 | PR-069 | Quests group: bundles the plot-thread tracker with the Rumor Mill ("only action is add as a plot thread") | GM | `pages/CampaignPlanning.jsx:840` | also: WIKI-13 |
-| PR-070 | Quest Tracker: list of plot threads with open/closed counts | GM | `pages/CampaignPlanning.jsx:399-402` | "{n} open · {n} closed" · also: WIKI-13 |
-| PR-071 | Quest Tracker: "Show closed" / "Hide closed" toggle | GM | `pages/CampaignPlanning.jsx:403-409` | closed = completed/failed/abandoned |
-| PR-072 | Quest Tracker: empty states | GM | `pages/CampaignPlanning.jsx:411-415` | "No open threads." (closed hidden) vs "No threads yet." (closed shown, still nothing) |
-| PR-073 | Quest Tracker: per-thread "Players" visibility checkbox | GM | `pages/CampaignPlanning.jsx:358-364,431-443` | tooltip: "Visible to players — click to hide" / "Hidden from players — click to show"; PATCHes instantly, no confirm · also: WIKI-13 |
-| PR-074 | Quest Tracker: thread row display — title (struck-through/dimmed when closed), colored status label | GM | `pages/CampaignPlanning.jsx:444-450` | statuses: Rumored (purple), Active (green), Completed (blue), Failed (red), Abandoned (gray) |
-| PR-075 | Quest Tracker: "Introduced: {session}" line when a thread is linked to a session | GM | `pages/CampaignPlanning.jsx:451-455,386-390` | falls back to a truncated id if the session isn't in the loaded list |
-| PR-076 | Quest Tracker: collapsed-row previews of the player summary and GM notes | GM | `pages/CampaignPlanning.jsx:456-461` | player summary in emerald, GM notes in gray, both `line-clamp-2`; hidden once the row is expanded for editing |
-| PR-077 | Quest Tracker: Edit/Cancel toggle per thread, expanding an inline edit form | GM | `pages/CampaignPlanning.jsx:463-479,484-532` | fields: title, status, GM notes (labeled "private"), player summary (labeled "shown in the quest log"), introduced-session picker ("No session linked" option); Save button |
-| PR-078 | Quest Tracker: delete a thread | GM | `pages/CampaignPlanning.jsx:375-382,480` | confirm() — see PR-020 |
-| PR-079 | Quest Tracker: add-new-thread form | GM | `pages/CampaignPlanning.jsx:539-586` | fields: title (required), status select, introduced-session picker, player summary textarea, "Visible to players" checkbox with helper text "(GM notes stay private either way — only the player summary is shown)" · also: WIKI-13 |
-| PR-080 | Quest Tracker: inline error banner on any thread operation failure | GM | `pages/CampaignPlanning.jsx:320,397` | boxed |
 | PR-081 | Rumor Mill tool: generate a batch of tavern-ready rumors, some true/false/distorted | GM | `workbenchTools.jsx:254-290` | sync |
 | PR-082 | Rumor Mill input: Count (1–12, default 5) | GM | `workbenchTools.jsx:151-153,264-270` |  |
 | PR-083 | Rumor Mill input: "Ground in existing wiki articles" (multi-select) | GM | `workbenchTools.jsx:271-276` | LorePicker, multiple |
@@ -2640,7 +2617,7 @@ _Today:_ GeneratorPanel, workbenchTools
 | IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — · also: PREP-3 |
 | IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — · also: CAMP-6, WIKI-13 |
 
-**Also shown or reached here** (20): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), PR-014 (PREP-1), PR-021 (PREP-1), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
+**Also shown or reached here** (30): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), IS-353 (PREP-4), PR-014 (PREP-1), PR-021 (PREP-1), PR-047 (PREP-4), PR-055 (PREP-4), PR-056 (PREP-4), PR-057 (PREP-4), PR-058 (PREP-4), PR-070 (WIKI-13), PR-074 (WIKI-13), PR-075 (WIKI-13), PR-079 (WIKI-13), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
 
 <a id="prep-3"></a>
 ### PREP-3 · Generation history
@@ -2679,6 +2656,53 @@ _Today:_ GenerationHistory
 | IS-344 | Deleting a history row can be undone for a few seconds, instead of today’s delete with no confirmation (`PR-153`) | GM | #659 lane 5 | deleted, with Undo |
 
 **Also shown or reached here** (5): IS-263 (TABLE-1), IS-332 (PREP-1), IS-343 (PREP-2), PR-015 (PREP-2), PR-113 (PREP-2)
+
+<a id="prep-4"></a>
+### PREP-4 · Planning, for the whole campaign
+
+_Today:_ new (D41); the Arc Board from CampaignPlanning
+
+- **Who:** GM only.
+- **Devices:** desktop-first like the sheet; on a phone the same page in one column with the tools behind a Tools button (D42).
+- **Reached from:** Campaign Contents → “Running it” → Planning; a sheet’s “Carried forward” and Shelf sections; the no-session state’s “Plan without a date”.
+- **In Design A:** not drawn — proposed in lane 5 (D41) and adopted on review.
+- **States to mock:** sessions ahead with prep under way and not started; nothing scheduled; everything pinned, with ended pins and their spans; the scene library with a paired map, an unpaired scene, an empty scene and a map deleted in Foundry; the arcs — none yet, a list, one being edited, one deleted with an undo, suggestions waiting to be accepted; For later empty and with items.
+- **Opens:** a session’s sheet (PREP-1); the tools (PREP-2), whose output lands in For later; nothing else — arcs are edited in place.
+- **Watch for:** the arcs used to be the palette’s Arc Board, which could only move an arc up (`PR-053`); the Arc Suggester lives both here and in a sheet’s Story arcs drawer, where Suggest the next beat writes into Beats.
+- **Decided (D41, 2026-09-18):** adopted on review. The five parts stay — sessions ahead, everything pinned, the scene library with Foundry pairing, the story arcs, and For later — and it has its own place in the Contents. `IS-346`–`IS-354`.
+
+**Built today** (13)
+
+| Ref | Feature | Who | Where today | States, variants, notes |
+|---|---|---|---|---|
+| PR-019 | Confirm: delete a Story Arc | GM | `pages/CampaignPlanning.jsx:130-137` | `confirm("Delete this arc?")` |
+| PR-047 | Story Arcs group: bundles the Arc Board and the Arc Suggester (#374) | GM | `pages/CampaignPlanning.jsx:839` | also: PREP-2 |
+| PR-048 | Arc Board: list of story arcs in campaign order | GM | `workbenchTools.jsx` n/a; `pages/CampaignPlanning.jsx:91-234` | shows title, colored status label, notes (if any) · also: CAMP-6 |
+| PR-049 | Arc Board: empty state, no arcs yet | GM | `pages/CampaignPlanning.jsx:163-165` | "No arcs yet — add one below." |
+| PR-050 | Arc Board: add an arc (title only) | GM | `pages/CampaignPlanning.jsx:103-114,222-232` | button disabled while empty/submitting; label "Adding…" while busy |
+| PR-051 | Arc Board: edit an arc inline (title, status, notes) | GM | `pages/CampaignPlanning.jsx:116-128,173-198` | status options: Planned / Active / Concluded (colored blue/green/gray); Save / Cancel |
+| PR-052 | Arc Board: delete an arc | GM | `pages/CampaignPlanning.jsx:130-137,213` | confirm() — see PR-019 |
+| PR-053 | Arc Board: reorder — move an arc up one position | GM | `pages/CampaignPlanning.jsx:139-154,201-202` | ↑ button only (no explicit "down" — achieved by moving the item below it up); disabled/dimmed on the top row; swaps `sort_order` with the previous arc via two concurrent PATCHes |
+| PR-054 | Arc Board: inline error banner on any arc operation failure | GM | `pages/CampaignPlanning.jsx:93,161` | boxed `InlineError` |
+| PR-055 | Arc Suggester tool: propose candidate story arcs grounded in recent sessions, existing arcs, open threads, and the wiki | GM | `workbenchTools.jsx:1348-1374` | async; hint "usually under a minute on a warm model" · also: PREP-2 |
+| PR-056 | Arc Suggester input: Count (1–6, default 3) | GM | `workbenchTools.jsx:1270-1272,1359-1366` | also: PREP-2 |
+| PR-057 | Arc Suggester result: each suggestion shows title, premise, and bulleted hooks | GM | `workbenchTools.jsx:1300-1321` | also: PREP-2 |
+| PR-058 | Arc Suggester result action: "Accept" — adds the suggestion to the Arc Board | GM | `workbenchTools.jsx:1278-1298` | creates a new arc with status "planned", notes composed from the premise and hooks; per-row busy/status · also: PREP-2 |
+
+**Planned** (8)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-346 | A campaign-wide planning page for the GM, with its own place in the Contents under “Running it” | GM | #659 lane 5 (D41) | — |
+| IS-347 | Sessions ahead: each upcoming session with how far its prep has got — beats, the plan, cards on the shelf — and Open the sheet or Start its sheet | GM | #659 lane 5 (D41) | under way; not started; nothing scheduled · also: PREP-1 |
+| IS-348 | Everything pinned, across every session, with where each was pinned and Unpin; pins that have ended are listed with their span | GM | #659 lane 5 (D41) | none; some; ended · also: PREP-1 |
+| IS-349 | The scene library: every scene with the sessions it was used in, its cards, and its Foundry pairing, with rename and New scene | GM | #659 lane 5 (D41) | paired; unpaired; empty · also: TABLE-1 |
+| IS-350 | A scene whose Foundry map has been deleted in Foundry says so, with Pair another | GM | #659 lane 5 (D41) | map gone |
+| IS-351 | The story arcs live here — add, edit in place, delete with an undo, drag to reorder in either direction, and suggest. Replaces the palette’s Arc Board | GM | #659 lane 5 (D41) | none yet; list; editing; deleted, with Undo; suggestions waiting |
+| IS-352 | For later: tool output kept for no session yet, moved onto a session’s sheet when there is one | GM | #659 lane 5 (D41) | empty; some · also: PREP-1 |
+| IS-353 | The tools are in this page’s margin too, and what they make lands in For later | GM | #659 lane 5 (D41) | — · also: PREP-2 |
+
+**Also shown or reached here** (1): IS-354 (PREP-1)
 
 ## WIKI — the campaign's book
 
@@ -3328,7 +3352,7 @@ _Today:_ QuestLog, plot threads in Prep; #593 quests
 - **Watch for:** today's panel silently shows nothing on a load error instead of an error banner; a quest becoming its own wiki article type, objective checklists, rumour threads replacing the old "post a rumour" idea (#654 supersedes IS-106), and GM confirm/deny of a rumour are all still planned.
 - **Decided (D6, 2026-09-15):** all loot & XP editing moves to the party page and all quest editing to quest articles, not just the display; players keep adding loot where the campaign allows it.
 
-**Built today** (5)
+**Built today** (17)
 
 | Ref | Feature | Who | Where today | States, variants, notes |
 |---|---|---|---|---|
@@ -3337,6 +3361,18 @@ _Today:_ QuestLog, plot threads in Prep; #593 quests
 | CA-158 | Rumored-quests section | member | `QuestLog.jsx:118-125` |  |
 | CA-159 | "Resolved quests (N)" collapsible section | member | `QuestLog.jsx:127-136` |  |
 | CA-160 | Quest status colour-coding: Rumored/Active/Completed/Failed/Abandoned | member | `QuestLog.jsx:14-26` |  |
+| PR-020 | Confirm: delete a Quest/plot thread | GM | `pages/CampaignPlanning.jsx:375-382` | `confirm("Delete this thread?")` |
+| PR-070 | Quest Tracker: list of plot threads with open/closed counts | GM | `pages/CampaignPlanning.jsx:399-402` | "{n} open · {n} closed" · also: PREP-2 |
+| PR-071 | Quest Tracker: "Show closed" / "Hide closed" toggle | GM | `pages/CampaignPlanning.jsx:403-409` | closed = completed/failed/abandoned |
+| PR-072 | Quest Tracker: empty states | GM | `pages/CampaignPlanning.jsx:411-415` | "No open threads." (closed hidden) vs "No threads yet." (closed shown, still nothing) |
+| PR-073 | Quest Tracker: per-thread "Players" visibility checkbox | GM | `pages/CampaignPlanning.jsx:358-364,431-443` | tooltip: "Visible to players — click to hide" / "Hidden from players — click to show"; PATCHes instantly, no confirm |
+| PR-074 | Quest Tracker: thread row display — title (struck-through/dimmed when closed), colored status label | GM | `pages/CampaignPlanning.jsx:444-450` | statuses: Rumored (purple), Active (green), Completed (blue), Failed (red), Abandoned (gray) · also: PREP-2 |
+| PR-075 | Quest Tracker: "Introduced: {session}" line when a thread is linked to a session | GM | `pages/CampaignPlanning.jsx:451-455,386-390` | falls back to a truncated id if the session isn't in the loaded list · also: PREP-2 |
+| PR-076 | Quest Tracker: collapsed-row previews of the player summary and GM notes | GM | `pages/CampaignPlanning.jsx:456-461` | player summary in emerald, GM notes in gray, both `line-clamp-2`; hidden once the row is expanded for editing |
+| PR-077 | Quest Tracker: Edit/Cancel toggle per thread, expanding an inline edit form | GM | `pages/CampaignPlanning.jsx:463-479,484-532` | fields: title, status, GM notes (labeled "private"), player summary (labeled "shown in the quest log"), introduced-session picker ("No session linked" option); Save button |
+| PR-078 | Quest Tracker: delete a thread | GM | `pages/CampaignPlanning.jsx:375-382,480` | confirm() — see PR-020 |
+| PR-079 | Quest Tracker: add-new-thread form | GM | `pages/CampaignPlanning.jsx:539-586` | fields: title (required), status select, introduced-session picker, player summary textarea, "Visible to players" checkbox with helper text "(GM notes stay private either way — only the player summary is shown)" · also: PREP-2 |
+| PR-080 | Quest Tracker: inline error banner on any thread operation failure | GM | `pages/CampaignPlanning.jsx:320,397` | boxed |
 
 **Planned** (10)
 
@@ -3353,7 +3389,7 @@ _Today:_ QuestLog, plot threads in Prep; #593 quests
 | IS-153 | Open rumours listed on the quest article | member | #654 | — |
 | IS-155 | Confirm or deny a rumour | GM | #654 | confirmed / denied · also: CAMP-20 |
 
-**Also shown or reached here** (9): IS-025 (WIKI-2), IS-345 (PREP-2), PR-020 (PREP-2), PR-069 (PREP-2), PR-070 (PREP-2), PR-073 (PREP-2), PR-079 (PREP-2), PR-085 (PREP-2), SE-007 (SESS-2)
+**Also shown or reached here** (5): IS-025 (WIKI-2), IS-345 (PREP-2), PR-069 (PREP-2), PR-085 (PREP-2), SE-007 (SESS-2)
 
 <a id="wiki-14"></a>
 ### WIKI-14 · Handouts
@@ -4360,12 +4396,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 345 | 345 |
+| IS | 354 | 354 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1614** | **1614** |
+| **Total** | **1623** | **1623** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.
