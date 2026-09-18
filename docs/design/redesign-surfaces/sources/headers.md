@@ -738,6 +738,7 @@
 - **Decided (D34, 2026-09-18):** desktop-first, with a reduced phone surface carrying **spotlight, reveal, recording and the sweep** — not the freeform board. `TB-070`’s six hidden controls get a designed replacement rather than nothing. `IS-322`.
 - **Decided (D35, 2026-09-18):** recording can be started and stopped **from inside Table mode**, not only via the link to the session page. `IS-323`.
 - **Decided (D36, 2026-09-18):** a reveal target appears **only when it can work** — no Discord configured, no Discord option. `IS-324`.
+- **Decided (D37, 2026-09-18):** the shelf stays **freeform**, and the board is a **canvas that may be wider than the screen**: sideways scrolling is a supported way to get more room, the board scrolls within itself so the bar and spotlight stay put, a card dragged past the edge grows the board, and cards off to either side are marked at the edge. “See the whole board” is an optional overview, not the default — 1:1 stays the default so nothing shrinks and nothing moves. Positions are already screen-independent pixels, so this is a layout change, not a data one. `IS-325`–`IS-327`.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
