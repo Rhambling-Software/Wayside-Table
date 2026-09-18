@@ -27,6 +27,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and approve join requests. An instance administrator can reassign ownership
   to another member when an owner has disappeared (API only for now,
   `PUT /api/admin/campaigns/{id}/owner`).
+- **[repo] Lane 4 of the redesign mockups: at the table** (#659).
+  `/feedback/prototype/lane4` draws Table mode — the GM's shelf, the players'
+  view, a shared screen for the whole table, recording, and the end-of-session
+  sweep. **Scenes are drawn as real, reusable things for the first time** (D33,
+  #689), able to exist empty and to pair with a Foundry map. The GM gets a real
+  reduced surface on a phone rather than a back link and a title (D34),
+  recording can be started from inside Table mode (D35), and a reveal only
+  offers Discord when Discord is set up (D36).
 - **[repo] Lane 3 of the redesign mockups: the session lifecycle** (#659).
   `/feedback/prototype/lane3` draws one page through five lives — proposed
   while people vote on a time, confirmed, cancelled, and afterwards the Read
