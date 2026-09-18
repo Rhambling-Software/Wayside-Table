@@ -720,7 +720,7 @@
 - **States to mock:** each of the three note types (session, private "My Notes", public "GM Notes") empty vs. populated, with their own "Private"/"Public — shared with players" badges; an edit textarea with Save/Cancel and no unsaved-changes guard on any of the three; a 409 save-conflict banner offering "Reload from server (replaces what you've typed here)," where the typed draft is never auto-discarded.
 - **Opens:** nothing here directly; the merge-notes modal (opened from CAMP-2) edits this session's GM public note.
 - **Watch for:** none of these three editors has an unsaved-changes guard, unlike SESS-4's summary/transcript editor; "Merge notes" replaces rather than appends the target's existing public note.
-- **Decided (D30, 2026-09-17, provisional):** the three note panels become **one panel with an audience switch**, using #593’s single audience model. Drawn first, settled after — the owner asked to see it.
+- **Decided (D30, 2026-09-17):** the three note panels become **one panel with an audience switch**, using #593’s single audience model. Drawn in lane 3 and settled on review the same day.
 
 ### TABLE-1
 - **Who:** GM only.
