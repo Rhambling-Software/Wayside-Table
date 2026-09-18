@@ -1184,3 +1184,11 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 .btn:disabled, .btn[disabled] { opacity: .5; cursor: not-allowed; }
 /* A fold drawn as the first thing on its page has nothing above to rule off. */
 .doc > .fold:first-child { margin-top: 0; border-top: 0; padding-top: 0; }
+
+/* ── The rest of a campaign (lane 2c, #659) ───────────────────────────── */
+/* CAMP-7: a rate is a number first; the colour only agrees with it. */
+.rate { font-weight: 600; }
+.rate--hi { color: var(--good); } .rate--mid { color: var(--warn); } .rate--lo { color: var(--live); }
+/* SH-7 / IS-292: the skip link, drawn in its focused state. */
+.skip { position: absolute; left: var(--sp-3); top: var(--sp-2); z-index: 5; padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-raised); color: var(--accent-ink); border: 2px solid var(--accent); border-radius: var(--r-2); font-weight: 600; }
