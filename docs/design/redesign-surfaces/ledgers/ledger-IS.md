@@ -573,6 +573,23 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-352 | For later: tool output kept for no session yet, moved onto a session’s sheet when there is one | GM | #659 lane 5 (D41) | empty; some | PREP-4 + PREP-1 |
 | IS-353 | The tools are in this page’s margin too, and what they make lands in For later | GM | #659 lane 5 (D41) | — | PREP-4 + PREP-2 |
 | IS-354 | “Plan without a date” from the no-session state opens this page | GM | #659 lane 5 (D41) | — | PREP-1 + PREP-4 |
+| IS-355 | This week shows every member the campaign’s name, system and description | member | #659 lanes 1b/2c (D45) | — | CAMP-1 + CAMP-9 |
+| IS-356 | A New campaign page that opens on a choice: blank, from a template, a one-shot, or import a file | user | #659 lanes 1b/2c (D46) | each choice; creating; created | HOME-2 |
+| IS-357 | A pasted invite link in Join takes the invite landing’s path, so joined, requested and already-a-member read the same both ways | user | #659 lanes 1b/2c (D46) | joined; requested; already a member | HOME-3 + PUB-3 |
+| IS-358 | Storyline in two parts: the story, in chapters, and the timeline — sessions, milestones and wiki events, one line each, filterable | member | #659 lanes 1b/2c (D47) | no story yet (three wordings); a story; the timeline filtered | CAMP-6 |
+| IS-359 | Milestones are entries on the timeline, added by the GM or generated, rather than a separate card list | member | #659 lanes 1b/2c (D47) | GM-added; generated (no edit) | CAMP-6 |
+| IS-360 | The journal leaves Storyline: each session’s notes live on the session (D30), and the Wiki tab and suggested-updates row go to the wiki | member | #659 lanes 1b/2c (D47) | — | CAMP-6 + SESS-7 |
+| IS-361 | Notification settings as a grid of category against channel; a channel appears only when it can work (email if the instance sends mail, Discord DM once linked); in-app always on | user | #659 lanes 1b/2c (D48) | no mail on this instance; Discord not linked; everything available | HOME-6 |
+| IS-362 | Plan & billing (provisional placeholders): $4 a month per campaign slot, no AI included; AI credits at $1 for 60; 60 credits per hour of transcription and summary; other AI features fewer. Hosted instances only | owner | #659 lanes 1b/2c (D49); #642 | no slots yet; slots in use; hosted only | HOME-7 + SH-4 |
+| IS-363 | AI credits are the owner’s, shared by the campaigns they own, with each campaign’s use shown; a campaign on its own AI keys uses none | owner | #659 lanes 1b/2c (D49); #642 open question | — | HOME-7 |
+| IS-364 | Buy credits, in blocks, from the plan page | owner | #659 lanes 1b/2c (D49) | buying; bought | HOME-7 |
+| IS-365 | Low and out-of-credit states: out of credits, recording and summaries pause until more are added (#642’s /record start check) | owner | #659 lanes 1b/2c (D49); #642 | low; out | HOME-7 + TABLE-4 |
+| IS-366 | Profile as one page in sections, with the sections in the Contents (D21); its own duplicate header goes | user | #659 lanes 1b/2c | — | HOME-5 |
+| IS-367 | Archived and binned campaigns fold at the foot of Home, absent when there are none | user | #659 lanes 1b/2c | none; some archived; some in the bin | HOME-4 + HOME-1 |
+| IS-368 | A recurring series is managed from the Sessions list and from any session in it | GM | #659 lanes 1b/2c | — | CAMP-4 + CAMP-2 + SESS-2 |
+| IS-369 | No toasts: confirmations and undo appear where the action happened | user | #659 lanes 1b/2c | — | SH-7 |
+| IS-370 | An error says what happened in plain words, with Try again — never the raw exception (today’s CA-003 banner) | user | #659 lanes 1b/2c | — | SH-7 |
+| IS-371 | The unsaved-changes prompt also fires on a tab or hash change, not only a change of page | user | #659 lanes 1b/2c | — | SH-7 |
 
 ## Surfaces found
 
