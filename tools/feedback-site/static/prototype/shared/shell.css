@@ -1072,3 +1072,74 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 .cv__edge svg { transform: scaleX(-1); }
 .cv__bar { height: 6px; margin-top: var(--sp-2); background: var(--table-rule); border-radius: 6px; }
 .cv__thumb { display: block; width: 62%; height: 100%; background: var(--table-soft); border-radius: 6px; }
+
+/* ── Prep (lane 5, #659) ─────────────────────────────────────────────────
+   PREP-1 to PREP-3, built on look.html's prep classes (.prep, .margin, .tool,
+   .drawer, .want, .beats, .ins), which already live above. */
+
+/* D40 · the sheet saves itself, and says which of four states it is in. */
+.save { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--step--1); color: var(--ink-soft); }
+.save--warn { color: var(--ink); font-weight: 600; }
+.save--warn .qi { color: var(--warn); }
+
+/* D38 · The plan: the generator's five parts, set as part of the document
+   rather than as a tool's output box. */
+.plan { display: grid; gap: var(--sp-4); max-width: 72ch; }
+.plan__strong { font: italic var(--step-1)/1.55 var(--serif); margin: 0; }
+.plan__part h3 { font: 600 var(--step--1)/1.2 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin: 0 0 var(--sp-2); }
+.plan__list { margin: 0; padding-left: 1.4rem; display: grid; gap: var(--sp-2); font: var(--step-0)/1.55 var(--serif); }
+.plan__list li { padding-left: .2rem; }
+.plan__act, .plan__on { font: var(--step--1) var(--sans); margin-left: var(--sp-2); white-space: nowrap; }
+.plan__on { color: var(--ink-faint); }
+.plan__meta { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; font-size: var(--step--1); color: var(--ink-soft); }
+.plan__stale { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--warn); background: var(--warn-soft); border-radius: var(--r-2); font-size: var(--step--1); }
+.plan__empty { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; color: var(--ink-soft); }
+
+/* D39 · what an item is doing across sessions. In words, not a glyph: the
+   icon set has no pin, and "carried from Session 11" says more than one would. */
+.ins__state { display: inline-flex; align-items: center; gap: var(--sp-1); font: 600 var(--step--1)/1.2 var(--sans); color: var(--accent-ink); }
+.ins--carried { background: var(--paper-sunk); }
+.ins__actions .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+
+/* D43 · the sheet's Shelf section, by scene. An empty scene is a normal
+   state (IS-319) and reads as waiting, not as missing. */
+.sg { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-4); max-width: 72ch; }
+.sg__head { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline; }
+.sg__name { font: 600 var(--step-0)/1.3 var(--sans); }
+.sg__meta { font-size: var(--step--1); color: var(--ink-soft); display: inline-flex; gap: var(--sp-1); align-items: center; flex-wrap: wrap; }
+.sg__empty { padding: var(--sp-3) var(--sp-4); border: 1px dashed var(--rule-strong); border-radius: var(--r-2); color: var(--ink-soft); font-size: var(--step--1); }
+
+/* A margin drawer drawn on its own, at the margin's own width. */
+.drawerbed { padding: var(--sp-4); background: var(--paper-sunk); }
+.drawerbed .drawer { width: 272px; max-width: 100%; margin: 0 auto; box-shadow: none; }
+.drawer__res { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); }
+.drawer__res p { margin: 0; }
+.drawer__acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.drawer__foot { font-size: var(--step--1); }
+.drawer__rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.drawer__rows li { display: grid; gap: .15rem; }
+.drawer__sub { font-size: var(--step--1); color: var(--ink-faint); }
+
+/* The rumour mill's truth, in a word as well as a colour. */
+.truth { display: inline-block; font: 600 var(--step--1)/1 var(--sans); padding: .2rem .4rem; border: 1px solid currentColor; border-radius: 4px; }
+.truth--true { color: var(--good); } .truth--distorted { color: var(--warn); } .truth--false { color: var(--live); }
+
+/* PREP-3 · history. */
+.filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-3) 0; }
+.hist__where { font-size: var(--step--1); color: var(--ink-soft); }
+.hist__acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: flex-end; }
+
+/* D42 · a phone: the margin's tools become a button in the header row. */
+.prep--phone { display: block; }
+.prep--phone .margin { display: none; }
+
+/* D41 · the planning page (proposed). The arcs get a real handle, because
+   today's board can only move an arc up (PR-053). */
+.grip { flex: none; width: .75rem; height: 1.2rem; cursor: grab; opacity: .7;
+  background-image: radial-gradient(var(--ink-faint) 1.4px, transparent 1.6px); background-size: 6px 6px; }
+/* The sheet's title with Suggest a title beside it, wrapping below on a phone
+   rather than squeezing the button into two lines. */
+.titlerow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); }
+.titlerow .btn { white-space: nowrap; }
+.plan__stale { margin-bottom: var(--sp-4); }

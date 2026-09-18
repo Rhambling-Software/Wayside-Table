@@ -1,0 +1,818 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — prep</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid + .grid { margin-top: var(--sp-6); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 5 of 8</span>
+      <h1>Prep</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Prep is where a GM gets ready: one sheet per session, written over a few evenings, with the tools in
+    the margin putting what they make straight into it. <b>184 features across three surfaces</b>, 160 of them built
+    today &mdash; most in <code>PREP-2</code>&rsquo;s tools, which is where the product has grown fastest and been
+    designed least.</p>
+  <p class="intro"><b>Prep is a document, not a form.</b> Design A settled the shape; this lane settles what the
+    sheet keeps, how it saves, what &ldquo;pin&rdquo; means (D39), and where the generator that writes a whole plan
+    belongs (D38).</p>
+  <p class="intro">Same campaign. Session 14 is on Monday, five days out. Dana has been prepping it on and off since
+    Tuesday. Pike, the party&rsquo;s marsh hound, has been travelling with them since Session 11.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#sheet">PREP-1 The sheet</a>
+    <a href="#plan">The plan (D38)</a>
+    <a href="#pins">Kept, and carried forward (D39)</a>
+    <a href="#saving">Saving (D40)</a>
+    <a href="#scenes">Scenes in prep (D43)</a>
+    <a href="#tools">PREP-2 The tools</a>
+    <a href="#phone">On a phone (D42)</a>
+    <a href="#history">PREP-3 History</a>
+    <a href="#planning">Planning (D41, proposed)</a>
+    <a href="#states">When there is no sheet</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>One thing to judge</h3>
+    <div class="ask">
+      <p><b>D41: the planning page.</b> You wanted to see a campaign-wide planning surface before deciding. It is drawn
+        above with five things in it: the sessions ahead, everything being carried forward, the scene library and its
+        Foundry maps, the story arcs, and prep that is not for any session yet. Say which of those belong there, and
+        whether it earns a place in the Contents. If it is adopted, it also becomes the answer to &ldquo;there is no
+        session to prep&rdquo;, and the arcs&rsquo; home instead of Storyline.</p>
+    </div>
+
+    <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D38 &mdash; The plan</b> is the sheet&rsquo;s own section under Beats, not one more generated block.</li>
+      <li><b>D39 &mdash; the sheet keeps everything, and &ldquo;pin&rdquo; means carry forward.</b> It is the shelf&rsquo;s
+        pin (<code>ShelfPin</code>, #254), extended to the sheet: an interval over the campaign&rsquo;s sessions, so a
+        past sheet keeps what it carried. History&rsquo;s retention-only pin goes.</li>
+      <li><b>D40 &mdash; autosave</b>, keeping the conflict protection the beat notes already have.</li>
+      <li><b>D42 &mdash; one column on a phone</b>, tools behind a button.</li>
+      <li><b>D43 &mdash; scenes are built in the Shelf section</b>; arranging cards stays in Table mode.</li>
+      <li><b>D44 &mdash; &ldquo;At the table&rdquo; is now &ldquo;Improv&rdquo;.</b></li>
+      <li>And the calls you let stand: Beat Planner folds into Beats (#534), the arc and quest drawers show what is
+        open, Add to shelf goes to this sheet&rsquo;s session, Names joins the other tools (#693), and deleting history
+        can be undone.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering it caught</h3>
+    <p class="screen__cap">Nine things, none of them visible in the source.</p>
+    <ol class="prose">
+      <li><b>Two records disagreed.</b> For later on the planning page kept eight Kettlebridge names that History said
+        would clear in 28 days. Both cannot be true, and it is the kind of contradiction a reviewer would take as the
+        design.</li>
+      <li><b>History said the Instant NPC tool had made Pike&rsquo;s stat block.</b> It makes people, not stat
+        blocks.</li>
+      <li><b>A replaced plan offered Insert</b>, which would have put two plans on one sheet. It offers Use this draft
+        now.</li>
+      <li><b>A rule was set as a stat line</b> &mdash; a sentence about fog in monospace, as if it were numbers.</li>
+      <li><b>The Names tool had no icon</b>, because <code>names</code> is the icon set&rsquo;s list of its names, not an
+        icon.</li>
+      <li><b>A lone still stretched across a paired row</b>, the fault lane 4 first caught, with its heading floating
+        a thousand pixels from its content. It has a partner now: the moment of pinning.</li>
+      <li><b>The Shelf section&rsquo;s two actions split</b>, one beside the heading and one alone on the next line.</li>
+      <li><b>On a phone, &ldquo;Suggest a title&rdquo; squeezed into two lines</b> beside the heading. It wraps below it
+        now.</li>
+      <li><b>Every section drawn on its own carried an empty rule above it</b>, and stacked rows of stills had no space
+        between them.</li>
+    </ol>
+
+    <h3 style="margin-top: var(--sp-6)">What this lane leaves for later</h3>
+    <p class="prose"><b>Building any of it.</b> The sheet needs a place to keep what is put into it (today only the
+      beat notes are stored), &ldquo;What I want&rdquo; needs a column, and a sheet item needs to share the shelf&rsquo;s
+      pin. <b>Asking the rules</b> (<code>IS-189</code>) is still speculative, so the Rules &amp; bestiary drawer draws
+      search only. <b>The planning page&rsquo;s rows</b> go into the catalogue once D41 is decided.</p>
+  </section>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, dot, appbar2, rail, footer } = window.QBS;
+const QB = window.QB;
+
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+const GM_SECTIONS = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+/* D41 is proposed, so only the planning page's own still carries it. */
+const GM_WITH_PLANNING = [['planning', 'Planning', null, null, 'map']].concat(GM_SECTIONS);
+window.QBS.config.gmSections = GM_SECTIONS;
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+/* D21's sub-list: the sheet's own sections, under its entry in the Contents. */
+window.QBS.config.sub.prep = [['p-where', 'Where we left it'], ['p-carry', 'Carried forward'], ['p-want', 'What I want'],
+  ['p-beats', 'Beats'], ['p-plan', 'The plan'], ['p-gen', 'Generated'], ['p-rules', 'Rules & bestiary'],
+  ['p-shelf', 'Shelf'], ['p-history', 'History']];
+
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* The prep sheet sits in the campaign, under the GM's "Running it" group. */
+function prepPage(o, doc) {
+  const n = o.n || QB.next.n;
+  const crumb = o.crumb || `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Session ${n}</span><span>&rsaquo;</span><span>Prep</span>`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? 'Prep' : crumb);
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${rail(o.active || 'prep', o)}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const SECTIONS = [];
+
+/* ── The shared fiction for prep ─────────────────────────────────────── */
+const P = QB.prep;
+const N = QB.next.n;
+/* Pinned in earlier sessions, so they ride onto this sheet (D39). Pike is the
+   owner's own case: someone travelling with the party for a few sessions.
+   The warrant is the card lane 4 draws as "Carried" on the board. */
+const CARRIED = [
+  { t: 'Pike', k: 'Creature', from: 11, line: 'The party’s marsh hound. Loyal, mostly.',
+    stats: ['AC 17', 'HP 30', 'Perception +9', 'scent 30 ft', 'Speed 40 ft', 'Jaws +10 (1d8+4 piercing)'], shelf: false },
+  { t: 'Surveyor’s warrant', k: 'Handout', from: 13, line: 'Signed, sealed, and dated three weeks from now.', shelf: true },
+];
+const GEN = [
+  { tool: 'Names', out: P.generated[0].out, at: 'Tue 21:14' },
+  { tool: 'Read-aloud', out: P.generated[1].out, at: 'Tue 21:22', shelf: true },
+  { tool: 'Random table', out: P.generated[2].out, at: 'Wed 08:03' },
+  { tool: 'Instant NPC', out: 'Halvard Crane — the Sallow Reach ferryman. Will not take coin; will take a crate. Voice: slow, and every sentence a question.', at: 'Wed 08:10', pinned: true },
+];
+const PLAN = {
+  at: 'Wed 08:31',
+  strong: 'The fog lifts for exactly as long as it takes the party to see the surveyors, and the surveyors to see them.',
+  scenes: [
+    { t: 'The coast road. Odile Marsh’s survey party is taking names — politely, and armed.', on: true },
+    { t: 'Sallow Reach. Halvard will carry them across for nothing, if they carry a crate and do not open it.' },
+    { t: 'Kettlebridge at dusk, if they get that far. The assay office is shut; its clerk is not.' },
+  ],
+  secrets: [
+    'The split-key mark belongs to the Kettlebridge assay office.',
+    'The Tidewatch pay in paper scrip now, good in Kettlebridge and nowhere else.',
+    'Halvard’s crate is full of blank survey warrants, already signed.',
+    'The camp in the Drowned Halls was the assay clerk’s, and he left it in a hurry.',
+  ],
+  npcs: [{ t: 'Odile Marsh', wiki: true, on: true }, { t: 'Halvard Crane' }, { t: 'The assay clerk' }],
+  loose: ['Who left the camp in the Halls, with the bedroll still laid out.', 'Sister Quill’s ninety miles, which nobody has said out loud yet.'],
+};
+const REFS = [
+  { kind: 'Creature 3', name: 'Blackfen adder', pack: 'Amberwake homebrew', scope: 'campaign', gm: true,
+    stats: ['AC 19', 'HP 45', 'Fort +9', 'Ref +11', 'Will +7', 'Perception +12', 'Fangs +12 (1d8+4 piercing plus blackfen venom)'] },
+  { kind: 'Condition', name: 'Concealed', pack: 'Pathfinder 2e core rules', scope: 'instance',
+    text: 'Fog, mist or dim light: anyone targeting you needs a DC 5 flat check.' },
+];
+/* D33's scenes, as the sheet's Shelf section groups them (D43). Kettlebridge
+   was made here, in prep, with nothing in it yet. */
+const SCENES = [
+  { name: 'The coast road', map: 'Coast road — fog', cards: [['Odile Marsh', 'NPC', false], ['The coast road', 'Place', true], ['Surveyor’s warrant', 'Handout', true, 13]] },
+  { name: 'Sallow Reach ferry', map: null, cards: [['Blackfen adder', 'Creature', false], ['The ledger’s map', 'Handout', false]] },
+  { name: 'Kettlebridge', map: 'Kettlebridge — assay yard', cards: [] },
+];
+const TALLY = '3 coming · Nix maybe · Sister Quill is out';
+
+/* ── Pieces of the sheet ──────────────────────────────────────────────── */
+/* D40: the sheet saves itself and says which of four states it is in. */
+function saveState(s) {
+  if (s === 'saving') return `<span class="save"><span class="spin" aria-hidden="true"></span>Saving&hellip;</span>`;
+  if (s === 'failed') return `<span class="save save--warn">${ic('warning')}Not saved yet</span>`;
+  if (s === 'conflict') return `<span class="save save--warn">${ic('warning')}Changed in another window</span>`;
+  return `<span class="save">${ic('good')}Saved 08:32</span>`;
+}
+function sheetHead(o) {
+  o = o || {};
+  const n = o.n || N;
+  return `<span class="label">Sessions &middot; Session ${n} &middot; Prep sheet</span>
+  <div class="titlerow"><h1>Prep &mdash; Session ${n}</h1>${b('Suggest a title', { ghost: true })}</div>
+  <div class="doc__meta"><span class="chip">${ic('lock')} Only you can see this</span><span>${esc(o.when || QB.next.when)}</span><span>&middot;</span><span>${esc(o.tally || TALLY)}</span>
+    <span class="grow"></span>${saveState(o.save)}
+    ${o.phone ? `<button type="button" class="btn btn--sm btn--primary">${ic('prep')} Tools</button>`
+              : `<button type="button" class="btn btn--sm">${ic('table')} Open the table</button>`}</div>`;
+}
+const block = (label, src, out, acts, extra, cls) => `<div class="ins ${cls || ''}">
+  <div class="ins__head"><span class="label">${label}</span><span class="ins__src">${src}</span></div>
+  <div class="ins__out">${out}</div>${extra || ''}
+  <div class="ins__actions">${acts.join('')}</div>
+</div>`;
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const statline = xs => `<div class="statline">${xs.map(s => `<span>${esc(s)}</span>`).join('')}</div>`;
+const onShelf = `<span class="ins__state">${ic('good')} On the shelf</span>`;
+
+/* D39: carried forward. A pinned item from an earlier session, on this sheet
+   because its pin's interval covers this session. */
+function carriedBlock(c) {
+  return block(esc(c.k), `Carried from Session ${c.from}`,
+    `<b>${esc(c.t)}</b> &mdash; ${esc(c.line)}`,
+    [b('Pinned', { pressed: true }), c.shelf ? onShelf : b('Add to shelf')],
+    c.stats ? statline(c.stats) : '', 'ins--carried');
+}
+function genBlock(g) {
+  return block(esc(g.tool), `${g.pinned ? `<span class="ins__state">Pinned &middot; carries to Session ${N + 1} and on</span> &middot; ` : ''}${g.at}`,
+    esc(g.out),
+    [b(g.pinned ? 'Pinned' : 'Pin', { pressed: !!g.pinned }), g.shelf ? onShelf : b('Add to shelf'), b('Remove', { ghost: true })]);
+}
+function refBlock(r) {
+  return block(esc(r.kind), `<span class="pack pack--${r.scope}">${esc(r.pack)}${r.gm ? ' &middot; GM only' : ''}</span>`,
+    `<b>${esc(r.name)}</b>${r.text ? ` &mdash; ${esc(r.text)}` : ''}`, [b('Pin'), b('Add to shelf'), b('Remove', { ghost: true })], r.stats ? statline(r.stats) : '');
+}
+
+/* D38: The plan. Its own section under Beats, because it is the one tool that
+   reads the whole sheet. Redrafted only when asked -- the GM may have edited it. */
+function planBody(o) {
+  o = o || {};
+  const st = o.state || 'done';
+  if (st === 'empty') return `<div class="plan__empty"><span>Nothing drafted yet.</span>${b(`${ic('prep')} Draft the plan`, { primary: true })}</div>`;
+  if (st === 'busy') return `<div class="plan__empty"><span class="spin" aria-hidden="true"></span><span>Drafting from the sheet above &middot; 0:24 &middot; usually under a minute</span></div>`;
+  if (st === 'late') return `<div class="plan__empty"><span class="spin" aria-hidden="true"></span><span>Still drafting after a minute. It will appear here when it is done.</span></div>`;
+  const item = x => `<li>${esc(x.t)}${x.on ? `<span class="plan__on">${ic('good')} On the shelf</span>` : `<button type="button" class="linkish plan__act">Add to shelf</button>`}</li>`;
+  return `${st === 'stale' ? `<div class="plan__stale">${ic('warning')}<span>The beats changed at 09:12, after this was drafted.</span>${b('Redraft')}</div>` : ''}
+  <div class="plan">
+    <div class="plan__part"><h3>Strong start</h3><p class="plan__strong">${esc(PLAN.strong)}</p></div>
+    <div class="plan__part"><h3>Scenes</h3><ol class="plan__list">${PLAN.scenes.map(item).join('')}</ol></div>
+    <div class="plan__part"><h3>Secrets &amp; clues</h3><ul class="plan__list">${PLAN.secrets.map(t => item({ t })).join('')}</ul></div>
+    <div class="plan__part"><h3>NPCs</h3><ul class="plan__list">${PLAN.npcs.map(x => `<li>${x.wiki ? `<button type="button" class="linkish">${esc(x.t)}</button>` : `${esc(x.t)} <span class="plan__on">not in the wiki</span>`}${x.on ? `<span class="plan__on">${ic('good')} On the shelf</span>` : `<button type="button" class="linkish plan__act">Add to shelf</button>`}</li>`).join('')}</ul></div>
+    <div class="plan__part"><h3>Loose ends</h3><ul class="plan__list">${PLAN.loose.map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>
+  </div>`;
+}
+function planSection(o) {
+  o = o || {};
+  const st = o.state || 'done';
+  const drafted = st === 'done' || st === 'stale';
+  return `<section class="sec${o.first ? ' sec--first' : ''}" data-sec="p-plan"><div class="sec__head"><h2>The plan</h2>
+    ${drafted ? `<span class="faint">Drafted ${PLAN.at}</span>${st === 'done' ? b('Redraft', { ghost: true }) : ''}` : ''}</div>
+    ${planBody(o)}</section>`;
+}
+
+/* D43: the Shelf section, by scene. Arranging is Table mode's; this is filing. */
+function shelfRow([t, k, shown, from]) {
+  return `<li><div class="list__main"><div class="list__title">${esc(t)} <span class="faint" style="font-weight: 400">&middot; ${esc(k)}</span></div>
+    ${from ? `<div class="list__sub">Carried from Session ${from}</div>` : ''}</div>
+    <span class="list__end">${shown ? 'Shows at the start' : 'Hidden until you reveal it'}</span></li>`;
+}
+function sceneGroup(s) {
+  const map = s.map ? `${ic('map')} Paired with <b>${esc(s.map)}</b>` : `<button type="button" class="linkish">Pair a Foundry map</button>`;
+  return `<div class="sg"><div class="sg__head"><span class="sg__name">${esc(s.name)}</span>
+      <span class="sg__meta">${s.cards.length ? `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}` : 'Empty'} &middot; ${map}</span></div>
+    ${s.cards.length ? `<ul class="list">${s.cards.map(shelfRow).join('')}</ul>`
+      : `<div class="sg__empty">Nothing in it yet.</div>`}</div>`;
+}
+function shelfSection(o) {
+  o = o || {};
+  const cards = SCENES.reduce((a, s) => a + s.cards.length, 0);
+  return `<section class="sec${o.first ? ' sec--first' : ''}" data-sec="p-shelf"><div class="sec__head"><h2>Shelf</h2>
+      <span class="faint">${cards} cards &middot; 2 show at the start</span></div>
+    <div class="row-wrap" style="margin-bottom: var(--sp-4)">${b(`${ic('table')} Open the board`)}${b(`${ic('add')} New scene`, { ghost: true })}</div>
+    ${o.naming ? `<div class="sg"><div class="row-wrap"><input class="field" value="The assay yard" aria-label="Name the new scene" style="max-width: 22rem">${b('Make the scene', { primary: true })}${b('Cancel', { ghost: true })}</div></div>` : ''}
+    ${SCENES.map(sceneGroup).join('')}</section>`;
+}
+
+/* ── The margin (PREP-2) ──────────────────────────────────────────────── */
+/* Design A's seven drawers. D44 renames "At the table", which is a mode of the
+   app as well as a drawer. The arc and quest drawers are windows onto what is
+   open, not the editors -- those live with the arcs and the quest log. */
+const TOOLS = [
+  ['arcs', 'Story arcs', '2 open', 'storyline'],
+  ['quests', 'Quests', '2 open', 'quests'],
+  ['npcs', 'NPCs', 'Instant NPC, voice cues', 'people'],
+  ['names', 'Names', '13 kinds', 'edit'],
+  ['improv', 'Improv', 'Read-aloud, tables, loot, rumours', 'highlights'],
+  ['rules', 'Rules & bestiary', '2 packs', 'rules'],
+  ['wiki', 'Wiki', `${QB.wiki.counts.all} articles`, 'wiki'],
+];
+const chips = (xs, on) => `<div class="row-wrap">${xs.map(x => `<button type="button" class="chip chip--btn" aria-pressed="${x === on}">${esc(x)}</button>`).join('')}</div>`;
+const lk = (title, meta, act) => `<div class="lk"><div><div class="lk__title">${esc(title)}</div><div class="lk__meta">${meta}</div></div>${b(act || 'Insert')}</div>`;
+const DRAWERS = {
+  arcs: () => `<span class="label">Story arcs</span>
+    <ul class="drawer__rows">
+      <li><b>The Tidewatch ledger</b><span class="drawer__sub">Active &middot; since Session 6</span></li>
+      <li><b>The split key</b><span class="drawer__sub">Planned</span></li></ul>
+    <div class="drawer__acts">${b('Suggest the next beat')}${b('Suggest new arcs', { ghost: true })}</div>
+    <button type="button" class="linkish drawer__foot">Edit the arcs</button>`,
+  quests: () => `<span class="label">Quests</span>
+    <ul class="drawer__rows">
+      <li><b>Reach Kettlebridge with the ledger</b><span class="drawer__sub">Active &middot; since Session 13</span></li>
+      <li><b>Find who left the camp in the Halls</b><span class="drawer__sub">Active &middot; since Session 13</span></li></ul>
+    <div class="row-wrap"><input class="field" placeholder="A new quest" aria-label="A new quest" style="flex: 1; min-width: 0">${b('Add')}</div>
+    <button type="button" class="linkish drawer__foot">The quest log</button>`,
+  npcs: () => `<span class="label">NPCs</span>
+    ${chips(['Instant NPC', 'Voice cues'], 'Instant NPC')}
+    <div class="drawer__res"><b>Aldous Pellow</b><span class="drawer__sub">he/him &middot; clerk at the Kettlebridge assay office</span>
+      <p><b>Wants</b> the ledger back before his master notices it has gone.</p>
+      <p><b>Hides</b> that the camp in the Halls was his.</p>
+      <p><b>Voice</b> quick and exact; never finishes a sentence he can avoid.</p></div>
+    <div class="drawer__acts">${b('Insert into sheet', { primary: true })}${b('Add to shelf')}${b('Send to Foundry')}</div>
+    ${b('Conjure another', { ghost: true })}`,
+  names: () => `<span class="label">Names</span>
+    <div class="row-wrap"><select class="field" aria-label="Kind of name" style="flex: 1; min-width: 0"><option>NPC</option></select><span class="chip">Ready-made</span></div>
+    <input class="field" placeholder="A feel, if you want one" aria-label="A feel for the names">
+    <ul class="drawer__rows">${[['Wenna Stroud', 'Keeps a tally stick for every debt.'], ['Corin Vell', 'Tidewatch clerk, second class.'],
+      ['Hesper Lamb', 'Runs the ferry tavern; hears everything.'], ['Tobin Rusk', 'Assay porter, strong and incurious.']]
+      .map(([n, d]) => `<li><b>${esc(n)}</b><span class="drawer__sub">${esc(d)}</span></li>`).join('')}</ul>
+    <div class="drawer__acts">${b('Insert into sheet', { primary: true })}${b('Another four', { ghost: true })}</div>`,
+  improv: () => `<span class="label">Improv</span>
+    ${chips(['Read-aloud', 'Random table', 'Loot', 'Rumours'], 'Rumours')}
+    <div class="row-wrap"><input class="field" value="4" aria-label="How many" style="max-width: 4rem"><span class="chip">${ic('wiki')} Tidewatch Company</span></div>
+    <ul class="drawer__rows">${[['true', 'True', 'The Tidewatch pay in paper now.'], ['distorted', 'Distorted', 'The surveyors are hunting a thief.'],
+      ['false', 'False', 'The ferryman drowned last spring.'], ['true', 'True', 'Kettlebridge shuts its gates at dusk.']]
+      .map(([c, w, t]) => `<li><span><span class="truth truth--${c}">${w}</span> ${esc(t)}</span>
+        <span class="drawer__acts"><button type="button" class="linkish">Insert</button><button type="button" class="linkish">As a plot thread</button></span></li>`).join('')}</ul>`,
+  rules: () => `<div class="lookup lookup--paper"><span class="label">Rules &amp; bestiary</span>
+    <input class="field" type="search" value="poison" aria-label="Search rules and bestiary">
+    <div class="lookup__group"><span class="label">Bestiary</span>${lk('Blackfen adder', '<em>Creature 3</em> &middot; Amberwake homebrew &middot; GM only')}</div>
+    <div class="lookup__group"><span class="label">Rules</span>${lk('Treat Poison', '<em>Action</em> &middot; Pathfinder 2e core')}${lk('Antidote, lesser', '<em>Item 1</em> &middot; Pathfinder 2e core')}</div></div>
+    <button type="button" class="linkish drawer__foot">Convert stat blocks in bulk</button>`,
+  wiki: () => `<div class="lookup lookup--paper"><span class="label">Wiki</span>
+    <input class="field" type="search" value="kettlebridge" aria-label="Search the wiki">
+    <div class="lookup__group">${lk('Kettlebridge', '<em>Place</em> &middot; 4 sessions')}${lk('Kettlebridge assay office', '<em>Group</em> &middot; 2 sessions')}${lk('The split-key mark', '<em>Lore</em> &middot; GM only')}</div></div>`,
+};
+function margin(open) {
+  return `<aside class="margin" aria-label="Tools"><span class="label">Tools</span>
+    ${TOOLS.map(([k, l, s, i]) => `<button type="button" class="btn tool" aria-expanded="${open === k}"><span>${ic(i)}${esc(l)}<small>${esc(s)}</small></span></button>`).join('')}
+    ${open ? `<div class="drawer">${DRAWERS[open]()}</div>` : ''}
+  </aside>`;
+}
+
+/* ── PREP-1 · the whole sheet ─────────────────────────────────────────── */
+const HERE = [
+  ['The plan', 'The first draft, replaced at 08:31', 'Wed 08:12', 30],
+  ['Read-aloud', 'An earlier take on the coast road, too pleased with itself', 'Tue 21:09', 29],
+  ['Rumour mill', 'Four rumours about the Tidewatch', 'Tue 20:51', 29],
+];
+function sheetSections(o) {
+  o = o || {};
+  return `<section class="sec sec--first" data-sec="p-where"><h2>Where we left it</h2>
+      <div class="prose"><p>${esc(QB.recap[QB.recap.length - 1])}</p></div>
+      <p class="faint">The end of the Session ${QB.last.n} recap. <button type="button" class="linkish">Read it all</button></p></section>
+    <section class="sec" data-sec="p-carry"><div class="sec__head"><h2>Carried forward</h2><span class="faint">Pinned in earlier sessions</span></div>
+      ${CARRIED.map(carriedBlock).join('')}</section>
+    <section class="sec" data-sec="p-want"><h2>What I want from this session</h2><p class="want">${esc(P.want)}</p></section>
+    <section class="sec" data-sec="p-beats"><div class="sec__head"><h2>Beats</h2>${b('Suggest the next beat')}</div>
+      <ol class="beats">${P.beats.map(x => `<li>${esc(x)}</li>`).join('')}</ol></section>
+    ${planSection(o.plan)}
+    <section class="sec" data-sec="p-gen"><div class="sec__head"><h2>Generated</h2><span class="faint">${GEN.length} kept &middot; newest at the bottom</span></div>
+      ${GEN.map(genBlock).join('')}</section>
+    <section class="sec" data-sec="p-rules"><h2>Rules &amp; bestiary</h2>${REFS.map(refBlock).join('')}</section>
+    ${shelfSection(o)}
+    <section class="sec" data-sec="p-history"><div class="sec__head"><h2>History</h2><span class="faint">Made for this sheet and not kept</span>
+        <span class="grow"></span><button type="button" class="linkish">All history</button></div>
+      <ul class="list">${HERE.map(([t, w, at, d]) => `<li><div class="list__main"><div class="list__title">${esc(t)}</div>
+        <div class="list__sub">${esc(w)} &middot; ${at} &middot; clears in ${d} days</div></div>
+        <span class="hist__acts">${b(t === 'The plan' ? 'Use this draft' : 'Insert')}${b('Re-open', { ghost: true })}</span></li>`).join('')}</ul></section>`;
+}
+function sheetDoc(o) {
+  o = o || {};
+  return `<div class="doc">${sheetHead(o)}
+  <div class="prep"><div>${sheetSections(o)}</div>${margin(o.drawer)}</div></div>`;
+}
+/* D42: the same sheet in one column. The Tools button in the header opens the
+   margin as a sheet over the page. */
+function phoneDoc() {
+  return `<div class="doc">${sheetHead({ phone: true })}<div class="prep prep--phone"><div>${sheetSections({})}</div></div></div>`;
+}
+function toolsSheet(open) {
+  return `<div class="sheet"><button type="button" class="sheet__scrim" aria-label="Close tools"></button>
+    <div class="sheet__panel"><div class="sheet__grip" aria-hidden="true"></div>
+      <div class="spread" style="margin-bottom: var(--sp-3)"><span class="rail__title">Tools</span>${b('Close')}</div>
+      <div class="margin" style="position: static">
+        ${TOOLS.map(([k, l, s, i]) => `<button type="button" class="btn tool" aria-expanded="${open === k}"><span>${ic(i)}${esc(l)}<small>${esc(s)}</small></span></button>
+          ${open === k ? `<div class="drawer" style="box-shadow: none">${DRAWERS[k]()}</div>` : ''}`).join('')}
+      </div></div></div>`;
+}
+
+/* ── PREP-3 · all history ─────────────────────────────────────────────── */
+/* D39 retires the retention-only pin. What a row says now is where it lives:
+   in a sheet (kept by it), or clearing on a date. */
+const HIST = [
+  { tool: 'The plan', what: 'Session 14', at: 'Wed 08:31', where: 'In Session 14’s sheet' },
+  { tool: 'The plan', what: 'Session 14, first draft', at: 'Wed 08:12', where: 'Replaced · clears in 30 days', restore: true },
+  { tool: 'Instant NPC', what: 'Halvard Crane', at: 'Wed 08:10', where: 'In Session 14’s sheet · pinned' },
+  { tool: 'Read-aloud', what: 'The coast road, an earlier take', at: 'Tue 21:09', where: 'Clears in 29 days', insert: true },
+  { tool: 'Rumour mill', what: 'Four rumours about the Tidewatch', at: 'Tue 20:51', where: 'Clears in 29 days', insert: true },
+  { tool: 'Names', what: 'Eight Kettlebridge clerks', at: 'Mon 22:40', where: 'Clears in 28 days', insert: true },
+  { tool: 'Loot parcel', what: 'The camp in the Halls', at: 'Mon 22:31', where: 'Failed · the model took too long', failed: true },
+  { tool: 'Instant NPC', what: 'Captain Marrow', at: '14 Jul', where: 'In Session 8’s sheet · pinned, Sessions 8–11' },
+];
+function historyDoc(o) {
+  o = o || {};
+  const rows = HIST.filter(h => !(o.deleted && h.tool === 'Rumour mill')).slice(0, o.limit || HIST.length);
+  return `<div class="doc">
+    <span class="label">Prep &middot; every session</span>
+    <h1>Generation history</h1>
+    <div class="filters" role="group" aria-label="Show">
+      ${['Everything', 'The plan', 'NPCs', 'Names', 'Improv', 'Story arcs'].map((f, i) => `<button type="button" class="chip chip--btn" aria-pressed="${i === 0}">${f}</button>`).join('')}
+    </div>
+    ${o.deleted ? `<div class="banner banner--quiet" style="margin-bottom: var(--sp-3)">${ic('good')}<span class="banner__body"><span class="banner__t">Deleted &ldquo;Four rumours about the Tidewatch&rdquo;</span><span class="banner__d">It was not in any sheet.</span></span><span class="banner__acts">${b('Undo')}</span></div>` : ''}
+    <ul class="list">${rows.map(h => `<li><div class="list__main"><div class="list__title">${esc(h.tool)} <span class="faint" style="font-weight: 400">&middot; ${esc(h.what)}</span></div>
+      <div class="hist__where">${h.at} &middot; ${h.failed ? `${ic('warning')} ` : ''}${esc(h.where)}</div></div>
+      <span class="hist__acts">${h.failed ? b('Try again') : b('Re-open', { ghost: true })}${h.insert ? b(`Insert into Session ${N}`) : ''}${h.restore ? b('Use this draft') : ''}${h.where.indexOf('In Session') === 0 ? '' : b('Delete', { ghost: true })}</span></li>`).join('')}</ul>
+  </div>`;
+}
+
+/* ── D41 · a campaign-wide planning page (proposed) ───────────────────── */
+function planningDoc() {
+  const arc = (t, st, note) => `<li><span class="grip" aria-label="Drag to reorder" role="img"></span><div class="list__main"><div class="list__title">${esc(t)}</div><div class="list__sub">${esc(note)}</div></div><span class="chip">${st}</span></li>`;
+  const scn = (name, meta, pair) => `<li class="scn__row"><div class="scn__main"><b>${esc(name)}</b><span class="scn__meta">${meta} &middot; ${pair}</span></div>${b('Rename', { ghost: true })}</li>`;
+  return `<div class="doc">
+  <span class="label">${esc(QB.campaign.name)} &middot; for the GM</span>
+  <h1>Planning</h1>
+  <div class="doc__meta"><span class="chip">${ic('lock')} Only you can see this</span><span class="grow"></span>${saveState('saved')}</div>
+  <div class="prep"><div>
+    <section class="sec sec--first"><h2>Sessions ahead</h2>
+      <ul class="list">
+        <li><div class="list__main"><div class="list__title">Session 14 <span class="faint" style="font-weight: 400">&middot; ${esc(QB.next.when)}</span></div>
+          <div class="list__sub">3 beats &middot; the plan drafted &middot; 5 cards on the shelf</div></div>${b('Open the sheet')}</li>
+        <li><div class="list__main"><div class="list__title">Session 15 <span class="faint" style="font-weight: 400">&middot; Mon 6 Oct, proposed</span></div>
+          <div class="list__sub">Nothing yet</div></div>${b('Start its sheet')}</li>
+      </ul>
+      <div style="margin-top: var(--sp-3)">${b(`${ic('calendar-add')} Propose the next session`, { ghost: true })}</div></section>
+    <section class="sec"><div class="sec__head"><h2>Carried forward</h2><span class="faint">Everything pinned, in every session</span></div>
+      <ul class="list">
+        ${[['Pike', 'Creature', 'Pinned in Session 11 · on the sheets'], ['Surveyor’s warrant', 'Handout', 'Pinned in Session 13 · on the sheets and the shelf'], ['Halvard Crane', 'Instant NPC', 'Pinned in Session 14 · on the sheets']]
+          .map(([t, k, s]) => `<li><div class="list__main"><div class="list__title">${esc(t)} <span class="faint" style="font-weight: 400">&middot; ${k}</span></div><div class="list__sub">${esc(s)}</div></div>${b('Unpin', { ghost: true })}</li>`).join('')}
+      </ul>
+      <p class="faint" style="margin-top: var(--sp-2)">Ended: Captain Marrow, carried Sessions 8&ndash;11.</p></section>
+    <section class="sec"><div class="sec__head"><h2>Scenes</h2><span class="faint">Foundry connected &middot; 23 maps</span><span class="grow"></span>${b(`${ic('add')} New scene`, { ghost: true })}</div>
+      <ul class="scn">
+        ${scn('The coast road', 'Sessions 13–14 · 3 cards', `${ic('map')} Paired with <b>Coast road — fog</b>`)}
+        ${scn('Sallow Reach ferry', 'Session 14 · 2 cards', `<button type="button" class="linkish">Pair a Foundry map</button>`)}
+        ${scn('Kettlebridge', 'Made for Session 14 · empty', `${ic('map')} Paired with <b>Kettlebridge — assay yard</b>`)}
+        ${scn('The Drowned Halls', 'Sessions 12–13 · 6 cards', `<span class="save save--warn">${ic('warning')}Its map was deleted in Foundry</span> <button type="button" class="linkish">Pair another</button>`)}
+      </ul></section>
+    <section class="sec"><div class="sec__head"><h2>Story arcs</h2><span class="grow"></span>${b('Suggest arcs', { ghost: true })}${b(`${ic('add')} Add an arc`)}</div>
+      <ul class="list">
+        ${arc('The Tidewatch ledger', 'Active', 'Since Session 6. The party has the ledger; nobody in the world knows that yet.')}
+        ${arc('The split key', 'Planned', 'Who in Kettlebridge stamps with half a key, and why the other half is missing.')}
+        ${arc('The Drowned Halls', 'Concluded', 'Sessions 12–13. Out the far side, ninety miles from where they went in.')}
+      </ul></section>
+    <section class="sec"><div class="sec__head"><h2>For later</h2><span class="faint">Made for no session yet</span></div>
+      ${block('Names', 'Sat 11:20', 'Six for the Kettlebridge watch: Brannoc Hale · Tamsin Oake · Giles Ferrier · Una Blackwood · Rook Adley · Merit Shaw',
+        [b('Move to Session 14’s sheet'), b('Remove', { ghost: true })])}
+      ${block('Random table', 'Sun 19:05', 'd6 — the assay yard’s lost property: 1 a ledger page · 2 half a key · 3 a heron feather · 4 nothing, freshly swept · 5 a Tidewatch scrip note · 6 a clerk’s apology',
+        [b('Move to Session 14’s sheet'), b('Remove', { ghost: true })])}</section>
+  </div>${margin(null)}</div></div>`;
+}
+
+/* ── When there is no sheet to show ───────────────────────────────────── */
+function stateDoc(kind) {
+  if (kind === 'blocked') return `<div class="doc"><span class="label">Prep</span><h1>Prep is for the GM of this campaign</h1>
+    <p class="prose">It is where Dana gets each session ready. What the table sees of it arrives on the night.</p>
+    <div class="row-wrap">${b('Back to the campaign', { primary: true })}${b('Your campaigns', { ghost: true })}</div></div>`;
+  if (kind === 'none') return `<div class="doc"><span class="label">Prep</span><h1>No session to prep</h1>
+    <p class="prose">Nothing is on the calendar after Session ${QB.last.n}.</p>
+    <div class="row-wrap">${b(`${ic('calendar-add')} Propose the next session`, { primary: true })}${b('Plan without a date', { ghost: true })}</div></div>`;
+  return `<div class="doc"><span class="label">Prep</span><h1>Prep &mdash; Session ${N}</h1>
+    <div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">This sheet could not be loaded</span>
+    <span class="banner__d">Nothing on it has been lost.</span></span><span class="banner__acts">${b('Try again')}</span></div></div>`;
+}
+
+/* ══ sections ════════════════════════════════════════════════════════════ */
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+
+SECTIONS.push(`<section class="screen" id="sheet">
+  <div class="screen__head"><span class="sid">PREP-1</span><h2>The sheet</h2></div>
+  <p class="screen__cap">One sheet per session, in the order a GM thinks: where we left it, what is still riding along,
+    what I want, the beats, the plan they add up to, and what the tools made. The tools are the margin (<code>PREP-2</code>).
+    There is no Save button anywhere on it (D40), and nothing on it expires (D39).</p>
+  <div class="grid grid--wide">
+    ${shot('Session 14’s sheet, Wednesday morning', 'Pike has been pinned since Session 11 and rides along by himself. Halvard was pinned this morning. The NPCs drawer is open on the clerk the plan asked for.',
+      prepPage({ viewer: 'gm' }, sheetDoc({ drawer: 'npcs' })), 'shot--page')}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="plan">
+  <div class="screen__head"><span class="sid">D38</span><h2>The plan</h2></div>
+  <p class="screen__cap">Today&rsquo;s Session Prep tool, given a place in the sheet instead of a place in the palette.
+    It reads everything above it, plus open quests and the wiki, and writes the five parts it always has. Each part can
+    go to the shelf by itself. The drafted plan is in the sheet above; these are its other states.</p>
+  <div class="grid grid--pair">
+    ${shot('Not drafted yet', 'One button. What it will read is the sheet above it.', docBed(planSection({ state: 'empty', first: true })))}
+    ${shot('Drafting', 'The rest of the sheet stays editable while it works.', docBed(planSection({ state: 'busy', first: true })))}
+    ${shot('Taking longer than a minute', 'Today this says to check Generation History later (PR-146). The result has somewhere to land now, so it lands here.', docBed(planSection({ state: 'late', first: true })))}
+    ${shot('The beats moved on after it was drafted', 'It says so and offers Redraft, and never redrafts by itself: Dana may have edited it. A replaced draft goes to History for 30 days.', docBed(planSection({ state: 'stale', first: true })))}
+  </div>
+</section>`);
+
+const HALVARD = { t: 'Halvard Crane', k: 'Instant NPC', from: 14, line: 'The Sallow Reach ferryman. Will not take coin; will take a crate.' };
+const MARROW = block('NPC', 'Carried from Session 8 &middot; pinned until Session 11',
+  '<b>Captain Marrow</b> &mdash; Tidewatch deserter who walked the party to the Halls, and would not go in.', [], '', 'ins--carried');
+SECTIONS.push(`<section class="screen" id="pins">
+  <div class="screen__head"><span class="sid">D39</span><h2>Kept, and carried forward</h2></div>
+  <p class="screen__cap">Everything on a sheet stays on that sheet. <b>Pin</b> means one thing now, the thing it already
+    means on the shelf: carry this forward. A pin is an interval over the campaign&rsquo;s sessions (<code>ShelfPin</code>,
+    #254), so an item is on every sheet from the one it was pinned on to the one it was unpinned on, and those sheets keep
+    it. An item and its shelf card share one pin.</p>
+  <div class="grid grid--pair">
+    ${shot('Session 15’s sheet, the day it is started', 'Three things arrive before Dana writes a word: Pike, the warrant, and Halvard, pinned on Session 14’s sheet this morning.',
+      docBed(`<section class="sec sec--first"><div class="sec__head"><h2>Carried forward</h2><span class="faint">Pinned in earlier sessions</span></div>
+        ${CARRIED.concat([HALVARD]).map(carriedBlock).join('')}</section>`))}
+    ${shot('Unpinning Pike', 'He stays on this sheet and the ones before it, and stops here. The pin’s interval closes; nothing is deleted.',
+      docBed(`<div class="banner banner--quiet" style="margin-bottom: var(--sp-4)">${ic('good')}<span class="banner__body"><span class="banner__t">Unpinned Pike</span><span class="banner__d">He stays on Sessions 11 to 14 and will not be carried to Session 15.</span></span><span class="banner__acts">${b('Undo')}</span></div>
+        <section class="sec sec--first"><div class="sec__head"><h2>Carried forward</h2><span class="faint">Pinned in earlier sessions</span></div>
+        ${block('Creature', 'Carried from Session 11 &middot; pinned until Session 14', '<b>Pike</b> &mdash; The party’s marsh hound. Loyal, mostly.', [b('Pin again')], statline(CARRIED[0].stats), 'ins--carried')}
+        ${carriedBlock(CARRIED[1])}</section>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Pinning Halvard, on Session 14’s sheet', 'The header says what the pin does, in the one place the GM is looking when they press it.',
+      docBed(genBlock(GEN[3])))}
+    ${shot('Session 10’s sheet, looked back at in October', 'A played session’s sheet is a record. Captain Marrow is on it because he was carried across it, and it says for how long.',
+      docBed(`<section class="sec sec--first"><div class="sec__head"><h2>Carried forward</h2><span class="faint">Pinned in earlier sessions</span></div>${MARROW}</section>`))}
+  </div>
+</section>`);
+
+function topOf(save, banner) {
+  return `<div class="doc" style="padding: var(--sp-5)">${sheetHead({ save })}${banner || ''}
+    <section class="sec"><h2>What I want from this session</h2><p class="want">${esc(P.want)}</p></section></div>`;
+}
+const warnBanner = (t, d, acts) => `<div class="banner banner--warn" style="margin-top: var(--sp-4)">${ic('warning')}<span class="banner__body"><span class="banner__t">${t}</span><span class="banner__d">${d}</span></span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+SECTIONS.push(`<section class="screen" id="saving">
+  <div class="screen__head"><span class="sid">D40</span><h2>Saving</h2></div>
+  <p class="screen__cap">The sheet saves itself. It keeps the beat notes&rsquo; conflict protection (<code>PR-066</code>):
+    a write only lands if nobody else changed the sheet since it was read. What is new is that the header always says
+    which of four states it is in, so there is never a reason to wonder.</p>
+  <div class="grid grid--pair">
+    ${shot('Saved', 'The usual state, and the quietest.', topOf('saved'))}
+    ${shot('Saving', 'A second or so after typing stops.', topOf('saving'))}
+    ${shot('Could not save', 'The text stays where it is and it keeps trying. Leaving now is the one time it asks first.',
+      topOf('failed', warnBanner('Not saved yet', 'Quest Board cannot be reached. What you have written is still here, and it saves as soon as the connection is back.')))}
+    ${shot('Changed in another window', 'Saving pauses rather than overwriting. It asks, once, which version wins.',
+      topOf('conflict', warnBanner('This sheet changed in another window at 08:40', 'Your edits since then are still here, and not saved.', `${b('Keep mine')}${b('Use the other window’s', { ghost: true })}`)))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="scenes">
+  <div class="screen__head"><span class="sid">D43</span><h2>Scenes in prep</h2></div>
+  <p class="screen__cap">D33 made scenes things you can build before they have anything in them. This is where: the
+    sheet&rsquo;s Shelf section groups the session&rsquo;s cards by scene. Arranging them is Table mode&rsquo;s job, and
+    Table mode is open before the session starts, so <b>Open the board</b> goes there.</p>
+  <div class="grid grid--pair">
+    ${shot('Making a scene with nothing in it', 'Named now, filled later. Kettlebridge was made the same way on Tuesday.', docBed(shelfSection({ naming: true, first: true })))}
+    ${shot('Putting something into a scene', 'Add to shelf goes to this session, so the only question left is which scene.',
+      `<div class="panelbed panelbed--pad"><div style="max-width: 36rem; margin: 0 auto">
+        ${block('Read-aloud', 'Tue 21:22', esc(P.generated[1].out), [b('Pin'), b('Add to shelf', { pressed: true }), b('Remove', { ghost: true })])}
+        <div class="menu" style="max-width: 17rem; margin: 0 0 0 5.5rem">
+          <div class="menu__head"><b>Add to the shelf, in</b></div>
+          <ul class="menu__list">${['No scene', 'The coast road', 'Sallow Reach ferry', 'Kettlebridge'].map(x => `<li><button type="button">${esc(x)}</button></li>`).join('')}</ul>
+          <ul class="menu__list menu__list--last"><li><button type="button">${ic('add')} New scene&hellip;</button></li></ul>
+        </div></div></div>`)}
+  </div>
+</section>`);
+
+const drawerShot = (k, cap, note) => shot(cap, note, `<div class="drawerbed"><div class="drawer">${DRAWERS[k]()}</div></div>`);
+SECTIONS.push(`<section class="screen" id="tools">
+  <div class="screen__head"><span class="sid">PREP-2</span><h2>The tools</h2></div>
+  <p class="screen__cap">Design A&rsquo;s seven drawers, at the margin&rsquo;s own width. Everything a tool makes can be
+    inserted into the sheet, where it is kept (D39), or added to the shelf, which is this session&rsquo;s. The separate
+    session picker goes. Names now works like the others, so its history reopens (#693).</p>
+  <div class="grid">
+    ${drawerShot('arcs', 'Story arcs', 'What is open, and a suggestion for the next beat. Editing the arcs lives with the arcs.')}
+    ${drawerShot('quests', 'Quests', 'The same for quests, plus a quick add. The quest log is where they are managed.')}
+    ${drawerShot('npcs', 'NPCs', 'Send to Foundry is there because this campaign’s Foundry can take an actor (IS-278 hides it when it cannot).')}
+    ${drawerShot('names', 'Names', 'Ready-made when there is no feel given, which is instant; a feel asks the model.')}
+    ${drawerShot('improv', 'Improv (D44)', 'Was “At the table”. The rumour mill moved in from Quests and kept As a plot thread. True, distorted and false say so in words.')}
+    ${drawerShot('rules', 'Rules & bestiary', 'Search across the campaign’s packs, with GM-only records marked. Bulk stat conversion is here, per D5.')}
+    ${drawerShot('wiki', 'Wiki', 'Insert puts a link and a summary into the sheet.')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Suggest a title', 'Session 14 is the first of an every-other-Monday series and has no title yet. The Series Titles tool becomes this button (IS-342).',
+      docBed(`<span class="label">Sessions &middot; Session ${N} &middot; every other Monday</span>
+        <div class="titlerow"><h1>Prep &mdash; Session ${N}</h1>${b('Suggest a title', { pressed: true })}</div>
+        <ul class="list" style="margin-top: var(--sp-3); max-width: 72ch">${[['The Wrong Side of the Halls', 'Out of the dark and ninety miles from anywhere.'],
+          ['Ninety Miles of Fog', 'The coast road, and who is walking it.'], ['What the Heron Saw', 'A quiet shore that is not as empty as it looks.']]
+          .map(([t, d]) => `<li><div class="list__main"><div class="list__title">${esc(t)}</div><div class="list__sub">${esc(d)}</div></div>${b('Use this title')}</li>`).join('')}</ul>`))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="phone">
+  <div class="screen__head"><span class="sid">D42</span><h2>On a phone</h2></div>
+  <p class="screen__cap">The same sheet in one column. Unlike Table mode (D34) there is no reduced surface, because
+    nothing here needs a desk. The margin becomes a Tools button in the header, which opens the drawers over the page.</p>
+  <div class="grid">
+    ${shot('The top of the sheet', 'Everything the desktop has, in reading order.', prepPage({ viewer: 'gm', phone: true }, phoneDoc()), 'shot--phone shot--screen')}
+    ${shot('Tools, open on Names', 'On the bus, four names for Kettlebridge.', prepPage({ viewer: 'gm', phone: true }, phoneDoc()) + toolsSheet('names'), 'shot--phone shot--screen')}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="history">
+  <div class="screen__head"><span class="sid">PREP-3</span><h2>History</h2></div>
+  <p class="screen__cap">Every run of every tool, from every sheet. The retention-only pin is gone (D39): a row says
+    where it lives &mdash; in a sheet, and kept by it, or clearing on a date. Delete asks nothing and can be undone.</p>
+  <div class="grid grid--wide">
+    ${shot('All history', 'The first draft of the plan is here because Redraft replaced it. The failed loot parcel can be tried again rather than only deleted.',
+      prepPage({ viewer: 'gm', crumb: `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Prep</span><span>&rsaquo;</span><span>History</span>` }, historyDoc()), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('After a delete', 'D12’s third tier, as lane 2b drew it: no question, and an undo.', `<div class="panelbed">${historyDoc({ deleted: true, limit: 3 })}</div>`)}
+  </div>
+</section>`);
+
+const gmBefore = window.QBS.config.gmSections;
+window.QBS.config.gmSections = GM_WITH_PLANNING;
+const planningShot = shot('Planning, for the whole campaign', 'Five things that belong to no one session. The tools are in the margin here too; what they make lands in For later until it is moved to a sheet.',
+  prepPage({ viewer: 'gm', active: 'planning', crumb: `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Planning</span>` }, planningDoc()), 'shot--page');
+window.QBS.config.gmSections = gmBefore;
+SECTIONS.push(`<section class="screen" id="planning">
+  <div class="screen__head"><span class="sid">D41</span><h2>Planning <span class="faint" style="font-weight: 400">&mdash; proposed</span></h2></div>
+  <div class="ask">
+    <p><b>Drawn to be judged.</b> You asked to see a campaign-wide planning surface before deciding. This is one, with
+      five things in it, each of which today lives somewhere else or nowhere: the sessions ahead, everything carried
+      forward, the scenes and their Foundry maps, the story arcs, and prep that is for no session yet.</p>
+    <p>If it is adopted, it gives the arcs a home (instead of Storyline), gives Foundry pairing somewhere to be managed
+      in bulk, and answers &ldquo;there is no session to prep&rdquo;. If it is not, each of those goes back to its own
+      surface and For later goes away.</p>
+  </div>
+  <div class="grid grid--wide">${planningShot}</div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="states">
+  <div class="screen__head"><h2>When there is no sheet</h2></div>
+  <p class="screen__cap">Three ways to arrive and find no sheet. The first is kept deliberately soft, because the page is
+    often reached through a shared link (#382).</p>
+  <div class="grid">
+    ${shot('Someone who is not the GM', 'A player followed a link.', docBed(stateDoc('blocked')))}
+    ${shot('Nothing scheduled', '“Plan without a date” goes to For later on the planning page, if D41 is adopted.', docBed(stateDoc('none')))}
+    ${shot('It would not load', 'Today this is red text with no retry (PR-006).', docBed(stateDoc('error')))}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) { document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {} sync(); return; }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) { document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {} window.__qbMode(); sync(); }
+});
+sync();
+})();
+</script>
+</body>
+</html>
