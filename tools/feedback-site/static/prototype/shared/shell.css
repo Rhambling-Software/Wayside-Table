@@ -1143,3 +1143,16 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 .titlerow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); }
 .titlerow .btn { white-space: nowrap; }
 .plan__stale { margin-bottom: var(--sp-4); }
+
+/* A generated roll table (PR-127): a table, not a line of text. */
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.tbl th, .tbl td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.tbl th { font-weight: 600; color: var(--ink-soft); }
+.tbl td:first-child { width: 2.2rem; font-family: var(--mono); color: var(--ink-soft); }
+/* A split button: the default action, and a chevron for the other one. */
+.split { display: inline-flex; }
+.split .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split__more { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; padding-inline: .5rem; }
+/* Per-row links in a narrow drawer: small, so a pair fits on one line. */
+.drawer__rows .drawer__acts { gap: 0 var(--sp-3); }
+.drawer__rows .linkish { font-size: var(--step--1); }
