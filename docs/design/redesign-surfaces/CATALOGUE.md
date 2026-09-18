@@ -112,6 +112,13 @@ All twelve are recorded here with the rest.
 | D35 | **Recording lives on the session page, and Table mode only links to it.** `TABLE-4` is catalogued as on the session detail page, reached by a `#recording` deep link — so a GM at the table with Table mode open has to leave it to press Start. | **Both.** Start and stop where the GM is, in Table mode; the full panel — speakers, the timeline warning, the other session already live — stays on the session page, where there is room for it. D10’s gate applies in both places. | TABLE-4, TABLE-1, SESS-2 |
 | D36 | **The reveal modal offers Discord whether or not Discord is set up.** Its targets are a hardcoded Players/Discord pair (`TB-048`), so a campaign with no Discord shows a checkbox that does nothing. | **A target appears only when it can work.** No Discord configured, no Discord option — not a greyed one. The same rule will cover the shared screen (`TABLE-3`) once it exists: it is a target when it is paired, and absent when it is not. | TABLE-1, TABLE-3 |
 | D37 | **The shelf is freeform, and a GM may prep on one screen and play on another.** Card positions are pixels from the board’s top-left, clamped only at zero — there is no right- or bottom-edge limit anywhere in `SessionShelf.jsx`. Cards placed beyond a narrower screen’s width spill past the board, and it is the whole page that scrolls to reach them, not the board. It works by accident rather than by design, and a card off to the right mid-session gives no sign it is there. The real variable is CSS width, not monitor resolution: a 4K monitor at 200% scaling is exactly as wide as a 1080p one, while a laptop at 125% is narrower than either. | **Freeform, confirmed, and the board is a canvas that may be wider than the screen.** Scrolling sideways across it is an officially supported way to get more room, not a failure. The board scrolls within itself so the bar, the spotlight and the aside stay put; dragging a card past the edge grows the board to hold it; cards off to either side are marked at the edge; and “see the whole board” is an optional overview that scales it down, never the default. The default stays 1:1, so every card stays readable at a glance and nothing is ever moved (#235). | TABLE-1 |
+| D38 | **The prep-sheet generator has no place in Design A’s sheet.** Today’s flagship Prep tool reads the beat notes, recent summaries, open quests and the wiki, and writes a five-part sheet — strong start, scenes, secrets & clues, NPCs, loose ends (`PR-022`–`PR-034`). Design A’s sheet runs What I want → Beats → Generated, and would have left it as one more block among the names and read-alouds. | **Its own section, “The plan”, under Beats.** It is the one tool that reads the whole sheet, so it earns a place in it. Drafted from everything above, redrafted on request and never on its own, marked when the beats have changed since, and each part can go to the shelf by itself. | PREP-1 |
+| D39 | **Two things are called “pin”, and only the sheet’s notes persist.** Generation history’s pin only stops a run being cleared after 30 days (`PR-152`); the shelf’s pin carries a card forward onto every later session (`TB-030`, `ShelfPin`, #254). Meanwhile “What I want” steers one generation and is thrown away (`PR-025`), and a generated result lasts only as long as history does. | **The sheet keeps everything in it, for good, and “pin” means carry forward.** What I want, the plan and every inserted result are kept with that session. A pinned item rides onto each later session’s sheet until it is unpinned, and the sheets it covered keep it — the owner’s case is an NPC travelling with the party for a few sessions. It is the shelf’s interval model, extended to the sheet, with one pin shared by an item and its shelf card. History’s retention-only pin is retired: a run in a sheet is kept by the sheet, and any other run clears after 30 days. | PREP-1, PREP-3, TABLE-1 |
+| D40 | **The beat notes save with a button.** With conflict protection (`PR-066`) and a leave-page guard (`PR-067`) — right for one text box, and D22 chose explicit Save for settings. A prep sheet is several sections written over several days. | **The sheet saves itself**, keeping the conflict protection, with the state in its header: saved, saving, could not save (the text stays and it retries), changed elsewhere. Settings keep their Save button; this is a document, not a form. | PREP-1 |
+| D41 | **Prep is per session, and not everything a GM prepares is.** Design A’s sheet is “Prep — Session 14”. That leaves no place for prep before a session is scheduled, for worldbuilding that is for no session in particular, or for the things that span sessions — what is carried forward, the scenes and their Foundry maps, the arcs. | **Proposed: a campaign-wide planning page, drawn to be judged.** The owner wants to see it before deciding. Drawn with the sessions ahead and their prep, what is carried forward, the scene library with Foundry pairing, the story arcs, and work kept for no session yet. Its rows are added to the catalogue once it is decided. | PREP-1, PREP-2 |
+| D42 | **Design A calls Prep desktop only; today a phone gets the tools in a dropdown** (`PR-011`) and the header links hidden. | **The same sheet in one column on a phone, with the tools behind a Tools button.** It is a document, so a phone costs little. Unlike Table mode (D34) there is no reduced surface: nothing on the sheet is a desk activity. | PREP-1, PREP-2 |
+| D43 | **D33 makes scenes things you build in prep, and does not say where.** The sheet’s Shelf section in Design A is a flat list, and the board where cards are arranged is in Table mode. | **Scenes are built in the sheet’s Shelf section**, which groups the session’s cards by scene, with New scene (empty is fine), rename and Pair a Foundry map. Arranging cards stays in Table mode, which is open before the session starts. | PREP-1, TABLE-1 |
+| D44 | **“At the table” names a Prep drawer and a mode of the app.** The drawer holds improv aids made before play; Table mode is play (`PR-114`). | **The drawer is called “Improv”.** It holds read-aloud, random tables, loot and the rumour mill, which moves in from Quests and keeps Add as plot thread. | PREP-2 |
 
 ## Surface index
 
@@ -148,7 +155,7 @@ All twelve are recorded here with the rest.
 | [CAMP-3](#camp-3) | New / edit session (schedule, propose times, title suggestions) | 19 | 0 | 0 | 9 |
 | [CAMP-4](#camp-4) | Recurring series | 11 | 0 | 0 | 4 |
 | [CAMP-5](#camp-5) | Highlights (campaign quotes) | 6 | 0 | 0 | 4 |
-| [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 1 | 9 |
+| [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 1 | 10 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
 | [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 7 | 2 |
 | [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 3 |
@@ -170,14 +177,14 @@ All twelve are recorded here with the rest.
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 5 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 23 | 24 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 23 | 28 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 4 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
-| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 1 | 2 |
-| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 98 | 0 | 5 | 19 |
-| [PREP-3](#prep-3) | Generation history | 9 | 0 | 0 | 3 |
+| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 13 | 2 |
+| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 98 | 0 | 9 | 20 |
+| [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
 | [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 12 |
@@ -190,7 +197,7 @@ All twelve are recorded here with the rest.
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
 | [WIKI-11](#wiki-11) | The map | 0 | 0 | 14 | 1 |
 | [WIKI-12](#wiki-12) | The party | 22 | 0 | 20 | 3 |
-| [WIKI-13](#wiki-13) | A quest and the quest log | 5 | 0 | 10 | 8 |
+| [WIKI-13](#wiki-13) | A quest and the quest log | 5 | 0 | 10 | 9 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
 | [WIKI-15](#wiki-15) | Rules | 0 | 2 | 8 | 4 |
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
@@ -1242,7 +1249,7 @@ _Today:_ wiki front page's narrative, CampaignDetail milestones and timeline, #5
 |---|---|---|---|---|
 | IS-094 | Campaign timeline merging every article's timeline items with session events, filterable by type or article | member | #593 | — |
 
-**Also shown or reached here** (9): API-001 (WIKI-2), CA-243 (CAMP-1), IS-228 (WIKI-3), PR-048 (PREP-2), SE-098 (SESS-3), WK-013 (WIKI-6), WK-014 (WIKI-6), WK-015 (WIKI-6), WK-018 (WIKI-6)
+**Also shown or reached here** (10): API-001 (WIKI-2), CA-243 (CAMP-1), IS-228 (WIKI-3), IS-345 (PREP-2), PR-048 (PREP-2), SE-098 (SESS-3), WK-013 (WIKI-6), WK-014 (WIKI-6), WK-015 (WIKI-6), WK-018 (WIKI-6)
 
 <a id="camp-7"></a>
 ### CAMP-7 · Analytics
@@ -2121,6 +2128,8 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 - **Decided (D35, 2026-09-18):** recording can be started and stopped **from inside Table mode**, not only via the link to the session page. `IS-323`.
 - **Decided (D36, 2026-09-18):** a reveal target appears **only when it can work** — no Discord configured, no Discord option. `IS-324`.
 - **Decided (D37, 2026-09-18):** the shelf stays **freeform**, and the board is a **canvas that may be wider than the screen**: sideways scrolling is a supported way to get more room, the board scrolls within itself so the bar and spotlight stay put, a card dragged past the edge grows the board, and cards off to either side are marked at the edge. “See the whole board” is an optional overview, not the default — 1:1 stays the default so nothing shrinks and nothing moves. Positions are already screen-independent pixels, so this is a layout change, not a data one. `IS-325`–`IS-327`.
+- **Decided (D39, 2026-09-18):** a card’s pin and its prep-sheet item’s pin are **one pin** — pinning either carries both forward. `IS-333`.
+- **Decided (D43, 2026-09-18):** scenes are built in the prep sheet’s Shelf section; this board is where their cards are arranged. `IS-339`.
 
 **Built today** (86)
 
@@ -2241,7 +2250,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-326 | Cards off to either side of the visible board are marked at that edge, with how many, so a card is never silently out of sight in the middle of a session | GM | #659 lane 4 review (D37); today nothing indicates a card exists beyond the visible width | nothing off-screen; cards off to the right; cards off both sides |
 | IS-327 | “See the whole board” — an optional overview that scales the canvas down to fit, for orientation, and returns to 1:1 afterwards. Never the default, so cards stay readable at a glance | GM | #659 lane 4 review (D37) | 1:1 (the default); the overview; returning to where you were |
 
-**Also shown or reached here** (24): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
+**Also shown or reached here** (28): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), IS-330 (PREP-1), IS-333 (PREP-1), IS-339 (PREP-1), IS-341 (PREP-2), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
 <a id="table-2"></a>
 ### TABLE-2 · Table mode: player face
@@ -2411,6 +2420,13 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 - **Opens:** confirm dialog (discard unsaved prep notes); links out to the Session Shelf (TABLE-1) and to whichever session was just prepped/shelved; the tool palette (PREP-2) and Generation History (PREP-3).
 - **Watch for:** Design A's brief folds the separate Beat Planner into this screen's "Beats" section, but today Beat Planner is still a fully independent palette entry with its own duplicate unsaved-notes guard (see PREP-2); the blocked-state wording is intentionally soft, not a bare denial.
 - **Decided (D33, 2026-09-17):** a scene is **built here** and switched in Table mode (#689). #235’s premise was bundling cards into named scenes *during prep*, and that half was never built — today a scene cannot exist before it has cards, so there is nothing to fill. `IS-318`, `IS-319`.
+- **Decided (D38, 2026-09-18):** the session-prep generator becomes **“The plan”**, the sheet’s own section under Beats: drafted from everything above it, redrafted only on request, marked when the beats change after drafting, and each part can go to the shelf alone. `IS-328`–`IS-330`.
+- **Decided (D39, 2026-09-18):** the sheet **keeps everything in it, for good** — What I want, the plan, every inserted result. **Pin means carry forward:** a pinned item rides onto each later sheet until unpinned, and the sheets it covered keep it, using the shelf’s `ShelfPin` interval (#254) with one pin shared by an item and its card. `IS-331`–`IS-335`.
+- **Decided (D40, 2026-09-18):** the sheet **saves itself**, keeping `PR-066`’s conflict protection, with saved / saving / could not save / changed elsewhere in its header. Replaces Save (`PR-063`, `PR-064`). `IS-337`.
+- **Proposed (D41, 2026-09-18):** a **campaign-wide planning page** for what is not one session’s — sessions ahead, what is carried forward, the scene library and its Foundry maps, the arcs, work kept for no session yet. Drawn in lane 5 to be judged; rows follow the decision.
+- **Decided (D42, 2026-09-18):** on a phone, **the same sheet in one column**, tools behind a Tools button. No reduced surface: nothing here is a desk activity. `IS-338`.
+- **Decided (D43, 2026-09-18):** scenes are built in the sheet’s **Shelf section**, which groups the session’s cards by scene; arranging them stays in Table mode. `IS-339`.
+- **Also settled in lane 5 (2026-09-18):** Beat Planner folds into Beats — one editor, one unsaved guard (`IS-259`, #534); “Suggest a title” replaces the Series Titles tool on a recurring session’s sheet (`IS-342`).
 
 **Built today** (53)
 
@@ -2470,11 +2486,23 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | SE-003 | "Prep this session" quick link | GM | `SessionDetail.jsx:1766-1773` | carries the session id into the picker · also: SESS-2 |
 | TB-086 | Prep-page "Session Shelf" header link — the entry point from Prep into the shelf | GM | `CampaignPlanning.jsx:1050-1057` | shown only when an eligible upcoming/in-progress session exists; hidden on phone · also: TABLE-1 |
 
-**Planned** (1)
+**Planned** (13)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-319 | A scene can be built before it has anything in it — named during prep and filled later, which is what “bundle cards into scenes during prep” meant and what a derived tag cannot do | GM | #689 (D33); #235’s original premise, half-built by #244 | empty and waiting; partly filled; carried into the session’s board · also: TABLE-1 |
+| IS-328 | The plan: the prep sheet’s own section under Beats, drafted by the session-prep generator from everything above it — where we left it, what I want, the beats, open quests and the wiki — as strong start, scenes, secrets & clues, NPCs and loose ends. Replaces the generator’s place as a palette tool | GM | #659 lane 5 (D38) | not drafted yet; drafting, with elapsed time; drafted; redrafted |
+| IS-329 | The plan says when the beats or what-I-want changed after it was drafted, with Redraft beside it — never redrafts on its own, because the GM may have edited it | GM | #659 lane 5 (D38) | current; out of date |
+| IS-330 | Each part of the plan can go to the shelf on its own — a scene, a secret, an NPC — rather than the whole sheet as one card | GM | #659 lane 5 (D38) | per part: not shelved / on the shelf · also: TABLE-1 |
+| IS-331 | “What I want from this session” is kept with the session. Today it steers one generation and is thrown away (`PR-025`) | GM | #659 lane 5 (D39) | empty; written |
+| IS-332 | Anything put into the sheet is kept with that session for good: the sheet is the record, not a 30-day history with pins | GM | #659 lane 5 (D39) | kept; removed from the sheet (returns to history) · also: PREP-3 |
+| IS-333 | Pin an item on the sheet and it rides forward onto every later session’s sheet until unpinned; the sheets it covered keep it. The same interval model the shelf already uses (`ShelfPin`, #254), and one pin shared with the item’s shelf card if it has one | GM | #659 lane 5 (D39) | not pinned; pinned; unpinned (span closed) · also: TABLE-1 |
+| IS-334 | “Carried forward” at the top of each sheet: the pinned items from earlier sessions, each with where it was pinned and Unpin | GM | #659 lane 5 (D39) | none; some |
+| IS-335 | A past session’s sheet shows a pinned item’s span — “Pinned, Sessions 12–15” — once it has been unpinned | GM | #659 lane 5 (D39) | still carried; span closed |
+| IS-337 | The sheet saves itself, keeping the conflict protection the beat notes have today (`PR-066`), with the state in the sheet’s header: saved, saving, could not save (the text stays and it retries), changed elsewhere | GM | #659 lane 5 (D40) | saved; saving; could not save; changed elsewhere |
+| IS-338 | On a phone, the same sheet in one column, with the tools behind a Tools button that opens them as a sheet over the page | GM | #659 lane 5 (D42) | sheet; tools open · also: PREP-2 |
+| IS-339 | The sheet’s Shelf section lists the session’s cards grouped by scene, with New scene, rename and Pair a Foundry map there, and Open the board to arrange them in Table mode | GM | #659 lane 5 (D43) | grouped; an empty scene; unfiled cards · also: TABLE-1 |
+| IS-342 | “Suggest a title” beside a recurring session’s name on its sheet, replacing the Series Titles tool | GM | #659 lane 5 | recurring only; suggestions; titled |
 
 **Also shown or reached here** (2): CA-145 (CAMP-2), IS-318 (TABLE-1)
 
@@ -2491,6 +2519,9 @@ _Today:_ GeneratorPanel, workbenchTools
 - **Opens:** confirm-delete dialogs (an arc, a plot thread); the wiki-article picker and result actions (save as article / append to entry, opening draft review, WIKI-9); the generic "Add to shelf" session picker (TABLE-1); a new wiki article (WIKI-8).
 - **Watch for:** "At the Table" here is a false cognate with the live in-session TABLE-* surfaces — these three tools are pre-session generators whose only route onto the table is "Add to shelf"; the Names tool skips the shared run pipeline entirely (no async mode, no shelf action, and its Generation History "Re-open" opens a blank sheet instead of the clicked run); the Arc Board can only reorder by moving an item up, never down.
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
+- **Decided (D42, 2026-09-18):** on a phone the tools open as a sheet over the page, from a Tools button. `IS-338`.
+- **Decided (D44, 2026-09-18):** “At the table” is renamed **“Improv”**, and the rumour mill moves into it, keeping Add as plot thread. `IS-340`.
+- **Also settled in lane 5 (2026-09-18):** every result can be inserted into the sheet; Add to shelf targets this sheet’s session, with no picker (`IS-341`); Names joins the shared pipeline (`IS-343`, #693); the arc and quest drawers show what is open, and full editing lives with the arcs and the quest log (`IS-345`).
 
 **Built today** (98)
 
@@ -2595,17 +2626,21 @@ _Today:_ GeneratorPanel, workbenchTools
 | PR-144 | AddToShelf: empty state when there's no upcoming session to shelve to | GM | `AddToShelf.jsx:54-74` | "No upcoming session to add this to — schedule one first." with a link to the campaign page when `campaignId` is supplied |
 | TB-085 | The session-prep tool's own dedicated "Add to shelf" — no picker, always targets the session the sheet is already about | GM | `workbenchTools.jsx:649-673,775-782` | success message links "Open the shelf" for that session; deliberately kept separate from the generic `AddToShelf` picker so a GM is never offered "add to shelf" twice with different semantics (`workbenchTools.test.jsx:660-662`) · also: TABLE-1 |
 
-**Planned** (5)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-172 | "Look up" tool in Prep | GM | #553 | — |
-| IS-259 | Decide whether Beat Planner survives as a leaf under Session Prep, or is removed, now redundant with Session Prep's notes editor | GM | #534 (remaining; #374/#305) | not started, waiting on v4.5.0 UX direction |
+| IS-259 | Decide whether Beat Planner survives as a leaf under Session Prep, or is removed, now redundant with Session Prep's notes editor | GM | #534 (remaining; #374/#305) | decided in lane 5: folds into the sheet’s Beats section, one editor and one unsaved guard |
 | IS-277 | "Send to Foundry" button on NPC generation, pushing the stat block to Foundry's actor directory | GM | #9 | — |
 | IS-278 | Button hidden (not disabled) when the campaign's adapter has no `npc_to_actor` | GM | #9 | hidden state |
 | IS-282 | Same split-button on CampaignPlanning's NPC listings | GM | #154 | — |
+| IS-340 | “Improv” (was “At the table”): read-aloud, random tables, loot parcels and the rumour mill, which moves here from Quests and keeps Add as plot thread | GM | #659 lane 5 (D44) | — |
+| IS-341 | Add to shelf from any tool goes to this sheet’s session, into a scene if you pick one. The separate session picker (`PR-143`) goes | GM | #659 lane 5 | no scene; into a scene · also: TABLE-1 |
+| IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — · also: PREP-3 |
+| IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — · also: CAMP-6, WIKI-13 |
 
-**Also shown or reached here** (19): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), PR-014 (PREP-1), PR-021 (PREP-1), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
+**Also shown or reached here** (20): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), PR-014 (PREP-1), PR-021 (PREP-1), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
 
 <a id="prep-3"></a>
 ### PREP-3 · Generation history
@@ -2619,6 +2654,8 @@ _Today:_ GenerationHistory
 - **States to mock:** empty ("No generations yet."); the tool filter only once ≥1 tool has produced a run; per-row status badges (Pending/Ready/Failed) and pin marker; inline error on any fetch/pin/unpin/delete failure; live refetch when a run starts or finishes anywhere on the page.
 - **Opens:** "Re-open" hands a row back to the page, switching tools and reseeding that tool's inputs (PREP-2); nothing else — Pin/Delete/Filter all act in place.
 - **Watch for:** "Delete" has no confirm dialog, unlike most destructive actions elsewhere in Prep; unpinned runs are cleared after 30 days, so pinning is the only way to keep one past that window.
+- **Decided (D39, 2026-09-18):** the retention-only **Pin is retired** — “pin” means carry forward everywhere. A run that reached a sheet is kept by it; any other clears after 30 days and says when. `IS-336`.
+- **Also settled in lane 5 (2026-09-18):** Delete can be undone for a few seconds (`IS-344`); Re-open works for Names (`IS-343`, #693).
 
 **Built today** (9)
 
@@ -2634,7 +2671,14 @@ _Today:_ GenerationHistory
 | PR-155 | Generation History: inline error on any fetch/pin/unpin/delete failure | GM | `GenerationHistory.jsx:35,41,67,75,100-102` | boxed |
 | PR-156 | Generation History refetches live when a run starts or finishes anywhere on the page | GM | `GenerationHistory.jsx:37-46`, `pages/CampaignPlanning.jsx:892,898` | driven by a page-level `historyVersion` counter, not its own polling |
 
-**Also shown or reached here** (3): IS-263 (TABLE-1), PR-015 (PREP-2), PR-113 (PREP-2)
+**Planned** (2)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-336 | Generation history’s retention-only Pin is retired. A run that reached a sheet is kept by the sheet; any other run clears after 30 days, and says when | GM | #659 lane 5 (D39) | in a sheet; clears in N days |
+| IS-344 | Deleting a history row can be undone for a few seconds, instead of today’s delete with no confirmation (`PR-153`) | GM | #659 lane 5 | deleted, with Undo |
+
+**Also shown or reached here** (5): IS-263 (TABLE-1), IS-332 (PREP-1), IS-343 (PREP-2), PR-015 (PREP-2), PR-113 (PREP-2)
 
 ## WIKI — the campaign's book
 
@@ -3309,7 +3353,7 @@ _Today:_ QuestLog, plot threads in Prep; #593 quests
 | IS-153 | Open rumours listed on the quest article | member | #654 | — |
 | IS-155 | Confirm or deny a rumour | GM | #654 | confirmed / denied · also: CAMP-20 |
 
-**Also shown or reached here** (8): IS-025 (WIKI-2), PR-020 (PREP-2), PR-069 (PREP-2), PR-070 (PREP-2), PR-073 (PREP-2), PR-079 (PREP-2), PR-085 (PREP-2), SE-007 (SESS-2)
+**Also shown or reached here** (9): IS-025 (WIKI-2), IS-345 (PREP-2), PR-020 (PREP-2), PR-069 (PREP-2), PR-070 (PREP-2), PR-073 (PREP-2), PR-079 (PREP-2), PR-085 (PREP-2), SE-007 (SESS-2)
 
 <a id="wiki-14"></a>
 ### WIKI-14 · Handouts
@@ -4316,12 +4360,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 327 | 327 |
+| IS | 345 | 345 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1596** | **1596** |
+| **Total** | **1614** | **1614** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

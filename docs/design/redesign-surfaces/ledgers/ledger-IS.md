@@ -402,7 +402,7 @@ Scope read:
 
 | Ref | Feature: what a person sees or does | Who | Today | States & variants | Surface |
 |---|---|---|---|---|---|
-| IS-259 | Decide whether Beat Planner survives as a leaf under Session Prep, or is removed, now redundant with Session Prep's notes editor | GM | #534 (remaining; #374/#305) | not started, waiting on v4.5.0 UX direction | PREP-2 |
+| IS-259 | Decide whether Beat Planner survives as a leaf under Session Prep, or is removed, now redundant with Session Prep's notes editor | GM | #534 (remaining; #374/#305) | decided in lane 5: folds into the sheet’s Beats section, one editor and one unsaved guard | PREP-2 |
 | IS-260 | Recording panel's SSE stream opens on every GM session-page view, not gated by status; revisit if a deployment grows | GM | #534 (remaining; #386) | negligible at self-hosted scale today | TABLE-4 |
 
 ### #237 — Epic: The Shelf Listens (speculative, deferred to backlog)
@@ -546,6 +546,24 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-325 | The shelf is a canvas that may be wider than the screen. Scrolling sideways across it is a supported way to get more room; the board scrolls within itself so the bar, the spotlight and the aside stay where they are; and dragging a card past the right edge grows the board to hold it | GM | #659 lane 4 review (D37); today positions are clamped only at zero, cards past a narrower screen spill beyond the board’s border, and it is the whole page that scrolls | fits the screen; wider than the screen, scrolled; a card dragged past the edge; a phone (D34, where the board is not shown at all) | TABLE-1 |
 | IS-326 | Cards off to either side of the visible board are marked at that edge, with how many, so a card is never silently out of sight in the middle of a session | GM | #659 lane 4 review (D37); today nothing indicates a card exists beyond the visible width | nothing off-screen; cards off to the right; cards off both sides | TABLE-1 |
 | IS-327 | “See the whole board” — an optional overview that scales the canvas down to fit, for orientation, and returns to 1:1 afterwards. Never the default, so cards stay readable at a glance | GM | #659 lane 4 review (D37) | 1:1 (the default); the overview; returning to where you were | TABLE-1 |
+| IS-328 | The plan: the prep sheet’s own section under Beats, drafted by the session-prep generator from everything above it — where we left it, what I want, the beats, open quests and the wiki — as strong start, scenes, secrets & clues, NPCs and loose ends. Replaces the generator’s place as a palette tool | GM | #659 lane 5 (D38) | not drafted yet; drafting, with elapsed time; drafted; redrafted | PREP-1 |
+| IS-329 | The plan says when the beats or what-I-want changed after it was drafted, with Redraft beside it — never redrafts on its own, because the GM may have edited it | GM | #659 lane 5 (D38) | current; out of date | PREP-1 |
+| IS-330 | Each part of the plan can go to the shelf on its own — a scene, a secret, an NPC — rather than the whole sheet as one card | GM | #659 lane 5 (D38) | per part: not shelved / on the shelf | PREP-1 + TABLE-1 |
+| IS-331 | “What I want from this session” is kept with the session. Today it steers one generation and is thrown away (`PR-025`) | GM | #659 lane 5 (D39) | empty; written | PREP-1 |
+| IS-332 | Anything put into the sheet is kept with that session for good: the sheet is the record, not a 30-day history with pins | GM | #659 lane 5 (D39) | kept; removed from the sheet (returns to history) | PREP-1 + PREP-3 |
+| IS-333 | Pin an item on the sheet and it rides forward onto every later session’s sheet until unpinned; the sheets it covered keep it. The same interval model the shelf already uses (`ShelfPin`, #254), and one pin shared with the item’s shelf card if it has one | GM | #659 lane 5 (D39) | not pinned; pinned; unpinned (span closed) | PREP-1 + TABLE-1 |
+| IS-334 | “Carried forward” at the top of each sheet: the pinned items from earlier sessions, each with where it was pinned and Unpin | GM | #659 lane 5 (D39) | none; some | PREP-1 |
+| IS-335 | A past session’s sheet shows a pinned item’s span — “Pinned, Sessions 12–15” — once it has been unpinned | GM | #659 lane 5 (D39) | still carried; span closed | PREP-1 |
+| IS-336 | Generation history’s retention-only Pin is retired. A run that reached a sheet is kept by the sheet; any other run clears after 30 days, and says when | GM | #659 lane 5 (D39) | in a sheet; clears in N days | PREP-3 |
+| IS-337 | The sheet saves itself, keeping the conflict protection the beat notes have today (`PR-066`), with the state in the sheet’s header: saved, saving, could not save (the text stays and it retries), changed elsewhere | GM | #659 lane 5 (D40) | saved; saving; could not save; changed elsewhere | PREP-1 |
+| IS-338 | On a phone, the same sheet in one column, with the tools behind a Tools button that opens them as a sheet over the page | GM | #659 lane 5 (D42) | sheet; tools open | PREP-1 + PREP-2 |
+| IS-339 | The sheet’s Shelf section lists the session’s cards grouped by scene, with New scene, rename and Pair a Foundry map there, and Open the board to arrange them in Table mode | GM | #659 lane 5 (D43) | grouped; an empty scene; unfiled cards | PREP-1 + TABLE-1 |
+| IS-340 | “Improv” (was “At the table”): read-aloud, random tables, loot parcels and the rumour mill, which moves here from Quests and keeps Add as plot thread | GM | #659 lane 5 (D44) | — | PREP-2 |
+| IS-341 | Add to shelf from any tool goes to this sheet’s session, into a scene if you pick one. The separate session picker (`PR-143`) goes | GM | #659 lane 5 | no scene; into a scene | PREP-2 + TABLE-1 |
+| IS-342 | “Suggest a title” beside a recurring session’s name on its sheet, replacing the Series Titles tool | GM | #659 lane 5 | recurring only; suggestions; titled | PREP-1 |
+| IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — | PREP-2 + PREP-3 |
+| IS-344 | Deleting a history row can be undone for a few seconds, instead of today’s delete with no confirmation (`PR-153`) | GM | #659 lane 5 | deleted, with Undo | PREP-3 |
+| IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — | PREP-2 + CAMP-6 + WIKI-13 |
 
 ## Surfaces found
 

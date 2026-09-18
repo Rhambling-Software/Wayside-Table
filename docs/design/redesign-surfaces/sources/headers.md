@@ -739,6 +739,8 @@
 - **Decided (D35, 2026-09-18):** recording can be started and stopped **from inside Table mode**, not only via the link to the session page. `IS-323`.
 - **Decided (D36, 2026-09-18):** a reveal target appears **only when it can work** — no Discord configured, no Discord option. `IS-324`.
 - **Decided (D37, 2026-09-18):** the shelf stays **freeform**, and the board is a **canvas that may be wider than the screen**: sideways scrolling is a supported way to get more room, the board scrolls within itself so the bar and spotlight stay put, a card dragged past the edge grows the board, and cards off to either side are marked at the edge. “See the whole board” is an optional overview, not the default — 1:1 stays the default so nothing shrinks and nothing moves. Positions are already screen-independent pixels, so this is a layout change, not a data one. `IS-325`–`IS-327`.
+- **Decided (D39, 2026-09-18):** a card’s pin and its prep-sheet item’s pin are **one pin** — pinning either carries both forward. `IS-333`.
+- **Decided (D43, 2026-09-18):** scenes are built in the prep sheet’s Shelf section; this board is where their cards are arranged. `IS-339`.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
@@ -791,6 +793,13 @@
 - **Opens:** confirm dialog (discard unsaved prep notes); links out to the Session Shelf (TABLE-1) and to whichever session was just prepped/shelved; the tool palette (PREP-2) and Generation History (PREP-3).
 - **Watch for:** Design A's brief folds the separate Beat Planner into this screen's "Beats" section, but today Beat Planner is still a fully independent palette entry with its own duplicate unsaved-notes guard (see PREP-2); the blocked-state wording is intentionally soft, not a bare denial.
 - **Decided (D33, 2026-09-17):** a scene is **built here** and switched in Table mode (#689). #235’s premise was bundling cards into named scenes *during prep*, and that half was never built — today a scene cannot exist before it has cards, so there is nothing to fill. `IS-318`, `IS-319`.
+- **Decided (D38, 2026-09-18):** the session-prep generator becomes **“The plan”**, the sheet’s own section under Beats: drafted from everything above it, redrafted only on request, marked when the beats change after drafting, and each part can go to the shelf alone. `IS-328`–`IS-330`.
+- **Decided (D39, 2026-09-18):** the sheet **keeps everything in it, for good** — What I want, the plan, every inserted result. **Pin means carry forward:** a pinned item rides onto each later sheet until unpinned, and the sheets it covered keep it, using the shelf’s `ShelfPin` interval (#254) with one pin shared by an item and its card. `IS-331`–`IS-335`.
+- **Decided (D40, 2026-09-18):** the sheet **saves itself**, keeping `PR-066`’s conflict protection, with saved / saving / could not save / changed elsewhere in its header. Replaces Save (`PR-063`, `PR-064`). `IS-337`.
+- **Proposed (D41, 2026-09-18):** a **campaign-wide planning page** for what is not one session’s — sessions ahead, what is carried forward, the scene library and its Foundry maps, the arcs, work kept for no session yet. Drawn in lane 5 to be judged; rows follow the decision.
+- **Decided (D42, 2026-09-18):** on a phone, **the same sheet in one column**, tools behind a Tools button. No reduced surface: nothing here is a desk activity. `IS-338`.
+- **Decided (D43, 2026-09-18):** scenes are built in the sheet’s **Shelf section**, which groups the session’s cards by scene; arranging them stays in Table mode. `IS-339`.
+- **Also settled in lane 5 (2026-09-18):** Beat Planner folds into Beats — one editor, one unsaved guard (`IS-259`, #534); “Suggest a title” replaces the Series Titles tool on a recurring session’s sheet (`IS-342`).
 
 ### PREP-2
 - **Who:** GM only.
@@ -801,6 +810,9 @@
 - **Opens:** confirm-delete dialogs (an arc, a plot thread); the wiki-article picker and result actions (save as article / append to entry, opening draft review, WIKI-9); the generic "Add to shelf" session picker (TABLE-1); a new wiki article (WIKI-8).
 - **Watch for:** "At the Table" here is a false cognate with the live in-session TABLE-* surfaces — these three tools are pre-session generators whose only route onto the table is "Add to shelf"; the Names tool skips the shared run pipeline entirely (no async mode, no shelf action, and its Generation History "Re-open" opens a blank sheet instead of the clicked run); the Arc Board can only reorder by moving an item up, never down.
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
+- **Decided (D42, 2026-09-18):** on a phone the tools open as a sheet over the page, from a Tools button. `IS-338`.
+- **Decided (D44, 2026-09-18):** “At the table” is renamed **“Improv”**, and the rumour mill moves into it, keeping Add as plot thread. `IS-340`.
+- **Also settled in lane 5 (2026-09-18):** every result can be inserted into the sheet; Add to shelf targets this sheet’s session, with no picker (`IS-341`); Names joins the shared pipeline (`IS-343`, #693); the arc and quest drawers show what is open, and full editing lives with the arcs and the quest log (`IS-345`).
 
 ### PREP-3
 - **Who:** GM only.
@@ -810,6 +822,8 @@
 - **States to mock:** empty ("No generations yet."); the tool filter only once ≥1 tool has produced a run; per-row status badges (Pending/Ready/Failed) and pin marker; inline error on any fetch/pin/unpin/delete failure; live refetch when a run starts or finishes anywhere on the page.
 - **Opens:** "Re-open" hands a row back to the page, switching tools and reseeding that tool's inputs (PREP-2); nothing else — Pin/Delete/Filter all act in place.
 - **Watch for:** "Delete" has no confirm dialog, unlike most destructive actions elsewhere in Prep; unpinned runs are cleared after 30 days, so pinning is the only way to keep one past that window.
+- **Decided (D39, 2026-09-18):** the retention-only **Pin is retired** — “pin” means carry forward everywhere. A run that reached a sheet is kept by it; any other clears after 30 days and says when. `IS-336`.
+- **Also settled in lane 5 (2026-09-18):** Delete can be undone for a few seconds (`IS-344`); Re-open works for Names (`IS-343`, #693).
 
 ### WIKI-1
 - **Who:** every member; in Design A the GM also sees a "Waiting for you" preview of suggested updates and the wiki health fold.
