@@ -605,6 +605,7 @@
 - **In Design A:** not drawn; nothing is placed on it yet — introduced by #5/#6, no feature exists today.
 - **States to mock:** connection fields unset vs. set (server URL, API key, system selector); the stored API key is write-only and never returned by the API once set; "Test connection" pass vs. fail with an actionable error message.
 - **Opens:** nothing defined yet.
+- **Decided (D33, 2026-09-17):** a scene can be **paired with a Foundry map**, in both directions (#689): switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map. This is the argument that made scenes an entity rather than a string, and it is what #16’s speculative Phase 4 hooks attach to. `IS-321`.
 
 ### CAMP-17
 - **Who:** GM can Export; Archive and Delete are owner-only.
@@ -733,6 +734,7 @@
 - **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
+- **Decided (D33, 2026-09-17):** scenes become **first-class, campaign-scoped and reusable across sessions** (#689). Today a scene is the free-text `shelf_cards.scene` tag and has no rename, no delete and no existence without a card; `IS-318`–`IS-321` are what it becomes. The bar here is where a scene is *switched*; `PREP-1` is where it is *built*. #235’s guardrails hold regardless — filtering hides and never moves, and a swap restores the exact layout.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
@@ -781,6 +783,7 @@
 - **States to mock:** page loading; page error (no retry); GM-only blocked state, deliberately friendlier than a bare "GM access only" since this page is often reached via a shared link; silent name-prefetch in progress; prefetch-failed banner; confirm-discard when switching session with unsaved beat notes.
 - **Opens:** confirm dialog (discard unsaved prep notes); links out to the Session Shelf (TABLE-1) and to whichever session was just prepped/shelved; the tool palette (PREP-2) and Generation History (PREP-3).
 - **Watch for:** Design A's brief folds the separate Beat Planner into this screen's "Beats" section, but today Beat Planner is still a fully independent palette entry with its own duplicate unsaved-notes guard (see PREP-2); the blocked-state wording is intentionally soft, not a bare denial.
+- **Decided (D33, 2026-09-17):** a scene is **built here** and switched in Table mode (#689). #235’s premise was bundling cards into named scenes *during prep*, and that half was never built — today a scene cannot exist before it has cards, so there is nothing to fill. `IS-318`, `IS-319`.
 
 ### PREP-2
 - **Who:** GM only.

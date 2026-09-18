@@ -107,6 +107,7 @@ All twelve are recorded here with the rest.
 | D30 | **Three note panels on one page** — session notes, My Notes (private), GM Notes (public) — each with its own badge and its own editor, while #593 settled a single audience model for the whole product. | **One notes panel with an audience switch.** It is the same act with a different reader. Drawn in lane 3 and settled on review, 2026-09-17. | SESS-7 |
 | D31 | **Event corrections live only in a browser tab.** Strikes, rewrites, relabels and emphasis are held in local state until Regenerate is pressed; a reload discards them silently, with the leave-page guard as the only net. A GM correcting a long transcript can lose the lot to a stray refresh. | **Keep the batch model, persist the pending corrections.** Regenerating once rather than eight times is right; “pending” should not mean “in this tab”. Needs a server change, so it is a new row rather than only a drawing. | SESS-4 |
 | D32 | **The session Talk tab (`SESS-6`) reuses CAMP-19/20’s thread model**, which lane 6 owns and has not designed yet. | **Deferred to lane 6.** Drawing a thread here would pre-empt the lane that owns it, and being consistent with it is the whole point of the row. | SESS-6 |
+| D33 | **A scene is a free-text tag on a card, and cannot be renamed, emptied or reused.** `shelf_cards.scene` is a nullable `Text` column with no scene table — a scene exists exactly as long as some card carries the string, so renaming one means retyping it on every card and having two scenes in the bar while you do. It was a good simplification for “swap the context in one tap” (#244) and it cannot carry what comes next. | **Scenes become first-class, campaign-scoped and reusable across sessions** (#689). An empty scene is legal, because #235’s premise was bundling *during prep* and today a scene with no cards does not exist. Rename and delete become operations. The deciding argument is Foundry: a scene must be able to hold a **paired map id**, in both directions, and a per-session string cannot. #235’s guardrails are kept exactly — filtering hides and never moves, positions survive a swap. | TABLE-1, PREP-1, CAMP-16 |
 
 ## Surface index
 
@@ -153,7 +154,7 @@ All twelve are recorded here with the rest.
 | [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 3 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
 | [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 5 | 3 |
-| [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 4 | 0 |
+| [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 5 | 0 |
 | [CAMP-17](#camp-17) | Settings: Archive, export, clone & delete | 8 | 0 | 4 | 3 |
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
@@ -165,12 +166,12 @@ All twelve are recorded here with the rest.
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 5 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 15 | 22 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 17 | 24 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 0 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 3 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 0 |
-| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 0 | 1 |
+| [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 1 | 2 |
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 98 | 0 | 5 | 19 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 0 | 3 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
@@ -1611,8 +1612,9 @@ _Today:_ new (#5, #6)
 - **In Design A:** not drawn; nothing is placed on it yet — introduced by #5/#6, no feature exists today.
 - **States to mock:** connection fields unset vs. set (server URL, API key, system selector); the stored API key is write-only and never returned by the API once set; "Test connection" pass vs. fail with an actionable error message.
 - **Opens:** nothing defined yet.
+- **Decided (D33, 2026-09-17):** a scene can be **paired with a Foundry map**, in both directions (#689): switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map. This is the argument that made scenes an entity rather than a string, and it is what #16’s speculative Phase 4 hooks attach to. `IS-321`.
 
-**Planned** (4)
+**Planned** (5)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1620,6 +1622,7 @@ _Today:_ new (#5, #6)
 | IS-269 | GM sets and clears the stored Foundry API key (never returned by the API) | GM | #5 | — |
 | IS-270 | "Test connection" action in campaign Foundry settings | GM | #6 | — |
 | IS-271 | Clear pass/fail result with an actionable error message | GM | #6 | pass / fail |
+| IS-321 | A scene can be paired with a Foundry map, in both directions: switching the map in Foundry brings up that scene’s cards, and opening the scene in Quest Board loads the map | GM | #689 (D33); gives #16’s speculative Phase 4 hooks (`IS-266`, `IS-267`) something on the Quest Board side to attach to; depends on #5/#6’s connection | unpaired; paired; the paired map missing from Foundry; Foundry not connected at all · also: TABLE-1 |
 
 <a id="camp-17"></a>
 ### CAMP-17 · Settings: Archive, export, clone & delete
@@ -2109,6 +2112,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 - **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
+- **Decided (D33, 2026-09-17):** scenes become **first-class, campaign-scoped and reusable across sessions** (#689). Today a scene is the free-text `shelf_cards.scene` tag and has no rename, no delete and no existence without a card; `IS-318`–`IS-321` are what it becomes. The bar here is where a scene is *switched*; `PREP-1` is where it is *built*. #235’s guardrails hold regardless — filtering hides and never moves, and a swap restores the exact layout.
 
 **Built today** (86)
 
@@ -2201,7 +2205,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | TB-096 | Flavour-only preview | GM | `generationPreview.js:119` |  |
 | TB-097 | Unrecognised output shape falls back to the first list-shaped field (bulleted), else any plain string fields, so an unknown generator tool still shows something rather than a blank card | GM | `generationPreview.js:121-129` |  |
 
-**Planned** (15)
+**Planned** (17)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2220,8 +2224,10 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-265 | Hands-free voice spotlight, e.g. "show me the harbormaster" — stretch goal (speculative) | GM | #237 | — |
 | IS-266 | Trigger a Foundry macro when a session is marked "started" (speculative) | GM | #16 | — |
 | IS-267 | Pull active Foundry scene/combat state into the session dashboard (speculative) | GM | #16 | — · also: SESS-2 |
+| IS-318 | A scene is a thing, not a tag: campaign-scoped, named, and reusable across sessions, so the docks are the same docks in March and in July. Rename and delete are ordinary operations rather than retyping a string on every card | GM | #689 (D33); today `shelf_cards.scene` is a nullable Text column with no scene table — a scene exists only while some card carries the string (#244) | a scene with cards; an empty scene; a renamed scene; a deleted scene whose cards survive without one · also: PREP-1 |
+| IS-320 | Switching a scene never moves a card. Filtering hides, positions are untouched, the stage keeps what it is showing, and the number keys walk the visible set — the guardrails the tag implementation earned, which any scene model must keep | GM | #235 (“spatial layout is sacred”, unanimous in the brainstorm); implemented in #244 and not to be regressed by #689 | swap and swap back restoring the exact layout; a staged card surviving a swap; Ctrl-K from another scene |
 
-**Also shown or reached here** (22): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
+**Also shown or reached here** (24): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
 <a id="table-2"></a>
 ### TABLE-2 · Table mode: player face
@@ -2383,6 +2389,7 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 - **States to mock:** page loading; page error (no retry); GM-only blocked state, deliberately friendlier than a bare "GM access only" since this page is often reached via a shared link; silent name-prefetch in progress; prefetch-failed banner; confirm-discard when switching session with unsaved beat notes.
 - **Opens:** confirm dialog (discard unsaved prep notes); links out to the Session Shelf (TABLE-1) and to whichever session was just prepped/shelved; the tool palette (PREP-2) and Generation History (PREP-3).
 - **Watch for:** Design A's brief folds the separate Beat Planner into this screen's "Beats" section, but today Beat Planner is still a fully independent palette entry with its own duplicate unsaved-notes guard (see PREP-2); the blocked-state wording is intentionally soft, not a bare denial.
+- **Decided (D33, 2026-09-17):** a scene is **built here** and switched in Table mode (#689). #235’s premise was bundling cards into named scenes *during prep*, and that half was never built — today a scene cannot exist before it has cards, so there is nothing to fill. `IS-318`, `IS-319`.
 
 **Built today** (53)
 
@@ -2442,7 +2449,13 @@ _Today:_ `/campaigns/:id/planning` (CampaignPlanning)
 | SE-003 | "Prep this session" quick link | GM | `SessionDetail.jsx:1766-1773` | carries the session id into the picker · also: SESS-2 |
 | TB-086 | Prep-page "Session Shelf" header link — the entry point from Prep into the shelf | GM | `CampaignPlanning.jsx:1050-1057` | shown only when an eligible upcoming/in-progress session exists; hidden on phone · also: TABLE-1 |
 
-**Also shown or reached here** (1): CA-145 (CAMP-2)
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-319 | A scene can be built before it has anything in it — named during prep and filled later, which is what “bundle cards into scenes during prep” meant and what a derived tag cannot do | GM | #689 (D33); #235’s original premise, half-built by #244 | empty and waiting; partly filled; carried into the session’s board · also: TABLE-1 |
+
+**Also shown or reached here** (2): CA-145 (CAMP-2), IS-318 (TABLE-1)
 
 <a id="prep-2"></a>
 ### PREP-2 · Prep tools (the margin's drawers)
@@ -4282,12 +4295,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 317 | 317 |
+| IS | 321 | 321 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1586** | **1586** |
+| **Total** | **1590** | **1590** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.
