@@ -119,6 +119,11 @@ All twelve are recorded here with the rest.
 | D42 | **Design A calls Prep desktop only; today a phone gets the tools in a dropdown** (`PR-011`) and the header links hidden. | **The same sheet in one column on a phone, with the tools behind a Tools button.** It is a document, so a phone costs little. Unlike Table mode (D34) there is no reduced surface: nothing on the sheet is a desk activity. | PREP-1, PREP-2 |
 | D43 | **D33 makes scenes things you build in prep, and does not say where.** The sheet’s Shelf section in Design A is a flat list, and the board where cards are arranged is in Table mode. | **Scenes are built in the sheet’s Shelf section**, which groups the session’s cards by scene, with New scene (empty is fine), rename and Pair a Foundry map. Arranging cards stays in Table mode, which is open before the session starts. | PREP-1, TABLE-1 |
 | D44 | **“At the table” names a Prep drawer and a mode of the app.** The drawer holds improv aids made before play; Table mode is play (`PR-114`). | **The drawer is called “Improv”.** It holds read-aloud, random tables, loot and the rumour mill, which moves in from Quests and keeps Add as plot thread. | PREP-2 |
+| D45 | **Where a player reads what a campaign is.** `CAMP-9` says every member reads the campaign’s name, system and description, but lane 2 gave players no Settings entry at all — so today’s one reading place is behind a door they cannot open. | **On This week, not in Settings.** A member reads the name, system and description where they already are; Settings stays the GM’s cupboard, as lane 2 drew it. Drawn in the lane 2 backfill. | CAMP-1, CAMP-9 |
+| D46 | **Starting a campaign has outgrown three buttons.** New, Import and Join are mutually exclusive panels that open in place on Home, and two more ways to start are planned: from a template (`IS-222`) and a one-shot preset (`IS-223`). | **A New campaign page that opens on a choice** — blank, from a template, a one-shot, or import a file. Join stays a small form on Home, because joining someone else’s game is a different act; a pasted invite link in it takes the invite landing’s path, so the outcomes read the same both ways. | HOME-2, HOME-3, HOME-1 |
+| D47 | **Storyline is four things.** A generated story in chapters the GM can edit, milestones on a timeline, a “journal” of everyone’s session notes, and a Wiki tab with a suggested-updates row. A campaign timeline merging wiki events with sessions is planned (`IS-094`). The settled look drew only one line per session. | **Two parts: the story and the timeline.** The story is chapters, generated, edited by the GM. The timeline is sessions, milestones and wiki events, one line each, filterable; milestones become entries on it. The journal goes — each session’s notes live on the session (D30) — and the wiki pieces go to the wiki. | CAMP-6 |
+| D48 | **Notification settings do not exist yet** (#655): four categories, three channels, a per-campaign mute and a weekly digest are planned (`IS-163`–`IS-169`), and today there are two toggles on Profile. | **A grid: a row per category, a switch per channel.** A channel appears only when it can work — email only if the instance can send mail, Discord DM only once the account is linked (D36’s rule). In-app is always on: the bell is the record. The digest is an email option; per-campaign mutes are listed below. | HOME-6, HOME-5 |
+| D49 | **Plan & billing is catalogued as later** (#642), with the slot price only a working figure and the AI unit undecided. | **Drawn now, provisional — the owner may change it on seeing it.** Placeholder prices: **$4 a month per campaign slot**, no AI included; AI credits **$1 for 60**; an hour of transcription and summary is **60 credits**, and the other AI features cost fewer. Within #642: slots sit on the owner’s plan, there is no free tier, and a self-hosted instance shows no billing at all. | HOME-7, SH-4 |
 
 ## Surface index
 
@@ -126,7 +131,7 @@ All twelve are recorded here with the rest.
 |---|---|---:|---:|---:|---:|
 | [PUB-1](#pub-1) | Sign in | 9 | 0 | 0 | 2 |
 | [PUB-2](#pub-2) | Sign-in failed | 4 | 0 | 0 | 0 |
-| [PUB-3](#pub-3) | Invite landing / join a campaign | 12 | 0 | 1 | 0 |
+| [PUB-3](#pub-3) | Invite landing / join a campaign | 12 | 0 | 1 | 1 |
 | [PUB-4](#pub-4) | Public analytics share | 10 | 0 | 0 | 0 |
 | [PUB-5](#pub-5) | Help: index and guides | 29 | 0 | 0 | 3 |
 | [PUB-6](#pub-6) | Rules content licences and notices | 1 | 1 | 1 | 5 |
@@ -137,28 +142,28 @@ All twelve are recorded here with the rest.
 | [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 4 |
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 1 |
-| [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 1 |
+| [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 2 |
 | [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
-| [SH-7](#sh-7) | Shared patterns | 6 | 0 | 6 | 18 |
+| [SH-7](#sh-7) | Shared patterns | 6 | 0 | 9 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 2 | 0 |
 | [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 6 | 0 |
-| [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 2 |
-| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 2 | 0 |
-| [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 0 | 0 |
-| [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 0 | 1 |
-| [HOME-5](#home-5) | Profile | 42 | 0 | 1 | 1 |
-| [HOME-6](#home-6) | Notification settings | 0 | 0 | 5 | 2 |
-| [HOME-7](#home-7) | Plan & billing | 0 | 0 | 3 | 1 |
-| [CAMP-1](#camp-1) | This week | 7 | 0 | 1 | 14 |
-| [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 0 | 2 |
+| [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 3 |
+| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 3 | 0 |
+| [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
+| [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 1 | 1 |
+| [HOME-5](#home-5) | Profile | 42 | 0 | 2 | 1 |
+| [HOME-6](#home-6) | Notification settings | 0 | 0 | 6 | 2 |
+| [HOME-7](#home-7) | Plan & billing | 0 | 0 | 7 | 1 |
+| [CAMP-1](#camp-1) | This week | 7 | 0 | 2 | 14 |
+| [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 0 | 3 |
 | [CAMP-3](#camp-3) | New / edit session (schedule, propose times, title suggestions) | 19 | 0 | 0 | 9 |
-| [CAMP-4](#camp-4) | Recurring series | 11 | 0 | 0 | 4 |
+| [CAMP-4](#camp-4) | Recurring series | 11 | 0 | 1 | 4 |
 | [CAMP-5](#camp-5) | Highlights (campaign quotes) | 6 | 0 | 0 | 4 |
-| [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 1 | 10 |
+| [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 4 | 10 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
 | [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 7 | 2 |
-| [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 3 |
+| [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 4 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
 | [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 7 |
 | [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 0 | 4 |
@@ -171,16 +176,16 @@ All twelve are recorded here with the rest.
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 8 | 5 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 1 | 10 |
-| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 5 | 14 |
+| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 5 | 15 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 1 | 14 |
 | [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 17 | 16 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
-| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 5 |
+| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 6 |
 | [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 23 | 29 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
-| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 4 |
+| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 5 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
 | [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 14 | 5 |
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 30 |
@@ -315,6 +320,8 @@ _Today:_ `/join/:code`
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-196 | Standing-consent / data-processing statement at the join step, for a hosted table a stranger can join (speculative — not yet decided) | public | #642 (open question) | — |
+
+**Also shown or reached here** (1): IS-357 (HOME-3)
 
 <a id="pub-4"></a>
 ### PUB-4 · Public analytics share
@@ -617,6 +624,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 - **States to mock:** admin vs non-admin (Admin entry shown/hidden); theme toggle in light/dark, with its OS-derived initial state; private-browsing (toggle works but doesn't persist); with vs without the later Plan & billing entry.
 - **Opens:** Profile (HOME-5), Help (PUB-5), Admin (ADMIN-1 etc.), theme toggle (in place), Sign out (full-page logout to PUB-1), later Plan & billing (HOME-7).
 - **Watch for:** Sign out today is a plain anchor causing a full page reload, not an SPA transition; the phone home for these items beyond Profile/Help isn't yet decided in Design A.
+- **Decided (D49, 2026-09-18, provisional):** Plan & billing appears in the account menu **on a hosted instance only**. `IS-362`.
 
 **Built today** (8)
 
@@ -638,7 +646,7 @@ _Today:_ NavBar user cluster (Profile, Admin, theme, Sign out)
 | IS-190 | Plan & billing entry in the account menu | owner | #642 | — · also: HOME-7 |
 | IS-197 | Identity disc opens an account menu: Profile (with pronouns and notification settings), Help, Admin (admins only), Theme, Sign out, later Plan & billing | user | #656 (owner decision 2026-09-15) | — |
 
-**Also shown or reached here** (1): IS-293 (PUB-10)
+**Also shown or reached here** (2): IS-293 (PUB-10), IS-362 (HOME-7)
 
 <a id="sh-5"></a>
 ### SH-5 · Notifications panel (the bell)
@@ -704,6 +712,7 @@ _Today:_ across the app
 - **Opens:** confirmation dialogs, the BlockedState full-page view, inline error/retry controls — whichever the calling surface needs.
 - **Watch for:** today's generic error banner shows the raw exception message verbatim, reused by ~15 different handlers on one page alone; the in-app unsaved-changes prompt only fires on a pathname change, so any editor using query-param or hash-based tabs (e.g. a `#recording` anchor) won't trigger it.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
+- **Also settled (2026-09-18):** drawn as a **patterns sheet**. No toasts — confirmations and undo appear where the action happened (`IS-369`); errors in plain words with Try again, never the raw exception (`IS-370`); the unsaved-changes prompt also fires on tab and hash changes (`IS-371`).
 
 **Built today** (6)
 
@@ -716,7 +725,7 @@ _Today:_ across the app
 | SH-035 | Browser-level unsaved-changes guard: closing the tab, reloading, or typing a new URL while an edit is dirty shows the browser's own generic "Leave site?" dialog (text is not customizable) | user | `hooks/useUnsavedChangesWarning.jsx:37-52` | only armed once the page has been interacted with; never fires with nothing to lose |
 | SH-036 | In-app unsaved-changes prompt: any SPA navigation to a different page (nav bar click, Back button, programmatic `navigate()`) while an edit is dirty shows a custom confirm: "You have unsaved changes on this page. They will be lost if you leave. Leave anyway?" | user | `hooks/useUnsavedChangesWarning.jsx:72-121` | only triggers on a change of pathname — an in-page `?tab=` switch or a `#recording` anchor jump does not prompt |
 
-**Planned** (6)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -726,6 +735,9 @@ _Today:_ across the app
 | IS-294 | Screen-reader announcement when an async operation finishes (e.g. "summary finished processing"), instead of a silent swap | user | #367 | — |
 | IS-295 | Status never conveyed by colour alone — every status pill/badge carries an icon or text too | user | #367 | — |
 | IS-296 | Focus managed on modal open/close and on route change | user | #367 | — |
+| IS-369 | No toasts: confirmations and undo appear where the action happened | user | #659 lanes 1b/2c | — |
+| IS-370 | An error says what happened in plain words, with Try again — never the raw exception (today’s CA-003 banner) | user | #659 lanes 1b/2c | — |
+| IS-371 | The unsaved-changes prompt also fires on a tab or hash change, not only a change of page | user | #659 lanes 1b/2c | — |
 
 **Also shown or reached here** (18): IS-022 (WIKI-3), IS-047 (WIKI-7), IS-125 (WIKI-7), PR-067 (PREP-1), SE-032 (TABLE-4), SE-154 (SESS-4), SH-011 (PUB-7), SH-013 (PUB-7), SH-030 (PUB-7), SH-032 (PUB-1), TB-014 (TABLE-1), TB-023 (TABLE-1), TB-050 (TABLE-1), TB-051 (TABLE-1), TB-056 (TABLE-1), TB-065 (TABLE-1), TB-101 (TABLE-2), TB-104 (TABLE-2)
 
@@ -799,6 +811,7 @@ _Today:_ `/dashboard`, NeedsYou
 - **States to mock:** needs-you empty (section renders nothing, no "all caught up" message) vs. populated with a mix of badges (session in progress, vote, RSVP, transcript-to-review, suggested wiki updates); an unrecognised item type silently dropped; campaign list loading, error (raw red text), and empty ("No campaigns yet…"); an active-campaign card with/without the "Linked" pill, GM vs player role badge, with/without a live countdown; the "no active campaigns" helper line; planned post-session star+wish prompt (one-shot, no nagging).
 - **Opens:** each needs-you row links straight to its action (session/Table mode, vote, RSVP, transcript review, wiki suggestions); a campaign card opens that campaign; New/Import/Join open their own forms (HOME-2/HOME-3), mutually exclusive with each other.
 - **Watch for:** both the needs-you list and the campaign-list fetch fail invisibly today (no error shown, just nothing rendered) — the per-campaign countdown link is the only one-click path from Home to a specific upcoming session, worth not losing.
+- **Decided (D46, 2026-09-18):** New campaign is a page of its own; Join stays a small form here. Archived and binned campaigns fold at the foot of Home and are absent when there are none (`IS-367`).
 
 **Built today** (18)
 
@@ -832,7 +845,7 @@ _Today:_ `/dashboard`, NeedsYou
 | IS-213 | Post-session prompt: one star + one wish, via web banner (default) or bot DM if the campaign opts in | player | #122 | — · also: CAMP-1, EXT-4 |
 | IS-216 | One prompt only, no follow-up nagging | player | #122 | — |
 
-**Also shown or reached here** (2): IS-195 (CAMP-11), IS-308 (SH-6)
+**Also shown or reached here** (3): IS-195 (CAMP-11), IS-308 (SH-6), IS-367 (HOME-4)
 
 <a id="home-2"></a>
 ### HOME-2 · New campaign (create, start from a template, import a file)
@@ -846,6 +859,7 @@ _Today:_ Dashboard create/import forms
 - **States to mock:** game-system picker (loading, empty registry, registry pick with a "Linked" pill, free-text mode); new-campaign form inline error and "Creating…" busy state; import form busy "Importing…" (disabled until a file is chosen); import success panel with a pluralized unlinked-member-stub count; planned "start from a template" and a built-in "one-shot mode" preset (#125).
 - **Opens:** nothing — an inline form panel on Home, not a separate dialog.
 - **Watch for:** the game-system picker supports being fully disabled by its caller, but nothing on this form exercises that today — a dead capability worth deciding whether to keep.
+- **Decided (D46, 2026-09-18):** a **New campaign page that opens on a choice** — blank, from a template, a one-shot, or import a file. `IS-356`.
 
 **Built today** (6)
 
@@ -858,12 +872,13 @@ _Today:_ Dashboard create/import forms
 | SH-059 | Import form: explains the new-campaign/ownership/unlinked-stub consequences, `.zip` file picker (required) | user | `Dashboard.jsx:422-477` | inline error; "Importing..." busy/disabled submit, disabled until a file is chosen |
 | SH-060 | Import success panel: "Import successful: <name>", plus a pluralized count of unlinked member stubs to assign afterward | user | `Dashboard.jsx:432-442` |  |
 
-**Planned** (2)
+**Planned** (3)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-222 | "Start from a template" option on New campaign | user | #125 | — |
 | IS-223 | Built-in "one-shot mode" preset: single tentative session, trimmed reminders, no arcs | user | #125 | — |
+| IS-356 | A New campaign page that opens on a choice: blank, from a template, a one-shot, or import a file | user | #659 lanes 1b/2c (D46) | each choice; creating; created |
 
 <a id="home-3"></a>
 ### HOME-3 · Join with a code or invite link
@@ -877,6 +892,7 @@ _Today:_ Dashboard join form
 - **States to mock:** inline error; "Joining…" busy/disabled submit; outcome "joined" (campaign list re-fetched, form closes); outcome "requested" (GM-approval pending, notice names the campaign, no card added); outcome "already a member" (notice by name, no duplicate card).
 - **Opens:** nothing — inline form on Home.
 - **Watch for:** the field now accepts a full pasted invite link as well as a bare code, overlapping with the dedicated invite-landing flow (PUB-3) — the two entry points aren't unified.
+- **Decided (D46, 2026-09-18):** Join stays a small form on Home; **a pasted invite link takes the invite landing’s path** (PUB-3), so joined, requested and already-a-member read the same both ways. `IS-357`.
 
 **Built today** (4)
 
@@ -886,6 +902,12 @@ _Today:_ Dashboard join form
 | SH-056 | Join outcome "joined": campaign list is re-fetched (not spliced) and the form closes | user | `Dashboard.jsx:260-265` |  |
 | SH-057 | Join outcome "requested" (the campaign's GM approves new members): no card is added; a notice explains the join is pending and names the campaign | user | `Dashboard.jsx:266-271` |  |
 | SH-058 | Join outcome "already a member": notice says so by campaign name, no duplicate card | user | `Dashboard.jsx:272-274` |  |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-357 | A pasted invite link in Join takes the invite landing’s path, so joined, requested and already-a-member read the same both ways | user | #659 lanes 1b/2c (D46) | joined; requested; already a member · also: PUB-3 |
 
 <a id="home-4"></a>
 ### HOME-4 · Archived and deleted campaigns (restore)
@@ -898,6 +920,7 @@ _Today:_ Dashboard archived/trash sections
 - **In Design A:** not drawn.
 - **States to mock:** Archived Campaigns (dimmed cards, "Archived" badge, no countdown); Deleted Campaigns/trash section shown only when non-empty; a trash row with a live "Permanently deleted in Xd Yh" countdown vs. "Awaiting the next purge" once lapsed; Restore busy "Restoring…"; trash-section error message.
 - **Opens:** nothing — Restore is a direct inline action.
+- **Also settled (2026-09-18):** archived and binned campaigns **fold at the foot of Home** — “2 archived · 1 in the bin” — and the fold is absent when there are none. `IS-367`.
 
 **Built today** (5)
 
@@ -908,6 +931,12 @@ _Today:_ Dashboard archived/trash sections
 | SH-069 | Trash row: campaign name, and either "Permanently deleted in Xd Yh" or "Awaiting the next purge" once that countdown has lapsed | user | `Dashboard.jsx:543-554` |  |
 | SH-070 | Restore button per trashed campaign; "Restoring…" busy label, disabled while in flight; list re-fetched (not spliced) on success | owner | `Dashboard.jsx:210-225,555-562` |  |
 | SH-071 | Trash section error message | owner | `Dashboard.jsx:536` |  |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-367 | Archived and binned campaigns fold at the foot of Home, absent when there are none | user | #659 lanes 1b/2c | none; some archived; some in the bin · also: HOME-1 |
 
 **Also shown or reached here** (1): SH-066 (HOME-1)
 
@@ -923,6 +952,8 @@ _Today:_ `/profile`
 - **States to mock:** loading and empty states across the panels (no recurring availability, no absences, no manual account links, no calendar feed yet); the recap-email and calendar-invite toggles (both SMTP-gated, see HOME-6); save busy/success/error on each of the three independent save actions (profile fields, availability, absence); the delete-account dialog's three states (typed-name gate, ownership-blocked listing owned campaigns, generic error); Discord's three link states (verified / linked-but-unverified / not linked) plus the Matrix/manual-links list, empty or populated; the calendar feed's no-feed / generated (with copy confirmation) / regenerate-and-revoke confirm dialogs; the post-Discord-link success banner.
 - **Opens:** the delete-account dialog (typed-name confirm); regenerate/revoke confirm dialogs for the calendar feed.
 - **Watch for:** this page duplicates the shared app bar with its own "Back to Dashboard" header — no other in-scope page does that; the manual "Add link" form is hard-coded to Matrix only despite the underlying code supporting other platforms; the ownership-block panel is the only place account deletion's consequences are explained end-to-end.
+- **Also settled (2026-09-18):** **one page in sections** with D21’s sub-list — you, when you can play, notifications, connected accounts, calendar, your data and leaving — and its own duplicate header goes. `IS-366`.
+- **Decided (D48, 2026-09-18):** the two notification toggles here move into the notification grid (HOME-6).
 
 **Built today** (42)
 
@@ -971,11 +1002,12 @@ _Today:_ `/profile`
 | SH-166 | "Revoke" button, gated by a confirm dialog warning the subscribed URL stops working immediately | user | `Profile.jsx:144-162,840-847` |  |
 | SH-167 | Calendar feed inline error | user | `Profile.jsx:861` |  |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-229 | Player sets/changes/clears pronouns on Profile (free text, suggests she/her, he/him, they/them) | user | #653 | — |
+| IS-366 | Profile as one page in sections, with the sections in the Contents (D21); its own duplicate header goes | user | #659 lanes 1b/2c | — |
 
 **Also shown or reached here** (1): EX-039 (EXT-5)
 
@@ -991,8 +1023,9 @@ _Today:_ new (#655); today recap-email and calendar-invite opt-ins on Profile
 - **States to mock:** none built as a distinct surface today; planned: a per-category (Sessions, Discussions, Wiki, GM tasks) × per-channel (email, Discord DM, in-app) matrix; per-campaign mute; the existing recap-email opt-in carried over unchanged; weekly digest as a delivery option within a category, not its own toggle.
 - **Opens:** nothing yet.
 - **Watch for:** the old weekly-digest opt-in (#11) is explicitly absorbed as a delivery option inside this settings model — don't design it as a separate standalone toggle on Profile.
+- **Decided (D48, 2026-09-18):** **a grid** of category against channel; a channel appears only when it can work; in-app is always on; the digest is an email option; per-campaign mutes below. `IS-361`.
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1001,6 +1034,7 @@ _Today:_ new (#655); today recap-email and calendar-invite opt-ins on Profile
 | IS-165 | Mute notifications per campaign | user | #655 | — |
 | IS-166 | Existing recap-email opt-in carried over as a setting in the new model, unchanged on ship day | user | #655 | — |
 | IS-169 | Weekly digest as a delivery *option* within notification settings ("email me a weekly digest instead of each alert"), not its own opt-in column | user | #11, superseded/absorbed by #655; v5.4.0 | — |
+| IS-361 | Notification settings as a grid of category against channel; a channel appears only when it can work (email if the instance sends mail, Discord DM once linked); in-app always on | user | #659 lanes 1b/2c (D48) | no mail on this instance; Discord not linked; everything available |
 
 **Also shown or reached here** (2): SH-132 (HOME-5), SH-133 (HOME-5)
 
@@ -1016,14 +1050,19 @@ _Today:_ new (#642, later)
 - **States to mock:** none exist today; planned: plan page showing campaign slots; AI usage/allowance against the plan (hours or credits, pricing still unset); a downgrade dialog.
 - **Opens:** the downgrade dialog, when reducing slots.
 - **Watch for:** #642 is currently a design record, not a build — only these user-facing surfaces are catalogued; the entitlement/enforcement plumbing behind it has no UI of its own.
+- **Decided (D49, 2026-09-18, provisional):** drawn now with placeholder prices — **$4/month per campaign slot**, AI credits **$1 for 60**, **60 credits per hour** of transcription and summary, other AI features fewer. `IS-362`–`IS-365`.
 
-**Planned** (3)
+**Planned** (7)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-191 | Plan & billing page: a GM account plan showing campaign slots | owner | #642 | — |
 | IS-192 | AI usage/allowance shown against the plan (hours or credits, pricing still unset) | owner | #642 | — |
 | IS-194 | Downgrade dialog: owner picks which campaigns stay active when reducing slots | owner | #642 | dialog |
+| IS-362 | Plan & billing (provisional placeholders): $4 a month per campaign slot, no AI included; AI credits at $1 for 60; 60 credits per hour of transcription and summary; other AI features fewer. Hosted instances only | owner | #659 lanes 1b/2c (D49); #642 | no slots yet; slots in use; hosted only · also: SH-4 |
+| IS-363 | AI credits are the owner’s, shared by the campaigns they own, with each campaign’s use shown; a campaign on its own AI keys uses none | owner | #659 lanes 1b/2c (D49); #642 open question | — |
+| IS-364 | Buy credits, in blocks, from the plan page | owner | #659 lanes 1b/2c (D49) | buying; bought |
+| IS-365 | Low and out-of-credit states: out of credits, recording and summaries pause until more are added (#642’s /record start check) | owner | #659 lanes 1b/2c (D49); #642 | low; out · also: TABLE-4 |
 
 **Also shown or reached here** (1): IS-190 (SH-4)
 
@@ -1045,6 +1084,7 @@ _Today:_ parts of CampaignDetail and SessionDetail
 - **Decided (D17, 2026-09-16):** the session time is shown **once**, in the reader's own timezone, always with its abbreviation — not the campaign's zone and the reader's side by side. This supersedes `IS-003`, which is still listed below as the design record wrote it. A reconciling line ("the table calls this Monday's session") appears only when the reader's *day* differs from the campaign's.
 - **Decided (D20, 2026-09-16):** no explanatory callouts here. This is one of the most-opened pages in the app, so "shown in your timezone — change it in your profile", the `.ics` compatibility note (`SE-149`) and "change it any time before Monday" are all gone: each is read once and is clutter on every visit after. A statement that changes whether someone acts — "anything you raise here is anonymous" on the safety card — stays.
 - **Also from lane 2 (#659):** nine rows drawn on this page sat on SESS-2 alone until 2026-09-16 — the RSVP control, its counter, its roster and the whole Add-to-Calendar panel — and now sit here too, so This week can be drawn from its own rows. A brand-new campaign's empty state must not name a day: nothing is scheduled, so "what needs doing before Monday" names a Monday that does not exist.
+- **Decided (D45, 2026-09-18):** every member reads the campaign’s **name, system and description here**, rather than in Settings. `IS-355`.
 
 **Built today** (7)
 
@@ -1058,11 +1098,12 @@ _Today:_ parts of CampaignDetail and SessionDetail
 | CA-015 | Dismiss the checklist, per campaign, per device (localStorage) | GM | `FirstRunChecklist.jsx:90-97` | silently fails to persist under private-browsing/quota — reappears next visit with no error shown |
 | CA-243 | Two/three-column responsive layout: single column on phone; two columns ≥lg (info+members left rail, sessions+wiki main column); a third milestones/timeline rail appears ≥xl. Both side rails are `sticky` on desktop. | member | `CampaignDetail.jsx:1668,3340` | phone vs. desktop layout difference · also: CAMP-2, CAMP-6 |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-003 | Session times shown in the campaign's timezone and the viewer's, side by side | member | `shell.html:219-227` | — · also: SESS-1, SESS-2, SESS-3 |
+| IS-355 | This week shows every member the campaign’s name, system and description | member | #659 lanes 1b/2c (D45) | — · also: CAMP-9 |
 
 **Also shown or reached here** (14): IS-006 (SESS-2), IS-011 (SESS-2), IS-205 (TABLE-1), IS-213 (HOME-1), IS-231 (SESS-2), SE-006 (SESS-2), SE-017 (SESS-2), SE-025 (SESS-2), SE-026 (SESS-2), SE-027 (SESS-2), SE-147 (SESS-2), SE-148 (SESS-2), SE-149 (SESS-2), SE-150 (SESS-2)
 
@@ -1106,7 +1147,7 @@ _Today:_ CampaignDetail sessions panel, session search
 | CA-195 | Merge modal: target-session select (upcoming + completed, each labelled with status) | GM | `CampaignDetail.jsx:3581-3595` | required · also: SESS-7 |
 | CA-197 | Merge modal Save/Cancel + inline error | GM | `CampaignDetail.jsx:3612-3632,1477-1490` | busy "Saving…"; submit disabled until a target is chosen and content is non-empty |
 
-**Also shown or reached here** (2): CA-014 (CAMP-1), CA-243 (CAMP-1)
+**Also shown or reached here** (3): CA-014 (CAMP-1), CA-243 (CAMP-1), IS-368 (CAMP-4)
 
 <a id="camp-3"></a>
 ### CAMP-3 · New / edit session (schedule, propose times, title suggestions)
@@ -1159,6 +1200,7 @@ _Today:_ SeriesManager
 - **States to mock:** loading "Loading recurring series…"; empty state with a hint pointing at the new-session checkbox; a series summary (cadence, weekday, time, duration, end condition, inactive badge, title template); edit form busy "Saving…"; deactivate with an "Also cancel upcoming sessions" checkbox and a two-step confirm, busy "Deactivating…"; Detach only offered when a session actually has a `series_id`.
 - **Opens:** the series Edit form (time/duration/end mode/date-or-count/"Apply to" scope); the Deactivate confirm.
 - **Watch for:** the edit form's "Apply to" scope (future-unmaterialized vs. future-all-unmodified) carries real, easy-to-lose semantic weight; Detach's confirm text is explicit that the session "stays on the calendar but the series will no longer follow or update it" — worth keeping that clarity.
+- **Also settled (2026-09-18):** a series is managed **from the Sessions list and from any session in it** (“every other Monday · Manage the series”); Detach stays on the session. `IS-368`.
 
 **Built today** (11)
 
@@ -1175,6 +1217,12 @@ _Today:_ SeriesManager
 | CA-154 | Series "Edit": time, duration, end mode (+ date/count), and an "Apply to" scope (future-unmaterialized vs. future-all-unmodified) with explanatory copy | GM | `SeriesManager.jsx:204-322` | busy "Saving…" |
 | CA-155 | Series "Deactivate" with an "Also cancel upcoming sessions" checkbox, two-step confirm | GM | `SeriesManager.jsx:144-165,324-356` | busy "Deactivating…" |
 | SE-024 | GM: Detach from series | GM | `SessionDetail.jsx:1958-1966,1472-1481` | only when `series_id` is set; `confirm("Detach this session from its series? It stays on the calendar but the series will no longer follow or update it.")` · also: SESS-2 |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-368 | A recurring series is managed from the Sessions list and from any session in it | GM | #659 lanes 1b/2c | — · also: CAMP-2, SESS-2 |
 
 **Also shown or reached here** (4): CA-124 (CAMP-3), CA-131 (CAMP-3), CA-142 (CAMP-3), CA-214 (CAMP-3)
 
@@ -1217,6 +1265,7 @@ _Today:_ wiki front page's narrative, CampaignDetail milestones and timeline, #5
 - **Opens:** the new-milestone form; milestone inline edit; delete confirm ("Delete this milestone?"); "Review" leads to WIKI-10, "Open wiki" to WIKI-1.
 - **Watch for:** in the tab bar only "Campaign Journal" is a real (in-page) tab — "Wiki" is styled identically but is actually a navigation link to a different route; a 404 on the storyline fetch is deliberately treated as "no story yet," while any other fetch failure is a real page error — don't collapse that distinction.
 - **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
+- **Decided (D47, 2026-09-18):** **the story and the timeline.** Milestones become timeline entries; the journal goes (notes live on each session, D30); the Wiki tab and suggested-updates row go to the wiki. `IS-358`–`IS-360`.
 
 **Built today** (21)
 
@@ -1244,11 +1293,14 @@ _Today:_ wiki front page's narrative, CampaignDetail milestones and timeline, #5
 | WK-025 | "Last updated" timestamp footer | member | `pages/CampaignStoryline.jsx:513-517` | only when `storyline.generated_at` set and not editing |
 | WK-028 | 404 on storyline fetch is treated as "no story yet", not an error | member | `pages/CampaignStoryline.jsx:142-146` | any other fetch failure still surfaces as the page error (WK-027) |
 
-**Planned** (1)
+**Planned** (4)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-094 | Campaign timeline merging every article's timeline items with session events, filterable by type or article | member | #593 | — |
+| IS-358 | Storyline in two parts: the story, in chapters, and the timeline — sessions, milestones and wiki events, one line each, filterable | member | #659 lanes 1b/2c (D47) | no story yet (three wordings); a story; the timeline filtered |
+| IS-359 | Milestones are entries on the timeline, added by the GM or generated, rather than a separate card list | member | #659 lanes 1b/2c (D47) | GM-added; generated (no edit) |
+| IS-360 | The journal leaves Storyline: each session’s notes live on the session (D30), and the Wiki tab and suggested-updates row go to the wiki | member | #659 lanes 1b/2c (D47) | — · also: SESS-7 |
 
 **Also shown or reached here** (10): API-001 (WIKI-2), CA-243 (CAMP-1), IS-228 (WIKI-3), IS-345 (PREP-2), PR-048 (PREP-4), SE-098 (SESS-3), WK-013 (WIKI-6), WK-014 (WIKI-6), WK-015 (WIKI-6), WK-018 (WIKI-6)
 
@@ -1360,6 +1412,7 @@ _Today:_ CampaignDetail edit form
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 - **Decided (D22, 2026-09-17):** leaving a settings section with unsaved edits **asks first**. This applies to all nine sections. `SH-036`'s in-app prompt already does exactly this, but only on a change of *pathname* — so it is the reason `IS-310` matters: nine sections built as tabs of one page would silently lose an edit, and the guard that exists would never fire.
 - **Decided (D21, 2026-09-17):** the **Contents opens into the nine**, the shape a wiki article’s headings already use — it says where you are without your having to read the page. Each section keeps its own address (`IS-310`), which is what makes D22 possible at all. On a phone the same sub-list arrives inside the Contents sheet, and a section also carries a “‹ Settings” back bar, because there is no rail on screen to go back through.
+- **Decided (D45, 2026-09-18):** the name, system and description are **read on This week**; Settings stays GM-only in the Contents. `IS-355`.
 
 **Built today** (16)
 
@@ -1390,7 +1443,7 @@ _Today:_ CampaignDetail edit form
 | IS-215 | Campaign setting: feedback attribution, attributed vs anonymous | GM/owner | #122 | — |
 | IS-310 | Each settings section has its own address — listed under Settings in the Contents, reachable from the index, and linkable on its own — so Back works and one section can be sent to someone. It also makes SH-036's unsaved-changes prompt fire, which only triggers on a change of *pathname*: nine sections as tabs of one page would silently lose an edit (open question: a Contents sub-list, a back bar, or both) | GM/owner | #656 `IS-199` stops at "labelled sections"; #659 lane 2b scoping | sub-list in the Contents / back bar / both; phone, where there is no rail at all · also: SH-3 |
 
-**Also shown or reached here** (3): CA-011 (CAMP-1), CA-062 (CAMP-3), CA-063 (CAMP-3)
+**Also shown or reached here** (4): CA-011 (CAMP-1), CA-062 (CAMP-3), CA-063 (CAMP-3), IS-355 (CAMP-1)
 
 <a id="camp-10"></a>
 ### CAMP-10 · Settings: Invites & joining
@@ -1874,7 +1927,7 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | IS-210 | "Flag a concern to the GM" from the session page, anonymous free text | member | #121 | — · also: CAMP-18 |
 | IS-231 | Pronoun shown in the "Are you in?" roster | member | #653 | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 
-**Also shown or reached here** (14): CA-146 (CAMP-2), IS-003 (CAMP-1), IS-156 (WIKI-3), IS-267 (TABLE-1), SE-003 (PREP-1), SE-005 (TABLE-2), SE-011 (CAMP-3), SE-023 (SESS-1), SE-024 (CAMP-4), SE-114 (SESS-1), SE-116 (SESS-1), SE-132 (SESS-7), SH-043 (HOME-1), SH-065 (HOME-1)
+**Also shown or reached here** (15): CA-146 (CAMP-2), IS-003 (CAMP-1), IS-156 (WIKI-3), IS-267 (TABLE-1), IS-368 (CAMP-4), SE-003 (PREP-1), SE-005 (TABLE-2), SE-011 (CAMP-3), SE-023 (SESS-1), SE-024 (CAMP-4), SE-114 (SESS-1), SE-116 (SESS-1), SE-132 (SESS-7), SH-043 (HOME-1), SH-065 (HOME-1)
 
 <a id="sess-3"></a>
 ### SESS-3 · Session: after (reading view)
@@ -2105,7 +2158,7 @@ _Today:_ SessionDetail notes panels
 |---|---|---|---|---|
 | IS-316 | One notes panel with an audience switch, replacing the three separate panels (session notes, private “My Notes”, public “GM Notes”). The same act with a different reader, using #593’s single audience model rather than a fourth bespoke one | member / GM | #659 lane 3 scoping (D30, provisional); today `SESS-7` has three panels, three editors and three badges | private; shared with the table; GM-only — and the switch absent for a player, who has only two of the three |
 
-**Also shown or reached here** (5): CA-149 (CAMP-2), CA-184 (CAMP-6), CA-194 (CAMP-2), CA-195 (CAMP-2), PR-030 (PREP-1)
+**Also shown or reached here** (6): CA-149 (CAMP-2), CA-184 (CAMP-6), CA-194 (CAMP-2), CA-195 (CAMP-2), IS-360 (CAMP-6), PR-030 (PREP-1)
 
 ## TABLE — during play
 
@@ -2369,7 +2422,7 @@ _Today:_ RecordingPanel; recording source (#542)
 | IS-015 | Recording panel: a recording-source selector (Discord voice / this device's microphone / an uploaded file) | GM | `CONCEPTS.md:614-623`; #542 | Discord-only today; source choice is new |
 | IS-260 | Recording panel's SSE stream opens on every GM session-page view, not gated by status; revisit if a deployment grows | GM | #534 (remaining; #386) | negligible at self-hosted scale today |
 
-**Also shown or reached here** (4): IS-306 (SH-6), IS-323 (TABLE-1), SH-007 (SESS-2), TB-008 (TABLE-1)
+**Also shown or reached here** (5): IS-306 (SH-6), IS-323 (TABLE-1), IS-365 (HOME-7), SH-007 (SESS-2), TB-008 (TABLE-1)
 
 <a id="table-5"></a>
 ### TABLE-5 · End-of-session sweep
@@ -4396,12 +4449,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 354 | 354 |
+| IS | 371 | 371 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1623** | **1623** |
+| **Total** | **1640** | **1640** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

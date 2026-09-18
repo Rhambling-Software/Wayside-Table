@@ -139,6 +139,7 @@
       </div>
       <ul class="toc">
         ${item('members', 'Profile')}
+        ${o && o.billing ? item('owner', 'Plan & billing') : ''}
         ${item('help', 'Help')}
         ${o.admin ? item('settings', 'Admin') : ''}
       </ul>
@@ -242,6 +243,7 @@
       </div>
       <ul class="menu__list">
         ${item('members', 'Profile')}
+        ${o && o.billing ? item('owner', 'Plan & billing') : ''}
         ${item('help', 'Help')}
         ${o.admin ? item('settings', 'Admin') : ''}
       </ul>

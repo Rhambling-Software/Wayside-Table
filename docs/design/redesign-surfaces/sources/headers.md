@@ -124,6 +124,7 @@
 - **States to mock:** admin vs non-admin (Admin entry shown/hidden); theme toggle in light/dark, with its OS-derived initial state; private-browsing (toggle works but doesn't persist); with vs without the later Plan & billing entry.
 - **Opens:** Profile (HOME-5), Help (PUB-5), Admin (ADMIN-1 etc.), theme toggle (in place), Sign out (full-page logout to PUB-1), later Plan & billing (HOME-7).
 - **Watch for:** Sign out today is a plain anchor causing a full page reload, not an SPA transition; the phone home for these items beyond Profile/Help isn't yet decided in Design A.
+- **Decided (D49, 2026-09-18, provisional):** Plan & billing appears in the account menu **on a hosted instance only**. `IS-362`.
 
 ### SH-5
 - **Who:** every signed-in user.
@@ -153,6 +154,7 @@
 - **Opens:** confirmation dialogs, the BlockedState full-page view, inline error/retry controls — whichever the calling surface needs.
 - **Watch for:** today's generic error banner shows the raw exception message verbatim, reused by ~15 different handlers on one page alone; the in-app unsaved-changes prompt only fires on a pathname change, so any editor using query-param or hash-based tabs (e.g. a `#recording` anchor) won't trigger it.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
+- **Also settled (2026-09-18):** drawn as a **patterns sheet**. No toasts — confirmations and undo appear where the action happened (`IS-369`); errors in plain words with Try again, never the raw exception (`IS-370`); the unsaved-changes prompt also fires on tab and hash changes (`IS-371`).
 
 ### SH-8
 - **Who:** every campaign member sees the banners; the paired action is gated (owner: Make GM, Accept/Decline/Cancel offer; GM: Fix the channel ID; owner/admin: Restore).
@@ -182,6 +184,7 @@
 - **States to mock:** needs-you empty (section renders nothing, no "all caught up" message) vs. populated with a mix of badges (session in progress, vote, RSVP, transcript-to-review, suggested wiki updates); an unrecognised item type silently dropped; campaign list loading, error (raw red text), and empty ("No campaigns yet…"); an active-campaign card with/without the "Linked" pill, GM vs player role badge, with/without a live countdown; the "no active campaigns" helper line; planned post-session star+wish prompt (one-shot, no nagging).
 - **Opens:** each needs-you row links straight to its action (session/Table mode, vote, RSVP, transcript review, wiki suggestions); a campaign card opens that campaign; New/Import/Join open their own forms (HOME-2/HOME-3), mutually exclusive with each other.
 - **Watch for:** both the needs-you list and the campaign-list fetch fail invisibly today (no error shown, just nothing rendered) — the per-campaign countdown link is the only one-click path from Home to a specific upcoming session, worth not losing.
+- **Decided (D46, 2026-09-18):** New campaign is a page of its own; Join stays a small form here. Archived and binned campaigns fold at the foot of Home and are absent when there are none (`IS-367`).
 
 ### HOME-2
 - **Who:** any signed-in user; creating or importing a campaign makes that user its GM.
@@ -191,6 +194,7 @@
 - **States to mock:** game-system picker (loading, empty registry, registry pick with a "Linked" pill, free-text mode); new-campaign form inline error and "Creating…" busy state; import form busy "Importing…" (disabled until a file is chosen); import success panel with a pluralized unlinked-member-stub count; planned "start from a template" and a built-in "one-shot mode" preset (#125).
 - **Opens:** nothing — an inline form panel on Home, not a separate dialog.
 - **Watch for:** the game-system picker supports being fully disabled by its caller, but nothing on this form exercises that today — a dead capability worth deciding whether to keep.
+- **Decided (D46, 2026-09-18):** a **New campaign page that opens on a choice** — blank, from a template, a one-shot, or import a file. `IS-356`.
 
 ### HOME-3
 - **Who:** any signed-in user.
@@ -200,6 +204,7 @@
 - **States to mock:** inline error; "Joining…" busy/disabled submit; outcome "joined" (campaign list re-fetched, form closes); outcome "requested" (GM-approval pending, notice names the campaign, no card added); outcome "already a member" (notice by name, no duplicate card).
 - **Opens:** nothing — inline form on Home.
 - **Watch for:** the field now accepts a full pasted invite link as well as a bare code, overlapping with the dedicated invite-landing flow (PUB-3) — the two entry points aren't unified.
+- **Decided (D46, 2026-09-18):** Join stays a small form on Home; **a pasted invite link takes the invite landing’s path** (PUB-3), so joined, requested and already-a-member read the same both ways. `IS-357`.
 
 ### HOME-4
 - **Who:** any signed-in user can see archived/trashed campaigns they belong to; only the owner can restore a trashed one.
@@ -208,6 +213,7 @@
 - **In Design A:** not drawn.
 - **States to mock:** Archived Campaigns (dimmed cards, "Archived" badge, no countdown); Deleted Campaigns/trash section shown only when non-empty; a trash row with a live "Permanently deleted in Xd Yh" countdown vs. "Awaiting the next purge" once lapsed; Restore busy "Restoring…"; trash-section error message.
 - **Opens:** nothing — Restore is a direct inline action.
+- **Also settled (2026-09-18):** archived and binned campaigns **fold at the foot of Home** — “2 archived · 1 in the bin” — and the fold is absent when there are none. `IS-367`.
 
 ### HOME-5
 - **Who:** every signed-in user; the "download your data" export block only shows for a GM, and the delete-account ownership-block only triggers for an owner.
@@ -217,6 +223,8 @@
 - **States to mock:** loading and empty states across the panels (no recurring availability, no absences, no manual account links, no calendar feed yet); the recap-email and calendar-invite toggles (both SMTP-gated, see HOME-6); save busy/success/error on each of the three independent save actions (profile fields, availability, absence); the delete-account dialog's three states (typed-name gate, ownership-blocked listing owned campaigns, generic error); Discord's three link states (verified / linked-but-unverified / not linked) plus the Matrix/manual-links list, empty or populated; the calendar feed's no-feed / generated (with copy confirmation) / regenerate-and-revoke confirm dialogs; the post-Discord-link success banner.
 - **Opens:** the delete-account dialog (typed-name confirm); regenerate/revoke confirm dialogs for the calendar feed.
 - **Watch for:** this page duplicates the shared app bar with its own "Back to Dashboard" header — no other in-scope page does that; the manual "Add link" form is hard-coded to Matrix only despite the underlying code supporting other platforms; the ownership-block panel is the only place account deletion's consequences are explained end-to-end.
+- **Also settled (2026-09-18):** **one page in sections** with D21’s sub-list — you, when you can play, notifications, connected accounts, calendar, your data and leaving — and its own duplicate header goes. `IS-366`.
+- **Decided (D48, 2026-09-18):** the two notification toggles here move into the notification grid (HOME-6).
 
 ### HOME-6
 - **Who:** every signed-in user.
@@ -226,6 +234,7 @@
 - **States to mock:** none built as a distinct surface today; planned: a per-category (Sessions, Discussions, Wiki, GM tasks) × per-channel (email, Discord DM, in-app) matrix; per-campaign mute; the existing recap-email opt-in carried over unchanged; weekly digest as a delivery option within a category, not its own toggle.
 - **Opens:** nothing yet.
 - **Watch for:** the old weekly-digest opt-in (#11) is explicitly absorbed as a delivery option inside this settings model — don't design it as a separate standalone toggle on Profile.
+- **Decided (D48, 2026-09-18):** **a grid** of category against channel; a channel appears only when it can work; in-app is always on; the digest is an email option; per-campaign mutes below. `IS-361`.
 
 ### HOME-7
 - **Who:** the campaign owner (GM-account plan holder).
@@ -235,6 +244,7 @@
 - **States to mock:** none exist today; planned: plan page showing campaign slots; AI usage/allowance against the plan (hours or credits, pricing still unset); a downgrade dialog.
 - **Opens:** the downgrade dialog, when reducing slots.
 - **Watch for:** #642 is currently a design record, not a build — only these user-facing surfaces are catalogued; the entitlement/enforcement plumbing behind it has no UI of its own.
+- **Decided (D49, 2026-09-18, provisional):** drawn now with placeholder prices — **$4/month per campaign slot**, AI credits **$1 for 60**, **60 credits per hour** of transcription and summary, other AI features fewer. `IS-362`–`IS-365`.
 
 ### ADMIN-1
 - **Who:** instance admins only; non-admins are silently redirected away.
@@ -458,6 +468,7 @@
 - **Decided (D17, 2026-09-16):** the session time is shown **once**, in the reader's own timezone, always with its abbreviation — not the campaign's zone and the reader's side by side. This supersedes `IS-003`, which is still listed below as the design record wrote it. A reconciling line ("the table calls this Monday's session") appears only when the reader's *day* differs from the campaign's.
 - **Decided (D20, 2026-09-16):** no explanatory callouts here. This is one of the most-opened pages in the app, so "shown in your timezone — change it in your profile", the `.ics` compatibility note (`SE-149`) and "change it any time before Monday" are all gone: each is read once and is clutter on every visit after. A statement that changes whether someone acts — "anything you raise here is anonymous" on the safety card — stays.
 - **Also from lane 2 (#659):** nine rows drawn on this page sat on SESS-2 alone until 2026-09-16 — the RSVP control, its counter, its roster and the whole Add-to-Calendar panel — and now sit here too, so This week can be drawn from its own rows. A brand-new campaign's empty state must not name a day: nothing is scheduled, so "what needs doing before Monday" names a Monday that does not exist.
+- **Decided (D45, 2026-09-18):** every member reads the campaign’s **name, system and description here**, rather than in Settings. `IS-355`.
 
 ### CAMP-2
 - **Who:** every member reads the list and searches; New Session, End session, Undo complete, Reuse, Merge notes and Reinstate are GM-only, and the Cancelled tab itself is GM-only.
@@ -486,6 +497,7 @@
 - **States to mock:** loading "Loading recurring series…"; empty state with a hint pointing at the new-session checkbox; a series summary (cadence, weekday, time, duration, end condition, inactive badge, title template); edit form busy "Saving…"; deactivate with an "Also cancel upcoming sessions" checkbox and a two-step confirm, busy "Deactivating…"; Detach only offered when a session actually has a `series_id`.
 - **Opens:** the series Edit form (time/duration/end mode/date-or-count/"Apply to" scope); the Deactivate confirm.
 - **Watch for:** the edit form's "Apply to" scope (future-unmaterialized vs. future-all-unmodified) carries real, easy-to-lose semantic weight; Detach's confirm text is explicit that the session "stays on the calendar but the series will no longer follow or update it" — worth keeping that clarity.
+- **Also settled (2026-09-18):** a series is managed **from the Sessions list and from any session in it** (“every other Monday · Manage the series”); Detach stays on the session. `IS-368`.
 
 ### CAMP-5
 - **Who:** every member reads it; there are no edit controls here at all (GMs add/approve quotes from a session's Highlights panel, SESS-3/SESS-4).
@@ -505,6 +517,7 @@
 - **Opens:** the new-milestone form; milestone inline edit; delete confirm ("Delete this milestone?"); "Review" leads to WIKI-10, "Open wiki" to WIKI-1.
 - **Watch for:** in the tab bar only "Campaign Journal" is a real (in-page) tab — "Wiki" is styled identically but is actually a navigation link to a different route; a 404 on the storyline fetch is deliberately treated as "no story yet," while any other fetch failure is a real page error — don't collapse that distinction.
 - **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
+- **Decided (D47, 2026-09-18):** **the story and the timeline.** Milestones become timeline entries; the journal goes (notes live on each session, D30); the Wiki tab and suggested-updates row go to the wiki. `IS-358`–`IS-360`.
 
 ### CAMP-7
 - **Who:** every member reads the stat cards and member table; only the GM manages the public share link.
@@ -536,6 +549,7 @@
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 - **Decided (D22, 2026-09-17):** leaving a settings section with unsaved edits **asks first**. This applies to all nine sections. `SH-036`'s in-app prompt already does exactly this, but only on a change of *pathname* — so it is the reason `IS-310` matters: nine sections built as tabs of one page would silently lose an edit, and the guard that exists would never fire.
 - **Decided (D21, 2026-09-17):** the **Contents opens into the nine**, the shape a wiki article’s headings already use — it says where you are without your having to read the page. Each section keeps its own address (`IS-310`), which is what makes D22 possible at all. On a phone the same sub-list arrives inside the Contents sheet, and a section also carries a “‹ Settings” back bar, because there is no rail on screen to go back through.
+- **Decided (D45, 2026-09-18):** the name, system and description are **read on This week**; Settings stays GM-only in the Contents. `IS-355`.
 
 ### CAMP-10
 - **Who:** GM or owner manage invite links and the approval toggle; there is no player-facing view of this surface.
