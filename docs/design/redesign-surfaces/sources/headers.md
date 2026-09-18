@@ -735,6 +735,9 @@
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 - **Decided (D33, 2026-09-17):** scenes become **first-class, campaign-scoped and reusable across sessions** (#689). Today a scene is the free-text `shelf_cards.scene` tag and has no rename, no delete and no existence without a card; `IS-318`–`IS-321` are what it becomes. The bar here is where a scene is *switched*; `PREP-1` is where it is *built*. #235’s guardrails hold regardless — filtering hides and never moves, and a swap restores the exact layout.
+- **Decided (D34, 2026-09-18):** desktop-first, with a reduced phone surface carrying **spotlight, reveal, recording and the sweep** — not the freeform board. `TB-070`’s six hidden controls get a designed replacement rather than nothing. `IS-322`.
+- **Decided (D35, 2026-09-18):** recording can be started and stopped **from inside Table mode**, not only via the link to the session page. `IS-323`.
+- **Decided (D36, 2026-09-18):** a reveal target appears **only when it can work** — no Discord configured, no Discord option. `IS-324`.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
@@ -755,6 +758,7 @@
 - **Opens:** nothing — no controls of its own by design.
 - **Watch for:** #127 has no committed build even if greenlit next — treat it as fully out of scope for this mock, not a smaller version of a real feature.
 - **Decided (D7, 2026-09-15):** no voice, video or text chat surface unless #127's research says go; if it does, it gets its own.
+- **Decided (D36, 2026-09-18):** once paired, the shared screen is a reveal target; unpaired, it is absent from the reveal modal rather than offered and refused. Drawn in lane 4 as its three states only — pairing, paired, disconnected.
 
 ### TABLE-4
 - **Who:** GM only, via the web dashboard — not visible in Discord itself.
@@ -765,6 +769,7 @@
 - **Opens:** nothing — all controls are inline, no dialogs.
 - **Watch for:** this panel has no lifecycle gate at all — Start/Stop stay live even on a completed or cancelled session (SESS-5), with only the copy changing; its SSE stream opens on every GM session-page view regardless of status, flagged as worth revisiting only if a deployment grows, not urgent today.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
+- **Decided (D35, 2026-09-18):** **both places.** Start and stop in Table mode, where the GM is; the full panel stays on the session page. D10’s gate (confirmed or in progress only) applies to both.
 
 ### TABLE-5
 - **Who:** GM only.
@@ -774,6 +779,7 @@
 - **States to mock:** empty "Nothing on the shelf."; each row offering Promote to wiki (success "✓ Draft created — Review →", an inline 422, or other errors bubbling to the page level), Carry forward ("Carried ✓", stays on the live board), and Discard ("Discarded ✓", removed from the live board immediately); a per-row busy/disabled state while an action is in flight.
 - **Opens:** the "Review →" link out to the wiki draft-review page after a promote.
 - **Watch for:** the row list is a snapshot taken when the panel opens — a row keeps showing its outcome even as the live board changes underneath it; "Promote to wiki" hands off to a separate draft-review flow rather than completing inline, so its own success state is just a link out, not a finished action.
+- **Decided (D34, 2026-09-18):** the sweep **comes to the phone.** It was desktop-only purely because its button was one of `TB-070`’s six hidden header controls — and packing up after a session is plausibly exactly when a GM is holding a phone.
 
 ### PREP-1
 - **Who:** GM only; a non-GM who reaches the URL gets a dedicated blocked state (PR-007).

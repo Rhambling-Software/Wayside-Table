@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — at the table</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 4 of 8</span>
+      <h1>At the table</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Table mode is where Quest Board earns its keep: the GM&rsquo;s shelf of cards during play, what the
+    players see when something is shown to them, a screen the whole table can read, the recording, and the sweep at
+    the end that decides what was worth keeping. <b>153 features across five surfaces</b> &mdash; and
+    <code>TABLE-1</code> alone is 101 of them, the largest surface in the catalogue.</p>
+  <p class="intro"><b>Desktop-first for the GM, deliberately</b> (D34). The desk is where a GM is meant to be. A phone
+    gets a real reduced surface for when the laptop has died or is needed for something else &mdash; not a squashed
+    board.</p>
+  <p class="intro">Same campaign. Session 14 is in progress: Dana is running it, four of five are here, and the bot
+    has been recording for an hour and forty-two minutes.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#t1">TABLE-1 The GM&rsquo;s shelf</a>
+    <a href="#scenes">Scenes (D33)</a>
+    <a href="#t1phone">The GM on a phone</a>
+    <a href="#t2">TABLE-2 The players&rsquo; view</a>
+    <a href="#t3">TABLE-3 The shared screen</a>
+    <a href="#t4">TABLE-4 Recording</a>
+    <a href="#t5">TABLE-5 The sweep</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>One thing to confirm</h3>
+    <div class="ask">
+      <p><b>The settled look drew the shelf as a grid; the product is a freeform board.</b> <code>look.html</code> lays
+        the cards out with a reflowing CSS grid. The product is an absolutely-positioned board the GM drags and resizes,
+        with positions that persist (<code>TB-019</code>&ndash;<code>TB-022</code>), and #235 made that placement sacred
+        &mdash; unanimously. This lane draws the <b>freeform board</b>, because every written requirement says so and
+        <code>look.html</code> was deciding colour, type and shape rather than how cards behave. <b>Worth your word</b>,
+        because a rebuild that follows the look page literally would quietly break the one guardrail the shelf was built
+        around.</p>
+    </div>
+
+    <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D33 &mdash; scenes are things</b>, campaign-wide and reusable, with a Foundry map they can be paired with in
+        both directions (#689). Kettlebridge is drawn <i>empty</i>, built in prep for later &mdash; the state that could
+        not exist when a scene was only the cards that happened to carry a word.</li>
+      <li><b>D34 &mdash; desktop-first, with a real phone surface.</b> Spotlight, reveal, recording and the sweep; not
+        the board.</li>
+      <li><b>D35 &mdash; recording in both places.</b> Start and stop in the bar; the full panel on the session page.
+        <code>look.html</code> already put Stop in the bar, so the settled look agreed before anyone asked.</li>
+      <li><b>D36 &mdash; a reveal target appears only when it can work.</b></li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering it caught</h3>
+    <p class="screen__cap">Six, plus one I caught while writing it.</p>
+    <ol class="prose">
+      <li><b>The phone bar said &ldquo;recording&rdquo; with a red icon and no word.</b> The desktop bar says
+        <i>Recording</i>; I dropped the word on the phone to save room. That is the exact fault the render check first
+        caught in lane 2 &mdash; <i>recording told from not-recording by colour alone, in the place it matters most</i>
+        &mdash; reintroduced two lanes later.</li>
+      <li><b>The shared screen sized its type to the page, not to itself.</b> Its font sizes used <code>vw</code>, so a
+        TV drawn at a third of the page was still sized for all of it: the title wrapped, one screen grew taller than
+        16:9, and the lost-contact bar covered the last word. Now in container units, which is also what a real TV of
+        any size needs.</li>
+      <li><b>A lone shared-screen still stood 850 pixels tall,</b> because a single item fills a whole grid row. The
+        three states now sit side by side, which is the comparison anyone reviewing them wants anyway.</li>
+      <li><b>A card footer broke mid-phrase</b> &mdash; &ldquo;Handout &middot; On / the table&rdquo;, with
+        &ldquo;&middot; carried&rdquo; stranded on a line of its own.</li>
+      <li><b>&ldquo;Keep in the wiki&rdquo; wrapped onto two lines</b> in the phone sweep.</li>
+      <li><b>One speaker&rsquo;s time read &ldquo;41m of speech&rdquo; and the other three just &ldquo;28m&rdquo;.</b></li>
+    </ol>
+    <p class="prose" style="margin-top: var(--sp-3)"><b>And one caught before it rendered:</b> the phone surface said
+      <i>&ldquo;the board, scenes and card layout are on the desktop&rdquo;</i>. That is precisely what <b>D20</b>
+      forbids &mdash; a pointer elsewhere on a surface people open constantly, and D20 names Table mode outright.</p>
+
+    <h3 style="margin-top: var(--sp-6)">What this lane leaves for later</h3>
+    <p class="prose"><b>The scene model itself</b> (#689) is a design record, not a build: a migration, a
+      <code>scenes</code> table, and the Foundry pairing, which depends on #5 and #6 connecting to Foundry at all.
+      <b>Building a scene in prep</b> belongs to <code>PREP-1</code>, which is lane 5.</p>
+  </section>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, dot, appbar2, rail, footer, roster } = window.QBS;
+const QB = window.QB;
+
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* Table mode replaces the whole app: no Contents, no footer (D15), no live bar
+   (IS-309 -- the bar points here, so it has no business being here). */
+function tableFrame(inner) { return `<div class="app">${inner}</div>`; }
+/* The session page, for TABLE-4, which lives there (D35 keeps the full panel on
+   it). Same frame lane 3 used. */
+function appPage(o, doc) {
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Sessions</span><span>&rsaquo;</span><span>Session ${QB.next.n}</span>`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? `Session ${QB.next.n}` : crumb);
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${rail('session13', Object.assign({}, o, { parent: 'sessions', subHead: `Session ${QB.next.n}` }))}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const SECTIONS = [];
+
+/* ── The shared fiction for the table ─────────────────────────────────── */
+/* D33: scenes are things now, not tags. "Kettlebridge" was made in prep and has
+   nothing in it yet -- the state that could not exist under the old model,
+   where a scene was only ever the set of cards that happened to carry a word. */
+const SCENES = [
+  { id: 'road', name: 'The coast road', n: 3, map: 'Coast road — fog' },
+  { id: 'ferry', name: 'Sallow Reach ferry', n: 2, map: null },
+  { id: 'kettle', name: 'Kettlebridge', n: 0, map: 'Kettlebridge — assay yard', prep: true },
+];
+/* Cards on the board, with the positions the GM left them in. Freeform, not a
+   grid: TB-019 to TB-022 are an absolutely-positioned board, and #235 made the
+   GM's placement sacred. */
+const CARDS = [
+  { t: 'Odile Marsh', k: 'NPC', l: 'Tidewatch surveyor. Polite, thorough, writes everything down.', x: 2, y: 4, w: 30, s: 'road', on: false },
+  { t: 'The coast road', k: 'Place', l: 'Fog to the knee. A bell somewhere ahead.', x: 35, y: 2, w: 28, s: 'road', on: true },
+  { t: 'Surveyor’s warrant', k: 'Handout', l: 'Signed, sealed, and dated three weeks from now.', x: 67, y: 8, w: 30, s: 'road', on: true, carried: true },
+  { t: 'Blackfen adder', k: 'Creature', l: 'AC 19 · HP 45 · Perception +12 · poison, then patience.', x: 8, y: 52, w: 32, s: 'ferry', on: false },
+  { t: 'The ledger’s map', k: 'Handout', l: 'Twelve landings, none of them named.', x: 48, y: 50, w: 30, s: 'ferry', on: false },
+];
+const SPOT = 0;
+const cardsIn = sid => CARDS.filter(c => !sid || c.s === sid);
+
+/* ══ TABLE-1 · the GM's shelf ════════════════════════════════════════════ */
+/* The bar across the top. D35 puts recording here, where the GM is -- look.html
+   already drew it this way, so the settled look agrees. D2 puts the
+   flag-a-concern control in Table mode. */
+function tmBar(o) {
+  o = o || {};
+  const rec = o.rec !== false;
+  return `<div class="tm__bar">
+    ${rec ? `<span class="rec">${ic('record')}Recording</span><span class="clock">1:42:17</span>`
+          : `<span class="faint" style="font-size: var(--step--1)">Not recording</span>`}
+    <div class="tm__meta"><b>Session ${QB.next.n}</b><span>${esc(QB.campaign.name)} &middot; 4 of 5 here</span></div>
+    <span class="grow"></span>
+    <button type="button" class="btn btn--sm">${ic('search')} Find <kbd class="kbd">Ctrl K</kbd></button>
+    ${rec ? `<button type="button" class="btn btn--sm btn--stop">${ic('record')} Stop recording</button>`
+          : `<button type="button" class="btn btn--sm">${ic('record')} Start recording</button>`}
+    <button type="button" class="btn btn--sm">${ic('prep')} End of session&hellip;</button>
+    <button type="button" class="btn btn--sm">${ic('leave')} Leave the table</button>
+  </div>`;
+}
+
+/* D33's scene bar. The chips are scenes -- real ones, with a count, a rename and
+   a paired map -- and "Kettlebridge" has nothing in it yet because it was made
+   in prep for later tonight. */
+function sceneBar(active) {
+  return `<div class="sb" role="tablist" aria-label="Scenes">
+    <button type="button" class="sb__chip" role="tab" aria-selected="${!active}">Everything <span class="sb__n">${CARDS.length}</span></button>
+    ${SCENES.map(s => `<button type="button" class="sb__chip ${s.n === 0 ? 'sb__chip--empty' : ''}" role="tab" aria-selected="${active === s.id}">
+      ${s.map ? `<span class="sb__map" title="Paired with a Foundry map">${ic('map')}</span>` : ''}${esc(s.name)}
+      <span class="sb__n">${s.n === 0 ? 'empty' : s.n}</span></button>`).join('')}
+    <span class="grow"></span>
+    <button type="button" class="btn btn--ghost btn--sm">${ic('settings')} Scenes&hellip;</button>
+  </div>`;
+}
+
+/* The freeform board. Positions are the GM's and are never reflowed (#235,
+   IS-320) -- which is why this is absolute positioning and not look.html's
+   grid. Filtering to a scene hides the others; it does not move anything. */
+function board(sid) {
+  return `<div class="fb">${CARDS.map((c, i) => {
+    const hidden = sid && c.s !== sid;
+    return `<div class="fb__card tc ${c.on ? 'tc--on' : ''} ${i === SPOT ? 'tc--spot' : ''} ${hidden ? 'fb__card--hidden' : ''}"
+        style="left: ${c.x}%; top: ${c.y}%; width: ${c.w}%">
+      <span class="fb__grip" aria-hidden="true"></span>
+      <span class="tc__title">${esc(c.t)}</span>
+      <span class="tc__line">${esc(c.l)}</span>
+      <span class="tc__foot"><span class="tag ${c.on ? 'tag--on' : ''}">${c.k} &middot; ${c.on ? 'On the table' : 'Hidden'}</span>
+        ${c.carried ? '<span class="tag">Carried</span>' : ''}<span class="grow"></span>
+        <span class="fb__n">${i + 1}</span></span>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function spotlight() {
+  const c = CARDS[SPOT];
+  return `<div class="spot">
+    <span class="label">${ic('spotlight')} Spotlight <span class="faint">&middot; 1 of ${CARDS.length}</span></span>
+    <div class="spot__title">${esc(c.t)}</div>
+    <span class="tag">${c.k} &middot; Hidden from players</span>
+    <p class="spot__line">${esc(c.l)}</p>
+    <div class="spot__actions">
+      <button type="button" class="btn btn--primary btn--lg">${ic('reveal')} Reveal to table</button>
+      <button type="button" class="btn btn--lg">${ic('spotlight')} Next card</button>
+    </div>
+  </div>`;
+}
+
+function tableGM(o) {
+  o = o || {};
+  return `<div class="tm tablemode">
+    ${tmBar(o)}
+    <div class="tm__body"><div class="tm__grid">
+      <div>
+        <div class="coldopen"><span class="label">${ic('recap')} Previously on</span>
+          <p style="margin: 0">They came out of the Drowned Halls onto a shore none of them knew, with a ledger that should
+            not exist and ninety miles they cannot account for.</p>
+          <button type="button" class="btn btn--ghost btn--sm coldopen__x" aria-label="Hide for this session">${ic('close')}</button></div>
+        ${spotlight()}
+        <div class="sec__head" style="margin-top: var(--sp-5)"><h2>${ic('shelf')} Shelf</h2>
+          <span class="faint">${CARDS.length} cards &middot; ${CARDS.filter(c => c.on).length} on the table</span><span class="grow"></span>
+          <button type="button" class="btn btn--sm">${ic('add')} Add a card</button></div>
+        ${sceneBar(o.scene)}
+        ${board(o.scene)}
+      </div>
+      <aside class="stack">
+        <div class="shown"><span class="label">${ic('reveal')} Shown to the table</span>
+          <ul class="shown__list">${CARDS.filter(c => c.on).map(c => `<li><span>${esc(c.t)}</span>
+            <span class="faint">Players${o.discord === false ? '' : ' &middot; Discord'}</span>
+            <button type="button" class="linkish">Take it back</button></li>`).join('')}</ul></div>
+        <div><span class="label">${ic('note')} Quick note</span>
+          <textarea class="note" aria-label="Quick note">Ossian is going to try to buy the ferryman. Let him.</textarea>
+          <div class="row" style="margin-top: var(--sp-2)"><button type="button" class="btn btn--sm">Save at 1:42:17</button></div></div>
+        <button type="button" class="btn btn--block">${ic('safety')} Flag something quietly</button>
+      </aside>
+    </div></div>
+  </div>`;
+}
+
+/* D36. The targets are what this campaign can actually reach. */
+function revealModal(o) {
+  o = o || {};
+  return `<div class="panelbed panelbed--pad tmbed"><div class="modal modal--wide tm-modal">
+    <h3>${ic('reveal')} Show Odile Marsh to the table</h3>
+    <div class="form__row"><label class="form__lab" for="rv">What they see</label>
+      <textarea class="field" id="rv" rows="3">A Tidewatch surveyor in a good coat, with a ledger under her arm and a pencil she never puts down.</textarea>
+      <div class="form__hint">Only this. Her motives, her stat block and your notes stay on your side.</div></div>
+    <fieldset class="choices" style="margin-top: var(--sp-3)">
+      <legend class="form__lab">Show it on</legend>
+      <label class="choice choice--on"><input type="checkbox" checked><span class="choice__body"><span class="choice__t">Players&rsquo; screens</span><span class="choice__d">Everyone with Quest Board open at the table.</span></span></label>
+      ${o.discord ? `<label class="choice choice--on"><input type="checkbox" checked><span class="choice__body"><span class="choice__t">Discord</span><span class="choice__d">Posted in #amberwake.</span></span></label>` : ''}
+      ${o.screen ? `<label class="choice"><input type="checkbox"><span class="choice__body"><span class="choice__t">The shared screen</span><span class="choice__d">The TV, paired 40 minutes ago.</span></span></label>` : ''}
+    </fieldset>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Show it</button></div>
+  </div></div>`;
+}
+
+/* D33 / IS-318: rename is now an operation. Under the tag it was retyping a
+   word on every card and living with two scenes in the bar while you did. */
+function scenesPanel() {
+  return `<div class="panelbed panelbed--pad"><div class="modal modal--wide">
+    <h3>Scenes in this campaign</h3>
+    <p style="margin: 0" class="muted">A scene lasts beyond tonight. The docks are the docks next month too.</p>
+    <ul class="scn">
+      ${SCENES.map((s, i) => `<li class="scn__row">
+        <div class="scn__main"><input class="field" value="${esc(s.name)}" aria-label="Scene name">
+          <span class="scn__meta">${s.n === 0 ? 'Empty &mdash; made in prep' : `${s.n} card${s.n === 1 ? '' : 's'} tonight`}
+            &middot; ${s.map ? `${ic('map')} Paired with <b>${esc(s.map)}</b>` : `<button type="button" class="linkish">Pair a Foundry map</button>`}</span></div>
+        <button type="button" class="btn btn--ghost btn--sm">Delete</button>
+      </li>`).join('')}
+    </ul>
+    <button type="button" class="btn btn--ghost btn--sm" style="justify-self: start">${ic('add')} New scene</button>
+    <p class="form__hint">${ic('good')} Deleting a scene keeps its cards. They go back to &ldquo;Everything&rdquo;, where they
+      were before you filed them.</p>
+    <div class="modal__acts"><button type="button" class="btn btn--primary">Done</button></div>
+  </div></div>`;
+}
+
+/* ══ D34 · the GM on a phone ═════════════════════════════════════════════ */
+/* Not the board. The four things a GM does mid-session without a desk: move the
+   spotlight, show something, keep the recording running, and wind up at the
+   end. The board is reachable on a desktop and deliberately not here. */
+function tableGMPhone(o) {
+  o = o || {};
+  const c = CARDS[SPOT];
+  return `<div class="tm tablemode tmp">
+    <div class="tm__bar">
+      <span class="rec">${ic('record')}Recording</span><span class="clock" style="font-size: var(--step-1)">1:42:17</span>
+      <div class="tm__meta"><b>Session ${QB.next.n}</b><span>4 of 5 here</span></div>
+      <span class="grow"></span>
+      <button type="button" class="btn btn--sm">${ic('leave')}<span class="vh">Leave the table</span></button>
+    </div>
+    <div class="tm__body">
+      <div class="spot" style="padding: var(--sp-4)">
+        <span class="label">${ic('spotlight')} Spotlight &middot; 1 of ${CARDS.length}</span>
+        <div class="spot__title" style="font-size: var(--step-2)">${esc(c.t)}</div>
+        <p class="spot__line" style="font-size: var(--step-0)">${esc(c.l)}</p>
+        <div class="row-wrap">
+          <button type="button" class="btn btn--primary">${ic('reveal')} Show the table</button>
+          <button type="button" class="btn">${ic('spotlight')} Next</button>
+        </div>
+      </div>
+      <div><span class="label">Tonight&rsquo;s cards</span>
+        <ul class="plist">${CARDS.map((x, i) => `<li class="plist__row ${i === SPOT ? 'plist__row--on' : ''}">
+          <span class="plist__n">${i + 1}</span><span class="plist__t">${esc(x.t)}</span>
+          <span class="tag ${x.on ? 'tag--on' : ''}">${x.on ? 'Shown' : x.k}</span></li>`).join('')}</ul></div>
+      <div class="phone-acts">
+        <button type="button" class="btn btn--stop">${ic('record')} Stop recording</button>
+        <button type="button" class="btn">${ic('prep')} End of session&hellip;</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ══ TABLE-2 · the players' view ═════════════════════════════════════════ */
+/* Phone-primary, and Design A's model for the rest of the phone layout. Read
+   only, newest first. The stale banner keeps the last list on screen rather
+   than blanking it, so a dropped connection is never mistaken for "the GM has
+   not shown us anything". */
+function tablePlayer(o) {
+  o = o || {};
+  const shown = o.empty ? [] : CARDS.filter(c => c.on).reverse();
+  return `<div class="tm tablemode tmp">
+    <div class="tm__bar">
+      <span class="rec">${ic('live')}</span>
+      <div class="tm__meta"><b>Session ${QB.next.n}</b><span>Dana is recording</span></div>
+      <span class="grow"></span>
+      <button type="button" class="btn btn--sm">${ic('leave')} Leave</button>
+    </div>
+    ${o.stale ? `<div class="stale">${ic('warning')} Connection lost &mdash; retrying. What you see is from 40 seconds ago.</div>` : ''}
+    <div class="tm__body">
+      <div><div class="sec__head"><h2>On the table</h2><span class="faint">${shown.length} shown</span></div>
+        ${shown.length
+          ? `<div class="stack">${shown.map((c, i) => `<article class="pc">
+              <span class="tag tag--on">${c.k} &middot; ${i === 0 ? 'just now' : '14 min ago'}</span>
+              <div class="pc__title">${esc(c.t)}</div>
+              <p class="pc__line" style="margin: 0">${esc(c.l)}</p></article>`).join('')}</div>`
+          : `<p class="faint" style="margin: 0">Nothing has been shown to the table yet.</p>`}
+      </div>
+      <button type="button" class="btn btn--block">${ic('safety')} Flag something quietly</button>
+    </div>
+  </div>`;
+}
+
+/* ══ TABLE-3 · the shared screen ═════════════════════════════════════════ */
+/* A TV or a tablet on the table, readable from two or three metres, with no
+   controls of its own -- driven from the GM's device and paired with a short
+   code typed there. D7 rules out voice and video; this is only a screen. */
+function sharedScreen(state) {
+  if (state === 'pairing') {
+    return `<div class="ss ss--pairing"><div class="ss__inner">
+      <span class="ss__brand">Quest Board</span>
+      <p class="ss__lead">Type this on your device to show things here</p>
+      <div class="ss__code" aria-label="Pairing code">K7Q&ndash;4MX</div>
+      <p class="ss__small">Table mode &rarr; Show on a screen</p>
+    </div></div>`;
+  }
+  if (state === 'lost') {
+    return `<div class="ss ss--lost"><div class="ss__inner">
+      <div class="ss__title">The Coast Road</div>
+      <p class="ss__line">Fog to the knee. A bell somewhere ahead.</p>
+      <div class="ss__lostbar">${ic('warning')} Lost contact with Dana&rsquo;s device &mdash; still showing the last thing.</div>
+    </div></div>`;
+  }
+  return `<div class="ss"><div class="ss__inner">
+    <span class="ss__kind">Handout</span>
+    <div class="ss__title">Surveyor&rsquo;s Warrant</div>
+    <p class="ss__line">Signed, sealed, and dated three weeks from now.</p>
+  </div></div>`;
+}
+
+/* ══ TABLE-4 · recording, on the session page ════════════════════════════ */
+/* D35 keeps the full panel here, where there is room for it: who is being
+   captured, who is present but silent, and the timeline warning. Table mode
+   gets start and stop. D10 gates both to confirmed or in progress. */
+function recPanel(o) {
+  o = o || {};
+  const live = o.state !== 'idle';
+  const who = [
+    { n: 'Dana', c: 'captured', t: '41m of speech' }, { n: 'Priya', c: 'captured', t: '28m of speech' },
+    { n: 'Marcus', c: 'captured', t: '19m of speech', lag: o.lag }, { n: 'Tomás', c: 'captured', t: '33m of speech' },
+    { n: 'Ines', c: 'present', t: 'in the channel, nothing heard yet' },
+  ];
+  return `<div class="doc">
+    <span class="label">Session ${QB.next.n}</span>
+    <div class="spread" style="align-items: flex-start"><h1>Session ${QB.next.n}</h1>
+      <span class="chip ${live ? 'chip--live' : ''}">${live ? `${dot('live')} In progress` : 'Confirmed'}</span></div>
+    <section class="sec sec--first" id="recording">
+      <h2>${ic('record')} Recording</h2>
+      <div class="recp">
+        <div class="recp__head">
+          ${live ? `<span class="rec">${ic('record')}Recording</span><span class="clock" style="font-size: var(--step-1)">1:42:17</span>`
+                 : `<span class="chip">Not recording</span>`}
+          <span class="grow"></span>
+          ${live ? `<button type="button" class="btn btn--stop btn--sm">${ic('record')} Stop</button>`
+                 : `<button type="button" class="btn btn--primary btn--sm" ${o.blocked ? 'disabled style="opacity: .5"' : ''}>${ic('record')} Start recording</button>`}
+        </div>
+        ${o.blocked ? `<p class="form__hint">${ic('warning')} <b>The bot is not in a voice channel.</b> Join one in Discord and it will follow you.</p>` : ''}
+        ${o.other ? `<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">Already recording Hollow &amp; Ash</span>
+          <span class="banner__d">The bot is in another voice channel in this server for Tomás&rsquo;s campaign. It can only record one at a time.</span></span></div>` : ''}
+        ${o.lag ? `<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">Marcus&rsquo;s track is falling behind</span>
+          <span class="banner__d">About 40 seconds behind the others and not catching up. The recording is still good; his lines may land late in the transcript.</span></span></div>` : ''}
+        ${live ? `<ul class="recp__who">${who.map(w => `<li class="${w.c === 'present' ? 'recp__quiet' : ''}">
+          ${disc(w.n[0], w.c === 'present' ? 'who__disc--off' : '', { name: w.n, player: w.n })}
+          <span class="recp__n">${esc(w.n)}${w.lag ? ` <span class="chip chip--warn">behind</span>` : ''}</span>
+          <span class="list__end">${w.c === 'captured' ? `${dot('yes')}${esc(w.t)}` : `${dot('none')}${esc(w.t)}`}</span></li>`).join('')}</ul>` : ''}
+        <label class="tog" style="border-top: 1px solid var(--rule)"><span class="tog__body"><b>End the session when I stop</b>
+          <span class="form__hint">Marks it played and starts the transcript.</span></span>
+          <button type="button" class="tog__sw" aria-pressed="true" aria-label="End the session when I stop"></button></label>
+      </div>
+    </section>
+  </div>`;
+}
+
+/* ══ TABLE-5 · the sweep ═════════════════════════════════════════════════ */
+/* The end-of-session decision for every card touched tonight: keep it in the
+   wiki, carry it to next time, or let it go. D34 brings it to the phone -- it
+   was desktop-only purely because its button was one of the six hidden. */
+function sweep(o) {
+  o = o || {};
+  const rows = [
+    { t: 'Odile Marsh', k: 'NPC', out: 'promoted' },
+    { t: 'The coast road', k: 'Place', out: 'carried' },
+    { t: 'Surveyor’s warrant', k: 'Handout', out: null },
+    { t: 'Blackfen adder', k: 'Creature', out: 'busy' },
+    { t: 'The ledger’s map', k: 'Handout', out: 'discarded' },
+  ];
+  const OUT = {
+    promoted: `<span class="sw__done">${ic('good')} Draft made &mdash; <button type="button" class="linkish">review it</button></span>`,
+    carried: `<span class="sw__done">${ic('good')} Carried to Session 15</span>`,
+    discarded: `<span class="sw__done faint">Let go</span>`,
+    busy: `<span class="sw__done faint"><span class="spin" aria-hidden="true"></span> Writing the draft&hellip;</span>`,
+  };
+  return `<div class="${o.phone ? '' : 'panelbed panelbed--pad'}"><div class="sw ${o.phone ? 'sw--phone' : ''}">
+    <div class="spread"><h3 style="margin: 0">${ic('prep')} What to keep from tonight</h3>
+      <button type="button" class="btn btn--primary btn--sm">Done</button></div>
+    <p class="muted" style="margin: var(--sp-2) 0 var(--sp-4)">Every card you touched. Keep it in the wiki, bring it back
+      next time, or let it go.</p>
+    <ul class="sw__list">${rows.map(r => `<li class="sw__row">
+      <div class="sw__main"><b>${esc(r.t)}</b><span class="faint">${r.k}</span></div>
+      <div class="sw__acts">${r.out ? OUT[r.out] : `
+        <button type="button" class="btn btn--sm">Keep in the wiki</button>
+        <button type="button" class="btn btn--sm">Next time</button>
+        <button type="button" class="btn btn--ghost btn--sm">Let it go</button>`}</div>
+    </li>`).join('')}</ul>
+  </div></div>`;
+}
+
+/* ══ sections ════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="t1">
+  <div class="screen__head"><span class="sid">TABLE-1</span><h2>The GM&rsquo;s shelf</h2></div>
+  <p class="screen__cap">101 features &mdash; the largest surface in the catalogue. The spotlight, the shelf of cards,
+    what has been shown to the table, a quick note, and the flag. Recording is in the bar now (D35) rather than a
+    link away on another page.</p>
+
+  <div class="found">
+    <p><b>The settled look drew this shelf as a grid; the product is a freeform board.</b> <code>look.html</code> lays
+      the cards out with <code>grid-template-columns: repeat(auto-fill, &hellip;)</code>, which reflows them. The product
+      is an absolutely-positioned board where the GM drags and resizes cards and the positions persist
+      (<code>TB-019</code>&ndash;<code>TB-022</code>) &mdash; and #235 made that placement sacred, unanimously. Drawn here
+      as the freeform board, because every written requirement says so and <code>look.html</code> was deciding colour,
+      type and shape rather than how cards behave. <b>Worth confirming</b>, because a rebuild that follows the look
+      page literally would break it.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('Session 14, an hour and forty-two minutes in', 'Five cards where Dana left them. The spotlight card is ringed; the two on the table say so in words as well as in their border.',
+      tableFrame(tableGM({})), 'shot--page shot--table')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Showing something to the table</h3>
+  <p class="screen__cap"><b>D36: a target appears only when it can work.</b> Today the modal always offers Discord
+    (<code>TB-048</code> is a hardcoded pair), so a campaign with no Discord gets a checkbox that does nothing.</p>
+  <div class="grid grid--pair">
+    ${shot('A campaign with Discord set up', 'Two targets, both real.', revealModal({ discord: true }))}
+    ${shot('A campaign without it', 'One target, and no greyed-out second one to wonder about.', revealModal({ discord: false }))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="scenes">
+  <div class="screen__head"><span class="sid">D33</span><h2>Scenes, as things</h2></div>
+  <p class="screen__cap">A scene today is a word typed on a card. It exists only while some card carries it, so it
+    cannot be renamed, cannot be empty and cannot outlive tonight. <b>D33 makes it a thing</b> &mdash; campaign-wide,
+    reusable, and able to hold a <b>Foundry map</b> it is paired with, in both directions (#689).</p>
+
+  <div class="grid grid--wide">
+    ${shot('Filtered to one scene', 'The other cards are hidden, not moved: switch back and every card is exactly where it was (IS-320). The map mark on two chips means they are paired with Foundry. Kettlebridge is empty because Dana built it in prep for later tonight &mdash; the state that could not exist before.',
+      tableFrame(tableGM({ scene: 'road' })), 'shot--page shot--table')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Managing them', 'Rename is an ordinary edit now, instead of retyping a word on every card and living with two scenes in the bar while you did it. Deleting one keeps its cards.',
+      scenesPanel())}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="t1phone">
+  <div class="screen__head"><span class="sid">D34</span><h2>The GM on a phone</h2></div>
+  <p class="screen__cap">Today a phone gets a back link and a title: six header controls vanish below the breakpoint
+    with nothing in their place (<code>TB-070</code>). Quest Board is desktop-first for a GM, deliberately &mdash; so
+    this is not a squashed board. It is <b>the four things a GM does mid-session without a desk</b>: move the
+    spotlight, show the table, keep the recording going, and wind up at the end.</p>
+  <div class="grid">
+    ${shot('Mid-session', 'The spotlight card first and largest, because that is what the GM is doing. The cards are a numbered list to pick from, not a board to arrange.',
+      tableFrame(tableGMPhone({})), 'shot--phone shot--page shot--table')}
+    ${shot('The sweep, from the same phone', 'D34 brings it here. It was desktop-only only because its button was one of the six hidden.',
+      `<div class="tmbed" style="padding: var(--sp-3)">${sweep({ phone: true })}</div>`, 'shot--phone')}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="t2">
+  <div class="screen__head"><span class="sid">TABLE-2</span><h2>The players&rsquo; view</h2></div>
+  <p class="screen__cap">Seventeen features, phone-first, and <b>open to any member</b> rather than a
+    &ldquo;player&rdquo; role, whatever the name suggests. Deliberately bare: no scenes, no way to take anything back,
+    no keyboard shortcuts. It shows what the GM has shown, newest first.</p>
+  <div class="grid">
+    ${shot('Two things shown', 'The newest on top, with how long ago.', tableFrame(tablePlayer({})), 'shot--phone shot--page shot--table')}
+    ${shot('The connection dropped', 'The list stays. A blank screen would read as &ldquo;the GM has not shown us anything&rdquo;, which is the one wrong conclusion this banner exists to prevent.',
+      tableFrame(tablePlayer({ stale: true })), 'shot--phone shot--page shot--table')}
+    ${shot('Nothing yet', 'The start of every session.', tableFrame(tablePlayer({ empty: true })), 'shot--phone shot--page shot--table')}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="t3">
+  <div class="screen__head"><span class="sid">TABLE-3</span><h2>The shared screen</h2></div>
+  <p class="screen__cap">Two planned features and nothing built (#542): a TV or tablet on the table, readable from two
+    or three metres, with <b>no controls of its own</b>. Drawn as its three states only. D7 keeps voice and video
+    out of it; this is only a screen.</p>
+  <div class="grid">
+    ${shot('Waiting to be paired', 'A code, large enough to read from across a room, and where to type it.', sharedScreen('pairing'))}
+    ${shot('Paired, showing a handout', 'Nothing on it but the thing. Once paired it becomes a reveal target (D36); until then it is absent from the modal.', sharedScreen('paired'))}
+    ${shot('Lost contact', 'It keeps the last thing up and says so, for the same reason the players’ view does.', sharedScreen('lost'))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="t4">
+  <div class="screen__head"><span class="sid">TABLE-4</span><h2>Recording</h2></div>
+  <p class="screen__cap">Twenty-four features. <b>D35: both places.</b> Table mode gets start and stop, in the bar,
+    where the GM is. The full panel stays on the session page, where there is room for who is being captured, who is
+    present but silent, and what has gone wrong. <b>D10</b> gates both to a confirmed or in-progress session &mdash;
+    which also fixes <code>SE-157</code>: today the panel has no lifecycle gate at all and still offers Start on a
+    cancelled session.</p>
+  <div class="grid grid--wide">
+    ${shot('Recording, with one track falling behind', 'Four captured, one present but silent &mdash; different things, and they read differently. The warning says the recording is still good, because a GM seeing &ldquo;falling behind&rdquo; will otherwise stop to fix something that does not need fixing.',
+      appPage({ viewer: 'gm' }, recPanel({ lag: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Cannot start yet', 'The reason is on the page, not only in a tooltip on a disabled button.',
+      `<div class="panelbed panelbed--pad">${recPanel({ state: 'idle', blocked: true }).replace(/^<div class="doc">/, '<div>')}</div>`)}
+    ${shot('The bot is busy elsewhere', 'Named, so the GM knows who to talk to rather than assuming it is broken.',
+      `<div class="panelbed panelbed--pad">${recPanel({ state: 'idle', other: true }).replace(/^<div class="doc">/, '<div>')}</div>`)}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="t5">
+  <div class="screen__head"><span class="sid">TABLE-5</span><h2>The sweep</h2></div>
+  <p class="screen__cap">Nine features. The end-of-session decision for every card touched tonight. Each row settles
+    independently and keeps showing what it became, so the GM can see at a glance what is left.</p>
+  <div class="grid grid--wide">
+    ${shot('Halfway through', 'One kept, one carried forward, one let go, one still being written, and one waiting.',
+      `<div class="tmbed">${sweep({})}</div>`)}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) { document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {} sync(); return; }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) { document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {} window.__qbMode(); sync(); }
+});
+sync();
+})();
+</script>
+</body>
+</html>

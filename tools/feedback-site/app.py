@@ -391,6 +391,12 @@ async def prototype_lane3() -> FileResponse:
     return _asset("prototype", "lane3.html", media_type="text/html; charset=utf-8")
 
 
+@app.api_route("/prototype/lane4", **ASSET, response_class=HTMLResponse)
+async def prototype_lane4() -> FileResponse:
+    """Lane 4 (#659): Table mode and recording, TABLE-1 to TABLE-5."""
+    return _asset("prototype", "lane4.html", media_type="text/html; charset=utf-8")
+
+
 # static/prototype/shared/ grows on its own (three look directions' tokens,
 # the custom icon set) independently of the round-two mockups, so it gets one
 # route rather than one per file. ``name`` must be a bare lowercase filename

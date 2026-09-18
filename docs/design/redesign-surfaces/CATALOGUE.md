@@ -108,6 +108,9 @@ All twelve are recorded here with the rest.
 | D31 | **Event corrections live only in a browser tab.** Strikes, rewrites, relabels and emphasis are held in local state until Regenerate is pressed; a reload discards them silently, with the leave-page guard as the only net. A GM correcting a long transcript can lose the lot to a stray refresh. | **Keep the batch model, persist the pending corrections.** Regenerating once rather than eight times is right; “pending” should not mean “in this tab”. Needs a server change, so it is a new row rather than only a drawing. | SESS-4 |
 | D32 | **The session Talk tab (`SESS-6`) reuses CAMP-19/20’s thread model**, which lane 6 owns and has not designed yet. | **Deferred to lane 6.** Drawing a thread here would pre-empt the lane that owns it, and being consistent with it is the whole point of the row. | SESS-6 |
 | D33 | **A scene is a free-text tag on a card, and cannot be renamed, emptied or reused.** `shelf_cards.scene` is a nullable `Text` column with no scene table — a scene exists exactly as long as some card carries the string, so renaming one means retyping it on every card and having two scenes in the bar while you do. It was a good simplification for “swap the context in one tap” (#244) and it cannot carry what comes next. | **Scenes become first-class, campaign-scoped and reusable across sessions** (#689). An empty scene is legal, because #235’s premise was bundling *during prep* and today a scene with no cards does not exist. Rename and delete become operations. The deciding argument is Foundry: a scene must be able to hold a **paired map id**, in both directions, and a per-session string cannot. #235’s guardrails are kept exactly — filtering hides and never moves, positions survive a swap. | TABLE-1, PREP-1, CAMP-16 |
+| D34 | **Table mode on a phone gives the GM a back link and a title.** Six header controls — session switcher, Copy from, Find, Table view, Recording, the end-of-session sweep — are hidden below `sm` with no replacement (`TB-070`). Design A calls the *player* view the model for the phone; the GM’s face has nothing. | **Desktop-first, with a real reduced surface on a phone.** The desk is where the GM is meant to be; the phone is for when the laptop has died or is needed for something else. It carries the four things a GM does mid-session without a board in front of them — **the spotlight, reveal, recording, and the sweep** — and not the freeform board, which is a desk activity. The sweep is included because it was desktop-only purely by accident: its button was one of the six hidden. | TABLE-1, TABLE-5 |
+| D35 | **Recording lives on the session page, and Table mode only links to it.** `TABLE-4` is catalogued as on the session detail page, reached by a `#recording` deep link — so a GM at the table with Table mode open has to leave it to press Start. | **Both.** Start and stop where the GM is, in Table mode; the full panel — speakers, the timeline warning, the other session already live — stays on the session page, where there is room for it. D10’s gate applies in both places. | TABLE-4, TABLE-1, SESS-2 |
+| D36 | **The reveal modal offers Discord whether or not Discord is set up.** Its targets are a hardcoded Players/Discord pair (`TB-048`), so a campaign with no Discord shows a checkbox that does nothing. | **A target appears only when it can work.** No Discord configured, no Discord option — not a greyed one. The same rule will cover the shared screen (`TABLE-3`) once it exists: it is a target when it is paired, and absent when it is not. | TABLE-1, TABLE-3 |
 
 ## Surface index
 
@@ -166,11 +169,11 @@ All twelve are recorded here with the rest.
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 5 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 17 | 24 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 20 | 24 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
-| [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 0 |
-| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 3 |
-| [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 0 |
+| [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
+| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 4 |
+| [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
 | [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 1 | 2 |
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 98 | 0 | 5 | 19 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 0 | 3 |
@@ -2113,6 +2116,9 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 - **Decided (D33, 2026-09-17):** scenes become **first-class, campaign-scoped and reusable across sessions** (#689). Today a scene is the free-text `shelf_cards.scene` tag and has no rename, no delete and no existence without a card; `IS-318`–`IS-321` are what it becomes. The bar here is where a scene is *switched*; `PREP-1` is where it is *built*. #235’s guardrails hold regardless — filtering hides and never moves, and a swap restores the exact layout.
+- **Decided (D34, 2026-09-18):** desktop-first, with a reduced phone surface carrying **spotlight, reveal, recording and the sweep** — not the freeform board. `TB-070`’s six hidden controls get a designed replacement rather than nothing. `IS-322`.
+- **Decided (D35, 2026-09-18):** recording can be started and stopped **from inside Table mode**, not only via the link to the session page. `IS-323`.
+- **Decided (D36, 2026-09-18):** a reveal target appears **only when it can work** — no Discord configured, no Discord option. `IS-324`.
 
 **Built today** (86)
 
@@ -2205,7 +2211,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | TB-096 | Flavour-only preview | GM | `generationPreview.js:119` |  |
 | TB-097 | Unrecognised output shape falls back to the first list-shaped field (bulleted), else any plain string fields, so an unknown generator tool still shows something rather than a blank card | GM | `generationPreview.js:121-129` |  |
 
-**Planned** (17)
+**Planned** (20)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2226,6 +2232,9 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-267 | Pull active Foundry scene/combat state into the session dashboard (speculative) | GM | #16 | — · also: SESS-2 |
 | IS-318 | A scene is a thing, not a tag: campaign-scoped, named, and reusable across sessions, so the docks are the same docks in March and in July. Rename and delete are ordinary operations rather than retyping a string on every card | GM | #689 (D33); today `shelf_cards.scene` is a nullable Text column with no scene table — a scene exists only while some card carries the string (#244) | a scene with cards; an empty scene; a renamed scene; a deleted scene whose cards survive without one · also: PREP-1 |
 | IS-320 | Switching a scene never moves a card. Filtering hides, positions are untouched, the stage keeps what it is showing, and the number keys walk the visible set — the guardrails the tag implementation earned, which any scene model must keep | GM | #235 (“spatial layout is sacred”, unanimous in the brainstorm); implemented in #244 and not to be regressed by #689 | swap and swap back restoring the exact layout; a staged card surviving a swap; Ctrl-K from another scene |
+| IS-322 | A reduced Table mode for a GM on a phone: the spotlight, reveal-to-table, recording start/stop and the end-of-session sweep — the four things done mid-session without a board in front of you. Not the freeform board, which is a desk activity | GM | #659 lane 4 scoping (D34); today `TB-070` hides six header controls below `sm` with no replacement, leaving a back link and a title | the four acts; a card staged; recording live; the sweep open; the board explicitly absent · also: TABLE-5 |
+| IS-323 | Start and stop recording from inside Table mode, without leaving the table for the session page | GM | #659 lane 4 scoping (D35); today `TABLE-4` lives only on the session page and Table mode links out to it (`TB-008`) | not recording; recording; the session not yet confirmed (D10 hides it); another session already live in the server · also: TABLE-4 |
+| IS-324 | Reveal targets are derived from what is actually configured: Discord appears only when this campaign has Discord set up, and the shared screen only when one is paired | GM | #659 lane 4 scoping (D36); today `TB-048` is a hardcoded Players/Discord pair regardless of configuration | players only; players and Discord; players, Discord and a paired shared screen · also: TABLE-3 |
 
 **Also shown or reached here** (24): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
@@ -2285,6 +2294,7 @@ _Today:_ new (#542)
 - **Opens:** nothing — no controls of its own by design.
 - **Watch for:** #127 has no committed build even if greenlit next — treat it as fully out of scope for this mock, not a smaller version of a real feature.
 - **Decided (D7, 2026-09-15):** no voice, video or text chat surface unless #127's research says go; if it does, it gets its own.
+- **Decided (D36, 2026-09-18):** once paired, the shared screen is a reveal target; unpaired, it is absent from the reveal modal rather than offered and refused. Drawn in lane 4 as its three states only — pairing, paired, disconnected.
 
 **Planned** (2)
 
@@ -2292,6 +2302,8 @@ _Today:_ new (#542)
 |---|---|---|---|---|
 | IS-016 | Shared screen for the table: readable at 2-3m, no controls of its own, driven from the GM's device, paired with a short code typed on the GM's device | player/GM | `CONCEPTS.md:614-623`; #542 | pairing / paired / disconnected |
 | IS-297 | Native voice/video/text chat inside Quest Board, as a Discord alternative (speculative, research-only: the issue's deliverable is a written go/no-go report, no code) | n/a | #127 | — · also: TABLE-2 · **placement:** Decided (D7): speculative (#127 is research only); no surface unless the research says go. |
+
+**Also shown or reached here** (1): IS-324 (TABLE-1)
 
 <a id="table-4"></a>
 ### TABLE-4 · Recording controls and source
@@ -2306,6 +2318,7 @@ _Today:_ RecordingPanel; recording source (#542)
 - **Opens:** nothing — all controls are inline, no dialogs.
 - **Watch for:** this panel has no lifecycle gate at all — Start/Stop stay live even on a completed or cancelled session (SESS-5), with only the copy changing; its SSE stream opens on every GM session-page view regardless of status, flagged as worth revisiting only if a deployment grows, not urgent today.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
+- **Decided (D35, 2026-09-18):** **both places.** Start and stop in Table mode, where the GM is; the full panel stays on the session page. D10’s gate (confirmed or in progress only) applies to both.
 
 **Built today** (21)
 
@@ -2341,7 +2354,7 @@ _Today:_ RecordingPanel; recording source (#542)
 | IS-015 | Recording panel: a recording-source selector (Discord voice / this device's microphone / an uploaded file) | GM | `CONCEPTS.md:614-623`; #542 | Discord-only today; source choice is new |
 | IS-260 | Recording panel's SSE stream opens on every GM session-page view, not gated by status; revisit if a deployment grows | GM | #534 (remaining; #386) | negligible at self-hosted scale today |
 
-**Also shown or reached here** (3): IS-306 (SH-6), SH-007 (SESS-2), TB-008 (TABLE-1)
+**Also shown or reached here** (4): IS-306 (SH-6), IS-323 (TABLE-1), SH-007 (SESS-2), TB-008 (TABLE-1)
 
 <a id="table-5"></a>
 ### TABLE-5 · End-of-session sweep
@@ -2355,6 +2368,7 @@ _Today:_ SessionShelf SweepPanel
 - **States to mock:** empty "Nothing on the shelf."; each row offering Promote to wiki (success "✓ Draft created — Review →", an inline 422, or other errors bubbling to the page level), Carry forward ("Carried ✓", stays on the live board), and Discard ("Discarded ✓", removed from the live board immediately); a per-row busy/disabled state while an action is in flight.
 - **Opens:** the "Review →" link out to the wiki draft-review page after a promote.
 - **Watch for:** the row list is a snapshot taken when the panel opens — a row keeps showing its outcome even as the live board changes underneath it; "Promote to wiki" hands off to a separate draft-review flow rather than completing inline, so its own success state is just a link out, not a finished action.
+- **Decided (D34, 2026-09-18):** the sweep **comes to the phone.** It was desktop-only purely because its button was one of `TB-070`’s six hidden header controls — and packing up after a session is plausibly exactly when a GM is holding a phone.
 
 **Built today** (8)
 
@@ -2374,6 +2388,8 @@ _Today:_ SessionShelf SweepPanel
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-264 | Continuity guard: contradictions vs. canon flagged, batched into the end-of-session sweep, never live (speculative) | GM | #237 | — |
+
+**Also shown or reached here** (1): IS-322 (TABLE-1)
 
 ## PREP — the GM getting ready
 
@@ -4295,12 +4311,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 321 | 321 |
+| IS | 324 | 324 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1590** | **1590** |
+| **Total** | **1593** | **1593** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

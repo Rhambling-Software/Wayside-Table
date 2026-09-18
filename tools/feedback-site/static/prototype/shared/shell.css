@@ -917,3 +917,139 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
    rows reading as a bare coloured dot is exactly IS-295's failure, and the
    roster directly beneath this grid already gets it right. */
 .vg__said { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--step--1); color: var(--ink-soft); }
+
+/* ── At the table (lane 4, #659) ─────────────────────────────────────────
+   TABLE-1 to TABLE-5. Built on look.html's Table mode classes (.tm, .spot,
+   .tc, .pc) so the lane sits inside the settled look. */
+
+.kbd { font: 600 .72rem/1 var(--mono); padding: .15rem .35rem; border: 1px solid var(--table-rule); border-radius: 4px; color: var(--table-soft); margin-left: .25rem; }
+
+/* The cold open, dismissible for this session. */
+.coldopen { position: relative; margin-bottom: var(--sp-4); padding: var(--sp-3) var(--sp-5) var(--sp-3) var(--sp-4);
+  background: var(--table-raised); border: 1px solid var(--table-rule); border-radius: var(--r-3); display: grid; gap: var(--sp-1); }
+.coldopen p { color: var(--table-ink); font: var(--step-0)/1.5 var(--serif); }
+.coldopen__x { position: absolute; top: var(--sp-2); right: var(--sp-2); padding: .2rem; min-height: 0; }
+
+/* ── D33 · the scene bar ─────────────────────────────────────────────── */
+.sb { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; margin: var(--sp-3) 0; }
+.sb__chip { display: inline-flex; align-items: center; gap: var(--sp-2); cursor: pointer; min-height: 38px;
+  padding: .3rem .8rem; font: 500 var(--step--1)/1 var(--sans); color: var(--table-soft);
+  background: var(--table-raised); border: 1px solid var(--table-rule); border-radius: 999px; }
+.sb__chip[aria-selected="true"] { color: var(--table-ink); border-color: var(--accent); background: rgba(111, 158, 230, .16); font-weight: 600; }
+/* An empty scene is a normal state now (IS-319), and reads as one: dashed,
+   not greyed -- it is waiting to be filled, not unavailable. */
+.sb__chip--empty { border-style: dashed; }
+.sb__n { font: 600 .72rem/1 var(--mono); color: var(--table-soft); }
+.sb__map { display: inline-flex; color: var(--accent); }
+
+/* ── The freeform board ──────────────────────────────────────────────── */
+/* Absolutely positioned, because the GM's placement is sacred (#235) and a
+   reflowing grid is the one thing it must not be (IS-320). A filtered-out card
+   is faded in place, never moved -- the point of the still is that switching
+   scene back puts every card exactly where it was. */
+.fb { position: relative; height: 26rem; border: 1px dashed var(--table-rule); border-radius: var(--r-3);
+  background-image: radial-gradient(var(--table-rule) 1px, transparent 1px); background-size: 22px 22px; }
+.fb__card { position: absolute; display: flex; flex-direction: column; gap: var(--sp-1); min-height: 7rem; cursor: grab; }
+.fb__card--hidden { opacity: .14; filter: grayscale(1); pointer-events: none; }
+.fb__grip { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); width: 1.8rem; height: 3px; border-radius: 3px; background: var(--table-rule); }
+.fb__n { font: 600 .72rem/1 var(--mono); color: var(--table-soft); border: 1px solid var(--table-rule); border-radius: 4px; padding: .1rem .3rem; }
+
+.shown { display: grid; gap: var(--sp-2); }
+.shown__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.shown__list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-2); align-items: baseline;
+  padding: var(--sp-2) var(--sp-3); background: var(--table-raised); border: 1px solid var(--table-rule); border-radius: var(--r-2); }
+.shown__list .faint { grid-column: 1; font-size: var(--step--1); }
+.shown__list .linkish { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.tm .linkish { color: var(--accent); }
+
+/* ── D34 · the GM on a phone ─────────────────────────────────────────── */
+.plist { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; gap: 1px; background: var(--table-rule);
+  border: 1px solid var(--table-rule); border-radius: var(--r-2); overflow: hidden; }
+.plist__row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); background: var(--table-raised); min-height: 48px; }
+.plist__row--on { box-shadow: inset 3px 0 0 var(--accent); }
+.plist__n { font: 600 .8rem/1 var(--mono); color: var(--table-soft); width: 1.2rem; }
+.plist__t { flex: 1; min-width: 0; font-weight: 500; }
+.phone-acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.stale { padding: var(--sp-2) var(--sp-4); background: rgba(217, 167, 90, .16); color: var(--table-ink);
+  border-bottom: 1px solid var(--warn); font-size: var(--step--1); display: flex; gap: var(--sp-2); align-items: center; }
+
+/* A still of a Table mode surface: the Table palette behind a panel or modal. */
+.tmbed { background: var(--table-bg); color: var(--table-ink); }
+.tm-modal, .tmbed .sw { background: var(--table-raised); color: var(--table-ink); border-color: var(--table-rule); }
+.tm-modal .choice, .tmbed .choice { background: var(--table-bg); border-color: var(--table-rule); color: var(--table-ink); }
+.tm-modal .choice--on { border-color: var(--accent); }
+.tm-modal .choice__d, .tm-modal .form__hint { color: var(--table-soft); }
+.tm-modal .field { background: var(--table-bg); color: var(--table-ink); border-color: var(--table-rule); }
+
+/* ── Scenes, managed (D33) ───────────────────────────────────────────── */
+.scn { list-style: none; margin: var(--sp-3) 0; padding: 0; display: grid; gap: var(--sp-2); }
+.scn__row { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3);
+  border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.scn__main { flex: 1; display: grid; gap: var(--sp-2); min-width: 0; }
+.scn__meta { font-size: var(--step--1); color: var(--ink-soft); display: inline-flex; gap: var(--sp-1); align-items: center; flex-wrap: wrap; }
+
+/* ── TABLE-3 · the shared screen ─────────────────────────────────────── */
+/* Readable from two or three metres, so it is sized like signage, not like an
+   app. No controls: a TV on the table is not something anyone taps. */
+.ss { aspect-ratio: 16 / 9; background: #0b1220; color: #eef3fb; display: grid; place-items: center;
+  border-radius: var(--r-3); overflow: hidden; position: relative; }
+.ss__inner { text-align: center; padding: 6%; display: grid; gap: .8em; justify-items: center; }
+.ss__brand { font: 600 1rem/1 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: #8db1ea; }
+.ss__lead { margin: 0; font-size: 1.1rem; color: #b7c6dc; }
+.ss__code { font: 700 clamp(2.4rem, 7vw, 4.2rem)/1 var(--mono); letter-spacing: .12em; color: #fff;
+  padding: .3em .6em; border: 2px solid #34507d; border-radius: 14px; }
+.ss__small { margin: 0; font-size: .95rem; color: #8193ad; }
+.ss__kind { font: 600 .9rem/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: #8db1ea; }
+.ss__title { font: 600 clamp(2rem, 5.2vw, 3.4rem)/1.1 var(--serif); }
+.ss__line { margin: 0; font: clamp(1.1rem, 2.4vw, 1.6rem)/1.4 var(--serif); color: #cdd8e8; max-width: 30ch; }
+.ss--lost .ss__inner { opacity: .72; }
+.ss__lostbar { position: absolute; left: 0; right: 0; bottom: 0; padding: .7rem 1rem; font-size: 1rem;
+  background: rgba(217, 167, 90, .22); color: #fff; display: flex; gap: .5rem; justify-content: center; align-items: center; }
+
+/* ── TABLE-4 · the full recording panel ──────────────────────────────── */
+.recp { display: grid; gap: var(--sp-3); padding: var(--sp-4); background: var(--paper-raised);
+  border: 1px solid var(--rule); border-radius: var(--r-3); }
+.recp__head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.recp__who { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.recp__who li { display: flex; align-items: center; gap: var(--sp-3); }
+.recp__n { flex: 1; font-weight: 500; }
+.recp__quiet .recp__n { color: var(--ink-soft); }
+
+/* ── TABLE-5 · the sweep ─────────────────────────────────────────────── */
+.sw { padding: var(--sp-4); border: 1px solid var(--table-rule); border-radius: var(--r-3); display: grid; gap: 0; }
+.sw .muted { color: var(--table-soft); }
+.sw__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--table-rule);
+  border: 1px solid var(--table-rule); border-radius: var(--r-2); overflow: hidden; }
+.sw__row { display: flex; gap: var(--sp-3); align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: var(--sp-3); background: var(--table-bg); }
+.sw__main { display: grid; gap: .1rem; min-width: 10rem; }
+.sw__main .faint { font-size: var(--step--1); color: var(--table-soft); }
+.sw__acts { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.sw__done { display: inline-flex; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.sw--phone .sw__row { flex-direction: column; align-items: stretch; }
+.sw--phone .sw__acts .btn { flex: 1; }
+/* A Table mode still at its natural height, like .shot--page for the book. */
+.shot--table .tm { height: auto; }
+.shot--table .tm__body { overflow: visible; }
+/* A card footer wraps between tags, never inside one: "Handout · On the
+   table" broke across two lines in a narrow card. */
+.fb__card .tc__foot { flex-wrap: wrap; row-gap: .3rem; }
+.fb__card .tag { white-space: nowrap; }
+/* The phone sweep: buttons wrap as whole buttons rather than a label
+   breaking in two ("Keep in the / wiki"). */
+.sw--phone .sw__acts .btn { flex: 1 1 auto; white-space: nowrap; }
+/* A single shared-screen still would otherwise fill a whole grid row at 16:9
+   and stand 850px tall. A TV is drawn at a TV's proportion, not the page's. */
+.ss { max-width: 46rem; }
+/* The shared screen sizes its type to its OWN width, not the page's. vw made
+   a TV drawn at a third of the page wrap its title and outgrow 16:9, because
+   the text was sized for 1700px. cqi scales with the screen it is on -- which
+   is also what a real TV of any size needs. */
+.ss { container-type: inline-size; }
+.ss__code { font-size: clamp(1.6rem, 13cqi, 4.2rem); }
+.ss__title { font-size: clamp(1.3rem, 8.5cqi, 3.4rem); }
+.ss__line { font-size: clamp(.9rem, 4.2cqi, 1.6rem); }
+.ss__lead { font-size: clamp(.8rem, 3.4cqi, 1.1rem); }
+/* The lost-contact bar sits over the bottom of the screen; the content keeps
+   clear of it rather than being covered. */
+.ss--lost .ss__inner { padding-bottom: 3rem; }
