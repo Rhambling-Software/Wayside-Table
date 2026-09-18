@@ -564,6 +564,15 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — | PREP-2 + PREP-3 |
 | IS-344 | Deleting a history row can be undone for a few seconds, instead of today’s delete with no confirmation (`PR-153`) | GM | #659 lane 5 | deleted, with Undo | PREP-3 |
 | IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — | PREP-2 + CAMP-6 + WIKI-13 |
+| IS-346 | A campaign-wide planning page for the GM, with its own place in the Contents under “Running it” | GM | #659 lane 5 (D41) | — | PREP-4 |
+| IS-347 | Sessions ahead: each upcoming session with how far its prep has got — beats, the plan, cards on the shelf — and Open the sheet or Start its sheet | GM | #659 lane 5 (D41) | under way; not started; nothing scheduled | PREP-4 + PREP-1 |
+| IS-348 | Everything pinned, across every session, with where each was pinned and Unpin; pins that have ended are listed with their span | GM | #659 lane 5 (D41) | none; some; ended | PREP-4 + PREP-1 |
+| IS-349 | The scene library: every scene with the sessions it was used in, its cards, and its Foundry pairing, with rename and New scene | GM | #659 lane 5 (D41) | paired; unpaired; empty | PREP-4 + TABLE-1 |
+| IS-350 | A scene whose Foundry map has been deleted in Foundry says so, with Pair another | GM | #659 lane 5 (D41) | map gone | PREP-4 |
+| IS-351 | The story arcs live here — add, edit in place, delete with an undo, drag to reorder in either direction, and suggest. Replaces the palette’s Arc Board | GM | #659 lane 5 (D41) | none yet; list; editing; deleted, with Undo; suggestions waiting | PREP-4 |
+| IS-352 | For later: tool output kept for no session yet, moved onto a session’s sheet when there is one | GM | #659 lane 5 (D41) | empty; some | PREP-4 + PREP-1 |
+| IS-353 | The tools are in this page’s margin too, and what they make lands in For later | GM | #659 lane 5 (D41) | — | PREP-4 + PREP-2 |
+| IS-354 | “Plan without a date” from the no-session state opens this page | GM | #659 lane 5 (D41) | — | PREP-1 + PREP-4 |
 
 ## Surfaces found
 

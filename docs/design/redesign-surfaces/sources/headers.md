@@ -796,7 +796,7 @@
 - **Decided (D38, 2026-09-18):** the session-prep generator becomes **“The plan”**, the sheet’s own section under Beats: drafted from everything above it, redrafted only on request, marked when the beats change after drafting, and each part can go to the shelf alone. `IS-328`–`IS-330`.
 - **Decided (D39, 2026-09-18):** the sheet **keeps everything in it, for good** — What I want, the plan, every inserted result. **Pin means carry forward:** a pinned item rides onto each later sheet until unpinned, and the sheets it covered keep it, using the shelf’s `ShelfPin` interval (#254) with one pin shared by an item and its card. `IS-331`–`IS-335`.
 - **Decided (D40, 2026-09-18):** the sheet **saves itself**, keeping `PR-066`’s conflict protection, with saved / saving / could not save / changed elsewhere in its header. Replaces Save (`PR-063`, `PR-064`). `IS-337`.
-- **Proposed (D41, 2026-09-18):** a **campaign-wide planning page** for what is not one session’s — sessions ahead, what is carried forward, the scene library and its Foundry maps, the arcs, work kept for no session yet. Drawn in lane 5 to be judged; rows follow the decision.
+- **Decided (D41, 2026-09-18):** a **campaign-wide planning page** (`PREP-4`) holds what is not one session’s. With no session scheduled, “Plan without a date” goes there (`IS-354`).
 - **Decided (D42, 2026-09-18):** on a phone, **the same sheet in one column**, tools behind a Tools button. No reduced surface: nothing here is a desk activity. `IS-338`.
 - **Decided (D43, 2026-09-18):** scenes are built in the sheet’s **Shelf section**, which groups the session’s cards by scene; arranging them stays in Table mode. `IS-339`.
 - **Also settled in lane 5 (2026-09-18):** Beat Planner folds into Beats — one editor, one unsaved guard (`IS-259`, #534); “Suggest a title” replaces the Series Titles tool on a recurring session’s sheet (`IS-342`).
@@ -824,6 +824,16 @@
 - **Watch for:** "Delete" has no confirm dialog, unlike most destructive actions elsewhere in Prep; unpinned runs are cleared after 30 days, so pinning is the only way to keep one past that window.
 - **Decided (D39, 2026-09-18):** the retention-only **Pin is retired** — “pin” means carry forward everywhere. A run that reached a sheet is kept by it; any other clears after 30 days and says when. `IS-336`.
 - **Also settled in lane 5 (2026-09-18):** Delete can be undone for a few seconds (`IS-344`); Re-open works for Names (`IS-343`, #693).
+
+### PREP-4
+- **Who:** GM only.
+- **Devices:** desktop-first like the sheet; on a phone the same page in one column with the tools behind a Tools button (D42).
+- **Reached from:** Campaign Contents → “Running it” → Planning; a sheet’s “Carried forward” and Shelf sections; the no-session state’s “Plan without a date”.
+- **In Design A:** not drawn — proposed in lane 5 (D41) and adopted on review.
+- **States to mock:** sessions ahead with prep under way and not started; nothing scheduled; everything pinned, with ended pins and their spans; the scene library with a paired map, an unpaired scene, an empty scene and a map deleted in Foundry; the arcs — none yet, a list, one being edited, one deleted with an undo, suggestions waiting to be accepted; For later empty and with items.
+- **Opens:** a session’s sheet (PREP-1); the tools (PREP-2), whose output lands in For later; nothing else — arcs are edited in place.
+- **Watch for:** the arcs used to be the palette’s Arc Board, which could only move an arc up (`PR-053`); the Arc Suggester lives both here and in a sheet’s Story arcs drawer, where Suggest the next beat writes into Beats.
+- **Decided (D41, 2026-09-18):** adopted on review. The five parts stay — sessions ahead, everything pinned, the scene library with Foundry pairing, the story arcs, and For later — and it has its own place in the Contents. `IS-346`–`IS-354`.
 
 ### WIKI-1
 - **Who:** every member; in Design A the GM also sees a "Waiting for you" preview of suggested updates and the wiki health fold.

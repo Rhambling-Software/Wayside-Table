@@ -37,8 +37,8 @@ Scope read:
 | PR-016 | Leaving a tool clears any pending "reopened run" seed | GM | `pages/CampaignPlanning.jsx:939-942` | any edit/tool switch means the panel's own draft, not the reopened run's, going forward | PREP-2 |
 | PR-017 | Confirm: discard unsaved prep notes when switching session in the Beat Planner's own picker | GM | `pages/CampaignPlanning.jsx:264-272` | `confirm("You have unsaved prep notes for the current session. Switching sessions will discard them. Continue?")`; only guards the Beat Planner's *own* dropdown, not outside navigation | PREP-1 |
 | PR-018 | Confirm: discard unsaved prep notes when switching the Session Prep tool's session field | GM | `GeneratorPanel.jsx:398-413` | same confirm text/behavior as PR-017, triggered from any `sessionSelect` field paired with a dirty `beatNotes` field (in practice, `session_prep`'s Session field) | PREP-2 |
-| PR-019 | Confirm: delete a Story Arc | GM | `pages/CampaignPlanning.jsx:130-137` | `confirm("Delete this arc?")` | PREP-2 |
-| PR-020 | Confirm: delete a Quest/plot thread | GM | `pages/CampaignPlanning.jsx:375-382` | `confirm("Delete this thread?")` | PREP-2 + WIKI-13 |
+| PR-019 | Confirm: delete a Story Arc | GM | `pages/CampaignPlanning.jsx:130-137` | `confirm("Delete this arc?")` | PREP-4 |
+| PR-020 | Confirm: delete a Quest/plot thread | GM | `pages/CampaignPlanning.jsx:375-382` | `confirm("Delete this thread?")` | WIKI-13 |
 | PR-021 | Tool group: Session Prep — bundles the prep-sheet generator, the Beat Planner, and Series Titles under one entry (#374) | GM | `pages/CampaignPlanning.jsx:814-838` | comment explains rationale: each palette entry is "a job", not a flat tool list | PREP-1 + PREP-2 |
 | PR-022 | Session Prep tool: generate a structured prep sheet for a chosen session | GM | `components/workbenchTools.jsx:806-903` | async; produces Strong start, Scenes, Secrets & clues, NPCs, Loose ends, grounded in the session's notes, last summaries, open quests and the wiki | PREP-1 |
 | PR-023 | Session Prep input: session picker | GM | `workbenchTools.jsx:819-828` | limited to proposed/confirmed/in_progress; auto-selects in-progress else soonest upcoming; label includes date via `sessionPickerLabel` | PREP-1 |
@@ -65,18 +65,18 @@ Scope read:
 | PR-044 | Series Titles footer: always-visible manual title/description form | GM | `workbenchTools.jsx:1140-1213,1265` | independent Save action and its own success/error line, separate from the suggestions list's (a known behavior gap noted in the file's own comment, workbenchTools.jsx:1254-1258) | PREP-1 + CAMP-3 |
 | PR-045 | Series Titles: changing the occurrence clears the shown result | GM | `workbenchTools.jsx:1224-1229` | | PREP-1 |
 | PR-046 | Series Titles: on-mount silent restore + explicit Re-open, gated to sessions still upcoming | GM | `workbenchTools.jsx:1242-1253` | | PREP-1 |
-| PR-047 | Story Arcs group: bundles the Arc Board and the Arc Suggester (#374) | GM | `pages/CampaignPlanning.jsx:839` | | PREP-2 |
-| PR-048 | Arc Board: list of story arcs in campaign order | GM | `workbenchTools.jsx` n/a; `pages/CampaignPlanning.jsx:91-234` | shows title, colored status label, notes (if any) | PREP-2 + CAMP-6 |
-| PR-049 | Arc Board: empty state, no arcs yet | GM | `pages/CampaignPlanning.jsx:163-165` | "No arcs yet — add one below." | PREP-2 |
-| PR-050 | Arc Board: add an arc (title only) | GM | `pages/CampaignPlanning.jsx:103-114,222-232` | button disabled while empty/submitting; label "Adding…" while busy | PREP-2 |
-| PR-051 | Arc Board: edit an arc inline (title, status, notes) | GM | `pages/CampaignPlanning.jsx:116-128,173-198` | status options: Planned / Active / Concluded (colored blue/green/gray); Save / Cancel | PREP-2 |
-| PR-052 | Arc Board: delete an arc | GM | `pages/CampaignPlanning.jsx:130-137,213` | confirm() — see PR-019 | PREP-2 |
-| PR-053 | Arc Board: reorder — move an arc up one position | GM | `pages/CampaignPlanning.jsx:139-154,201-202` | ↑ button only (no explicit "down" — achieved by moving the item below it up); disabled/dimmed on the top row; swaps `sort_order` with the previous arc via two concurrent PATCHes | PREP-2 |
-| PR-054 | Arc Board: inline error banner on any arc operation failure | GM | `pages/CampaignPlanning.jsx:93,161` | boxed `InlineError` | PREP-2 |
-| PR-055 | Arc Suggester tool: propose candidate story arcs grounded in recent sessions, existing arcs, open threads, and the wiki | GM | `workbenchTools.jsx:1348-1374` | async; hint "usually under a minute on a warm model" | PREP-2 |
-| PR-056 | Arc Suggester input: Count (1–6, default 3) | GM | `workbenchTools.jsx:1270-1272,1359-1366` | | PREP-2 |
-| PR-057 | Arc Suggester result: each suggestion shows title, premise, and bulleted hooks | GM | `workbenchTools.jsx:1300-1321` | | PREP-2 |
-| PR-058 | Arc Suggester result action: "Accept" — adds the suggestion to the Arc Board | GM | `workbenchTools.jsx:1278-1298` | creates a new arc with status "planned", notes composed from the premise and hooks; per-row busy/status | PREP-2 |
+| PR-047 | Story Arcs group: bundles the Arc Board and the Arc Suggester (#374) | GM | `pages/CampaignPlanning.jsx:839` | | PREP-4 + PREP-2 |
+| PR-048 | Arc Board: list of story arcs in campaign order | GM | `workbenchTools.jsx` n/a; `pages/CampaignPlanning.jsx:91-234` | shows title, colored status label, notes (if any) | PREP-4 + CAMP-6 |
+| PR-049 | Arc Board: empty state, no arcs yet | GM | `pages/CampaignPlanning.jsx:163-165` | "No arcs yet — add one below." | PREP-4 |
+| PR-050 | Arc Board: add an arc (title only) | GM | `pages/CampaignPlanning.jsx:103-114,222-232` | button disabled while empty/submitting; label "Adding…" while busy | PREP-4 |
+| PR-051 | Arc Board: edit an arc inline (title, status, notes) | GM | `pages/CampaignPlanning.jsx:116-128,173-198` | status options: Planned / Active / Concluded (colored blue/green/gray); Save / Cancel | PREP-4 |
+| PR-052 | Arc Board: delete an arc | GM | `pages/CampaignPlanning.jsx:130-137,213` | confirm() — see PR-019 | PREP-4 |
+| PR-053 | Arc Board: reorder — move an arc up one position | GM | `pages/CampaignPlanning.jsx:139-154,201-202` | ↑ button only (no explicit "down" — achieved by moving the item below it up); disabled/dimmed on the top row; swaps `sort_order` with the previous arc via two concurrent PATCHes | PREP-4 |
+| PR-054 | Arc Board: inline error banner on any arc operation failure | GM | `pages/CampaignPlanning.jsx:93,161` | boxed `InlineError` | PREP-4 |
+| PR-055 | Arc Suggester tool: propose candidate story arcs grounded in recent sessions, existing arcs, open threads, and the wiki | GM | `workbenchTools.jsx:1348-1374` | async; hint "usually under a minute on a warm model" | PREP-4 + PREP-2 |
+| PR-056 | Arc Suggester input: Count (1–6, default 3) | GM | `workbenchTools.jsx:1270-1272,1359-1366` | | PREP-4 + PREP-2 |
+| PR-057 | Arc Suggester result: each suggestion shows title, premise, and bulleted hooks | GM | `workbenchTools.jsx:1300-1321` | | PREP-4 + PREP-2 |
+| PR-058 | Arc Suggester result action: "Accept" — adds the suggestion to the Arc Board | GM | `workbenchTools.jsx:1278-1298` | creates a new arc with status "planned", notes composed from the premise and hooks; per-row busy/status | PREP-4 + PREP-2 |
 | PR-059 | Arc Suggester: generic "Add to shelf" also offered on the raw suggestion set | GM | `GeneratorPanel.jsx:610-629` (not `ownsSaveActions`) | | PREP-2 + TABLE-1 |
 | PR-060 | Beat Notes editor: loads the session's stored prep notes before allowing edits | GM | `components/BeatNotesEditor.jsx:91-118` | textarea disabled and placeholder reads "Loading…" until the read completes | PREP-1 |
 | PR-061 | Beat Notes editor: load-failure state | GM | `BeatNotesEditor.jsx:159-172` | red banner: "Couldn't load this session's prep notes: {err} Saving is disabled until they load — writing now would replace notes you have not seen."; "Try again" retry button; Save stays disabled the whole time | PREP-1 |
@@ -88,17 +88,17 @@ Scope read:
 | PR-067 | Beat Notes editor: unsaved-changes browser warning | GM | `BeatNotesEditor.jsx:79` (`useUnsavedChangesWarning`) | native "leave site" prompt while dirty | PREP-1 + SH-7 |
 | PR-068 | Beat Notes editor: reloads when another surface says the notes moved | GM | `BeatNotesEditor.jsx:23-27,64-66,88-90` | driven by a `refreshToken` prop (e.g. Session Prep's "Save to this session"); held off instead of overwriting if the GM has unsaved typing (becomes the stale state, PR-062) | PREP-1 |
 | PR-069 | Quests group: bundles the plot-thread tracker with the Rumor Mill ("only action is add as a plot thread") | GM | `pages/CampaignPlanning.jsx:840` | | PREP-2 + WIKI-13 |
-| PR-070 | Quest Tracker: list of plot threads with open/closed counts | GM | `pages/CampaignPlanning.jsx:399-402` | "{n} open · {n} closed" | PREP-2 + WIKI-13 |
-| PR-071 | Quest Tracker: "Show closed" / "Hide closed" toggle | GM | `pages/CampaignPlanning.jsx:403-409` | closed = completed/failed/abandoned | PREP-2 |
-| PR-072 | Quest Tracker: empty states | GM | `pages/CampaignPlanning.jsx:411-415` | "No open threads." (closed hidden) vs "No threads yet." (closed shown, still nothing) | PREP-2 |
-| PR-073 | Quest Tracker: per-thread "Players" visibility checkbox | GM | `pages/CampaignPlanning.jsx:358-364,431-443` | tooltip: "Visible to players — click to hide" / "Hidden from players — click to show"; PATCHes instantly, no confirm | PREP-2 + WIKI-13 |
-| PR-074 | Quest Tracker: thread row display — title (struck-through/dimmed when closed), colored status label | GM | `pages/CampaignPlanning.jsx:444-450` | statuses: Rumored (purple), Active (green), Completed (blue), Failed (red), Abandoned (gray) | PREP-2 |
-| PR-075 | Quest Tracker: "Introduced: {session}" line when a thread is linked to a session | GM | `pages/CampaignPlanning.jsx:451-455,386-390` | falls back to a truncated id if the session isn't in the loaded list | PREP-2 |
-| PR-076 | Quest Tracker: collapsed-row previews of the player summary and GM notes | GM | `pages/CampaignPlanning.jsx:456-461` | player summary in emerald, GM notes in gray, both `line-clamp-2`; hidden once the row is expanded for editing | PREP-2 |
-| PR-077 | Quest Tracker: Edit/Cancel toggle per thread, expanding an inline edit form | GM | `pages/CampaignPlanning.jsx:463-479,484-532` | fields: title, status, GM notes (labeled "private"), player summary (labeled "shown in the quest log"), introduced-session picker ("No session linked" option); Save button | PREP-2 |
-| PR-078 | Quest Tracker: delete a thread | GM | `pages/CampaignPlanning.jsx:375-382,480` | confirm() — see PR-020 | PREP-2 |
-| PR-079 | Quest Tracker: add-new-thread form | GM | `pages/CampaignPlanning.jsx:539-586` | fields: title (required), status select, introduced-session picker, player summary textarea, "Visible to players" checkbox with helper text "(GM notes stay private either way — only the player summary is shown)" | PREP-2 + WIKI-13 |
-| PR-080 | Quest Tracker: inline error banner on any thread operation failure | GM | `pages/CampaignPlanning.jsx:320,397` | boxed | PREP-2 |
+| PR-070 | Quest Tracker: list of plot threads with open/closed counts | GM | `pages/CampaignPlanning.jsx:399-402` | "{n} open · {n} closed" | WIKI-13 + PREP-2 |
+| PR-071 | Quest Tracker: "Show closed" / "Hide closed" toggle | GM | `pages/CampaignPlanning.jsx:403-409` | closed = completed/failed/abandoned | WIKI-13 |
+| PR-072 | Quest Tracker: empty states | GM | `pages/CampaignPlanning.jsx:411-415` | "No open threads." (closed hidden) vs "No threads yet." (closed shown, still nothing) | WIKI-13 |
+| PR-073 | Quest Tracker: per-thread "Players" visibility checkbox | GM | `pages/CampaignPlanning.jsx:358-364,431-443` | tooltip: "Visible to players — click to hide" / "Hidden from players — click to show"; PATCHes instantly, no confirm | WIKI-13 |
+| PR-074 | Quest Tracker: thread row display — title (struck-through/dimmed when closed), colored status label | GM | `pages/CampaignPlanning.jsx:444-450` | statuses: Rumored (purple), Active (green), Completed (blue), Failed (red), Abandoned (gray) | WIKI-13 + PREP-2 |
+| PR-075 | Quest Tracker: "Introduced: {session}" line when a thread is linked to a session | GM | `pages/CampaignPlanning.jsx:451-455,386-390` | falls back to a truncated id if the session isn't in the loaded list | WIKI-13 + PREP-2 |
+| PR-076 | Quest Tracker: collapsed-row previews of the player summary and GM notes | GM | `pages/CampaignPlanning.jsx:456-461` | player summary in emerald, GM notes in gray, both `line-clamp-2`; hidden once the row is expanded for editing | WIKI-13 |
+| PR-077 | Quest Tracker: Edit/Cancel toggle per thread, expanding an inline edit form | GM | `pages/CampaignPlanning.jsx:463-479,484-532` | fields: title, status, GM notes (labeled "private"), player summary (labeled "shown in the quest log"), introduced-session picker ("No session linked" option); Save button | WIKI-13 |
+| PR-078 | Quest Tracker: delete a thread | GM | `pages/CampaignPlanning.jsx:375-382,480` | confirm() — see PR-020 | WIKI-13 |
+| PR-079 | Quest Tracker: add-new-thread form | GM | `pages/CampaignPlanning.jsx:539-586` | fields: title (required), status select, introduced-session picker, player summary textarea, "Visible to players" checkbox with helper text "(GM notes stay private either way — only the player summary is shown)" | WIKI-13 + PREP-2 |
+| PR-080 | Quest Tracker: inline error banner on any thread operation failure | GM | `pages/CampaignPlanning.jsx:320,397` | boxed | WIKI-13 |
 | PR-081 | Rumor Mill tool: generate a batch of tavern-ready rumors, some true/false/distorted | GM | `workbenchTools.jsx:254-290` | sync | PREP-2 |
 | PR-082 | Rumor Mill input: Count (1–12, default 5) | GM | `workbenchTools.jsx:151-153,264-270` | | PREP-2 |
 | PR-083 | Rumor Mill input: "Ground in existing wiki articles" (multi-select) | GM | `workbenchTools.jsx:271-276` | LorePicker, multiple | PREP-2 |
