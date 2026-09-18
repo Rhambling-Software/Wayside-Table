@@ -123,7 +123,7 @@ All twelve are recorded here with the rest.
 | D46 | **Starting a campaign has outgrown three buttons.** New, Import and Join are mutually exclusive panels that open in place on Home, and two more ways to start are planned: from a template (`IS-222`) and a one-shot preset (`IS-223`). | **A New campaign page that opens on a choice** — blank, from a template, a one-shot, or import a file. Join stays a small form on Home, because joining someone else’s game is a different act; a pasted invite link in it takes the invite landing’s path, so the outcomes read the same both ways. | HOME-2, HOME-3, HOME-1 |
 | D47 | **Storyline is four things.** A generated story in chapters the GM can edit, milestones on a timeline, a “journal” of everyone’s session notes, and a Wiki tab with a suggested-updates row. A campaign timeline merging wiki events with sessions is planned (`IS-094`). The settled look drew only one line per session. | **Two parts: the story and the timeline.** The story is chapters, generated, edited by the GM. The timeline is sessions, milestones and wiki events, one line each, filterable; milestones become entries on it. The journal goes — each session’s notes live on the session (D30) — and the wiki pieces go to the wiki. | CAMP-6 |
 | D48 | **Notification settings do not exist yet** (#655): four categories, three channels, a per-campaign mute and a weekly digest are planned (`IS-163`–`IS-169`), and today there are two toggles on Profile. | **A grid: a row per category, a switch per channel.** A channel appears only when it can work — email only if the instance can send mail, Discord DM only once the account is linked (D36’s rule). In-app is always on: the bell is the record. The digest is an email option; per-campaign mutes are listed below. | HOME-6, HOME-5 |
-| D49 | **Plan & billing is catalogued as later** (#642), with the slot price only a working figure and the AI unit undecided. | **Drawn now, provisional — the owner may change it on seeing it.** Placeholder prices: **$4 a month per campaign slot**, no AI included; AI credits **$1 for 60**; an hour of transcription and summary is **60 credits**, and the other AI features cost fewer. Within #642: slots sit on the owner’s plan, there is no free tier, and a self-hosted instance shows no billing at all. | HOME-7, SH-4 |
+| D49 | **Plan & billing is catalogued as later** (#642), with the slot price only a working figure and the AI unit undecided. | **Drawn now, provisional — the owner may change it on seeing it.** Placeholder prices: **$4 a month per campaign slot**, no AI included; AI credits **$1 for 60**; an hour of transcription and summary is **60 credits**, and the other AI features cost fewer. Within #642: slots sit on the owner’s plan, there is no free tier, and a self-hosted instance shows no billing at all. **Owner’s review (2026-09-18): no card details, anywhere.** Paying happens on a hosted provider’s own page — Stripe or similar — so Quest Board never sees or stores a card and stays out of PCI scope; payment details and invoices live on the provider’s page. Patreon for extra perks is an idea, not decided. | HOME-7, SH-4 |
 
 ## Surface index
 
@@ -145,16 +145,16 @@ All twelve are recorded here with the rest.
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 2 |
 | [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
-| [SH-7](#sh-7) | Shared patterns | 6 | 0 | 9 | 18 |
+| [SH-7](#sh-7) | Shared patterns | 6 | 0 | 10 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 2 | 0 |
 | [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 6 | 0 |
 | [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 3 |
-| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 3 | 0 |
+| [HOME-2](#home-2) | New campaign (create, start from a template, import a file) | 6 | 0 | 3 | 1 |
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
 | [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 1 | 1 |
 | [HOME-5](#home-5) | Profile | 42 | 0 | 2 | 1 |
 | [HOME-6](#home-6) | Notification settings | 0 | 0 | 6 | 2 |
-| [HOME-7](#home-7) | Plan & billing | 0 | 0 | 7 | 1 |
+| [HOME-7](#home-7) | Plan & billing | 0 | 0 | 12 | 1 |
 | [CAMP-1](#camp-1) | This week | 7 | 0 | 2 | 14 |
 | [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 0 | 3 |
 | [CAMP-3](#camp-3) | New / edit session (schedule, propose times, title suggestions) | 19 | 0 | 0 | 9 |
@@ -713,6 +713,7 @@ _Today:_ across the app
 - **Watch for:** today's generic error banner shows the raw exception message verbatim, reused by ~15 different handlers on one page alone; the in-app unsaved-changes prompt only fires on a pathname change, so any editor using query-param or hash-based tabs (e.g. a `#recording` anchor) won't trigger it.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 - **Also settled (2026-09-18):** drawn as a **patterns sheet**. No toasts — confirmations and undo appear where the action happened (`IS-369`); errors in plain words with Try again, never the raw exception (`IS-370`); the unsaved-changes prompt also fires on tab and hash changes (`IS-371`).
+- **Also settled (owner’s review, 2026-09-18):** the not-for-you page speaks in the game’s voice — **“You have strayed from the path”** — with a plain line beneath saying whose page it is. `IS-377`.
 
 **Built today** (6)
 
@@ -725,7 +726,7 @@ _Today:_ across the app
 | SH-035 | Browser-level unsaved-changes guard: closing the tab, reloading, or typing a new URL while an edit is dirty shows the browser's own generic "Leave site?" dialog (text is not customizable) | user | `hooks/useUnsavedChangesWarning.jsx:37-52` | only armed once the page has been interacted with; never fires with nothing to lose |
 | SH-036 | In-app unsaved-changes prompt: any SPA navigation to a different page (nav bar click, Back button, programmatic `navigate()`) while an edit is dirty shows a custom confirm: "You have unsaved changes on this page. They will be lost if you leave. Leave anyway?" | user | `hooks/useUnsavedChangesWarning.jsx:72-121` | only triggers on a change of pathname — an in-page `?tab=` switch or a `#recording` anchor jump does not prompt |
 
-**Planned** (9)
+**Planned** (10)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -738,6 +739,7 @@ _Today:_ across the app
 | IS-369 | No toasts: confirmations and undo appear where the action happened | user | #659 lanes 1b/2c | — |
 | IS-370 | An error says what happened in plain words, with Try again — never the raw exception (today’s CA-003 banner) | user | #659 lanes 1b/2c | — |
 | IS-371 | The unsaved-changes prompt also fires on a tab or hash change, not only a change of page | user | #659 lanes 1b/2c | — |
+| IS-377 | The not-for-you page speaks in the game’s voice — “You have strayed from the path” — with a plain line beneath saying whose page it is | user | #659 lane 2c review | — |
 
 **Also shown or reached here** (18): IS-022 (WIKI-3), IS-047 (WIKI-7), IS-125 (WIKI-7), PR-067 (PREP-1), SE-032 (TABLE-4), SE-154 (SESS-4), SH-011 (PUB-7), SH-013 (PUB-7), SH-030 (PUB-7), SH-032 (PUB-1), TB-014 (TABLE-1), TB-023 (TABLE-1), TB-050 (TABLE-1), TB-051 (TABLE-1), TB-056 (TABLE-1), TB-065 (TABLE-1), TB-101 (TABLE-2), TB-104 (TABLE-2)
 
@@ -879,6 +881,8 @@ _Today:_ Dashboard create/import forms
 | IS-222 | "Start from a template" option on New campaign | user | #125 | — |
 | IS-223 | Built-in "one-shot mode" preset: single tentative session, trimmed reminders, no arcs | user | #125 | — |
 | IS-356 | A New campaign page that opens on a choice: blank, from a template, a one-shot, or import a file | user | #659 lanes 1b/2c (D46) | each choice; creating; created |
+
+**Also shown or reached here** (1): IS-376 (HOME-7)
 
 <a id="home-3"></a>
 ### HOME-3 · Join with a code or invite link
@@ -1051,8 +1055,9 @@ _Today:_ new (#642, later)
 - **Opens:** the downgrade dialog, when reducing slots.
 - **Watch for:** #642 is currently a design record, not a build — only these user-facing surfaces are catalogued; the entitlement/enforcement plumbing behind it has no UI of its own.
 - **Decided (D49, 2026-09-18, provisional):** drawn now with placeholder prices — **$4/month per campaign slot**, AI credits **$1 for 60**, **60 credits per hour** of transcription and summary, other AI features fewer. `IS-362`–`IS-365`.
+- **Also settled (owner’s review, 2026-09-18):** **no card details in Quest Board.** Paying happens on a hosted provider’s page (Stripe or similar), which keeps PCI out of scope: buying credits goes there and back, and the plan waits for the provider to confirm; payment details, invoices and a failed payment are all dealt with on the provider’s page; adding a slot to a plan that already pays only asks. Patreon for extra perks is an idea, not decided. `IS-372`–`IS-376`.
 
-**Planned** (7)
+**Planned** (12)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1061,8 +1066,13 @@ _Today:_ new (#642, later)
 | IS-194 | Downgrade dialog: owner picks which campaigns stay active when reducing slots | owner | #642 | dialog |
 | IS-362 | Plan & billing (provisional placeholders): $4 a month per campaign slot, no AI included; AI credits at $1 for 60; 60 credits per hour of transcription and summary; other AI features fewer. Hosted instances only | owner | #659 lanes 1b/2c (D49); #642 | no slots yet; slots in use; hosted only · also: SH-4 |
 | IS-363 | AI credits are the owner’s, shared by the campaigns they own, with each campaign’s use shown; a campaign on its own AI keys uses none | owner | #659 lanes 1b/2c (D49); #642 open question | — |
-| IS-364 | Buy credits, in blocks, from the plan page | owner | #659 lanes 1b/2c (D49) | buying; bought |
+| IS-364 | Buy credits, in blocks, from the plan page | owner | #659 lanes 1b/2c (D49) | buying; then IS-373 |
 | IS-365 | Low and out-of-credit states: out of credits, recording and summaries pause until more are added (#642’s /record start check) | owner | #659 lanes 1b/2c (D49); #642 | low; out · also: TABLE-4 |
+| IS-372 | Paying happens on a hosted payment provider’s own page (Stripe or similar); Quest Board never sees or stores card details, which keeps card data out of its PCI scope | owner | #659 lane 1b review (D49) | — |
+| IS-373 | Coming back from the payment page: the plan waits for the provider to confirm rather than claiming success, then says the credits landed — or that no payment was made | owner | #659 lane 1b review (D49) | confirming; added; left without paying |
+| IS-374 | Payment details and invoices are managed on the provider’s page, linked from the plan | owner | #659 lane 1b review (D49) | — |
+| IS-375 | A failed payment: the provider retries and emails; the campaigns carry on to the end of a grace period, then go read-only; it is fixed on the provider’s page | owner | #659 lane 1b review (D49); #642 | failed |
+| IS-376 | Adding a slot to a plan that already pays asks first, with the new monthly total; a first slot goes to the provider’s page. Creating a campaign waits for a free slot | owner | #659 lane 1b review (D49) | first slot; later slots; no free slot · also: HOME-2 |
 
 **Also shown or reached here** (1): IS-190 (SH-4)
 
@@ -4449,12 +4459,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 371 | 371 |
+| IS | 377 | 377 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1640** | **1640** |
+| **Total** | **1646** | **1646** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

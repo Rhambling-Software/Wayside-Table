@@ -155,6 +155,7 @@
 - **Watch for:** today's generic error banner shows the raw exception message verbatim, reused by ~15 different handlers on one page alone; the in-app unsaved-changes prompt only fires on a pathname change, so any editor using query-param or hash-based tabs (e.g. a `#recording` anchor) won't trigger it.
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 - **Also settled (2026-09-18):** drawn as a **patterns sheet**. No toasts — confirmations and undo appear where the action happened (`IS-369`); errors in plain words with Try again, never the raw exception (`IS-370`); the unsaved-changes prompt also fires on tab and hash changes (`IS-371`).
+- **Also settled (owner’s review, 2026-09-18):** the not-for-you page speaks in the game’s voice — **“You have strayed from the path”** — with a plain line beneath saying whose page it is. `IS-377`.
 
 ### SH-8
 - **Who:** every campaign member sees the banners; the paired action is gated (owner: Make GM, Accept/Decline/Cancel offer; GM: Fix the channel ID; owner/admin: Restore).
@@ -245,6 +246,7 @@
 - **Opens:** the downgrade dialog, when reducing slots.
 - **Watch for:** #642 is currently a design record, not a build — only these user-facing surfaces are catalogued; the entitlement/enforcement plumbing behind it has no UI of its own.
 - **Decided (D49, 2026-09-18, provisional):** drawn now with placeholder prices — **$4/month per campaign slot**, AI credits **$1 for 60**, **60 credits per hour** of transcription and summary, other AI features fewer. `IS-362`–`IS-365`.
+- **Also settled (owner’s review, 2026-09-18):** **no card details in Quest Board.** Paying happens on a hosted provider’s page (Stripe or similar), which keeps PCI out of scope: buying credits goes there and back, and the plan waits for the provider to confirm; payment details, invoices and a failed payment are all dealt with on the provider’s page; adding a slot to a plan that already pays only asks. Patreon for extra perks is an idea, not decided. `IS-372`–`IS-376`.
 
 ### ADMIN-1
 - **Who:** instance admins only; non-admins are silently redirected away.
