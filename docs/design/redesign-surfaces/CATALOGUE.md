@@ -111,6 +111,7 @@ All twelve are recorded here with the rest.
 | D34 | **Table mode on a phone gives the GM a back link and a title.** Six header controls — session switcher, Copy from, Find, Table view, Recording, the end-of-session sweep — are hidden below `sm` with no replacement (`TB-070`). Design A calls the *player* view the model for the phone; the GM’s face has nothing. | **Desktop-first, with a real reduced surface on a phone.** The desk is where the GM is meant to be; the phone is for when the laptop has died or is needed for something else. It carries the four things a GM does mid-session without a board in front of them — **the spotlight, reveal, recording, and the sweep** — and not the freeform board, which is a desk activity. The sweep is included because it was desktop-only purely by accident: its button was one of the six hidden. | TABLE-1, TABLE-5 |
 | D35 | **Recording lives on the session page, and Table mode only links to it.** `TABLE-4` is catalogued as on the session detail page, reached by a `#recording` deep link — so a GM at the table with Table mode open has to leave it to press Start. | **Both.** Start and stop where the GM is, in Table mode; the full panel — speakers, the timeline warning, the other session already live — stays on the session page, where there is room for it. D10’s gate applies in both places. | TABLE-4, TABLE-1, SESS-2 |
 | D36 | **The reveal modal offers Discord whether or not Discord is set up.** Its targets are a hardcoded Players/Discord pair (`TB-048`), so a campaign with no Discord shows a checkbox that does nothing. | **A target appears only when it can work.** No Discord configured, no Discord option — not a greyed one. The same rule will cover the shared screen (`TABLE-3`) once it exists: it is a target when it is paired, and absent when it is not. | TABLE-1, TABLE-3 |
+| D37 | **The shelf is freeform, and a GM may prep on one screen and play on another.** Card positions are pixels from the board’s top-left, clamped only at zero — there is no right- or bottom-edge limit anywhere in `SessionShelf.jsx`. Cards placed beyond a narrower screen’s width spill past the board, and it is the whole page that scrolls to reach them, not the board. It works by accident rather than by design, and a card off to the right mid-session gives no sign it is there. The real variable is CSS width, not monitor resolution: a 4K monitor at 200% scaling is exactly as wide as a 1080p one, while a laptop at 125% is narrower than either. | **Freeform, confirmed, and the board is a canvas that may be wider than the screen.** Scrolling sideways across it is an officially supported way to get more room, not a failure. The board scrolls within itself so the bar, the spotlight and the aside stay put; dragging a card past the edge grows the board to hold it; cards off to either side are marked at the edge; and “see the whole board” is an optional overview that scales it down, never the default. The default stays 1:1, so every card stays readable at a glance and nothing is ever moved (#235). | TABLE-1 |
 
 ## Surface index
 
@@ -169,7 +170,7 @@ All twelve are recorded here with the rest.
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 5 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 20 | 24 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 23 | 24 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 4 |
@@ -2119,6 +2120,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 - **Decided (D34, 2026-09-18):** desktop-first, with a reduced phone surface carrying **spotlight, reveal, recording and the sweep** — not the freeform board. `TB-070`’s six hidden controls get a designed replacement rather than nothing. `IS-322`.
 - **Decided (D35, 2026-09-18):** recording can be started and stopped **from inside Table mode**, not only via the link to the session page. `IS-323`.
 - **Decided (D36, 2026-09-18):** a reveal target appears **only when it can work** — no Discord configured, no Discord option. `IS-324`.
+- **Decided (D37, 2026-09-18):** the shelf stays **freeform**, and the board is a **canvas that may be wider than the screen**: sideways scrolling is a supported way to get more room, the board scrolls within itself so the bar and spotlight stay put, a card dragged past the edge grows the board, and cards off to either side are marked at the edge. “See the whole board” is an optional overview, not the default — 1:1 stays the default so nothing shrinks and nothing moves. Positions are already screen-independent pixels, so this is a layout change, not a data one. `IS-325`–`IS-327`.
 
 **Built today** (86)
 
@@ -2211,7 +2213,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | TB-096 | Flavour-only preview | GM | `generationPreview.js:119` |  |
 | TB-097 | Unrecognised output shape falls back to the first list-shaped field (bulleted), else any plain string fields, so an unknown generator tool still shows something rather than a blank card | GM | `generationPreview.js:121-129` |  |
 
-**Planned** (20)
+**Planned** (23)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2235,6 +2237,9 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-322 | A reduced Table mode for a GM on a phone: the spotlight, reveal-to-table, recording start/stop and the end-of-session sweep — the four things done mid-session without a board in front of you. Not the freeform board, which is a desk activity | GM | #659 lane 4 scoping (D34); today `TB-070` hides six header controls below `sm` with no replacement, leaving a back link and a title | the four acts; a card staged; recording live; the sweep open; the board explicitly absent · also: TABLE-5 |
 | IS-323 | Start and stop recording from inside Table mode, without leaving the table for the session page | GM | #659 lane 4 scoping (D35); today `TABLE-4` lives only on the session page and Table mode links out to it (`TB-008`) | not recording; recording; the session not yet confirmed (D10 hides it); another session already live in the server · also: TABLE-4 |
 | IS-324 | Reveal targets are derived from what is actually configured: Discord appears only when this campaign has Discord set up, and the shared screen only when one is paired | GM | #659 lane 4 scoping (D36); today `TB-048` is a hardcoded Players/Discord pair regardless of configuration | players only; players and Discord; players, Discord and a paired shared screen · also: TABLE-3 |
+| IS-325 | The shelf is a canvas that may be wider than the screen. Scrolling sideways across it is a supported way to get more room; the board scrolls within itself so the bar, the spotlight and the aside stay where they are; and dragging a card past the right edge grows the board to hold it | GM | #659 lane 4 review (D37); today positions are clamped only at zero, cards past a narrower screen spill beyond the board’s border, and it is the whole page that scrolls | fits the screen; wider than the screen, scrolled; a card dragged past the edge; a phone (D34, where the board is not shown at all) |
+| IS-326 | Cards off to either side of the visible board are marked at that edge, with how many, so a card is never silently out of sight in the middle of a session | GM | #659 lane 4 review (D37); today nothing indicates a card exists beyond the visible width | nothing off-screen; cards off to the right; cards off both sides |
+| IS-327 | “See the whole board” — an optional overview that scales the canvas down to fit, for orientation, and returns to 1:1 afterwards. Never the default, so cards stay readable at a glance | GM | #659 lane 4 review (D37) | 1:1 (the default); the overview; returning to where you were |
 
 **Also shown or reached here** (24): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
@@ -4311,12 +4316,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 324 | 324 |
+| IS | 327 | 327 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1593** | **1593** |
+| **Total** | **1596** | **1596** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

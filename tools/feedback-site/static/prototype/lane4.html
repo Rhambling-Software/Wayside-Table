@@ -165,16 +165,16 @@
   <section class="screen" id="open">
     <div class="screen__head"><h2>Found, settled, and open</h2></div>
 
-    <h3>One thing to confirm</h3>
-    <div class="ask">
-      <p><b>The settled look drew the shelf as a grid; the product is a freeform board.</b> <code>look.html</code> lays
-        the cards out with a reflowing CSS grid. The product is an absolutely-positioned board the GM drags and resizes,
-        with positions that persist (<code>TB-019</code>&ndash;<code>TB-022</code>), and #235 made that placement sacred
-        &mdash; unanimously. This lane draws the <b>freeform board</b>, because every written requirement says so and
-        <code>look.html</code> was deciding colour, type and shape rather than how cards behave. <b>Worth your word</b>,
-        because a rebuild that follows the look page literally would quietly break the one guardrail the shelf was built
-        around.</p>
-    </div>
+    <h3>Nothing open</h3>
+    <p class="prose"><b>D37 settles the one question this lane raised.</b> The shelf is freeform, not
+      <code>look.html</code>&rsquo;s reflowing grid, and the board is a canvas that may be wider than the screen, with
+      sideways scrolling an officially supported way to get more room. The default stays 1:1, so every card stays
+      readable at a glance; &ldquo;see the whole board&rdquo; is an optional overview rather than a shrunken default.</p>
+    <p class="prose">Worth recording how it was reached: the question was <i>what happens if a GM preps on a 4K
+      monitor and plays on a 1080p one</i>. The variable turned out to be CSS width, not resolution &mdash; a 4K monitor
+      at 200% scaling is exactly as wide as a 1080p one, while a laptop at 125% is narrower than either &mdash; and
+      positions were already screen-independent. What was missing was that the scrolling happened by accident, the
+      whole page scrolled rather than the board, and nothing told the GM a card was off to the right.</p>
 
     <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
     <ul class="prose">
@@ -209,6 +209,11 @@
     <p class="prose" style="margin-top: var(--sp-3)"><b>And one caught before it rendered:</b> the phone surface said
       <i>&ldquo;the board, scenes and card layout are on the desktop&rdquo;</i>. That is precisely what <b>D20</b>
       forbids &mdash; a pointer elsewhere on a surface people open constantly, and D20 names Table mode outright.</p>
+    <p class="prose" style="margin-top: var(--sp-3)"><b>And two more, drawing D37.</b> In the light theme the sweep
+      and the new canvas still took the <i>page&rsquo;s</i> accent rather than Table mode&rsquo;s, so &ldquo;review
+      it&rdquo; and the on-the-table labels were dark blue on navy &mdash; a fault that shipped in this lane&rsquo;s first
+      version and only showed once a new still used the same wrapper. And this section&rsquo;s headings sat on top of
+      each other, in lane 3 as well.</p>
 
     <h3 style="margin-top: var(--sp-6)">What this lane leaves for later</h3>
     <p class="prose"><b>The scene model itself</b> (#689) is a design record, not a build: a migration, a
@@ -337,6 +342,27 @@ function board(sid) {
         <span class="fb__n">${i + 1}</span></span>
     </div>`;
   }).join('')}</div>`;
+}
+
+/* D37: the board is a canvas that may be wider than the screen. Drawn here
+   in a window narrower than the canvas, scrolled to its left edge, with the
+   cards past the right edge counted at that edge (IS-326) rather than silently
+   out of sight. */
+function canvasBoard() {
+  const wide = CARDS.concat([
+    { t: 'Kettlebridge assay yard', k: 'Place', l: 'Hot metal, wet stone, and a clerk who remembers faces.', x: 108, y: 6, w: 30, s: 'kettle', on: false },
+    { t: 'The assayer’s clerk', k: 'NPC', l: 'Knows the split-key mark. Knows who stamped it.', x: 112, y: 52, w: 30, s: 'kettle', on: false },
+  ]);
+  return `<div class="cv">
+    <div class="cv__scroll"><div class="fb fb--wide">${wide.map((c, i) => `<div class="fb__card tc ${c.on ? 'tc--on' : ''}"
+        style="left: ${c.x * 0.62}%; top: ${c.y}%; width: ${c.w * 0.62}%">
+      <span class="fb__grip" aria-hidden="true"></span>
+      <span class="tc__title">${esc(c.t)}</span><span class="tc__line">${esc(c.l)}</span>
+      <span class="tc__foot"><span class="tag ${c.on ? 'tag--on' : ''}">${c.k}</span><span class="grow"></span><span class="fb__n">${i + 1}</span></span>
+    </div>`).join('')}</div></div>
+    <span class="cv__edge" aria-label="2 cards further right">2 cards ${ic('back')}</span>
+    <div class="cv__bar" aria-hidden="true"><span class="cv__thumb"></span></div>
+  </div>`;
 }
 
 function spotlight() {
@@ -601,19 +627,26 @@ SECTIONS.push(`<section class="screen" id="t1">
     what has been shown to the table, a quick note, and the flag. Recording is in the bar now (D35) rather than a
     link away on another page.</p>
 
-  <div class="found">
-    <p><b>The settled look drew this shelf as a grid; the product is a freeform board.</b> <code>look.html</code> lays
-      the cards out with <code>grid-template-columns: repeat(auto-fill, &hellip;)</code>, which reflows them. The product
-      is an absolutely-positioned board where the GM drags and resizes cards and the positions persist
-      (<code>TB-019</code>&ndash;<code>TB-022</code>) &mdash; and #235 made that placement sacred, unanimously. Drawn here
-      as the freeform board, because every written requirement says so and <code>look.html</code> was deciding colour,
-      type and shape rather than how cards behave. <b>Worth confirming</b>, because a rebuild that follows the look
-      page literally would break it.</p>
+  <div class="ask">
+    <p><b>D37: freeform, confirmed &mdash; and the board is a canvas that may be wider than the screen.</b>
+      <code>look.html</code> drew the shelf as a reflowing grid; the product is a board the GM arranges, and #235 made
+      that arrangement sacred. Scrolling sideways across it is an officially supported way to get more room, so a GM
+      who preps on a wide monitor and plays on a laptop scrolls to a card rather than dragging it into view.</p>
   </div>
 
   <div class="grid grid--wide">
     ${shot('Session 14, an hour and forty-two minutes in', 'Five cards where Dana left them. The spotlight card is ringed; the two on the table say so in words as well as in their border.',
       tableFrame(tableGM({})), 'shot--page shot--table')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Prepped on a wide screen, played on a narrow one</h3>
+  <p class="screen__cap">Positions are pixels from the board&rsquo;s own corner, so they mean the same on every
+    screen. What changes is how much of the canvas fits. The board scrolls <b>within itself</b> &mdash; the bar, the
+    spotlight and the aside stay put &mdash; and the two Kettlebridge cards Dana laid out on her desk monitor are
+    <b>counted at the edge</b> rather than silently out of sight (IS-326). Nothing moves, and nothing shrinks.</p>
+  <div class="grid grid--wide">
+    ${shot('The same board, on a laptop', 'Seven cards; five fit. The marker at the right edge says there are two more, and which way.',
+      `<div class="tmbed tablemode" style="padding: var(--sp-4)">${canvasBoard()}</div>`)}
   </div>
 
   <h3 style="margin-top: var(--sp-6)">Showing something to the table</h3>
@@ -651,7 +684,7 @@ SECTIONS.push(`<section class="screen" id="t1phone">
     ${shot('Mid-session', 'The spotlight card first and largest, because that is what the GM is doing. The cards are a numbered list to pick from, not a board to arrange.',
       tableFrame(tableGMPhone({})), 'shot--phone shot--page shot--table')}
     ${shot('The sweep, from the same phone', 'D34 brings it here. It was desktop-only only because its button was one of the six hidden.',
-      `<div class="tmbed" style="padding: var(--sp-3)">${sweep({ phone: true })}</div>`, 'shot--phone')}
+      `<div class="tmbed tablemode" style="padding: var(--sp-3)">${sweep({ phone: true })}</div>`, 'shot--phone')}
   </div>
 </section>`);
 
@@ -705,7 +738,7 @@ SECTIONS.push(`<section class="screen" id="t5">
     independently and keeps showing what it became, so the GM can see at a glance what is left.</p>
   <div class="grid grid--wide">
     ${shot('Halfway through', 'One kept, one carried forward, one let go, one still being written, and one waiting.',
-      `<div class="tmbed">${sweep({})}</div>`)}
+      `<div class="tmbed tablemode">${sweep({})}</div>`)}
   </div>
 </section>`);
 
