@@ -18,6 +18,10 @@
 .contents-strip { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin-top: var(--sp-4); font-size: var(--step--1); }
 .screen { margin-top: var(--sp-7); padding-top: var(--sp-5); border-top: 1px solid var(--rule-strong); }
 .screen__head { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
+/* A section that opens straight into a sub-heading (the "Found, settled, and
+   open" sections) otherwise stacks h2, h3 and body with no air between them. */
+.screen__head + h3 { margin-top: var(--sp-5); }
+.screen > h3 + .prose { margin-top: var(--sp-2); }
 .screen__num { font: 600 var(--step--1)/1 var(--sans); color: var(--accent); letter-spacing: .08em; text-transform: uppercase; }
 .screen__cap { color: var(--ink-soft); max-width: 84ch; margin: var(--sp-2) 0 var(--sp-5); }
 @media (min-width: 1640px) { .frames--pair { grid-template-columns: 390px minmax(0, 1fr); align-items: start; } }
@@ -1053,3 +1057,18 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 /* The lost-contact bar sits over the bottom of the screen; the content keeps
    clear of it rather than being covered. */
 .ss--lost .ss__inner { padding-bottom: 3rem; }
+/* ── D37 · the board as a canvas wider than the screen ──────────────── */
+.cv { position: relative; }
+/* The board scrolls within itself, so the bar and spotlight above it stay put. */
+.cv__scroll { overflow: hidden; border-radius: var(--r-3); }
+.fb--wide { width: 161%; }
+/* Cards past the visible edge are counted at that edge, never silently gone
+   (IS-326). A word and a count as well as the arrow -- not an arrow alone. */
+.cv__edge { position: absolute; right: var(--sp-2); top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3); font: 600 var(--step--1)/1 var(--sans); color: var(--table-ink);
+  background: var(--table-raised); border: 1px solid var(--accent); border-radius: 999px;
+  box-shadow: -18px 0 22px 4px var(--table-bg); }
+.cv__edge svg { transform: scaleX(-1); }
+.cv__bar { height: 6px; margin-top: var(--sp-2); background: var(--table-rule); border-radius: 6px; }
+.cv__thumb { display: block; width: 62%; height: 100%; background: var(--table-soft); border-radius: 6px; }
