@@ -1156,3 +1156,31 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 /* Per-row links in a narrow drawer: small, so a pair fits on one line. */
 .drawer__rows .drawer__acts { gap: 0 var(--sp-3); }
 .drawer__rows .linkish { font-size: var(--step--1); }
+
+/* ── Home and you (lane 1b, #659) ─────────────────────────────────────── */
+/* HOME-4: archived and binned campaigns, folded at the foot of Home. */
+.fold { border-top: 1px solid var(--rule); margin-top: var(--sp-6); padding-top: var(--sp-3); }
+.fold > summary { cursor: pointer; list-style: none; display: flex; gap: var(--sp-2); align-items: center;
+  font: 600 var(--step-0)/1.4 var(--sans); color: var(--ink-soft); }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold[open] > summary { margin-bottom: var(--sp-4); }
+.camp--dim { opacity: .74; }
+/* D48: notification settings as a grid. */
+.ngrid { border-collapse: collapse; width: 100%; max-width: 46rem; }
+.ngrid th, .ngrid td { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--rule); text-align: left; vertical-align: middle; }
+.ngrid thead th { font: 600 var(--step--1)/1.2 var(--sans); color: var(--ink-soft); }
+.ngrid tbody th { font: 600 var(--step-0)/1.3 var(--sans); }
+.ngrid .sub { display: block; font: 400 var(--step--1)/1.35 var(--sans); color: var(--ink-soft); }
+.ngrid .field { min-height: 36px; padding-block: .2rem; }
+.always { display: inline-flex; gap: var(--sp-1); align-items: center; font-size: var(--step--1); color: var(--ink-soft); }
+/* D49: plan & billing. */
+.price { font: 600 var(--step-2)/1 var(--sans); }
+.meter { height: 8px; border-radius: 8px; background: var(--paper-sunk); border: 1px solid var(--rule); overflow: hidden; max-width: 30rem; }
+.meter > span { display: block; height: 100%; background: var(--accent); }
+.choice-grid { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+
+/* A disabled button looks it. The kit had no rule, so every "disabled until…"
+   still drew an active button (lane 1b's render check). */
+.btn:disabled, .btn[disabled] { opacity: .5; cursor: not-allowed; }
+/* A fold drawn as the first thing on its page has nothing above to rule off. */
+.doc > .fold:first-child { margin-top: 0; border-top: 0; padding-top: 0; }

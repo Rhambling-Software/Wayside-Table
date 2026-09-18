@@ -373,6 +373,12 @@ async def prototype_lane1() -> FileResponse:
     return _asset("prototype", "lane1.html", media_type="text/html; charset=utf-8")
 
 
+@app.api_route("/prototype/lane1b", **ASSET, response_class=HTMLResponse)
+async def prototype_lane1b() -> FileResponse:
+    """Lane 1b (#659, #696): Home and you, HOME-1 to HOME-7."""
+    return _asset("prototype", "lane1b.html", media_type="text/html; charset=utf-8")
+
+
 @app.api_route("/prototype/lane2", **ASSET, response_class=HTMLResponse)
 async def prototype_lane2() -> FileResponse:
     """Lane 2 of the surface mockups (#659): the campaign core."""
