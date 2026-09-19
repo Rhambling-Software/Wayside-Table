@@ -1,0 +1,1858 @@
+{
+ "SESS-1|CA-207": {
+  "surface": "SESS-1",
+  "id": "CA-207",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "voteGrid(): \"Your row is the one you can change — tap a cell to cycle it.\"",
+  "note": "Grid renders (4 slots x QB.party rows); axis is slots-as-columns/members-as-rows, opposite of the catalog's 'rows=times, columns=members' description, but the grid feature itself is present."
+ },
+ "SESS-1|CA-208": {
+  "surface": "SESS-1",
+  "id": "CA-208",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "voteGrid(): `<button type=\"button\" class=\"vg__btn\">${dot(v)}<span>${WORD[v]}</span></button>`",
+  "note": "Own-cell cycle button is drawn with current state, but the per-slot 'busy while saving' variant is never shown in any still."
+ },
+ "SESS-1|CA-209": {
+  "surface": "SESS-1",
+  "id": "CA-209",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "voteGrid(): `<span class=\"vg__score\">${slotScore(s)} <abbr title=\"two for a yes, one for a maybe\">pts</abbr></span>`",
+  "note": "Score shown per slot, star shown on the leading slot (SLOTS[0].best=true)."
+ },
+ "SESS-1|CA-210": {
+  "surface": "SESS-1",
+  "id": "CA-210",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "voteGrid(): `${s.clash ? '<span class=\"vg__clash\">'+ic('warning')+' '+s.clash+\" usually can't</span>\" : ''}`",
+  "note": "Clash count + icon shown for 2 slots, but no tooltip/title attribute names the specific unavailable members as the row requires."
+ },
+ "SESS-1|CA-211": {
+  "surface": "SESS-1",
+  "id": "CA-211",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No per-slot viewer-local-time secondary line is rendered anywhere in voteGrid() or voteList(); only day/time/score/clash are shown per slot."
+ },
+ "SESS-1|CA-212": {
+  "surface": "SESS-1",
+  "id": "CA-212",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "proposedDoc(): banner \"That answer did not save\" / \"Your other answers are fine...\" + `<button>Try again</button>`",
+  "note": "Failure banner + retry shown (only in the phone/failed GM shot), but it is page-level, not tied to or naming a specific slot as the row requires."
+ },
+ "SESS-1|CA-213": {
+  "surface": "SESS-1",
+  "id": "CA-213",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "voteGrid(): `<p class=\"form__hint\">${ic('good')} Best so far. Your row is the one you can change...${dot('none')} means they have not answered...`",
+  "note": "A hint explains the star and the 'none' dot, but there is no single legend enumerating Yes(+2)/Maybe(+1)/No/you/best together as the catalogued legend does; per-slot score is shown via an abbr tooltip instead."
+ },
+ "SESS-1|SE-013": {
+  "surface": "SESS-1",
+  "id": "SE-013",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "sessHead(): `{ proposed: ['chip--warn','Finding a time'], confirmed: ['chip--on','Confirmed'], cancelled: ['','Cancelled'], played: ['','Played'] }`",
+  "note": "4 of 5 statuses get a badge (Proposed/Confirmed/Cancelled/Completed); 'In progress' — the exact state the catalogue and this lane's own 'Found' callout say is buggy — is never actually drawn as a still, only discussed in prose."
+ },
+ "SESS-1|SE-014": {
+  "surface": "SESS-1",
+  "id": "SE-014",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No scheduling-mode badge (Vote/Direct/Tentative) is drawn anywhere; only the lifecycle status chip exists."
+ },
+ "SESS-1|SE-021": {
+  "surface": "SESS-1",
+  "id": "SE-021",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Tentative mode (a single slot pending GM confirm) is never drawn as its own state — only Vote mode (multi-slot grid) is shown; the 'Confirm Monday' button on the page matches SE-117 (confirm the leading vote-mode slot), not a distinct tentative-mode confirm."
+ },
+ "SESS-1|SE-023": {
+  "surface": "SESS-1",
+  "id": "SE-023",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Cancel Session control appears anywhere in proposedDoc()'s GM actions (Add another time / Confirm Monday / Start the vote again only); the Cancel flow is drawn only under SESS-2."
+ },
+ "SESS-1|SE-114": {
+  "surface": "SESS-1",
+  "id": "SE-114",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "proposedDoc(): `<h2>${ic('clock')} Times</h2>`",
+  "note": "A times-panel heading exists ('Times'), but the mode-dependent label variance ('Proposed Time Slots' vs 'Scheduled Time') is not demonstrated since only Vote mode is ever drawn."
+ },
+ "SESS-1|SE-115": {
+  "surface": "SESS-1",
+  "id": "SE-115",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "proposedDoc()'s `o.empty` branch (which renders 'No times to vote on yet...') is never invoked with `empty:true` in any SECTIONS.push call."
+ },
+ "SESS-1|SE-116": {
+  "surface": "SESS-1",
+  "id": "SE-116",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No slot list showing a 'Confirmed' badge on the winning slot is drawn anywhere on SESS-1 (the vote grid only shows a leading/'best' star, not a post-confirmation winner state)."
+ },
+ "SESS-1|SE-117": {
+  "surface": "SESS-1",
+  "id": "SE-117",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "proposedDoc(): `<button type=\"button\" class=\"btn btn--sm\">Confirm Monday</button>`",
+  "note": "GM confirm-the-leading-slot control shown in the vote-mode GM row."
+ },
+ "SESS-1|SE-118": {
+  "surface": "SESS-1",
+  "id": "SE-118",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No per-slot Remove control is drawn in voteGrid()'s header cells or elsewhere on the page."
+ },
+ "SESS-1|SE-119": {
+  "surface": "SESS-1",
+  "id": "SE-119",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "proposedDoc(): `<button type=\"button\" class=\"btn btn--primary btn--sm\">${ic('add')} Add another time</button>`",
+  "note": "The entry-point button is drawn, but the opened DateTimePicker form (add/cancel rows, 5-slot cap error 'A vote can offer at most 5 times.') is never shown."
+ },
+ "SESS-1|SE-120": {
+  "surface": "SESS-1",
+  "id": "SE-120",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No distinct GM slate-action error state is drawn (only the player vote-save failure banner exists, which is a different action)."
+ },
+ "SESS-1|SE-121": {
+  "surface": "SESS-1",
+  "id": "SE-121",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "voteGrid(): \"Your row is the one you can change — tap a cell to cycle it.\"",
+  "note": "Reworded instructional hint conveys the same cycling instruction as the catalogued text."
+ },
+ "SESS-1|SE-122": {
+  "surface": "SESS-1",
+  "id": "SE-122",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "voteGrid(): `<button type=\"button\" class=\"vg__btn\">${dot(v)}<span>${WORD[v]}</span></button>`",
+  "note": ""
+ },
+ "SESS-1|SE-123": {
+  "surface": "SESS-1",
+  "id": "SE-123",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "voteGrid(): `<span class=\"vg__said\">${dot(v)}${WORD[v]}</span>`, WORD.none = '—'",
+  "note": ""
+ },
+ "SESS-1|SE-124": {
+  "surface": "SESS-1",
+  "id": "SE-124",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "voteGrid(): `<th class=\"vg__slot ${s.best ? 'vg__slot--best' : ''}\">`, star icon on SLOTS[0]",
+  "note": "The star-shown case (score 7>0) is drawn, but the 'no star because top score is 0' edge case named in the header's states-to-mock is never shown — SLOTS data is static, not derived."
+ },
+ "SESS-1|SE-125": {
+  "surface": "SESS-1",
+  "id": "SE-125",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "voteGrid(): `<span class=\"vg__score\">${slotScore(s)}`; SCORE = {yes:2, maybe:1, no:0}",
+  "note": ""
+ },
+ "SESS-1|SE-126": {
+  "surface": "SESS-1",
+  "id": "SE-126",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "voteGrid(): `${s.clash ? '<span class=\"vg__clash\">'+ic('warning')+' '+s.clash+\" usually can't</span>\" : ''}`",
+  "note": "Clash count shown; tooltip naming the conflicted members is not."
+ },
+ "SESS-1|SE-127": {
+  "surface": "SESS-1",
+  "id": "SE-127",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'your time' secondary time-zone line per slot is rendered anywhere in voteGrid() or voteList()."
+ },
+ "SESS-1|SE-128": {
+  "surface": "SESS-1",
+  "id": "SE-128",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "proposedDoc(): \"That answer did not save\" banner + \"Try again\" button",
+  "note": "Error+retry shown but page-level, not per-slot, and does not name/re-send the specific failed vote."
+ },
+ "SESS-1|SE-129": {
+  "surface": "SESS-1",
+  "id": "SE-129",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "voteGrid(): \"Best so far... tap a cell to cycle it. \" + dot('none') explanation",
+  "note": "Explains star and 'none' meanings but does not enumerate Yes(+2)/Maybe(+1)/No/you together as one legend block."
+ },
+ "SESS-1|SE-130": {
+  "surface": "SESS-1",
+  "id": "SE-130",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "`o.empty` (which suppresses the grid entirely) is never passed as true in any call, so the zero-slots empty state is never drawn."
+ },
+ "SESS-1|SE-151": {
+  "surface": "SESS-1",
+  "id": "SE-151",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No page-level 'Loading…' still exists anywhere in lane3.html for any session state."
+ },
+ "SESS-1|SE-152": {
+  "surface": "SESS-1",
+  "id": "SE-152",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No page-level error state ('Session not found.' / 'Back to dashboard') is drawn anywhere in lane3.html."
+ },
+ "SESS-1|SE-153": {
+  "surface": "SESS-1",
+  "id": "SE-153",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No page-level action-error banner (distinct from the per-feature banners already covered) is drawn."
+ },
+ "SESS-1|API-026": {
+  "surface": "SESS-1",
+  "id": "API-026",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "",
+  "note": "Pure API endpoint; the row itself notes the UI already gets this data via the session-detail fetch, so there is nothing to draw."
+ },
+ "SESS-1|IS-010": {
+  "surface": "SESS-1",
+  "id": "IS-010",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "voteGrid() full table render, gated to proposed state only",
+  "note": ""
+ },
+ "SESS-1|CA-144": {
+  "surface": "SESS-1",
+  "id": "CA-144",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-2's session-row list, which this lane does not draw."
+ },
+ "SESS-1|IS-003": {
+  "surface": "SESS-1",
+  "id": "IS-003",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "D17 (which supersedes this row) names SESS-1 as a governed surface, but no per-slot viewer-timezone treatment (abbreviation, reconciliation line) is drawn anywhere in the vote grid/list — only SESS-2's single confirmed-time line implements D17."
+ },
+ "SESS-1|IS-017": {
+  "surface": "SESS-1",
+  "id": "IS-017",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "This row's real substance (a spoken fallback for votes; a reveal findable afterward) is not demonstrated on SESS-1 itself; the 'findable afterward' half is what SESS-3's reading view embodies."
+ },
+ "SESS-1|SE-001": {
+  "surface": "SESS-1",
+  "id": "SE-001",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "appPage(): `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Sessions</span><span>›</span><span>${esc(where)}</span>`",
+  "note": "Shown on the desktop still (shot 1); on both phone stills the campaign-search-box branch of appbar2() replaces the entire title/crumb area (see shell.js appbar2, `inCampaign && !o.phoneAlt`), so the breadcrumb is entirely absent on phone."
+ },
+ "SESS-1|SE-002": {
+  "surface": "SESS-1",
+  "id": "SE-002",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "appPage() crumb includes `where` (e.g. \"Session 14\")",
+  "note": "Same phone-appbar gap as SE-001: title is not shown at all in the phone stills' app bar (replaced by a search box)."
+ },
+ "SESS-1|SE-010": {
+  "surface": "SESS-1",
+  "id": "SE-010",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "sessHead(): `<h1>${o.title ? esc(o.title) : 'Session '+o.n}</h1>`",
+  "note": "Title is drawn; no separate description text is ever rendered anywhere in proposedDoc()."
+ },
+ "SESS-1|SE-019": {
+  "surface": "SESS-1",
+  "id": "SE-019",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "proposedDoc(): `<button type=\"button\" class=\"btn btn--ghost btn--sm\" style=\"margin-left: auto\">Start the vote again</button>`",
+  "note": "The SESS-1 button is the only piece shown here (way in); the actual reopen form (2–5 DateTimePicker rows, 'at least 2' validation) is not drawn anywhere — only a confirm-style modal exists, and it lives under SESS-2's section."
+ },
+ "SESS-1|SE-025": {
+  "surface": "SESS-1",
+  "id": "SE-025",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Correctly absent: the drawn session is vote-mode + proposed, and the row itself specifies RSVP renders nothing in that combination; the actual RSVP control belongs to SESS-2."
+ },
+ "SESS-1|SE-045": {
+  "surface": "SESS-1",
+  "id": "SE-045",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by TABLE-4 (the recording panel), which this lane does not draw at all; nothing on SESS-1 references it."
+ },
+ "SESS-1|SH-042": {
+  "surface": "SESS-1",
+  "id": "SH-042",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by HOME-1's Needs-you list, which this lane does not draw."
+ },
+ "SESS-2|SE-001": {
+  "surface": "SESS-2",
+  "id": "SE-001",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "appPage() crumb: \"CampaignName › Sessions › Session 14\"",
+  "note": "Both SESS-2 stills (player, GM) are desktop, so the phone-appbar gap seen elsewhere does not apply here."
+ },
+ "SESS-2|SE-002": {
+  "surface": "SESS-2",
+  "id": "SE-002",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "appPage() crumb includes `where`",
+  "note": ""
+ },
+ "SESS-2|SE-006": {
+  "surface": "SESS-2",
+  "id": "SE-006",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "confirmedDoc(): `<h2>${ic('recap')} Previously on</h2>` + two recap paragraphs",
+  "note": "Only the populated state is shown; loading (nothing rendered), error+retry banner, empty state, and the 'read the full recap' truncation link are never drawn."
+ },
+ "SESS-2|SE-007": {
+  "surface": "SESS-2",
+  "id": "SE-007",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "confirmedDoc(): \"Still open\" list — \"Who the Tidewatch Company is...\", \"How ninety miles happened in one night.\", \"Where Sister Quill has been.\"",
+  "note": "A similar 'still open' list is shown but as plain narrative bullets, not per-item quest title+status as the row describes."
+ },
+ "SESS-2|SE-008": {
+  "surface": "SESS-2",
+  "id": "SE-008",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): \"${ic('shelf')} Three cards carried forward from last time.\"",
+  "note": ""
+ },
+ "SESS-2|SE-009": {
+  "surface": "SESS-2",
+  "id": "SE-009",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Hide/Show toggle is drawn on the 'Previously on' section in confirmedDoc()."
+ },
+ "SESS-2|SE-010": {
+  "surface": "SESS-2",
+  "id": "SE-010",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "sessHead(): `<h1>...</h1>`",
+  "note": "Title drawn; description text never shown, same gap as SESS-1."
+ },
+ "SESS-2|SE-015": {
+  "surface": "SESS-2",
+  "id": "SE-015",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "confirmedDoc(): `<p class=\"hero__when\">${esc(N.when)} <span class=\"faint\">CDT</span></p>`",
+  "note": "D17 supersedes the old campaign-zone/status-label line with 'one time, always the reader's own, with abbreviation'; that replacement is exactly what's drawn here (time + 'CDT')."
+ },
+ "SESS-2|SE-016": {
+  "surface": "SESS-2",
+  "id": "SE-016",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): `${o.travelling ? '<p class=\"form__hint\">'+ic('warning')+' That is <b>Tuesday 1:00 AM</b> where you are. The table calls it Monday\\'s session.</p>' : ''}`",
+  "note": "Shown conditionally in the second (travelling) shot; matches D17's reconciliation-line behaviour."
+ },
+ "SESS-2|SE-017": {
+  "surface": "SESS-2",
+  "id": "SE-017",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): \"At risk — below the four you set\" / \"Three have said yes. Nothing has been cancelled...\"",
+  "note": ""
+ },
+ "SESS-2|SE-018": {
+  "surface": "SESS-2",
+  "id": "SE-018",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "confirmedDoc(): `<button type=\"button\" class=\"btn btn--sm\">Move it</button>`",
+  "note": "Button drawn; the reschedule DateTimePicker form itself is never shown."
+ },
+ "SESS-2|SE-019": {
+  "surface": "SESS-2",
+  "id": "SE-019",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "confirmedDoc(): `<button type=\"button\" class=\"btn btn--ghost btn--sm\">Back to voting</button>` → \"Going back to voting\" modal",
+  "note": "Only a confirm-style warning modal (\"Put this back to a vote?\") is drawn; the actual 2–5-row DateTimePicker form with 'at least 2' validation is never shown."
+ },
+ "SESS-2|SE-020": {
+  "surface": "SESS-2",
+  "id": "SE-020",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Edit button for title/description is drawn anywhere in confirmedDoc()'s action row."
+ },
+ "SESS-2|SE-022": {
+  "surface": "SESS-2",
+  "id": "SE-022",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Complete Session control is drawn anywhere on SESS-2 (Cancel/Move it/Back to voting only)."
+ },
+ "SESS-2|SE-025": {
+  "surface": "SESS-2",
+  "id": "SE-025",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "confirmedDoc(): `<button aria-pressed=\"true\">${ic('yes')} Yes</button>...` + \"Saved — you are in.\"",
+  "note": "Only the Yes/saved state is drawn; Saving…, error, and the distinct Maybe/No confirmation texts are never shown."
+ },
+ "SESS-2|SE-026": {
+  "surface": "SESS-2",
+  "id": "SE-026",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): \"4 of 5 have answered\"",
+  "note": ""
+ },
+ "SESS-2|SE-027": {
+  "surface": "SESS-2",
+  "id": "SE-027",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "shell.js roster(): RSVP_WORD.none = 'No answer'; `roster({ pending: ['Sister Quill'] })`",
+  "note": ""
+ },
+ "SESS-2|SE-094": {
+  "surface": "SESS-2",
+  "id": "SE-094",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Transcript/Audio section is drawn anywhere in confirmedDoc() at all — including for the GM view, where the row says the section should still appear even with no audio data yet."
+ },
+ "SESS-2|SE-147": {
+  "surface": "SESS-2",
+  "id": "SE-147",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "confirmedDoc(): `<button type=\"button\" class=\"btn btn--sm\">${ic('events')} Add to your calendar</button>`",
+  "note": "A single generic calendar button is drawn; it does not specifically identify a Google Calendar link as its own control."
+ },
+ "SESS-2|SE-148": {
+  "surface": "SESS-2",
+  "id": "SE-148",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "confirmedDoc(): same \"Add to your calendar\" button",
+  "note": "The two catalogued actions (Google Calendar link vs .ics download) are collapsed into one generic button; no distinct .ics download control is shown."
+ },
+ "SESS-2|SE-149": {
+  "surface": "SESS-2",
+  "id": "SE-149",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "",
+  "note": "D20 (which explicitly cites '.ics works with Apple Calendar and Outlook' as an example callout to remove, and lists SESS-2 as governed) is honoured: no compatibility note text appears anywhere on the page."
+ },
+ "SESS-2|SE-150": {
+  "surface": "SESS-2",
+  "id": "SE-150",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): \"Add to your calendar\" button present whenever the section renders (i.e. whenever a confirmed time exists)",
+  "note": ""
+ },
+ "SESS-2|SH-007": {
+  "surface": "SESS-2",
+  "id": "SH-007",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "",
+  "note": "Invisible URL redirect; nothing a still can show."
+ },
+ "SESS-2|IS-006": {
+  "surface": "SESS-2",
+  "id": "IS-006",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): \"Previously on\" section with recap paragraphs",
+  "note": ""
+ },
+ "SESS-2|IS-011": {
+  "surface": "SESS-2",
+  "id": "IS-011",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): `<h2>${ic('vote')} Are you in?</h2>` + Yes/Maybe/No buttons",
+  "note": ""
+ },
+ "SESS-2|IS-092": {
+  "surface": "SESS-2",
+  "id": "IS-092",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No in-world start/end date field is shown anywhere in confirmedDoc()."
+ },
+ "SESS-2|IS-210": {
+  "surface": "SESS-2",
+  "id": "IS-210",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "",
+  "note": "Row is explicitly marked (speculative) in the catalogue; not drawn."
+ },
+ "SESS-2|IS-231": {
+  "surface": "SESS-2",
+  "id": "IS-231",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "shell.js roster(): `<span class=\"mem__pron\">${esc(p.pron)}</span>`",
+  "note": ""
+ },
+ "SESS-2|CA-146": {
+  "surface": "SESS-2",
+  "id": "CA-146",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-2's in-progress session row, not drawn in this lane."
+ },
+ "SESS-2|IS-003": {
+  "surface": "SESS-2",
+  "id": "IS-003",
+  "kind": "also",
+  "status": "replaced",
+  "evidence": "confirmedDoc(): `${esc(N.when)} <span class=\"faint\">CDT</span>` + travelling reconciliation line",
+  "note": "D17 supersedes this row; the replacement is what's actually drawn (see SE-015/SE-016)."
+ },
+ "SESS-2|IS-156": {
+  "surface": "SESS-2",
+  "id": "IS-156",
+  "kind": "also",
+  "status": "deferred",
+  "evidence": "",
+  "note": "The session Talk tab this row's thread-count badge would sit on is deferred to lane 6 (D32); no Talk tab exists anywhere in this lane."
+ },
+ "SESS-2|IS-267": {
+  "surface": "SESS-2",
+  "id": "IS-267",
+  "kind": "also",
+  "status": "deferred",
+  "evidence": "",
+  "note": "Row is explicitly marked (speculative) in the catalogue; not drawn."
+ },
+ "SESS-2|SE-003": {
+  "surface": "SESS-2",
+  "id": "SE-003",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No \"Prep this session\" quick link is drawn anywhere in confirmedDoc()."
+ },
+ "SESS-2|SE-005": {
+  "surface": "SESS-2",
+  "id": "SE-005",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No \"At the table →\" quick link is drawn anywhere in confirmedDoc()."
+ },
+ "SESS-2|SE-011": {
+  "surface": "SESS-2",
+  "id": "SE-011",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No title/description edit form is drawn (consistent with SE-020's missing Edit button)."
+ },
+ "SESS-2|SE-023": {
+  "surface": "SESS-2",
+  "id": "SE-023",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "confirmedDoc(): `<button class=\"btn btn--danger btn--sm\">Cancel the session</button>` + full \"Cancelling\" confirm modal",
+  "note": ""
+ },
+ "SESS-2|SE-024": {
+  "surface": "SESS-2",
+  "id": "SE-024",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Detach-from-series control is drawn anywhere on SESS-2."
+ },
+ "SESS-2|SE-114": {
+  "surface": "SESS-2",
+  "id": "SE-114",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "confirmedDoc(): `<h2>${ic('clock')} When</h2>`",
+  "note": "Generic 'When' heading used regardless of mode; the vote/direct/tentative label variance is not demonstrated."
+ },
+ "SESS-2|SE-116": {
+  "surface": "SESS-2",
+  "id": "SE-116",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No time-slots list with a Confirmed winner badge is drawn on SESS-2 (only a single 'When' line)."
+ },
+ "SESS-2|SE-132": {
+  "surface": "SESS-2",
+  "id": "SE-132",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "confirmedDoc()'s own Contents sub-list (SUB.confirmed) promises a 'Notes' jump-link, but no `id=\"notes\"` section (or edit form) is ever rendered in the document — the anchor target does not exist."
+ },
+ "SESS-2|SH-043": {
+  "surface": "SESS-2",
+  "id": "SH-043",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by HOME-1's Needs-you list, not drawn in this lane."
+ },
+ "SESS-2|SH-065": {
+  "surface": "SESS-2",
+  "id": "SH-065",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by HOME-1's countdown card, not drawn in this lane."
+ },
+ "SESS-3|SE-028": {
+  "surface": "SESS-3",
+  "id": "SE-028",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "transcriptState('gone'): \"Recording deleted\" / \"Kept 90 days, as this campaign asks. The transcript and summary stay.\"",
+  "note": "An erasure-transparency message is shown, but it gives a retention policy rather than the specific erased-on date the row calls for."
+ },
+ "SESS-3|SE-048": {
+  "surface": "SESS-3",
+  "id": "SE-048",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "readDoc(): `${transcriptState(o.tstate || 'ready')}` + panelbed shots for 'processing'/'failed'/'gone'",
+  "note": "4 of 5 catalogued badge states are drawn (Ready/Processing/Failed/deleted-'gone'); the distinct 'Approved (in trash)' state is never shown."
+ },
+ "SESS-3|SE-049": {
+  "surface": "SESS-3",
+  "id": "SE-049",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "transcriptState.ready: \"Approved by Dana on 9 September.\"",
+  "note": ""
+ },
+ "SESS-3|SE-051": {
+  "surface": "SESS-3",
+  "id": "SE-051",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "transcriptState.processing: \"Transcribing — about 6 minutes in, usually takes ten. You can leave this page.\"",
+  "note": ""
+ },
+ "SESS-3|SE-052": {
+  "surface": "SESS-3",
+  "id": "SE-052",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No processing-queue position/ETA note is shown anywhere — the processing panel only shows the elapsed-time hint."
+ },
+ "SESS-3|SE-057": {
+  "surface": "SESS-3",
+  "id": "SE-057",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No active in-trash deletion countdown (naming a deletion date, admin-can-restore) is drawn; only the after-the-fact 'gone'/retention-deleted state exists."
+ },
+ "SESS-3|SE-060": {
+  "surface": "SESS-3",
+  "id": "SE-060",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "transcriptState.ready: \"Approved by Dana on 9 September.\"",
+  "note": ""
+ },
+ "SESS-3|SE-064": {
+  "surface": "SESS-3",
+  "id": "SE-064",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'recorded before a timeline fix' notice is drawn; the only deletion-related state shown is the generic 90-day retention message, not this specific pre-#320 case."
+ },
+ "SESS-3|SE-065": {
+  "surface": "SESS-3",
+  "id": "SE-065",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'summarised under a limited configuration' notice is drawn anywhere."
+ },
+ "SESS-3|SE-066": {
+  "surface": "SESS-3",
+  "id": "SE-066",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "readDoc(): `<div class=\"plate\">${QB.recap.map(p => '<p class=\"prose\">'+esc(p)+'</p>').join('')}</div>`",
+  "note": "Populated summary shown; the 'No summary yet.' empty placeholder is never drawn."
+ },
+ "SESS-3|SE-069": {
+  "surface": "SESS-3",
+  "id": "SE-069",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "readDoc(): `<details class=\"log\"><summary>...<span class=\"log__sub\">${QB.events.length} moments...</span></summary>`",
+  "note": "`<details>` has no `open` attribute, so it is correctly collapsed by default with the verified count shown."
+ },
+ "SESS-3|SE-071": {
+  "surface": "SESS-3",
+  "id": "SE-071",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "readDoc(): `<span class=\"events__t\">${e.t}</span><span class=\"events__who\">${esc(e.who)}</span><span class=\"events__what\">${esc(e.what)}...`",
+  "note": "Base row format shown; every sample event in data.js has a 'who', so the 'Unclear' no-actor variant is never demonstrated."
+ },
+ "SESS-3|SE-072": {
+  "surface": "SESS-3",
+  "id": "SE-072",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "readDoc()'s event list uses plain, unmarked rows — no struck-event strikethrough is shown here (it is shown only in SESS-4's evRow())."
+ },
+ "SESS-3|SE-095": {
+  "surface": "SESS-3",
+  "id": "SE-095",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "reviewDoc() \"Still to do\" heading (SESS-4)",
+  "note": "D27/D28 move the whole checklist off the Read tab onto the GM-only Review tab; correctly absent here, and the heading is drawn there instead."
+ },
+ "SESS-3|SE-096": {
+  "surface": "SESS-3",
+  "id": "SE-096",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "reviewDoc() ck row: \"Transcript & summary... Done... Approved 9 Sept\"",
+  "note": "Per D28, drawn on SESS-4 instead of SESS-3."
+ },
+ "SESS-3|SE-097": {
+  "surface": "SESS-3",
+  "id": "SE-097",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "reviewDoc() ck row: \"Suggested wiki updates... 3 waiting for you\"",
+  "note": "Per D28, drawn on SESS-4 instead of SESS-3."
+ },
+ "SESS-3|SE-098": {
+  "surface": "SESS-3",
+  "id": "SE-098",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "reviewDoc() ck row: \"Campaign storyline... Added 9 Sept\"",
+  "note": "Per D28, drawn on SESS-4 instead of SESS-3."
+ },
+ "SESS-3|SE-099": {
+  "surface": "SESS-3",
+  "id": "SE-099",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "reviewDoc() ck row: \"Journal entry... Writing it now…\"",
+  "note": "Per D28, drawn on SESS-4 instead of SESS-3."
+ },
+ "SESS-3|SE-100": {
+  "surface": "SESS-3",
+  "id": "SE-100",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "reviewDoc() ck row: \"Next-session titles... Not started\"",
+  "note": "Per D28, drawn on SESS-4 instead of SESS-3."
+ },
+ "SESS-3|SE-101": {
+  "surface": "SESS-3",
+  "id": "SE-101",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc() ck row: \"Recap email... Failed... The mail server refused it — relay access denied\"",
+  "note": "Checklist relocated to SESS-4 per D28, but the one example shown is the Failed state; the pill vocabulary in reviewDoc() has no 'Sent' variant at all, so this row's whole point — 'Sent' instead of 'Done' on success — is never demonstrated."
+ },
+ "SESS-3|SE-102": {
+  "surface": "SESS-3",
+  "id": "SE-102",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): `{ done: 'Done', todo: 'No record', run: 'Running…', fail: 'Failed' }`",
+  "note": "Only 4 of the catalogued 6 pill words are used; 'Queued' and 'Skipped' never appear."
+ },
+ "SESS-3|SE-104": {
+  "surface": "SESS-3",
+  "id": "SE-104",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Loading highlights…' state is shown; readDoc() renders the populated quotes list directly."
+ },
+ "SESS-3|SE-105": {
+  "surface": "SESS-3",
+  "id": "SE-105",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "readDoc(): `<blockquote class=\"quote\">${esc(q.line)}<cite>${esc(q.who)}</cite></blockquote>`",
+  "note": "Only the quote form is shown; the alternate 'moment' (plain-text, no speaker) rendering is never demonstrated."
+ },
+ "SESS-3|SE-111": {
+  "surface": "SESS-3",
+  "id": "SE-111",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No highlights load/action error text is shown anywhere."
+ },
+ "SESS-3|SE-113": {
+  "surface": "SESS-3",
+  "id": "SE-113",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The drawn player still has populated highlights (approved quotes exist), so the 'panel absent for non-GM with nothing approved' state is never shown."
+ },
+ "SESS-3|IS-017": {
+  "surface": "SESS-3",
+  "id": "IS-017",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "readDoc() itself — the whole \"What happened\" reading surface (recap, event log, highlights)",
+  "note": "The 'findable afterward on the session page' half of this row is satisfied by the page's existence; the 'with a phone / without one' states and the spoken-fallback-for-votes half are not separately demonstrated."
+ },
+ "SESS-3|CA-096": {
+  "surface": "SESS-3",
+  "id": "CA-096",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-2's search-result rows, not drawn in this lane."
+ },
+ "SESS-3|CA-147": {
+  "surface": "SESS-3",
+  "id": "CA-147",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-2's completed-row actions, not drawn in this lane."
+ },
+ "SESS-3|CA-230": {
+  "surface": "SESS-3",
+  "id": "CA-230",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CampaignHighlights (CAMP-5), not drawn in this lane."
+ },
+ "SESS-3|IS-003": {
+  "surface": "SESS-3",
+  "id": "IS-003",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "readDoc()'s date line (`${L.when}` = \"Mon 8 Sep, 8:00 PM\") carries no timezone abbreviation at all, unlike SESS-1/2's 'CDT' pattern — D17's replacement is not implemented here even though D17 names SESS-3 as a governed surface."
+ },
+ "SESS-3|IS-092": {
+  "surface": "SESS-3",
+  "id": "IS-092",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No in-world start/end date is shown anywhere on SESS-3."
+ },
+ "SESS-3|SE-001": {
+  "surface": "SESS-3",
+  "id": "SE-001",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "appPage() crumb (desktop-only still)",
+  "note": ""
+ },
+ "SESS-3|SE-002": {
+  "surface": "SESS-3",
+  "id": "SE-002",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "appPage() crumb includes `where`",
+  "note": ""
+ },
+ "SESS-3|SE-015": {
+  "surface": "SESS-3",
+  "id": "SE-015",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "readDoc(): `${esc(L.when)} · ran ${esc(L.ran)} · four of five there.`",
+  "note": "A date/time line is shown but with no explicit 'Confirmed:'/'Tentative:' label prefix."
+ },
+ "SESS-3|SE-094": {
+  "surface": "SESS-3",
+  "id": "SE-094",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "readDoc(): the whole Transcript & Summary section renders (data exists for this played session)",
+  "note": "Consistent with the gating rule: section shows because the condition (data exists) is met."
+ },
+ "SESS-3|SE-116": {
+  "surface": "SESS-3",
+  "id": "SE-116",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No time-slots list is shown on SESS-3 at all (only a single played-session date line)."
+ },
+ "SESS-3|SE-133": {
+  "surface": "SESS-3",
+  "id": "SE-133",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "readDoc(): `<div class=\"statline\"><span>${L.xp} XP each</span><span>${esc(L.loot)}</span></div>`",
+  "note": "A simple one-line loot/XP summary is drawn; itemized loot list (name×qty, holder), per-member XP breakdown, and the colour-coded gold ledger are not shown."
+ },
+ "SESS-3|SE-145": {
+  "surface": "SESS-3",
+  "id": "SE-145",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "SESS-3 shows only the read-only attendance list (attendanceList() without gm flag); the GM-editable Present/Absent toggle this row is really about belongs to, and is drawn on, SESS-4."
+ },
+ "SESS-3|SE-147": {
+  "surface": "SESS-3",
+  "id": "SE-147",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No calendar button/section is drawn anywhere on readDoc()."
+ },
+ "SESS-3|SE-148": {
+  "surface": "SESS-3",
+  "id": "SE-148",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No calendar button/section is drawn anywhere on readDoc()."
+ },
+ "SESS-4|SE-050": {
+  "surface": "SESS-4",
+  "id": "SE-050",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No audio-section action-error banner is drawn anywhere in reviewDoc()."
+ },
+ "SESS-4|SE-053": {
+  "surface": "SESS-4",
+  "id": "SE-053",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No lore-generation status badge (with its 5 specific states) is drawn; the checklist row for wiki updates uses only the generic pill vocabulary, not this badge's own wording."
+ },
+ "SESS-4|SE-055": {
+  "surface": "SESS-4",
+  "id": "SE-055",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No lore-generation failure error text is drawn."
+ },
+ "SESS-4|SE-056": {
+  "surface": "SESS-4",
+  "id": "SE-056",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No audio-processing failure error text is drawn in reviewDoc() (reviewDoc assumes a ready/approved transcript throughout)."
+ },
+ "SESS-4|SE-058": {
+  "surface": "SESS-4",
+  "id": "SE-058",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No party feedback tally (thumbs-up/warning/cross emoji) is drawn."
+ },
+ "SESS-4|SE-059": {
+  "surface": "SESS-4",
+  "id": "SE-059",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "reviewDoc() shows only the already-approved state (Un-approve button); the Approve action and its confirm-text variants are never shown."
+ },
+ "SESS-4|SE-061": {
+  "surface": "SESS-4",
+  "id": "SE-061",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): `<button type=\"button\" class=\"btn btn--ghost btn--sm\" style=\"margin-left: auto\">Un-approve</button>`",
+  "note": "Withdraw button drawn; its confirm() dialog text is never shown."
+ },
+ "SESS-4|SE-062": {
+  "surface": "SESS-4",
+  "id": "SE-062",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Retry-processing control is drawn (reviewDoc doesn't show a failed-transcript state)."
+ },
+ "SESS-4|SE-063": {
+  "surface": "SESS-4",
+  "id": "SE-063",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No explicit 'Suggest/re-run wiki updates' action button is drawn; the checklist row only shows a status pill."
+ },
+ "SESS-4|SE-067": {
+  "surface": "SESS-4",
+  "id": "SE-067",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): `<button type=\"button\" class=\"btn btn--sm\">Edit it yourself</button>`",
+  "note": "Button drawn; the textarea/Save/Cancel editor itself is never shown open."
+ },
+ "SESS-4|SE-068": {
+  "surface": "SESS-4",
+  "id": "SE-068",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): `<button type=\"button\" class=\"btn btn--ghost btn--sm\">Put back the version from before</button>`",
+  "note": "Button drawn; its confirm() dialog is never shown."
+ },
+ "SESS-4|SE-070": {
+  "surface": "SESS-4",
+  "id": "SE-070",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No table-notes sub-disclosure ('N table notes') is drawn in reviewDoc()'s events section."
+ },
+ "SESS-4|SE-073": {
+  "surface": "SESS-4",
+  "id": "SE-073",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): non-marked branch — `<button type=\"button\" class=\"btn btn--ghost btn--sm\">Strike</button>`",
+  "note": ""
+ },
+ "SESS-4|SE-074": {
+  "surface": "SESS-4",
+  "id": "SE-074",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): marked branch — `<button type=\"button\" class=\"linkish\">Undo</button>` shown on QB.events[11] (mark='struck')",
+  "note": ""
+ },
+ "SESS-4|SE-075": {
+  "surface": "SESS-4",
+  "id": "SE-075",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "evRow(): \"Reword\" button + rewritten-result display for QB.events[4] (\"...went in.<span class=\\\"evx__was\\\">was: ...</span>\")",
+  "note": "Button and the after-rewrite result are shown; the actual editing textarea (500-char cap, Save correction/Cancel) is never shown open."
+ },
+ "SESS-4|SE-076": {
+  "surface": "SESS-4",
+  "id": "SE-076",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): \"Undo\" button on the rewritten event (QB.events[4])",
+  "note": ""
+ },
+ "SESS-4|SE-077": {
+  "surface": "SESS-4",
+  "id": "SE-077",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): tag `relabelled: ['relabelled','Now a table note']`, applied to QB.events[9]",
+  "note": "The resulting 'Now a table note' state is shown; the specific triggering control is folded into the generic '⋯ More' overflow button rather than a dedicated one."
+ },
+ "SESS-4|SE-078": {
+  "surface": "SESS-4",
+  "id": "SE-078",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No story-kind `<select>` picker (combat/decision/reveal/travel/social/other) is drawn anywhere."
+ },
+ "SESS-4|SE-079": {
+  "surface": "SESS-4",
+  "id": "SE-079",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): \"Undo\" button on the relabelled event (QB.events[9])",
+  "note": ""
+ },
+ "SESS-4|SE-080": {
+  "surface": "SESS-4",
+  "id": "SE-080",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No emphasise/un-emphasise control or state is drawn anywhere in reviewDoc()'s events section."
+ },
+ "SESS-4|SE-081": {
+  "surface": "SESS-4",
+  "id": "SE-081",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No undo-emphasis-change control is drawn (emphasis is never demonstrated at all)."
+ },
+ "SESS-4|SE-082": {
+  "surface": "SESS-4",
+  "id": "SE-082",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "evRow(): tags \"Struck\", \"Rewritten\", \"Now a table note\"",
+  "note": "3 of the 5 catalogued tag variants appear (in reworded form); the 'emphasised'/'not emphasised' tags are never shown, and the reverse 'table note → story: kind' tag is not shown either."
+ },
+ "SESS-4|SE-083": {
+  "surface": "SESS-4",
+  "id": "SE-083",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No emphasised-event star indicator is drawn (emphasis is never demonstrated)."
+ },
+ "SESS-4|SE-084": {
+  "surface": "SESS-4",
+  "id": "SE-084",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The relabelled event (QB.events[9]) shows only the 'Now a table note' tag, with no 'was: ⟨original kind⟩' note; that sub-note only appears for the rewritten event, and only names the original wording, not a kind."
+ },
+ "SESS-4|SE-085": {
+  "surface": "SESS-4",
+  "id": "SE-085",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): \"Struck\" tag on QB.events[11]",
+  "note": "Wording differs from catalogued 'struck by GM' but conveys the same state."
+ },
+ "SESS-4|SE-086": {
+  "surface": "SESS-4",
+  "id": "SE-086",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "evRow(): `<span class=\"evx__was\">was: ${esc(e.what)}</span>` inline on the rewritten event",
+  "note": "The original wording is visible, but not inside a native `<details>/<summary>` disclosure as the row specifies — it's a plain inline span."
+ },
+ "SESS-4|SE-087": {
+  "surface": "SESS-4",
+  "id": "SE-087",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): banner \"Three changes waiting to be applied\" + `<button class=\"btn btn--primary btn--sm\">Rewrite the summary</button>`",
+  "note": "Regenerate control and a correction count are drawn (in the banner, not the button label itself); the confirm() dialog explaining prior-summary retention (with the extra already-approved clause) is never shown."
+ },
+ "SESS-4|SE-088": {
+  "surface": "SESS-4",
+  "id": "SE-088",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No regenerate-running/elapsed-timer status is drawn."
+ },
+ "SESS-4|SE-089": {
+  "surface": "SESS-4",
+  "id": "SE-089",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No regenerate-stale notice is drawn."
+ },
+ "SESS-4|SE-090": {
+  "surface": "SESS-4",
+  "id": "SE-090",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No regenerate-failed notice is drawn."
+ },
+ "SESS-4|SE-091": {
+  "surface": "SESS-4",
+  "id": "SE-091",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No full-transcript disclosure ('Show/Hide full transcript') is drawn anywhere in reviewDoc()."
+ },
+ "SESS-4|SE-092": {
+  "surface": "SESS-4",
+  "id": "SE-092",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No transcript-edit control is drawn (the transcript itself is never shown)."
+ },
+ "SESS-4|SE-093": {
+  "surface": "SESS-4",
+  "id": "SE-093",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No full transcript content display is drawn anywhere."
+ },
+ "SESS-4|SE-103": {
+  "surface": "SESS-4",
+  "id": "SE-103",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "reviewDoc() ck row: \"Recap email... The mail server refused it — relay access denied\"",
+  "note": ""
+ },
+ "SESS-4|SE-106": {
+  "surface": "SESS-4",
+  "id": "SE-106",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): `${i === 2 ? ' <span class=\"chip chip--warn\">Draft</span>' : ''}`",
+  "note": "Draft badge shown on the third quote; the explanatory tooltip text ('publishes when the session summary is approved') is not shown."
+ },
+ "SESS-4|SE-107": {
+  "surface": "SESS-4",
+  "id": "SE-107",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "reviewDoc(): \"Two are published. One is still a draft and no player can see it yet.\"",
+  "note": ""
+ },
+ "SESS-4|SE-108": {
+  "surface": "SESS-4",
+  "id": "SE-108",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): `<button type=\"button\" class=\"btn btn--ghost btn--sm\">+ Add one</button>`",
+  "note": "Button drawn; the add form (kind select, speaker, timestamp, text, inline error) is never shown open."
+ },
+ "SESS-4|SE-109": {
+  "surface": "SESS-4",
+  "id": "SE-109",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No per-highlight Edit affordance is drawn."
+ },
+ "SESS-4|SE-110": {
+  "surface": "SESS-4",
+  "id": "SE-110",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No per-highlight Delete affordance/confirm is drawn."
+ },
+ "SESS-4|SE-112": {
+  "surface": "SESS-4",
+  "id": "SE-112",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Highlights are populated in this mockup, so the 'No highlights recorded yet.' empty state is never shown."
+ },
+ "SESS-4|SE-142": {
+  "surface": "SESS-4",
+  "id": "SE-142",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): banner \"Worked out from who spoke\" / \"Four voices matched to members. One more spoke for about ninety seconds and matched nobody...\"",
+  "note": "The overall matched/unmatched banner is drawn, but individual per-proposal source badges ('spoke' / 'in channel, silent') on each row are not itemised, only summarised in prose; result-after-Apply and error-banner states are not shown either."
+ },
+ "SESS-4|SE-143": {
+  "surface": "SESS-4",
+  "id": "SE-143",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "reviewDoc(): `<button type=\"button\" class=\"btn btn--sm btn--primary\">Use these</button>`",
+  "note": "Relabelled from 'Apply' but same control."
+ },
+ "SESS-4|SE-144": {
+  "surface": "SESS-4",
+  "id": "SE-144",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "reviewDoc(): `<button type=\"button\" class=\"btn btn--sm\">Leave it</button>`",
+  "note": "Relabelled from 'Dismiss' but same control."
+ },
+ "SESS-4|SE-145": {
+  "surface": "SESS-4",
+  "id": "SE-145",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): `attendanceList({ gm: true })` — `o.gm && !here ? '<button class=\"linkish\">Change</button>' : ''`",
+  "note": "GM attendance list with a limited 'Change' link on absent members is shown; no explicit two-state Present/Absent toggle, and no 'No attendance data.' empty state, is drawn."
+ },
+ "SESS-4|SE-146": {
+  "surface": "SESS-4",
+  "id": "SE-146",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No attendance auto-fill read-error/retry state is drawn."
+ },
+ "SESS-4|SE-154": {
+  "surface": "SESS-4",
+  "id": "SE-154",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The unsaved-changes guard is only discussed in the page's own prose ('found' callout); no still shows the actual confirm()/beforeunload dialog anywhere."
+ },
+ "SESS-4|SE-155": {
+  "surface": "SESS-4",
+  "id": "SE-155",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "",
+  "note": "Keyboard-only interaction; nothing a static still can show."
+ },
+ "SESS-4|SE-156": {
+  "surface": "SESS-4",
+  "id": "SE-156",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "",
+  "note": "Keyboard-only interaction; nothing a static still can show."
+ },
+ "SESS-4|API-023": {
+  "surface": "SESS-4",
+  "id": "API-023",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No character-pin control is drawn anywhere, despite the header explicitly committing to 'draw them fresh' for this API-only feature."
+ },
+ "SESS-4|API-024": {
+  "surface": "SESS-4",
+  "id": "API-024",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No summarisation-run history list is drawn anywhere (only a single 'restore prior summary' button exists, not a run history), despite the header's commitment to draw it fresh."
+ },
+ "SESS-4|API-025": {
+  "surface": "SESS-4",
+  "id": "API-025",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No per-speaker transcript stats display is drawn anywhere, despite the header's commitment to draw it fresh."
+ },
+ "SESS-4|API-027": {
+  "surface": "SESS-4",
+  "id": "API-027",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "",
+  "note": "Deprecated API shim; the row itself says this is not a design gap."
+ },
+ "SESS-4|IS-005": {
+  "surface": "SESS-4",
+  "id": "IS-005",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "reviewDoc(): \"Still to do\" heading + 6 checklist rows",
+  "note": ""
+ },
+ "SESS-4|IS-170": {
+  "surface": "SESS-4",
+  "id": "IS-170",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No transcript display or speaker-naming UI is drawn anywhere."
+ },
+ "SESS-4|IS-214": {
+  "surface": "SESS-4",
+  "id": "IS-214",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "",
+  "note": "Row is explicitly marked (speculative) in the catalogue; not drawn."
+ },
+ "SESS-4|IS-232": {
+  "surface": "SESS-4",
+  "id": "IS-232",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "attendanceList(): `<span class=\"mem__pron\">${esc(p.pron)}</span>`",
+  "note": ""
+ },
+ "SESS-4|IS-233": {
+  "surface": "SESS-4",
+  "id": "IS-233",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No transcript speaker labels are drawn at all (no transcript shown), so no pronoun-on-speaker-label state exists."
+ },
+ "SESS-4|IS-236": {
+  "surface": "SESS-4",
+  "id": "IS-236",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No per-session character indicator is drawn anywhere."
+ },
+ "SESS-4|IS-237": {
+  "surface": "SESS-4",
+  "id": "IS-237",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No character-pin control is drawn (same gap as API-023)."
+ },
+ "SESS-4|IS-238": {
+  "surface": "SESS-4",
+  "id": "IS-238",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Not drawn (no character-pin UI exists to gate on member's character count)."
+ },
+ "SESS-4|IS-239": {
+  "surface": "SESS-4",
+  "id": "IS-239",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "reviewDoc() \"The events it was built from\" section: evRow() rows with timestamp, actor, text, time-ordered",
+  "note": ""
+ },
+ "SESS-4|IS-240": {
+  "surface": "SESS-4",
+  "id": "IS-240",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No failed-validation event example (distinguished, with reason) is drawn — all shown events are treated as verified."
+ },
+ "SESS-4|IS-241": {
+  "surface": "SESS-4",
+  "id": "IS-241",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No transcript-line citation/traceability is drawn per event."
+ },
+ "SESS-4|IS-242": {
+  "surface": "SESS-4",
+  "id": "IS-242",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): QB.events[11] rendered with mark='struck'",
+  "note": ""
+ },
+ "SESS-4|IS-243": {
+  "surface": "SESS-4",
+  "id": "IS-243",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "evRow(): QB.events[4] rendered with mark='rewritten'",
+  "note": ""
+ },
+ "SESS-4|IS-244": {
+  "surface": "SESS-4",
+  "id": "IS-244",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): \"Rewrite the summary\" button + banner explaining the batch is saved",
+  "note": "Regenerate control is drawn; its explaining confirm() dialog is not shown (same gap as SE-087)."
+ },
+ "SESS-4|IS-245": {
+  "surface": "SESS-4",
+  "id": "IS-245",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): \"Put back the version from before\" button",
+  "note": "Button drawn; its confirm() dialog is not shown (same gap as SE-068)."
+ },
+ "SESS-4|IS-246": {
+  "surface": "SESS-4",
+  "id": "IS-246",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No busy/success/failure sequence for a regenerate run is drawn."
+ },
+ "SESS-4|IS-317": {
+  "surface": "SESS-4",
+  "id": "IS-317",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "reviewDoc(): banner \"Saved as you made them — they will still be here if you close this. Nothing changes in the summary until you rewrite it.\"",
+  "note": "D31's persistence guarantee is stated in the 'pending and saved' banner; the other listed states (no pending corrections; pending-then-regenerated; a second tab/device showing the same set) are not shown."
+ },
+ "SESS-4|IS-133": {
+  "surface": "SESS-4",
+  "id": "IS-133",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by WIKI-3's cross-referencing of a session moment, which this lane does not draw."
+ },
+ "SESS-4|SE-001": {
+  "surface": "SESS-4",
+  "id": "SE-001",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "appPage() crumb (desktop-only still)",
+  "note": ""
+ },
+ "SESS-4|SE-002": {
+  "surface": "SESS-4",
+  "id": "SE-002",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "appPage() crumb includes `where`",
+  "note": ""
+ },
+ "SESS-4|SE-004": {
+  "surface": "SESS-4",
+  "id": "SE-004",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Shelf →' quick link is drawn anywhere in reviewDoc()."
+ },
+ "SESS-4|SE-015": {
+  "surface": "SESS-4",
+  "id": "SE-015",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "reviewDoc(): `${esc(L.when)} · ran ${esc(L.ran)} · four of five there.`",
+  "note": "Same gap as SESS-3: a date/time line is shown but with no explicit 'Confirmed:'/'Tentative:' label prefix."
+ },
+ "SESS-4|SE-028": {
+  "surface": "SESS-4",
+  "id": "SE-028",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "reviewDoc() itself never calls transcriptState(), so no erasure-transparency notice appears within SESS-4's own stills (it exists only on SESS-3's separate panelbed shot)."
+ },
+ "SESS-4|SE-048": {
+  "surface": "SESS-4",
+  "id": "SE-048",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "reviewDoc() never shows a Transcript & Summary heading/status badge; it goes straight to the checklist/summary/events sections."
+ },
+ "SESS-4|SE-051": {
+  "surface": "SESS-4",
+  "id": "SE-051",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No elapsed timer is shown within reviewDoc()."
+ },
+ "SESS-4|SE-052": {
+  "surface": "SESS-4",
+  "id": "SE-052",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No processing-queue note is shown within reviewDoc()."
+ },
+ "SESS-4|SE-054": {
+  "surface": "SESS-4",
+  "id": "SE-054",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Review suggestions →' link is drawn; the wiki-updates checklist row shows only a status pill."
+ },
+ "SESS-4|SE-057": {
+  "surface": "SESS-4",
+  "id": "SE-057",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No audio-in-trash deletion countdown is shown within reviewDoc()."
+ },
+ "SESS-4|SE-069": {
+  "surface": "SESS-4",
+  "id": "SE-069",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "reviewDoc()'s events list is a plain, always-expanded div (no `<details>` collapse, no verified-count header) — a different UI from the collapsed disclosure this row describes."
+ },
+ "SESS-4|SE-071": {
+  "surface": "SESS-4",
+  "id": "SE-071",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "evRow(): timestamp/actor/text fields shown for each event",
+  "note": "Base row format shown; 'Unclear' no-actor variant not demonstrated (same as SESS-3)."
+ },
+ "SESS-4|SE-072": {
+  "surface": "SESS-4",
+  "id": "SE-072",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "evRow(): `<div class=\"evx ${mark ? 'evx--'+mark : ''}\">` applied as `evx--struck` on QB.events[11]",
+  "note": ""
+ },
+ "SESS-4|SE-094": {
+  "surface": "SESS-4",
+  "id": "SE-094",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "reviewDoc() overall — audio-derived content (summary, events, checklist) all render because data exists",
+  "note": "Consistent with the gating rule for the 'data exists' branch."
+ },
+ "SESS-4|SH-044": {
+  "surface": "SESS-4",
+  "id": "SH-044",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by HOME-1's Needs-you list, not drawn in this lane."
+ },
+ "SESS-5|CA-149": {
+  "surface": "SESS-5",
+  "id": "CA-149",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "cancelledDoc(): `<button type=\"button\" class=\"btn btn--sm\">Move these notes into another session…</button>`",
+  "note": "Entry point into the merge-notes flow is drawn on SESS-5; the modal itself is CAMP-2's own content and isn't rendered here."
+ },
+ "SESS-5|CA-150": {
+  "surface": "SESS-5",
+  "id": "CA-150",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "cancelledDoc(): `${gm ? '<button class=\"btn btn--ghost btn--sm\">Put it back on the calendar</button>' : ''}`",
+  "note": "Reinstate button drawn (relabelled); its confirm() dialog text is not shown."
+ },
+ "SESS-5|CA-194": {
+  "surface": "SESS-5",
+  "id": "CA-194",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "The merge-notes modal itself is CAMP-2's own UI (opened from the campaign page), not something SESS-5 renders as its own still — consistent with the header's own 'Opens: the merge-notes modal (CAMP-2)' framing."
+ },
+ "SESS-5|SE-001": {
+  "surface": "SESS-5",
+  "id": "SE-001",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "appPage() crumb (desktop-only still)",
+  "note": ""
+ },
+ "SESS-5|SE-002": {
+  "surface": "SESS-5",
+  "id": "SE-002",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "appPage({ ..., where: 'Session 9' }, cancelledDoc(...)); sessHead() h1 uses the real title \"A Civil Matter\"",
+  "note": "The H1 body correctly shows the actual title, but the breadcrumb's `where` is hardcoded to the generic \"Session 9\" rather than the title, so SE-002's specific claim (title shown in the breadcrumb) is not fulfilled there."
+ },
+ "SESS-5|SE-150": {
+  "surface": "SESS-5",
+  "id": "SE-150",
+  "kind": "also",
+  "status": "replaced",
+  "evidence": "cancelledDoc() shows only Why + notes sections, no calendar panel; D9's decision text: \"nothing else is actionable\"",
+  "note": "D9 (governing SESS-5) deliberately excludes the Add-to-Calendar panel from a cancelled session, replacing the leaky old behaviour this row describes."
+ },
+ "SESS-5|SE-157": {
+  "surface": "SESS-5",
+  "id": "SE-157",
+  "kind": "also",
+  "status": "replaced",
+  "evidence": "Shot caption: \"D10 takes the recording controls away, which is also the fix for SE-157.\"",
+  "note": "No recording panel is drawn on cancelledDoc() at all; the page explicitly names this as D10's fix for SE-157."
+ },
+ "SESS-7|CA-196": {
+  "surface": "SESS-7",
+  "id": "CA-196",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No merge modal (editable textarea with 'replaces the target's public note' explanation) is drawn anywhere in this lane, including SESS-7's own section."
+ },
+ "SESS-7|SE-131": {
+  "surface": "SESS-7",
+  "id": "SE-131",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "notesDoc(): who='table' shot — \"The table\" audience button + shared note body",
+  "note": "D30 replaces the standalone Session Notes panel with the unified audience-switch panel's 'table' option, drawn in the third SESS-7 still; the 'No notes yet.' empty placeholder is not shown (populated only)."
+ },
+ "SESS-7|SE-132": {
+  "surface": "SESS-7",
+  "id": "SE-132",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "notesDoc(): `<textarea class=\"field note-ta\" rows=\"6\">${esc(body)}</textarea>` + Save/Cancel",
+  "note": "D30's unified editor replaces the old per-panel GM edit form; drawn in every SESS-7 still."
+ },
+ "SESS-7|SE-136": {
+  "surface": "SESS-7",
+  "id": "SE-136",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "notesDoc(): \"Just me\" audience option — \"Nobody else ever sees this, including Dana.\"",
+  "note": "D30's private audience option replaces My Notes; drawn in the player/'mine' shot. No literal 'Private' badge chip is used (icon+label+sentence instead), and the empty-state placeholder is not shown."
+ },
+ "SESS-7|SE-137": {
+  "surface": "SESS-7",
+  "id": "SE-137",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "notesDoc(): same unified textarea+Save/Cancel, shown for who='mine'",
+  "note": "D30's unified editor covers the private-note edit case."
+ },
+ "SESS-7|SE-138": {
+  "surface": "SESS-7",
+  "id": "SE-138",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "notesDoc(): `${o.conflict ? '<div class=\"banner banner--warn\">...Marcus saved this note while you were writing...<button>Show me his</button>' : ''}`",
+  "note": "The unified conflict-banner pattern is drawn, but the example used is the 'table' audience (shot 3), not specifically the private 'mine' audience this row names."
+ },
+ "SESS-7|SE-139": {
+  "surface": "SESS-7",
+  "id": "SE-139",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "notesDoc(): \"The table\" option — \"Everyone in the campaign can read this.\"",
+  "note": "The closest replacement for a player-visible GM note is the new 'table' audience (shared with everyone); the new 'GM only' audience is explicitly private-to-GMs and excludes players — the opposite visibility of the old 'GM Notes (public, shared with players)' this row describes. No 'Public — shared with players' badge wording or per-author GM attribution is shown either."
+ },
+ "SESS-7|SE-140": {
+  "surface": "SESS-7",
+  "id": "SE-140",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "notesDoc(): unified editor shown for who='gm' (first SESS-7 still, viewer:'gm')",
+  "note": "An edit form is drawn for the 'GM only' audience, but per the SE-139 note, that audience is private-to-GMs in this redesign, not the public/player-visible note the row describes."
+ },
+ "SESS-7|SE-141": {
+  "surface": "SESS-7",
+  "id": "SE-141",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "notesDoc(): conflict banner code path (`o.conflict`), generic across audiences",
+  "note": "The same conflict-banner mechanism exists, but no still pairs `who:'gm'` with `conflict:true` together — only the 'table' audience example shows a conflict."
+ },
+ "SESS-7|IS-316": {
+  "surface": "SESS-7",
+  "id": "IS-316",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "notesDoc(): `<div class=\"aud\" role=\"group\"...>` three-button switch; `const shown = gm ? opts : opts.filter(o2 => o2[0] !== 'gm');`",
+  "note": "One panel with an audience switch is drawn, and the switch correctly drops to two buttons for a player (shots 2 and 3)."
+ },
+ "SESS-7|CA-149": {
+  "surface": "SESS-7",
+  "id": "CA-149",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "notesDoc() has no reference to the merge-notes action; owned by CAMP-2/SESS-5."
+ },
+ "SESS-7|CA-184": {
+  "surface": "SESS-7",
+  "id": "CA-184",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-6's Journal-entries list, not drawn in this lane."
+ },
+ "SESS-7|CA-194": {
+  "surface": "SESS-7",
+  "id": "CA-194",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-2's merge modal, not drawn in this lane (see SESS-5|CA-194)."
+ },
+ "SESS-7|CA-195": {
+  "surface": "SESS-7",
+  "id": "CA-195",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-2's merge modal internals, not drawn in this lane."
+ },
+ "SESS-7|PR-030": {
+  "surface": "SESS-7",
+  "id": "PR-030",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by PREP-1's workbench result actions, not drawn in this lane."
+ }
+}
