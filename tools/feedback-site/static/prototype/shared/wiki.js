@@ -207,6 +207,16 @@
     return 'Some players';
   }
   const T = (a, o) => (o.gm || !a.playerTitle ? a.title : a.playerTitle);
+  /* IS-235: a person's pronouns sit beside their name, in an article's head
+     and in its preview card -- from the page's own Pronouns field, or for a
+     party member, the character's. Never on an item nobody has named. */
+  const pronOf = (a) => {
+    if (a.unidentified) return '';
+    const f = (a.fields || []).find((x) => x.k === 'Pronouns' && !x.vis);
+    if (f) return f.v;
+    const p = (DB().party || []).find((x) => x.char === a.title);
+    return p ? p.pron : '';
+  };
   /* The custom icon set (#661) is optional: icons.js may not be loaded (or
    * may not know a name), so every call is guarded and falls back to no icon
    * at all rather than throwing. */
@@ -464,7 +474,7 @@
     const kind = kindOf(a);
     return `<header class="qbw qbw-head kind-head${gm ? ' qbw-head--gm' : ''}"${kind ? ` data-kind="${kind}"` : ''}${attrs(o)}>
       <div class="qbw-head__eyebrow"><span class="label">${esc(a.type)} · ${esc(a.group)}</span>${gm ? gmTag('GM-only page') : ''}</div>
-      <h${lvl} class="qbw-head__title">${esc(T(a, o))}</h${lvl}>
+      <h${lvl} class="qbw-head__title">${esc(T(a, o))}${pronOf(a) ? ` <span class="qbw-head__pron">${esc(pronOf(a))}</span>` : ''}</h${lvl}>
       ${aliases.length ? `<p class="qbw-head__aka">Also called ${aliases.map((x) => `<span>${esc(x)}</span>`).join(', ')}</p>` : ''}
       <p class="qbw-head__sum">${inline(a.summary, o)}</p>
       ${chips || shared ? `<div class="qbw-head__chips">${chips}${shared}</div>` : ''}
@@ -638,7 +648,7 @@
     if (!seeArt(a, o)) return hidden(o);
     const bl = backlinks(id, o);
     if (!bl.length) return `<div class="qbw qbw-empty"${attrs(o)}>Nothing links here yet.</div>`;
-    return `<ul class="qbw qbw-backs"${attrs(o)}>${bl.map((x) => `<li class="qbw-back">${artLink(x.a, o)} <span ${rtagAttrs(x.a)}>${esc(x.a.type)}</span><span class="qbw-back__snip">${esc(x.snip)}</span></li>`).join('')}</ul>`;
+    return `<ul class="qbw qbw-backs"${attrs(o)}>${bl.map((x) => `<li class="qbw-back${artVis(x.a) === 'gm' ? ' qbw-gmrow' : ''}">${artLink(x.a, o)} <span ${rtagAttrs(x.a)}>${esc(x.a.type)}</span>${artVis(x.a) === 'gm' ? ' ' + gmTag() : ''}<span class="qbw-back__snip">${esc(x.snip)}</span></li>`).join('')}</ul>`;
   };
 
   /* ── Timeline: two clocks ───────────────────────────────────────────── */
@@ -722,7 +732,7 @@
     if (!seeArt(a, o)) return '';
     const h = holderOf(a);
     return `<div class="qbw-hc__in"><div class="qbw-hc__eyebrow">${esc(a.type)}${artVis(a) === 'gm' ? ' ' + gmTag() : ''}</div>
-      <div class="qbw-hc__title">${esc(T(a, o))}</div>
+      <div class="qbw-hc__title">${esc(T(a, o))}${pronOf(a) ? ` <span class="qbw-hc__pron">${esc(pronOf(a))}</span>` : ''}</div>
       ${a.unidentified && o.gm ? `<div class="qbw-gmrow qbw-hc__unid">${gmTag()} Players see “${esc(a.playerTitle)}”</div>` : ''}
       <p class="qbw-hc__sum">${esc(a.summary)}</p>
       ${(a.status || []).length ? `<div class="qbw-hc__chips">${a.status.slice(0, 2).map((x) => chip(x.label, x.tone)).join('')}</div>` : ''}
@@ -1285,7 +1295,8 @@
     return `<ul class="qbw qbw-recent"${attrs(o)}>${rows.map((c) => {
       const a = art(c.id);
       const toYou = !o.gm && c.what === 'revealed' && a.handout && a.handout.reveal && a.handout.reveal.to !== 'everyone';
-      return `<li class="qbw-recent__row${c.vis === 'gm' ? ' qbw-gmrow' : ''}"><span class="qbw-verb qbw-verb--${c.what}">${VERB[c.what] || esc(c.what)}</span><span class="qbw-recent__main">${artLink(a, o)}<span class="qbw-recent__meta">${esc(a.type)} · ${esc(c.when)} · ${esc(c.who)}${toYou ? ' · to you' : c.note ? ' · ' + esc(c.note) : ''}</span></span>${c.vis === 'gm' ? gmTag() : ''}</li>`;
+      const gmOnly = c.vis === 'gm' || artVis(a) === 'gm';
+      return `<li class="qbw-recent__row${gmOnly ? ' qbw-gmrow' : ''}"><span class="qbw-verb qbw-verb--${c.what}">${VERB[c.what] || esc(c.what)}</span><span class="qbw-recent__main">${artLink(a, o)}<span class="qbw-recent__meta">${esc(a.type)} · ${esc(c.when)} · ${esc(c.who)}${toYou ? ' · to you' : c.note ? ' · ' + esc(c.note) : ''}</span></span>${gmOnly ? gmTag() : ''}</li>`;
     }).join('')}</ul>`;
   };
 
