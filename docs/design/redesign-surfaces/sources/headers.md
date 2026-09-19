@@ -645,6 +645,7 @@
 - **Opens:** the GM's accept/dismiss review action; no dialogs specified yet.
 - **Watch for:** suggestions are anonymous by design — no author is ever stored, so don't add an attribution affordance.
 - **Decided (D2, 2026-09-15):** safety tools get a "Table rules & safety" Contents entry for the lines and veils registry, plus a flag-a-concern button in Table mode and on This week.
+- **Also settled (lane 6a, 2026-09-19):** anonymous suggestions and concerns flagged from a session share **one queue** for the GM, with one count on the Contents. Accepting makes a registry entry, in wording the GM can adjust first; dismissing deletes it.
 
 ### CAMP-19
 - **Who:** any member or GM starts a thread; the GM can also target chosen players.
@@ -654,6 +655,7 @@
 - **States to mock:** nothing is built today — mock a Question thread (open/answered) vs. a Discussion thread (no answer to track); an empty board; audience choice at creation ("just me and the GM" default vs. "the whole group"); a GM question addressed to the whole group vs. to chosen players.
 - **Opens:** the new-thread form (type + audience); a thread row opens CAMP-20.
 - **Watch for:** the default audience is narrow ("just me and the GM"), not the whole group — easy to invert by accident in a mock.
+- **Decided (D59, 2026-09-19):** threads are **forum style** — an opening post, the replies beneath it oldest first, then a box to add one. A Question can have one reply marked as its answer; a Rumour gets the GM’s confirm or deny.
 
 ### CAMP-20
 - **Who:** any member replies within a thread's audience; the GM adds narrower-visibility notes, moderates, and marks answers canon.
@@ -663,6 +665,8 @@
 - **States to mock:** nothing is built today — mock a flat reply list; a GM note restricted to GM-only or chosen players/characters, with the audience picked explicitly; a refused post (its audience would reach outside the thread's own audience — error state); a "mark canon" dialog choosing a new pre-filled article vs. a section of an existing one; follow/unfollow; GM moderation (edit/hide/delete a post, lock the thread).
 - **Opens:** the audience-change control; the "mark canon" dialog; per-post GM moderation actions.
 - **Watch for:** build the "who can see this" audience picker once and reuse it everywhere — GM blocks, visibility blocks, map-marker visibility, reveals, handouts, and Discussions all need the same widget; #654's rumour-confirmation flow explicitly replaces #593's older "players post a rumour for the GM to confirm" — don't draw both, draw the Rumour thread type instead.
+- **Decided (D59, 2026-09-19):** forum style, as CAMP-19. Whoever asked a Question, or a GM, marks the reply that settles it — never the question itself.
+- **Also settled (lane 6a, 2026-09-19):** the picker has **five choices**, from #593’s model — everyone at the table, the party, just you and the GM, chosen people, and (for a GM) GMs only — and says the GM is always included. Anything narrower than the table wears the GM colour wherever it appears. A reply reaches exactly the thread’s audience; only a GM can make a post narrower (a note), and nobody can make one wider (`IS-145`).
 
 ### SESS-1
 - **Who:** every member votes and reads the grid; the GM confirms a slot, removes or adds slots, and confirms/cancels the session.
@@ -741,6 +745,7 @@
 - **Opens:** the same thread interactions as CAMP-20 (reply, audience, canon-marking) once attached to a session.
 - **Watch for:** this reuses CAMP-19/20's thread model rather than being its own design — keep them visually and behaviourally consistent.
 - **Decided (D32, 2026-09-17):** deferred to lane 6, which owns CAMP-19/20’s thread model. Nothing is drawn here until that exists.
+- **Decided (D59, 2026-09-19):** forum-style threads, the same as CAMP-20. The Talk tab sits beside Read (and Review, for the GM), lists the board’s threads about this session, and counts the open ones.
 
 ### SESS-7
 - **Who:** every member reads session notes and their own private note; the GM also owns the public GM notes.
@@ -878,6 +883,7 @@
 - **States to mock:** page loading ("Loading storyline…"); page error (plain red line, no retry, no links); search idle / searching / no-results / error; results list (titles only, up to 20).
 - **Opens:** an article (WIKI-3) from a search result or category entry; nothing else from this page itself.
 - **Watch for:** Design A's map/recent/people-met/GM-suggestions content (IS-124, IS-052) has no built equivalent yet — today's front page is search plus category browsing only; this page's error state has no retry and no links, unlike the article page's.
+- **Decided (D60, 2026-09-19):** “recently revealed or updated” is the latest few entries of WIKI-17’s Recent changes — **one feed**, filtered per reader.
 
 ### WIKI-2
 - **Who:** every member browses; the "New article" link in the rail is GM-only.
@@ -907,6 +913,7 @@
 - **States to mock:** nothing built yet — introduced by #654's Discussions proposal; there is no existing implementation to draw states from beyond a plausible thread list and its empty state.
 - **Opens:** nothing today.
 - **Watch for:** this is the same underlying thread mechanism as a session's Talk tab (see SESS-6) — design one thread UI, not two.
+- **Decided (D59, 2026-09-19):** forum-style threads, the same as CAMP-20; the tab lists the board’s threads about this article, and its count is of open ones.
 
 ### WIKI-5
 - **Who:** GM, plus the article's primary character-owner (not secondary owners) — one of the few places a non-GM gets this level of access.
@@ -935,6 +942,7 @@
 - **States to mock:** edit-denied (read view underneath); saving / save error; empty link-suggestion panel with a reason ("no suggestions found" vs. "you dismissed the rest"); the stat-block editor's extra states — normal, system-mismatch (read-only), version-mismatch (read-only, "Update to v{n}"), no-schema-section (read-only, delete only); stat-block delete confirm.
 - **Opens:** nothing as a separate dialog — the link-suggestion panel and stat block editor are both embedded inline; Cancel returns to the read view (WIKI-3) without saving.
 - **Watch for:** today's editor is a single textarea with a manual "Check for link suggestions" button — Design A's live-preview split view, autocomplete, autosave, and section-only editing (IS-038–IS-048) are all still planned, not incremental polish on something existing; one unresolved audience model (#593 comment) is meant to eventually cover every visibility control at once, including this screen's — don't design a bespoke visibility picker just here.
+- **Decided (D58, 2026-09-19):** **side by side** — write on the left, the preview on the right, with `[[link]]` autocomplete and autosave; on a phone, Write and Preview tabs. The visibility picker is lane 6a’s, characters first (`IS-126`).
 
 ### WIKI-8
 - **Who:** GM only.
@@ -1002,6 +1010,7 @@
 - **States to mock:** nothing built yet — a handout is now a document article with a file attached, revealed through the existing reveal feature; mock revealed vs. not-yet-revealed, a player's own "Handouts" collection sorted by session, and a torn letter revealed as several separate pieces.
 - **Opens:** the reveal control (shared with TABLE-1); a handout's own document article (WIKI-3 conventions).
 - **Watch for:** this reshapes #123's original design — no separate Handout table or `revealed_at` column, and players can now upload handouts, which #123 had ruled out; whether reveal-on-Discord-post and PDF preview-vs-download survive from #123 are still open decisions.
+- **Decided (D61, 2026-09-19):** **both survive** — revealing a handout posts it to Discord, switchable per handout, and a PDF previews on the page with a download button.
 
 ### WIKI-15
 - **Who:** GM mainly (search, "make it mine", asking rules questions); any member can view a rules hit or its licence attribution once one exists.
@@ -1028,6 +1037,7 @@
 - **States to mock:** nothing built yet — mock empty vs. populated states for a single "Recent changes" list, since there is no existing implementation to draw from.
 - **Opens:** not specified in the one planned row beyond the list existing.
 - **Watch for:** the wiki front page already plans a "recently revealed or updated" section (WIKI-1) — decide whether that is this same feed in miniature or a separate mechanism before mocking both.
+- **Decided (D60, 2026-09-19):** the same feed — the front page shows its latest few. **One feed**, filtered per reader, so nobody learns that something they cannot see has changed.
 
 ### WIKI-18
 - **Who:** GM only.

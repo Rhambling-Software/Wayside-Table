@@ -246,12 +246,14 @@ def test_every_shared_file_a_mockup_loads_has_a_route(client, app_module):
     ("/prototype/lane5", "text/html; charset=utf-8"),
     ("/prototype/lane1b", "text/html; charset=utf-8"),
     ("/prototype/lane2c", "text/html; charset=utf-8"),
+    ("/prototype/lane6", "text/html; charset=utf-8"),
     ("/prototype/shared/kit.css", "text/css; charset=utf-8"),
     ("/prototype/shared/looks.css", "text/css; charset=utf-8"),
     ("/prototype/shared/shell.css", "text/css; charset=utf-8"),
     ("/prototype/shared/data.js", "application/javascript; charset=utf-8"),
     ("/prototype/shared/wiki.js", "application/javascript; charset=utf-8"),
     ("/prototype/shared/shell.js", "application/javascript; charset=utf-8"),
+    ("/prototype/shared/talk.js", "application/javascript; charset=utf-8"),
 ])
 @pytest.mark.parametrize("method", ["GET", "HEAD"])
 def test_prototype_routes_answer_with_no_key(client, path, method, media_type):

@@ -28,5 +28,6 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 | [`lane2b.py`](lane2b.py) | CAMP-9 to CAMP-17 (Settings) | 147 placements: 124 drawn, 2 replaced, 18 elsewhere, 2 deferred, 1 behaviour |
 | [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 238 placements: 185 drawn, 29 replaced, 5 behaviour, 15 elsewhere, 4 deferred |
 | [`lane4.py`](lane4.py) | TABLE-1 to TABLE-5 | 203 placements: 144 drawn, 12 replaced, 15 behaviour, 23 elsewhere, 9 deferred |
+| [`lane6.py`](lane6.py) | CAMP-18 to CAMP-20, WIKI-4, SESS-6 (lane 6a, talking) | 40 placements: 38 drawn, 2 replaced |
 
 Run with `python coverage/lane3.py` (and so on) from this folder's parent.
