@@ -671,6 +671,9 @@
 - **Decided (D11, 2026-09-15):** "add an option" is the primary action; "Reopen for voting" is secondary, with a confirmation saying every vote will be lost.
 - **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
 - **Decided (D29, 2026-09-17):** on a phone the voting grid **transposes** — one slot per row, the reader’s own answer inline, everyone else’s summarised. Five slots across a 390px screen is not a grid.
+- **Decided (D50, 2026-09-18):** a pencilled-in session asks **softly** — Yes, Maybe or No on “could you make it?”, with no reminder and nothing in anyone’s calendar; the answers carry over when the GM confirms. `IS-378`.
+- **Decided (D52, 2026-09-18):** the GM’s rarer actions sit in a **Manage** menu, destructive ones last and set apart; the everyday ones stay buttons.
+- **Also settled (2026-09-18, lane 3 backfill):** the status chip names the mode — “Finding a time”, “Pencilled in”, “Confirmed” — so `SE-014`’s separate mode badge goes; and who usually can’t make a time is **written out**, not left in a tooltip, because a phone has no hover.
 
 ### SESS-2
 - **Who:** every member RSVPs and reads; the GM reschedules, reopens for voting, edits, and completes the session.
@@ -683,6 +686,9 @@
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 - **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
+- **Decided (D50, 2026-09-18):** answers given while a session was pencilled in carry over when it is confirmed. `IS-378`.
+- **Decided (D52, 2026-09-18):** **Move it** and **Add to your calendar** stay buttons; edit, mark as played, detach from the series, back to voting and cancel go in a **Manage** menu, destructive ones last and set apart.
+- **Also settled (2026-09-18, lane 3 backfill):** a session being played asks nobody whether they are in; its page leads with the way to the table.
 
 ### SESS-3
 - **Who:** every member reads this view.
@@ -696,6 +702,7 @@
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 - **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
 - **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
+- **Also settled (2026-09-18, lane 3 backfill):** **Add to your calendar is for sessions still to come** (`SE-150`’s gate, tightened as D9 did for cancelled sessions), so a played session does not offer it.
 
 ### SESS-4
 - **Who:** GM only.
@@ -708,6 +715,8 @@
 - **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
 - **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
 - **Decided (D31, 2026-09-17):** pending event corrections are **persisted server-side**. The batch model stays (regenerate once, not eight times), but a reload must not silently discard a GM’s strikes and rewrites.
+- **Decided (D51, 2026-09-18):** a **Versions** list under the summary; any version can be put back, and the GM’s own edits count as versions. Needs a server change. `IS-379`.
+- **Also settled (2026-09-18, lane 3 backfill):** on the Review tab the events stay **open** — they are the work there — with the verified count above them; and the checklist loses its journal row, because D47 removed the journal.
 
 ### SESS-5
 - **Who:** every member reads whatever still happens to render on a cancelled session; the GM's Reinstate and Merge-notes actions (taken from CAMP-2) act on it.

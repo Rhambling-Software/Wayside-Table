@@ -124,6 +124,9 @@ All twelve are recorded here with the rest.
 | D47 | **Storyline is four things.** A generated story in chapters the GM can edit, milestones on a timeline, a “journal” of everyone’s session notes, and a Wiki tab with a suggested-updates row. A campaign timeline merging wiki events with sessions is planned (`IS-094`). The settled look drew only one line per session. | **Two parts: the story and the timeline.** The story is chapters, generated, edited by the GM. The timeline is sessions, milestones and wiki events, one line each, filterable; milestones become entries on it. The journal goes — each session’s notes live on the session (D30) — and the wiki pieces go to the wiki. | CAMP-6 |
 | D48 | **Notification settings do not exist yet** (#655): four categories, three channels, a per-campaign mute and a weekly digest are planned (`IS-163`–`IS-169`), and today there are two toggles on Profile. | **A grid: a row per category, a switch per channel.** A channel appears only when it can work — email only if the instance can send mail, Discord DM only once the account is linked (D36’s rule). In-app is always on: the bell is the record. The digest is an email option; per-campaign mutes are listed below. | HOME-6, HOME-5 |
 | D49 | **Plan & billing is catalogued as later** (#642), with the slot price only a working figure and the AI unit undecided. | **Drawn now, provisional — the owner may change it on seeing it.** Placeholder prices: **$4 a month per campaign slot**, no AI included; AI credits **$1 for 60**; an hour of transcription and summary is **60 credits**, and the other AI features cost fewer. Within #642: slots sit on the owner’s plan, there is no free tier, and a self-hosted instance shows no billing at all. **Owner’s review (2026-09-18): no card details, anywhere.** Paying happens on a hosted provider’s own page — Stripe or similar — so Quest Board never sees or stores a card and stays out of PCI scope; payment details and invoices live on the provider’s page. Patreon for extra perks is an idea, not decided. | HOME-7, SH-4 |
+| D50 | **What a pencilled-in session asks.** Lane 2 named the tentative mode “pencil it in” and said nobody is asked to commit; today’s code still shows Yes / Maybe / No for it, and the GM has nothing to go on when deciding whether to confirm. | **A soft answer.** Players can say whether they could make it — Yes, Maybe or No — but no reminder is sent and nothing goes in anyone’s calendar. The answers carry over when the GM confirms, so nobody is asked twice. | SESS-1, SESS-2 |
+| D51 | **A session’s summary has many versions and the page shows one.** Every summarisation run is kept (`API-024`), but only the version from before the last rewrite can be put back, and hand edits made after a rewrite cannot be restored at all (`IS-245`’s known limit). | **A Versions list under the summary, and any version can be put back.** Each says when it was made and what made it — the first write, a rewrite after corrections, or the GM’s own edit, which counts as a version too. Needs a server change, so it is a new row as well as a drawing. | SESS-4 |
+| D52 | **A confirmed session’s GM actions would be seven buttons.** Move it, add to calendar, edit, mark as played, detach from series, back to voting and cancel, in one row that wraps twice on a phone. | **Two stay visible, the rest go in a Manage menu.** Move it and Add to your calendar are buttons; editing, marking as played, detaching from the series, going back to voting and cancelling are in the menu, with the destructive ones last and set apart. The same menu carries a proposed session’s rarer actions. | SESS-1, SESS-2 |
 
 ## Surface index
 
@@ -175,10 +178,10 @@ All twelve are recorded here with the rest.
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 8 | 5 |
-| [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 1 | 10 |
-| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 5 | 15 |
+| [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
+| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 5 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 1 | 14 |
-| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 17 | 16 |
+| [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 18 | 16 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 6 |
@@ -1832,6 +1835,9 @@ _Today:_ SessionDetail time slots, VotingGrid
 - **Decided (D11, 2026-09-15):** "add an option" is the primary action; "Reopen for voting" is secondary, with a confirmation saying every vote will be lost.
 - **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
 - **Decided (D29, 2026-09-17):** on a phone the voting grid **transposes** — one slot per row, the reader’s own answer inline, everyone else’s summarised. Five slots across a 390px screen is not a grid.
+- **Decided (D50, 2026-09-18):** a pencilled-in session asks **softly** — Yes, Maybe or No on “could you make it?”, with no reminder and nothing in anyone’s calendar; the answers carry over when the GM confirms. `IS-378`.
+- **Decided (D52, 2026-09-18):** the GM’s rarer actions sit in a **Manage** menu, destructive ones last and set apart; the everyday ones stay buttons.
+- **Also settled (2026-09-18, lane 3 backfill):** the status chip names the mode — “Finding a time”, “Pencilled in”, “Confirmed” — so `SE-014`’s separate mode badge goes; and who usually can’t make a time is **written out**, not left in a tooltip, because a phone has no hover.
 
 **Built today** (31)
 
@@ -1875,11 +1881,12 @@ _Today:_ SessionDetail time slots, VotingGrid
 |---|---|---|---|---|
 | API-026 | List a session's time slots as a standalone read (`GET /api/sessions/{id}/timeslots`) | member | `timeslots.py:66`. Lower-severity: `SessionResponse` already embeds `time_slots` on the session-detail fetch, so nothing is missing from the UI — this dedicated endpoint is simply never reached |  |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-010 | The voting grid | member | `shell.html:219-227` | proposed only |
+| IS-378 | A pencilled-in session takes a soft answer — Yes, Maybe or No on “could you make it?” — with no reminder and no calendar entry; the answers carry over when the GM confirms | member | #659 lane 3 backfill (D50) | pencilled in; confirmed with answers carried over · also: SESS-2 |
 
 **Also shown or reached here** (10): CA-144 (CAMP-2), IS-003 (CAMP-1), IS-017 (SESS-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-010 (SESS-2), SE-019 (SESS-2), SE-025 (SESS-2), SE-045 (TABLE-4), SH-042 (HOME-1)
 
@@ -1898,6 +1905,9 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 - **Decided (D17, 2026-09-16):** one time, always the reader’s own, always carrying its timezone abbreviation; a line reconciles the table’s day only when it differs. Supersedes `IS-003`.
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
+- **Decided (D50, 2026-09-18):** answers given while a session was pencilled in carry over when it is confirmed. `IS-378`.
+- **Decided (D52, 2026-09-18):** **Move it** and **Add to your calendar** stay buttons; edit, mark as played, detach from the series, back to voting and cancel go in a **Manage** menu, destructive ones last and set apart.
+- **Also settled (2026-09-18, lane 3 backfill):** a session being played asks nobody whether they are in; its page leads with the way to the table.
 
 **Built today** (23)
 
@@ -1937,7 +1947,7 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | IS-210 | "Flag a concern to the GM" from the session page, anonymous free text | member | #121 | — · also: CAMP-18 |
 | IS-231 | Pronoun shown in the "Are you in?" roster | member | #653 | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 
-**Also shown or reached here** (15): CA-146 (CAMP-2), IS-003 (CAMP-1), IS-156 (WIKI-3), IS-267 (TABLE-1), IS-368 (CAMP-4), SE-003 (PREP-1), SE-005 (TABLE-2), SE-011 (CAMP-3), SE-023 (SESS-1), SE-024 (CAMP-4), SE-114 (SESS-1), SE-116 (SESS-1), SE-132 (SESS-7), SH-043 (HOME-1), SH-065 (HOME-1)
+**Also shown or reached here** (16): CA-146 (CAMP-2), IS-003 (CAMP-1), IS-156 (WIKI-3), IS-267 (TABLE-1), IS-368 (CAMP-4), IS-378 (SESS-1), SE-003 (PREP-1), SE-005 (TABLE-2), SE-011 (CAMP-3), SE-023 (SESS-1), SE-024 (CAMP-4), SE-114 (SESS-1), SE-116 (SESS-1), SE-132 (SESS-7), SH-043 (HOME-1), SH-065 (HOME-1)
 
 <a id="sess-3"></a>
 ### SESS-3 · Session: after (reading view)
@@ -1955,6 +1965,7 @@ _Today:_ SessionDetail completed: summary, highlights, loot & XP, attendance
 - **Decided (D20, 2026-09-16):** no explanatory callouts and no “change it in Settings” pointers here — this is a surface people open constantly. Settings forms, one-off flows and destructive confirmations are exempt.
 - **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
 - **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
+- **Also settled (2026-09-18, lane 3 backfill):** **Add to your calendar is for sessions still to come** (`SE-150`’s gate, tightened as D9 did for cancelled sessions), so a played session does not offer it.
 
 **Built today** (25)
 
@@ -2009,6 +2020,8 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 - **Decided (D27, 2026-09-17):** the GM’s review is a **tab**, not a layer over the reading view. `SESS-3` stays a reading view; `SESS-4`’s 68 rows of machinery sit behind a Review tab, the shape #656 accepted for an article’s Read/Talk/History.
 - **Decided (D28, 2026-09-17):** the post-session checklist is **GM-only**. `SE-095`–`SE-102` are catalogued `member` today, so a player reads the GM’s housekeeping; the transcript status badge is what a player actually needs.
 - **Decided (D31, 2026-09-17):** pending event corrections are **persisted server-side**. The batch model stays (regenerate once, not eight times), but a reload must not silently discard a GM’s strikes and rewrites.
+- **Decided (D51, 2026-09-18):** a **Versions** list under the summary; any version can be put back, and the GM’s own edits count as versions. Needs a server change. `IS-379`.
+- **Also settled (2026-09-18, lane 3 backfill):** on the Review tab the events stay **open** — they are the work there — with the verified count above them; and the checklist loses its journal row, because D47 removed the journal.
 
 **Built today** (48)
 
@@ -2072,7 +2085,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | API-025 | Per-speaker transcript stats (segment counts vs. spoken duration) for spotting a speaker whose track under-transcribed (`GET /api/sessions/{id}/transcript-qa/speakers`) | GM | `sessions.py:1955` |  |
 | API-027 | Deprecated shim for `POST /api/sessions/{id}/approve` (content approval), kept only so old bookmarks/clients don't 404 (`POST /api/sessions/{id}/audio/approve`) | GM | `sessions.py:1108`; the code comment in `api/sessions.js:166-171` explains there is deliberately no wrapper for it. Not a design gap — `approveSessionContent` (matched) is the real, current path |  |
 
-**Planned** (17)
+**Planned** (18)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2093,6 +2106,7 @@ _Today:_ SessionDetail GM: transcript, approve, retry, processing states, event 
 | IS-245 | "Restore the summary from before" | GM | #424 (PR #602) | known limit: doesn't restore hand-edits made after a regenerate |
 | IS-246 | Async status while regenerating: busy, then success/failure shown, never swallowed | GM | #424 | — |
 | IS-317 | Pending event corrections survive a reload. A GM’s strikes, rewrites, relabels and emphasis are held server-side until Regenerate is pressed, instead of living in one browser tab | GM | #659 lane 3 scoping (D31); today they are local state only and a reload discards them silently, with `SE-154`’s leave-page guard as the only net | no pending corrections; pending and saved; pending, then regenerated; a second tab or device showing the same pending set |
+| IS-379 | Every version of a session’s summary is listed under it — when, and what made it (first write, rewrite after corrections, a GM’s edit) — and any version can be put back | GM | #659 lane 3 backfill (D51); `API-024` | one version; several; putting one back |
 
 **Also shown or reached here** (16): IS-133 (WIKI-3), SE-001 (SESS-2), SE-002 (SESS-2), SE-004 (TABLE-1), SE-015 (SESS-2), SE-028 (SESS-3), SE-048 (SESS-3), SE-051 (SESS-3), SE-052 (SESS-3), SE-054 (WIKI-10), SE-057 (SESS-3), SE-069 (SESS-3), SE-071 (SESS-3), SE-072 (SESS-3), SE-094 (SESS-2), SH-044 (HOME-1)
 
@@ -4459,12 +4473,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 377 | 377 |
+| IS | 379 | 379 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1646** | **1646** |
+| **Total** | **1648** | **1648** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

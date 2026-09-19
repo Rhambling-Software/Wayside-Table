@@ -596,6 +596,8 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-375 | A failed payment: the provider retries and emails; the campaigns carry on to the end of a grace period, then go read-only; it is fixed on the provider’s page | owner | #659 lane 1b review (D49); #642 | failed | HOME-7 |
 | IS-376 | Adding a slot to a plan that already pays asks first, with the new monthly total; a first slot goes to the provider’s page. Creating a campaign waits for a free slot | owner | #659 lane 1b review (D49) | first slot; later slots; no free slot | HOME-7 + HOME-2 |
 | IS-377 | The not-for-you page speaks in the game’s voice — “You have strayed from the path” — with a plain line beneath saying whose page it is | user | #659 lane 2c review | — | SH-7 |
+| IS-378 | A pencilled-in session takes a soft answer — Yes, Maybe or No on “could you make it?” — with no reminder and no calendar entry; the answers carry over when the GM confirms | member | #659 lane 3 backfill (D50) | pencilled in; confirmed with answers carried over | SESS-1 + SESS-2 |
+| IS-379 | Every version of a session’s summary is listed under it — when, and what made it (first write, rewrite after corrections, a GM’s edit) — and any version can be put back | GM | #659 lane 3 backfill (D51); `API-024` | one version; several; putting one back | SESS-4 |
 
 ## Surfaces found
 

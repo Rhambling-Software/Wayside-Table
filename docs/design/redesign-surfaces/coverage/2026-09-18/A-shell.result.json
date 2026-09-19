@@ -1,0 +1,466 @@
+{
+  "SH-1|CA-001": {
+    "surface": "SH-1",
+    "id": "CA-001",
+    "kind": "placed",
+    "status": "MISSING",
+    "evidence": "",
+    "note": "No clickable \"← Campaigns\" link back to the dashboard is drawn in the app bar. appbar2()'s crumb is static text (`<span class=\"crumb\">${crumb}</span>` where crumb = `<b>${esc(QB.campaign.name)}</b><span>›</span>...`), not a link. The only other paths back (brand link SH-017, or the rail's \"← All campaigns\" entry) live on a different surface (SH-3) and are never stated as an explicit replacement for this row."
+  },
+  "SH-1|CA-002": {
+    "surface": "SH-1",
+    "id": "CA-002",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "<b>${esc(QB.campaign.name)}</b> in appbar2's crumb; <div class=\"appbar__sub\">${esc(QB.campaign.name)}</div> on phone",
+    "note": ""
+  },
+  "SH-1|SH-008": {
+    "surface": "SH-1",
+    "id": "SH-008",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "\"One AuthGuard/NavBar wraps every signed-in route\" is a routing/architecture invariant (App.jsx:82-91,167-194), not something a rendered still shows. Lane 1/2 only render a subset of the named routes (Home, This week, Sessions, Members, Settings) inside the shared shell; /profile, /admin, the wiki family, /highlights, /analytics and /campaigns/:id/planning are never drawn here to confirm the same wrapper applies."
+  },
+  "SH-1|SH-017": {
+    "surface": "SH-1",
+    "id": "SH-017",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "<span class=\"appbar__brand\">Quest <span>Board</span></span>",
+    "note": "Rendered as a plain span rather than an <a>/<button> in this mockup, same convention as other static mockup chrome; the label is present in every desktop still."
+  },
+  "SH-1|SH-023": {
+    "surface": "SH-1",
+    "id": "SH-023",
+    "kind": "placed",
+    "status": "replaced",
+    "evidence": "\"desktop adds a bell (#655) and an identity disc opening the account menu (#656)\" (lane1.html SH-1 intro); disc(me.initial,...) button carries only an initial, no visible name text, in appbar2's desktop return",
+    "note": "#656 replaces the plain-text display name with an identity disc (initial only); the name is only visible once the account menu (SH-4) is opened."
+  },
+  "SH-1|SH-028": {
+    "surface": "SH-1",
+    "id": "SH-028",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "Row's own note says \"error state = invisible\"; SH-1 header confirms \"no error state exists to redesign, so a mockup of 'the error state' would be new\" — by design there is nothing to render, so nothing a still could show."
+  },
+  "SH-1|SH-029": {
+    "surface": "SH-1",
+    "id": "SH-029",
+    "kind": "placed",
+    "status": "replaced",
+    "evidence": "\"Settled: inside a campaign the phone bar carries a real search box... Outside a campaign there is nothing to search, so the title comes back.\" (lane1.html SH-1, \"On a phone\")",
+    "note": "Today's wrap-to-second-line hack is replaced by dedicated phone app-bar layouts (with the Contents sheet button), drawn under \"On a phone\"."
+  },
+  "SH-1|IS-158": {
+    "surface": "SH-1",
+    "id": "IS-158",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "<span class=\"appbar__badge\">${unread}</span>; caption \"No badge at all, rather than a zero.\"",
+    "note": "Both unread and all-read (no badge) states shown."
+  },
+  "SH-1|IS-198": {
+    "surface": "SH-1",
+    "id": "IS-198",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "desktop: `${bell}${me_}` order in appbar2; phone: `${bell}${contents}` order",
+    "note": "Bell precedes the identity disc on desktop and has its own slot before Contents on phone."
+  },
+  "SH-1|IS-298": {
+    "surface": "SH-1",
+    "id": "IS-298",
+    "kind": "also",
+    "status": "drawn",
+    "evidence": "\"Search appears, scoped to this campaign.\" / \"No search box: nothing to scope it to.\" (lane1.html SH-1 stills)",
+    "note": "Shown present inside a campaign and absent on Home, matching the row."
+  },
+  "SH-1|IS-303": {
+    "surface": "SH-1",
+    "id": "IS-303",
+    "kind": "also",
+    "status": "replaced",
+    "evidence": "\"The phone bar — a real search box inside a campaign, at the cost of the wordmark and the title.\" (lane1.html, \"Settled, and still open\")",
+    "note": "The icon-opens-a-sheet approach IS-303 describes is drawn only as \"the version not taken\" (icon button only, no sheet content shown); the settled, actually-adopted design is an always-visible inline search box instead."
+  },
+  "SH-1|IS-304": {
+    "surface": "SH-1",
+    "id": "IS-304",
+    "kind": "also",
+    "status": "drawn",
+    "evidence": "lane2.html SH-6: appbar2({pane:'campaign'},...) + liveBar({state:'live'}) stacked; CAMP-1's appPage({..., live:'live'}, thisWeekDoc(...)) shows the bar over a real campaign page",
+    "note": "The app bar (SH-1) shown together with the live bar underneath it."
+  },
+  "SH-1|IS-307": {
+    "surface": "SH-1",
+    "id": "IS-307",
+    "kind": "also",
+    "status": "drawn",
+    "evidence": "\"It is sticky, and it is competing with the app bar for the only row of chrome a phone has, so the second line goes and the button loses its words.\" (lane2.html SH-6)",
+    "note": "Phone stills stack appbar2(phone) with liveBar(phone)."
+  },
+  "SH-2|SH-018": {
+    "surface": "SH-2",
+    "id": "SH-018",
+    "kind": "placed",
+    "status": "partial",
+    "evidence": "rail('home', {viewer:'gm'}) — Campaigns group lists two entries (thisweek, other)",
+    "note": "Only the ≥2-campaigns state is rendered. The 0-campaigns, 1-campaign-not-inside-it, and 1-campaign-inside-it states are only described in the caption prose (\"With one, it is still a row—not a dropdown that hides it\") and never rendered as their own still."
+  },
+  "SH-2|SH-019": {
+    "surface": "SH-2",
+    "id": "SH-019",
+    "kind": "placed",
+    "status": "MISSING",
+    "evidence": "",
+    "note": "No still anywhere in lane1/lane2 shows a single-campaign, non-clickable plain-text campaign name in place of the switcher; the fixture campaign always has two campaigns."
+  },
+  "SH-3|SH-020": {
+    "surface": "SH-3",
+    "id": "SH-020",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "sectionsFor(): ['sessions','Sessions',QB.sessions.length], wikiToc front page, ['highlights','Highlights',QB.quotes.length], via rail('thisweek',{viewer:'gm'})",
+    "note": "Active-page bold state shown via aria-current in tocList."
+  },
+  "SH-3|SH-021": {
+    "surface": "SH-3",
+    "id": "SH-021",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "gmSections = [['prep', `Prep · Session ${QB.next.n}`], ...]; caption \"No Settings, no ‘Running it’, no Wiki health.\" for the player rail",
+    "note": "Both GM (shown) and player (hidden) states drawn."
+  },
+  "SH-3|SH-022": {
+    "surface": "SH-3",
+    "id": "SH-022",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "URL/routing continuity on a session-detail page (no campaign id in the path, no flicker moving between two sessions) — a timing/continuity property, and the session-detail page itself is never drawn in lane 1 or lane 2 to test it against."
+  },
+  "SH-3|IS-157": {
+    "surface": "SH-3",
+    "id": "IS-157",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "['discussions', 'Discussions', 4, null, 'discussions']",
+    "note": "Shown for both GM and player (not viewer-gated)."
+  },
+  "SH-3|IS-310": {
+    "surface": "SH-3",
+    "id": "IS-310",
+    "kind": "also",
+    "status": "MISSING",
+    "evidence": "",
+    "note": "No Contents sub-list or ‹ Settings back bar for the nine settings sections is drawn anywhere; rail() always shows a single flat \"Settings\" entry. lane2.html's own retrospective admits \"It never drew the way back\", and D21 (in sources/intro.md) only prescribes a future fix, not something actually rendered here."
+  },
+  "SH-4|SH-015": {
+    "surface": "SH-4",
+    "id": "SH-015",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "\"Applies at the app root, above the router\" is an implementation fact (App.jsx:207-212); no single still can show where in the component tree theming is applied."
+  },
+  "SH-4|SH-024": {
+    "surface": "SH-4",
+    "id": "SH-024",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "item('members', 'Profile')",
+    "note": ""
+  },
+  "SH-4|SH-025": {
+    "surface": "SH-4",
+    "id": "SH-025",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "${o.admin ? item('settings', 'Admin') : ''}; shot('An instance admin', ..., accountMenu({open:'account', admin:true, theme:'light'}))",
+    "note": "Both admin-shown and admin-hidden (GM/player shots) states present."
+  },
+  "SH-4|SH-026": {
+    "surface": "SH-4",
+    "id": "SH-026",
+    "kind": "placed",
+    "status": "replaced",
+    "evidence": "\"Theme is three choices, not a switch. A two-state toggle cannot say 'follow the system', which is what most people want and what a fresh account gets.\" (lane1.html SH-4 intro)",
+    "note": "The old ☀/☾ toggle-with-tooltip is replaced by a three-way Auto/Light/Dark segmented control, drawn in accountMenu()."
+  },
+  "SH-4|SH-027": {
+    "surface": "SH-4",
+    "id": "SH-027",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "item('sign-out', 'Sign out')",
+    "note": "The plain-anchor/full-page-navigation implementation detail isn't visually distinguishable, but the row lists no such state to mock and the control itself is drawn."
+  },
+  "SH-4|SH-037": {
+    "surface": "SH-4",
+    "id": "SH-037",
+    "kind": "placed",
+    "status": "partial",
+    "evidence": "accountMenu({open:'account', theme:'auto'}); caption \"Following the system, which is what a fresh account does.\"",
+    "note": "The OS-follows-Auto default is drawn; the private-browsing fallback state (row's own note: \"falls back the same way each load since the choice can't persist\") is not shown anywhere."
+  },
+  "SH-4|SH-038": {
+    "surface": "SH-4",
+    "id": "SH-038",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "\"Applies site-wide instantly and persists via localStorage\" is a runtime/storage behaviour; a static still cannot demonstrate persistence across visits."
+  },
+  "SH-4|SH-039": {
+    "surface": "SH-4",
+    "id": "SH-039",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "The localStorage-throws edge case (private browsing) is a runtime failure mode, not something a static still can depict."
+  },
+  "SH-4|IS-190": {
+    "surface": "SH-4",
+    "id": "IS-190",
+    "kind": "placed",
+    "status": "MISSING",
+    "evidence": "",
+    "note": "SH-4 header explicitly asks to mock \"with vs without the later Plan & billing entry\", but accountMenu() never renders a billing item in any still — neither state is shown."
+  },
+  "SH-4|IS-197": {
+    "surface": "SH-4",
+    "id": "IS-197",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "accountMenu(): Profile, Help, Admin(conditional), theme segmented control, Sign out all rendered",
+    "note": "The \"later Plan & billing\" portion is separately tracked and missing (see IS-190)."
+  },
+  "SH-4|IS-293": {
+    "surface": "SH-4",
+    "id": "IS-293",
+    "kind": "also",
+    "status": "elsewhere",
+    "evidence": "row's own Surface field: \"NO FIT → `PUB-9` \\\"Accessibility statement\\\"\"",
+    "note": "The catalogue row itself states this doesn't belong on SH-4; it's re-homed to PUB-9."
+  },
+  "SH-5|IS-150": {
+    "surface": "SH-5",
+    "id": "IS-150",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "Server-side notification fan-out rule (every campaign member notified for a new thread) — no bell-panel still ties a specific triggering event to who received it."
+  },
+  "SH-5|IS-151": {
+    "surface": "SH-5",
+    "id": "IS-151",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "Server-side followers-only fan-out rule for replies — same reasoning as IS-150."
+  },
+  "SH-5|IS-159": {
+    "surface": "SH-5",
+    "id": "IS-159",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "shot('Three unread', ...) and shot('Nothing yet', ..., bellPanel({open:'bell', notifications:[]}))",
+    "note": "Empty and populated states both shown, newest-first list rendering."
+  },
+  "SH-5|IS-160": {
+    "surface": "SH-5",
+    "id": "IS-160",
+    "kind": "placed",
+    "status": "partial",
+    "evidence": "`${unread ? '<button ...>Mark all read</button>' : ...}` in bellPanel()'s menu__head",
+    "note": "\"Mark all read\" is drawn; there is no per-row control anywhere in bellPanel()'s row markup to mark a single notification read."
+  },
+  "SH-5|IS-161": {
+    "surface": "SH-5",
+    "id": "IS-161",
+    "kind": "placed",
+    "status": "behaviour",
+    "evidence": "",
+    "note": "\"Built fresh each time it's opened, from current permissions\" is server-side generation timing; only its visible symptom (IS-162's \"no longer available\" text) is drawn, not the recompute-on-open mechanism itself."
+  },
+  "SH-5|IS-162": {
+    "surface": "SH-5",
+    "id": "IS-162",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "n.gone ? '<em class=\"faint\">This is no longer available to you.</em>' : ...",
+    "note": "Shown in the \"A thread that was deleted\" still, row kept, text lost."
+  },
+  "SH-5|IS-158": {
+    "surface": "SH-5",
+    "id": "IS-158",
+    "kind": "also",
+    "status": "drawn",
+    "evidence": "stage(appbar2({pane:'campaign', open:'bell', unread:3}, CRUMB.campaign), bellPanel({open:'bell'}))",
+    "note": "Bell with badge shown stacked with the open panel."
+  },
+  "SH-5|IS-198": {
+    "surface": "SH-5",
+    "id": "IS-198",
+    "kind": "also",
+    "status": "drawn",
+    "evidence": "same stage() call: bell precedes the identity disc in appbar2's desktop markup",
+    "note": "Phone-specific ordering is the primary responsibility of SH-1, already drawn there."
+  },
+  "SH-9|IS-298": {
+    "surface": "SH-9",
+    "id": "IS-298",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "appsearch(): input placeholder=\"Search this campaign\"; searchPanel() groups Sessions/People/Wiki/Rules",
+    "note": ""
+  },
+  "SH-9|IS-299": {
+    "surface": "SH-9",
+    "id": "IS-299",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "placeholder=\"Search this campaign\" (appsearch()); \"Nothing in ${esc(QB.campaign.name)} for “${esc(q)}”\" no-results message",
+    "note": "The input is labelled and scoped to one campaign; no cross-campaign option or result exists anywhere in searchIndex()/searchFor()."
+  },
+  "SH-9|IS-300": {
+    "surface": "SH-9",
+    "id": "IS-300",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "GROUP_ORDER = ['Sessions','People','Wiki','Rules']; shots 'Nothing typed yet', 'Nothing found', 'Working', 'Not answering'",
+    "note": "Grouped view drawn plus the rejected flat/ranked alternative; all four states (empty query, no results, loading, error) shown."
+  },
+  "SH-9|IS-301": {
+    "surface": "SH-9",
+    "id": "IS-301",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "shot('Dana searches “blackfen”', ...) vs shot('Priya searches “blackfen”', ..., {viewer:'player'})",
+    "note": "Same query shown for GM and player side by side."
+  },
+  "SH-9|IS-302": {
+    "surface": "SH-9",
+    "id": "IS-302",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "r.gm ? `<span class=\"chip qbw-chip qbw-chip--gm\">${ic('gm-only')}GM only</span>` : ''",
+    "note": "Shown on the GM's blackfen search result."
+  },
+  "SH-9|IS-303": {
+    "surface": "SH-9",
+    "id": "IS-303",
+    "kind": "placed",
+    "status": "replaced",
+    "evidence": "\"The phone bar — a real search box inside a campaign, at the cost of the wordmark and the title.\" (lane1.html, \"Settled, and still open\")",
+    "note": "Same as SH-1's \"also\" copy of this row: the icon-opens-a-sheet approach is drawn only as \"the version not taken\", with no sheet content shown; the adopted design is an inline search box."
+  },
+  "SH-6|IS-304": {
+    "surface": "SH-6",
+    "id": "IS-304",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "shot('Recording', ..., appbar2(...) + liveBar({state:'live'}) + '...') and CAMP-1's appPage({viewer:'gm', live:'live'}, thisWeekDoc({viewer:'gm', live:true}))",
+    "note": "Shown both as an isolated bar-under-app-bar still and over a real This week page."
+  },
+  "SH-6|IS-305": {
+    "surface": "SH-6",
+    "id": "IS-305",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "`Session ${n} · recording ${clock}` with `<span class=\"clock\" data-clock>${esc(o.elapsed || '1:42:17')}</span>`; \"Not being recorded\" bar for the non-recording case",
+    "note": "Elapsed time and recording-vs-not both shown."
+  },
+  "SH-6|IS-306": {
+    "surface": "SH-6",
+    "id": "IS-306",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "shot('Recording', ...), shot('In progress, nothing being recorded', ...), shot('The recording has gone quiet', ...)",
+    "note": "All three states (recording / in-progress-not-recording / stale) drawn."
+  },
+  "SH-6|IS-307": {
+    "surface": "SH-6",
+    "id": "IS-307",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "\"It is sticky, and it is competing with the app bar for the only row of chrome a phone has, so the second line goes and the button loses its words.\"",
+    "note": "Two phone stills (recording / not recording) drawn."
+  },
+  "SH-6|IS-308": {
+    "surface": "SH-6",
+    "id": "IS-308",
+    "kind": "placed",
+    "status": "replaced",
+    "evidence": "\"Settled 16 September (IS-308): the bar stays inside the campaign it belongs to. If your group starts playing while you are on Home or reading your other campaign, the bar does not follow you there.\" (lane2.html SH-6, citing D19)",
+    "note": "The rejected \"elsewhere\" alternative is also drawn for the record (liveBar({state:'elsewhere'})), but the shipped answer is that no bar appears outside its own campaign at all."
+  },
+  "SH-6|IS-309": {
+    "surface": "SH-6",
+    "id": "IS-309",
+    "kind": "placed",
+    "status": "MISSING",
+    "evidence": "",
+    "note": "Table mode (TABLE-1) is never drawn anywhere in lane 1 or lane 2, so no still can show the live bar's absence inside it."
+  },
+  "SH-8|CA-005": {
+    "surface": "SH-8",
+    "id": "CA-005",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "BAN_CASES 'noGm-owner' and 'noGm-player' → banners({show:['noGm'], isOwner:true}) / banners({show:['noGm'], viewer:'player'})",
+    "note": "Both the owner-with-button and every-member-sees-it (D18) states drawn."
+  },
+  "SH-8|CA-006": {
+    "surface": "SH-8",
+    "id": "CA-006",
+    "kind": "placed",
+    "status": "partial",
+    "evidence": "BAN_CASES 'offer' → banners({show:['offer']})",
+    "note": "The offer banner itself is drawn; the busy state (\"disables both buttons while the request is in flight\") has no branch in BANNER.offer.acts and is never shown."
+  },
+  "SH-8|CA-007": {
+    "surface": "SH-8",
+    "id": "CA-007",
+    "kind": "placed",
+    "status": "MISSING",
+    "evidence": "",
+    "note": "BANNER.offerPending exists in code (rank 6, 'Cancel offer' action) but BAN_CASES never includes show:['offerPending'] alone. It only surfaces folded into the \"Also: ...your ownership offer to Priya\" summary line of the combined-banners example — no still shows its own card, recipient name, expiry, or Cancel-offer button."
+  },
+  "SH-8|CA-008": {
+    "surface": "SH-8",
+    "id": "CA-008",
+    "kind": "placed",
+    "status": "drawn",
+    "evidence": "BAN_CASES 'discord-gm' and 'discord-player' → banners({show:['discord']}) / banners({show:['discord'], viewer:'player'})",
+    "note": "Both GM (button) and player (message only) states drawn."
+  },
+  "SH-8|CA-009": {
+    "surface": "SH-8",
+    "id": "CA-009",
+    "kind": "placed",
+    "status": "partial",
+    "evidence": "BAN_CASES 'archived-owner' and 'archived-player' → banners({show:['archived'], canRestore:true}) / banners({show:['archived']})",
+    "note": "Owner-with-button and non-owner-told-who-can-restore states drawn; the busy \"Restoring…\" state has no branch in BANNER.archived and is never shown."
+  },
+  "SH-8|IS-193": {
+    "surface": "SH-8",
+    "id": "IS-193",
+    "kind": "placed",
+    "status": "MISSING",
+    "evidence": "",
+    "note": "BANNER.lapsed is defined in shell.js (rank 2, text, Renew/Export actions) but no shot() anywhere in lane2.html passes show:['lapsed']; neither the active nor lapsed state is ever rendered."
+  },
+  "SH-8|IS-258": {
+    "surface": "SH-8",
+    "id": "IS-258",
+    "kind": "placed",
+    "status": "deferred",
+    "evidence": "row text: \"if the wizard is dismissible rather than blocking (speculative)\"",
+    "note": "Row is explicitly marked speculative with an open question (dismissible vs blocking) still unresolved; not drawn."
+  }
+}

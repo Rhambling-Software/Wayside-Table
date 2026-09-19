@@ -1,0 +1,28 @@
+# Coverage checks
+
+Whether each redesign lane's prototype page draws every feature the [catalogue](../CATALOGUE.md)
+places on its surfaces (#696).
+
+## `2026-09-18/` — the audit of lanes 1 to 4
+
+The check that found lanes 1 to 4 had dropped 208 features and half-drawn 146. Five groups ran in
+parallel from the brief in [`SPEC.md`](2026-09-18/SPEC.md); each has a `.result.json` (one verdict,
+with a quote from the page, for every placement) and a `.summary.md` (counts, and the gaps grouped
+by theme). They are a snapshot of the pages as they stood that day. Line numbers and quotes will
+drift as the backfills land.
+
+Five findings turned out to be wrong and are corrected on #696: SH-3 `IS-310` and SH-6 `IS-309`
+were drawn in lanes 2b and 4; TABLE `SE-004`/`SE-005` belong to the session pages; the SESS-7 "GM
+Notes" flag misread D30; and the SESS phone app bar is the shell decision of 15 September.
+
+## Per-lane assertions
+
+From lane 5 on, every lane (and every backfill) classifies each of its placements before its PR and
+asserts that none is left over. The script reads the current catalogue, so rerunning it after a
+catalogue change shows at once whether a new row landed on the lane's surfaces unclassified.
+
+| Script | Surfaces | Result when committed |
+|---|---|---|
+| [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 237 placements: 185 drawn, 29 replaced, 5 behaviour, 14 elsewhere, 4 deferred |
+
+Run with `python coverage/lane3.py` from this folder's parent.
