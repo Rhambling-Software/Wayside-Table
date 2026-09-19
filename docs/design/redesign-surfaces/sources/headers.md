@@ -948,6 +948,7 @@
 - **Opens:** nothing as a separate dialog — the link-suggestion panel and stat block editor are both embedded inline; Cancel returns to the read view (WIKI-3) without saving.
 - **Watch for:** today's editor is a single textarea with a manual "Check for link suggestions" button — Design A's live-preview split view, autocomplete, autosave, and section-only editing (IS-038–IS-048) are all still planned, not incremental polish on something existing; one unresolved audience model (#593 comment) is meant to eventually cover every visibility control at once, including this screen's — don't design a bespoke visibility picker just here.
 - **Decided (D58, 2026-09-19):** **side by side** — write on the left, the preview on the right, with `[[link]]` autocomplete and autosave; on a phone, Write and Preview tabs. The visibility picker is lane 6a’s, characters first (`IS-126`).
+- **Also settled (lane 6c, 2026-09-19):** one Save for the whole page — its fields, text, facts, timeline and stat block together; the stat block has no Save of its own. Facts and a timeline on every kind of page, each row with who sees it. A block for some people is written `:::for Ossian Vale`, naming characters, so it follows a character to whoever plays them; the toolbar opens lane 6a's picker for it. The toolbar keeps a numbered list, a web link and a picture, and loses underline, which Markdown does not have.
 
 ### WIKI-8
 - **Who:** GM only.
@@ -957,6 +958,7 @@
 - **States to mock:** loading/error (plain text, no retry); non-GM access denied; entry-type selection changing which fields show (pronouns and the sidebar/timeline builders are player_character/npc-only); empty sidebar and timeline builders; link-suggestion panel empty vs. populated; create error; creating-in-progress.
 - **Opens:** nothing as a separate dialog — sidebar and timeline builders are inline "+ Field" / "+ Event" row builders; success navigates straight into the new article (WIKI-3).
 - **Watch for:** a `linked_session_id` field is tracked and submitted but no control ever sets it — always `null`; related-entry pickers filter by title, not id, so a working title that collides with an existing entry's title makes that entry vanish from every picker on the page until the title changes.
+- **Also settled (lane 6c, 2026-09-19):** a new page is the same editor, started from its kind's template (`IS-046`, kept per campaign in Settings → Wiki). Changing the kind keeps what was written and sets aside the fields that no longer apply (`WK-137`). Who may start one follows lane 2b's Who may edit; where players suggest, the page goes to Suggested wiki updates (`IS-054`).
 
 ### WIKI-9
 - **Who:** GM only.
@@ -967,6 +969,7 @@
 - **Opens:** "Send back to the LLM" comments box; a discard confirm ("Any unsaved edits will be lost."); Approve, whose label and effect vary by draft kind; Cancel returns to the article (WIKI-3), draft untouched.
 - **Watch for:** `convert_stats` reuses this whole screen but replaces the body diff with a read-only "unchanged" panel and matches its failure case against a hardcoded string rather than a status code — fragile, but a real distinction to keep; the "stuck — reset" action is itself refused by the server for a draft's first 15 minutes, on top of the 3-minute stall banner — both timeouts need distinct representation.
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
+- **Also settled (lane 6c, 2026-09-19):** every kind of draft — rephrase, merge, backstory, stat block, converted stats, a card promoted from the shelf — sits beside the page it would change, and each kind's Approve says what it does. A failed draft is said in plain words, not the raw error (`IS-370`); throwing a draft away asks, since it is gone for good (D12).
 
 ### WIKI-10
 - **Who:** GM only.
@@ -976,6 +979,7 @@
 - **States to mock:** loading/error; access-denied non-GM; empty ("Nothing suggested right now."); approved receipt banner; suggested-articles vs. suggested-relationships sections, each with its own count; per-row inline edit form; per-row error; every button disabled while any row is busy.
 - **Opens:** inline edit form per proposal (entry type / name / pronouns / body); discard confirm ("Discard this suggestion?" / "...relationship?"); "Review merge…" on an update-type proposal routes into full draft review (WIKI-9) instead of approving in place.
 - **Watch for:** a brand-new article approves instantly with a receipt; a suggested update to an existing article instead jumps the GM into draft review — the button label ("Approve" vs. "Review merge…") is the only signal of which happens before the click; the whole page locks to one action at a time campaign-wide, unlike the rest of the wiki, which locks only the control in flight.
+- **Also settled (lane 6c, 2026-09-19):** a player's suggested change arrives as a draft to read, like an update from a recording, rather than as an in-place edit. The queue says where each session's suggestions stand (`IS-002`), and its count on the Contents is pages and relationships together.
 
 ### WIKI-11
 - **Who:** every member reads it; the GM records the party trail and controls GM-only markers; players can add their own markers at one of three visibility levels.

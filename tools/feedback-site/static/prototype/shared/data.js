@@ -671,7 +671,12 @@ The bridge was cut. Garrow saw who did it on the far bank and was trying to shou
       statblock: ADDER_STATS,
       statSource: { source: 'rules-entry', rule: 'rule-marsh-viper', label: 'Based on rules entry Marsh viper — Make it mine', note: 'Copied from the rules entry, raised a level, and given blackfen venom.' },
       appearances: [{ s: 7, note: 'Two of them, in the reeds.' }] },
-    { id: 'ossian-vale', title: 'Ossian Vale', type: 'PC', group: 'People', summary: 'Rogue 6, played by Priya. Roped himself to Wren; fell in anyway.' },
+    { id: 'ossian-vale', title: 'Ossian Vale', type: 'PC', group: 'People', summary: 'Rogue 6, played by Priya. Roped himself to Wren; fell in anyway.',
+      body: `A rogue from the Lowmoor ferries, now with the party for thirteen sessions. He roped himself to [[Wren Halloway]] at [[The Drowned Halls]] and fell in anyway.
+
+:::for Ossian Vale
+**The debt.** Ossian owes forty crowns to a clerk at the [[Survey Office]], signed for in Session 9. He has told nobody, including Wren.
+:::` },
     { id: 'wren-halloway', title: 'Wren Halloway', type: 'PC', group: 'People', aliases: ['Wren'], summary: 'Druid 6, played by Marcus. Reads water, and Pike.' },
     { id: 'bastian-crowe', title: 'Bastian Crowe', type: 'PC', group: 'People', aliases: ['Bastian'], summary: 'Fighter 6, played by Tomás. Poured drinks for the Tidewatch for six years.' },
     { id: 'nix-tallow', title: 'Nix Tallow', type: 'PC', group: 'People', aliases: ['Nix'], summary: 'Alchemist 6, played by Ines. Not saying it’s a conspiracy; saying it’s a filing system.' },
