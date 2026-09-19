@@ -1477,3 +1477,19 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
   .slot > .dtp { flex: 1 1 0; min-width: 0; }
   .dtp__day { flex: 1 1 100%; width: auto; }
 }
+
+/* -- Lane 2b backfill (#696) ----------------------------------------------- */
+/* Reputation levels (IS-088): an ordered list a campaign can rename. */
+.levels { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-2); max-width: 26rem; }
+.level { display: flex; gap: var(--sp-2); align-items: center; }
+.level__n { width: 1.5rem; flex: none; font: 600 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.level .field { flex: 1; min-width: 0; }
+/* Scenes paired with Foundry maps (IS-321). */
+.pairs { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: 1px; background: var(--rule);
+  border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.pair { background: var(--paper-raised); display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: center; padding: var(--sp-3) var(--sp-4); }
+.pair__scene { font-weight: 600; flex: 0 0 11rem; }
+.pair__map { flex: 1 1 14rem; min-width: 0; font-size: var(--step--1); color: var(--ink-soft); }
+.pair__map--bad { color: var(--warn); }
+/* What an import skipped (CA-119). */
+.warns { margin: var(--sp-2) 0 0; padding-left: 1.2rem; font-size: var(--step--1); color: var(--ink-soft); }

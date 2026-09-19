@@ -1504,12 +1504,12 @@ SECTIONS.push(`<section class="screen" id="camp8">
 
 /* ══ Settings, the frame ═════════════════════════════════════════════════ */
 const SET_SECTIONS = [
-  ['General', 'settings', 'The name, the system, the timezone, and when reminders go out.', 'Everyone reads · GM edits'],
+  ['General', 'settings', 'The name, the system, the timezone, and when reminders go out.', 'GM · members read it on This week'],
   ['Invites &amp; joining', 'invite', 'Links people join by, and whether you approve them first.', 'GM'],
-  ['Ownership &amp; GMs', 'owner', 'Who owns the campaign, and who runs the table.', 'Owner'],
+  ['Ownership', 'owner', 'Who owns the campaign, and handing it on.', 'Owner'],
   ['Discord', 'discussions', 'The channel, the bot, and what gets posted there.', 'GM'],
   ['Recording, retention &amp; AI', 'record', 'What is recorded, how long it is kept, and which models do the work.', 'GM'],
-  ['Wiki', 'wiki', 'Who may edit the campaign’s pages.', 'GM'],
+  ['Wiki', 'wiki', 'Who may edit the campaign’s pages, and how reputation is counted.', 'GM'],
   ['Content packs', 'rules', 'Rules and bestiary content loaded for this campaign only.', 'GM'],
   ['Foundry', 'table', 'The Foundry server this campaign talks to.', 'GM'],
   ['Archive, export &amp; delete', 'lock', 'Take a copy, put it away, or end it.', 'GM exports · owner archives and deletes'],
@@ -1518,14 +1518,14 @@ function settingsIndexDoc() {
   return `<div class="doc">
     <span class="label">Settings</span>
     <h1>Settings</h1>
-    <p class="doc__lead">Nine sections. Each says who can see it, so nobody has to find out by clicking.</p>
+    <p class="doc__lead">Nine sections. Each says whose it is, so nobody has to find out by clicking.</p>
     <div class="setnav" style="margin-top: var(--sp-5)">
-      <!-- The padlock marks a section a player cannot open. General is the one
-           everybody can read, so it gets no padlock: "locked — everyone reads
-           it" is a contradiction, and a lock on every row marks nothing. -->
+      <!-- Settings is the GM's: D45 moved what members read of General to This
+           week, so a padlock on every row would mark nothing. The owner's mark
+           picks out the parts only the owner can do. -->
       ${SET_SECTIONS.map(([name, icon, sum, who]) => `<button type="button" class="setnav__row">${ic(icon)}
         <span class="setnav__main"><span class="setnav__name">${name}</span><span class="setnav__sum">${sum}</span></span>
-        <span class="setnav__who">${who.indexOf('Everyone') === 0 ? '' : ic('lock')} ${who}</span></button>`).join('')}
+        <span class="setnav__who">${/owner/i.test(who) ? ic('owner') : ''} ${who}</span></button>`).join('')}
     </div>
   </div>`;
 }
@@ -1533,7 +1533,7 @@ function settingsGeneralDoc() {
   return `<div class="doc">
     <span class="label">Settings · General</span>
     <h1>General</h1>
-    <p class="doc__lead">Every member can read these. You are the only one who can change them.</p>
+    <p class="doc__lead">The name, system and description are what every member reads on This week. Only you can change them here.</p>
     <form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
       <div class="form__row"><label class="form__lab" for="gn">Name</label><input class="field" id="gn" value="${esc(QB.campaign.name)}"></div>
       <div class="form__row"><label class="form__lab" for="gs">Game system</label>
@@ -1543,7 +1543,7 @@ function settingsGeneralDoc() {
         <textarea class="field" id="gd">${esc(QB.campaign.blurb)}</textarea></div>
       <div class="form__row"><label class="form__lab" for="gtz">The campaign's timezone</label>
         <select class="field" id="gtz"><option>America/Chicago — Central</option></select>
-        <div class="form__hint">Every time in this campaign is written in this zone first, with the reader's own beneath it. It is not your timezone, it is the table's.</div></div>
+        <div class="form__hint">Session times are set in this zone — “Monday, 8 pm” means a Monday evening here — and everyone sees them in their own. It is not your timezone, it is the table's.</div></div>
       <div class="form__row">
         <span class="form__lab">Reminders before a session</span>
         <div class="slots">

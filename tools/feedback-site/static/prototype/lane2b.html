@@ -110,6 +110,9 @@
 .panelbed--full .menu__scroll { overflow: visible; }
 /* A bar drawn on the page it would sit on, with a little of that page under it. */
 .under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -137,6 +140,10 @@
     <i>between</i> nine sections, and back out.</p>
   <p class="intro">Same campaign throughout. Dana runs <i>The Amberwake Accord</i>; Priya, Marcus, Tomás,
     Ines and Ade play in it. Fourteen sessions since March, eleven of them played.</p>
+  <p class="intro"><b>Backfilled 19 September (#696).</b> A row-by-row check found Settings had dropped 8 of its
+    features and half-drawn 38 more — mostly what a control says while it works and when it fails. They are drawn now,
+    with Discord finished at the end beside General; what changed is listed under
+    <a href="#open">Found, settled, and open</a>.</p>
 
   <nav class="jump" aria-label="Sections">
     <a href="#nav">Moving between sections</a>
@@ -148,6 +155,7 @@
     <a href="#camp16">CAMP-16 Foundry</a>
     <a href="#camp17">CAMP-17 Archive &amp; delete</a>
     <a href="#gen">CAMP-9 General, finished</a>
+    <a href="#camp12">CAMP-12 Discord, finished</a>
     <a href="#open">Found, settled, and open</a>
   </nav>
 
@@ -167,7 +175,55 @@
   <section class="screen" id="open">
     <div class="screen__head"><h2>Found, settled, and open</h2></div>
 
-    <h3>Nothing left open</h3>
+    <h3>The backfill (#696)</h3>
+    <p class="prose">A row-by-row check on 18 September found Settings had dropped 8 of its features and half-drawn 38
+      more. Most were what a control says while it works and when it fails, and what a list shows before it has
+      anything in it. Four were whole pieces: the transcriber&rsquo;s own test, loading a pack from a web address,
+      reputation levels, and scenes paired with Foundry maps. All of them are drawn now, and Discord, which lane 2 drew
+      only working, is finished at the end.</p>
+
+    <h3 style="margin-top: var(--sp-5)">Decided while drawing, and would undo if you disagree</h3>
+    <ul class="prose">
+      <li><b>Keeping audio for good is offered only where the instance sets no cap</b>, which is where D24&rsquo;s
+        cap and <code>CA-073</code>&rsquo;s fourth mode meet.</li>
+      <li><b>A test appears only where there is something of the campaign&rsquo;s own to test.</b> The
+        summariser&rsquo;s goes while it is the instance&rsquo;s, and the transcriber gains one when it is yours.</li>
+      <li><b>Shortening retention asks only when something would go</b>, and the button that destroys transcripts is
+        now the destructive colour. Audio, which has a bin behind it, keeps the ordinary one.</li>
+      <li><b>&ldquo;Who can look things up in it&rdquo; stays two choices, not the code&rsquo;s three.</b> At campaign
+        scope &ldquo;Default&rdquo; is &ldquo;GM only&rdquo;, so a third would be a second name for one of the
+        other two.</li>
+      <li><b>The hosted-slot rule (<code>IS-195</code>) is told to both sides without telling either about the
+        other&rsquo;s plan.</b> Dana hears that a slot may be needed; Priya hears whether she has one.</li>
+      <li><b>Reputation starts from Pathfinder&rsquo;s seven levels</b>, renamed, added to or cut down per
+        campaign.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">The coverage check</h3>
+    <p class="prose"><b>147 placements, none missing.</b> 124 drawn, 2 replaced by a decision, 18 belonging to other
+      surfaces, 2 deferred as speculative, and 1 behaviour with nothing to see. Before the backfill: 8 missing and 38
+      half-drawn of 145. The check is <code>coverage/lane2b.py</code> beside the catalogue.</p>
+
+    <h3 style="margin-top: var(--sp-5)">Faults the backfill found</h3>
+    <ol class="prose">
+      <li><b>General still promised the table&rsquo;s time with the reader&rsquo;s beneath it</b> &mdash; the thing D17
+        replaced &mdash; here and in lane 2&rsquo;s drawing of the same section.</li>
+      <li><b>General said every member could read it</b>, and the Settings index marked it &ldquo;everyone
+        reads&rdquo;; D45 moved that reading to This week and left Settings the GM&rsquo;s.</li>
+      <li><b>No timezone was said to stop anything being scheduled</b>, while the session form falls back to the
+        scheduler&rsquo;s own zone (<code>CA-132</code>).</li>
+      <li><b>Handing ownership on was said to cost the old owner the export</b>, which is a GM&rsquo;s to do, not an
+        owner&rsquo;s.</li>
+      <li><b>The ownership offer here went to Tom&aacute;s and ran out on the 24th</b>, while the banner for the same
+        offer (SH-8) names Priya and the 23rd.</li>
+      <li><b>Shortening transcripts, which cannot be undone, was the same blue as Save.</b></li>
+      <li><b>Found by rendering:</b> stills of one section&rsquo;s content drew its heading at page size; the audio
+        confirmation named sessions too recent to be affected; the Wiki section still called itself &ldquo;one
+        setting&rdquo; above a second; tall and short stills shared rows in General; and Discord&rsquo;s form ran into
+        its lead.</li>
+    </ol>
+
+    <h3 style="margin-top: var(--sp-6)">Nothing left open</h3>
     <p class="prose"><b>D21 is settled: the Contents opens into the nine</b>, with the back bar kept for the phone,
       where there is no rail on screen to go back through. Each section keeps its own address either way — that
       part was never really a choice, because <code>SH-036</code>'s unsaved-changes prompt only fires on a change of
@@ -274,12 +330,12 @@ window.QBS.config.wikiToc = function (active, o) {
 /* The nine sections, in the order lane 2's index lists them. `key` is what the
    Contents sub-list and the back bar both address (IS-310). */
 const SET = [
-  ['general',   'General',                      'settings',    'The name, the system, the timezone, and when reminders go out.', 'Everyone reads · GM edits'],
+  ['general',   'General',                      'settings',    'The name, the system, the timezone, and when reminders go out.', 'GM · members read it on This week'],
   ['invites',   'Invites &amp; joining',        'invite',      'Links people join by, and whether you approve them first.',      'GM'],
   ['ownership', 'Ownership',                    'owner',       'Who owns the campaign, and who runs the table.',                 'Owner'],
   ['discord',   'Discord',                      'discussions', 'The channel, the bot, and what gets posted there.',              'GM'],
   ['recording', 'Recording, retention &amp; AI','record',      'What is recorded, how long it is kept, and which models do the work.', 'GM'],
-  ['cwiki',     'Wiki',                         'wiki',        'Who may edit the campaign&rsquo;s pages.',                       'GM'],
+  ['cwiki',     'Wiki',                         'wiki',        'Who may edit the campaign&rsquo;s pages, and how reputation is counted.',                       'GM'],
   ['packs',     'Content packs',                'rules',       'Rules and bestiary content loaded for this campaign only.',      'GM'],
   ['foundry',   'Foundry',                      'table',       'The Foundry server this campaign talks to.',                     'GM'],
   ['archive',   'Archive, export &amp; delete', 'lock',        'Take a copy, put it away, or end it.',                           'GM exports · owner archives and deletes'],
@@ -336,6 +392,18 @@ function setDoc(key, lead, body, o) {
 }
 const SECTIONS = [];
 
+/* ── Backfill helpers (#696) ─────────────────────────────────────────────
+   The same small helpers lanes 2, 3 and 4 draw with, so a state drawn here
+   looks like the same state drawn there. */
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const formBed = inner => docBed(`<div class="form" style="max-width: none">${inner}</div>`);
+const busyLine = t => `<p class="faint" style="margin: 0; display: flex; align-items: center; gap: var(--sp-2)"><span class="spin" aria-hidden="true"></span> ${t}</p>`;
+
 /* ══ CAMP-10 · Invites & joining ═════════════════════════════════════════ */
 /* A link row. `dead` carries the reason it no longer works, and a dead row is
    dimmed rather than removed -- a GM needs to see that the link they pasted in
@@ -364,6 +432,7 @@ function invitesDoc(o) {
     { label: 'For Ade', expires: 'never expires', used: '1 used \u00b7 no limit', url: 'questboard.example/j/mW4dLp' },
     { label: 'Summer one-shot', dead: 'Expired', used: '3 of 5 used', url: 'questboard.example/j/aB8xQz' },
     { label: 'Posted in #lfg', dead: 'Used up', used: '5 of 5 used', url: 'questboard.example/j/Ht1nCe' },
+    { label: 'The first one', dead: 'No longer works', used: '4 used · you stopped it on 2 September', url: 'questboard.example/j/Zr5mWe' },
   ];
   return setDoc('invites',
     'Anyone with a working link can join. You decide whether they wait for you first.',
@@ -393,7 +462,7 @@ function invitesDoc(o) {
           <div class="form__row"><span class="form__lab">Can be used</span>
             <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Once</button><button type="button" class="btn btn--sm" aria-pressed="true">5 times</button><button type="button" class="btn btn--sm" aria-pressed="false">10 times</button><button type="button" class="btn btn--sm" aria-pressed="false">Any number</button></div></div>
         </div>
-        <div class="form__acts"><button type="button" class="btn btn--primary">${o.busy ? 'Creating\u2026' : 'Make the link'}</button></div>
+        <div class="form__acts"><button type="button" class="btn btn--primary"${o.busy ? ' disabled' : ''}>${o.busy ? 'Creating…' : 'Make the link'}</button></div>
       </form>
     </section>`, o);
 }
@@ -407,31 +476,33 @@ function ownershipDoc(o) {
       <h2>${ic('owner')} As it stands</h2>
       <dl class="kv">
         <dt>Owned by</dt><dd><b>${esc(QB.gm.name)}</b> \u2014 you</dd>
-        <dt>Run by</dt><dd>${esc(QB.gm.name)} (you)</dd>
+        <dt>Run by</dt><dd>${esc(QB.gm.name)} (you)${o.coGm ? ' and Marcus' : ''}</dd>
         <dt>Members</dt><dd>${QB.campaign.members}</dd>
       </dl>
       <p class="form__hint" style="margin-top: var(--sp-3)">Who runs the table is set beside each person on
-        <a href="#">Members &amp; characters</a>, where the rest of what you can do to someone already is.</p>
+        <a href="#">Members &amp; characters</a>, where the rest of what you can do to someone already is.${o.coGm
+        ? ' While Marcus is GM too, you can step down there, beside your own name, and still own the campaign.' : ''}</p>
     </section>
 
     ${o.pending ? `<section class="sec">
       <h2>${ic('clock')} An offer is out</h2>
       <div class="banner banner--quiet">${ic('clock')}<span class="banner__body">
-        <span class="banner__t">You have offered the campaign to Tom\u00e1s</span>
-        <span class="banner__d">Nothing changes until he accepts. The offer runs out on 24 September.</span></span>
+        <span class="banner__t">You have offered the campaign to Priya</span>
+        <span class="banner__d">Nothing changes until she accepts. The offer runs out on 23 September.</span></span>
         <span class="banner__acts"><button type="button" class="btn btn--sm">Cancel the offer</button></span></div>
     </section>` : `<section class="sec">
       <h2>${ic('members')} Hand it on</h2>
       <p class="muted" style="max-width: 62ch">The person you choose gets an offer and has seven days to take it.
-        Nothing changes until they do. Afterwards they can archive, delete and export the campaign, and you cannot
-        \u2014 everything else you do here stays the same.</p>
+        Nothing changes until they do. Afterwards they can archive it, delete it and hand it on, and you cannot
+        — everything else you do here stays the same.${o.hosted ? ` <b>On this server a campaign takes one of its
+        owner&rsquo;s campaign slots</b>, so whoever you choose may be asked to add one before they can accept.` : ''}</p>
       <form class="form" style="margin-top: var(--sp-4)" onsubmit="return false">
         <div class="form__row"><label class="form__lab" for="ow">Offer it to</label>
           <select class="field" id="ow" style="max-width: 24rem" ${o.alone ? 'disabled' : ''}>
             ${o.alone ? '<option>Nobody else is in this campaign yet</option>' : QB.party.map(p => `<option>${esc(p.player)}</option>`).join('')}
           </select>
           ${o.alone ? `<div class="form__hint">${ic('warning')} Add someone to the campaign first. There is nobody to offer it to.</div>` : ''}</div>
-        <div class="form__acts"><button type="button" class="btn btn--primary" ${o.alone ? 'disabled style="opacity: .5"' : ''}>${o.busy ? 'Offering\u2026' : 'Offer ownership'}</button></div>
+        <div class="form__acts"><button type="button" class="btn btn--primary"${o.alone || o.busy ? ' disabled' : ''}>${o.busy ? 'Offering…' : 'Offer ownership'}</button></div>
       </form>
     </section>`}`, o);
 }
@@ -451,11 +522,41 @@ function tog(title, hint, on, note) {
     ${note ? `<span class="form__hint">${ic('warning')} ${note}</span>` : ''}</div>
     <button type="button" class="tog__sw" aria-pressed="${on ? 'true' : 'false'}" aria-label="${esc(plain(title))}"></button></div>`;
 }
+/* CA-083: what a summariser test can come back with. */
+function llmTestRow(k) {
+  const v = k === 'error'
+    ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Could not reach it &mdash; the connection was refused after 5&nbsp;s. Check the address, and that the server is running.</span>`
+    : k === 'gaps'
+    ? `<span style="font-size: var(--step--1)">${ic('warning')} Answered in 310&nbsp;ms &middot; Ollama &middot; <b>two things this campaign asks for it cannot do</b>: structured output, and a 32k context. Summaries will work; wiki drafts will not.</span>`
+    : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered in 240&nbsp;ms &middot; llama.cpp &middot; does everything this campaign asks of it</span>`;
+  return `<div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button>${v}</div>`;
+}
+/* CA-091: saving, saved, and not saved. */
+function aiFoot(save) {
+  const busy = save === 'busy';
+  return `${save === 'saved' ? quiet('Saved', 'The next session this campaign records uses these.')
+      : save === 'error' ? warn('Not saved', 'The server did not answer, so nothing was changed. Try again.') : ''}
+    <div class="form__acts" style="margin-top: var(--sp-4)">
+      <button type="button" class="btn btn--primary"${busy ? ' disabled' : ''}>${busy ? 'Saving&hellip;' : 'Save'}</button>
+      <button type="button" class="btn"${busy ? ' disabled' : ''}>Cancel</button>
+      <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto">Clear both and use the instance&rsquo;s</button>
+    </div>`;
+}
 /* The AI side is its own animal: operator-grade fields -- endpoints, keys,
    context windows -- sitting in the same document as "email everyone a recap".
    Drawn inside its own panel so the eye can skip the whole thing, because most
-   GMs never touch it and the ones who do are doing something else entirely. */
-function aiPanel(state) {
+   GMs never touch it and the ones who do are doing something else entirely.
+
+   States: own (the summariser is the campaign's, the transcriber the
+   instance's), swap (the other way round), back (switched on again after an
+   admin had it off), off (D25), none (off, and never set up: no panel),
+   loading. */
+function aiPanel(state, o) {
+  o = o || {};
+  if (state === 'loading') return `<div class="panel">${busyLine('Loading AI settings&hellip;')}</div>`;
+  /* IS-314's first state. Switched off, and nothing was ever set here, so
+     there is nothing to keep and nothing to reassure anyone about. */
+  if (state === 'none') return `<p class="muted" style="max-width: 64ch; margin: 0">This campaign uses the instance&rsquo;s models.</p>`;
   if (state === 'off') {
     /* D25. CA-076 removes this panel outright when the instance switch is off,
        while the model keeps every override and restores it if the switch comes
@@ -473,15 +574,21 @@ function aiPanel(state) {
       </dl>
     </div>`;
   }
-  return `<div class="panel">
-    <h3 style="margin: 0">${ic('record')} Your own AI providers</h3>
-    <p class="muted" style="max-width: 64ch; margin-top: var(--sp-2)">Leave these alone and this campaign uses the
-      instance&rsquo;s models. Fill them in and it uses yours &mdash; and the bill is yours too. The two halves are
-      separate: your own summariser and the instance&rsquo;s transcriber is an ordinary way to set this up.</p>
-
-    <div class="aisec">
-      <div class="spread"><h4>Summaries, recaps and wiki drafts</h4><span class="chip chip--on">This campaign&rsquo;s own</span></div>
-      <form class="form" onsubmit="return false">
+  const swap = state === 'swap';
+  const own = `<span class="chip chip--on">This campaign&rsquo;s own</span>`;
+  const inst = `<span class="chip">The instance&rsquo;s</span>`;
+  const theirs = 'placeholder="Using the instance&rsquo;s"';
+  /* CA-083: while the summariser is the instance's there is nothing of the
+     campaign's to test, so there is no Test. */
+  const llm = swap ? `
+        <div class="form__row"><label class="form__lab" for="lu2">Where it runs</label>
+          <input class="field" id="lu2" ${theirs}>
+          <div class="form__hint">Fill it in to use your own.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="lm2">Model</label><input class="field" id="lm2" ${theirs}></div>
+          <div class="form__row"><label class="form__lab" for="lp2">Kind of server</label>
+            <select class="field" id="lp2"><option>Work it out from the address</option><option>llama.cpp</option><option>Ollama</option><option>OpenAI-compatible</option></select></div>
+        </div>` : `
         <div class="form__row"><label class="form__lab" for="lu">Where it runs</label>
           <input class="field" id="lu" value="http://10.3.0.28:8090/v1">
           <div class="form__hint">Clear it to go back to the instance&rsquo;s.</div></div>
@@ -498,34 +605,46 @@ function aiPanel(state) {
           <input class="field" id="lc" value="32768" style="max-width: 12rem">
           <div class="form__hint">Tokens. On llama.cpp this is <code>--ctx-size</code> divided by <code>--parallel</code>,
             not <code>--ctx-size</code> itself &mdash; the commonest reason a long session comes back cut short.</div></div>
-        <div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button>
-          <span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered in 240&nbsp;ms &middot; llama.cpp &middot; does everything this campaign asks of it</span></div>
+        ${llmTestRow(o.llmTest)}`;
+  /* CA-084..089: the transcriber, the campaign's own in the swap state --
+     with its key removable and its own test, like the summariser's. */
+  const asr = `
+        <div class="form__row"><label class="form__lab" for="au${swap ? 2 : ''}">Where it runs</label>
+          <input class="field" id="au${swap ? 2 : ''}" ${swap ? 'value="http://10.3.0.28:9000"' : theirs}>
+          <div class="form__hint">${ic('warning')} <b>Every recording this campaign makes is uploaded to this address.</b>
+            Your players&rsquo; voices go wherever you point it. Left blank, they go to the instance&rsquo;s transcriber instead.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="am${swap ? 2 : ''}">Model</label><input class="field" id="am${swap ? 2 : ''}" ${swap ? 'value="large-v3"' : theirs}></div>
+          <div class="form__row"><label class="form__lab" for="ap${swap ? 2 : ''}">Kind of server</label>
+            <select class="field" id="ap${swap ? 2 : ''}"><option>Work it out from the address</option><option${swap ? ' selected' : ''}>Whisper</option><option>OpenAI-compatible</option></select></div>
+        </div>
+        <div class="form__row"><label class="form__lab" for="ak${swap ? 2 : ''}">Key</label>
+          ${swap ? `<input class="field" id="ak2" type="password" value="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;">
+          <div class="form__hint">${ic('lock')} A key is set. It is never shown again.</div>
+          <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`
+          : `<input class="field" id="ak" type="password" placeholder="No key set">
+          <div class="form__hint">${ic('lock')} Never shown again once saved.</div>`}</div>
+        ${swap ? `<div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button><span class="faint" style="font-size: var(--step--1)">${ic('good')} Transcribed a three-second test clip in 1.4&nbsp;s &middot; Whisper large-v3</span></div>` : ''}`;
+  return `<div class="panel">
+    <h3 style="margin: 0">${ic('record')} Your own AI providers</h3>
+    ${state === 'back' ? `<div style="margin-top: var(--sp-3)">${quiet('Per-campaign providers are on again', 'Your summariser is back in use, as you left it. Nothing had to be set up again.')}</div>` : ''}
+    <p class="muted" style="max-width: 64ch; margin-top: var(--sp-2)">Leave these alone and this campaign uses the
+      instance&rsquo;s models. Fill them in and it uses yours &mdash; and the bill is yours too. The two halves are
+      separate: your own summariser and the instance&rsquo;s transcriber is an ordinary way to set this up.</p>
+
+    <div class="aisec">
+      <div class="spread"><h4>Summaries, recaps and wiki drafts</h4>${swap ? inst : own}</div>
+      <form class="form" onsubmit="return false">${llm}
       </form>
     </div>
 
     <div class="aisec">
-      <div class="spread"><h4>Turning speech into text</h4><span class="chip">The instance&rsquo;s</span></div>
-      <form class="form" onsubmit="return false">
-        <div class="form__row"><label class="form__lab" for="au">Where it runs</label>
-          <input class="field" id="au" placeholder="Using the instance&rsquo;s">
-          <div class="form__hint">${ic('warning')} <b>Every recording this campaign makes is uploaded to this address.</b>
-            Your players&rsquo; voices go wherever you point it. Left blank, they go to the instance&rsquo;s transcriber instead.</div></div>
-        <div class="form__two">
-          <div class="form__row"><label class="form__lab" for="am">Model</label><input class="field" id="am" placeholder="Using the instance&rsquo;s"></div>
-          <div class="form__row"><label class="form__lab" for="ap">Kind of server</label>
-            <select class="field" id="ap"><option>Work it out from the address</option><option>Whisper</option><option>OpenAI-compatible</option></select></div>
-        </div>
-        <div class="form__row"><label class="form__lab" for="ak">Key</label>
-          <input class="field" id="ak" type="password" placeholder="No key set">
-          <div class="form__hint">${ic('lock')} Never shown again once saved.</div></div>
+      <div class="spread"><h4>Turning speech into text</h4>${swap ? own : inst}</div>
+      <form class="form" onsubmit="return false">${asr}
       </form>
     </div>
 
-    <div class="form__acts" style="margin-top: var(--sp-4)">
-      <button type="button" class="btn btn--primary">Save</button>
-      <button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto">Clear both and use the instance&rsquo;s</button>
-    </div>
+    ${aiFoot(o.save)}
   </div>`;
 }
 function recordingDoc(o) {
@@ -556,17 +675,7 @@ function recordingDoc(o) {
 
     <section class="sec">
       <h2>${ic('clock')} How long it is kept</h2>
-      <div class="ret">
-        <div class="ret__h"><b>Recordings</b><span class="faint">the audio itself</span></div>
-        <div class="row-wrap pick">
-          <button type="button" class="btn btn--sm" aria-pressed="false">The instance&rsquo;s</button>
-          <button type="button" class="btn btn--sm" aria-pressed="false">Bin it once transcribed</button>
-          <button type="button" class="btn btn--sm" aria-pressed="true">Keep for</button>
-          <input class="field" value="90" style="max-width: 5.5rem" aria-label="Days to keep recordings"><span class="faint">days</span>
-        </div>
-        <div class="form__hint">This instance keeps recordings <b>30 days</b>, and lets a campaign go up to <b>180</b>.
-          Audio that goes spends a week in a bin first, and you are told three days before it goes for good.</div>
-      </div>
+      ${audioRet(o.audio)}
       <div class="ret">
         <div class="ret__h"><b>Transcripts</b><span class="faint">the words</span></div>
         <div class="row-wrap pick">
@@ -582,14 +691,58 @@ function recordingDoc(o) {
 
     <section class="sec">
       <h2>${ic('settings')} The models that do the work</h2>
-      ${aiPanel(o.ai || 'own')}
+      ${aiPanel(o.ai || 'own', o)}
     </section>`, o);
+}
+/* IS-312: the audio row names the instance's default and its cap in every
+   state, so a GM sees the room they have before using it. CA-073's fourth
+   mode, keeping it for good, exists only where the instance sets no cap. */
+function audioRet(st) {
+  st = st || 'own';
+  const opt = (k, l) => `<button type="button" class="btn btn--sm" aria-pressed="${st === k}">${l}</button>`;
+  const days = st === 'own' ? '90' : st === 'cap' ? '180' : '';
+  const keeping = st === 'own' || st === 'cap';
+  const hint = st === 'default' ? 'Using this instance&rsquo;s: <b>30 days</b>. A campaign may keep its own for up to <b>180</b>.'
+    : st === 'cap' ? `This instance keeps recordings <b>30 days</b>. ${ic('warning')} <b>180 is as long as it allows</b> &mdash; an administrator can raise that.`
+    : st === 'forever' ? 'This instance keeps recordings <b>30 days</b>, and sets no limit on how long a campaign may keep its own.'
+    : 'This instance keeps recordings <b>30 days</b>, and lets a campaign go up to <b>180</b>.';
+  return `<div class="ret">
+        <div class="ret__h"><b>Recordings</b><span class="faint">the audio itself</span></div>
+        <div class="row-wrap pick">
+          ${opt('default', 'The instance&rsquo;s')}${opt('bin', 'Bin it once transcribed')}<button type="button" class="btn btn--sm" aria-pressed="${keeping}">Keep for</button>
+          <input class="field" value="${days}" style="max-width: 5.5rem" aria-label="Days to keep recordings"${keeping ? '' : ' disabled'}><span class="faint">days</span>
+          ${st === 'forever' ? opt('forever', 'Keep it') : ''}
+        </div>
+        <div class="form__hint">${hint}${st === 'forever' ? '' : ` Audio that goes spends a week in a bin first, and you are told three days before it goes for good.`}</div>
+      </div>`;
 }
 /* IS-313 / D12: the confirmation this setting has never had. A consequence, a
    count, and a way to take a copy -- the same three parts as the delete modal,
    without its typed name. This destroys records; it does not destroy the
    campaign, and the typed-name tier is for the thing itself going. */
-function retentionConfirm() {
+function retentionConfirm(kind) {
+  if (kind === 'audio') return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Keep recordings for 30 days?</h3>
+    <p style="margin: 0"><b>Three sessions have audio older than that</b> &mdash; Sessions&nbsp;8, 10 and&nbsp;11. It goes to
+      the bin the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0">It stays in the bin a week, and you are told three days before it goes for good.
+      The transcripts are not touched.</p>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Keep for 30 days</button></div>
+  </div></div>`;
+  if (kind === 'both') return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Shorten both?</h3>
+    <p style="margin: 0"><b class="modal__danger">Transcripts: eight sessions&rsquo; go for good</b> &mdash; Sessions&nbsp;1
+      to&nbsp;8. There is no bin behind a transcript, and for six of them the audio is already gone.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>Recordings: three sessions&rsquo; audio goes to the bin</b> for a week, with
+      three days&rsquo; warning before it goes for good.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
+      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--danger">Shorten both</button></div>
+  </div></div>`;
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>Keep transcripts for 3 months?</h3>
     <p style="margin: 0"><b>Eight sessions have transcripts older than that</b> &mdash; Sessions&nbsp;1 to&nbsp;8, March
@@ -602,7 +755,7 @@ function retentionConfirm() {
       <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
     </div>
     <div class="modal__acts"><button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--primary">Keep for 3 months</button></div>
+      <button type="button" class="btn btn--danger">Keep for 3 months</button></div>
   </div></div>`;
 }
 
@@ -618,7 +771,7 @@ function wikiDoc(o) {
     ['Players suggest, I decide', 'They write, you see it in Suggested wiki updates, nothing changes until you accept it.'],
   ];
   return setDoc('cwiki',
-    'One setting, and it governs the whole wiki &mdash; every article, for every member.',
+    'Who may edit the wiki, and the levels a group&rsquo;s standing with the party is counted in. Both govern every article, for every member.',
     `<section class="sec sec--first">
       <fieldset class="choices">
         <legend class="form__lab">Who may edit</legend>
@@ -627,6 +780,21 @@ function wikiDoc(o) {
           <span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span>
         </label>`).join('')}
       </fieldset>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </section>
+
+    <!-- IS-088: how the party stands with each group. Pathfinder's seven to
+         start; a campaign renames them, adds its own or takes some away. -->
+    <section class="sec">
+      <h2>${ic('groups')} Reputation</h2>
+      <p class="muted" style="max-width: 62ch">How the party stands with each group, best first. It shows on every
+        group&rsquo;s page, and each change is recorded against the session it happened in.</p>
+      <ol class="levels">
+        ${['Revered', 'Admired', 'Liked', 'Ignored', 'Disliked', 'Hated', 'Hunted'].map((l, i) =>
+          `<li class="level"><span class="level__n">${i + 1}</span><input class="field" value="${l}" aria-label="Level ${i + 1}">${b('Remove', { ghost: true })}</li>`).join('')}
+      </ol>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b('+ Add a level', { ghost: true })}${b('Back to Pathfinder&rsquo;s', { ghost: true })}</div>
+      <div class="form__hint">Pathfinder&rsquo;s seven, to begin with. Rename them, add your own, or take some away.</div>
       <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
     </section>`, o);
 }
@@ -693,14 +861,46 @@ function packsDoc(o) {
         is an administrator&rsquo;s job.</p>`}
     </section>
 
-    <section class="sec">
+    ${loadForm(o)}`, o);
+}
+/* CA-118: the affirmation's words come from the server, never from the page,
+   so there is a moment with none; and when they change under an open page (a
+   422) it re-arms with the new text rather than asking for a reload. */
+function affirmBox(st) {
+  if (st === 'loading') return `<div class="affirm">${busyLine('Loading the affirmation&hellip;')}</div>`;
+  return `<div class="affirm">
+          ${st === 'changed' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The wording changed while this page was open. Read it again and tick it again &mdash; nothing was loaded.</p>` : ''}
+          <label class="choice"><input type="checkbox">
+            <span class="choice__body"><span class="choice__t">I have the right to load this</span>
+            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Quest Board records that I
+              said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
+        </div>`;
+}
+/* CA-119, CA-120: importing, the error, and the two outcomes -- with what it
+   skipped, rather than a silent count that does not add up. */
+function importFoot(o) {
+  o = o || {};
+  return `${o.err ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} ${o.err}</p>` : ''}
+        <div class="form__acts" style="margin: 0"><button type="button" class="btn btn--primary"${o.busy ? ' disabled' : ''}>${o.busy ? 'Importing&hellip;' : 'Load the pack'}</button></div>
+        ${o.outcome === 'now' ? `<div style="margin-top: var(--sp-3)">${quiet('Tidewater Bestiary is in', '214 creatures and 40 hazards, ready to look up here and at the table.')}</div>
+          <ul class="warns"><li>3 records were skipped: two had no name, and one repeated <i>Marsh viper</i>.</li></ul>`
+        : o.outcome === 'background' ? `<div style="margin-top: var(--sp-3)">${quiet('Sallow Reach gazetteer is loading in the background', 'It is big enough to take a few minutes. It shows in the list above as it goes, and you can leave this page.', null, 'clock')}</div>` : ''}`;
+}
+function loadForm(o) {
+  o = o || {};
+  const url = !!o.url;
+  return `<section class="sec${o.first ? ' sec--first' : ''}">
       <h2>${ic('add')} Load one</h2>
       <form class="form" onsubmit="return false">
         <div class="form__row"><span class="form__lab">From</span>
-          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">A file</button><button type="button" class="btn btn--sm" aria-pressed="false">A web address</button></div></div>
-        <div class="form__row"><label class="form__lab" for="pf">The file</label>
+          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
+        ${url ? `<div class="form__row"><label class="form__lab" for="pu">The address</label>
+          <input class="field" id="pu" value="https://packs.example/sallow-reach-gazetteer.zip">
+          <div class="form__hint">Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
+            It has to be reachable from the server, which is not always the same as from your desk.</div></div>`
+        : `<div class="form__row"><label class="form__lab" for="pf">The file</label>
           <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
-          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>
+          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
         <div class="form__two">
           <div class="form__row"><label class="form__lab" for="ps">Game system</label>
             <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
@@ -710,16 +910,19 @@ function packsDoc(o) {
         <div class="form__row"><span class="form__lab">Who can look things up in it</span>
           <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
           <div class="form__hint">A campaign pack is yours alone unless you change this. It also wins over an instance-wide pack when both have something by the same name.</div></div>
-
-        <div class="affirm">
-          <label class="choice"><input type="checkbox">
-            <span class="choice__body"><span class="choice__t">I have the right to load this</span>
-            <span class="choice__d">I own this content, or its licence lets me use it here. Quest Board records that I
-              said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
-        </div>
-        <div class="form__acts"><button type="button" class="btn btn--primary">${o.busy ? 'Loading&hellip;' : 'Load the pack'}</button></div>
+        ${affirmBox(o.affirm)}
+        ${importFoot(o)}
       </form>
-    </section>`, o);
+    </section>`;
+}
+/* The list's own states, for the stills: empty, loading and failing. */
+function packsList(st) {
+  const head = `<h2>${ic('rules')} Loaded here</h2>`;
+  const body = st === 'loading' ? busyLine('Loading the packs&hellip;')
+    : st === 'error' ? warn('The packs would not load', 'Nothing has changed: everything loaded is still in use at the table.', b('Try again'))
+    : `<p class="muted" style="max-width: 60ch">Nothing loaded yet. A pack is a file of rules, monsters or items
+           that the wiki and the table can then look things up in.</p>`;
+  return `<section class="sec sec--first">${head}${body}</section>`;
 }
 
 /* IS-315. "No licence declared -- nothing can be exported" is a dead end
@@ -782,7 +985,27 @@ function foundryDoc(o) {
         </div>
         <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
       </form>
-    </section>`, o);
+    </section>
+    ${pairsSec(o)}`, o);
+}
+/* IS-321 (D33): a scene can be paired with a Foundry map, both ways. One of
+   each state: paired, not paired, a paired map Foundry no longer has -- and,
+   before any of it can work, Foundry not connected. The scenes are lane 4's. */
+function pairsSec(o) {
+  const head = `<h2>${ic('map')} Scenes and maps</h2>`;
+  if (o.blank || o.fail) return `<section class="sec">${head}
+      <p class="muted" style="max-width: 62ch">Once Foundry answers, each scene can be paired with one of its maps.</p></section>`;
+  const rows = [
+    ['The coast road', `${ic('good')} Coast road &mdash; fog`, 'Unpair'],
+    ['Kettlebridge', `${ic('good')} Kettlebridge &mdash; assay yard`, 'Unpair'],
+    ['Sallow Reach ferry', '<span class="faint">Not paired</span>', 'Pair with a map&hellip;'],
+    ['The Drowned Halls', `${ic('warning')} Its map, <i>Drowned Halls &mdash; lower</i>, is no longer in Foundry`, 'Pair with another&hellip;', true],
+  ];
+  return `<section class="sec">${head}
+      <p class="muted" style="max-width: 62ch">A paired scene and map follow each other: switch the map in Foundry and
+        that scene&rsquo;s cards come up at the table; open the scene here and Foundry loads the map.</p>
+      <ul class="pairs">${rows.map(([sc, m, a, bad]) => `<li class="pair"><span class="pair__scene">${sc}</span><span class="pair__map${bad ? ' pair__map--bad' : ''}">${m}</span>${b(a, { ghost: true })}</li>`).join('')}</ul>
+    </section>`;
 }
 
 /* ══ CAMP-17 · Archive, export, clone & delete ═══════════════════════════ */
@@ -794,7 +1017,7 @@ function archiveDoc(o) {
       <h2>${ic('lore')} A copy of everything</h2>
       <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
         and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
-      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
       <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
         is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
     </section>
@@ -808,9 +1031,12 @@ function archiveDoc(o) {
 
     <section class="sec">
       <h2>${ic('shelf')} Put it away</h2>
-      <p class="muted" style="max-width: 62ch">Archiving moves the campaign out of everyone&rsquo;s active list and stops
+      ${o.archived ? `<p class="muted" style="max-width: 62ch"><b>Put away on 2 August.</b> It is out of everyone&rsquo;s
+        active list and its reminders have stopped. Everyone can still read it.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Restore campaign</button></div>`
+      : `<p class="muted" style="max-width: 62ch">Archiving moves the campaign out of everyone&rsquo;s active list and stops
         its reminders. Nothing is deleted, everyone keeps their access, and you can bring it back whenever you like.</p>
-      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Archive it</button></div>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.archiving ? ' disabled' : ''}>${o.archiving ? 'Archiving&hellip;' : 'Archive it'}</button></div>`}
     </section>
 
     <section class="sec sec--danger">
@@ -824,7 +1050,11 @@ function archiveDoc(o) {
    member's recordings. Drawn with the export inside it, because the moment
    someone is about to lose six months of play is the only moment the offer of
    a copy is actually useful. */
-function deleteModal() {
+function deleteModal(st) {
+  /* CA-200, CA-202: the copy being made inside the dialog, deleting, and a
+     delete that did not happen. */
+  st = st || 'ready';
+  const typed = st === 'deleting' || st === 'error';
   return `<div class="panelbed panelbed--pad"><div class="modal">
     <h3>Delete ${esc(QB.campaign.name)}?</h3>
     <p style="margin: 0">This takes all fourteen sessions with it, and their recordings, transcripts and summaries;
@@ -834,12 +1064,13 @@ function deleteModal() {
       campaigns, and you can put it back. After that it is gone for good.</p>
     <div class="modal__take">
       <div><b>Take a copy first?</b><span class="form__hint">One file with everything in it.</span></div>
-      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+      <button type="button" class="btn btn--sm"${st === 'exporting' ? ' disabled' : ''}>${st === 'exporting' ? 'Making it&hellip;' : `${ic('lore')} Export the campaign`}</button>
     </div>
-    <div class="form__row"><label class="form__lab" for="dn">Type <b>${esc(QB.campaign.name)}</b> to be sure</label>
-      <input class="field" id="dn" placeholder="${esc(QB.campaign.name)}"></div>
-    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--danger" disabled style="opacity: .5">Delete it</button></div>
+    <div class="form__row"><label class="form__lab" for="dn-${st}">Type <b>${esc(QB.campaign.name)}</b> to be sure</label>
+      <input class="field" id="dn-${st}" placeholder="${esc(QB.campaign.name)}"${typed ? ` value="${esc(QB.campaign.name)}"` : ''}${st === 'deleting' ? ' disabled' : ''}></div>
+    ${st === 'error' ? `<p class="form__err">${ic('warning')} It was not deleted &mdash; the server did not answer. Nothing has changed.</p>` : ''}
+    <div class="modal__acts"><button type="button" class="btn"${st === 'deleting' ? ' disabled' : ''}>Cancel</button>
+      <button type="button" class="btn btn--danger"${st === 'error' ? '' : ' disabled'}>${st === 'deleting' ? 'Deleting&hellip;' : 'Delete it'}</button></div>
   </div></div>`;
 }
 /* IS-226's checkbox tree. The default is everything the world needs and
@@ -872,63 +1103,151 @@ function cloneModal() {
 }
 
 /* ══ CAMP-9 · General, finished ══════════════════════════════════════════ */
+/* The game-system control (CA-052, CA-216): linked, loading, a server with
+   no registry systems, and the registry-match nudge. */
+function sysRow(o) {
+  if (o.unlinked) return `<input class="field" id="gs" value="Pathfinder 2nd ed.">
+             <div class="nudge">${ic('rules')}<div><b>This looks like Pathfinder 2e.</b>
+               <span class="form__hint">Linking it lets stat blocks and conditions be looked up at the table, and lets
+                 anything written for another system be converted.</span></div>
+               <div class="row-wrap"><button type="button" class="btn btn--sm btn--primary">Link it</button><button type="button" class="btn btn--ghost btn--sm">No thanks</button></div></div>`;
+  if (o.sys === 'loading') return `<select class="field" id="gs" disabled><option>Loading the systems&hellip;</option></select>`;
+  if (o.sys === 'none') return `<input class="field" id="gs" value="Pathfinder 2e">
+             <div class="form__hint">The rules registry has no systems on this server yet, so this is plain text for now. It can be linked later.</div>`;
+  return `<select class="field" id="gs"><option selected>Pathfinder 2e</option><option>Free text / other</option></select>
+             <div class="form__hint">${ic('good')} Linked to the rules registry, so stat blocks and conditions can be looked up at the table.</div>`;
+}
+/* CA-060: up to four. With three set, the fourth is offered as the last. */
+function remindersRow(n) {
+  n = n || 2;
+  const set = [['3', 'days'], ['2', 'hours'], ['30', 'minutes']].slice(0, n);
+  return `<div class="form__row">
+        <span class="form__lab">Reminders before a session</span>
+        <div class="slots">
+          ${set.map(([v, u], i) => `<div class="slot"><span class="slot__n">${i + 1}</span><input class="field" style="max-width: 6rem" value="${v}" aria-label="Amount"><select class="field" style="max-width: 9rem" aria-label="Unit"><option>${u}</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>`).join('')}
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" style="justify-self: start; padding: 0">${n === 3 ? '+ Add a fourth, the last one' : '+ Add a third reminder'}</button>
+        <div class="form__hint">Up to four. They go to Discord, and by email to anyone who asked for it.</div>
+      </div>`;
+}
+/* CA-075: saving, and not saved. */
+function genFoot(save) {
+  const busy = save === 'busy';
+  return `${save === 'error' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} Not saved &mdash; the server did not answer. Your changes are still here; try again.</p>` : ''}
+      <div class="form__acts" style="margin-top: 0"><button type="button" class="btn btn--primary"${busy ? ' disabled' : ''}>${busy ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn"${busy ? ' disabled' : ''}>Cancel</button></div>`;
+}
+/* CA-100: the conversion queue D5 put here, in each of its states. */
+function convSec(st, inPage) {
+  const open = `<section class="sec${inPage ? '' : ' sec--first'}"${inPage ? ' style="margin-top: var(--sp-6)"' : ''}>
+      <h2>${ic('rules')} Written for another system</h2>`;
+  if (st === 'loading') return `${open}${busyLine('Loading&hellip;')}</section>`;
+  if (st === 'empty') return `${open}<p class="muted" style="max-width: 62ch">Nothing here is written for another system.
+      An article whose stat blocks come from a different game turns up here to be converted.</p></section>`;
+  if (st === 'error') return `${open}${warn('The list would not load', 'Nothing has changed, and anything already converting carries on.', b('Try again'))}</section>`;
+  return `${open}
+      <p class="muted" style="max-width: 62ch">Eleven articles carry stat blocks from a system this campaign is not
+        using. Converting one writes a draft for you to read before anything changes.</p>
+      <ul class="conv">
+        ${[['Odile Marsh', 'Person'], ['The assayer&rsquo;s clerk', 'Person'], ['Marsh hound', 'Creature'],
+           ['Tidewatch surveyor', 'Creature'], ['Sallow Reach ferry', 'Thing']].map(([n, t], i) =>
+          `<li class="conv__row"><span class="chip">${t}</span><span class="conv__n">${n}</span>
+           ${st === 'starting' && i === 0 ? '<button type="button" class="btn btn--ghost btn--sm" disabled>Starting&hellip;</button>' : '<button type="button" class="btn btn--ghost btn--sm">Convert</button>'}</li>`).join('')}
+        <li class="conv__more"><button type="button" class="linkish">and six more</button></li>
+      </ul>
+      <p class="form__hint" style="margin-top: var(--sp-3)">You can also convert a single article from its own page, or
+        the lot of them from Prep.</p>
+    </section>`;
+}
+/* D45: what a member reads of all this, on This week rather than here. The
+   same card lane 2 draws there -- and with no system and no description, both
+   lines simply go (CA-017, CA-019). */
+function aboutCard(o) {
+  o = o || {};
+  return `<div class="about"><span class="label">${ic('campaigns')} About the campaign</span>
+    <p class="about__name">${esc(QB.campaign.name)}</p>
+    <p class="about__sys">${o.blank ? '' : `${esc(QB.campaign.system)} · `}run by ${esc(QB.gm.name)} · six at the table</p>
+    ${o.blank ? '' : `<p class="about__d">${esc(QB.campaign.blurb)}</p>`}</div>`;
+}
 /* Lane 2 drew this at about thirteen of its eighteen rows. Missing were the
    registry-match nudge (CA-018), the whole stat-conversion panel that D5 put
    here (CA-099, CA-100, CA-101), and the blank-timezone warning. */
 function generalDoc(o) {
   o = o || {};
   return setDoc('general',
-    'Every member can read these. You are the only one who can change them.',
+    'The name, system and description are what every member reads on This week. Only you can change them here.',
     `<form class="form" onsubmit="return false">
       <div class="form__row"><label class="form__lab" for="gn">Name</label><input class="field" id="gn" value="${esc(QB.campaign.name)}"></div>
       <div class="form__row"><label class="form__lab" for="gs">Game system</label>
-        ${o.unlinked
-          ? `<input class="field" id="gs" value="Pathfinder 2nd ed.">
-             <div class="nudge">${ic('rules')}<div><b>This looks like Pathfinder 2e.</b>
-               <span class="form__hint">Linking it lets stat blocks and conditions be looked up at the table, and lets
-                 anything written for another system be converted.</span></div>
-               <div class="row-wrap"><button type="button" class="btn btn--sm btn--primary">Link it</button><button type="button" class="btn btn--ghost btn--sm">No thanks</button></div></div>`
-          : `<select class="field" id="gs"><option selected>Pathfinder 2e</option><option>Free text / other</option></select>
-             <div class="form__hint">${ic('good')} Linked to the rules registry, so stat blocks and conditions can be looked up at the table.</div>`}</div>
+        ${sysRow(o)}</div>
       <div class="form__row"><label class="form__lab" for="gd">What it is about</label>
         <textarea class="field" id="gd">${esc(QB.campaign.blurb)}</textarea></div>
       <div class="form__row"><label class="form__lab" for="gtz">The campaign&rsquo;s timezone</label>
         <select class="field" id="gtz">${o.notz ? '<option selected>Not set</option>' : ''}<option ${o.notz ? '' : 'selected'}>America/Chicago &mdash; Central</option></select>
         ${o.notz
-          ? `<div class="form__hint">${ic('warning')} <b>Nothing has a time until this is set.</b> Sessions cannot be scheduled and reminders cannot go out.</div>`
-          : `<div class="form__hint">Every time in this campaign is written in this zone first, with the reader&rsquo;s own beneath it. It is not your timezone, it is the table&rsquo;s.</div>`}</div>
-      <div class="form__row">
-        <span class="form__lab">Reminders before a session</span>
-        <div class="slots">
-          <div class="slot"><span class="slot__n">1</span><input class="field" style="max-width: 6rem" value="3" aria-label="Amount"><select class="field" style="max-width: 9rem" aria-label="Unit"><option>days</option><option>hours</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>
-          <div class="slot"><span class="slot__n">2</span><input class="field" style="max-width: 6rem" value="2" aria-label="Amount"><select class="field" style="max-width: 9rem" aria-label="Unit"><option>hours</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>
-        </div>
-        <button type="button" class="btn btn--ghost btn--sm" style="justify-self: start; padding: 0">+ Add a third reminder</button>
-        <div class="form__hint">Up to four. They go to Discord, and by email to anyone who asked for it.</div>
-      </div>
+          /* It does not stop anything being scheduled: the session form falls
+             back to the scheduler's own zone (CA-132, drawn in lane 2). */
+          ? `<div class="form__hint">${ic('warning')} <b>No timezone yet.</b> Until there is one, a session is set in the zone of whoever schedules it, and &ldquo;Monday&rdquo; can mean two different days to two people.</div>`
+          /* D17: one time, the reader's own. The first drawing still promised
+             this zone's time with the reader's beneath it. */
+          : `<div class="form__hint">Session times are set in this zone &mdash; &ldquo;Monday, 8&nbsp;pm&rdquo; means a Monday evening here &mdash; and everyone sees them in their own. It is not your timezone, it is the table&rsquo;s.</div>`}</div>
+      ${remindersRow(o.reminders)}
       <div class="form__two">
         <div class="form__row"><label class="form__lab" for="gq">Fewest players for a session to be worth it</label><input class="field" id="gq" value="4">
           <div class="form__hint">Below this, the session is marked at risk. Leave it blank and nothing is ever marked.</div></div>
         <div class="form__row"><label class="form__lab" for="gv">Close a time vote after</label><input class="field" id="gv" placeholder="never">
           <div class="form__hint">Hours. Blank means it stays open until you confirm one.</div></div>
       </div>
-      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+      ${genFoot(o.save)}
     </form>
+    ${o.unlinked ? '' : convSec(o.conv, true)}`, o);
+}
 
-    ${o.unlinked ? '' : `<section class="sec" style="margin-top: var(--sp-6)">
-      <h2>${ic('rules')} Written for another system</h2>
-      <p class="muted" style="max-width: 62ch">Eleven articles carry stat blocks from a system this campaign is not
-        using. Converting one writes a draft for you to read before anything changes.</p>
-      <ul class="conv">
-        ${[['Odile Marsh', 'Person'], ['The assayer&rsquo;s clerk', 'Person'], ['Marsh hound', 'Creature'],
-           ['Tidewatch surveyor', 'Creature'], ['Sallow Reach ferry', 'Thing']].map(([n, t]) =>
-          `<li class="conv__row"><span class="chip">${t}</span><span class="conv__n">${n}</span>
-           <button type="button" class="btn btn--ghost btn--sm">Convert</button></li>`).join('')}
-        <li class="conv__more"><button type="button" class="linkish">and six more</button></li>
-      </ul>
-      <p class="form__hint" style="margin-top: var(--sp-3)">You can also convert a single article from its own page, or
-        the lot of them from Prep.</p>
-    </section>`}`, o);
+/* ══ CAMP-12 · Discord, finished ═════════════════════════════════════════ */
+/* Lane 2 drew Discord once, working. Each of its controls has a way of going
+   wrong the drawing never showed (CA-055..058). */
+function serverRow(o) {
+  const id = o.id || '';
+  return `<div class="form__row"><label class="form__lab" for="dg${id}">Server</label>
+        <input class="field" id="dg${id}" value="${o.noBot ? '' : 'Amberwake &amp; Friends'}" placeholder="None &mdash; post by webhook only">
+        <div class="form__hint">${o.noBot ? 'Blank: posts go by webhook only, and the recording bot has no server to join, so nothing is recorded.'
+          : `${ic('good')} The bot is in this server. Leave it blank to post by webhook only.`}</div></div>`;
+}
+function channelRow(o) {
+  const id = o.id || '';
+  const verdict = o.chanTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
+    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Quest Board role access to #amberwake, then try again.</span>`
+    : o.chanErr ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>`;
+  return `<div class="form__row"><label class="form__lab" for="dc${id}">Channel</label>
+        <input class="field" id="dc${id}" value="${o.chanErr ? '81277403928546100l' : '812774039285461001'}"${o.chanErr ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
+        ${o.chanErr ? `<p class="form__err" style="margin: 0">${ic('warning')} A channel ID is 17 to 20 digits and nothing else. This one ends in a letter.</p>`
+          : '<div class="form__hint">Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It is 17 to 20 digits and nothing else.</div>'}
+        <div class="row-wrap">${b('Send a test message', { disabled: o.chanTest === 'busy' || !!o.chanErr })}${verdict}</div></div>`;
+}
+function hookRow(o) {
+  const id = o.id || '';
+  const verdict = o.hookTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
+    : o.hookTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord says this webhook does not exist. It may have been deleted there &mdash; make a new one and paste it in.</span>`
+    : o.hookTest === 'sent' ? `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>` : '';
+  return `<div class="form__row"><label class="form__lab" for="dw${id}">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
+        <input class="field" id="dw${id}" type="password" value="................................">
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="row-wrap">${b('Test it', { disabled: o.hookTest === 'busy' })}${b('Remove it', { ghost: true })}${verdict}</div></div>`;
+}
+function discordDoc(o) {
+  o = o || {};
+  return setDoc('discord',
+    'Where this campaign&rsquo;s reminders, recaps and votes are posted, and where the recording bot listens.',
+    `<form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
+      ${serverRow(o)}
+      ${channelRow(o)}
+      ${hookRow(o)}
+      <div class="form__row">
+        <span class="form__lab">Post when someone votes on a time</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Never</button><button type="button" class="btn btn--sm" aria-pressed="false">Every vote</button><button type="button" class="btn btn--sm" aria-pressed="true">Once everyone has</button></div>
+        <div class="form__hint">"Every vote" is five posts for a five-person table. Most groups want the last one.</div>
+      </div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </form>`, o);
 }
 
 /* ══ Moving between the nine (D21, D22) ══════════════════════════════════ */
@@ -994,7 +1313,7 @@ SECTIONS.push(`<section class="screen" id="camp10">
   </div>
 
   <div class="grid grid--wide">
-    ${shot('The section', 'Four links, two of them no longer working. A dead row is dimmed and keeps its reason — a GM needs to recognise the link they pasted somewhere a fortnight ago as the one that stopped.',
+    ${shot('The section', 'Five links, three of them no longer working: one ran out of time, one ran out of uses, and one you stopped. A dead row is dimmed and keeps its reason — a GM needs to recognise the link they pasted somewhere a fortnight ago as the one that stopped.',
       appPage({ viewer: 'gm', set: 'invites', setName: 'Invites & joining' }, invitesDoc({ waiting: true, copied: false })), 'shot--page')}
   </div>
 
@@ -1030,6 +1349,15 @@ SECTIONS.push(`<section class="screen" id="camp10">
     ${shot('Nothing yet', 'A new campaign, which is the state every campaign starts in.',
       appPage({ viewer: 'gm', set: 'invites', setName: 'Invites & joining' }, invitesDoc({ empty: true })), 'shot--page')}
   </div>
+
+  <h3 style="margin-top: var(--sp-6)">While the links load, and when they will not</h3>
+  <div class="grid grid--pair">
+    ${shot('Loading the links', '', docBed(`<section class="sec sec--first"><h2>${ic('invite')} Links</h2>${busyLine('Loading the links&hellip;')}</section>`))}
+    ${shot('They would not load', 'It says what has not changed, which is the question a GM with a link already out there is asking.',
+      docBed(`<section class="sec sec--first"><h2>${ic('invite')} Links</h2>${warn('The links would not load', 'Nothing has changed: the links that were working still work.', b('Try again'))}</section>`))}
+    ${shot('Making a link', 'The button says what it is doing and cannot be pressed twice.',
+      formBed(`<div class="form__acts" style="margin: 0"><button type="button" class="btn btn--primary" disabled>Creating&hellip;</button></div>`))}
+  </div>
 </section>`);
 
 /* ══ CAMP-11 ═════════════════════════════════════════════════════════════ */
@@ -1055,6 +1383,20 @@ SECTIONS.push(`<section class="screen" id="camp11">
       appPage({ viewer: 'gm', set: 'ownership', setName: 'Ownership' }, ownershipDoc({ pending: true })), 'shot--page')}
     ${shot('Nobody to give it to', 'A campaign of one. The control says why rather than sitting there greyed and silent.',
       appPage({ viewer: 'gm', set: 'ownership', setName: 'Ownership' }, ownershipDoc({ alone: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Two GMs, a hosted server, and offering</h3>
+  <p class="screen__cap">On a hosted server a campaign takes one of its owner&rsquo;s campaign slots, so taking one on
+    may need a slot (<code>IS-195</code>). Each side is told what it needs to know and nothing about the other&rsquo;s
+    plan: Dana hears that a slot may be needed, and Priya hears whether she has one.</p>
+  <div class="grid grid--wide">
+    ${shot('Two GMs, on a hosted server', 'Marcus runs the table too, so the page says both. Stepping down (D57) is on Members, beside Dana’s own name, and this page says where.',
+      appPage({ viewer: 'gm', set: 'ownership', setName: 'Ownership' }, ownershipDoc({ coGm: true, hosted: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Offering', '', formBed(`<div class="form__acts" style="margin: 0"><button type="button" class="btn btn--primary" disabled>Offering&hellip;</button></div>`))}
+    ${shot('Priya, offered it with no free slot', 'The SH-8 offer banner as she sees it on a hosted server. The offer waits while she decides.',
+      `<div class="panelbed">${banner('banner--gm', 'owner', 'Dana has offered you this campaign', 'Owning it means you can archive, delete and hand it on. It does not make you a GM. <b>On this server it takes one of your campaign slots, and you have none free</b> &mdash; add one, or archive a campaign you are not playing. The offer expires on 23 September.', b('Add a slot') + b('Decline'))}</div>`)}
   </div>
 </section>`);
 
@@ -1091,6 +1433,42 @@ SECTIONS.push(`<section class="screen" id="camp13">
     ${shot('When an admin turns per-campaign AI off', 'Today the panel simply vanishes and a GM reasonably concludes their configuration went with it. It did not — every override is kept and comes back if the switch does.',
       `<div class="panelbed panelbed--pad">${aiPanel('off')}</div>`)}
   </div>
+
+  <h3 style="margin-top: var(--sp-6)">How long it is kept, in each of its states</h3>
+  <p class="screen__cap">The audio row names the instance&rsquo;s default and its cap in every state, so a GM sees the
+    room they have before using it (<code>IS-312</code>). Keeping audio for good is offered only where the instance sets
+    no cap.</p>
+  <div class="grid grid--pair">
+    ${shot('Using the instance’s', '', docBed(audioRet('default')))}
+    ${shot('At the cap', 'Says where the ceiling is and who can raise it.', docBed(audioRet('cap')))}
+    ${shot('An instance with no cap', 'The fourth choice, keeping it, appears only here.', docBed(audioRet('forever')))}
+    ${shot('Shortening it, when nothing is old enough', 'A newer campaign, say. No question to ask, so none is asked: it saves, and says why nothing went.',
+      docBed(quiet('Saved', 'Nothing this campaign holds is that old yet, so nothing goes.')))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Shortening audio', 'D12’s middle tier. Audio has a bin behind it, so this states the consequence and asks for nothing more.', retentionConfirm('audio'))}
+    ${shot('Shortening both', 'The transcripts are the part that cannot come back, so they lead, and the button is the destructive one.', retentionConfirm('both'))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The models, in their other states</h3>
+  <div class="grid grid--pair">
+    ${shot('Loading', '', `<div class="panelbed panelbed--pad">${aiPanel('loading')}</div>`)}
+    ${shot('Switched off, and never set up here', 'Nothing was kept, so there is nothing to reassure anyone about: one line, and no panel (IS-314).',
+      `<div class="panelbed panelbed--pad">${aiPanel('none')}</div>`)}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The instance’s summariser, your own transcriber', 'The other way round from the section above. The summariser has nothing of yours to test, so it has no Test; the transcriber has its own key, which can be removed, and its own test.',
+      `<div class="panelbed panelbed--pad">${aiPanel('swap')}</div>`)}
+    ${shot('Switched back on', 'The third state of IS-314: what was kept is back in use, and it says so once.',
+      `<div class="panelbed panelbed--pad">${aiPanel('back')}</div>`)}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The summariser would not answer', '', formBed(llmTestRow('error')))}
+    ${shot('It answered, but cannot do everything', 'It says what will still work, because “two capability gaps” leaves a GM to guess which half of the evening is broken.', formBed(llmTestRow('gaps')))}
+    ${shot('Saving', '', formBed(aiFoot('busy')))}
+    ${shot('Saved', '', formBed(aiFoot('saved')))}
+    ${shot('Not saved', '', formBed(aiFoot('error')))}
+  </div>
 </section>`);
 
 /* ══ CAMP-14 ═════════════════════════════════════════════════════════════ */
@@ -1098,7 +1476,8 @@ SECTIONS.push(`<section class="screen" id="camp14">
   <div class="screen__head"><span class="sid">CAMP-14</span><h2>Wiki</h2></div>
   <p class="screen__cap">Two rows, neither built, and the catalogue flags one of them &mdash; a full in-world calendar
     &mdash; as speculative and says not to over-build it. So: the four-option setting from <b>#593</b>, drawn
-    properly, and nothing else.</p>
+    properly. The backfill adds the one other thing placed here: the reputation levels <code>IS-088</code> asks for,
+    starting from Pathfinder&rsquo;s seven.</p>
   <div class="grid grid--wide">
     ${shot('The section', 'Four options rather than a toggle, because &ldquo;players suggest, I decide&rdquo; is a different shape from more-or-less permission, and a slider cannot say it. Each says what it means for a player, not what it is called.',
       appPage({ viewer: 'gm', set: 'cwiki', setName: 'Wiki' }, wikiDoc({})), 'shot--page')}
@@ -1140,6 +1519,51 @@ SECTIONS.push(`<section class="screen" id="camp15">
           <button type="button" class="linkish">Say what its licence is</button>`,
         by: 'Dana', on: '14 August', exportable: false })}</ul></div>`)}
   </div>
+
+  <h3 style="margin-top: var(--sp-6)">The list, and one pack at a time</h3>
+  <div class="grid grid--pair">
+    ${shot('Nothing loaded yet', '', docBed(packsList('empty')))}
+    ${shot('Loading the list', '', docBed(packsList('loading')))}
+    ${shot('The list would not load', '', docBed(packsList('error')))}
+    ${shot('A licence the GM gave it', 'The other half of IS-315: marked as Dana’s answer, not the file’s, with a way to change it.',
+      `<div class="panelbed panelbed--pad"><ul class="pks">${packRow({
+        name: 'Amberwake house rules', ver: 'v1.0', badge: 'In use', chip: 'chip--on',
+        what: 'Pathfinder 2e · 18 rules, 6 conditions',
+        lic: `${ic('good')} <b>We wrote it</b> &middot; <span class="faint">Dana&rsquo;s answer on 19 September, not the file&rsquo;s</span> &middot; <button type="button" class="linkish">change</button>`,
+        by: 'Dana', on: '14 August' })}</ul></div>`)}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Removing a pack', 'A plain confirmation that says how much goes, and what stays.',
+      modal('Remove Tidewater Bestiary?', `<p style="margin: 0">Its 214 creatures and 40 hazards go from this campaign&rsquo;s look-ups and from the table. Wiki pages that quote them keep what they quote.</p>`,
+        b('Keep it') + b('Remove the pack', { danger: true })))}
+    ${shot('An administrator turning one off', 'The reason is required and goes in the audit log. It is what the GM reads on the pack afterwards.',
+      `<div class="panelbed panelbed--pad"><ul class="pks">${packRow({
+        name: 'Grimoire of Excess', ver: 'v3.0', badge: 'In use', chip: 'chip--on', admin: true,
+        what: 'Pathfinder 2e · 600 spells', lic: `${ic('good')} <b>OGL 1.0a</b> &middot; <a href="#">terms</a>`,
+        by: 'Dana', on: '20 July' })}</ul>
+        <div class="mem__form"><form class="form" onsubmit="return false">
+          <div class="form__row"><label class="form__lab" for="dr">Why it is being turned off <span class="faint" style="font-weight: 400">· required</span></label>
+            <input class="field" id="dr" value="Rightsholder asked us to, 12 Sept.">
+            <div class="form__hint">${ic('lock')} Recorded in the audit log, and shown on the pack to the campaign&rsquo;s GM.</div></div>
+          <div class="form__acts" style="margin: 0">${b('Turn it off', { danger: true })}${b('Cancel', { ghost: true })}</div>
+        </form></div></div>`)}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Loading one, in each of its states</h3>
+  <p class="screen__cap"><b>Who can look things up in it</b> stays two choices. The code offers three &mdash; Default
+    (GM only), Everyone, GM only &mdash; but at campaign scope the default <i>is</i> GM only, so the third would be a
+    second name for one of the other two.</p>
+  <div class="grid grid--pair">
+    ${shot('From a web address', 'Quest Board fetches it itself, so the limits are the server’s, and the form says so.', docBed(loadForm({ url: true, first: true })))}
+    ${shot('The wording changed', 'A 422: the affirmation was reworded while the page was open. It re-arms with the new words instead of asking for a reload.', docBed(loadForm({ affirm: 'changed', first: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Fetching the affirmation', 'Its words come from the server, never from the page, so there is a moment with none.', formBed(affirmBox('loading')))}
+    ${shot('Importing', '', formBed(importFoot({ busy: true })))}
+    ${shot('It would not load', '', formBed(importFoot({ err: 'Not loaded: that address answered with a web page, not a pack. Nothing was added.' })))}
+    ${shot('Loaded', 'With what it skipped, rather than a count that silently does not add up.', formBed(importFoot({ outcome: 'now' })))}
+    ${shot('Loading in the background', 'Big enough to take a while. The list above shows it as it goes.', formBed(importFoot({ outcome: 'background' })))}
+  </div>
 </section>`);
 
 /* ══ CAMP-16 ═════════════════════════════════════════════════════════════ */
@@ -1148,7 +1572,7 @@ SECTIONS.push(`<section class="screen" id="camp16">
   <p class="screen__cap">Four planned rows and <b>no code at all</b> &mdash; #5 and #6 have not started. Drawn as it
     would be once they land, because the Settings index already promises the door and a reviewer will open it.</p>
   <div class="grid grid--wide">
-    ${shot('Connected', 'The test says what it found, not just that it worked — the version and the world, which is how you tell you have pointed it at the right server.',
+    ${shot('Connected', 'The test says what it found, not just that it worked — the version and the world, which is how you tell you have pointed it at the right server. Below it are the scenes and maps D33 pairs, one of each state (IS-321).',
       appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({})), 'shot--page')}
     ${shot('Refused', 'An error you can act on. &ldquo;Connection failed&rdquo; would send someone to check their firewall when the address was fine.',
       appPage({ viewer: 'gm', set: 'foundry', setName: 'Foundry' }, foundryDoc({ fail: true })), 'shot--page')}
@@ -1182,6 +1606,26 @@ SECTIONS.push(`<section class="screen" id="camp17">
     ${shot('Cloning', 'The tree opens with the answer already right for most people: the world comes, what happened in it does not.',
       cloneModal())}
   </div>
+
+  <h3 style="margin-top: var(--sp-6)">Archiving, deleting, and what can go wrong</h3>
+  <div class="grid grid--pair">
+    ${shot('Archiving', 'D12’s middle tier: what changes, and that it can be undone.',
+      `<div class="panelbed panelbed--pad"><div class="modal"><h3>Archive ${esc(QB.campaign.name)}?</h3>
+        <p style="margin: 0">It leaves everyone&rsquo;s active list and its reminders stop. Nothing is deleted, everyone can still read it, and you can bring it back whenever you like.</p>
+        <div class="modal__acts"><button type="button" class="btn">Keep it active</button><button type="button" class="btn btn--primary">Archive it</button></div></div></div>`)}
+    ${shot('Making the copy, inside the dialog', 'Delete stays off meanwhile; the name has not been typed.', deleteModal('exporting'))}
+    ${shot('Deleting', '', deleteModal('deleting'))}
+    ${shot('It was not deleted', 'And says that nothing changed, which is what someone about to try again needs to know.', deleteModal('error'))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Exporting', 'The button says what it is doing and cannot be pressed twice.',
+      formBed(`<div class="row-wrap"><button type="button" class="btn" disabled>Making it&hellip;</button></div>`))}
+    ${shot('Archiving, once confirmed', '', formBed(`<div class="row-wrap"><button type="button" class="btn" disabled>Archiving&hellip;</button></div>`))}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Once it is archived', 'Archive it goes; in its place, when it was put away and a way to bring it back. The SH-8 banner says the same at the top of every page of the campaign.',
+      appPage({ viewer: 'gm', set: 'archive', setName: 'Archive, export & delete' }, archiveDoc({ archived: true })), 'shot--page')}
+  </div>
 </section>`);
 
 /* ══ CAMP-9, finished ════════════════════════════════════════════════════ */
@@ -1197,6 +1641,51 @@ SECTIONS.push(`<section class="screen" id="gen">
   <div class="grid grid--wide">
     ${shot('A campaign that has not been set up yet', 'Free text that looks like a real system, and no timezone. Both are one-time states, and both are things a GM would rather be told than discover.',
       appPage({ viewer: 'gm', set: 'general', setName: 'General' }, generalDoc({ unlinked: true, notz: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The rest of its states</h3>
+  <div class="grid grid--pair">
+    ${shot('The systems, loading', '', formBed(`<div class="form__row"><label class="form__lab" for="gs">Game system</label>${sysRow({ sys: 'loading' })}</div>`))}
+    ${shot('A server with no systems yet', 'Plain text, and it says it can be linked later.', formBed(`<div class="form__row"><label class="form__lab" for="gs">Game system</label>${sysRow({ sys: 'none' })}</div>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Three reminders set', 'The fourth is offered as the last.', formBed(remindersRow(3)))}
+    ${shot('Saving, and not saved', '', formBed(genFoot('busy') + '<div style="height: var(--sp-5)"></div>' + genFoot('error')))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The conversion list, loading', '', docBed(convSec('loading')))}
+    ${shot('Nothing to convert', '', docBed(convSec('empty')))}
+    ${shot('It would not load', '', docBed(convSec('error')))}
+    ${shot('Starting one', 'That row only; the others can still be started.', docBed(convSec('starting')))}
+  </div>
+
+  <div class="ask">
+    <p><b>Where a member reads this (D45).</b> Settings is the GM&rsquo;s. A member reads the name, system and
+      description on This week, in the card lane 2 draws there. With no system and no description, both lines simply
+      go: nothing reads &ldquo;System: none&rdquo;.</p>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('What a member reads, on This week', '', docBed(aboutCard()))}
+    ${shot('With no system and no description', '', docBed(aboutCard({ blank: true })))}
+  </div>
+</section>`);
+
+/* ══ CAMP-12 ═════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="camp12">
+  <div class="screen__head"><span class="sid">CAMP-12</span><h2>Discord, finished</h2></div>
+  <p class="screen__cap">Lane 2 drew Discord once, working. Each of its four controls has a way of going wrong that
+    drawing never showed: a channel ID that is not one, a test the bot cannot pass, a webhook Discord no longer knows,
+    and the server left blank on purpose.</p>
+  <div class="grid grid--wide">
+    ${shot('When it has gone wrong', 'A mistyped channel and a webhook that was deleted in Discord, together. Each says what is wrong and what to do about it. A failed test also updates the campaign’s delivery status, so the SH-8 Discord banner agrees with this page.',
+      appPage({ viewer: 'gm', set: 'discord', setName: 'Discord' }, discordDoc({ chanErr: true, hookTest: 'failed' })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Testing the channel', '', formBed(channelRow({ chanTest: 'busy', id: 'a' })))}
+    ${shot('The bot cannot see the channel', '', formBed(channelRow({ chanTest: 'failed', id: 'b' })))}
+    ${shot('Testing the webhook', '', formBed(hookRow({ hookTest: 'busy', id: 'c' })))}
+    ${shot('The webhook worked', '', formBed(hookRow({ hookTest: 'sent', id: 'd' })))}
+    ${shot('Webhook only', 'The server left blank on purpose. It says what that costs: with nowhere to join, the bot records nothing.', formBed(serverRow({ noBot: true, id: 'e' })))}
   </div>
 </section>`);
 
