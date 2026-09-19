@@ -33,5 +33,6 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 | [`lane6c.py`](lane6c.py) | WIKI-7 to WIKI-10, WIKI-16 (lane 6c, writing the wiki) | 186 placements: 144 drawn, 18 replaced, 23 elsewhere, 1 behaviour |
 | [`lane6d.py`](lane6d.py) | WIKI-11 to WIKI-15 (lane 6d, the party and its world) | 112 placements: 85 drawn, 15 replaced, 10 elsewhere, 1 behaviour, 1 deferred |
 | [`lane7.py`](lane7.py) | ADMIN-1 to ADMIN-14 (lane 7, Admin) | 179 placements: 154 drawn, 17 replaced, 8 elsewhere |
+| [`lane8.py`](lane8.py) | EXT-1 to EXT-8 (lane 8, outside the app) | 71 placements: 55 drawn, 3 replaced, 7 elsewhere, 1 behaviour, 5 deferred |
 
 Run with `python coverage/lane3.py` (and so on) from this folder's parent.
