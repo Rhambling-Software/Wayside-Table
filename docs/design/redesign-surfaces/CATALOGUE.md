@@ -4116,6 +4116,7 @@ _Today:_ bot cogs
 - **States to mock:** per-command reply variants — not-in-server / not-linked / invalid-id / API-error text, ephemeral vs. public embed replies, `/link`'s DM-then-poll flow (linked / conflict / expired / DMs-closed), `/record`'s denied-vs-unreachable-backend split and its "bot restarted, audio is safe" recovery message.
 - **Opens:** nothing in-app; `/link` DMs a URL that lands on PUB-9 if it's expired or already linked elsewhere.
 - **Watch for:** the `/record start` autocomplete is the only way a GM gets a session ID into the command — losing it re-breaks #393; `/record stop`'s ephemeral GM reply is not a duplicate confirmation, just Discord's required interaction ack — the real announcement is the public post (EXT-2).
+- **Proposed (lane 8, 2026-09-19), for the owner's review:** a reply only the asker needs stays private; anything the table should see is posted. Every refusal says what to do next in words, and the three ways a command can fail — not a campaign server, no such session, Quest Board unreachable — read differently, because they are different.
 
 **Built today** (13)
 
@@ -4156,6 +4157,7 @@ _Today:_ bot notifications
 - **States to mock:** the session-lifecycle sequence (proposed poll, slate changed, confirmed, reminder, vote reminder, cancelled, completed, at-risk); the recording outcome set (no audio captured, nobody spoke, already has a transcript, backend unreachable, unhandled error, success) plus the three-way restart-interruption notice; recording-about-to-be-deleted; a shelf card reveal (player-safe text only); summary ready (with feedback reactions) vs. summarisation failed vs. summary approved; the connectivity test; vote-tally update (rich embed vs. its plain-text webhook fallback).
 - **Opens:** nothing — no interactive controls beyond the reactions covered in EXT-3.
 - **Watch for:** the "Open in Quest Board" link is entirely absent (not shown broken) on any instance without a public URL configured; the webhook/plain-text fallback path only appears for campaigns with no bot connected at all — don't mix the two paths into one mockup; deletion warnings reach Discord only if the campaign has bot routing configured, otherwise the sole warning is the in-app countdown.
+- **Proposed (lane 8, 2026-09-19), for the owner's review:** one shape for every post: a coloured edge for its kind, the kind first in the title, the facts as fields, one link back, and the link left out entirely where the server has no public address. A post meant for the GM (at risk, a failed summary, audio about to go) arrives by direct message where the GM has linked Discord, and in the channel only where they have not.
 
 **Built today** (20)
 
@@ -4196,6 +4198,7 @@ _Today:_ bot voting cog
 - **States to mock:** adding a reaction (self-deleting confirmation mention); removing a reaction meaning **no**, not "withdraw," on a slot vote; a closed poll (409 — the reaction is stripped back off and a message explains why); an expired/lost poll mapping (30-day TTL or bot restart); not-linked prompt; failure fallback (self-deleting error text, or a ❗ reaction as a last resort).
 - **Opens:** nothing — no menus, just reactions and self-deleting text replies.
 - **Watch for:** removing a reaction means "no," not "undo" — easy to invert in a redesign; these acknowledgements are real, briefly-visible channel messages that self-delete on a timer, not private ephemeral replies — mock them as a transient channel banner, not a toast; "maybe" has no Discord representation at all today.
+- **Proposed (lane 8, 2026-09-19), for the owner's review:** a ❔ reaction for "maybe" on a confirmed session, which Discord has no way to say today, and a footer on every post saying what its reactions mean — since taking a reaction off a time means "no", not "undo".
 
 **Built today** (3)
 
@@ -4219,6 +4222,7 @@ _Today:_ account linking, errors, #121 /concern, #122, #655
 - **States to mock:** the link DM (URL, "expires in 10 minutes") and its resolution (linked / conflict / expired), including the self-deleting @mention fallback when DMs are closed; planned: DM as a delivery option in notification settings, and a `/concern` DM flow.
 - **Opens:** nothing in-app; a stale or already-used link DM opens PUB-9's browser pages.
 - **Watch for:** when a user's DMs are closed, `/link`'s resolution falls back to a visible, self-deleting @mention in the channel rather than failing silently — worth keeping in any mockup of the linking flow.
+- **Proposed (lane 8, 2026-09-19), for the owner's review:** the planned uses are drawn as direct messages in the same voice as the channel posts: a notification for whoever chose Discord (`IS-167`), a private concern to the GM (`IS-211`), and the star-and-wish after a session (`IS-213`).
 
 **Planned** (2)
 
@@ -4241,6 +4245,7 @@ _Today:_ recap email, calendar invites, #655 alerts, #11 digest
 - **States to mock:** recap email sent vs. silently skipped (campaign has it off, is archived, SMTP unset, or nobody opted in), with partial-failure tolerance; the no-bot confirm/reminder fallback emails; the calendar-invite email (REQUEST on confirm/reschedule, CANCEL on cancel) with an inline iMIP part plus an `.ics` attachment; test email success vs. raising outright when SMTP isn't configured at all.
 - **Opens:** nothing in-app; a calendar-invite email renders Accept/Decline UI inside the recipient's own mail client.
 - **Watch for:** recap and calendar-invite are two independent opt-ins, both unsubscribed only via a footer sentence in the email itself — no one-click unsubscribe link exists today, worth flagging if that's wanted; this whole path is a fallback most active (bot-connected) campaigns never see.
+- **Proposed (lane 8, 2026-09-19), for the owner's review:** every email ends with why it arrived and a one-click way to stop it, where today there is only a sentence naming a setting. Times are the reader's own, from their profile (D17).
 
 **Built today** (5)
 
@@ -4270,6 +4275,7 @@ _Today:_ webcal feed, .ics
 - **States to mock:** per-session .ics available once a time is scheduled (any status, including a cancelled session carrying `STATUS:CANCELLED`) vs. a 400 with no scheduled time yet; the personal feed covering confirmed/in-progress/completed/cancelled sessions from the last 90 days forward across every campaign (proposed sessions excluded); an unknown/revoked token.
 - **Opens:** nothing — the calendar client itself renders the feed/file.
 - **Watch for:** an unknown or revoked token deliberately returns a bare 404, not 403, so it can't be used to fingerprint which tokens are valid — preserve that if this endpoint changes.
+- **Proposed (lane 8, 2026-09-19), for the owner's review:** a cancelled session stays in the calendar marked cancelled rather than vanishing, and a revoked feed's address keeps answering a bare "not found".
 
 **Built today** (2)
 
@@ -4293,6 +4299,7 @@ _Today:_ manifest, install, update, push (#655 later)
 - **Opens:** nothing.
 - **Watch for:** there is no "update available" prompt today — a new version activates and reloads with zero user-visible choice, so a redesign wanting one is new work, not a re-skin; likewise there's no custom install-prompt UI to redesign, only the browser's native one.
 - **Decided (D13, 2026-09-15):** a quiet "Updated — reload" notice when a new version is ready; installation stays with the browser.
+- **Proposed (lane 8, 2026-09-19), for the owner's review:** offline, the app opens and says so, and anything it would have fetched says it cannot be shown rather than showing something old; D13's quiet "updated — reload" notice waits rather than reloading.
 
 **Built today** (6)
 

@@ -1,0 +1,1582 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — outside the app</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.chat { border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; background: var(--paper-sunk); }
+.chat__h { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--rule); font: 600 var(--step--1)/1.4 var(--sans); color: var(--ink-soft); }
+.chat__msgs { display: grid; gap: var(--sp-3); padding: var(--sp-3); }
+.chat__in { padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--rule); font-size: var(--step--1); }
+.cm { display: flex; gap: var(--sp-3); align-items: flex-start; }
+.cm__av { width: 2.1rem; height: 2.1rem; border-radius: 50%; display: grid; place-items: center; background: var(--paper-raised); border: 1px solid var(--rule); font: 700 .7rem/1 var(--sans); flex: none; }
+.cm__av--bot { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.cm__body { min-width: 0; flex: 1; display: grid; gap: var(--sp-1); }
+.cm__head { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
+.cm__tag { font: 700 .6rem/1.6 var(--sans); letter-spacing: .06em; padding: 0 .3rem; border-radius: var(--r-1); background: var(--accent); color: var(--paper); }
+.cm__time { font-size: var(--step--1); color: var(--ink-faint); }
+.cm__cmd { font-size: var(--step--1); color: var(--ink-faint); display: flex; gap: var(--sp-1); align-items: center; }
+.cm__note { font-size: var(--step--1); color: var(--ink-faint); display: flex; gap: var(--sp-1); align-items: center; }
+.cm--fade .cm__body, .cm--eph .cm__body { opacity: .92; }
+.cm__rx { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.rx { border: 1px solid var(--rule); border-radius: 999px; padding: .1rem .55rem; font-size: var(--step--1); background: var(--paper-raised); }
+.rx--me { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.mention { color: var(--accent-ink); background: var(--accent-soft); border-radius: var(--r-1); padding: 0 .2rem; }
+.emb { border-left: 4px solid var(--accent); background: var(--paper-raised); border-radius: var(--r-2); padding: var(--sp-3); display: grid; gap: var(--sp-2); }
+.emb--good { border-left-color: var(--good); }
+.emb--warn { border-left-color: var(--warn); }
+.emb--live { border-left-color: var(--live); }
+.emb--muted { border-left-color: var(--rule-strong); }
+.emb--reveal { border-left-color: var(--gm); }
+.emb__t { font: 600 var(--step-0)/1.3 var(--sans); }
+.emb__d { font-size: var(--step--1); }
+.emb__f { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--sp-2) var(--sp-3); font-size: var(--step--1); }
+.emb__f > div { display: grid; gap: .1rem; min-width: 0; }
+.emb__f b { color: var(--ink-soft); }
+.emb__wide { grid-column: 1 / -1; }
+.emb__link, .emb__foot { font-size: var(--step--1); }
+.emb__foot { color: var(--ink-faint); }
+.ac { border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; margin-top: var(--sp-2); background: var(--paper-raised); }
+.ac__h { padding: .2rem var(--sp-2); font-size: var(--step--1); color: var(--ink-faint); background: var(--paper-sunk); }
+.ac__row { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--step--1); border-top: 1px solid var(--rule); }
+.ac__row.is-on { background: var(--accent-soft); color: var(--accent-ink); }
+.prof { display: flex; gap: var(--sp-3); padding: var(--sp-3); align-items: center; }
+.mail { border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; background: var(--paper-raised); }
+.mail__h { padding: var(--sp-3); border-bottom: 1px solid var(--rule); display: grid; gap: .15rem; font-size: var(--step--1); }
+.mail__s { font: 600 var(--step-1)/1.3 var(--serif); margin-bottom: var(--sp-1); }
+.mail__att { margin-top: var(--sp-2); color: var(--ink-soft); }
+.mail__b { padding: var(--sp-4); background: var(--paper); font-size: var(--step--1); }
+.mail__b p { margin: 0 0 var(--sp-3); }
+.mail__b p:last-child { margin-bottom: 0; }
+.mail__b blockquote { margin: 0 0 var(--sp-3); padding-left: var(--sp-3); border-left: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
+.mail__brand { font: 700 var(--step-0)/1 var(--serif); color: var(--accent-ink); margin-bottom: var(--sp-3); }
+.mail__btn { display: inline-block; padding: .4rem .85rem; border-radius: var(--r-2); background: var(--accent); color: var(--paper); text-decoration: none; }
+.mail__btn--ghost { background: transparent; border: 1px solid var(--rule); color: var(--ink); }
+.mail__foot { padding: var(--sp-3); border-top: 1px solid var(--rule); font-size: var(--step--1); color: var(--ink-faint); }
+.inv { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3); border-bottom: 1px solid var(--rule); background: var(--paper-sunk); flex-wrap: wrap; }
+.inv--x .inv__main b { text-decoration: line-through; }
+.inv__cal { width: 3rem; text-align: center; border: 1px solid var(--rule); border-radius: var(--r-2); padding: .2rem; background: var(--paper); flex: none; }
+.inv__cal span { display: block; font-size: .6rem; letter-spacing: .08em; color: var(--live); }
+.inv__cal b { font: 700 var(--step-1)/1 var(--sans); }
+.inv__main { display: grid; gap: .1rem; flex: 1; min-width: 12rem; font-size: var(--step--1); }
+.inv__acts { display: flex; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.calev { display: flex; gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); }
+.calev__bar { width: 4px; border-radius: 2px; background: var(--accent); flex: none; }
+.calev--x { opacity: .75; }
+.calev--x b { text-decoration: line-through; }
+.calapp { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.calapp__side { padding: var(--sp-3); background: var(--paper-sunk); display: grid; gap: var(--sp-2); align-content: start; font-size: var(--step--1); }
+.calapp__qb { color: var(--accent-ink); }
+.calapp__week { padding: var(--sp-3); display: grid; gap: var(--sp-3); }
+.calapp__day { display: grid; gap: .25rem; font-size: var(--step--1); }
+.calapp__ev { padding: var(--sp-2); border-radius: var(--r-2); background: var(--accent-soft); color: var(--accent-ink); }
+.bare404 { padding: var(--sp-5); background: #fff; color: #000; font: 400 16px/1.4 "Times New Roman", Times, serif; border: 1px solid var(--rule); border-radius: var(--r-2); }
+.home { background: linear-gradient(160deg, #24304a, #101625); padding: var(--sp-4); border-radius: var(--r-3); }
+.home__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-4); }
+.home__app { display: grid; justify-items: center; gap: .35rem; }
+.home__app > span { width: 3.2rem; height: 3.2rem; border-radius: 1rem; background: rgba(255, 255, 255, .12); display: grid; place-items: center; font: 700 var(--step-0)/1 var(--sans); color: #fff; }
+.home__app--qb > span { background: var(--accent); color: var(--paper); box-shadow: 0 6px 16px rgba(0, 0, 0, .35); }
+.home__app em { font-style: normal; font-size: var(--step--1); color: #e8ecf5; }
+.splash { display: grid; place-items: center; gap: var(--sp-3); padding: var(--sp-6); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-3); }
+.splash__icon { width: 4rem; height: 4rem; border-radius: 1.2rem; display: grid; place-items: center; font: 700 var(--step-1)/1 var(--sans); background: var(--accent); color: var(--paper); }
+.chrome { display: grid; gap: var(--sp-3); }
+.chrome__bar { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); font-size: var(--step--1); }
+.chrome__bar--light { background: #eef1f7; color: #1a2233; }
+.chrome__bar--dark { background: #101625; color: #dfe6f5; }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 8 of 8</span>
+      <h1>Outside the app</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">Everything Quest Board says where it does not own the screen: the campaign&rsquo;s <b>Discord
+    channel</b>, its <b>slash commands</b>, <b>reactions</b> and <b>direct messages</b>; <b>email</b>; <b>calendars</b>;
+    and <b>the installed app</b>. Seventy-one placements across eight surfaces, none of them drawn before.</p>
+  <p class="intro">The chat, mail and calendar frames here are plain stand-ins for somebody else&rsquo;s client. What is
+    Quest Board&rsquo;s to choose is what the message says and how it is laid out, and that is what these draw.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#ext1">EXT-1 Slash commands</a>
+    <a href="#ext3">EXT-3 Reactions</a>
+    <a href="#ext4">EXT-4 Direct messages</a>
+    <a href="#ext2">EXT-2 Channel posts</a>
+    <a href="#ext5">EXT-5 Email</a>
+    <a href="#ext6">EXT-6 Calendars</a>
+    <a href="#ext7">EXT-7 The installed app</a>
+    <a href="#ext8">EXT-8 Foundry</a>
+    <a href="#open">Proposed, and settled</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Proposed, and settled</h2></div>
+
+    <h3>Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D13</b>: a quiet &ldquo;updated &mdash; reload&rdquo; notice, and installing stays the browser&rsquo;s.</li>
+      <li><b>D17</b>: one time, the reader&rsquo;s own. Discord timestamps do this by themselves; email uses the
+        reader&rsquo;s profile.</li>
+      <li><b>D48</b> (lane 1b): Discord is one of the three places a notification can go, once an account is linked.</li>
+      <li><b>D61</b> (lane 6d): showing a handout posts it, switchably. <b>D2</b>: a concern reaches the GM alone.</li>
+      <li><b>The consent model</b>: recording announces itself in the channel. That announcement is drawn here.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Proposed while drawing, for the owner&rsquo;s review</h3>
+    <ul class="prose">
+      <li><b>One shape for every post</b>: a coloured edge for its kind, the kind first in the title, the facts as
+        fields, and one link back. Today&rsquo;s posts each have their own emoji and shape.</li>
+      <li><b>A post meant for the GM goes to the GM.</b> At risk, a failed summary and audio about to be deleted are
+        GM-facing but posted publicly today; they would arrive by direct message where the GM has linked Discord, and in
+        the channel only where they have not.</li>
+      <li><b>&ldquo;Maybe&rdquo; gets a reaction</b> (❔) on a confirmed session, which Discord has no way to say
+        today &mdash; and every post says in its own footer what its reactions mean, since taking a reaction off a time
+        means &ldquo;no&rdquo;, not &ldquo;undo&rdquo;.</li>
+      <li><b>Every email can be stopped in one click</b>, rather than by a sentence naming a setting.</li>
+      <li><b>A link the server cannot make is left out</b>, not drawn broken &mdash; already true of the code, and kept.</li>
+    </ul>
+
+    <p class="prose"><b>The coverage check: 71 placements, none missing.</b> 55 drawn, 3 replaced by a proposal here,
+      7 belonging to another surface, 1 behaviour with nothing to see, and 5 deferred: the speculative Matrix and
+      Element ideas, said so rather than drawn. EXT-8 has no rows. The check is <code>coverage/lane8.py</code>
+      beside the catalogue.</p>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane7">lane 7, Admin</a> · <a href="lane6d">lane 6d, the party and its world</a> ·
+    <a href="lane1b">lane 1b, Home and you</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB;
+
+/* Same Contents lane 1 settled and lane 2 used. Settings is GM-only. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* The nine sections, in the order lane 2's index lists them. `key` is what the
+   Contents sub-list and the back bar both address (IS-310). */
+const SET = [
+  ['general',   'General',                      'settings',    'The name, the system, the timezone, and when reminders go out.', 'GM · members read it on This week'],
+  ['invites',   'Invites &amp; joining',        'invite',      'Links people join by, and whether you approve them first.',      'GM'],
+  ['ownership', 'Ownership',                    'owner',       'Who owns the campaign, and who runs the table.',                 'Owner'],
+  ['discord',   'Discord',                      'discussions', 'The channel, the bot, and what gets posted there.',              'GM'],
+  ['recording', 'Recording, retention &amp; AI','record',      'What is recorded, how long it is kept, and which models do the work.', 'GM'],
+  ['cwiki',     'Wiki',                         'wiki',        'Who may edit the campaign&rsquo;s pages, and how reputation is counted.',                       'GM'],
+  ['packs',     'Content packs',                'rules',       'Rules and bestiary content loaded for this campaign only.',      'GM'],
+  ['foundry',   'Foundry',                      'table',       'The Foundry server this campaign talks to.',                     'GM'],
+  ['archive',   'Archive, export &amp; delete', 'lock',        'Take a copy, put it away, or end it.',                           'GM exports · owner archives and deletes'],
+];
+/* The Contents sub-list wants plain text, not entities -- tocList escapes. */
+const SUB = SET.map(([k, name]) => [k, name.replace(/&amp;/g, '&').replace(/&rsquo;/g, '\u2019')]);
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* A whole page, as lane 2 draws one. `o.set` names which settings section is
+   open, which is what puts the sub-list in the Contents and the label on the
+   back bar. */
+function appPage(o, doc) {
+  const where = o.where || 'Settings';
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Settings</span>${o.set ? `<span>&rsaquo;</span><span>${esc(o.setName || '')}</span>` : ''}`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? where : crumb);
+  /* The Contents sheet ships closed -- it is opened by a tap the product has
+     and a still does not. Unhiding it is reviewer furniture, the same kind as
+     lane 2 pulling .menu back into flow to photograph it. */
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${o.sheet ? sheet('settings', railOpts(o)).replace(' hidden>', '>') : ''}</div>`;
+  const r = rail('settings', railOpts(o));
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+/* Whether the Contents carries the sub-list at all is the open question (D21):
+   `o.subnav` false draws the flat Contents lane 2 already has. */
+function railOpts(o) {
+  /* No subHead: the parent row one line above already says "Settings", and a
+     heading that repeats the word directly beneath it is furniture. The wiki
+     needs one because its parent row is a group, not the article. */
+  return Object.assign({}, o, o.subnav === false ? {} : { sub: SUB, subActive: o.set });
+}
+/* The back bar, drawn above a section's document. The other half of D21. */
+function backBar() {
+  return `<div class="leafbar"><button type="button" class="btn btn--ghost btn--sm leafbar__back">&lsaquo; Settings</button></div>`;
+}
+/* Every section document opens the same way, so the nine feel like one page
+   rather than nine pages that happen to be adjacent. */
+function setDoc(key, lead, body, o) {
+  const s = SET.find(x => x[0] === key);
+  const name = s[1].replace(/&amp;/g, '&');
+  return `<div class="doc">
+    ${o && o.back ? backBar() : ''}
+    <span class="label">Settings &middot; ${name}</span>
+    <h1>${s[1]}</h1>
+    ${lead ? `<p class="doc__lead">${lead}</p>` : ''}
+    ${body}
+  </div>`;
+}
+const SECTIONS = [];
+
+/* ── Backfill helpers (#696) ─────────────────────────────────────────────
+   The same small helpers lanes 2, 3 and 4 draw with, so a state drawn here
+   looks like the same state drawn there. */
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const formBed = inner => docBed(`<div class="form" style="max-width: none">${inner}</div>`);
+const busyLine = t => `<p class="faint" style="margin: 0; display: flex; align-items: center; gap: var(--sp-2)"><span class="spin" aria-hidden="true"></span> ${t}</p>`;
+
+/* ══ CAMP-10 · Invites & joining ═════════════════════════════════════════ */
+/* A link row. `dead` carries the reason it no longer works, and a dead row is
+   dimmed rather than removed -- a GM needs to see that the link they pasted in
+   a Discord message two weeks ago is the one that stopped working. */
+function linkRow(o) {
+  const dead = !!o.dead;
+  return `<li class="ilink ${dead ? 'ilink--dead' : ''}">
+    <div class="ilink__main">
+      <div class="ilink__top"><span class="ilink__label">${esc(o.label)}</span>
+        ${dead ? `<span class="chip">${esc(o.dead)}</span>` : ''}</div>
+      <div class="ilink__meta">${dead ? '' : `<em>${esc(o.expires)}</em> &middot; `}${esc(o.used)}</div>
+      <div class="ilink__url"><code>${esc(o.url)}</code></div>
+    </div>
+    <div class="ilink__acts">
+      ${dead
+        ? `<button type="button" class="btn btn--ghost btn--sm">Remove</button>`
+        : `<button type="button" class="btn btn--sm">${o.copied ? `${ic('good')} Copied` : 'Copy'}</button>
+           <button type="button" class="btn btn--ghost btn--sm">Revoke</button>`}
+    </div>
+  </li>`;
+}
+function invitesDoc(o) {
+  o = o || {};
+  const links = o.empty ? [] : [
+    { label: 'Autumn table', expires: 'expires in 6 days', used: '2 of 10 used', url: 'questboard.example/j/7qK2vR', copied: o.copied },
+    { label: 'For Ade', expires: 'never expires', used: '1 used \u00b7 no limit', url: 'questboard.example/j/mW4dLp' },
+    { label: 'Summer one-shot', dead: 'Expired', used: '3 of 5 used', url: 'questboard.example/j/aB8xQz' },
+    { label: 'Posted in #lfg', dead: 'Used up', used: '5 of 5 used', url: 'questboard.example/j/Ht1nCe' },
+    { label: 'The first one', dead: 'No longer works', used: '4 used · you stopped it on 2 September', url: 'questboard.example/j/Zr5mWe' },
+  ];
+  return setDoc('invites',
+    'Anyone with a working link can join. You decide whether they wait for you first.',
+    `<section class="sec sec--first">
+      <div class="tog"><div class="tog__body"><b>New members need my approval</b>
+        <span class="form__hint">They wait in the member list until you say yes, and see nothing in the campaign meanwhile.</span>
+        ${o.waiting ? `<a class="tog__link" href="#">${ic('needs-you')} 2 people are waiting now</a>` : ''}</div>
+        <button type="button" class="tog__sw" aria-pressed="${o.waiting ? 'true' : 'false'}" aria-label="New members need my approval"></button></div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('invite')} Links</h2>
+      ${links.length
+        ? `<ul class="ilinks">${links.map(linkRow).join('')}</ul>`
+        : `<p class="muted" style="max-width: 60ch">No invite links yet. Make one and send it to whoever you want at the table \u2014 they do not need an account first.</p>`}
+    </section>
+
+    <section class="sec">
+      <h2>${ic('add')} A new link</h2>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="il">What it is for <span class="faint" style="font-weight: 400">\u00b7 optional</span></label>
+          <input class="field" id="il" placeholder="Autumn table">
+          <div class="form__hint">Only you see this. It is how you tell two links apart later.</div></div>
+        <div class="form__two">
+          <div class="form__row"><span class="form__lab">Stops working after</span>
+            <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">1 day</button><button type="button" class="btn btn--sm" aria-pressed="true">7 days</button><button type="button" class="btn btn--sm" aria-pressed="false">30 days</button><button type="button" class="btn btn--sm" aria-pressed="false">Never</button></div></div>
+          <div class="form__row"><span class="form__lab">Can be used</span>
+            <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Once</button><button type="button" class="btn btn--sm" aria-pressed="true">5 times</button><button type="button" class="btn btn--sm" aria-pressed="false">10 times</button><button type="button" class="btn btn--sm" aria-pressed="false">Any number</button></div></div>
+        </div>
+        <div class="form__acts"><button type="button" class="btn btn--primary"${o.busy ? ' disabled' : ''}>${o.busy ? 'Creating…' : 'Make the link'}</button></div>
+      </form>
+    </section>`, o);
+}
+
+/* ══ CAMP-11 · Ownership ═════════════════════════════════════════════════ */
+function ownershipDoc(o) {
+  o = o || {};
+  return setDoc('ownership',
+    'The owner is responsible for the campaign. It is not the same thing as running the table \u2014 you can own a campaign you play in.',
+    `<section class="sec sec--first">
+      <h2>${ic('owner')} As it stands</h2>
+      <dl class="kv">
+        <dt>Owned by</dt><dd><b>${esc(QB.gm.name)}</b> \u2014 you</dd>
+        <dt>Run by</dt><dd>${esc(QB.gm.name)} (you)${o.coGm ? ' and Marcus' : ''}</dd>
+        <dt>Members</dt><dd>${QB.campaign.members}</dd>
+      </dl>
+      <p class="form__hint" style="margin-top: var(--sp-3)">Who runs the table is set beside each person on
+        <a href="#">Members &amp; characters</a>, where the rest of what you can do to someone already is.${o.coGm
+        ? ' While Marcus is GM too, you can step down there, beside your own name, and still own the campaign.' : ''}</p>
+    </section>
+
+    ${o.pending ? `<section class="sec">
+      <h2>${ic('clock')} An offer is out</h2>
+      <div class="banner banner--quiet">${ic('clock')}<span class="banner__body">
+        <span class="banner__t">You have offered the campaign to Priya</span>
+        <span class="banner__d">Nothing changes until she accepts. The offer runs out on 23 September.</span></span>
+        <span class="banner__acts"><button type="button" class="btn btn--sm">Cancel the offer</button></span></div>
+    </section>` : `<section class="sec">
+      <h2>${ic('members')} Hand it on</h2>
+      <p class="muted" style="max-width: 62ch">The person you choose gets an offer and has seven days to take it.
+        Nothing changes until they do. Afterwards they can archive it, delete it and hand it on, and you cannot
+        — everything else you do here stays the same.${o.hosted ? ` <b>On this server a campaign takes one of its
+        owner&rsquo;s campaign slots</b>, so whoever you choose may be asked to add one before they can accept.` : ''}</p>
+      <form class="form" style="margin-top: var(--sp-4)" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="ow">Offer it to</label>
+          <select class="field" id="ow" style="max-width: 24rem" ${o.alone ? 'disabled' : ''}>
+            ${o.alone ? '<option>Nobody else is in this campaign yet</option>' : QB.party.map(p => `<option>${esc(p.player)}</option>`).join('')}
+          </select>
+          ${o.alone ? `<div class="form__hint">${ic('warning')} Add someone to the campaign first. There is nobody to offer it to.</div>` : ''}</div>
+        <div class="form__acts"><button type="button" class="btn btn--primary"${o.alone || o.busy ? ' disabled' : ''}>${o.busy ? 'Offering…' : 'Offer ownership'}</button></div>
+      </form>
+    </section>`}`, o);
+}
+
+/* ══ CAMP-13 · Recording, retention & AI ═════════════════════════════════ */
+/* `title` is markup, and the switch needs the same words as plain text. Tags
+   come out, and named entities have to be resolved rather than escaped -- an
+   aria-label of "&ldquo;" is read aloud as "ampersand ldquo semicolon", which
+   is invisible on screen and is the whole of the label for anyone listening. */
+const ENTS = { amp: '&', lt: '<', gt: '>', ldquo: '“', rdquo: '”', rsquo: '’', mdash: '—', hellip: '…', nbsp: ' ' };
+function plain(markup) {
+  return markup.replace(/<[^>]+>/g, '').replace(/&([a-z]+);/gi, (m, n) => (n.toLowerCase() in ENTS ? ENTS[n.toLowerCase()] : m));
+}
+function tog(title, hint, on, note) {
+  return `<div class="tog"><div class="tog__body"><b>${title}</b>
+    ${hint ? `<span class="form__hint">${hint}</span>` : ''}
+    ${note ? `<span class="form__hint">${ic('warning')} ${note}</span>` : ''}</div>
+    <button type="button" class="tog__sw" aria-pressed="${on ? 'true' : 'false'}" aria-label="${esc(plain(title))}"></button></div>`;
+}
+/* CA-083: what a summariser test can come back with. */
+function llmTestRow(k) {
+  const v = k === 'error'
+    ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Could not reach it &mdash; the connection was refused after 5&nbsp;s. Check the address, and that the server is running.</span>`
+    : k === 'gaps'
+    ? `<span style="font-size: var(--step--1)">${ic('warning')} Answered in 310&nbsp;ms &middot; Ollama &middot; <b>two things this campaign asks for it cannot do</b>: structured output, and a 32k context. Summaries will work; wiki drafts will not.</span>`
+    : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered in 240&nbsp;ms &middot; llama.cpp &middot; does everything this campaign asks of it</span>`;
+  return `<div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button>${v}</div>`;
+}
+/* CA-091: saving, saved, and not saved. */
+function aiFoot(save) {
+  const busy = save === 'busy';
+  return `${save === 'saved' ? quiet('Saved', 'The next session this campaign records uses these.')
+      : save === 'error' ? warn('Not saved', 'The server did not answer, so nothing was changed. Try again.') : ''}
+    <div class="form__acts" style="margin-top: var(--sp-4)">
+      <button type="button" class="btn btn--primary"${busy ? ' disabled' : ''}>${busy ? 'Saving&hellip;' : 'Save'}</button>
+      <button type="button" class="btn"${busy ? ' disabled' : ''}>Cancel</button>
+      <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto">Clear both and use the instance&rsquo;s</button>
+    </div>`;
+}
+/* The AI side is its own animal: operator-grade fields -- endpoints, keys,
+   context windows -- sitting in the same document as "email everyone a recap".
+   Drawn inside its own panel so the eye can skip the whole thing, because most
+   GMs never touch it and the ones who do are doing something else entirely.
+
+   States: own (the summariser is the campaign's, the transcriber the
+   instance's), swap (the other way round), back (switched on again after an
+   admin had it off), off (D25), none (off, and never set up: no panel),
+   loading. */
+function aiPanel(state, o) {
+  o = o || {};
+  if (state === 'loading') return `<div class="panel">${busyLine('Loading AI settings&hellip;')}</div>`;
+  /* IS-314's first state. Switched off, and nothing was ever set here, so
+     there is nothing to keep and nothing to reassure anyone about. */
+  if (state === 'none') return `<p class="muted" style="max-width: 64ch; margin: 0">This campaign uses the instance&rsquo;s models.</p>`;
+  if (state === 'off') {
+    /* D25. CA-076 removes this panel outright when the instance switch is off,
+       while the model keeps every override and restores it if the switch comes
+       back. A GM sees an empty space where their configuration was. */
+    return `<div class="panel panel--muted">
+      <div class="spread" style="align-items: flex-start"><h3 style="margin: 0">${ic('lock')} Your own AI providers</h3>
+        <span class="chip">Turned off for this instance</span></div>
+      <p class="muted" style="max-width: 64ch; margin-top: var(--sp-3)">An administrator has turned per-campaign AI
+        providers off, so this campaign is using the instance&rsquo;s models. <b>What you set is still stored</b> &mdash;
+        your address, your model and your key are untouched, and they apply again the moment that switch goes back on.
+        Nothing has been lost.</p>
+      <dl class="kv" style="margin-top: var(--sp-4)">
+        <dt>Your summariser</dt><dd class="faint">llama.cpp &middot; <code>qwen3.5-32b</code> &mdash; not in use</dd>
+        <dt>Your transcriber</dt><dd class="faint">Nothing set &mdash; it was using the instance&rsquo;s anyway</dd>
+      </dl>
+    </div>`;
+  }
+  const swap = state === 'swap';
+  const own = `<span class="chip chip--on">This campaign&rsquo;s own</span>`;
+  const inst = `<span class="chip">The instance&rsquo;s</span>`;
+  const theirs = 'placeholder="Using the instance&rsquo;s"';
+  /* CA-083: while the summariser is the instance's there is nothing of the
+     campaign's to test, so there is no Test. */
+  const llm = swap ? `
+        <div class="form__row"><label class="form__lab" for="lu2">Where it runs</label>
+          <input class="field" id="lu2" ${theirs}>
+          <div class="form__hint">Fill it in to use your own.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="lm2">Model</label><input class="field" id="lm2" ${theirs}></div>
+          <div class="form__row"><label class="form__lab" for="lp2">Kind of server</label>
+            <select class="field" id="lp2"><option>Work it out from the address</option><option>llama.cpp</option><option>Ollama</option><option>OpenAI-compatible</option></select></div>
+        </div>` : `
+        <div class="form__row"><label class="form__lab" for="lu">Where it runs</label>
+          <input class="field" id="lu" value="http://10.3.0.28:8090/v1">
+          <div class="form__hint">Clear it to go back to the instance&rsquo;s.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="lm">Model</label><input class="field" id="lm" value="qwen3.5-32b"></div>
+          <div class="form__row"><label class="form__lab" for="lp">Kind of server</label>
+            <select class="field" id="lp"><option>Work it out from the address</option><option selected>llama.cpp</option><option>Ollama</option><option>OpenAI-compatible</option></select></div>
+        </div>
+        <div class="form__row"><label class="form__lab" for="lk">Key</label>
+          <input class="field" id="lk" type="password" value="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;">
+          <div class="form__hint">${ic('lock')} A key is set. It is never shown again, and nobody else can read it &mdash; not another member, not an administrator.</div>
+          <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div></div>
+        <div class="form__row"><label class="form__lab" for="lc">How much it can read at once</label>
+          <input class="field" id="lc" value="32768" style="max-width: 12rem">
+          <div class="form__hint">Tokens. On llama.cpp this is <code>--ctx-size</code> divided by <code>--parallel</code>,
+            not <code>--ctx-size</code> itself &mdash; the commonest reason a long session comes back cut short.</div></div>
+        ${llmTestRow(o.llmTest)}`;
+  /* CA-084..089: the transcriber, the campaign's own in the swap state --
+     with its key removable and its own test, like the summariser's. */
+  const asr = `
+        <div class="form__row"><label class="form__lab" for="au${swap ? 2 : ''}">Where it runs</label>
+          <input class="field" id="au${swap ? 2 : ''}" ${swap ? 'value="http://10.3.0.28:9000"' : theirs}>
+          <div class="form__hint">${ic('warning')} <b>Every recording this campaign makes is uploaded to this address.</b>
+            Your players&rsquo; voices go wherever you point it. Left blank, they go to the instance&rsquo;s transcriber instead.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="am${swap ? 2 : ''}">Model</label><input class="field" id="am${swap ? 2 : ''}" ${swap ? 'value="large-v3"' : theirs}></div>
+          <div class="form__row"><label class="form__lab" for="ap${swap ? 2 : ''}">Kind of server</label>
+            <select class="field" id="ap${swap ? 2 : ''}"><option>Work it out from the address</option><option${swap ? ' selected' : ''}>Whisper</option><option>OpenAI-compatible</option></select></div>
+        </div>
+        <div class="form__row"><label class="form__lab" for="ak${swap ? 2 : ''}">Key</label>
+          ${swap ? `<input class="field" id="ak2" type="password" value="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;">
+          <div class="form__hint">${ic('lock')} A key is set. It is never shown again.</div>
+          <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`
+          : `<input class="field" id="ak" type="password" placeholder="No key set">
+          <div class="form__hint">${ic('lock')} Never shown again once saved.</div>`}</div>
+        ${swap ? `<div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button><span class="faint" style="font-size: var(--step--1)">${ic('good')} Transcribed a three-second test clip in 1.4&nbsp;s &middot; Whisper large-v3</span></div>` : ''}`;
+  return `<div class="panel">
+    <h3 style="margin: 0">${ic('record')} Your own AI providers</h3>
+    ${state === 'back' ? `<div style="margin-top: var(--sp-3)">${quiet('Per-campaign providers are on again', 'Your summariser is back in use, as you left it. Nothing had to be set up again.')}</div>` : ''}
+    <p class="muted" style="max-width: 64ch; margin-top: var(--sp-2)">Leave these alone and this campaign uses the
+      instance&rsquo;s models. Fill them in and it uses yours &mdash; and the bill is yours too. The two halves are
+      separate: your own summariser and the instance&rsquo;s transcriber is an ordinary way to set this up.</p>
+
+    <div class="aisec">
+      <div class="spread"><h4>Summaries, recaps and wiki drafts</h4>${swap ? inst : own}</div>
+      <form class="form" onsubmit="return false">${llm}
+      </form>
+    </div>
+
+    <div class="aisec">
+      <div class="spread"><h4>Turning speech into text</h4>${swap ? own : inst}</div>
+      <form class="form" onsubmit="return false">${asr}
+      </form>
+    </div>
+
+    ${aiFoot(o.save)}
+  </div>`;
+}
+function recordingDoc(o) {
+  o = o || {};
+  return setDoc('recording',
+    'What the bot records, what gets made from it afterwards, and how long any of it is kept.',
+    `<section class="sec sec--first">
+      <h2>${ic('recap')} After a session</h2>
+      ${tog('Write a journal entry', 'From the transcript, once you have approved the summary. Needs the bot and a summariser.', true)}
+      ${tog('Email everyone a recap', 'Reaches only the people who have also asked for recap emails in their own settings.', true)}
+      ${tog('Open the next session with &ldquo;previously on&rdquo;', 'Skipped until a session has been approved, so the first one never opens with a blank.', true)}
+      ${tog('Players can add loot and XP', 'Each of them can only change their own entries. Yours stay yours.', true)}
+      <div class="form__row" style="margin-top: var(--sp-4)">
+        <span class="form__lab">Who was there</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Suggest it to me</button><button type="button" class="btn btn--sm" aria-pressed="false">Fill it in</button><button type="button" class="btn btn--sm" aria-pressed="false">Leave it alone</button></div>
+        <div class="form__hint">Worked out from who spoke. &ldquo;Fill it in&rdquo; never overwrites attendance you set yourself.</div>
+      </div>
+      <div class="form__two" style="margin-top: var(--sp-4)">
+        <div class="form__row"><label class="form__lab" for="sl">Spoken at the table</label>
+          <select class="field" id="sl"><option>Work it out</option><option selected>English</option><option>Fran&ccedil;ais</option><option>Deutsch</option></select>
+          <div class="form__hint">Working it out goes wrong on short sessions. Say so if you know.</div></div>
+        <div class="form__row"><label class="form__lab" for="mq">Quotes kept per session</label>
+          <input class="field" id="mq" value="8" style="max-width: 8rem">
+          <div class="form__hint">Up to 20. Zero turns quotes off.</div></div>
+      </div>
+      ${tog('Put one in the Discord recap', 'The best-scoring quote from the session, posted alongside it.', true)}
+    </section>
+
+    <section class="sec">
+      <h2>${ic('clock')} How long it is kept</h2>
+      ${audioRet(o.audio)}
+      <div class="ret">
+        <div class="ret__h"><b>Transcripts</b><span class="faint">the words</span></div>
+        <div class="row-wrap pick">
+          <button type="button" class="btn btn--sm" aria-pressed="false">The instance&rsquo;s</button>
+          <button type="button" class="btn btn--sm" aria-pressed="true">Keep them</button>
+          <button type="button" class="btn btn--sm" aria-pressed="false">Keep for</button>
+          <input class="field" value="" style="max-width: 5.5rem" aria-label="Months to keep transcripts" disabled><span class="faint">months</span>
+        </div>
+        <div class="form__hint">This instance keeps transcripts <b>for good</b>, and sets no limit.
+          ${ic('warning')} There is no bin behind a deleted transcript, the way there is for audio.</div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('settings')} The models that do the work</h2>
+      ${aiPanel(o.ai || 'own', o)}
+    </section>`, o);
+}
+/* IS-312: the audio row names the instance's default and its cap in every
+   state, so a GM sees the room they have before using it. CA-073's fourth
+   mode, keeping it for good, exists only where the instance sets no cap. */
+function audioRet(st) {
+  st = st || 'own';
+  const opt = (k, l) => `<button type="button" class="btn btn--sm" aria-pressed="${st === k}">${l}</button>`;
+  const days = st === 'own' ? '90' : st === 'cap' ? '180' : '';
+  const keeping = st === 'own' || st === 'cap';
+  const hint = st === 'default' ? 'Using this instance&rsquo;s: <b>30 days</b>. A campaign may keep its own for up to <b>180</b>.'
+    : st === 'cap' ? `This instance keeps recordings <b>30 days</b>. ${ic('warning')} <b>180 is as long as it allows</b> &mdash; an administrator can raise that.`
+    : st === 'forever' ? 'This instance keeps recordings <b>30 days</b>, and sets no limit on how long a campaign may keep its own.'
+    : 'This instance keeps recordings <b>30 days</b>, and lets a campaign go up to <b>180</b>.';
+  return `<div class="ret">
+        <div class="ret__h"><b>Recordings</b><span class="faint">the audio itself</span></div>
+        <div class="row-wrap pick">
+          ${opt('default', 'The instance&rsquo;s')}${opt('bin', 'Bin it once transcribed')}<button type="button" class="btn btn--sm" aria-pressed="${keeping}">Keep for</button>
+          <input class="field" value="${days}" style="max-width: 5.5rem" aria-label="Days to keep recordings"${keeping ? '' : ' disabled'}><span class="faint">days</span>
+          ${st === 'forever' ? opt('forever', 'Keep it') : ''}
+        </div>
+        <div class="form__hint">${hint}${st === 'forever' ? '' : ` Audio that goes spends a week in a bin first, and you are told three days before it goes for good.`}</div>
+      </div>`;
+}
+/* IS-313 / D12: the confirmation this setting has never had. A consequence, a
+   count, and a way to take a copy -- the same three parts as the delete modal,
+   without its typed name. This destroys records; it does not destroy the
+   campaign, and the typed-name tier is for the thing itself going. */
+function retentionConfirm(kind) {
+  if (kind === 'audio') return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Keep recordings for 30 days?</h3>
+    <p style="margin: 0"><b>Three sessions have audio older than that</b> &mdash; Sessions&nbsp;8, 10 and&nbsp;11. It goes to
+      the bin the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0">It stays in the bin a week, and you are told three days before it goes for good.
+      The transcripts are not touched.</p>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Keep for 30 days</button></div>
+  </div></div>`;
+  if (kind === 'both') return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Shorten both?</h3>
+    <p style="margin: 0"><b class="modal__danger">Transcripts: eight sessions&rsquo; go for good</b> &mdash; Sessions&nbsp;1
+      to&nbsp;8. There is no bin behind a transcript, and for six of them the audio is already gone.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>Recordings: three sessions&rsquo; audio goes to the bin</b> for a week, with
+      three days&rsquo; warning before it goes for good.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
+      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--danger">Shorten both</button></div>
+  </div></div>`;
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Keep transcripts for 3 months?</h3>
+    <p style="margin: 0"><b>Eight sessions have transcripts older than that</b> &mdash; Sessions&nbsp;1 to&nbsp;8, March
+      to June, including <i>The Amberwake Accord</i>. They go the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0"><b class="modal__danger">A deleted transcript is gone.</b> There is no bin behind
+      it the way there is for a recording &mdash; and for six of these eight the audio has already been binned, so the
+      transcript is the only record left of what was said.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
+      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--danger">Keep for 3 months</button></div>
+  </div></div>`;
+}
+
+/* ══ CAMP-14 · Wiki ══════════════════════════════════════════════════════ */
+/* Two rows, both unbuilt, and one of those the catalogue itself flags as
+   speculative and says not to over-build. So: the four-option setting, drawn
+   properly, and nothing else. */
+function wikiDoc(o) {
+  const opts = [
+    ['Only me', 'Players read the wiki. Nobody but you writes in it.'],
+    ['Players write their own pages', 'Their character, their notes, anything they made. Everything else is yours. This is how it works today.'],
+    ['Players write anything', 'Any member can edit any page. Every change is kept, so nothing is lost to a bad edit.'],
+    ['Players suggest, I decide', 'They write, you see it in Suggested wiki updates, nothing changes until you accept it.'],
+  ];
+  return setDoc('cwiki',
+    'Who may edit the wiki, and the levels a group&rsquo;s standing with the party is counted in. Both govern every article, for every member.',
+    `<section class="sec sec--first">
+      <fieldset class="choices">
+        <legend class="form__lab">Who may edit</legend>
+        ${opts.map(([t, d], i) => `<label class="choice ${i === 1 ? 'choice--on' : ''}">
+          <input type="radio" name="wikiperm" ${i === 1 ? 'checked' : ''}>
+          <span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span>
+        </label>`).join('')}
+      </fieldset>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </section>
+
+    <!-- IS-088: how the party stands with each group. Pathfinder's seven to
+         start; a campaign renames them, adds its own or takes some away. -->
+    <section class="sec">
+      <h2>${ic('groups')} Reputation</h2>
+      <p class="muted" style="max-width: 62ch">How the party stands with each group, best first. It shows on every
+        group&rsquo;s page, and each change is recorded against the session it happened in.</p>
+      <ol class="levels">
+        ${['Revered', 'Admired', 'Liked', 'Ignored', 'Disliked', 'Hated', 'Hunted'].map((l, i) =>
+          `<li class="level"><span class="level__n">${i + 1}</span><input class="field" value="${l}" aria-label="Level ${i + 1}">${b('Remove', { ghost: true })}</li>`).join('')}
+      </ol>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b('+ Add a level', { ghost: true })}${b('Back to Pathfinder&rsquo;s', { ghost: true })}</div>
+      <div class="form__hint">Pathfinder&rsquo;s seven, to begin with. Rename them, add your own, or take some away.</div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </section>`, o);
+}
+
+/* ══ CAMP-15 · Content packs ═════════════════════════════════════════════ */
+function packRow(p) {
+  /* What you can do to a pack depends on what state it is in, and the two that
+     are not "in use" can do almost nothing. Turning off a pack that would not
+     load is meaningless, and exporting one that has not finished reading is
+     exporting nothing -- so neither control is drawn rather than drawn and
+     then refused. */
+  const settled = p.state !== 'loading' && p.state !== 'failed';
+  return `<li class="pk ${p.state === 'disabled' ? 'pk--off' : ''}">
+    <div class="pk__main">
+      <div class="pk__top"><span class="pk__name">${esc(p.name)}</span><span class="faint">${esc(p.ver)}</span>
+        <span class="chip ${p.chip || ''}">${esc(p.badge)}</span></div>
+      <div class="pk__meta">${esc(p.what)}</div>
+      ${p.detail ? `<div class="pk__detail ${p.bad ? 'pk__detail--bad' : ''}">${p.detail}</div>` : ''}
+      ${p.lic ? `<div class="pk__lic">${p.lic}</div>` : ''}
+      <div class="pk__by">Loaded by ${esc(p.by)}, ${esc(p.on)}</div>
+    </div>
+    <div class="pk__acts">
+      ${p.admin && settled ? `<button type="button" class="btn btn--ghost btn--sm">${p.state === 'disabled' ? 'Turn on' : 'Turn off'}</button>` : ''}
+      ${settled && p.exportable !== false ? `<button type="button" class="btn btn--ghost btn--sm">Export</button>` : ''}
+      <button type="button" class="btn btn--ghost btn--sm">${p.state === 'loading' ? 'Stop' : 'Remove'}</button>
+    </div>
+  </li>`;
+}
+function packsDoc(o) {
+  o = o || {};
+  const admin = !!o.admin;
+  const packs = o.empty ? [] : [
+    { name: 'Tidewater Bestiary', ver: 'v2.1', badge: 'In use', chip: 'chip--on', admin,
+      what: 'Pathfinder 2e · 214 creatures, 40 hazards',
+      lic: `${ic('good')} <b>CC BY 4.0</b> &middot; <a href="#">terms</a> &middot; <button type="button" class="linkish">what that means</button>`,
+      by: 'Dana', on: '2 August' },
+    { name: 'Amberwake house rules', ver: 'v1.0', badge: 'In use', chip: 'chip--on', admin,
+      what: 'Pathfinder 2e · 18 rules, 6 conditions',
+      lic: `${ic('warning')} <b>No licence given</b> &mdash; nothing in this pack can be exported.
+        <button type="button" class="linkish">Say what its licence is</button>`,
+      by: 'Dana', on: '14 August', exportable: false },
+    { name: 'Sallow Reach gazetteer', ver: 'v0.3', badge: 'Loading', chip: 'chip--warn', state: 'loading', admin,
+      what: 'Pathfinder 2e · reading the file',
+      detail: `<span class="spin" aria-hidden="true"></span> Running for 1 min 40 s. You can leave this page; it carries on.`,
+      lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
+    { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin, bad: true,
+      what: 'Unknown system · nothing imported',
+      detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+      lic: null, by: 'Dana', on: '1 September', exportable: false },
+    ...(admin ? [{ name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', admin, state: 'disabled',
+      what: 'Pathfinder 2e · 600 spells',
+      detail: `Turned off by an administrator: &ldquo;Rightsholder asked us to, 12 Sept.&rdquo;`,
+      lic: `${ic('good')} <b>OGL 1.0a</b> &middot; <a href="#">terms</a>`, by: 'Dana', on: '20 July' }] : []),
+  ];
+  return setDoc('packs',
+    'Rules and bestiary content for this campaign alone. Only you can see it, unless you say otherwise.',
+    `<section class="sec sec--first">
+      <h2>${ic('rules')} Loaded here</h2>
+      ${packs.length
+        ? `<ul class="pks">${packs.map(packRow).join('')}</ul>`
+        : `<p class="muted" style="max-width: 60ch">Nothing loaded yet. A pack is a file of rules, monsters or items
+           that the wiki and the table can then look things up in.</p>`}
+      ${admin ? '' : `<p class="form__hint" style="margin-top: var(--sp-3)">Turning a pack off, rather than removing it,
+        is an administrator&rsquo;s job.</p>`}
+    </section>
+
+    ${loadForm(o)}`, o);
+}
+/* CA-118: the affirmation's words come from the server, never from the page,
+   so there is a moment with none; and when they change under an open page (a
+   422) it re-arms with the new text rather than asking for a reload. */
+function affirmBox(st) {
+  if (st === 'loading') return `<div class="affirm">${busyLine('Loading the affirmation&hellip;')}</div>`;
+  return `<div class="affirm">
+          ${st === 'changed' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The wording changed while this page was open. Read it again and tick it again &mdash; nothing was loaded.</p>` : ''}
+          <label class="choice"><input type="checkbox">
+            <span class="choice__body"><span class="choice__t">I have the right to load this</span>
+            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Quest Board records that I
+              said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
+        </div>`;
+}
+/* CA-119, CA-120: importing, the error, and the two outcomes -- with what it
+   skipped, rather than a silent count that does not add up. */
+function importFoot(o) {
+  o = o || {};
+  return `${o.err ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} ${o.err}</p>` : ''}
+        <div class="form__acts" style="margin: 0"><button type="button" class="btn btn--primary"${o.busy ? ' disabled' : ''}>${o.busy ? 'Importing&hellip;' : 'Load the pack'}</button></div>
+        ${o.outcome === 'now' ? `<div style="margin-top: var(--sp-3)">${quiet('Tidewater Bestiary is in', '214 creatures and 40 hazards, ready to look up here and at the table.')}</div>
+          <ul class="warns"><li>3 records were skipped: two had no name, and one repeated <i>Marsh viper</i>.</li></ul>`
+        : o.outcome === 'background' ? `<div style="margin-top: var(--sp-3)">${quiet('Sallow Reach gazetteer is loading in the background', 'It is big enough to take a few minutes. It shows in the list above as it goes, and you can leave this page.', null, 'clock')}</div>` : ''}`;
+}
+function loadForm(o) {
+  o = o || {};
+  const url = !!o.url;
+  return `<section class="sec${o.first ? ' sec--first' : ''}">
+      <h2>${ic('add')} Load one</h2>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><span class="form__lab">From</span>
+          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
+        ${url ? `<div class="form__row"><label class="form__lab" for="pu">The address</label>
+          <input class="field" id="pu" value="https://packs.example/sallow-reach-gazetteer.zip">
+          <div class="form__hint">Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
+            It has to be reachable from the server, which is not always the same as from your desk.</div></div>`
+        : `<div class="form__row"><label class="form__lab" for="pf">The file</label>
+          <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
+          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="ps">Game system</label>
+            <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
+          <div class="form__row"><label class="form__lab" for="pfm">Format</label>
+            <select class="field" id="pfm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
+        </div>
+        <div class="form__row"><span class="form__lab">Who can look things up in it</span>
+          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
+          <div class="form__hint">A campaign pack is yours alone unless you change this. It also wins over an instance-wide pack when both have something by the same name.</div></div>
+        ${affirmBox(o.affirm)}
+        ${importFoot(o)}
+      </form>
+    </section>`;
+}
+/* The list's own states, for the stills: empty, loading and failing. */
+function packsList(st) {
+  const head = `<h2>${ic('rules')} Loaded here</h2>`;
+  const body = st === 'loading' ? busyLine('Loading the packs&hellip;')
+    : st === 'error' ? warn('The packs would not load', 'Nothing has changed: everything loaded is still in use at the table.', b('Try again'))
+    : `<p class="muted" style="max-width: 60ch">Nothing loaded yet. A pack is a file of rules, monsters or items
+           that the wiki and the table can then look things up in.</p>`;
+  return `<section class="sec sec--first">${head}${body}</section>`;
+}
+
+/* IS-315. "No licence declared -- nothing can be exported" is a dead end
+   today, and it lands hardest on the pack a group wrote themselves: house
+   rules and homebrew arrive with no licence and are locked out of the export,
+   which is backwards, because it is the one pack they certainly hold the
+   rights to. A licence the GM sets is marked as theirs, so nobody later reads
+   it as something the file claimed. */
+function licenceModal() {
+  const opts = [
+    ['We wrote it', 'Ours to do what we like with. Exports normally.'],
+    ['CC BY 4.0', 'Free to share, with credit.'],
+    ['OGL 1.0a', 'The Open Game Licence.'],
+    ['Something else', 'Name it and paste the terms.'],
+    ['Do not export it', 'Keep using it here, and leave it out of every export.'],
+  ];
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>What may Amberwake house rules be used for?</h3>
+    <p style="margin: 0">This pack did not say, so nothing in it can leave Quest Board. If you wrote it, say so and
+      it exports like anything else.</p>
+    <fieldset class="choices" style="margin-top: var(--sp-3)">
+      <legend class="vh">Licence</legend>
+      ${opts.map(([t, d], i) => `<label class="choice ${i === 0 ? 'choice--on' : ''}">
+        <input type="radio" name="lic" ${i === 0 ? 'checked' : ''}>
+        <span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span>
+      </label>`).join('')}
+    </fieldset>
+    <p class="form__hint" style="margin-top: var(--sp-3)">${ic('lock')} Recorded as <b>your</b> answer, with your name
+      and today's date &mdash; not as something the file said. Only you can change it back.</p>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Save it</button></div>
+  </div></div>`;
+}
+
+/* ══ CAMP-16 · Foundry ═══════════════════════════════════════════════════ */
+/* Nothing exists today: four planned rows and no code at all. Drawn as it
+   would be once #5 and #6 land, because the Settings index already promises
+   the door and a reviewer will open it. */
+function foundryDoc(o) {
+  o = o || {};
+  return setDoc('foundry',
+    'If you run a Foundry server, Quest Board can talk to it &mdash; so a monster you look up here is the one on the map there.',
+    `<section class="sec sec--first">
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="fu">Your Foundry</label>
+          <input class="field" id="fu" value="${o.blank ? '' : 'https://foundry.amberwake.example'}" placeholder="https://foundry.example.com">
+          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Quest Board runs, which is not always the same as from your desk.</div></div>
+        <div class="form__row"><label class="form__lab" for="fk">Key</label>
+          <input class="field" id="fk" type="password" value="${o.blank ? '' : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;'}" placeholder="No key set">
+          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Quest Board module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
+          ${o.blank ? '' : `<div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`}</div>
+        <div class="form__row"><label class="form__lab" for="fs">System over there</label>
+          <select class="field" id="fs" style="max-width: 24rem"><option selected>Pathfinder 2e (pf2e)</option><option>D&amp;D 5e (dnd5e)</option></select>
+          <div class="form__hint">Guessed from this campaign&rsquo;s game system. Change it if your Foundry world uses another.</div></div>
+        <div class="row-wrap">
+          <button type="button" class="btn btn--sm">Test it</button>
+          ${o.fail
+            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Quest Board module&rsquo;s key and not a user&rsquo;s.</span>`
+            : o.blank ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered · Foundry v12 · world &ldquo;Amberwake&rdquo; · pf2e</span>`}
+        </div>
+        <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+      </form>
+    </section>
+    ${pairsSec(o)}`, o);
+}
+/* IS-321 (D33): a scene can be paired with a Foundry map, both ways. One of
+   each state: paired, not paired, a paired map Foundry no longer has -- and,
+   before any of it can work, Foundry not connected. The scenes are lane 4's. */
+function pairsSec(o) {
+  const head = `<h2>${ic('map')} Scenes and maps</h2>`;
+  if (o.blank || o.fail) return `<section class="sec">${head}
+      <p class="muted" style="max-width: 62ch">Once Foundry answers, each scene can be paired with one of its maps.</p></section>`;
+  const rows = [
+    ['The coast road', `${ic('good')} Coast road &mdash; fog`, 'Unpair'],
+    ['Kettlebridge', `${ic('good')} Kettlebridge &mdash; assay yard`, 'Unpair'],
+    ['Sallow Reach ferry', '<span class="faint">Not paired</span>', 'Pair with a map&hellip;'],
+    ['The Drowned Halls', `${ic('warning')} Its map, <i>Drowned Halls &mdash; lower</i>, is no longer in Foundry`, 'Pair with another&hellip;', true],
+  ];
+  return `<section class="sec">${head}
+      <p class="muted" style="max-width: 62ch">A paired scene and map follow each other: switch the map in Foundry and
+        that scene&rsquo;s cards come up at the table; open the scene here and Foundry loads the map.</p>
+      <ul class="pairs">${rows.map(([sc, m, a, bad]) => `<li class="pair"><span class="pair__scene">${sc}</span><span class="pair__map${bad ? ' pair__map--bad' : ''}">${m}</span>${b(a, { ghost: true })}</li>`).join('')}</ul>
+    </section>`;
+}
+
+/* ══ CAMP-17 · Archive, export, clone & delete ═══════════════════════════ */
+function archiveDoc(o) {
+  o = o || {};
+  return setDoc('archive',
+    'Take a copy of the campaign, put it away, start another one from it, or end it.',
+    `<section class="sec sec--first">
+      <h2>${ic('lore')} A copy of everything</h2>
+      <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
+        and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
+      <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
+        is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('campaigns')} Start another one from this</h2>
+      <p class="muted" style="max-width: 62ch">A new campaign with the same world and the same settings, and none of
+        what happened. No sessions, no transcripts, no votes, no attendance.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Make a copy&hellip;</button></div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('shelf')} Put it away</h2>
+      ${o.archived ? `<p class="muted" style="max-width: 62ch"><b>Put away on 2 August.</b> It is out of everyone&rsquo;s
+        active list and its reminders have stopped. Everyone can still read it.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Restore campaign</button></div>`
+      : `<p class="muted" style="max-width: 62ch">Archiving moves the campaign out of everyone&rsquo;s active list and stops
+        its reminders. Nothing is deleted, everyone keeps their access, and you can bring it back whenever you like.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.archiving ? ' disabled' : ''}>${o.archiving ? 'Archiving&hellip;' : 'Archive it'}</button></div>`}
+    </section>
+
+    <section class="sec sec--danger">
+      <h2>${ic('warning')} End it</h2>
+      <p class="muted" style="max-width: 62ch">Deleting takes the campaign and everything in it. If you are not sure,
+        archive it instead &mdash; that is reversible and this is not.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn btn--danger">Delete the campaign&hellip;</button></div>
+    </section>`, o);
+}
+/* The typed-name tier from D12 -- the same one CAMP-8 uses for erasing a
+   member's recordings. Drawn with the export inside it, because the moment
+   someone is about to lose six months of play is the only moment the offer of
+   a copy is actually useful. */
+function deleteModal(st) {
+  /* CA-200, CA-202: the copy being made inside the dialog, deleting, and a
+     delete that did not happen. */
+  st = st || 'ready';
+  const typed = st === 'deleting' || st === 'error';
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Delete ${esc(QB.campaign.name)}?</h3>
+    <p style="margin: 0">This takes all fourteen sessions with it, and their recordings, transcripts and summaries;
+      every wiki article; every note; every loot and XP entry; and the campaign itself. The five people in it lose
+      access to all of it.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>You have 30 days to change your mind.</b> Until then it sits in your deleted
+      campaigns, and you can put it back. After that it is gone for good.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">One file with everything in it.</span></div>
+      <button type="button" class="btn btn--sm"${st === 'exporting' ? ' disabled' : ''}>${st === 'exporting' ? 'Making it&hellip;' : `${ic('lore')} Export the campaign`}</button>
+    </div>
+    <div class="form__row"><label class="form__lab" for="dn-${st}">Type <b>${esc(QB.campaign.name)}</b> to be sure</label>
+      <input class="field" id="dn-${st}" placeholder="${esc(QB.campaign.name)}"${typed ? ` value="${esc(QB.campaign.name)}"` : ''}${st === 'deleting' ? ' disabled' : ''}></div>
+    ${st === 'error' ? `<p class="form__err">${ic('warning')} It was not deleted &mdash; the server did not answer. Nothing has changed.</p>` : ''}
+    <div class="modal__acts"><button type="button" class="btn"${st === 'deleting' ? ' disabled' : ''}>Cancel</button>
+      <button type="button" class="btn btn--danger"${st === 'error' ? '' : ' disabled'}>${st === 'deleting' ? 'Deleting&hellip;' : 'Delete it'}</button></div>
+  </div></div>`;
+}
+/* IS-226's checkbox tree. The default is everything the world needs and
+   nothing that happened in it, which is what "start another one from this"
+   means -- so the tree opens with the answer already right for most people. */
+function cloneModal() {
+  const groups = [
+    ['People', 24, 'on'], ['Places', 31, 'on'], ['Groups', 9, 'on'], ['Things', 46, 'part'],
+    ['Quests', 12, 'off'], ['Events', 58, 'off'], ['Handouts', 7, 'part'],
+  ];
+  return `<div class="panelbed panelbed--pad"><div class="modal modal--wide">
+    <h3>Start a campaign from ${esc(QB.campaign.name)}</h3>
+    <div class="form__row"><label class="form__lab" for="cn">Call it</label>
+      <input class="field" id="cn" value="The Amberwake Accord (2)"></div>
+    <div class="tog"><div class="tog__body"><b>Bring the same people</b>
+      <span class="form__hint">The five of them join without needing an invite. Their characters do not come.</span></div>
+      <button type="button" class="tog__sw" aria-pressed="true" aria-label="Bring the same people"></button></div>
+    <div class="form__row" style="margin-top: var(--sp-3)">
+      <span class="form__lab">Wiki articles to bring</span>
+      <div class="form__hint" style="margin-bottom: var(--sp-2)">The world, usually &mdash; not what happened in it.</div>
+      <ul class="tree">
+        ${groups.map(([n, c, s]) => `<li class="tree__row"><span class="tri tri--${s}" aria-hidden="true"></span>
+          <span class="tree__n">${n}</span><span class="tree__c">${s === 'part' ? `some of ${c}` : s === 'off' ? `none of ${c}` : c}</span>
+          <button type="button" class="linkish">${s === 'part' ? 'choose' : 'choose'}</button></li>`).join('')}
+      </ul>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Make the campaign</button></div>
+  </div></div>`;
+}
+
+/* ══ CAMP-9 · General, finished ══════════════════════════════════════════ */
+/* The game-system control (CA-052, CA-216): linked, loading, a server with
+   no registry systems, and the registry-match nudge. */
+function sysRow(o) {
+  if (o.unlinked) return `<input class="field" id="gs" value="Pathfinder 2nd ed.">
+             <div class="nudge">${ic('rules')}<div><b>This looks like Pathfinder 2e.</b>
+               <span class="form__hint">Linking it lets stat blocks and conditions be looked up at the table, and lets
+                 anything written for another system be converted.</span></div>
+               <div class="row-wrap"><button type="button" class="btn btn--sm btn--primary">Link it</button><button type="button" class="btn btn--ghost btn--sm">No thanks</button></div></div>`;
+  if (o.sys === 'loading') return `<select class="field" id="gs" disabled><option>Loading the systems&hellip;</option></select>`;
+  if (o.sys === 'none') return `<input class="field" id="gs" value="Pathfinder 2e">
+             <div class="form__hint">The rules registry has no systems on this server yet, so this is plain text for now. It can be linked later.</div>`;
+  return `<select class="field" id="gs"><option selected>Pathfinder 2e</option><option>Free text / other</option></select>
+             <div class="form__hint">${ic('good')} Linked to the rules registry, so stat blocks and conditions can be looked up at the table.</div>`;
+}
+/* CA-060: up to four. With three set, the fourth is offered as the last. */
+function remindersRow(n) {
+  n = n || 2;
+  const set = [['3', 'days'], ['2', 'hours'], ['30', 'minutes']].slice(0, n);
+  return `<div class="form__row">
+        <span class="form__lab">Reminders before a session</span>
+        <div class="slots">
+          ${set.map(([v, u], i) => `<div class="slot"><span class="slot__n">${i + 1}</span><input class="field" style="max-width: 6rem" value="${v}" aria-label="Amount"><select class="field" style="max-width: 9rem" aria-label="Unit"><option>${u}</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>`).join('')}
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" style="justify-self: start; padding: 0">${n === 3 ? '+ Add a fourth, the last one' : '+ Add a third reminder'}</button>
+        <div class="form__hint">Up to four. They go to Discord, and by email to anyone who asked for it.</div>
+      </div>`;
+}
+/* CA-075: saving, and not saved. */
+function genFoot(save) {
+  const busy = save === 'busy';
+  return `${save === 'error' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} Not saved &mdash; the server did not answer. Your changes are still here; try again.</p>` : ''}
+      <div class="form__acts" style="margin-top: 0"><button type="button" class="btn btn--primary"${busy ? ' disabled' : ''}>${busy ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn"${busy ? ' disabled' : ''}>Cancel</button></div>`;
+}
+/* CA-100: the conversion queue D5 put here, in each of its states. */
+function convSec(st, inPage) {
+  const open = `<section class="sec${inPage ? '' : ' sec--first'}"${inPage ? ' style="margin-top: var(--sp-6)"' : ''}>
+      <h2>${ic('rules')} Written for another system</h2>`;
+  if (st === 'loading') return `${open}${busyLine('Loading&hellip;')}</section>`;
+  if (st === 'empty') return `${open}<p class="muted" style="max-width: 62ch">Nothing here is written for another system.
+      An article whose stat blocks come from a different game turns up here to be converted.</p></section>`;
+  if (st === 'error') return `${open}${warn('The list would not load', 'Nothing has changed, and anything already converting carries on.', b('Try again'))}</section>`;
+  return `${open}
+      <p class="muted" style="max-width: 62ch">Eleven articles carry stat blocks from a system this campaign is not
+        using. Converting one writes a draft for you to read before anything changes.</p>
+      <ul class="conv">
+        ${[['Odile Marsh', 'Person'], ['The assayer&rsquo;s clerk', 'Person'], ['Marsh hound', 'Creature'],
+           ['Tidewatch surveyor', 'Creature'], ['Sallow Reach ferry', 'Thing']].map(([n, t], i) =>
+          `<li class="conv__row"><span class="chip">${t}</span><span class="conv__n">${n}</span>
+           ${st === 'starting' && i === 0 ? '<button type="button" class="btn btn--ghost btn--sm" disabled>Starting&hellip;</button>' : '<button type="button" class="btn btn--ghost btn--sm">Convert</button>'}</li>`).join('')}
+        <li class="conv__more"><button type="button" class="linkish">and six more</button></li>
+      </ul>
+      <p class="form__hint" style="margin-top: var(--sp-3)">You can also convert a single article from its own page, or
+        the lot of them from Prep.</p>
+    </section>`;
+}
+/* D45: what a member reads of all this, on This week rather than here. The
+   same card lane 2 draws there -- and with no system and no description, both
+   lines simply go (CA-017, CA-019). */
+function aboutCard(o) {
+  o = o || {};
+  return `<div class="about"><span class="label">${ic('campaigns')} About the campaign</span>
+    <p class="about__name">${esc(QB.campaign.name)}</p>
+    <p class="about__sys">${o.blank ? '' : `${esc(QB.campaign.system)} · `}run by ${esc(QB.gm.name)} · six at the table</p>
+    ${o.blank ? '' : `<p class="about__d">${esc(QB.campaign.blurb)}</p>`}</div>`;
+}
+/* Lane 2 drew this at about thirteen of its eighteen rows. Missing were the
+   registry-match nudge (CA-018), the whole stat-conversion panel that D5 put
+   here (CA-099, CA-100, CA-101), and the blank-timezone warning. */
+function generalDoc(o) {
+  o = o || {};
+  return setDoc('general',
+    'The name, system and description are what every member reads on This week. Only you can change them here.',
+    `<form class="form" onsubmit="return false">
+      <div class="form__row"><label class="form__lab" for="gn">Name</label><input class="field" id="gn" value="${esc(QB.campaign.name)}"></div>
+      <div class="form__row"><label class="form__lab" for="gs">Game system</label>
+        ${sysRow(o)}</div>
+      <div class="form__row"><label class="form__lab" for="gd">What it is about</label>
+        <textarea class="field" id="gd">${esc(QB.campaign.blurb)}</textarea></div>
+      <div class="form__row"><label class="form__lab" for="gtz">The campaign&rsquo;s timezone</label>
+        <select class="field" id="gtz">${o.notz ? '<option selected>Not set</option>' : ''}<option ${o.notz ? '' : 'selected'}>America/Chicago &mdash; Central</option></select>
+        ${o.notz
+          /* It does not stop anything being scheduled: the session form falls
+             back to the scheduler's own zone (CA-132, drawn in lane 2). */
+          ? `<div class="form__hint">${ic('warning')} <b>No timezone yet.</b> Until there is one, a session is set in the zone of whoever schedules it, and &ldquo;Monday&rdquo; can mean two different days to two people.</div>`
+          /* D17: one time, the reader's own. The first drawing still promised
+             this zone's time with the reader's beneath it. */
+          : `<div class="form__hint">Session times are set in this zone &mdash; &ldquo;Monday, 8&nbsp;pm&rdquo; means a Monday evening here &mdash; and everyone sees them in their own. It is not your timezone, it is the table&rsquo;s.</div>`}</div>
+      ${remindersRow(o.reminders)}
+      <div class="form__two">
+        <div class="form__row"><label class="form__lab" for="gq">Fewest players for a session to be worth it</label><input class="field" id="gq" value="4">
+          <div class="form__hint">Below this, the session is marked at risk. Leave it blank and nothing is ever marked.</div></div>
+        <div class="form__row"><label class="form__lab" for="gv">Close a time vote after</label><input class="field" id="gv" placeholder="never">
+          <div class="form__hint">Hours. Blank means it stays open until you confirm one.</div></div>
+      </div>
+      ${genFoot(o.save)}
+    </form>
+    ${o.unlinked ? '' : convSec(o.conv, true)}`, o);
+}
+
+/* ══ CAMP-12 · Discord, finished ═════════════════════════════════════════ */
+/* Lane 2 drew Discord once, working. Each of its controls has a way of going
+   wrong the drawing never showed (CA-055..058). */
+function serverRow(o) {
+  const id = o.id || '';
+  return `<div class="form__row"><label class="form__lab" for="dg${id}">Server</label>
+        <input class="field" id="dg${id}" value="${o.noBot ? '' : 'Amberwake &amp; Friends'}" placeholder="None &mdash; post by webhook only">
+        <div class="form__hint">${o.noBot ? 'Blank: posts go by webhook only, and the recording bot has no server to join, so nothing is recorded.'
+          : `${ic('good')} The bot is in this server. Leave it blank to post by webhook only.`}</div></div>`;
+}
+function channelRow(o) {
+  const id = o.id || '';
+  const verdict = o.chanTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
+    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Quest Board role access to #amberwake, then try again.</span>`
+    : o.chanErr ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>`;
+  return `<div class="form__row"><label class="form__lab" for="dc${id}">Channel</label>
+        <input class="field" id="dc${id}" value="${o.chanErr ? '81277403928546100l' : '812774039285461001'}"${o.chanErr ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
+        ${o.chanErr ? `<p class="form__err" style="margin: 0">${ic('warning')} A channel ID is 17 to 20 digits and nothing else. This one ends in a letter.</p>`
+          : '<div class="form__hint">Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It is 17 to 20 digits and nothing else.</div>'}
+        <div class="row-wrap">${b('Send a test message', { disabled: o.chanTest === 'busy' || !!o.chanErr })}${verdict}</div></div>`;
+}
+function hookRow(o) {
+  const id = o.id || '';
+  const verdict = o.hookTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
+    : o.hookTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord says this webhook does not exist. It may have been deleted there &mdash; make a new one and paste it in.</span>`
+    : o.hookTest === 'sent' ? `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>` : '';
+  return `<div class="form__row"><label class="form__lab" for="dw${id}">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
+        <input class="field" id="dw${id}" type="password" value="................................">
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="row-wrap">${b('Test it', { disabled: o.hookTest === 'busy' })}${b('Remove it', { ghost: true })}${verdict}</div></div>`;
+}
+function discordDoc(o) {
+  o = o || {};
+  return setDoc('discord',
+    'Where this campaign&rsquo;s reminders, recaps and votes are posted, and where the recording bot listens.',
+    `<form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
+      ${serverRow(o)}
+      ${channelRow(o)}
+      ${hookRow(o)}
+      <div class="form__row">
+        <span class="form__lab">Post when someone votes on a time</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Never</button><button type="button" class="btn btn--sm" aria-pressed="false">Every vote</button><button type="button" class="btn btn--sm" aria-pressed="true">Once everyone has</button></div>
+        <div class="form__hint">"Every vote" is five posts for a five-person table. Most groups want the last one.</div>
+      </div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </form>`, o);
+}
+
+/* ══ Moving between the nine (D21, D22) ══════════════════════════════════ */
+/* ══ Lane 8 · Outside the app ════════════════════════════════════════════
+   What Quest Board says where it is not in charge of the screen: the
+   campaign's Discord channel, direct messages, email, calendars, and the
+   installed app. The chat frame below is a plain stand-in for a Discord
+   client -- the messages are Quest Board's to design, the client is not. */
+const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
+const err = t => `<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} <span>${t}</span></p>`;
+/* A time as Discord shows it: <t:…> markup renders in each reader's own time
+   zone, which is D17's rule arriving for free. Drawn as Priya would see it. */
+const WHEN = 'Monday 22 September, 8:00 PM';
+const PEOPLE8 = { Dana: 'D', Priya: 'P', Marcus: 'M', 'Tomás': 'T', Ines: 'I', Ade: 'A' };
+
+function cm(o) {
+  const av = o.bot ? '<span class="cm__av cm__av--bot" aria-hidden="true">QB</span>' : `<span class="cm__av" aria-hidden="true">${esc(PEOPLE8[o.who] || o.who[0])}</span>`;
+  return `<div class="cm${o.eph ? ' cm--eph' : ''}${o.fade ? ' cm--fade' : ''}">${av}<div class="cm__body">
+    <div class="cm__head"><b>${esc(o.who || 'Quest Board')}</b>${o.bot ? '<span class="cm__tag">APP</span>' : ''}<span class="cm__time">${o.time || 'Today at 8:02 PM'}</span></div>
+    ${o.cmd ? `<div class="cm__cmd">${ic('prep')} <b>${esc(o.cmdBy || 'Priya')}</b> used <code>${o.cmd}</code></div>` : ''}
+    ${o.text ? `<div class="cm__text">${o.text}</div>` : ''}${o.embed || ''}
+    ${o.rx ? `<div class="cm__rx">${o.rx.map(([e, n, me]) => `<span class="rx${me ? ' rx--me' : ''}">${e} <b>${n}</b></span>`).join('')}</div>` : ''}
+    ${o.eph ? `<div class="cm__note">${ic('lock')} Only you can see this &middot; <a href="#">Dismiss message</a></div>` : ''}
+    ${o.fade ? `<div class="cm__note">${ic('clock')} Deletes itself in ${o.fade}</div>` : ''}</div></div>`;
+}
+const bot = (o) => cm(Object.assign({ bot: true, who: 'Quest Board' }, o));
+function emb(o) {
+  return `<div class="emb emb--${o.tone || 'accent'}"><div class="emb__t">${o.t}</div>${o.d ? `<div class="emb__d">${o.d}</div>` : ''}
+    ${o.f ? `<div class="emb__f">${o.f.map(([k, v, w]) => `<div class="${w ? 'emb__wide' : ''}"><b>${k}</b><span>${v}</span></div>`).join('')}</div>` : ''}
+    ${o.link === false ? '' : `<a class="emb__link" href="#">${o.linkText || 'Open in Quest Board'}</a>`}
+    ${o.foot ? `<div class="emb__foot">${o.foot}</div>` : ''}</div>`;
+}
+const chat = (inner, o) => `<div class="chat"><div class="chat__h">${o && o.dm ? `${ic('discussions')} Quest Board &middot; direct message` : `# ${(o && o.ch) || 'the-accord'}`}</div><div class="chat__msgs">${inner}</div>${o && o.input ? `<div class="chat__in">${o.input}</div>` : ''}</div>`;
+
+/* ══ EXT-1 · Slash commands and their replies ════════════════════════════ */
+const recap13 = emb({ t: 'Session 13 &middot; The Drowned Halls', d: 'The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board. Ossian roped himself to Wren and fell in anyway.',
+  f: [['Played', 'Monday 8 September'], ['Notes for the table', 'Bring the ledger to Kettlebridge. Nix owes Tamsin a favour.', true]] });
+const picker = `<div class="ac"><div class="ac__h">session_id</div>${[['Session 14 &middot; tonight, 8:00 PM', 'confirmed', true], ['Session 13 &middot; The Drowned Halls', 'played 8 September'], ['Session 12 &middot; Low Tide at Sallow Reach', 'played 25 August']].map(([t, d, on]) => `<div class="ac__row${on ? ' is-on' : ''}"><b>${t}</b><span>${d}</span></div>`).join('')}</div>`;
+SECTIONS.push(`<section class="screen" id="ext1">
+  <div class="screen__head"><span class="sid">EXT-1</span><h2>Slash commands, and what they say back</h2></div>
+  <p class="screen__cap">Twelve commands. Replies only the asker needs are private (&ldquo;only you can see this&rdquo;);
+    anything the table should see is posted. Times are Discord timestamps, so each reader sees their own zone (D17).
+    Every failure says what to do next, in words.</p>
+  <div class="grid grid--pair">
+    ${shot('/help', 'EX-001: one line each, private.', chat(bot({ cmd: '/help', eph: true, embed: emb({ t: 'Quest Board &middot; commands', link: false, d: ['<code>/next</code> the next session, and how long until it', '<code>/quests</code> what the party is working on', '<code>/recap</code> a session&rsquo;s summary', '<code>/history</code> the last ten sessions', '<code>/note</code> a note on a session, just for you', '<code>/ask</code> a question about what happened', '<code>/link</code> &middot; <code>/unlink</code> your Quest Board account', '<code>/record start</code> &middot; <code>/record stop</code> for the GM'].join('<br>') }) })))}
+    ${shot('/next', 'EX-002: in each reader&rsquo;s own time, with how long until it.', chat(bot({ cmd: '/next', embed: emb({ t: 'Next: Session 14 &middot; The Amberwake Accord', f: [['When', `${WHEN} &middot; <b>in 3 days</b>`], ['Who&rsquo;s in', '3 yes &middot; 1 maybe &middot; 1 no']] }) })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('/quests', 'EX-003: only what players can see.', chat(bot({ cmd: '/quests', embed: emb({ t: 'What the party is working on', d: '<b>The Tidewatch Ledger</b> &middot; 1 of 3 done<br><b>The Ferryman&rsquo;s Crate</b> &middot; 1 of 2 done', linkText: 'The quest log' }) })))}
+    ${shot('/recap 13', 'EX-004: the summary, and the notes the GM left for the table (D30).', chat(bot({ cmd: '/recap 13', embed: recap13 })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('/history', 'EX-005: the last ten, with their numbers for /recap.', chat(bot({ cmd: '/history', eph: true, embed: emb({ t: 'The last ten sessions', link: false, d: ['13 &middot; The Drowned Halls &middot; 8 Sep', '12 &middot; Low Tide at Sallow Reach &middot; 25 Aug', '11 &middot; The Assayer&rsquo;s Thumb &middot; 11 Aug', '10 &middot; Nobody&rsquo;s Bridge &middot; 28 Jul', '&hellip; and six more'].join('<br>') }) })))}
+    ${shot('/ask', 'EX-007: answered from the sessions, each claim with where it came from.', chat(bot({ cmd: '/ask who has the split-key?', eph: true, embed: emb({ t: 'Who has the split-key?', d: 'Nix Tallow has had it since Session 13, when Bastian handed it over at the abandoned camp. <span class="faint">(Session 13, 1:42:10)</span>', link: false, foot: 'From the sessions&rsquo; summaries and transcripts. It can be wrong: check the session if it matters.' }) })))}
+  </div>
+  <div class="grid">
+    ${shot('/note', 'EX-006: private, on the session.', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: `${ic('good')} Saved on Session 13, just for you. It is in your notes there.` })))}
+    ${shot('/note, not linked', '', chat(bot({ cmd: '/note Ask Odile about the second signature', eph: true, text: 'Your Discord account is not linked to Quest Board yet, so there is nowhere to save it. Run <code>/link</code> first; it takes a minute.' })))}
+    ${shot('/unlink', 'EX-009', chat(bot({ cmd: '/unlink', eph: true, text: 'Unlinked. Your reactions no longer count as votes or answers until you <code>/link</code> again. Nothing in Quest Board was deleted.' })))}
+  </div>
+  <div class="grid">
+    ${shot('Not a campaign server', '', chat(bot({ cmd: '/next', eph: true, text: 'This server is not connected to a Quest Board campaign. A GM connects it in the campaign&rsquo;s Settings &rarr; Discord.' })))}
+    ${shot('No such session', '', chat(bot({ cmd: '/recap 41', eph: true, text: 'There is no Session 41 in The Amberwake Accord. <code>/history</code> lists the numbers.' })))}
+    ${shot('Quest Board did not answer', '', chat(bot({ cmd: '/quests', eph: true, text: 'Quest Board did not answer, so I cannot show the quests right now. Try again in a minute; nothing is lost.' })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Linking an account</h3>
+  <div class="grid grid--pair">
+    ${shot('/link', 'EX-008: the link goes by direct message (EXT-4), because it signs you in.', chat(bot({ cmd: '/link', eph: true, text: 'I have sent you a direct message with a link. It works for 10 minutes.' })))}
+    ${shot('Direct messages closed', 'The fallback: a mention in the channel that deletes itself, never the link itself.', chat(bot({ text: '<span class="mention">@Priya</span> I could not send you a direct message. Allow direct messages from this server (Privacy Settings), then run <code>/link</code> again.', fade: '30 seconds' })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Recording</h3>
+  <div class="grid grid--pair">
+    ${shot('/record start, choosing the session', 'EX-011: the only way a GM gets a session into the command, so it lists today&rsquo;s first (#393).', chat(bot({ cmdBy: 'Dana', cmd: '/record start', text: '' }).replace('<div class="cm__text"></div>', ''), { input: `<code>/record start session_id:</code>${picker}` }))}
+    ${shot('/record start', 'EX-010: the channel is told, which is the one requirement of the group&rsquo;s standing consent.', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', embed: emb({ tone: 'live', t: '&#9679; Recording &middot; Session 14', d: 'Dana has started recording in <b>The Accord (voice)</b>. Each voice is kept as its own track, and the audio is binned once the summary is approved.', link: false }) })))}
+  </div>
+  <div class="grid">
+    ${shot('Not the GM', '', chat(bot({ cmdBy: 'Marcus', cmd: '/record start session:14', eph: true, text: 'Only the campaign&rsquo;s GM, or someone who can manage this server, can start a recording.' })))}
+    ${shot('Quest Board unreachable', 'A different message from being refused.', chat(bot({ cmdBy: 'Dana', cmd: '/record start session:14', eph: true, text: 'I could not reach Quest Board to check the session, so I have not started. Nothing is being recorded. Try again in a minute.' })))}
+    ${shot('/record stop', 'EX-012: the private reply is only Discord&rsquo;s receipt; the table hears it in the post that follows (EXT-2).', chat(bot({ cmdBy: 'Dana', cmd: '/record stop', eph: true, text: 'Stopping. I will post in the channel once the audio is safely handed over.' })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The bot&rsquo;s status', 'EX-018: what the member list shows.', `<div class="chat"><div class="prof"><span class="cm__av cm__av--bot" aria-hidden="true">QB</span><div><b>Quest Board</b> <span class="cm__tag">APP</span><div class="faint">Recording Session 14 &middot; 1 h 12 min</div><div class="faint" style="margin-top: var(--sp-1)">Otherwise: <i>Type /help</i></div></div></div></div>`)}
+    ${shot('Matrix and Element', 'IS-289, IS-290: speculative, and not drawn.', docBed('<p class="muted" style="margin: 0">A Matrix bot mirroring these flows, and recording through Element Call, are recorded as ideas to investigate. Nothing is drawn until one is scoped.</p>'))}
+  </div>
+</section>`);
+
+/* ══ EXT-3 · Voting with reactions ═══════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="ext3">
+  <div class="screen__head"><span class="sid">EXT-3</span><h2>Voting and answering with reactions</h2></div>
+  <p class="screen__cap">Three places a reaction counts: a time on a poll, in or out on a confirmed session, and how good
+    a summary was. The acknowledgements are real channel messages that delete themselves, not private replies. Each
+    post&rsquo;s own footer says what a reaction means, because <b>taking a reaction off a time means no</b>, not
+    &ldquo;undo&rdquo;.</p>
+  <div class="grid grid--pair">
+    ${shot('A vote counted', 'EX-024: a mention that deletes itself.', chat(bot({ text: '<span class="mention">@Priya</span> Got it: <b>A</b> and <b>C</b> work for you.', fade: '10 seconds' })))}
+    ${shot('Taking one off', 'It means that time does not work, and says so.', chat(bot({ text: '<span class="mention">@Priya</span> Got it: <b>C</b> no longer works for you. A and B still do.', fade: '10 seconds' })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('In, and maybe', 'EX-023: ✅ in, ❌ out, and — proposed — ❔ for maybe, which Discord cannot say today.', chat(bot({ text: '<span class="mention">@Ines</span> Marked you as a maybe for Session 14. Dana will see it.', fade: '10 seconds' })))}
+    ${shot('How good was the summary', 'EX-025', chat(bot({ text: '<span class="mention">@Marcus</span> Thanks: marked as <b>mostly right</b>. Dana sees it when she reviews.', fade: '10 seconds' })))}
+  </div>
+  <div class="grid">
+    ${shot('The poll is closed', 'The reaction is taken back off, and it says why.', chat(bot({ text: '<span class="mention">@Ade</span> Voting on Session 14 closed on Thursday: it is Monday at 8:00 PM. Your reaction has been taken off. Are you in? React ✅ or ❌ on the confirmation post.', fade: '20 seconds' })))}
+    ${shot('An old poll', 'Past its 30 days, or lost in a restart.', chat(bot({ text: '<span class="mention">@Priya</span> That poll is too old for me to read now. Vote in Quest Board instead: <a href="#">Session 14</a>.', fade: '20 seconds' })))}
+    ${shot('Not linked', '', chat(bot({ text: '<span class="mention">@Wes</span> Your reaction cannot count until your Discord account is linked to Quest Board. Run <code>/link</code>.', fade: '20 seconds' })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('It could not be saved', 'Said in words while it can be; a ❗ on the reaction when even that fails.', chat(bot({ text: '<span class="mention">@Priya</span> I could not save that: Quest Board did not answer. Try the reaction again in a minute.', fade: '20 seconds' })))}
+    ${shot('The last resort', '', chat(cm({ who: 'Priya', text: '', rx: [['🇦', 3], ['🇧', 1], ['🇨', 2, true], ['❗', 1]] }).replace('<div class="cm__text"></div>', '') + '<p class="form__hint" style="margin: var(--sp-2) var(--sp-3) 0">The ❗ is the bot&rsquo;s, on the reaction it could not save.</p>'))}
+  </div>
+</section>`);
+
+/* ══ EXT-4 · Direct messages ═════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="ext4">
+  <div class="screen__head"><span class="sid">EXT-4</span><h2>Direct messages</h2></div>
+  <p class="screen__cap">Today only linking sends one. Planned: Discord as a place notifications go (<code>IS-167</code>,
+    D48&rsquo;s grid in lane 1b), a private way to raise a concern (<code>IS-211</code>), and the one-star-one-wish after
+    a session (<code>IS-213</code>). A link that is stale or already used lands on PUB-9&rsquo;s pages.</p>
+  <div class="grid grid--pair">
+    ${shot('The link', 'EX-008', chat(bot({ text: 'Here is your link to connect this Discord account to Quest Board. It works once, for 10 minutes.', embed: emb({ t: 'Link your account', link: false, d: '<a href="#">questboard.amberwake.example/auth/link?token=…</a>', foot: 'If you did not run /link, ignore this.' }) }), { dm: true }))}
+    ${shot('Linked', '', chat(bot({ text: `${ic('good')} Linked to <b>Priya</b> on Quest Board. Your reactions now count as votes and answers.` }), { dm: true }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Already linked elsewhere', 'EX-048 is the page the link opens.', chat(bot({ text: 'This Discord account is already linked to a different Quest Board account. Unlink it there first, or ask an administrator.' }), { dm: true }))}
+    ${shot('Too late', 'EX-047', chat(bot({ text: 'That link has run out. Run <code>/link</code> again in the campaign&rsquo;s server for a new one.' }), { dm: true }))}
+  </div>
+  <div class="grid">
+    ${shot('A notification, by DM', 'IS-167: planned. The same words as the channel post, sent only to you.', chat(bot({ embed: emb({ tone: 'good', t: 'Session 14 is on', f: [['When', WHEN], ['Where', 'The Accord (voice)']], foot: 'You get these here because you chose Discord in Quest Board &rarr; Profile &rarr; Notifications.' }) }), { dm: true }))}
+    ${shot('Raising a concern', 'IS-211: planned. Reaches the GM alone, as the flag button does (D2).', chat(cm({ who: 'Priya', cmd: '/concern', cmdBy: 'Priya', text: '' }).replace('<div class="cm__text"></div>', '') + bot({ text: 'This goes to Dana, and nobody else. Say as much or as little as you like; you can also just say &ldquo;can we talk&rdquo;.' }), { dm: true }))}
+    ${shot('After a session', 'IS-213: planned, and only if the campaign asks for it by DM.', chat(bot({ embed: emb({ t: 'Session 13, in a star and a wish', d: 'One thing you loved, one thing you would like more of. Only Dana sees them.', linkText: 'Answer in Quest Board' }) }), { dm: true }))}
+  </div>
+</section>`);
+
+/* ══ EXT-2 · Channel posts ═══════════════════════════════════════════════ */
+/* One shape for every post: a coloured edge for its kind, a title in words
+   (the kind first, then the session), the facts as fields, one link back.
+   The link is left off entirely on a server with no public address. */
+const slots = [['🇦', 'Monday 22 September, 8:00 PM'], ['🇧', 'Tuesday 23 September, 7:30 PM'], ['🇨', 'Saturday 27 September, 2:00 PM']];
+const pollFoot = 'React with every time that works. Taking a reaction off means that time does not.';
+const proposed = (closed) => bot({ time: 'Monday at 9:14 AM', embed: emb({ tone: closed ? 'muted' : 'accent', t: `${closed ? 'Closed: ' : ''}When should Session 14 be? &middot; The Amberwake Accord`, d: closed ? 'Voting has closed: Session 14 is <b>Monday 22 September, 8:00 PM</b>.' : 'Vote for every time that works. Voting closes Thursday.',
+  f: slots.map(([e, t]) => [e, t]), foot: closed ? '' : pollFoot }), rx: closed ? null : [['🇦', 4, true], ['🇧', 2], ['🇨', 3, true]] });
+SECTIONS.push(`<section class="screen" id="ext2">
+  <div class="screen__head"><span class="sid">EXT-2</span><h2>Posts in the campaign&rsquo;s channel</h2></div>
+  <p class="screen__cap">Twenty kinds of post, in one shape: a coloured edge saying what kind it is, a title in words,
+    the facts, and one link back to Quest Board. Times are Discord timestamps, so each reader sees their own (D17). A
+    campaign with no bot connected gets the plain-text version through its webhook; the two are drawn apart.</p>
+
+  <h3>A session, from proposed to played</h3>
+  <div class="grid grid--pair">
+    ${shot('Proposed, with a poll', 'EX-019', chat(proposed(false)))}
+    ${shot('A time added', 'EX-020: the slate changed while voting was open.', chat(bot({ time: 'Tuesday at 6:40 PM', embed: emb({ t: 'A time was added &middot; Session 14', d: 'Dana added <b>🇨 Saturday 27 September, 2:00 PM</b>. Votes already cast still count.' }) })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The poll, once it is decided', 'EX-021: relabelled, and its reactions stop counting.', chat(proposed(true)))}
+    ${shot('Confirmed', 'EX-022: ✅ in, ❌ out, ❔ maybe (proposed; see EXT-3).', chat(bot({ time: 'Thursday at 9:00 AM', embed: emb({ tone: 'good', t: 'On: Session 14 &middot; The Amberwake Accord', f: [['When', `${WHEN}`], ['Where', 'The Accord (voice)'], ['Bring', 'The ledger, and Ossian&rsquo;s rope', true]], foot: 'React ✅ if you are in, ❌ if you are not, ❔ if you are not sure yet.' }), rx: [['✅', 3], ['❌', 1], ['❔', 1]] })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A reminder', 'EX-026', chat(bot({ time: 'Today at 7:00 PM', embed: emb({ t: 'In an hour: Session 14', f: [['When', `${WHEN} &middot; <b>in 1 hour</b>`], ['Who&rsquo;s in', 'Priya, Marcus, Tomás &middot; Ines maybe']] }) })))}
+    ${shot('Nudging who has not voted', 'EX-027: names them, once.', chat(bot({ time: 'Wednesday at 6:00 PM', text: '<span class="mention">@Ines</span> <span class="mention">@Ade</span> Voting on Session 14 closes tomorrow. Which times work? <a href="#">The poll</a>' })))}
+  </div>
+  <div class="grid">
+    ${shot('Cancelled', 'EX-028', chat(bot({ embed: emb({ tone: 'muted', t: 'Cancelled: Session 14', d: 'Dana cancelled Monday&rsquo;s session: &ldquo;Half of us are ill. Next week instead.&rdquo;' }) })))}
+    ${shot('Played', 'EX-029', chat(bot({ time: 'Monday at 11:40 PM', embed: emb({ t: 'Played: Session 14', d: '3 hours 40 minutes. The summary follows once it is written.' }) })))}
+    ${shot('Not enough people', 'EX-030: for the GM, so it goes to her. Posted in the channel only if she has not linked Discord.', chat(bot({ embed: emb({ tone: 'warn', t: 'Short-handed: Session 14', d: 'Two of five are in, and the campaign needs three. Dana decides whether it goes ahead.' }) }), { dm: true }))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Recording</h3>
+  <div class="grid grid--pair">
+    ${shot('Handed over', 'EX-014: the one that matters, said plainly.', chat(bot({ time: 'Today at 11:41 PM', embed: emb({ tone: 'good', t: 'Recording saved &middot; Session 14', d: 'Five voices, 3 hours 40 minutes. Quest Board has it and is writing the summary; it takes about 40 minutes.' }) })))}
+    ${shot('Stopped at the limit', 'EX-013', chat(bot({ embed: emb({ tone: 'warn', t: 'Recording stopped &middot; Session 14', d: 'It reached six hours, the longest this campaign records. What was captured is saved. Dana can start another with <code>/record start</code>.' }) })))}
+  </div>
+  <div class="grid">
+    ${shot('Nothing captured', 'EX-014', chat(bot({ embed: emb({ tone: 'muted', t: 'Nothing recorded &middot; Session 14', d: 'Nobody spoke while I was in the voice channel, so there is nothing to transcribe.' }) })))}
+    ${shot('Already transcribed', '', chat(bot({ embed: emb({ tone: 'muted', t: 'Not sent again &middot; Session 13', d: 'Session 13 already has a transcript, so this recording was kept but not sent. Dana can use it from the session&rsquo;s Review tab.' }) })))}
+    ${shot('Quest Board unreachable', 'The audio is kept; the bot will try again when it can.', chat(bot({ embed: emb({ tone: 'warn', t: 'Recording kept, not yet sent &middot; Session 14', d: 'Quest Board did not answer. The audio is safe on the server and I will send it as soon as Quest Board is back.' }) })))}
+  </div>
+  <div class="grid">
+    ${shot('After a restart: recovered', 'EX-015: the three outcomes of a bot that died mid-session (#393).', chat(bot({ embed: emb({ tone: 'good', t: 'Recovered &middot; Session 14', d: 'I restarted during the session. The audio up to 10:12 PM was safe and is being transcribed now.' }) })))}
+    ${shot('Kept, not yet sent', '', chat(bot({ embed: emb({ tone: 'warn', t: 'Recovered, not yet sent &middot; Session 14', d: 'I restarted during the session. The audio up to 10:12 PM is safe, but Quest Board has not taken it yet. I will keep trying.' }) })))}
+    ${shot('Nothing to recover', '', chat(bot({ embed: emb({ tone: 'muted', t: 'Nothing to recover &middot; Session 14', d: 'I restarted during the session before anyone had spoken, so there is nothing to transcribe.' }) })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Something went wrong', 'The one without a known cause.', chat(bot({ embed: emb({ tone: 'live', t: 'Recording problem &middot; Session 14', d: 'Something went wrong handing the audio over. It is kept on the server; Dana can send it again from the session&rsquo;s Review tab.' }) })))}
+    ${shot('About to go', 'EX-031: for the GM, so it goes to Tomás by DM where it can.', chat(bot({ embed: emb({ tone: 'warn', t: 'Audio goes on Sunday &middot; Hollow &amp; Ash, Session 6', d: 'Its audio has been in the bin since you approved the summary, and goes for good on Sunday. Put it back from the session if you still need it.' }) }), { dm: true }))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">At the table and after it</h3>
+  <div class="grid grid--pair">
+    ${shot('A card revealed', 'EX-032, TB-048: only the words the players may see.', chat(bot({ embed: emb({ tone: 'reveal', t: 'Revealed: Odile Marsh', d: 'A Tidewatch surveyor on the coast road, carrying a warrant dated three weeks from now.', linkText: 'Her page' }) })))}
+    ${shot('A handout shown', 'D61 (lane 6d): switchable per handout.', chat(bot({ embed: emb({ tone: 'reveal', t: 'Handout: Surveyor&rsquo;s warrant', d: 'Signed, sealed, and dated three weeks from now.', linkText: 'See it' }) })))}
+  </div>
+  <div class="grid">
+    ${shot('The summary is ready', 'EX-033: with a quick way to say how good it is.', chat(bot({ time: 'Tuesday at 12:21 AM', embed: emb({ t: 'Summary ready &middot; Session 14', d: 'The party reached Kettlebridge, had the split-key mark read, and learned the twelve landings are old Company moorings. Odile Marsh followed them in.', foot: 'Was it right? 👍 yes &middot; ⚠️ mostly &middot; ❌ no' }), rx: [['👍', 2], ['⚠️', 1]] })))}
+    ${shot('It could not be written', 'EX-034: for the GM.', chat(bot({ embed: emb({ tone: 'live', t: 'No summary yet &middot; Session 14', d: 'The summariser stopped answering. The transcript is kept; Dana can try again from the session.' }) }), { dm: true }))}
+    ${shot('Approved', 'EX-035', chat(bot({ embed: emb({ tone: 'good', t: 'The summary, approved &middot; Session 14', d: 'Dana has checked it. This is the version in the campaign&rsquo;s record.' }) })))}
+  </div>
+  <div class="grid">
+    ${shot('The count so far', 'EX-037', chat(bot({ embed: emb({ t: 'Votes so far &middot; Session 14', f: slots.map(([e, t], i) => [e, `${t} &middot; <b>${[4, 2, 3][i]}</b>`]), link: false }) })))}
+    ${shot('Without the bot', 'EX-037: the webhook&rsquo;s plain text, for a campaign with no bot.', chat(cm({ who: 'Quest Board (webhook)', text: 'Votes so far for Session 14: A 4 · B 2 · C 3. <a href="#">Vote in Quest Board</a>' })))}
+    ${shot('Checking the connection', 'EX-036: from Admin &rarr; Discord or the campaign&rsquo;s settings.', chat(bot({ embed: emb({ tone: 'good', t: 'Quest Board is connected', d: 'Dana sent this test. Posts for The Amberwake Accord will arrive in this channel.', link: false }) })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Joining a server', 'EX-017: once, for whoever added it.', chat(bot({ embed: emb({ t: 'Quest Board is here', d: 'To post a campaign&rsquo;s sessions here, a GM connects this server in the campaign&rsquo;s Settings &rarr; Discord. Type <code>/help</code> for what I can do.', link: false }) })))}
+    ${shot('No public address', 'Where the server has no public URL, the link is left off, not drawn broken.', chat(bot({ embed: emb({ tone: 'good', t: 'On: Session 14 &middot; The Amberwake Accord', f: [['When', WHEN]], link: false }) })))}
+  </div>
+</section>`);
+
+/* ══ EXT-5 · Email ═══════════════════════════════════════════════════════ */
+/* A mail client's frame around Quest Board's own letter. Every email ends
+   with why you got it and a one-click way to stop -- proposed; today there is
+   only a sentence saying where the setting is. */
+function mail(o) {
+  return `<div class="mail"><div class="mail__h">
+      <div class="mail__s">${o.subject}</div>
+      <div><b>Quest Board</b> <span class="faint">&lt;quests@amberwake.example&gt;</span></div>
+      <div class="faint">To ${o.to || 'priya@example.org'} &middot; ${o.when || 'Thursday, 9:00 AM'}</div>
+      ${o.attach ? `<div class="mail__att">${ic('lore')} ${o.attach}</div>` : ''}</div>
+    ${o.invite || ''}
+    <div class="mail__b"><div class="mail__brand">Quest Board</div>${o.body}</div>
+    <div class="mail__foot">${o.foot === false ? '' : o.foot || 'You get these because you asked for them in Quest Board &rarr; Profile &rarr; Notifications. <a href="#">Stop these emails</a> &middot; <a href="#">Change what you get</a>'}</div></div>`;
+}
+const mbtn = (t, o) => `<a class="mail__btn${o && o.ghost ? ' mail__btn--ghost' : ''}" href="#">${t}</a>`;
+const invite = (cancel) => `<div class="inv${cancel ? ' inv--x' : ''}"><div class="inv__cal"><span>SEP</span><b>22</b></div><div class="inv__main"><b>${cancel ? 'Cancelled: ' : ''}Session 14 &middot; The Amberwake Accord</b><span>Monday 22 September, 8:00 &ndash; 11:30 PM (Central)</span><span class="faint">The Accord (voice), on Discord</span></div>
+  ${cancel ? `<div class="inv__acts"><span class="faint">Removed from your calendar</span></div>` : `<div class="inv__acts"><button type="button" class="btn btn--sm">Yes</button><button type="button" class="btn btn--sm">Maybe</button><button type="button" class="btn btn--sm">No</button></div>`}</div>`;
+SECTIONS.push(`<section class="screen" id="ext5">
+  <div class="screen__head"><span class="sid">EXT-5</span><h2>Email</h2></div>
+  <p class="screen__cap">Mostly a fallback: a campaign with a bot hears about sessions in Discord, and email is for the
+    recap, calendar invites, and campaigns with no bot. Times are in the reader&rsquo;s own zone, from their profile
+    (D17). <b>Proposed: every email ends with a one-click way to stop it</b>, where today there is only a sentence saying
+    where the setting is.</p>
+  <div class="grid grid--pair">
+    ${shot('The recap', 'EX-039: for those who asked for it, on a campaign that sends them.', mail({ subject: 'Session 13: The Drowned Halls', when: 'Tuesday 9 September, 10:00 AM', body: `<p>The party followed the flooded passage under the Halls, found an abandoned camp, and Bastian turned up a water-stained ledger with the wren-and-key on its back board.</p><blockquote>&ldquo;I roped myself to you so this would not happen.&rdquo; &mdash; Ossian</blockquote><p>${mbtn('Read it in Quest Board')}</p>` }))}
+    ${shot('On: a campaign with no bot', 'EX-040: in, out or maybe, straight from the email.', mail({ subject: 'Session 14 is on: Monday at 8:00 PM', body: `<p><b>Session 14 of The Amberwake Accord</b> is on <b>Monday 22 September, 8:00 PM</b> (your time, Central).</p><p>Are you in?</p><p>${mbtn('I&rsquo;m in')} ${mbtn('Maybe', { ghost: true })} ${mbtn('I can&rsquo;t', { ghost: true })}</p>` }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A reminder: a campaign with no bot', 'EX-041', mail({ subject: 'Tomorrow: Session 14 at 8:00 PM', when: 'Sunday, 8:00 PM', body: `<p>Session 14 is <b>tomorrow at 8:00 PM</b> (your time, Central). You said you&rsquo;re in.</p><p>${mbtn('Open it')}</p>` }))}
+    ${shot('The test', 'EX-043: from Admin &rarr; Email.', mail({ subject: 'A test from Quest Board', to: 'dana@amberwake.example', when: 'just now', body: '<p>This came from Quest Board at amberwake.example, sent as a test by Dana. If you are reading it, email works.</p>', foot: false }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A calendar invite', 'EX-042: the mail client draws the invite and its buttons; Quest Board sends the event. It updates itself if the time moves.', mail({ subject: 'Invitation: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(false), body: '<p>Added by Quest Board, because you asked for calendar invites. If the time changes, this changes with it.</p>' }))}
+    ${shot('Cancelled', 'The same invite, taken back out of the calendar.', mail({ subject: 'Cancelled: Session 14 · The Amberwake Accord', attach: 'session-14.ics', invite: invite(true), body: '<p>Dana cancelled Monday&rsquo;s session: &ldquo;Half of us are ill. Next week instead.&rdquo;</p>' }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('What is not sent', 'Recaps skip quietly when the campaign has them off, it is archived, email is not set up, or nobody asked. One failed address does not stop the rest.', docBed('<p class="muted" style="margin: 0">Nothing to draw: these are the emails that are not sent. The GM&rsquo;s Settings say which of the four is why, where a GM would look for it (lane 2b).</p>'))}
+    <div></div>
+  </div>
+</section>`);
+
+/* ══ EXT-6 · Calendars ═══════════════════════════════════════════════════ */
+function calEvent(o) {
+  o = o || {};
+  return `<div class="calev${o.x ? ' calev--x' : ''}"><div class="calev__bar"></div><div><b>${o.x ? 'Cancelled: ' : ''}${o.t || 'Session 14 &middot; The Amberwake Accord'}</b>
+    <div class="faint">${o.when || 'Monday 22 September &middot; 8:00 &ndash; 11:30 PM'}</div>
+    <div class="faint">${o.where || 'The Accord (voice), on Discord'}</div>
+    ${o.d === false ? '' : `<p style="margin: var(--sp-2) 0 0; font-size: var(--step--1)">${o.d || 'Voting closed Thursday. 3 in, 1 maybe. <a href="#">Open in Quest Board</a>'}</p>`}</div></div>`;
+}
+const feed = () => `<div class="calapp"><div class="calapp__side"><b>Calendars</b><label><input type="checkbox" checked> Work</label><label class="calapp__qb"><input type="checkbox" checked> Quest Board (Priya)</label></div>
+  <div class="calapp__week">${[['Mon 22', 'Session 14 · The Amberwake Accord', '8 PM'], ['Sat 27', 'Session 9 · Hollow & Ash', '2 PM']].map(([d, t, h]) => `<div class="calapp__day"><span class="faint">${d}</span><div class="calapp__ev"><b>${h}</b> ${t}</div></div>`).join('')}</div></div>`;
+SECTIONS.push(`<section class="screen" id="ext6">
+  <div class="screen__head"><span class="sid">EXT-6</span><h2>Calendars</h2></div>
+  <p class="screen__cap">Two ways in: one session&rsquo;s <code>.ics</code> from its page, and a personal feed every
+    calendar app can subscribe to, made and revoked in Profile (lane 1b). The feed carries every campaign you are in,
+    from 90 days back, and never a session still being voted on. A revoked feed&rsquo;s address answers
+    &ldquo;not found&rdquo;, deliberately, so nobody can test which addresses are real.</p>
+  <div class="grid grid--pair">
+    ${shot('One session, added', 'EX-044: as a calendar app shows it.', calEvent())}
+    ${shot('Cancelled', 'The event stays, marked cancelled, rather than vanishing.', calEvent({ x: true, d: 'Dana cancelled it: &ldquo;Half of us are ill.&rdquo;' }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The feed', 'EX-045: both of Priya&rsquo;s campaigns in one calendar of her own.', feed())}
+    ${shot('No time yet', 'A session still being voted on has nothing to add.', docBed(`${b(`${ic('clock')} Add to calendar`, { disabled: true })}<p class="form__hint">Once a time is chosen.</p>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A revoked feed', 'A bare &ldquo;not found&rdquo;, the same as an address that never existed.', `<div class="bare404"><b>404</b> Not Found</div>`)}
+    <div></div>
+  </div>
+</section>`);
+
+/* ══ EXT-7 · The installed app ═══════════════════════════════════════════ */
+const phone = (doc, o) => `<div class="app">${appbar2(Object.assign({ pane: 'home', unread: 3, phone: true }, o || {}), 'Home')}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+const offlineDoc = () => `<div class="doc">${warn('You are offline', 'Nothing here can load or be saved until you are back. What you see is what was already on screen.')}
+  <span class="label" style="margin-top: var(--sp-4); display: block">Home</span><h1>Needs you</h1>
+  <p class="muted" style="margin: 0">${ic('warning')} Can&rsquo;t reach Quest Board, so this cannot be shown. It is not kept on your phone, on purpose.</p>
+  ${b('Try again')}</div>`;
+SECTIONS.push(`<section class="screen" id="ext7">
+  <div class="screen__head"><span class="sid">EXT-7</span><h2>The installed app</h2></div>
+  <p class="screen__cap">There is no install prompt of Quest Board&rsquo;s own: the browser offers it (D13). What is
+    Quest Board&rsquo;s is its name, icon and colour; that it opens on Home; that the theme is right before the first
+    paint; that offline it says so instead of showing old data (none of a signed-in person&rsquo;s data is kept on the
+    device); and, from D13, a quiet notice when a new version is ready.</p>
+  <div class="grid">
+    ${shot('On a home screen', 'EX-050: the name and icon.', `<div class="home"><div class="home__grid">${['Maps', 'Photos', 'Quest Board', 'Calendar', 'Mail', 'Notes'].map(n => `<div class="home__app${n === 'Quest Board' ? ' home__app--qb' : ''}"><span>${n === 'Quest Board' ? 'QB' : ''}</span><em>${n}</em></div>`).join('')}</div></div>`)}
+    ${shot('Opening', 'EX-051, EX-052: straight to Home, already in the right theme.', `<div class="splash"><span class="home__app--qb splash__icon"><span>QB</span></span><b>Quest Board</b></div>`)}
+    ${shot('Its colour in the browser', 'The bar takes the page&rsquo;s colour, light or dark.', `<div class="chrome"><div class="chrome__bar chrome__bar--light">questboard.amberwake.example</div><div class="chrome__bar chrome__bar--dark">questboard.amberwake.example</div></div>`)}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Offline', 'EX-053, EX-055: the app itself still opens; everything it would fetch says it cannot.', phone(offlineDoc()), 'shot--phone shot--page')}
+    ${shot('A new version is ready', 'EX-054, D13: today it reloads without asking. Now it says so, quietly, and waits.', phone(`<div class="doc">${quiet('Quest Board has been updated', 'Reload to use the new version. Nothing you have typed is lost.', b('Reload'), 'good')}<span class="label" style="margin-top: var(--sp-4); display: block">Home</span><h1>Needs you</h1><p class="muted">Vote on a time &middot; Session 9 &middot; Hollow &amp; Ash</p></div>`), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ══ EXT-8 · Foundry VTT ═════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="ext8">
+  <div class="screen__head"><span class="sid">EXT-8</span><h2>Foundry VTT</h2></div>
+  <p class="screen__cap">Nothing is catalogued here: no code writes into Foundry yet (#9, #13, #152, #154, #156, #157).
+    When it comes, #656 already gives Foundry&rsquo;s later phase a place on Table mode&rsquo;s GM bar rather than a screen
+    of its own, so it is not drawn twice.</p>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+/* ?only=camp13 shows one section and hides the rest, so a single screen can be
+   linked to and looked at on its own. Reviewer furniture; nothing in the
+   product. */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+})();
+</script>
+</body>
+</html>
