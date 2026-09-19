@@ -145,6 +145,12 @@
       ] },
     { id: 'manifest', type: 'discussion', by: 'Tomás', when: '9 days ago', aud: { k: 'table' }, on: ['session', 'Session 13'],
       title: 'Who is holding the manifest now?', replies: 5 },
+    { id: 'sea-wall', type: 'rumour', state: 'open', by: 'Tomás', when: '2 days ago', aud: { k: 'table' }, on: ['quest', 'The Tidewatch Ledger'],
+      title: 'The ferrymen say one landing is under the Amberwake sea wall', replies: 1,
+      posts: [
+        ['Tomás', '2 days ago', 'The ferryman who took the crate said the old Company boats tied up under the sea wall, not beside it. Bastian didn’t believe him.'],
+        ['Marcus', 'yesterday', 'Wren would check the tide tables before calling it nonsense.'],
+      ] },
   ];
 
   const TYPE = {

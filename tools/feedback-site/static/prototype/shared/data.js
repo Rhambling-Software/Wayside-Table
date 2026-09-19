@@ -787,6 +787,10 @@ Nobody has offered one. Yet.
       summary: 'A note left for Wren before Session 13.',
       handout: { kind: 'text', motif: 'letter', reveal: { s: 12, to: ['Wren Halloway'] } },
       body: `Wren. I am not coming into the Halls; don't ask the others to wait. There is a bell on the coast road that nobody admits to ringing, and I mean to find out who pays the ringer. Burn this. Q.` },
+    { id: 'ossian-marker', title: 'A marker, returned', type: 'Handout', group: 'Lore',
+      summary: 'Ossian’s own IOU to the Survey Office, slipped back under his door with a second signature on it.',
+      handout: { kind: 'text', motif: 'letter', reveal: { s: 13, to: ['Ossian Vale'] } },
+      body: `Forty crowns, to the Survey Office, signed O. Vale. Below it, in a clerk's hand: *Settled. You will be asked for something else instead.* The second signature is a wren.` },
     { id: 'ledger-map', title: 'The ledger’s map', type: 'Handout', group: 'Lore', aliases: ["The ledger's map"],
       summary: 'Twelve landings, none of them named.',
       handout: { kind: 'image', motif: 'map', reveal: { s: 13, to: ['Bastian Crowe'] } } },
@@ -1002,8 +1006,8 @@ Nobody has offered one. Yet.
     trail: [
       { map: 'coast', points: [
         { s: 1, at: 'm-amberwake' }, { s: 2, at: 'm-lowmoor' }, { s: 3, at: 'm-amberwake' }, { s: 4, at: 'm-amberwake' },
-        { s: 6, at: 'm-amberwake' }, { s: 7, at: 'm-sallow-marsh' }, { s: 8, at: 'm-amberwake' }, { s: 10, at: 'm-nobodys-bridge' },
-        { s: 11, at: 'm-kettlebridge' }, { s: 12, at: 'm-sallow-reach' }, { s: 13, at: 'm-sea-wall' },
+        { s: 6, at: 'm-amberwake' }, { s: 7, at: 'm-sallow-marsh', days: 2 }, { s: 8, at: 'm-amberwake', days: 2 }, { s: 10, at: 'm-nobodys-bridge', days: 3 },
+        { s: 11, at: 'm-kettlebridge', days: 12 }, { s: 12, at: 'm-sallow-reach', days: 5 }, { s: 13, at: 'm-sea-wall', days: 3 },
         { s: 13, at: 'm-fogshore-shore', via: 'underground', end: true },
       ] },
       { map: 'halls', points: [

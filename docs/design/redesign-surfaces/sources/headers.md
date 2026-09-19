@@ -989,6 +989,7 @@
 - **States to mock:** no markers yet; a GM-only marker hidden vs. revealed; a player-added marker at each of its three visibility levels (only me + GM / party / everyone); a marker with no deeper map opening straight to its article; the party trail continuing across a portal; a crowded label collapsing to hover-only.
 - **Opens:** a marker's article, or a deeper zoomed-in map (an atlas is a chain of zoom-linked maps with a trail back up); a filter control (e.g. "show quest markers").
 - **Watch for:** there is no drawing tool — maps are uploaded images only; underground areas are a separate atlas reached through entrance markers, not a layer toggle; whether map images are included in backups is still an open, unverified item (IS-081), not something to assume covered.
+- **Also settled (lane 6d, 2026-09-19):** a player's marker uses lane 6a's picker, cut to #593's three choices; the GM reveals a GM-only marker with the same picker, to everyone or to some, and a reveal is undone rather than confirmed (D12). Where the party ended a session is recorded from the map with the days the road took, which is what a trail stop's "12 days on the road" comes from (`IS-093`).
 
 ### WIKI-12
 - **Who:** every member reads loot/XP/gold; adding an entry is GM or player if the campaign allows it (`players_can_add_loot`); editing/transferring/deleting an entry is GM or the entry's own owner, enforced server-side.
@@ -1000,6 +1001,7 @@
 - **Watch for:** the UI doesn't hide edit/transfer/delete controls on someone else's entry — the server rejects those instead; almost everything else Design A wants here (multiple parties, membership history, companions, map-linked location, reputation, allies/enemies, a party timeline, downtime) is still planned, not a redesign of something existing.
 - **Decided (D3, 2026-09-15):** downtime is a section on the party page, beside "What we carry".
 - **Decided (D6, 2026-09-15):** all loot & XP editing moves to the party page and all quest editing to quest articles, not just the display; players keep adding loot where the campaign allows it.
+- **Also settled (lane 6d, 2026-09-19):** removing a loot line, an XP award or a gold entry is undone, not confirmed (D12). XP and gold show each character's total above the entries, and each entry names its session. Downtime is logged by the player and approved by the GM, who can edit it first. The party page shows each member's pronouns (`IS-234`).
 
 ### WIKI-13
 - **Who:** every member reads the quest log; the GM manages plot threads today from Prep's Quest Tracker (PREP-2).
@@ -1010,6 +1012,7 @@
 - **Opens:** nothing on this read-only panel — quest management itself lives in Prep's Quest Tracker (PREP-2), not here.
 - **Watch for:** today's panel silently shows nothing on a load error instead of an error banner; a quest becoming its own wiki article type, objective checklists, rumour threads replacing the old "post a rumour" idea (#654 supersedes IS-106), and GM confirm/deny of a rumour are all still planned.
 - **Decided (D6, 2026-09-15):** all loot & XP editing moves to the party page and all quest editing to quest articles, not just the display; players keep adding loot where the campaign allows it.
+- **Also settled (lane 6d, 2026-09-19):** a quest's visibility is lane 6a's picker, replacing the Quest Tracker's "Visible to players" box. A quest page lists lane 6a's threads about it, rumours among them, and a rumour is started from there. Concluded chapters stay listed below the one in progress, replacing "Show closed". A deleted quest waits in Deleted articles like any page.
 
 ### WIKI-14
 - **Who:** GM creates and reveals; players receive per the reveal and, reversing the original spec, can also upload their own handouts, subject to the campaign's edit-permission setting.
@@ -1020,6 +1023,7 @@
 - **Opens:** the reveal control (shared with TABLE-1); a handout's own document article (WIKI-3 conventions).
 - **Watch for:** this reshapes #123's original design — no separate Handout table or `revealed_at` column, and players can now upload handouts, which #123 had ruled out; whether reveal-on-Discord-post and PDF preview-vs-download survive from #123 are still open decisions.
 - **Decided (D61, 2026-09-19):** **both survive** — revealing a handout posts it to Discord, switchable per handout, and a PDF previews on the page with a download button.
+- **Also settled (lane 6d, 2026-09-19):** a handout for one player is posted to them, not the channel, when Discord posting is on. Taking a reveal back leaves what the player wrote about it with them.
 
 ### WIKI-15
 - **Who:** GM mainly (search, "make it mine", asking rules questions); any member can view a rules hit or its licence attribution once one exists.
@@ -1029,6 +1033,7 @@
 - **States to mock:** nothing has a screen yet — content-pack import/search/export is already shipped server-side and reachable only from the separate Content Packs admin screen; mock empty vs. results for a rules search, a hit rendered as a structured stat block, and a hit rendered as a cited rule/condition/action with licence attribution.
 - **Opens:** nothing yet.
 - **Watch for:** this is flagged as the single largest "built the pipe, not the tap" gap in the whole sweep — a GM can already import and manage whole rulebook packs but can't search or browse inside one anywhere in the app; "Ask the rules" (IS-189) is an explicitly later, unscoped phase — don't design it alongside the search/browse work.
+- **Also settled (lane 6d, 2026-09-19):** the rules are a chapter of the wiki with their own search, and every hit is tagged as rules so it never passes for the story. With no content pack loaded, the page says where a GM loads one. "Ask the rules" (`IS-189`) stays out.
 
 ### WIKI-16
 - **Who:** GM only.

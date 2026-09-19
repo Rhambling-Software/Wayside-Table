@@ -812,7 +812,7 @@
         const key = pt.x + ',' + pt.y;
         let st = byKey[key];
         if (!st) { st = byKey[key] = { key, x: pt.x, y: pt.y, at: p.at || null, visits: [] }; stops.push(st); }
-        if (p.s != null) st.visits.push({ s: p.s, end: !!p.end, via: p.via || null, pi });
+        if (p.s != null) st.visits.push({ s: p.s, end: !!p.end, via: p.via || null, days: p.days || null, pi });
         if (prev && prev !== st) {
           const lk = [prev.key, st.key].sort().join('|');
           if (!seenLeg[lk]) { seenLeg[lk] = 1; legs.push({ a: prev, b: st, via: p.via || null }); }
@@ -858,12 +858,13 @@
       const st = t && t.stops.find((q) => q.visits.some((v) => v.pi === pi));
       if (!st) return '';
       x = st.x; y = st.y; kind = 'Party trail';
-      const line = (v) => { const d = wdate(v.s, v.end ? 'end' : 'start'); return `Session ${v.s} · ${sessTitle(v.s)}${d ? ' · ' + d.short : ''}`; };
+      const road = (v) => (v.days ? `${v.days} days on the road` : '');
+      const line = (v, bare) => { const d = wdate(v.s, v.end ? 'end' : 'start'); return `Session ${v.s} · ${sessTitle(v.s)}${d ? ' · ' + d.short : ''}${road(v) && !bare ? ' · ' + road(v) : ''}`; };
       const at = st.at ? markerById(st.at) : null;
       const place = at && can(at.vis, o) ? at.label : '';
       if (st.visits.length === 1) {
-        title = line(st.visits[0]);
-        body = [place, st.visits[0].via ? 'Came out here after one night underground, ninety miles from where the party went in.' : ''].filter(Boolean).join('. ');
+        title = line(st.visits[0], true);
+        body = [place, road(st.visits[0]), st.visits[0].via ? 'Came out here after one night underground, ninety miles from where the party went in.' : ''].filter(Boolean).join('. ');
       } else {
         title = `${place || 'This stop'} · ${st.visits.length} visits`;
         extra += `<ul class="qbw-pop__list">${st.visits.map((v) => `<li>${esc(line(v))}</li>`).join('')}</ul>`;
@@ -1061,7 +1062,8 @@
     const head = `<div class="qbw-mem__row qbw-mem__row--head" aria-hidden="true"><span class="qbw-mem__who"><span class="label">Session</span></span>${cols.map((n) => `<span class="qbw-mem__h${cancelled.indexOf(n) >= 0 ? ' is-x' : ''}${n === N ? ' is-next' : ''}" style="grid-column:${n + 1}">${n}</span>`).join('')}</div>`;
     const row = (m) => {
       const a = m.article && seeArt(art(m.article), o) ? art(m.article) : null;
-      const who = a ? artLink(a, o, m.name) : esc(m.name);
+      const pr = a ? pronOf(a) : '';
+      const who = (a ? artLink(a, o, m.name) : esc(m.name)) + (pr ? ` <span class="qbw-mem__pron">${esc(pr)}</span>` : '');
       const kind = m.kind === 'companion' ? `Companion${m.of ? ' of ' + first(m.of) : ''}` : m.kind === 'hireling' ? 'Hireling' : '';
       const meta = [m.cls, m.player ? 'played by ' + m.player : ''].filter(Boolean).join(' · ');
       const xs = cancelled.map((n) => `<span class="qbw-mem__x" style="grid-column:${n + 1}"></span>`).join('');
