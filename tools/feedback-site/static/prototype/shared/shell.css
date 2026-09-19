@@ -1493,3 +1493,9 @@ textarea.field { min-height: 5.5rem; resize: vertical; line-height: 1.5; }
 .pair__map--bad { color: var(--warn); }
 /* What an import skipped (CA-119). */
 .warns { margin: var(--sp-2) 0 0; padding-left: 1.2rem; font-size: var(--step--1); color: var(--ink-soft); }
+
+/* -- Shell backfill (#696) ------------------------------------------------- */
+/* IS-160: an unread notification can be marked read on its own. Always
+   there, not on hover: a phone has no hover. */
+.notes__row { grid-template-columns: .9rem 1.2rem minmax(0, 1fr) auto; }
+.notes__read { min-height: 0; padding: .15rem .35rem; align-self: center; }
