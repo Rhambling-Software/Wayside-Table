@@ -1378,8 +1378,10 @@ const rowBed = (name, o) => docBed(`<div class="mlist">${memberRow(byName(o, nam
 function eraseModal(st) {
   st = st || 'ready';
   const typed = st !== 'ready';
-  const go = st === 'erasing' ? b('Erasing…', { primary: true, disabled: true })
-    : b('Erase the recordings', { primary: true, disabled: !typed });
+  /* Amber, not Save's blue: the destructive style lane 2b introduced, which
+     lanes 3 and 4 use for everything that cannot be undone. */
+  const go = st === 'erasing' ? b('Erasing…', { danger: true, disabled: true })
+    : b('Erase the recordings', { danger: true, disabled: !typed });
   return modal('Erase Ade’s recordings', `<p style="margin: 0">This removes Ade's voice from every recording this campaign holds, redacts her lines from every transcript, and deletes any quote attributed to her. <b class="modal__danger">It cannot be undone, and it runs across all ${played.length} recorded sessions.</b></p>
     <div class="tog"><div class="tog__body"><b>Rewrite the summaries afterwards</b><span class="form__hint">Ade is named in four approved summaries. Rewriting them will change wording you have already read and approved.</span></div><button type="button" class="tog__sw" aria-pressed="true" aria-label="Rewrite the summaries afterwards"${st === 'erasing' ? ' disabled' : ''}></button></div>
     <div class="form__row"><label class="form__lab" for="ern-${st}">Type <b>Ade</b> to confirm</label><input class="field" id="ern-${st}" placeholder="Ade" value="${typed ? 'Ade' : ''}"${st === 'erasing' ? ' disabled' : ''}></div>
