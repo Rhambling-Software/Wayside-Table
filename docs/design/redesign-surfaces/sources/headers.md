@@ -6,6 +6,7 @@
 - **States to mock:** loading ("Loading…") while the session check runs; normal signed-out state (heading, tagline, Sign in button); already-authenticated pass-through (no visible state, just a redirect).
 - **Opens:** "Sign in" leaves the app for the OIDC provider; footer link opens PUB-5 (help guides).
 - **Watch for:** a 401 mid-session lands here with no "your session expired" message — indistinguishable from a fresh signed-out visit (see SH-7 notes).
+- **Proposed (lane 1c, 2026-09-19), for the owner's review:** a session that ran out says so here, where today it lands on the same page as a first visit with nothing said (`SH-032`). Deleting your own account lands here too, and says it is done.
 
 ### PUB-2
 - **Who:** anyone whose sign-in attempt failed; public, not yet authenticated.
@@ -23,6 +24,7 @@
 - **States to mock:** loading; dead invite (one message covers unknown/revoked/expired/used-up/archived); valid preview (name, member count, invited-by); already-a-member; join busy ("Joining…") and inline error; request-sent/pending-approval (reached two ways); signed-out "Sign in to join".
 - **Opens:** on success, navigates straight into the campaign; "Open <name>" for an existing member; sign-in link leaves to PUB-1.
 - **Watch for:** the dead-invite message deliberately collapses five different failure reasons into one line; a join can race to "already a member" if the visitor joined in another tab; a standing-consent statement at this step is still an open question (IS-196).
+- **Proposed (lane 1c, 2026-09-19), for the owner's review:** where the campaign records its sessions, the invitation says so before anyone joins, rather than after (`IS-196`). The dead-invite message stays one line for all five reasons, and says why it says no more.
 
 ### PUB-4
 - **Who:** public, unauthenticated — anyone holding the share token/URL.
@@ -32,6 +34,7 @@
 - **States to mock:** loading ("Loading analytics…"); error (plain red text, no retry); populated (stat cards, frequency stats with a "need 2+ completed sessions" sub-note, members table or its "No members found" empty state); rate colour bands (≥80% green, ≥50% yellow, below red, unknown "—").
 - **Opens:** nothing.
 - **Watch for:** the header's "Quest Board" link points at `/`, which isn't a defined route — it falls through the catch-all and bounces an anonymous visitor toward `/dashboard` → `/login` instead of "home" (see SH-7 notes).
+- **Proposed (lane 1c, 2026-09-19), for the owner's review:** the header's Quest Board link goes somewhere a stranger can use. Today it points at `/`, which bounces them to a sign-in page they have no account for. Every rate carries its number and a word, not only a colour.
 
 ### PUB-5
 - **Who:** public (deliberately reachable pre-account) and signed-in users following the same links from inside the app.
@@ -50,6 +53,7 @@
 - **States to mock:** none — no feature exists yet on this surface.
 - **Opens:** nothing.
 - **Watch for:** the only real mechanism anywhere is the admin's free-text "Disable" reason on one content pack (ADMIN-11, AD-151) plus a backend-only notice-contact endpoint (ADMIN-13, API-016) — there is no notices inbox, history view, or public licences page to build from.
+- **Proposed (lane 1c, 2026-09-19), for the owner's review:** the page lists the packs this server actually loaded, each with the notice its licence requires, and one address to write to — which the server already knows (`API-016`) and has never shown.
 
 ### PUB-7
 - **Who:** anyone — public or signed-in; these are fallback/failure states, not role-gated.
@@ -60,6 +64,7 @@
 - **Opens:** "Try again" (reload or reset) and "Go to dashboard" on the crash screens; nothing on the others.
 - **Watch for:** there is no real 404 page — an unmatched URL and a signed-out visit look identical, both bouncing through Home to Login (see SH-7 notes).
 - **Decided (D13, 2026-09-15):** a quiet "Updated — reload" notice when a new version is ready; installation stays with the browser.
+- **Proposed (lane 1c, 2026-09-19), for the owner's review:** an address that does not exist gets a page saying so, instead of bouncing through Home to the sign-in page, where a mistyped link and being signed out look identical (`SH-009`). The crash screens keep their detail behind a fold.
 
 ### PUB-8
 - **Who:** the instance admin, on a fresh install only.
@@ -69,6 +74,7 @@
 - **States to mock:** every step is speculative — confirm admin account; backups (destination, schedule, retention, off-host, verify-restore); `SECRET_KEY` custody notice; retention posture with consequences; AI endpoints with a live connectivity test; Discord setup (token, guild, channel, bot API key); completion summary listing anything skipped.
 - **Opens:** nothing confirmed — this is itself a multi-step wizard.
 - **Watch for:** whether an incomplete setup leaves a dismissible or blocking banner afterward (SH-8's IS-258) is still an open question tied to this flow.
+- **Proposed (lane 1c, 2026-09-19), for the owner's review:** seven steps, each skippable, with every skip remembered and listed in Admin afterwards rather than nagging (`IS-258`, still open). Taking a backup is not enough: the step reads it back. The connection tests are Instance health's (ADMIN-14), not a second set (#439).
 
 ### PUB-9
 - **Who:** anyone opening a Discord-link URL — typically not mid-session in the SPA, often from a stale bot DM.
@@ -88,6 +94,7 @@
 - **Opens:** nothing.
 - **Watch for:** #367 sets the WCAG 2.2 AA target but doesn't name this page; its known-gaps list has to stay honest as the rebuild lands.
 - **Decided (D4, 2026-09-15):** add an accessibility statement page: the WCAG 2.2 AA target, known gaps, and how to report a barrier.
+- **Proposed (lane 1c, 2026-09-19), for the owner's review:** the known-gaps list names the things this prototype already knows are hard — the board at the table, the map, and long transcripts — because a statement claiming nothing is wrong is worth nothing.
 
 ### SH-1
 - **Who:** every signed-in user; the bar wraps every route in the shell (dashboard, campaign, session, profile, admin, wiki).
