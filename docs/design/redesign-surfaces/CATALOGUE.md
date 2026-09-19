@@ -3651,6 +3651,7 @@ _Today:_ Admin Users tab
 - **Opens:** the delete-user modal.
 - **Watch for:** deleting a user who owns a campaign is blocked outright — the modal just tells the admin to run `PUT /api/admin/campaigns/{id}/owner` by hand; there's no button for it here (see ledger-AD notes).
 - **Decided (D56, 2026-09-18):** this surface gains the instance setting for **who a GM’s name search can find** — anyone on this server, or only people they have played with. `IS-382`.
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** Admin is a place in Home's Contents that opens into its sections (D21's shape), with an index saying how each stands; the ten tabs go. A non-administrator who opens it is told so (`IS-377`) rather than sent away. Making someone an administrator asks and says what they will be able to do; taking it away is undone (D12). Deleting an account that owns a campaign sends the administrator to hand each campaign on, from Campaigns, instead of to the API.
 
 **Built today** (17)
 
@@ -3688,6 +3689,7 @@ _Today:_ new UI (#437; backend shipped)
 - **States to mock:** none exist as a real screen yet; planned: every campaign's owner, GMs, member/session counts, Discord wiring, retention overrides, archived/deleted state; campaigns with more than one GM visibly distinguished; a Discord delivery-failing indicator per campaign (currently untested, so it always reads false).
 - **Opens:** nothing today; presumably an owner-reassignment action once built.
 - **Watch for:** this is the sweep's own worked example of a fully-shipped backend (`GET /api/admin/campaigns`) with zero UI — reassigning a disappeared owner today means an admin manually calling `PUT /api/admin/campaigns/{id}/owner`.
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** a Campaigns section: every campaign's owner, GMs, size, Discord and anything it keeps longer than the instance, metadata only. An owner who has gone is replaced from here without an offer (`API-015`), by choosing another member.
 
 **Built on the server, no screen yet** (2)
 
@@ -3719,6 +3721,7 @@ _Today:_ Admin Notification Settings tab
 - **States to mock:** loading; error (red) and success (green) banners on save/test; SMTP unconfigured vs. configured (password field never pre-filled, "leave blank to keep current" hint); "Send test email" hidden until SMTP is configured, busy "Sending…"; save busy "Saving…".
 - **Opens:** nothing — a single inline settings form.
 - **Watch for:** the global webhook URL here is only a fallback for campaigns that haven't set their own Discord webhook — it's easy to mistake for the primary path.
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** Notification Settings becomes **Email**: the fallback Discord webhook moves beside the bot, where it is read together with it. The test sends with what is typed, saved or not.
 
 **Built today** (12)
 
@@ -3749,6 +3752,7 @@ _Today:_ Admin Bot Settings tab, AdminHardwareProfile, AdminAiUsage
 - **States to mock:** the capability panel (loading, error, populated with per-gap severity colours, or "no gaps"); hardware preflight unmeasured vs. measured (profile class, per-figure "not yet measured"/"probe failed", thinking-budget re-measure notes, CPU-under-GPU-timeout hint); usage panel loading/error/empty/populated (by month, by campaign, recent runs with failures in red); the bot key never-generated vs. just-generated (shown once) vs. regenerate confirm; bot-URL connection check (connected/unreachable, auto-checked on load) and test-notification send success/fail; Whisper/LLM unconfigured vs. configured (secret fields never pre-filled), auto-detected vs. explicit provider, and their test-connection results (only available once already configured); VAD fields shown only when trimming is enabled.
 - **Opens:** nothing — one very long scrolling form; a `confirm()` on regenerating the bot key.
 - **Watch for:** provider auto-detection is a heuristic hostname match that can silently misfire; test-connection only appears once a provider is already saved, so there's no way to test before committing; the "campaigns bring their own AI" toggle here is the sole instance-wide gate on a feature otherwise configured per-campaign (CAMP-13) — keep the two visibly linked. This whole tab is flagged as a strong candidate for the redesign's sectioned-Settings treatment rather than one flat form.
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** Bot Settings splits in three: **AI models** (what they can do, the two models, the summary mode with the wiki pipeline's, campaigns' own models), **AI usage & speed** (the measurement and the usage report), and **Discord** (the bot, its key and token, a test message, and the fallback webhook). Every Test works on what is typed, saved or not. Instance health stays its own section.
 
 **Built today** (47)
 
@@ -3824,6 +3828,7 @@ _Today:_ Admin tab
 - **Opens:** nothing — a single settings form.
 - **Watch for:** this tab's audio-retention mode is a separate setting from the similarly-named "Audio Trash Retention (days)" field on the Recordings tab (ADMIN-6), which controls something different (how long already-trashed audio survives) — the two are easy to conflate and flagged as worth consolidating (see ledger-AD notes).
 - **Decided (D8, 2026-09-15):** one "Recording & retention" admin section replaces the two retention settings.
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** the default audio mode is **bin it once the summary is approved**, which is when audio stops being needed today, not once transcribed.
 
 **Built today** (7)
 
@@ -3881,6 +3886,7 @@ _Today:_ Admin tab
 - **States to mock:** loading; scheduled backups enabled/disabled; an off-host remote set without rclone installed (warning); "include audio" checked/unchecked (off by default); "Run backup now" confirm, busy "Queuing…", success (auto-refreshes the log after 3s); save busy; Recent Backup Runs populated (Pending/Success/Failed + error, size, destination) vs. empty ("No backup runs recorded yet.").
 - **Opens:** a `confirm()` dialog on "Run backup now."
 - **Watch for:** whether map images are actually included in backups is an open, unverified item (#593/IS-081) — don't let a mockup imply it's already covered.
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** Back up now does not ask: a backup loses nothing (D12).
 
 **Built today** (10)
 
@@ -3915,6 +3921,7 @@ _Today:_ Admin tab
 - **States to mock:** loading; the two mode cards (Multi-pass recommended / Single-pass fallback) with the current mode highlighted; disabled while saving; error/success banners.
 - **Opens:** nothing.
 - **Watch for:** don't confuse this wiki-suggestion pipeline mode with the summarisation mode (verified events vs. legacy prose), which is the rollback lever for summaries and has server support but no screen (API-012/013, placed on ADMIN-4).
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** the wiki pipeline's mode moves into AI models, under "How the work is done", beside the summary mode.
 
 **Built today** (3)
 
@@ -3959,6 +3966,7 @@ _Today:_ Admin tab
 - **States to mock:** filter form (event prefix, actor id, campaign id, since/until); loading; empty ("No audit log entries match these filters."); error banner; populated table with rows that do vs. don't expand to a pretty-printed JSON context panel; pager disabled at each end (50 rows/page).
 - **Opens:** an inline pretty-printed JSON panel beneath a row — not a separate dialog.
 - **Watch for:** the expand chevron only appears when a row carries structured context, so "no chevron" is a visual state in its own right, not a bug.
+- **Proposed (lane 7, 2026-09-19), for the owner's review:** filters take names and dates rather than ids, and a row's detail reads as labelled lines with the stored record one click further.
 
 **Built today** (8)
 
@@ -4044,6 +4052,7 @@ _Today:_ new (#642, later)
 - **States to mock:** none — nothing is placed on this surface yet.
 - **Opens:** nothing.
 - **Watch for:** #642 is currently a design record, not a build; the entitlement-service/enforcement plumbing this admin screen would manage has no UI of its own anywhere yet (see ledger-IS notes).
+- **Drawn as a placeholder (lane 7, 2026-09-19):** it appears only on the hosted service; a self-hosted server has no billing and no section. Nothing is catalogued for it yet.
 
 _No features are placed here yet._
 
