@@ -747,6 +747,7 @@
 - **Opens:** nothing here directly; the merge-notes modal (opened from CAMP-2) edits this session's GM public note.
 - **Watch for:** none of these three editors has an unsaved-changes guard, unlike SESS-4's summary/transcript editor; "Merge notes" replaces rather than appends the target's existing public note.
 - **Decided (D30, 2026-09-17):** the three note panels become **one panel with an audience switch**, using #593’s single audience model. Drawn in lane 3 and settled on review the same day.
+- **Decided (D54, 2026-09-18):** the quick note from Table mode lands in the GM’s “just me” note for the session, each line stamped with the recording time. `IS-381`.
 
 ### TABLE-1
 - **Who:** GM only.
@@ -766,6 +767,10 @@
 - **Decided (D37, 2026-09-18):** the shelf stays **freeform**, and the board is a **canvas that may be wider than the screen**: sideways scrolling is a supported way to get more room, the board scrolls within itself so the bar and spotlight stay put, a card dragged past the edge grows the board, and cards off to either side are marked at the edge. “See the whole board” is an optional overview, not the default — 1:1 stays the default so nothing shrinks and nothing moves. Positions are already screen-independent pixels, so this is a layout change, not a data one. `IS-325`–`IS-327`.
 - **Decided (D39, 2026-09-18):** a card’s pin and its prep-sheet item’s pin are **one pin** — pinning either carries both forward. `IS-333`.
 - **Decided (D43, 2026-09-18):** scenes are built in the prep sheet’s Shelf section; this board is where their cards are arranged. `IS-339`.
+- **Decided (D53, 2026-09-18):** **one search** — Find and Ctrl-K cover tonight’s cards, the wiki and the rules; a result opens as a **preview card in the side panel** (article or stat block) with Spotlight, Show the table and Add to the shelf. `IS-380`.
+- **Decided (D54, 2026-09-18):** **both kinds of note** — per-card “Tonight’s notes” on the card and the stage, and a **quick note** stamped with the recording time that saves into the GM’s “just me” notes for the session. `IS-381`.
+- **Decided (D55, 2026-09-18):** the **session switcher goes** from Table mode; **Copy from another session…** stays, in the shelf’s menu and the empty-shelf state.
+- **Also settled (2026-09-18, lane 4 backfill):** a card’s controls — spotlight, show the table, **Pin** (a word: the icon set has no pin) and a menu — are **always visible, on a row of their own**, because a tablet has no hover; the menu holds the card’s scene and **Take it off the shelf**, which is immediate **with an undo** (D12) rather than today’s unconfirmed ×. **“Leave” is the way back** to the session page (no separate ← Session link, no “Session Shelf” title), and the bar gains **Players’ view** and a **?** for the keys, whose sheet names each key’s phone equivalent.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
@@ -798,6 +803,7 @@
 - **Watch for:** this panel has no lifecycle gate at all — Start/Stop stay live even on a completed or cancelled session (SESS-5), with only the copy changing; its SSE stream opens on every GM session-page view regardless of status, flagged as worth revisiting only if a deployment grows, not urgent today.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 - **Decided (D35, 2026-09-18):** **both places.** Start and stop in Table mode, where the GM is; the full panel stays on the session page. D10’s gate (confirmed or in progress only) applies to both.
+- **Also settled (2026-09-18, lane 4 backfill):** Start is off **for both** reasons — no Discord server, or the bot recording another session; the panel chooses **where to record from** (`IS-015`: Discord, this device’s microphone, a file), and without Discord the other two still work; a panel that has lost its connection says so and does not vouch for the recording.
 
 ### TABLE-5
 - **Who:** GM only.

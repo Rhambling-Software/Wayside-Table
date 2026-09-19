@@ -23,6 +23,7 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 
 | Script | Surfaces | Result when committed |
 |---|---|---|
-| [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 237 placements: 185 drawn, 29 replaced, 5 behaviour, 14 elsewhere, 4 deferred |
+| [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 238 placements: 185 drawn, 29 replaced, 5 behaviour, 15 elsewhere, 4 deferred |
+| [`lane4.py`](lane4.py) | TABLE-1 to TABLE-5 | 203 placements: 144 drawn, 12 replaced, 15 behaviour, 23 elsewhere, 9 deferred |
 
-Run with `python coverage/lane3.py` from this folder's parent.
+Run with `python coverage/lane3.py` (and so on) from this folder's parent.

@@ -93,7 +93,7 @@ A = {
     'CA-196': (D, 'Moving notes: replaces, editable'), 'SE-131': (C, 'D30'), 'SE-132': (C, 'D30'), 'SE-136': (C, 'D30'), 'SE-137': (C, 'D30'), 'SE-138': (C, 'D30'),
     'SE-139': (D, 'The table: empty; last changed by'), 'SE-140': (D, 'The table'), 'SE-141': (D, 'Someone else saved first'), 'IS-316': (D, 'one panel'),
     'CA-149': (E, 'CAMP-2'), 'CA-184': (C, 'D47: the journal goes'), 'CA-194': (D, 'Moving notes'), 'CA-195': (D, 'Into: each with its status'),
-    'IS-360': (D, 'notes on the session'), 'PR-030': (E, 'PREP, lane 5'),
+    'IS-360': (D, 'notes on the session'), 'PR-030': (E, 'PREP, lane 5'), 'IS-381': (E, 'TABLE-1, lane 4: the quick note, kept in the just-me notes (D54)'),
   },
 }
 n = collections.Counter(); unc = []; extra = []

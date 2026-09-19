@@ -64,6 +64,9 @@
 .grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
 .grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
 .grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.screen > h3 { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
 .shot { display: grid; gap: var(--sp-2); min-width: 0; }
 .shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
 .shot__note { font-size: var(--step--1); color: var(--ink-soft); }
@@ -130,8 +133,10 @@
 
   <p class="intro">Table mode is where Quest Board earns its keep: the GM&rsquo;s shelf of cards during play, what the
     players see when something is shown to them, a screen the whole table can read, the recording, and the sweep at
-    the end that decides what was worth keeping. <b>153 features across five surfaces</b> &mdash; and
-    <code>TABLE-1</code> alone is 101 of them, the largest surface in the catalogue.</p>
+    the end that decides what was worth keeping. <b>163 features across five surfaces</b> &mdash; and
+    <code>TABLE-1</code> alone is 111 of them, the largest surface in the catalogue. The first draw drew the decided
+    parts and left 76 out; <b>the backfill (#696) draws the rest</b>: every card&rsquo;s own controls and shapes, Find
+    and the preview beside the table, the canvas&rsquo;s other states, and the recording panel&rsquo;s.</p>
   <p class="intro"><b>Desktop-first for the GM, deliberately</b> (D34). The desk is where a GM is meant to be. A phone
     gets a real reduced surface for when the laptop has died or is needed for something else &mdash; not a squashed
     board.</p>
@@ -141,6 +146,7 @@
   <nav class="jump" aria-label="Sections">
     <a href="#t1">TABLE-1 The GM&rsquo;s shelf</a>
     <a href="#scenes">Scenes (D33)</a>
+    <a href="#canvas">The canvas (D37)</a>
     <a href="#t1phone">The GM on a phone</a>
     <a href="#t2">TABLE-2 The players&rsquo; view</a>
     <a href="#t3">TABLE-3 The shared screen</a>
@@ -176,6 +182,51 @@
       positions were already screen-independent. What was missing was that the scrolling happened by accident, the
       whole page scrolled rather than the board, and nothing told the GM a card was off to the right.</p>
 
+    <h3 style="margin-top: var(--sp-6)">Settled for the backfill</h3>
+    <ul class="prose">
+      <li><b>D53 &mdash; one search, with a preview beside it.</b> Find covers tonight&rsquo;s cards, the wiki and the
+        rules; a result opens in the side panel &mdash; an article, or a stat block &mdash; with Spotlight, Show the table
+        and Add to the shelf. Design A&rsquo;s look-up box and today&rsquo;s palette become one.</li>
+      <li><b>D54 &mdash; both kinds of note.</b> Per-card notes on the card and the stage; and a quick note stamped with
+        the recording time that lands in your own notes for the session.</li>
+      <li><b>D55 &mdash; the session switcher goes; Copy from stays</b>, in the shelf&rsquo;s menu and the empty shelf.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">Decided while drawing</h3>
+    <ul class="prose">
+      <li><b>A card&rsquo;s controls are always there, on a row of their own.</b> A tablet has no hover, and on the
+        title&rsquo;s row they squeezed it to three lines. Pinning is a word, because the icon set has no pin.</li>
+      <li><b>Taking a card off the shelf is immediate, with an undo</b> (D12), from the card&rsquo;s menu, which also
+        holds its scene. Today it is an &times; that deletes without asking.</li>
+      <li><b>&ldquo;Leave&rdquo; is the way back to the session page</b>, so there is no separate &larr; Session link,
+        and the bar names the session rather than a &ldquo;Session Shelf&rdquo; title.</li>
+      <li><b>The bar gains Players&rsquo; view and a ? for the keys</b>, and the keys sheet says what a phone does
+        instead of each one.</li>
+      <li><b>Recording chooses where it records from</b> &mdash; Discord, this device&rsquo;s microphone, or a file
+        (<code>IS-015</code>) &mdash; and without Discord the other two still work.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">The coverage check</h3>
+    <p class="prose"><b>203 placements, none missing.</b> 144 drawn, 12 replaced by a decision, 15 behaviour with nothing
+      to see, 23 belonging to other surfaces, and 9 deferred as speculative. Before the backfill: 76 missing and 18
+      half-drawn of 200.</p>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering caught in the backfill</h3>
+    <ol class="prose">
+      <li><b>Start recording stayed clickable while another session was recording</b> &mdash; the first draw&rsquo;s own
+        fault, found by the audit.</li>
+      <li><b>The Table bar wrapped every button onto two lines</b> once it gained Players&rsquo; view and the keys.</li>
+      <li><b>Card controls squeezed titles to three lines</b>, and the taller NPC card overlapped the card below it.</li>
+      <li><b>Whole Table frames in half-width stills</b> pushed the shelf&rsquo;s own states below the fold and ran the
+        bar off the edge. Those states are drawn as the shelf now.</li>
+      <li><b>&ldquo;Scrolled to the middle&rdquo; counted two cards off the right</b> while both were on screen.</li>
+      <li><b>A panel that had lost the connection said the recording &ldquo;carries on&rdquo;</b>, which it cannot
+        know.</li>
+      <li><b>An NPC from the wiki had the glance face</b>, which only generated NPC cards get (<code>TB-026</code>).</li>
+      <li><b>The shelf&rsquo;s menu repeated &ldquo;See the whole board&rdquo;</b>, already a button beside it.</li>
+      <li><b>A sweep row said a card had no text</b>, on a card whose text was right above it.</li>
+    </ol>
+
     <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
     <ul class="prose">
       <li><b>D33 &mdash; scenes are things</b>, campaign-wide and reusable, with a Foundry map they can be paired with in
@@ -188,7 +239,7 @@
       <li><b>D36 &mdash; a reveal target appears only when it can work.</b></li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-6)">What rendering it caught</h3>
+    <h3 style="margin-top: var(--sp-6)">What rendering caught the first time</h3>
     <p class="screen__cap">Six, plus one I caught while writing it.</p>
     <ol class="prose">
       <li><b>The phone bar said &ldquo;recording&rdquo; with a red icon and no word.</b> The desktop bar says
@@ -224,6 +275,7 @@
 
 <script src="shared/icons.js"></script>
 <script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
 <script src="shared/shell.js"></script>
 <script>
 (function () {
@@ -270,6 +322,17 @@ function appPage(o, doc) {
 }
 const SECTIONS = [];
 
+/* ── Small pieces every still is made of ──────────────────────────────── */
+const W = window.QBW;
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.stop ? ' btn--stop' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}${o && o.label ? ` aria-label="${o.label}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const busy = t => `<p class="save" style="margin: 0"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+/* A Table mode piece drawn on its own, on Table mode's own palette. */
+const tbed = (inner, pad) => `<div class="tmbed tablemode" style="padding: var(--sp-${pad || 4})">${inner}</div>`;
+const tmodal = (title, body, acts) => `<div class="panelbed panelbed--pad tmbed"><div class="modal modal--wide tm-modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+
 /* ── The shared fiction for the table ─────────────────────────────────── */
 /* D33: scenes are things now, not tags. "Kettlebridge" was made in prep and has
    nothing in it yet -- the state that could not exist under the old model,
@@ -281,162 +344,273 @@ const SCENES = [
 ];
 /* Cards on the board, with the positions the GM left them in. Freeform, not a
    grid: TB-019 to TB-022 are an absolutely-positioned board, and #235 made the
-   GM's placement sacred. */
+   GM's placement sacred. `src` is where the card came from (TB-024). */
 const CARDS = [
-  { t: 'Odile Marsh', k: 'NPC', l: 'Tidewatch surveyor. Polite, thorough, writes everything down.', x: 2, y: 4, w: 30, s: 'road', on: false },
-  { t: 'The coast road', k: 'Place', l: 'Fog to the knee. A bell somewhere ahead.', x: 35, y: 2, w: 28, s: 'road', on: true },
-  { t: 'Surveyor’s warrant', k: 'Handout', l: 'Signed, sealed, and dated three weeks from now.', x: 67, y: 8, w: 30, s: 'road', on: true, carried: true },
-  { t: 'Blackfen adder', k: 'Creature', l: 'AC 19 · HP 45 · Perception +12 · poison, then patience.', x: 8, y: 52, w: 32, s: 'ferry', on: false },
-  { t: 'The ledger’s map', k: 'Handout', l: 'Twelve landings, none of them named.', x: 48, y: 50, w: 30, s: 'ferry', on: false },
+  { t: 'Odile Marsh', k: 'NPC', src: 'gen', pron: 'she/her', l: 'Tidewatch surveyor. Polite, thorough, writes everything down.', x: 2, y: 3, w: 34, s: 'road', on: false, npc: true },
+  { t: 'The coast road', k: 'Place', src: 'gen', l: 'Fog to the knee. A bell somewhere ahead.', x: 39, y: 2, w: 28, s: 'road', on: true },
+  { t: 'Surveyor’s warrant', k: 'Handout', src: 'note', l: 'Signed, sealed, and dated three weeks from now.', x: 70, y: 6, w: 28, s: 'road', on: true, carried: true, pinned: true },
+  { t: 'Blackfen adder', k: 'Creature', src: 'wiki', l: 'AC 19 · HP 45 · Perception +12 · poison, then patience.', x: 3, y: 68, w: 32, s: 'ferry', on: false },
+  { t: 'The ledger’s map', k: 'Handout', src: 'note', l: 'Twelve landings, none of them named.', x: 41, y: 60, w: 30, s: 'ferry', on: false },
 ];
 const SPOT = 0;
+const SRC = { wiki: 'From the wiki', gen: 'Generated', note: 'Note', rules: 'From the rules' };
 const cardsIn = sid => CARDS.filter(c => !sid || c.s === sid);
+
+/* The card's own controls, always there rather than on hover: a tablet at the
+   table has no hover (the same reason lane 3 writes names out instead of
+   leaving them in a tooltip). Spotlight and reveal are icons with names;
+   pinning is a word, because the icon set has no pin (lane 5). Scene and
+   remove are in the card's menu (TB-017, TB-033). */
+const cardCtl = (c, i) => `<span class="tc__ctl">
+    <button type="button" class="tc__btn${i === SPOT ? ' is-on' : ''}" aria-label="Spotlight (or press ${i + 1})" title="Spotlight (or press ${i + 1})">${ic('spotlight')}</button>
+    <button type="button" class="tc__btn${c.on ? ' is-shown' : ''}" aria-label="${c.on ? 'Shown to the table — show it again to update it' : 'Show the table'}" title="${c.on ? 'Shown to the table — show it again to update it' : 'Show the table'}">${ic('reveal')}</button>
+    <button type="button" class="tc__pin${c.pinned ? ' is-on' : ''}" aria-pressed="${!!c.pinned}">${c.pinned ? 'Pinned' : 'Pin'}</button>
+    <button type="button" class="tc__btn" aria-label="More">${ic('more')}</button></span>`;
+const srcTag = c => `<span class="tc__src tc__src--${c.src}">${SRC[c.src]}</span>`;
+/* TB-026 / PR-158: an NPC's glance face. A lead, three facts and a voice cue;
+   the secret stays out of it and is only in the expanded text. */
+const odileGlance = `<span class="tc__lead">Wants the ledger back before anyone reads page nine.</span>
+  <ul class="tc__facts"><li>Tidewatch surveyor, twelve years</li><li>Carries a pencil she never puts down</li><li>Knows Bastian’s face from Lowmoor</li></ul>
+  <span class="tc__voice">${ic('discussions')} Clipped, polite, always a question back.</span>`;
+
+function board(sid, o) {
+  o = o || {};
+  const cards = o.cards || CARDS;
+  return `<div class="fb${o.cls ? ' ' + o.cls : ''}"${o.h ? ` style="height: ${o.h}"` : ''}>${cards.map((c, i) => {
+    const hidden = sid && (sid === 'unfiled' ? c.s : c.s !== sid);
+    return `<div class="fb__card tc ${c.on ? 'tc--on' : ''} ${i === SPOT && !o.nospot ? 'tc--spot' : ''} ${hidden ? 'fb__card--hidden' : ''} ${c.cls || ''}"
+        style="left: ${c.x}%; top: ${c.y}%; width: ${c.w}%">
+      <span class="fb__grip" aria-hidden="true"></span>
+      <span class="tc__top"><span class="fb__n">${i + 1}</span><span class="grow"></span>${o.bare ? '' : cardCtl(c, i)}</span>
+      <span class="tc__title">${esc(c.t)}${c.pron ? ` <span class="tc__pron">${c.pron}</span>` : ''}</span>
+      ${c.npc && !o.bare ? odileGlance : `<span class="tc__line">${esc(c.l)}</span>`}
+      <span class="tc__foot"><span class="tag ${c.on ? 'tag--on' : ''}">${c.k} &middot; ${c.on ? 'On the table' : 'Hidden'}</span>
+        ${c.carried ? '<span class="tag">Carried</span>' : ''}${o.bare ? '' : srcTag(c)}</span>
+      ${c.resize ? '<span class="fb__resize" aria-label="Resize"></span>' : ''}
+    </div>`;
+  }).join('')}${o.extra || ''}</div>`;
+}
 
 /* ══ TABLE-1 · the GM's shelf ════════════════════════════════════════════ */
 /* The bar across the top. D35 puts recording here, where the GM is -- look.html
    already drew it this way, so the settled look agrees. D2 puts the
-   flag-a-concern control in Table mode. */
+   flag-a-concern control in Table mode. The players' view is one click away
+   (TB-007), for a GM checking what the table actually sees. */
 function tmBar(o) {
   o = o || {};
   const rec = o.rec !== false;
   return `<div class="tm__bar">
-    ${rec ? `<span class="rec">${ic('record')}Recording</span><span class="clock">1:42:17</span>`
-          : `<span class="faint" style="font-size: var(--step--1)">Not recording</span>`}
-    <div class="tm__meta"><b>Session ${QB.next.n}</b><span>${esc(QB.campaign.name)} &middot; 4 of 5 here</span></div>
+    ${rec ? `<span class="rec"><span class="recdot recdot--live" aria-hidden="true"></span>Recording</span><span class="clock">1:42:17</span>`
+          : `<span class="faint" style="font-size: var(--step--1)"><span class="recdot" aria-hidden="true"></span>Not recording</span>`}
+    <div class="tm__meta"><b>Session ${QB.next.n}</b><span>4 of 5 here</span></div>
     <span class="grow"></span>
-    <button type="button" class="btn btn--sm">${ic('search')} Find <kbd class="kbd">Ctrl K</kbd></button>
+    <button type="button" class="btn btn--sm"${o.find ? ' aria-pressed="true"' : ''}>${ic('search')} Find <kbd class="kbd">Ctrl K</kbd></button>
+    <button type="button" class="btn btn--sm">${ic('members')} Players&rsquo; view &nearr;</button>
     ${rec ? `<button type="button" class="btn btn--sm btn--stop">${ic('record')} Stop recording</button>`
           : `<button type="button" class="btn btn--sm">${ic('record')} Start recording</button>`}
     <button type="button" class="btn btn--sm">${ic('prep')} End of session&hellip;</button>
-    <button type="button" class="btn btn--sm">${ic('leave')} Leave the table</button>
+    <button type="button" class="btn btn--sm" aria-label="Keys">?</button>
+    <button type="button" class="btn btn--sm">${ic('leave')} Leave</button>
   </div>`;
 }
 
-/* D33's scene bar. The chips are scenes -- real ones, with a count, a rename and
-   a paired map -- and "Kettlebridge" has nothing in it yet because it was made
-   in prep for later tonight. */
-function sceneBar(active) {
+/* D33's scene bar, with "Unfiled" for cards in no scene (TB-015). */
+function sceneBar(active, o) {
+  o = o || {};
+  const unfiled = o.unfiled == null ? 0 : o.unfiled;
+  const scenes = o.scenes || SCENES;
   return `<div class="sb" role="tablist" aria-label="Scenes">
-    <button type="button" class="sb__chip" role="tab" aria-selected="${!active}">Everything <span class="sb__n">${CARDS.length}</span></button>
-    ${SCENES.map(s => `<button type="button" class="sb__chip ${s.n === 0 ? 'sb__chip--empty' : ''}" role="tab" aria-selected="${active === s.id}">
+    <button type="button" class="sb__chip" role="tab" aria-selected="${!active}">Everything <span class="sb__n">${o.total || CARDS.length}</span></button>
+    ${scenes.map(s => `<button type="button" class="sb__chip ${s.n === 0 ? 'sb__chip--empty' : ''}" role="tab" aria-selected="${active === s.id}">
       ${s.map ? `<span class="sb__map" title="Paired with a Foundry map">${ic('map')}</span>` : ''}${esc(s.name)}
       <span class="sb__n">${s.n === 0 ? 'empty' : s.n}</span></button>`).join('')}
+    ${unfiled ? `<button type="button" class="sb__chip" role="tab" aria-selected="${active === 'unfiled'}">Unfiled <span class="sb__n">${unfiled}</span></button>` : ''}
     <span class="grow"></span>
     <button type="button" class="btn btn--ghost btn--sm">${ic('settings')} Scenes&hellip;</button>
   </div>`;
 }
 
-/* The freeform board. Positions are the GM's and are never reflowed (#235,
-   IS-320) -- which is why this is absolute positioning and not look.html's
-   grid. Filtering to a scene hides the others; it does not move anything. */
-function board(sid) {
-  return `<div class="fb">${CARDS.map((c, i) => {
-    const hidden = sid && c.s !== sid;
-    return `<div class="fb__card tc ${c.on ? 'tc--on' : ''} ${i === SPOT ? 'tc--spot' : ''} ${hidden ? 'fb__card--hidden' : ''}"
-        style="left: ${c.x}%; top: ${c.y}%; width: ${c.w}%">
-      <span class="fb__grip" aria-hidden="true"></span>
-      <span class="tc__title">${esc(c.t)}</span>
-      <span class="tc__line">${esc(c.l)}</span>
-      <span class="tc__foot"><span class="tag ${c.on ? 'tag--on' : ''}">${c.k} &middot; ${c.on ? 'On the table' : 'Hidden'}</span>
-        ${c.carried ? '<span class="tag">Carried</span>' : ''}<span class="grow"></span>
-        <span class="fb__n">${i + 1}</span></span>
-    </div>`;
-  }).join('')}</div>`;
+/* The cold open (TB-010 to TB-014): the recap, with the way to the rest of it;
+   the quests still open; and what was carried onto this shelf. */
+function coldOpen(o) {
+  o = o || {};
+  if (o.err) return `<div class="coldopen coldopen--err"><span class="label">${ic('recap')} Previously on</span>
+    <p style="margin: 0">${ic('warning')} Last session&rsquo;s recap would not load.</p><div>${b('Try again')}</div></div>`;
+  return `<div class="coldopen"><span class="label">${ic('recap')} Previously on &middot; Session ${QB.last.n}, ${esc(QB.last.title)}</span>
+    <p style="margin: 0">They came out of the Drowned Halls onto a shore none of them knew, with a ledger that should
+      not exist and ninety miles they cannot account for. <button type="button" class="linkish">Read all of it</button></p>
+    <div class="coldopen__more"><span>${ic('quests')} Open quests (2): <b>The Tidewatch ledger</b> <span class="faint">open</span> &middot; <b>The Ferryman&rsquo;s Crate</b> <span class="faint">open</span></span>
+      <span>${ic('shelf')} 1 card carried forward onto this shelf</span></div>
+    <button type="button" class="btn btn--ghost btn--sm coldopen__x" aria-label="Hide for this session">${ic('close')}</button></div>`;
 }
 
-/* D37: the board is a canvas that may be wider than the screen. Drawn here
-   in a window narrower than the canvas, scrolled to its left edge, with the
-   cards past the right edge counted at that edge (IS-326) rather than silently
-   out of sight. */
-function canvasBoard() {
-  const wide = CARDS.concat([
-    { t: 'Kettlebridge assay yard', k: 'Place', l: 'Hot metal, wet stone, and a clerk who remembers faces.', x: 108, y: 6, w: 30, s: 'kettle', on: false },
-    { t: 'The assayer’s clerk', k: 'NPC', l: 'Knows the split-key mark. Knows who stamped it.', x: 112, y: 52, w: 30, s: 'kettle', on: false },
-  ]);
-  return `<div class="cv">
-    <div class="cv__scroll"><div class="fb fb--wide">${wide.map((c, i) => `<div class="fb__card tc ${c.on ? 'tc--on' : ''}"
-        style="left: ${c.x * 0.62}%; top: ${c.y}%; width: ${c.w * 0.62}%">
-      <span class="fb__grip" aria-hidden="true"></span>
-      <span class="tc__title">${esc(c.t)}</span><span class="tc__line">${esc(c.l)}</span>
-      <span class="tc__foot"><span class="tag ${c.on ? 'tag--on' : ''}">${c.k}</span><span class="grow"></span><span class="fb__n">${i + 1}</span></span>
-    </div>`).join('')}</div></div>
-    <span class="cv__edge" aria-label="2 cards further right">2 cards ${ic('back')}</span>
-    <div class="cv__bar" aria-hidden="true"><span class="cv__thumb"></span></div>
-  </div>`;
-}
-
-function spotlight() {
+/* The stage. Prev and next cycle within the scene on show; × clears it; and
+   the card's own notes are here as well as on the board (TB-039 to TB-042). */
+function spotlight(o) {
+  o = o || {};
   const c = CARDS[SPOT];
+  if (o.clear) return `<div class="spot spot--empty"><span class="label">${ic('spotlight')} Spotlight</span>
+    <p class="faint" style="margin: 0">Nothing on stage. Press a card&rsquo;s number, or its spotlight.</p></div>`;
   return `<div class="spot">
-    <span class="label">${ic('spotlight')} Spotlight <span class="faint">&middot; 1 of ${CARDS.length}</span></span>
-    <div class="spot__title">${esc(c.t)}</div>
+    <div class="spot__top"><span class="label">${ic('spotlight')} Spotlight <span class="faint">&middot; 1 of ${o.of || 3} in The coast road</span></span>
+      <span class="grow"></span>${b('&lsaquo;', { label: 'Previous card' })}${b('&rsaquo;', { label: 'Next card' })}${b(ic('close'), { ghost: true, label: 'Clear the stage' })}</div>
+    <div class="spot__title">${esc(c.t)} <span class="tc__pron">${c.pron}</span></div>
     <span class="tag">${c.k} &middot; Hidden from players</span>
     <p class="spot__line">${esc(c.l)}</p>
     <div class="spot__actions">
-      <button type="button" class="btn btn--primary btn--lg">${ic('reveal')} Reveal to table</button>
+      <button type="button" class="btn btn--primary btn--lg">${ic('reveal')} Show the table</button>
       <button type="button" class="btn btn--lg">${ic('spotlight')} Next card</button>
     </div>
+    <label class="spot__notes"><span class="label">${ic('note')} Tonight&rsquo;s notes on Odile</span>
+      <textarea class="note" rows="2">She lied about the date on the warrant. Nobody has noticed yet.</textarea></label>
   </div>`;
+}
+
+/* D54: the quick note is a running log, each line stamped with the recording
+   time, and it lands in the GM's own notes for the session afterwards. */
+function quickNote(o) {
+  o = o || {};
+  return `<div><span class="label">${ic('note')} Quick note</span>
+    <ul class="qn">${[['1:12:40', 'Tomás wants a word about Bastian’s past. After the session.'], ['1:38:05', 'Ossian is going to try to buy the ferryman. Let him.']]
+      .map(([t, x]) => `<li><span class="qn__t">${t}</span>${esc(x)}</li>`).join('')}</ul>
+    <textarea class="note" rows="2" aria-label="Quick note" placeholder="Stamped with the recording time">${o.typing ? 'Ines asked about the heron again' : ''}</textarea>
+    <p class="qn__where">Kept in your notes for Session ${QB.next.n}, just you.</p></div>`;
+}
+
+/* The strip of what is up right now (TB-053 to TB-056): hidden entirely when
+   nothing is shown, the only place a reveal whose card has gone can still be
+   taken down, and "Taking down…" while it does. */
+function shownStrip(o) {
+  o = o || {};
+  if (o.none) return '';
+  if (o.err) return `<div class="shown"><span class="label">${ic('reveal')} Shown to the table</span>
+    <p class="faint" style="margin: 0">${ic('warning')} Could not load what is shown.</p><div>${b('Try again')}</div></div>`;
+  const rows = CARDS.filter(c => c.on).map((c, i) => `<li><span>${esc(c.t)}</span>
+      <span class="faint">Players${o.discord === false ? '' : ' &middot; Discord'}</span>
+      ${o.taking && i === 0 ? '<span class="faint"><span class="spin" aria-hidden="true"></span> Taking down…</span>' : '<button type="button" class="linkish">Take it back</button>'}</li>`);
+  if (o.orphan) rows.push(`<li><span>The ferryman&rsquo;s letter</span><span class="faint">Players &middot; its card has been removed</span><button type="button" class="linkish">Take it back</button></li>`);
+  return `<div class="shown"><span class="label">${ic('reveal')} Shown to the table</span><ul class="shown__list">${rows.join('')}</ul></div>`;
+}
+
+function shelfHead(o) {
+  o = o || {};
+  return `<div class="sec__head" style="margin-top: var(--sp-5)"><h2>${ic('shelf')} Shelf</h2>
+    <span class="faint">${o.count != null ? o.count : CARDS.length} cards${o.count === 0 ? '' : ` &middot; ${CARDS.filter(c => c.on).length} on the table`}</span><span class="grow"></span>
+    ${o.count === 0 ? '' : b('Whole board')}
+    ${b(`${ic('add')} Add a card`)}<span class="manage">${b(ic('more'), { label: 'Shelf menu', pressed: !!o.menu })}</span></div>
+    ${o.menu ? `<div class="menu menu--manage tm-menu" role="menu"><ul class="menu__list">
+      <li><button type="button" role="menuitem">Copy from another session&hellip;</button></li></ul></div>` : ''}`;
+}
+
+/* The shelf column on its own, for its states. */
+function shelfCol(o) {
+  o = o || {};
+  const body = o.state === 'loading' ? `<div class="fb fb--state">${busy('Loading the shelf&hellip;')}</div>`
+    : o.state === 'error' ? `<div class="fb fb--state">${warn('The shelf would not load', 'Nothing on it has been lost.', b('Try again'))}</div>`
+    : o.state === 'empty' ? `<div class="fb fb--state"><div class="fb__empty"><b>Nothing on the shelf for Session ${QB.next.n}.</b>
+        <span>Cards come from Prep and the wiki (&ldquo;Add to the shelf&rdquo;), or from Find.</span>
+        <div class="row-wrap">${b('Copy from another session&hellip;')}${b(`${ic('add')} Add a card`, { ghost: true })}</div></div></div>`
+    : o.scene === 'kettle' ? `<div class="fb fb--state"><div class="fb__empty"><b>Nothing in Kettlebridge yet.</b>
+        <span>It was made in prep for later tonight.</span><div class="row-wrap">${b(`${ic('add')} Add a card to it`)}</div></div></div>`
+    : board(o.scene, Object.assign({ cls: 'fb--tall' }, o));
+  const bare = o.state === 'empty' || o.state === 'loading' || o.state === 'error';
+  return `${o.posErr ? `<div style="margin-bottom: var(--sp-3)">${warn('Where you put Blackfen adder did not save', 'It stays where you left it on this screen. Reloading before this saves would put it back.', b('Try again'))}</div>` : ''}
+    ${shelfHead({ count: o.state === 'empty' ? 0 : null, menu: o.menu }).replace('style="margin-top: var(--sp-5)"', '')}
+    ${bare ? '' : sceneBar(o.scene, o.sb)}${body}`;
 }
 
 function tableGM(o) {
   o = o || {};
+  const body = o.state === 'loading' ? `<div class="fb fb--state">${busy('Loading the shelf&hellip;')}</div>`
+    : o.state === 'error' ? `<div class="fb fb--state">${warn('The shelf would not load', 'Nothing on it has been lost.', b('Try again'))}</div>`
+    : o.state === 'empty' ? `<div class="fb fb--state"><div class="fb__empty"><b>Nothing on the shelf for Session ${QB.next.n}.</b>
+        <span>Cards come from Prep and the wiki (&ldquo;Add to the shelf&rdquo;), or from Find.</span>
+        <div class="row-wrap">${b('Copy from another session&hellip;')}${b(`${ic('add')} Add a card`, { ghost: true })}</div></div></div>`
+    : o.scene === 'kettle' ? `<div class="fb fb--state"><div class="fb__empty"><b>Nothing in Kettlebridge yet.</b>
+        <span>It was made in prep for later tonight.</span><div class="row-wrap">${b(`${ic('add')} Add a card to it`)}</div></div></div>`
+    : board(o.scene, o);
   return `<div class="tm tablemode">
     ${tmBar(o)}
     <div class="tm__body"><div class="tm__grid">
       <div>
-        <div class="coldopen"><span class="label">${ic('recap')} Previously on</span>
-          <p style="margin: 0">They came out of the Drowned Halls onto a shore none of them knew, with a ledger that should
-            not exist and ninety miles they cannot account for.</p>
-          <button type="button" class="btn btn--ghost btn--sm coldopen__x" aria-label="Hide for this session">${ic('close')}</button></div>
-        ${spotlight()}
-        <div class="sec__head" style="margin-top: var(--sp-5)"><h2>${ic('shelf')} Shelf</h2>
-          <span class="faint">${CARDS.length} cards &middot; ${CARDS.filter(c => c.on).length} on the table</span><span class="grow"></span>
-          <button type="button" class="btn btn--sm">${ic('add')} Add a card</button></div>
-        ${sceneBar(o.scene)}
-        ${board(o.scene)}
+        ${o.cold === false ? '' : coldOpen(o.coldOpt)}
+        ${o.posErr ? `<div style="margin-bottom: var(--sp-3)">${warn('Where you put Blackfen adder did not save', 'It stays where you left it on this screen. Reloading before this saves would put it back.', b('Try again'))}</div>` : ''}
+        ${spotlight(o.spotOpt)}
+        ${shelfHead({ count: o.state === 'empty' ? 0 : null, menu: o.menu })}
+        ${o.state === 'empty' || o.state === 'loading' || o.state === 'error' ? '' : sceneBar(o.scene, o.sb)}
+        ${body}
       </div>
       <aside class="stack">
-        <div class="shown"><span class="label">${ic('reveal')} Shown to the table</span>
-          <ul class="shown__list">${CARDS.filter(c => c.on).map(c => `<li><span>${esc(c.t)}</span>
-            <span class="faint">Players${o.discord === false ? '' : ' &middot; Discord'}</span>
-            <button type="button" class="linkish">Take it back</button></li>`).join('')}</ul></div>
-        <div><span class="label">${ic('note')} Quick note</span>
-          <textarea class="note" aria-label="Quick note">Ossian is going to try to buy the ferryman. Let him.</textarea>
-          <div class="row" style="margin-top: var(--sp-2)"><button type="button" class="btn btn--sm">Save at 1:42:17</button></div></div>
+        ${o.preview ? preview(o.preview) : ''}
+        ${shownStrip(o.shown)}
+        ${quickNote()}
         <button type="button" class="btn btn--block">${ic('safety')} Flag something quietly</button>
       </aside>
     </div></div>
   </div>`;
 }
 
-/* D36. The targets are what this campaign can actually reach. */
+/* ── D53 · Find: one search, three kinds of result ───────────────────── */
+function palette(o) {
+  o = o || {};
+  const q = o.q || '';
+  const row = (t, badge, meta, on) => `<li class="pal__row${on ? ' is-on' : ''}"><span class="pal__t">${t}</span><span class="pal__badge">${badge}</span>${meta ? `<span class="pal__meta">${meta}</span>` : ''}</li>`;
+  let body;
+  if (!q) {
+    body = `<div class="pal__group"><span class="label">On the shelf</span><ul class="pal__list">${CARDS.map((c, i) => row(esc(c.t), 'Card', `${c.k} &middot; ${i + 1}`, i === 0)).join('')}</ul></div>`;
+  } else if (o.none) {
+    body = `<p class="pal__none">No matches for &ldquo;${esc(q)}&rdquo; on the shelf, in the wiki or in the rules.</p>`;
+  } else {
+    body = `<div class="pal__group"><span class="label">On the shelf</span><ul class="pal__list">${row('Blackfen adder', 'Card', 'Creature &middot; 4', true)}</ul></div>
+      <div class="pal__group"><span class="label">In the wiki</span><ul class="pal__list">${row('Blackfen adder', 'Creature', 'A small amphibious snake of the Sallow marsh.')}${row('Blackfen antidote', 'Thing', 'Two doses, carried by Ossian.')}</ul></div>
+      <div class="pal__group"><span class="label">In the rules</span><ul class="pal__list">${row('Marsh viper', 'Creature 2', 'Pathfinder Bestiary')}${row('Poison', 'Rule', 'Afflictions, stages and saves')}</ul></div>`;
+  }
+  return `<div class="pal" role="dialog" aria-label="Find">
+    <div class="pal__box">${ic('search')}<input class="field" value="${esc(q)}" placeholder="A card, a wiki page or a rule…" aria-label="Find"></div>
+    ${body}
+    <p class="pal__foot">&uarr;&darr; to move &middot; Enter to open &middot; Esc to close</p>
+  </div>`;
+}
+/* The result, as a card beside the table: an article with its stat block, or
+   a rules entry. Spotlight, show the table, or keep it on the shelf. */
+function preview(kind) {
+  const G = { view: 'gm', compact: true, idPrefix: 'pv-' };
+  const head = label => `<div class="peek__head"><span class="label">${label}</span><span class="grow"></span>${b(ic('close'), { ghost: true, label: 'Close' })}</div>`;
+  const acts = added => `<div class="row-wrap">${b(`${ic('spotlight')} Spotlight`)}${b(`${ic('reveal')} Show the table`)}${added ? `<span class="save">${ic('good')} On the shelf</span>` : b(`${ic('add')} Add to the shelf`)}</div>`;
+  if (kind === 'rule') return `<section class="peek">${head('From the rules')}<div class="qbw" data-qbw-view="gm">${W.card('rule:rule-marsh-viper', G)}</div>${acts(true)}
+    <p class="faint" style="margin: 0; font-size: var(--step--1)">Added as a card. Show it and the players see only its name and what you write for them.</p></section>`;
+  return `<section class="peek">${head('From the wiki')}${W.articleHead('blackfen-adder', Object.assign({ level: 3 }, G))}<div class="peek__sb">${W.statBlock('blackfen-adder', G)}</div>${acts(false)}</section>`;
+}
+
+/* D36. The targets are what this campaign can actually reach -- now all three,
+   with the shared screen paired. And its states: showing, and the one error
+   that stays in the modal because it can be fixed there (TB-049, TB-050). */
 function revealModal(o) {
   o = o || {};
   return `<div class="panelbed panelbed--pad tmbed"><div class="modal modal--wide tm-modal">
     <h3>${ic('reveal')} Show Odile Marsh to the table</h3>
     <div class="form__row"><label class="form__lab" for="rv">What they see</label>
-      <textarea class="field" id="rv" rows="3">A Tidewatch surveyor in a good coat, with a ledger under her arm and a pencil she never puts down.</textarea>
-      <div class="form__hint">Only this. Her motives, her stat block and your notes stay on your side.</div></div>
+      <textarea class="field" id="rv" rows="3">${o.blank ? '' : 'A Tidewatch surveyor in a good coat, with a ledger under her arm and a pencil she never puts down.'}</textarea>
+      ${o.err422 ? `<div class="form__hint">${ic('warning')} <b>There is nothing here for the players yet.</b> Write what they see, and it is shown instead of her card.</div>`
+        : `<div class="form__hint">Only this. Her motives, her stat block and your notes stay on your side.</div>`}</div>
     <fieldset class="choices" style="margin-top: var(--sp-3)">
       <legend class="form__lab">Show it on</legend>
       <label class="choice choice--on"><input type="checkbox" checked><span class="choice__body"><span class="choice__t">Players&rsquo; screens</span><span class="choice__d">Everyone with Quest Board open at the table.</span></span></label>
       ${o.discord ? `<label class="choice choice--on"><input type="checkbox" checked><span class="choice__body"><span class="choice__t">Discord</span><span class="choice__d">Posted in #amberwake.</span></span></label>` : ''}
-      ${o.screen ? `<label class="choice"><input type="checkbox"><span class="choice__body"><span class="choice__t">The shared screen</span><span class="choice__d">The TV, paired 40 minutes ago.</span></span></label>` : ''}
+      ${o.screen ? `<label class="choice choice--on"><input type="checkbox" checked><span class="choice__body"><span class="choice__t">The shared screen</span><span class="choice__d">The TV, paired 40 minutes ago.</span></span></label>` : ''}
     </fieldset>
-    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
-      <button type="button" class="btn btn--primary">Show it</button></div>
+    <div class="modal__acts"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>Cancel</button>
+      ${o.busy ? `<button type="button" class="btn btn--primary" disabled><span class="spin" aria-hidden="true"></span> Showing&hellip;</button>` : `<button type="button" class="btn btn--primary">Show it</button>`}</div>
   </div></div>`;
 }
 
-/* D33 / IS-318: rename is now an operation. Under the tag it was retyping a
-   word on every card and living with two scenes in the bar while you did. */
+/* D33 / IS-318: rename is now an operation. */
 function scenesPanel() {
   return `<div class="panelbed panelbed--pad"><div class="modal modal--wide">
     <h3>Scenes in this campaign</h3>
     <p style="margin: 0" class="muted">A scene lasts beyond tonight. The docks are the docks next month too.</p>
     <ul class="scn">
-      ${SCENES.map((s, i) => `<li class="scn__row">
+      ${SCENES.map(s => `<li class="scn__row">
         <div class="scn__main"><input class="field" value="${esc(s.name)}" aria-label="Scene name">
           <span class="scn__meta">${s.n === 0 ? 'Empty &mdash; made in prep' : `${s.n} card${s.n === 1 ? '' : 's'} tonight`}
             &middot; ${s.map ? `${ic('map')} Paired with <b>${esc(s.map)}</b>` : `<button type="button" class="linkish">Pair a Foundry map</button>`}</span></div>
@@ -450,16 +624,97 @@ function scenesPanel() {
   </div></div>`;
 }
 
+/* ── What a card says, by what it is (TB-087 to TB-096) ──────────────── */
+/* Each generator's output keeps its shape on the card: a rumour list stays a
+   list with its truth marked, a table stays rolls and results. */
+const truth = t => `<span class="truth truth--${t}">${t}</span>`;
+function fcard(t, kind, src, inner, o) {
+  o = o || {};
+  return `<div class="tc fc${o.open ? ' fc--open' : ''}">
+    <span class="tc__head"><span class="tc__title${t ? '' : ' faint'}">${t || 'Untitled'}</span></span>
+    ${inner}
+    ${o.more ? `<button type="button" class="linkish fc__more">${o.open ? 'Show less' : 'Show more'}</button>` : ''}
+    ${o.notes ? `<label class="spot__notes"><span class="label">${ic('note')} Tonight&rsquo;s notes</span><textarea class="note" rows="2">${esc(o.notes)}</textarea></label>` : ''}
+    <span class="tc__foot"><span class="tag">${kind}</span><span class="tc__src tc__src--${src}">${SRC[src]}</span></span></div>`;
+}
+const CARD_FORMATS = [
+  ['An NPC, at a glance', 'The glance face (TB-026): a lead, three facts, a voice cue. No secret.',
+    fcard('Odile Marsh <span class="tc__pron">she/her</span>', 'NPC', 'gen', odileGlance, { more: true })],
+  ['The same NPC, opened', 'Show more gives the whole text, secret included (TB-095, TB-029), and her notes for tonight.',
+    fcard('Odile Marsh <span class="tc__pron">she/her</span>', 'NPC', 'gen', `<div class="fc__body"><p><b>she/her</b> &middot; Tidewatch surveyor</p><p><b>Wants</b> the ledger back before anyone reads page nine.</p>
+      <p class="fc__secret"><b>Secret</b> She stamped the split-key herself, three weeks early, on the Company&rsquo;s orders.</p><p><b>Voice</b> Clipped, polite, always a question back.</p></div>`, { more: true, open: true, notes: 'She lied about the date on the warrant.' })],
+  ['Rumours', 'Each with its truth, in a word as well as a colour (TB-090).',
+    fcard('What Lowmoor is saying', 'Rumours', 'gen', `<ul class="fc__list"><li>The ferry has been running empty at night. ${truth('true')}</li><li>The Tidewatch bought the assay office. ${truth('distorted')}</li><li>The heron is somebody&rsquo;s familiar. ${truth('false')}</li></ul>`)],
+  ['A random table', 'Roll and result, as rows (TB-091).',
+    fcard('Fog on the coast road', 'Random table', 'gen', `<table class="tbl fc__tbl"><tbody><tr><td>1</td><td>A bell, closer than it should be</td></tr><tr><td>2</td><td>Footprints that stop mid-stride</td></tr><tr><td>3</td><td>Someone calling Ossian&rsquo;s name</td></tr><tr><td>4</td><td>Nothing, for a long time</td></tr></tbody></table>`)],
+  ['Loot', 'A line of flavour, then each thing with how many and what it is worth (TB-092).',
+    fcard('The camp&rsquo;s strongbox', 'Loot', 'gen', `<p class="fc__flavour">Wet, locked, and lighter than it looks.</p><ul class="fc__list"><li>Silver pieces &times; 1,250 <span class="faint">&middot; 1,250 sp</span></li><li>Blackfen antidote &times; 2 <span class="faint">&middot; 90 sp</span></li><li>Brass split-key &times; 1 <span class="faint">&middot; ?</span></li></ul>`)],
+  ['Voice cues', 'One per line (TB-093).',
+    fcard('How Tamsin Reed talks', 'Voice cues', 'gen', `<ul class="fc__list"><li>Never says the Company&rsquo;s name</li><li>Counts coins aloud, then refuses them</li><li>Ends every sentence looking at the water</li></ul>`)],
+  ['A prep sheet', 'The plan&rsquo;s five parts, as the sheet has them (TB-094).',
+    fcard('Session 14 &mdash; the plan', 'Prep', 'gen', `<div class="fc__body fc__plan"><p><b>Strong start</b> The ferry is waiting, and it is already loaded.</p><p><b>Scenes</b> 1 The coast road &middot; 2 The ferry &middot; 3 Kettlebridge</p><p><b>Secrets</b> The warrant is dated in the future.</p><p><b>NPCs</b> Odile Marsh (she knows Bastian) &middot; Tamsin Reed</p><p><b>Loose ends</b> Where Sister Quill has been</p></div>`, { more: true })],
+  ['Read-aloud', 'A one-line version above the paragraph (TB-089).',
+    fcard('The assay yard', 'Read-aloud', 'gen', `<p class="fc__flavour">Hot metal, wet stone, and a clerk who remembers faces.</p><p class="fc__read">The yard smells of quenched iron. Every ingot on the long bench carries the same half-mark as your scrap of paper &mdash; and the clerk at the end of it has stopped writing.</p>`)],
+  ['Flavour only', 'Just the line (TB-096).', fcard('A smell of tar', 'Flavour', 'gen', `<p class="fc__flavour">Somewhere upwind, somebody is caulking a boat at night.</p>`)],
+  ['From the wiki', 'A wiki card shows the page&rsquo;s summary, not a generator&rsquo;s text (TB-088).', fcard('Kettlebridge', 'Place', 'wiki', `<span class="tc__line">A river town that weighs what the coast digs up.</span>`)],
+  ['A note', 'Written on the shelf itself.', fcard('Ask about the heron', 'Note', 'note', `<span class="tc__line">Ines has asked twice. It is a heron.</span>`)],
+  ['No title', 'Untitled, rather than an empty header (TB-087).', fcard('', 'Note', 'note', `<span class="tc__line">Twelve landings, none of them named.</span>`)],
+];
+
+/* The card's menu: its scene, a new scene, and taking it off the shelf
+   (TB-017, TB-033). Removing is immediate, with an undo (D12). */
+function cardMenu(o) {
+  o = o || {};
+  const c = CARDS[3];
+  return `<div class="tc fc" style="max-width: 20rem">
+    <span class="tc__top"><span class="fb__n">4</span><span class="grow"></span>${cardCtl(c, 3).replace('aria-label="More">', 'aria-label="More" aria-pressed="true">')}</span>
+    <span class="tc__title">${esc(c.t)}</span>
+    <span class="tc__line">${esc(c.l)}</span></div>
+    <div class="menu menu--manage tm-menu" role="menu" style="margin-left: 0">
+      <span class="menu__lab">Scene</span>
+      <ul class="menu__list">${SCENES.map(s => `<li><button type="button" role="menuitemradio" aria-checked="${s.id === 'ferry'}">${s.id === 'ferry' ? '&check; ' : ''}${esc(s.name)}</button></li>`).join('')}
+        <li><button type="button" role="menuitemradio" aria-checked="false">No scene</button></li>
+        <li>${o.newScene ? `<span class="menu__input"><input class="field" value="The assay yard" aria-label="New scene name"></span>` : `<button type="button" role="menuitem">+ New scene&hellip;</button>`}</li></ul>
+      <ul class="menu__list menu__list--last"><li><button type="button" role="menuitem" class="menu__danger">Take it off the shelf</button></li></ul></div>`;
+}
+
+/* D37: the board as a canvas. Scrolled to the middle, cards off both sides;
+   dragged past the edge, the board grows; and the whole-board overview. */
+function canvasBoard(o) {
+  o = o || {};
+  const wide = CARDS.concat([
+    { t: 'Kettlebridge assay yard', k: 'Place', l: 'Hot metal, wet stone, and a clerk who remembers faces.', x: 108, y: 6, w: 30, s: 'kettle', on: false },
+    { t: 'The assayer’s clerk', k: 'NPC', l: 'Knows the split-key mark. Knows who stamped it.', x: 112, y: 52, w: 30, s: 'kettle', on: false },
+  ]);
+  const shift = o.middle ? -19 : 0;
+  const cards = wide.map((c, i) => `<div class="fb__card tc ${c.on ? 'tc--on' : ''}${o.drag && i === 6 ? ' fb__card--drag' : ''}"
+        style="left: ${(c.x + (o.drag && i === 6 ? 44 : 0)) * 0.62 + shift}%; top: ${c.y}%; width: ${c.w * 0.62}%">
+      <span class="fb__grip" aria-hidden="true"></span>
+      <span class="tc__title">${esc(c.t)}</span><span class="tc__line">${esc(c.l)}</span>
+      <span class="tc__foot"><span class="tag ${c.on ? 'tag--on' : ''}">${c.k}</span><span class="grow"></span><span class="fb__n">${i + 1}</span></span>
+    </div>`).join('');
+  if (o.overview) return `<div class="cv cv--overview">
+      <div class="fb fb--overview">${wide.map((c, i) => `<div class="fb__card tc" style="left: ${c.x * 0.62 * 0.62}%; top: ${c.y}%; width: ${c.w * 0.62 * 0.62}%"><span class="tc__title">${esc(c.t)}</span></div>`).join('')}
+        <span class="cv__view" aria-label="What fits on this screen"></span></div>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back to 1:1', { primary: true })}<span class="faint" style="font-size: var(--step--1)">Click anywhere on the board to go there.</span></div></div>`;
+  return `<div class="cv">
+    <div class="cv__scroll"><div class="fb fb--wide${o.drag ? ' fb--grow' : ''}">${cards}</div></div>
+    ${o.middle ? `<span class="cv__edge cv__edge--left" aria-label="2 cards further left">${ic('back')} 2 cards</span>` : ''}
+    ${o.drag ? '' : `<span class="cv__edge" aria-label="2 cards further right">2 cards ${ic('back')}</span>`}
+    <div class="cv__bar" aria-hidden="true"><span class="cv__thumb"${o.middle ? ' style="margin-left: 19%"' : ''}></span></div>
+  </div>`;
+}
+
 /* ══ D34 · the GM on a phone ═════════════════════════════════════════════ */
-/* Not the board. The four things a GM does mid-session without a desk: move the
-   spotlight, show something, keep the recording running, and wind up at the
-   end. The board is reachable on a desktop and deliberately not here. */
+/* Not the board. The four things a GM does mid-session without a desk. The
+   stage has ‹ and › for what the keyboard's arrows do on a desktop, and the
+   list's numbers are the number keys (IS-009). */
 function tableGMPhone(o) {
   o = o || {};
   const c = CARDS[SPOT];
   return `<div class="tm tablemode tmp">
     <div class="tm__bar">
-      <span class="rec">${ic('record')}Recording</span><span class="clock" style="font-size: var(--step-1)">1:42:17</span>
+      <span class="rec"><span class="recdot recdot--live" aria-hidden="true"></span>Recording</span><span class="clock" style="font-size: var(--step-1)">1:42:17</span>
       <div class="tm__meta"><b>Session ${QB.next.n}</b><span>4 of 5 here</span></div>
       <span class="grow"></span>
       <button type="button" class="btn btn--sm">${ic('leave')}<span class="vh">Leave the table</span></button>
@@ -467,14 +722,15 @@ function tableGMPhone(o) {
     <div class="tm__body">
       <div class="spot" style="padding: var(--sp-4)">
         <span class="label">${ic('spotlight')} Spotlight &middot; 1 of ${CARDS.length}</span>
-        <div class="spot__title" style="font-size: var(--step-2)">${esc(c.t)}</div>
+        <div class="spot__title" style="font-size: var(--step-2)">${esc(c.t)} <span class="tc__pron">${c.pron}</span></div>
         <p class="spot__line" style="font-size: var(--step-0)">${esc(c.l)}</p>
         <div class="row-wrap">
           <button type="button" class="btn btn--primary">${ic('reveal')} Show the table</button>
-          <button type="button" class="btn">${ic('spotlight')} Next</button>
+          <button type="button" class="btn" aria-label="Previous card">&lsaquo;</button>
+          <button type="button" class="btn" aria-label="Next card">&rsaquo;</button>
         </div>
       </div>
-      <div><span class="label">Tonight&rsquo;s cards</span>
+      <div><span class="label">Tonight&rsquo;s cards &middot; tap one to put it on stage</span>
         <ul class="plist">${CARDS.map((x, i) => `<li class="plist__row ${i === SPOT ? 'plist__row--on' : ''}">
           <span class="plist__n">${i + 1}</span><span class="plist__t">${esc(x.t)}</span>
           <span class="tag ${x.on ? 'tag--on' : ''}">${x.on ? 'Shown' : x.k}</span></li>`).join('')}</ul></div>
@@ -486,40 +742,52 @@ function tableGMPhone(o) {
   </div>`;
 }
 
+/* The keys, and what a phone does instead (IS-009, TB-043 to TB-046). */
+const KEYS = `<div class="tm-modal keys"><h3 style="margin: 0 0 var(--sp-3)">At the table, without the mouse</h3>
+  <table class="tbl keys__tbl"><thead><tr><th>Keyboard</th><th>Does</th><th>On a phone</th></tr></thead><tbody>
+    <tr><td><kbd class="kbd">1</kbd>&ndash;<kbd class="kbd">9</kbd></td><td>Put that card on stage</td><td>Tap it in the list</td></tr>
+    <tr><td><kbd class="kbd">&rarr;</kbd> <kbd class="kbd">]</kbd></td><td>Next card in the scene</td><td>&rsaquo;</td></tr>
+    <tr><td><kbd class="kbd">&larr;</kbd> <kbd class="kbd">[</kbd></td><td>Previous card</td><td>&lsaquo;</td></tr>
+    <tr><td><kbd class="kbd">Esc</kbd></td><td>Clear the stage</td><td>&times; on the stage</td></tr>
+    <tr><td><kbd class="kbd">Ctrl K</kbd></td><td>Find</td><td>&mdash;</td></tr></tbody></table></div>`;
+
 /* ══ TABLE-2 · the players' view ═════════════════════════════════════════ */
-/* Phone-primary, and Design A's model for the rest of the phone layout. Read
-   only, newest first. The stale banner keeps the last list on screen rather
-   than blanking it, so a dropped connection is never mistaken for "the GM has
-   not shown us anything". */
+/* Phone-primary. Read only, newest first. The cold open folds away and comes
+   back, rather than being dismissed (TB-098 to TB-101), and remembers that
+   separately from the GM's. */
 function tablePlayer(o) {
   o = o || {};
   const shown = o.empty ? [] : CARDS.filter(c => c.on).reverse();
+  const cold = o.cold === 'folded' ? `<button type="button" class="linkish coldfold">${ic('recap')} Previously on &mdash; show</button>`
+    : o.cold === 'err' ? `<div class="coldopen coldopen--err"><span class="label">${ic('recap')} Previously on</span><p style="margin: 0">${ic('warning')} Last session&rsquo;s recap would not load.</p><div>${b('Try again')}</div></div>`
+    : o.cold === 'open' ? `<div class="coldopen"><span class="label">${ic('recap')} Previously on</span><p style="margin: 0">They came out of the Drowned Halls onto a shore none of them knew, with a ledger that should not exist.</p>
+        <div>${b('Hide', { ghost: true })}</div></div>` : '';
+  let list;
+  if (o.state === 'loading') list = busy('Loading&hellip;');
+  else if (o.state === 'error') list = `<div class="stale stale--block">${ic('warning')} Could not reach Quest Board. Nothing has loaded yet &mdash; trying again.</div>`;
+  else list = shown.length
+    ? `<div class="stack">${shown.map((c, i) => `<article class="pc">
+        <span class="tag tag--on">${c.k} &middot; ${i === 0 ? '8:46 PM' : '8:32 PM'}</span>
+        <div class="pc__title">${esc(c.t)}</div>
+        <p class="pc__line" style="margin: 0">${esc(c.l)}</p></article>`).join('')}</div>`
+    : `<p class="faint" style="margin: 0">Nothing has been shown to the table yet. Anything your GM shows this session will appear here.</p>`;
   return `<div class="tm tablemode tmp">
     <div class="tm__bar">
-      <span class="rec">${ic('live')}</span>
+      <span class="rec"><span class="recdot recdot--live" aria-hidden="true"></span><span class="vh">Recording</span></span>
       <div class="tm__meta"><b>Session ${QB.next.n}</b><span>Dana is recording</span></div>
       <span class="grow"></span>
       <button type="button" class="btn btn--sm">${ic('leave')} Leave</button>
     </div>
     ${o.stale ? `<div class="stale">${ic('warning')} Connection lost &mdash; retrying. What you see is from 40 seconds ago.</div>` : ''}
     <div class="tm__body">
-      <div><div class="sec__head"><h2>On the table</h2><span class="faint">${shown.length} shown</span></div>
-        ${shown.length
-          ? `<div class="stack">${shown.map((c, i) => `<article class="pc">
-              <span class="tag tag--on">${c.k} &middot; ${i === 0 ? 'just now' : '14 min ago'}</span>
-              <div class="pc__title">${esc(c.t)}</div>
-              <p class="pc__line" style="margin: 0">${esc(c.l)}</p></article>`).join('')}</div>`
-          : `<p class="faint" style="margin: 0">Nothing has been shown to the table yet.</p>`}
-      </div>
+      ${cold}
+      <div><div class="sec__head"><h2>On the table</h2>${o.state ? '' : `<span class="faint">${shown.length} shown</span>`}</div>${list}</div>
       <button type="button" class="btn btn--block">${ic('safety')} Flag something quietly</button>
     </div>
   </div>`;
 }
 
 /* ══ TABLE-3 · the shared screen ═════════════════════════════════════════ */
-/* A TV or a tablet on the table, readable from two or three metres, with no
-   controls of its own -- driven from the GM's device and paired with a short
-   code typed there. D7 rules out voice and video; this is only a screen. */
 function sharedScreen(state) {
   if (state === 'pairing') {
     return `<div class="ss ss--pairing"><div class="ss__inner">
@@ -544,58 +812,69 @@ function sharedScreen(state) {
 }
 
 /* ══ TABLE-4 · recording, on the session page ════════════════════════════ */
-/* D35 keeps the full panel here, where there is room for it: who is being
-   captured, who is present but silent, and the timeline warning. Table mode
-   gets start and stop. D10 gates both to confirmed or in progress. */
+/* D35 keeps the full panel here. D10 gates it to confirmed or in progress.
+   The indicator is a dot and a word, never the dot alone (SE-030, IS-295). */
 function recPanel(o) {
   o = o || {};
-  const live = o.state !== 'idle';
+  const st = o.state || 'live';
+  const live = st === 'live' || st === 'stale' || st === 'nobody';
   const who = [
     { n: 'Dana', c: 'captured', t: '41m of speech' }, { n: 'Priya', c: 'captured', t: '28m of speech' },
     { n: 'Marcus', c: 'captured', t: '19m of speech', lag: o.lag }, { n: 'Tomás', c: 'captured', t: '33m of speech' },
     { n: 'Ines', c: 'present', t: 'in the channel, nothing heard yet' },
   ];
+  const head = st === 'unknown'
+    ? `<span class="rec rec--unknown"><span class="recdot" aria-hidden="true"></span>Status unknown</span>`
+    : live ? `<span class="rec"><span class="recdot recdot--live" aria-hidden="true"></span>Recording</span><span class="clock" style="font-size: var(--step-1)">${st === 'nobody' ? '0:00:41' : '1:42:17'}</span>`
+    : `<span class="rec rec--idle"><span class="recdot" aria-hidden="true"></span>Not recording</span>`;
+  const blocked = o.noDiscord || o.other;
+  const src = o.source ? `<fieldset class="choices recp__src"><legend class="form__lab">Record from</legend>
+      ${[['discord', 'Discord voice', o.noDiscord ? 'No Discord server is set up for this campaign.' : 'The bot joins your voice channel and keeps each speaker apart.'],
+        ['mic', 'This device’s microphone', 'One microphone for the room. Voices are told apart afterwards, and you name them in the review.'],
+        ['file', 'A recording you already have', 'Upload a file recorded somewhere else &mdash; .mp3, .m4a or .wav.']]
+        .map(([k, t, d]) => `<label class="choice${(o.source === k) ? ' choice--on' : ''}${k === 'discord' && o.noDiscord ? ' choice--off' : ''}"><input type="radio" name="src-${o.id || 'a'}"${o.source === k ? ' checked' : ''}${k === 'discord' && o.noDiscord ? ' disabled' : ''}><span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span></label>`).join('')}</fieldset>` : '';
+  const startLabel = o.source === 'file' ? `${ic('add')} Choose a file&hellip;` : `${ic('record')} Start recording`;
+  const doc = `<div class="recp">
+      <div class="recp__head">${head}<span class="grow"></span>
+        ${live ? b(`${ic('record')} Stop`, { stop: true })
+          : st === 'unknown' ? b(`${ic('record')} Start recording`, { primary: true, disabled: true })
+          : b(startLabel, { primary: true, disabled: blocked && o.source !== 'mic' && o.source !== 'file' || o.credits })}
+      </div>
+      ${st === 'unknown' ? `<p class="form__hint" style="margin: 0">Nothing has been heard from the recorder yet. This clears as soon as it answers.</p>` : ''}
+      ${st === 'stale' ? warn('Connection lost &mdash; retrying', 'Showing the last reading, from 2 minutes ago. This page lost touch with the recorder; stopping it here may not work until it is back.') : ''}
+      ${o.actionErr ? warn('Recording did not start', 'The bot did not answer within 20 seconds. Nothing is being recorded.', b('Try again')) : ''}
+      ${src}
+      ${st === 'idle' && !blocked && !o.credits && !o.actionErr && o.source !== 'file' && o.source !== 'mic' ? `<p class="form__hint" style="margin: 0">${ic('warning')} Join a voice channel in Discord first; the bot follows you in.</p>` : ''}
+      ${o.noDiscord && !o.source ? `<p class="form__hint" style="margin: 0">${ic('warning')} <b>No Discord server is set up for this campaign.</b> The bot lives there.</p>` : ''}
+      ${o.other ? warn('Already recording Hollow &amp; Ash', 'The bot is in another voice channel in this server, for Tomás’s campaign. It can only record one at a time.') : ''}
+      ${o.credits ? `<p class="form__hint" style="margin: 0">${ic('warning')} <b>This campaign is out of AI credits.</b> Dana, who owns it, can add more under Plan &amp; billing.</p>` : ''}
+      ${o.lag ? warn('Marcus’s track is falling behind', 'About 40 seconds behind the others and not catching up. The recording is still good; his lines may land late in the transcript.') : ''}
+      ${st === 'nobody' ? `<p class="muted" style="margin: 0">No audio captured yet &mdash; waiting for speakers.</p>` : ''}
+      ${live && st !== 'nobody' ? `<ul class="recp__who">${who.map(w => `<li class="${w.c === 'present' ? 'recp__quiet' : ''}">
+        ${disc(w.n[0], w.c === 'present' ? 'who__disc--off' : '', { name: w.n, player: w.n })}
+        <span class="recp__n">${esc(w.n)}${w.lag ? ` <span class="chip chip--warn">behind</span>` : ''}</span>
+        <span class="list__end">${w.c === 'captured' ? `${dot('yes')}${esc(w.t)}` : `${dot('none')}${esc(w.t)}`}</span></li>`).join('')}</ul>` : ''}
+      <label class="tog" style="border-top: 1px solid var(--rule)"><span class="tog__body"><b>End the session when I stop</b>
+        <span class="form__hint">Marks it played and starts the transcript.</span></span>
+        <button type="button" class="tog__sw" aria-pressed="true" aria-label="End the session when I stop"></button></label>
+    </div>`;
+  if (o.bare) return doc;
   return `<div class="doc">
     <span class="label">Session ${QB.next.n}</span>
     <div class="spread" style="align-items: flex-start"><h1>Session ${QB.next.n}</h1>
-      <span class="chip ${live ? 'chip--live' : ''}">${live ? `${dot('live')} In progress` : 'Confirmed'}</span></div>
-    <section class="sec sec--first" id="recording">
-      <h2>${ic('record')} Recording</h2>
-      <div class="recp">
-        <div class="recp__head">
-          ${live ? `<span class="rec">${ic('record')}Recording</span><span class="clock" style="font-size: var(--step-1)">1:42:17</span>`
-                 : `<span class="chip">Not recording</span>`}
-          <span class="grow"></span>
-          ${live ? `<button type="button" class="btn btn--stop btn--sm">${ic('record')} Stop</button>`
-                 : `<button type="button" class="btn btn--primary btn--sm" ${o.blocked ? 'disabled style="opacity: .5"' : ''}>${ic('record')} Start recording</button>`}
-        </div>
-        ${o.blocked ? `<p class="form__hint">${ic('warning')} <b>The bot is not in a voice channel.</b> Join one in Discord and it will follow you.</p>` : ''}
-        ${o.other ? `<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">Already recording Hollow &amp; Ash</span>
-          <span class="banner__d">The bot is in another voice channel in this server for Tomás&rsquo;s campaign. It can only record one at a time.</span></span></div>` : ''}
-        ${o.lag ? `<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">Marcus&rsquo;s track is falling behind</span>
-          <span class="banner__d">About 40 seconds behind the others and not catching up. The recording is still good; his lines may land late in the transcript.</span></span></div>` : ''}
-        ${live ? `<ul class="recp__who">${who.map(w => `<li class="${w.c === 'present' ? 'recp__quiet' : ''}">
-          ${disc(w.n[0], w.c === 'present' ? 'who__disc--off' : '', { name: w.n, player: w.n })}
-          <span class="recp__n">${esc(w.n)}${w.lag ? ` <span class="chip chip--warn">behind</span>` : ''}</span>
-          <span class="list__end">${w.c === 'captured' ? `${dot('yes')}${esc(w.t)}` : `${dot('none')}${esc(w.t)}`}</span></li>`).join('')}</ul>` : ''}
-        <label class="tog" style="border-top: 1px solid var(--rule)"><span class="tog__body"><b>End the session when I stop</b>
-          <span class="form__hint">Marks it played and starts the transcript.</span></span>
-          <button type="button" class="tog__sw" aria-pressed="true" aria-label="End the session when I stop"></button></label>
-      </div>
-    </section>
+      <span class="chip ${live ? 'chip--live' : 'chip--on'}">${live ? 'Being played now' : 'Confirmed'}</span></div>
+    <section class="sec sec--first" id="recording"><h2>${ic('record')} Recording</h2>${doc}</section>
   </div>`;
 }
+const recBed = o => `<div class="panelbed panelbed--pad">${recPanel(Object.assign({ bare: true }, o))}</div>`;
 
 /* ══ TABLE-5 · the sweep ═════════════════════════════════════════════════ */
-/* The end-of-session decision for every card touched tonight: keep it in the
-   wiki, carry it to next time, or let it go. D34 brings it to the phone -- it
-   was desktop-only purely because its button was one of the six hidden. */
 function sweep(o) {
   o = o || {};
-  const rows = [
+  const rows = o.empty ? [] : [
     { t: 'Odile Marsh', k: 'NPC', out: 'promoted' },
     { t: 'The coast road', k: 'Place', out: 'carried' },
-    { t: 'Surveyor’s warrant', k: 'Handout', out: null },
+    { t: 'Surveyor’s warrant', k: 'Handout', out: o.err ? 'err' : null },
     { t: 'Blackfen adder', k: 'Creature', out: 'busy' },
     { t: 'The ledger’s map', k: 'Handout', out: 'discarded' },
   ];
@@ -604,11 +883,13 @@ function sweep(o) {
     carried: `<span class="sw__done">${ic('good')} Carried to Session 15</span>`,
     discarded: `<span class="sw__done faint">Let go</span>`,
     busy: `<span class="sw__done faint"><span class="spin" aria-hidden="true"></span> Writing the draft&hellip;</span>`,
+    err: `<span class="sw__done">${ic('warning')} There is already a wiki page called Surveyor&rsquo;s warrant. <button type="button" class="linkish">Open it</button> ${b('Next time', { ghost: true })}</span>`,
   };
   return `<div class="${o.phone ? '' : 'panelbed panelbed--pad'}"><div class="sw ${o.phone ? 'sw--phone' : ''}">
     <div class="spread"><h3 style="margin: 0">${ic('prep')} What to keep from tonight</h3>
       <button type="button" class="btn btn--primary btn--sm">Done</button></div>
-    <p class="muted" style="margin: var(--sp-2) 0 var(--sp-4)">Every card you touched. Keep it in the wiki, bring it back
+    ${o.pageErr ? `<div style="margin-top: var(--sp-3)">${warn('The wiki could not be reached', 'Nothing was changed. The cards are all still here.', b('Try again'))}</div>` : ''}
+    ${o.empty ? `<p class="muted" style="margin: var(--sp-3) 0 0">Nothing on the shelf tonight.</p>` : `<p class="muted" style="margin: var(--sp-2) 0 var(--sp-4)">Every card you touched. Keep it in the wiki, bring it back
       next time, or let it go.</p>
     <ul class="sw__list">${rows.map(r => `<li class="sw__row">
       <div class="sw__main"><b>${esc(r.t)}</b><span class="faint">${r.k}</span></div>
@@ -616,129 +897,208 @@ function sweep(o) {
         <button type="button" class="btn btn--sm">Keep in the wiki</button>
         <button type="button" class="btn btn--sm">Next time</button>
         <button type="button" class="btn btn--ghost btn--sm">Let it go</button>`}</div>
-    </li>`).join('')}</ul>
+    </li>`).join('')}</ul>`}
   </div></div>`;
 }
 
 /* ══ sections ════════════════════════════════════════════════════════════ */
+const TF = (o, cls) => tableFrame(tableGM(o));
 SECTIONS.push(`<section class="screen" id="t1">
   <div class="screen__head"><span class="sid">TABLE-1</span><h2>The GM&rsquo;s shelf</h2></div>
-  <p class="screen__cap">101 features &mdash; the largest surface in the catalogue. The spotlight, the shelf of cards,
-    what has been shown to the table, a quick note, and the flag. Recording is in the bar now (D35) rather than a
-    link away on another page.</p>
+  <p class="screen__cap">The largest surface in the catalogue. The spotlight, the shelf of cards, what has been shown
+    to the table, a quick note, and the flag. Recording is in the bar (D35) rather than a link away on another page.</p>
 
   <div class="ask">
     <p><b>D37: freeform, confirmed &mdash; and the board is a canvas that may be wider than the screen.</b>
       <code>look.html</code> drew the shelf as a reflowing grid; the product is a board the GM arranges, and #235 made
-      that arrangement sacred. Scrolling sideways across it is an officially supported way to get more room, so a GM
-      who preps on a wide monitor and plays on a laptop scrolls to a card rather than dragging it into view.</p>
+      that arrangement sacred.</p>
   </div>
 
   <div class="grid grid--wide">
-    ${shot('Session 14, an hour and forty-two minutes in', 'Five cards where Dana left them. The spotlight card is ringed; the two on the table say so in words as well as in their border.',
-      tableFrame(tableGM({})), 'shot--page shot--table')}
+    ${shot('Session 14, an hour and forty-two minutes in', 'Every card carries its own controls &mdash; spotlight, show the table, pin, and a menu &mdash; always there, because a tablet has no hover. Odile shows her glance face. The stage has its own notes and ‹ › ×. The quick note is stamped with the recording time (D54).',
+      TF({}), 'shot--page shot--table')}
   </div>
 
-  <h3 style="margin-top: var(--sp-6)">Prepped on a wide screen, played on a narrow one</h3>
-  <p class="screen__cap">Positions are pixels from the board&rsquo;s own corner, so they mean the same on every
-    screen. What changes is how much of the canvas fits. The board scrolls <b>within itself</b> &mdash; the bar, the
-    spotlight and the aside stay put &mdash; and the two Kettlebridge cards Dana laid out on her desk monitor are
-    <b>counted at the edge</b> rather than silently out of sight (IS-326). Nothing moves, and nothing shrinks.</p>
+  <h3>Find, and the preview beside the table (D53)</h3>
+  <p class="screen__cap"><b>One search.</b> Tonight&rsquo;s cards, the wiki and the game&rsquo;s rules, in that order;
+    a result opens as a card in the side panel, where it can go on stage, be shown, or be kept on the shelf.</p>
+  <div class="grid">
+    ${shot('Nothing typed yet', 'Tonight&rsquo;s cards, straight away, with their numbers (TB-072).', tbed(palette({})))}
+    ${shot('&ldquo;blackfen&rdquo;', 'Three sections, each row badged with what it is; the first is highlighted, and the arrows move it (TB-073 to TB-078, IS-173).', tbed(palette({ q: 'blackfen' })))}
+    ${shot('No matches', '', tbed(palette({ q: 'harbourmaster', none: true })))}
+  </div>
   <div class="grid grid--wide">
-    ${shot('The same board, on a laptop', 'Seven cards; five fit. The marker at the right edge says there are two more, and which way.',
-      `<div class="tmbed tablemode" style="padding: var(--sp-4)">${canvasBoard()}</div>`)}
+    ${shot('A wiki page opened beside the table', 'The adder&rsquo;s own stat block, without leaving the table (IS-023).',
+      TF({ preview: 'wiki', cold: false }), 'shot--page shot--table')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A rules entry, put on the shelf', 'IS-177: it becomes a card like any other. Shown to the table, it goes through the same reveal &mdash; players see what you write for them.', tbed(preview('rule')))}
+    ${shot('The card it became', 'On the board with the others, saying where it came from.', tbed(fcard('Marsh viper', 'Creature', 'rules', `<span class="tc__line">A patient ambush snake of reed-beds and shallow water, with a venom that slows.</span>`)))}
   </div>
 
-  <h3 style="margin-top: var(--sp-6)">Showing something to the table</h3>
-  <p class="screen__cap"><b>D36: a target appears only when it can work.</b> Today the modal always offers Discord
-    (<code>TB-048</code> is a hardcoded pair), so a campaign with no Discord gets a checkbox that does nothing.</p>
+  <h3>What a card says, by what it is</h3>
+  <p class="screen__cap">Every card says where it came from &mdash; the wiki, a generator, or a note on the shelf
+    (TB-024) &mdash; and keeps the shape of what made it.</p>
+  <div class="grid">
+    ${CARD_FORMATS.map(([cap, note, html]) => shot(cap, note, tbed(html))).join('')}
+  </div>
+
+  <h3>A card&rsquo;s menu, and moving it</h3>
+  <div class="grid">
+    ${shot('Its menu', 'The scene it is in, a new one, or off the shelf. Taking it off is immediate, with an undo (D12).', tbed(cardMenu()))}
+    ${shot('A new scene, from the card', 'Typed in place. Enter makes it; Escape cancels (TB-017).', tbed(cardMenu({ newScene: true })))}
+    ${shot('Taken off', 'The undo, where it happened.', tbed(quiet('Blackfen adder is off the shelf', '', b('Undo'))))}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Being moved, and resized', 'Picked up, it lifts and leaves its outline behind (TB-020); the corner grip resizes, down to a minimum (TB-021). A card just added from Prep takes the next free spot rather than stacking in the corner (TB-019).',
+      tbed(board(null, { nospot: true, cls: 'fb--tall', cards: CARDS.map((c, i) => i === 4 ? Object.assign({}, c, { x: 44, y: 44, cls: 'fb__card--drag' }) : i === 1 ? Object.assign({}, c, { resize: true, w: 30 }) : c).concat([{ t: 'Tamsin Reed', k: 'NPC', src: 'wiki', pron: 'she/her', l: 'The ferryman who would not take coin.', x: 72, y: 70, w: 26, s: 'ferry', on: false, cls: 'fb__card--new' }]),
+        extra: `<div class="fb__ghost" style="left: 41%; top: 60%; width: 30%"></div><span class="fb__newtag" style="left: 72%; top: 66%">Just added</span>` })))}
+  </div>
+
+  <h3>Showing something to the table</h3>
+  <p class="screen__cap"><b>D36: a target appears only when it can work.</b></p>
   <div class="grid grid--pair">
     ${shot('A campaign with Discord set up', 'Two targets, both real.', revealModal({ discord: true }))}
     ${shot('A campaign without it', 'One target, and no greyed-out second one to wonder about.', revealModal({ discord: false }))}
+    ${shot('With the shared screen paired', 'All three (IS-324).', revealModal({ discord: true, screen: true }))}
+    ${shot('Showing', 'The button says what it is doing (TB-049).', revealModal({ discord: true, busy: true }))}
+    ${shot('Nothing to show', 'The one error that stays in the modal, beside the thing that fixes it. Any other error closes it and says so on the page (TB-050).', revealModal({ discord: true, blank: true, err422: true }))}
+  </div>
+
+  <h3>The side panel&rsquo;s own states</h3>
+  <div class="grid">
+    ${shot('Taking one down', 'TB-055.', tbed(shownStrip({ taking: true })))}
+    ${shot('A reveal whose card has gone', 'The only place it can still be taken down (TB-053).', tbed(shownStrip({ orphan: true })))}
+    ${shot('It would not load', 'TB-056. With nothing shown at all, the strip is not there.', tbed(shownStrip({ err: true })))}
+    ${shot('The quick note, typing', 'Each line is stamped when it is kept, and lands in Dana&rsquo;s own notes for the session (D54).', tbed(quickNote({ typing: true })))}
+    ${shot('The cold open would not load', 'Retry, and no dismiss (TB-014).', tbed(coldOpen({ err: true })))}
+    ${shot('Nothing on stage', 'Cleared with × or Escape.', tbed(spotlight({ clear: true })))}
+  </div>
+
+  <h3>The shelf&rsquo;s own states</h3>
+  <div class="grid grid--pair">
+    ${shot('Loading', '', tbed(shelfCol({ state: 'loading' })))}
+    ${shot('It would not load', 'With a way to try again &mdash; today it is red text with no retry, unlike the two errors beside it (TB-065).', tbed(shelfCol({ state: 'error' })))}
+    ${shot('Nothing on it yet', 'Where cards come from, and Copy from another session (D55).', tbed(shelfCol({ state: 'empty' })))}
+    ${shot('A position that did not save', 'Named, with retry, and honest that a reload would lose it (TB-023).', tbed(shelfCol({ posErr: true, nospot: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The shelf&rsquo;s menu', 'Copy from another session is here now that the switcher has gone (D55).', tbed(shelfCol({ menu: true, nospot: true })))}
   </div>
 </section>`);
 
 SECTIONS.push(`<section class="screen" id="scenes">
   <div class="screen__head"><span class="sid">D33</span><h2>Scenes, as things</h2></div>
-  <p class="screen__cap">A scene today is a word typed on a card. It exists only while some card carries it, so it
-    cannot be renamed, cannot be empty and cannot outlive tonight. <b>D33 makes it a thing</b> &mdash; campaign-wide,
+  <p class="screen__cap">A scene today is a word typed on a card. <b>D33 makes it a thing</b> &mdash; campaign-wide,
     reusable, and able to hold a <b>Foundry map</b> it is paired with, in both directions (#689).</p>
 
   <div class="grid grid--wide">
-    ${shot('Filtered to one scene', 'The other cards are hidden, not moved: switch back and every card is exactly where it was (IS-320). The map mark on two chips means they are paired with Foundry. Kettlebridge is empty because Dana built it in prep for later tonight &mdash; the state that could not exist before.',
-      tableFrame(tableGM({ scene: 'road' })), 'shot--page shot--table')}
+    ${shot('Filtered to one scene', 'The other cards are hidden, not moved: switch back and every card is exactly where it was (IS-320).',
+      TF({ scene: 'road', cold: false }), 'shot--page shot--table')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('An empty scene, chosen', 'Kettlebridge was made in prep for later tonight; the board says so rather than showing nothing (TB-067).',
+      tbed(shelfCol({ scene: 'kettle' })))}
+    ${shot('After deleting a scene', 'Its two cards survive, in Unfiled (IS-318, TB-015), with an undo.',
+      tbed(`${quiet('Sallow Reach ferry is deleted', 'Its two cards are in Unfiled.', b('Undo'))}${sceneBar('unfiled', { unfiled: 2, scenes: SCENES.filter(s => s.id !== 'ferry') })}`))}
   </div>
   <div class="grid grid--wide">
-    ${shot('Managing them', 'Rename is an ordinary edit now, instead of retyping a word on every card and living with two scenes in the bar while you did it. Deleting one keeps its cards.',
-      scenesPanel())}
+    ${shot('Managing them', 'Rename is an ordinary edit now. Deleting one keeps its cards.', scenesPanel())}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="canvas">
+  <div class="screen__head"><span class="sid">D37</span><h2>Prepped on a wide screen, played on a narrow one</h2></div>
+  <p class="screen__cap">Positions are pixels from the board&rsquo;s own corner, so they mean the same on every screen.
+    The board scrolls <b>within itself</b>, cards past an edge are <b>counted at that edge</b> (IS-326), and
+    nothing moves or shrinks unless the GM asks for the overview.</p>
+  <div class="grid grid--pair">
+    ${shot('On a laptop, scrolled to the left', 'Seven cards; five fit. Two more to the right.', tbed(canvasBoard()))}
+    ${shot('Scrolled to the middle', 'Cards off both sides, each edge with its count.', tbed(canvasBoard({ middle: true })))}
+    ${shot('Dragged past the edge', 'The board grows to hold it (IS-325).', tbed(canvasBoard({ drag: true })))}
+    ${shot('See the whole board', 'IS-327: scaled to fit, for orientation, with what the screen shows outlined. Never the default; Back to 1:1 returns to where you were.', tbed(canvasBoard({ overview: true })))}
   </div>
 </section>`);
 
 SECTIONS.push(`<section class="screen" id="t1phone">
   <div class="screen__head"><span class="sid">D34</span><h2>The GM on a phone</h2></div>
-  <p class="screen__cap">Today a phone gets a back link and a title: six header controls vanish below the breakpoint
-    with nothing in their place (<code>TB-070</code>). Quest Board is desktop-first for a GM, deliberately &mdash; so
-    this is not a squashed board. It is <b>the four things a GM does mid-session without a desk</b>: move the
-    spotlight, show the table, keep the recording going, and wind up at the end.</p>
+  <p class="screen__cap">Not a squashed board: <b>the four things a GM does mid-session without a desk</b> &mdash; move
+    the spotlight, show the table, keep the recording going, and wind up at the end.</p>
   <div class="grid">
-    ${shot('Mid-session', 'The spotlight card first and largest, because that is what the GM is doing. The cards are a numbered list to pick from, not a board to arrange.',
+    ${shot('Mid-session', 'The spotlight card first and largest. ‹ and › do what the arrow keys do; tapping a card in the list does what its number key does (IS-009).',
       tableFrame(tableGMPhone({})), 'shot--phone shot--page shot--table')}
-    ${shot('The sweep, from the same phone', 'D34 brings it here. It was desktop-only only because its button was one of the six hidden.',
+    ${shot('The sweep, from the same phone', 'D34 brings it here.',
       `<div class="tmbed tablemode" style="padding: var(--sp-3)">${sweep({ phone: true })}</div>`, 'shot--phone')}
+    ${shot('The keys, and their phone equivalents', 'Behind a ? in the bar on a desktop (TB-043 to TB-046).', tbed(KEYS))}
   </div>
 </section>`);
 
 SECTIONS.push(`<section class="screen" id="t2">
   <div class="screen__head"><span class="sid">TABLE-2</span><h2>The players&rsquo; view</h2></div>
-  <p class="screen__cap">Seventeen features, phone-first, and <b>open to any member</b> rather than a
-    &ldquo;player&rdquo; role, whatever the name suggests. Deliberately bare: no scenes, no way to take anything back,
-    no keyboard shortcuts. It shows what the GM has shown, newest first.</p>
+  <p class="screen__cap">Phone-first, and <b>open to any member</b>. Deliberately bare: no scenes, no way to take
+    anything back, no keyboard shortcuts. It shows what the GM has shown, newest first.</p>
   <div class="grid">
-    ${shot('Two things shown', 'The newest on top, with how long ago.', tableFrame(tablePlayer({})), 'shot--phone shot--page shot--table')}
-    ${shot('The connection dropped', 'The list stays. A blank screen would read as &ldquo;the GM has not shown us anything&rdquo;, which is the one wrong conclusion this banner exists to prevent.',
-      tableFrame(tablePlayer({ stale: true })), 'shot--phone shot--page shot--table')}
-    ${shot('Nothing yet', 'The start of every session.', tableFrame(tablePlayer({ empty: true })), 'shot--phone shot--page shot--table')}
+    ${shot('Two things shown, with the recap folded open', 'Previously on folds away and comes back &mdash; hidden here does not hide it on the GM&rsquo;s shelf (TB-098).', tableFrame(tablePlayer({ cold: 'open' })), 'shot--phone shot--page shot--table')}
+    ${shot('The connection dropped', 'The list stays. A blank screen would read as &ldquo;the GM has not shown us anything&rdquo;.',
+      tableFrame(tablePlayer({ stale: true, cold: 'folded' })), 'shot--phone shot--page shot--table')}
+    ${shot('Nothing yet', 'The start of every session; the recap folded to one line (TB-099).', tableFrame(tablePlayer({ empty: true, cold: 'folded' })), 'shot--phone shot--page shot--table')}
+  </div>
+  <div class="grid">
+    ${shot('Loading', '', tableFrame(tablePlayer({ state: 'loading' })), 'shot--phone shot--page shot--table')}
+    ${shot('It never loaded', 'Different from the stale banner: there is no last list to keep (TB-107).', tableFrame(tablePlayer({ state: 'error' })), 'shot--phone shot--page shot--table')}
+    ${shot('The recap would not load', 'TB-101.', tableFrame(tablePlayer({ cold: 'err' })), 'shot--phone shot--page shot--table')}
   </div>
 </section>`);
 
 SECTIONS.push(`<section class="screen" id="t3">
   <div class="screen__head"><span class="sid">TABLE-3</span><h2>The shared screen</h2></div>
-  <p class="screen__cap">Two planned features and nothing built (#542): a TV or tablet on the table, readable from two
-    or three metres, with <b>no controls of its own</b>. Drawn as its three states only. D7 keeps voice and video
-    out of it; this is only a screen.</p>
+  <p class="screen__cap">A TV or tablet on the table, readable from two or three metres, with <b>no controls of its
+    own</b>. D7 keeps voice and video out of it.</p>
   <div class="grid">
     ${shot('Waiting to be paired', 'A code, large enough to read from across a room, and where to type it.', sharedScreen('pairing'))}
-    ${shot('Paired, showing a handout', 'Nothing on it but the thing. Once paired it becomes a reveal target (D36); until then it is absent from the modal.', sharedScreen('paired'))}
-    ${shot('Lost contact', 'It keeps the last thing up and says so, for the same reason the players’ view does.', sharedScreen('lost'))}
+    ${shot('Paired, showing a handout', 'Once paired it becomes a reveal target (D36).', sharedScreen('paired'))}
+    ${shot('Lost contact', 'It keeps the last thing up and says so.', sharedScreen('lost'))}
   </div>
 </section>`);
 
 SECTIONS.push(`<section class="screen" id="t4">
   <div class="screen__head"><span class="sid">TABLE-4</span><h2>Recording</h2></div>
-  <p class="screen__cap">Twenty-four features. <b>D35: both places.</b> Table mode gets start and stop, in the bar,
-    where the GM is. The full panel stays on the session page, where there is room for who is being captured, who is
-    present but silent, and what has gone wrong. <b>D10</b> gates both to a confirmed or in-progress session &mdash;
-    which also fixes <code>SE-157</code>: today the panel has no lifecycle gate at all and still offers Start on a
-    cancelled session.</p>
+  <p class="screen__cap"><b>D35: both places.</b> Table mode gets start and stop, in the bar. The full panel stays on
+    the session page. <b>D10</b> gates both to a confirmed or in-progress session.</p>
   <div class="grid grid--wide">
-    ${shot('Recording, with one track falling behind', 'Four captured, one present but silent &mdash; different things, and they read differently. The warning says the recording is still good, because a GM seeing &ldquo;falling behind&rdquo; will otherwise stop to fix something that does not need fixing.',
+    ${shot('Recording, with one track falling behind', 'Four captured, one present but silent. The dot beside the word pulses while it records.',
       appPage({ viewer: 'gm' }, recPanel({ lag: true })), 'shot--page')}
   </div>
+  <h3>Before it starts</h3>
   <div class="grid grid--pair">
-    ${shot('Cannot start yet', 'The reason is on the page, not only in a tooltip on a disabled button.',
-      `<div class="panelbed panelbed--pad">${recPanel({ state: 'idle', blocked: true }).replace(/^<div class="doc">/, '<div>')}</div>`)}
-    ${shot('The bot is busy elsewhere', 'Named, so the GM knows who to talk to rather than assuming it is broken.',
-      `<div class="panelbed panelbed--pad">${recPanel({ state: 'idle', other: true }).replace(/^<div class="doc">/, '<div>')}</div>`)}
+    ${shot('Ready to start', 'Where to record from (IS-015), and the one thing to do first.', recBed({ state: 'idle', source: 'discord' }))}
+    ${shot('From this device&rsquo;s microphone', 'One microphone for the room; voices are told apart afterwards, and named in the review (lane 3).', recBed({ state: 'idle', source: 'mic', id: 'b' }))}
+    ${shot('From a file', 'A recording made somewhere else.', recBed({ state: 'idle', source: 'file', id: 'c' }))}
+    ${shot('No Discord server', 'Discord is off, with why; the other two still work.', recBed({ state: 'idle', source: 'mic', noDiscord: true, id: 'd' }))}
+    ${shot('The bot is busy elsewhere', 'Start is off while it is &mdash; the first draw left it clickable (SE-041).', recBed({ state: 'idle', other: true }))}
+    ${shot('Out of AI credits', 'The same panel, naming who can fix it (D49).', recBed({ state: 'idle', credits: true }))}
+  </div>
+  <h3>While it runs, and when it cannot tell</h3>
+  <div class="grid grid--pair">
+    ${shot('It did not start', 'SE-039: what happened, and that nothing is being recorded.', recBed({ state: 'idle', actionErr: true }))}
+    ${shot('Status unknown', 'Until the recorder has answered once (SE-029, SE-031). Start waits.', recBed({ state: 'unknown' }))}
+    ${shot('Nobody has spoken yet', 'Recording, and honest that nothing has been heard (SE-038).', recBed({ state: 'nobody' }))}
+    ${shot('The connection dropped', 'The last reading stays, with its age (SE-032, IS-001).', recBed({ state: 'stale' }))}
   </div>
 </section>`);
 
 SECTIONS.push(`<section class="screen" id="t5">
   <div class="screen__head"><span class="sid">TABLE-5</span><h2>The sweep</h2></div>
-  <p class="screen__cap">Nine features. The end-of-session decision for every card touched tonight. Each row settles
-    independently and keeps showing what it became, so the GM can see at a glance what is left.</p>
+  <p class="screen__cap">The end-of-session decision for every card touched tonight. Each row settles independently
+    and keeps showing what it became.</p>
   <div class="grid grid--wide">
     ${shot('Halfway through', 'One kept, one carried forward, one let go, one still being written, and one waiting.',
       `<div class="tmbed tablemode">${sweep({})}</div>`)}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A row that could not be kept', 'The error sits on its row, with what can still be done (TB-058).', `<div class="tmbed tablemode">${sweep({ err: true })}</div>`)}
+    ${shot('The wiki could not be reached', 'Any other failure is said once, at the top.', `<div class="tmbed tablemode">${sweep({ pageErr: true })}</div>`)}
+    ${shot('Nothing on the shelf', 'TB-062.', `<div class="tmbed tablemode">${sweep({ empty: true })}</div>`)}
   </div>
 </section>`);
 
