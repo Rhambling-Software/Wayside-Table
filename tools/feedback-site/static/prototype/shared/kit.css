@@ -413,6 +413,7 @@ img { max-width: 100%; }
 .qbw-head__title { font-family: var(--serif); margin: 0; }
 .qbw-head__pron { font: 500 var(--step-0)/1 var(--sans); color: var(--ink-soft); letter-spacing: 0; white-space: nowrap; }
 .qbw-hc__pron { font: 400 var(--step--1)/1 var(--sans); color: var(--ink-faint); }
+.qbw-mem__pron { font: 400 var(--step--1)/1 var(--sans); color: var(--ink-faint); white-space: nowrap; }
 .qbw-head__aka { margin: 0; font-size: var(--step--1); color: var(--ink-faint); }
 .qbw-head__aka span { font-style: italic; }
 .qbw-head__sum { margin: 0; max-width: 64ch; font: var(--step-1)/1.5 var(--serif); color: var(--ink-soft); }
