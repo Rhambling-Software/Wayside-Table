@@ -2868,6 +2868,7 @@ _Today:_ wiki category sidebar
 - **Opens:** an article (WIKI-3); the rail's own "New article" link (WIKI-8, GM only).
 - **Watch for:** phone users have no path to browse-by-category or in-article search at all; the server-side NPC tracker (API-001–004) duplicates what People articles already do and has no screen — decision D1 folds it into People articles, so mock appearances on People, not a separate tracker.
 - **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
+- **Also settled (lane 6b, 2026-09-19):** the thirteen entry types stay as each page's type and sort into #593's six groups (People: player character, NPC, deity; Places: settlement, country, geography; Groups: organization, business; Things: artifact; Events: historical event; Lore: creature, concept, document); a group with more than one type can be narrowed to one. The wiki's own sidebar goes: its chapters are the Contents' and its search is the app bar's, which is also what gives a phone a way to browse from inside an article (`WK-039`).
 
 **Built today** (10)
 
@@ -2915,6 +2916,8 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 - **Opens:** infobox image editor (upload/URL tabs, remove with confirm); GM notes / private notes edit boxes; the Owner Manager (add/remove/change role — remove has no confirm); add/edit/delete relationship form (delete has confirm); onward to Talk (WIKI-4), History (WIKI-5) and a More menu (WIKI-6) per Design A.
 - **Watch for:** a private article's access denial renders through the same generic error path as any other load failure — there's no dedicated "access denied" screen; GM blocks, per-item visibility, hover previews, and the Read · Talk · History tabs are accepted or planned but not built (IS-026–030, IS-201); the stat block only appears at all because the server already omits it for viewers without permission.
 - **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
+- **Proposed (lane 6b, 2026-09-19, for the owner's review):** GM notes and a player character's private notes become **blocks in the text**, using lane 6a's picker — a GM note is a GM block; private notes are a block for the character's player and the GM — rather than two boxes under the article. The alternative keeps the boxes.
+- **Also settled (lane 6b, 2026-09-19):** who plays a character is one link, shown on the page as who plays it and who also edits it, changed from More or from Members & characters (today's Owner Manager). A page that is not the reader's to see and a page that failed to load are two screens, not one. Removing a relationship or someone from a character is undone rather than confirmed (D12); removing a picture still asks.
 
 **Built today** (47)
 
@@ -3046,6 +3049,7 @@ _Today:_ WikiArticle version history
 - **States to mock:** toggled open/closed; loading; load failure ("Couldn't load the edit history: {msg}"); empty (suppressed instead of shown alongside an error, so the two never contradict each other); a populated version list with timestamp, truncated body preview, and a private-notes preview when visible.
 - **Opens:** a confirm dialog before restoring a version ("Restore to version from {date}?").
 - **Watch for:** the visible "Restore" button doesn't call the server's dedicated restore endpoint (API-007) — it rebuilds the old fields and does a plain save instead, so the backend's "restoring is itself an undoable version" guarantee isn't actually exercised; side-by-side comparison (IS-050) doesn't exist yet, only a flat list.
+- **Proposed (lane 6b, 2026-09-19, for the owner's review):** **anyone who can edit a page sees its History**, each version filtered exactly as the page is; putting a version back stays with the GM and, on their own character, its player. The alternative is today's rule. Putting a version back uses the server's restore (`API-007`) and is undone, not confirmed (D12).
 
 **Built today** (7)
 
@@ -3086,6 +3090,7 @@ _Today:_ WikiArticle header buttons
 - **Opens:** "Add to shelf" session picker (TABLE-1); the draft-start modal (Cancel / Start draft); draft review (WIKI-9) once a draft exists; a delete confirm dialog.
 - **Watch for:** article-delete failure is the one remaining `alert()` left in the product — every other error here surfaces inline; the planned "Send to Foundry"/"Push update" actions (IS-279–288) still need their own stale-push and confirm-before-overwrite states designed.
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
+- **Also settled (lane 6b, 2026-09-19):** a player's article has no More menu. Deleting a page is undone rather than confirmed (D12), since it waits in Deleted articles; what Foundry did with a page is said beside it, not in a toast (`IS-369`).
 
 **Built today** (18)
 
@@ -3613,6 +3618,7 @@ _Today:_ backend only: `GET /lore-trash`, `POST /lore/{id}/restore`
 - **States to mock:** nothing built yet — mock a list of trashed entries, each showing when it purges permanently, with a restore action per row.
 - **Opens:** nothing specified beyond a per-row restore action — the underlying API rows don't describe any UI.
 - **Watch for:** the backend already supports listing and restoring trashed entries before permanent purge, but the product has never surfaced it — there is currently no way for a GM to see or recover a deleted article at all.
+- **Also settled (lane 6b, 2026-09-19):** GM only, reached from where deleting happens — the Undo line after deleting, the deletion in Recent changes, and the foot of Wiki health — not from the Contents. Each page says when it goes for good; one put back returns whole.
 
 **Built on the server, no screen yet** (2)
 
