@@ -598,6 +598,8 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-377 | The not-for-you page speaks in the game’s voice — “You have strayed from the path” — with a plain line beneath saying whose page it is | user | #659 lane 2c review | — | SH-7 |
 | IS-378 | A pencilled-in session takes a soft answer — Yes, Maybe or No on “could you make it?” — with no reminder and no calendar entry; the answers carry over when the GM confirms | member | #659 lane 3 backfill (D50) | pencilled in; confirmed with answers carried over | SESS-1 + SESS-2 |
 | IS-379 | Every version of a session’s summary is listed under it — when, and what made it (first write, rewrite after corrections, a GM’s edit) — and any version can be put back | GM | #659 lane 3 backfill (D51); `API-024` | one version; several; putting one back | SESS-4 |
+| IS-380 | Find at the table searches tonight’s cards, the wiki and the game’s rules in one box; a result opens as a preview card in the side panel — an article or a stat block — with Spotlight, Show the table and Add to the shelf | GM | #659 lane 4 backfill (D53) | nothing typed; results in three sections; no matches; a preview open | TABLE-1 |
+| IS-381 | A quick note at the table, each line stamped with the recording time, saved into the GM’s “just me” notes for the session | GM | #659 lane 4 backfill (D54) | recording; not recording (no stamp) | TABLE-1 + SESS-7 |
 
 ## Surfaces found
 

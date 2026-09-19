@@ -127,6 +127,9 @@ All twelve are recorded here with the rest.
 | D50 | **What a pencilled-in session asks.** Lane 2 named the tentative mode “pencil it in” and said nobody is asked to commit; today’s code still shows Yes / Maybe / No for it, and the GM has nothing to go on when deciding whether to confirm. | **A soft answer.** Players can say whether they could make it — Yes, Maybe or No — but no reminder is sent and nothing goes in anyone’s calendar. The answers carry over when the GM confirms, so nobody is asked twice. | SESS-1, SESS-2 |
 | D51 | **A session’s summary has many versions and the page shows one.** Every summarisation run is kept (`API-024`), but only the version from before the last rewrite can be put back, and hand edits made after a rewrite cannot be restored at all (`IS-245`’s known limit). | **A Versions list under the summary, and any version can be put back.** Each says when it was made and what made it — the first write, a rewrite after corrections, or the GM’s own edit, which counts as a version too. Needs a server change, so it is a new row as well as a drawing. | SESS-4 |
 | D52 | **A confirmed session’s GM actions would be seven buttons.** Move it, add to calendar, edit, mark as played, detach from series, back to voting and cancel, in one row that wraps twice on a phone. | **Two stay visible, the rest go in a Manage menu.** Move it and Add to your calendar are buttons; editing, marking as played, detaching from the series, going back to voting and cancelling are in the menu, with the destructive ones last and set apart. The same menu carries a proposed session’s rarer actions. | SESS-1, SESS-2 |
+| D53 | **Two ways to look something up at the table.** Design A drew a look-up box in Table mode’s side panel with a peek card; the product has a Ctrl-K palette over the shelf and the wiki, and rules search is planned as a third section (`IS-173`). | **One search, with a preview beside it.** Find (and Ctrl-K) searches tonight’s cards, the wiki and the game’s rules. A result opens as a preview card in the side panel — an article, or a creature’s stat block — with Spotlight, Show the table and Add to the shelf. One box, not two. | TABLE-1 |
+| D54 | **Notes at the table, two ways.** Each card has its own “Tonight’s notes” (`TB-035`); Design A drew one quick note stamped with the recording time. | **Both.** Per-card notes stay on the card and on the spotlight. The quick note is a running log, stamped with the recording time, and it saves into the GM’s own “just me” notes for the session (D30), so it is there afterwards. | TABLE-1, SESS-7 |
+| D55 | **The shelf’s header has a session switcher and “Copy from…”.** Table mode is for the session being played, and Prep already moves between sessions. | **The switcher goes; Copy from stays.** “Copy from another session…” lives in the shelf’s menu and in the empty-shelf state. | TABLE-1 |
 
 ## Surface index
 
@@ -184,8 +187,8 @@ All twelve are recorded here with the rest.
 | [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 18 | 16 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
-| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 6 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 23 | 29 |
+| [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 7 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 25 | 29 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 5 |
@@ -2161,6 +2164,7 @@ _Today:_ SessionDetail notes panels
 - **Opens:** nothing here directly; the merge-notes modal (opened from CAMP-2) edits this session's GM public note.
 - **Watch for:** none of these three editors has an unsaved-changes guard, unlike SESS-4's summary/transcript editor; "Merge notes" replaces rather than appends the target's existing public note.
 - **Decided (D30, 2026-09-17):** the three note panels become **one panel with an audience switch**, using #593’s single audience model. Drawn in lane 3 and settled on review the same day.
+- **Decided (D54, 2026-09-18):** the quick note from Table mode lands in the GM’s “just me” note for the session, each line stamped with the recording time. `IS-381`.
 
 **Built today** (9)
 
@@ -2182,7 +2186,7 @@ _Today:_ SessionDetail notes panels
 |---|---|---|---|---|
 | IS-316 | One notes panel with an audience switch, replacing the three separate panels (session notes, private “My Notes”, public “GM Notes”). The same act with a different reader, using #593’s single audience model rather than a fourth bespoke one | member / GM | #659 lane 3 scoping (D30, provisional); today `SESS-7` has three panels, three editors and three badges | private; shared with the table; GM-only — and the switch absent for a player, who has only two of the three |
 
-**Also shown or reached here** (6): CA-149 (CAMP-2), CA-184 (CAMP-6), CA-194 (CAMP-2), CA-195 (CAMP-2), IS-360 (CAMP-6), PR-030 (PREP-1)
+**Also shown or reached here** (7): CA-149 (CAMP-2), CA-184 (CAMP-6), CA-194 (CAMP-2), CA-195 (CAMP-2), IS-360 (CAMP-6), IS-381 (TABLE-1), PR-030 (PREP-1)
 
 ## TABLE — during play
 
@@ -2208,6 +2212,10 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 - **Decided (D37, 2026-09-18):** the shelf stays **freeform**, and the board is a **canvas that may be wider than the screen**: sideways scrolling is a supported way to get more room, the board scrolls within itself so the bar and spotlight stay put, a card dragged past the edge grows the board, and cards off to either side are marked at the edge. “See the whole board” is an optional overview, not the default — 1:1 stays the default so nothing shrinks and nothing moves. Positions are already screen-independent pixels, so this is a layout change, not a data one. `IS-325`–`IS-327`.
 - **Decided (D39, 2026-09-18):** a card’s pin and its prep-sheet item’s pin are **one pin** — pinning either carries both forward. `IS-333`.
 - **Decided (D43, 2026-09-18):** scenes are built in the prep sheet’s Shelf section; this board is where their cards are arranged. `IS-339`.
+- **Decided (D53, 2026-09-18):** **one search** — Find and Ctrl-K cover tonight’s cards, the wiki and the rules; a result opens as a **preview card in the side panel** (article or stat block) with Spotlight, Show the table and Add to the shelf. `IS-380`.
+- **Decided (D54, 2026-09-18):** **both kinds of note** — per-card “Tonight’s notes” on the card and the stage, and a **quick note** stamped with the recording time that saves into the GM’s “just me” notes for the session. `IS-381`.
+- **Decided (D55, 2026-09-18):** the **session switcher goes** from Table mode; **Copy from another session…** stays, in the shelf’s menu and the empty-shelf state.
+- **Also settled (2026-09-18, lane 4 backfill):** a card’s controls — spotlight, show the table, **Pin** (a word: the icon set has no pin) and a menu — are **always visible, on a row of their own**, because a tablet has no hover; the menu holds the card’s scene and **Take it off the shelf**, which is immediate **with an undo** (D12) rather than today’s unconfirmed ×. **“Leave” is the way back** to the session page (no separate ← Session link, no “Session Shelf” title), and the bar gains **Players’ view** and a **?** for the keys, whose sheet names each key’s phone equivalent.
 
 **Built today** (86)
 
@@ -2300,7 +2308,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | TB-096 | Flavour-only preview | GM | `generationPreview.js:119` |  |
 | TB-097 | Unrecognised output shape falls back to the first list-shaped field (bulleted), else any plain string fields, so an unknown generator tool still shows something rather than a blank card | GM | `generationPreview.js:121-129` |  |
 
-**Planned** (23)
+**Planned** (25)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2327,6 +2335,8 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-325 | The shelf is a canvas that may be wider than the screen. Scrolling sideways across it is a supported way to get more room; the board scrolls within itself so the bar, the spotlight and the aside stay where they are; and dragging a card past the right edge grows the board to hold it | GM | #659 lane 4 review (D37); today positions are clamped only at zero, cards past a narrower screen spill beyond the board’s border, and it is the whole page that scrolls | fits the screen; wider than the screen, scrolled; a card dragged past the edge; a phone (D34, where the board is not shown at all) |
 | IS-326 | Cards off to either side of the visible board are marked at that edge, with how many, so a card is never silently out of sight in the middle of a session | GM | #659 lane 4 review (D37); today nothing indicates a card exists beyond the visible width | nothing off-screen; cards off to the right; cards off both sides |
 | IS-327 | “See the whole board” — an optional overview that scales the canvas down to fit, for orientation, and returns to 1:1 afterwards. Never the default, so cards stay readable at a glance | GM | #659 lane 4 review (D37) | 1:1 (the default); the overview; returning to where you were |
+| IS-380 | Find at the table searches tonight’s cards, the wiki and the game’s rules in one box; a result opens as a preview card in the side panel — an article or a stat block — with Spotlight, Show the table and Add to the shelf | GM | #659 lane 4 backfill (D53) | nothing typed; results in three sections; no matches; a preview open |
+| IS-381 | A quick note at the table, each line stamped with the recording time, saved into the GM’s “just me” notes for the session | GM | #659 lane 4 backfill (D54) | recording; not recording (no stamp) · also: SESS-7 |
 
 **Also shown or reached here** (29): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), IS-330 (PREP-1), IS-333 (PREP-1), IS-339 (PREP-1), IS-341 (PREP-2), IS-349 (PREP-4), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
@@ -2411,6 +2421,7 @@ _Today:_ RecordingPanel; recording source (#542)
 - **Watch for:** this panel has no lifecycle gate at all — Start/Stop stay live even on a completed or cancelled session (SESS-5), with only the copy changing; its SSE stream opens on every GM session-page view regardless of status, flagged as worth revisiting only if a deployment grows, not urgent today.
 - **Decided (D10, 2026-09-15):** recording controls appear only while a session is confirmed or in progress.
 - **Decided (D35, 2026-09-18):** **both places.** Start and stop in Table mode, where the GM is; the full panel stays on the session page. D10’s gate (confirmed or in progress only) applies to both.
+- **Also settled (2026-09-18, lane 4 backfill):** Start is off **for both** reasons — no Discord server, or the bot recording another session; the panel chooses **where to record from** (`IS-015`: Discord, this device’s microphone, a file), and without Discord the other two still work; a panel that has lost its connection says so and does not vouch for the recording.
 
 **Built today** (21)
 
@@ -4473,12 +4484,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 379 | 379 |
+| IS | 381 | 381 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1648** | **1648** |
+| **Total** | **1650** | **1650** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.
