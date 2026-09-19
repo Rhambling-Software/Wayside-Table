@@ -30,6 +30,8 @@
  *       ignoring case. Missing target → wanted link. Rules entry → tagged
  *       rules link. GM-only target in player view → plain text.
  *       :::gm … ::: → GM block in gm view; omitted ENTIRELY in player view.
+ *       :::for Ossian Vale, Nix Tallow … ::: → a visibility block (IS-127): the
+ *       GM and whoever plays a named character see it; omitted for everyone else.
  *       Links carry data-preview="<id> | rule:<id> | wanted:<title>".
  *   QBW.link(title, text?, opts)      one wiki link, resolved like [[title|text]]; to a
  *                                     page the viewer can't see: `text` if given, else ''
@@ -224,6 +226,9 @@
   const gmTag = (text) => `<span class="qbw-gmtag">${qi('gm-only')}${esc(text || 'GM only')}</span>`;
   const GM_LABEL = 'GM only · players can’t see this';
   const gmBlock = (inner) => `<aside class="qbw-gm" aria-label="GM only"><div class="qbw-gm__label">${qi('gm-only') || '<span class="qbw-gm__icon" aria-hidden="true">◈</span>'}${GM_LABEL}</div>${inner}</aside>`;
+  /* IS-127: a GM block is one case of a block for some people. The label says
+     who, so a reader always knows the block is narrower than the page. */
+  const forBlock = (who, inner) => `<aside class="qbw-gm qbw-for" aria-label="For ${esc(who.join(', '))} and the GM"><div class="qbw-gm__label">${qi('lock') || ''}For ${esc(who.join(', '))} and the GM</div>${inner}</aside>`;
 
   /* ── Sessions and dates ─────────────────────────────────────────────── */
   const sess = (n) => DB().sessions.find((s) => s.n === n);
@@ -290,7 +295,8 @@
       .replace(/(^|[^\w])_(?=\S)(.+?)_(?!\w)/g, '$1<em>$2</em>');
     return s.split(PH).map((part, i) => (i % 2 ? keep[+part] : part)).join('');
   }
-  const stripGm = (src) => String(src || '').replace(/\r\n?/g, '\n').replace(/^[ \t]*:::[ \t]*gm[ \t]*\n[\s\S]*?\n[ \t]*:::[ \t]*(\n|$)/gim, '');
+  const stripGm = (src, viewer) => String(src || '').replace(/\r\n?/g, '\n').replace(/^[ \t]*:::[ \t]*(gm|for[ \t]([^\n]*))[ \t]*\n[\s\S]*?\n[ \t]*:::[ \t]*(\n|$)/gim,
+    (m, kind, who) => (who && viewer && who.split(/\s*,\s*/).some((w) => norm(w) === norm(viewer)) ? m : ''));
   function plain(src, o) {
     return String(src || '').replace(/\[\[([^\]\n]+?)\]\]/g, (m, inner) => {
       const L = parseLink(inner);
@@ -319,6 +325,16 @@
         while (i < lines.length && lines[i].trim() !== ':::') inner.push(lines[i++]);
         i++;
         if (o.gm) out += gmBlock(blocks(inner, o, prefix));
+        continue;
+      }
+      if ((m = /^:::\s*for\s+(.+?)\s*$/i.exec(t))) {
+        flush();
+        const who = m[1].split(/\s*,\s*/).filter(Boolean);
+        const inner = [];
+        i++;
+        while (i < lines.length && lines[i].trim() !== ':::') inner.push(lines[i++]);
+        i++;
+        if (o.gm || who.some((w) => norm(w) === norm(o.viewer))) out += forBlock(who, blocks(inner, o, prefix));
         continue;
       }
       if (!t) { flush(); i++; continue; }
@@ -1340,7 +1356,7 @@
       const line = raw.replace(LINE, '');
       const t = line.replace(CARET, '').trim();
       let h = esc(line);
-      if (/^:::\s*gm\s*$/i.test(t)) { inGm = true; return anchor + `<span class="qbw-hl-gm">${h}</span>`; }
+      if (/^:::\s*(gm|for\s.+)$/i.test(t)) { inGm = true; return anchor + `<span class="qbw-hl-gm">${h}</span>`; }
       if (t === ':::' && inGm) { inGm = false; return anchor + `<span class="qbw-hl-gm">${h}</span>`; }
       h = h.replace(/\[\[[^\]\n]*\]\]/g, (m) => `<span class="qbw-hl-link">${m}</span>`)
         .replace(/\*\*[^*\n]+\*\*/g, (m) => `<span class="qbw-hl-strong">${m}</span>`);
@@ -1373,8 +1389,9 @@
     const opt = (title, type, i, isNew) => `<button type="button" tabindex="-1" role="option" class="qbw-ac__opt${isNew ? ' qbw-ac__opt--new' : ''}${i === act ? ' is-active' : ''}" data-qbw-ac="${esc(title)}" aria-selected="${i === act}"><span class="qbw-ac__t">${isNew ? `Create “${esc(title)}…”` : esc(title)}</span><span class="qbw-ac__type">${esc(type)}</span></button>`;
     return `<div class="qbw-ac" role="listbox" aria-label="Link to a page">${items.map((x, i) => opt(x.title, x.type, i)).join('')}${qt ? opt(qt, 'New page', items.length, true) : ''}<div class="qbw-ac__hint" aria-hidden="true">↵ pick · ↑↓ move · Esc close</div></div>`;
   }
-  const TOOLS = [['bold', 'B', 'Bold'], ['italic', 'I', 'Italic'], ['strike', 'S', 'Strikethrough'], ['h2', 'H', 'Heading'], ['link', '[[ ]]', 'Wiki link'],
-    ['list', '•', 'Bulleted list'], ['task', '☐', 'Task list'], ['quote', '❝', 'Quote'], ['table', '⊞', 'Table'], ['gm', 'GM', 'GM-only block']];
+  const TOOLS = [['bold', 'B', 'Bold · Ctrl+B'], ['italic', 'I', 'Italic · Ctrl+I'], ['strike', 'S', 'Strikethrough'], ['h2', 'H', 'Heading'], ['link', '[[ ]]', 'Wiki link · Ctrl+K'],
+    ['url', '↗', 'Web link'], ['list', '•', 'Bulleted list'], ['olist', '1.', 'Numbered list'], ['task', '☐', 'Task list'], ['quote', '❝', 'Quote'], ['table', '⊞', 'Table'],
+    ['img', '▣', 'Picture · or paste one'], ['gm', 'GM', 'GM-only block'], ['for', '◐', 'A block for some people']];
   QBW.editor = (id, opts) => {
     const o = O(opts), a = art(id);
     if (!seeArt(a, o)) return hidden(o);
@@ -1383,7 +1400,7 @@
     let layout = o.layout || (o.compact ? 'write' : 'split');
     if (o.compact && layout === 'split') layout = 'write';
     o.layout = layout;
-    let src = (o.gm ? String(a.body || '') : stripGm(a.body || '').replace(/\n{3,}/g, '\n\n').trim()).replace(/\r\n?/g, '\n');
+    let src = (o.src != null ? String(o.src) : o.gm ? String(a.body || '') : stripGm(a.body || '', o.viewer).replace(/\n{3,}/g, '\n\n').trim()).replace(/\r\n?/g, '\n');
     let caret = null, badge = '', banner = '';
     if (state === 'section') {
       const h = o.section || (E.section && E.section.heading) || 'Secrets';
@@ -1410,7 +1427,7 @@
     const tabs = (o.compact ? [['write', 'Write'], ['preview', 'Preview']] : [['split', 'Split'], ['write', 'Write'], ['preview', 'Preview']])
       .map(([k, l]) => `<button type="button" data-qbw-edlayout="${k}" aria-pressed="${layout === k}">${l}</button>`).join('');
     return `<div class="qbw qbw-ed qbw-ed--${layout}${o.compact ? ' qbw-ed--compact' : ''}"${stateAttrs('editor', id, o)}>
-      <div class="qbw-ed__head"><div class="qbw-ed__title"><span class="label">Editing</span> <b>${esc(T(a, o))}</b></div>${badge ? `<div class="qbw-ed__sect">${badge}</div>` : ''}</div>
+      <div class="qbw-ed__head"><div class="qbw-ed__title"><span class="label">${o.title ? 'Writing' : 'Editing'}</span> <b>${esc(o.title || T(a, o))}</b></div>${badge ? `<div class="qbw-ed__sect">${badge}</div>` : ''}</div>
       ${banner}
       ${o.gm ? '' : '<p class="qbw-ed__note">You are editing what players can see. Anything the GM keeps private on this page stays exactly as it is.</p>'}
       <div class="qbw-ed__bar">
@@ -1421,7 +1438,7 @@
         <div class="qbw-ed__src"><div class="qbw-ed__code${q != null ? ' has-ac' : ''}"><pre class="qbw-ed__hl" aria-hidden="true">${hl(src, q != null ? caret : null, q != null ? acHtml(q, o) : null)}</pre><textarea class="qbw-ed__ta" spellcheck="false" aria-label="Page source (Markdown)"${caret != null ? ` data-qbw-caret="${caret}"` : ''}>${esc(src)}</textarea><span class="qbw-vh qbw-ed__live" role="status">${q != null ? esc(acLiveText(q, o)) : ''}</span></div></div>
         <div class="qbw-ed__pre" aria-label="Preview">${QBW.md(src, Object.assign({}, opts, { idPrefix: o.idPrefix != null ? o.idPrefix : 'pv-' }))}</div>
       </div>
-      <div class="qbw-ed__foot"><span class="faint">Markdown · <code>[[</code> links a page${o.gm ? ' · <code>:::gm</code> starts a GM-only block' : ''} · draft saved</span><span class="qbw-ed__acts"><button type="button" class="btn btn--sm">Cancel</button><button type="button" class="btn btn--sm btn--primary">Save</button></span></div>
+      <div class="qbw-ed__foot"><span class="faint">Markdown · <code>[[</code> links a page${o.gm ? ' · <code>:::gm</code> starts a GM-only block, <code>:::for</code> a block for some people' : ''} · draft saved</span>${o.noActs ? '' : '<span class="qbw-ed__acts"><button type="button" class="btn btn--sm">Cancel</button><button type="button" class="btn btn--sm btn--primary">Save</button></span>'}</div>
     </div>`;
   };
 
@@ -1498,8 +1515,9 @@
     ta.setSelectionRange(start + ins.length, start + ins.length);
     edRefresh(ed, true);
   }
-  const WRAP = { bold: ['**', '**', 'bold text'], italic: ['*', '*', 'italic text'], strike: ['~~', '~~', 'struck text'], link: ['[[', ']]', 'Page title'] };
-  const LINE = { h2: '## ', list: '- ', task: '- [ ] ', quote: '> ' };
+  const WRAP = { bold: ['**', '**', 'bold text'], italic: ['*', '*', 'italic text'], strike: ['~~', '~~', 'struck text'], link: ['[[', ']]', 'Page title'],
+    url: ['[', '](https://)', 'link text'], img: ['![', '](https://)', 'what it shows'] };
+  const LINE = { h2: '## ', list: '- ', olist: '1. ', task: '- [ ] ', quote: '> ' };
   function tool(ed, k) {
     const ta = edParts(ed).ta, v = ta.value;
     const s = ta.__qbwInit ? ta.selectionStart : v.length, e = ta.__qbwInit ? ta.selectionEnd : v.length;
@@ -1517,6 +1535,11 @@
       const sel = v.slice(s, e) || 'Only the GM sees this.';
       const t = `\n\n:::gm\n${sel}\n:::\n`;
       out = v.slice(0, s) + t + v.slice(e); a = s + 8; b = a + sel.length;
+    } else if (k === 'for') {
+      /* The product opens lane 6a's picker here, characters first (IS-126). */
+      const sel = v.slice(s, e) || 'Only the people named, and the GM, see this.';
+      const t = `\n\n:::for Ossian Vale\n${sel}\n:::\n`;
+      out = v.slice(0, s) + t + v.slice(e); a = s + 21; b = a + sel.length;
     } else return;
     ta.value = out;
     ta.__qbwInit = true;

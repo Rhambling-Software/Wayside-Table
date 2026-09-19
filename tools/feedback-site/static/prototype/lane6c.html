@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — writing the wiki</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.shot--page.shot--short .app { height: 780px; overflow: hidden; }
+.artimg { margin: 0; display: grid; gap: var(--sp-1); }
+.artimg__pic { aspect-ratio: 4 / 3; border-radius: var(--r-3); border: 1px solid var(--rule); display: grid; place-items: center;
+  background: linear-gradient(160deg, var(--accent-soft), var(--paper-sunk)); font: 600 3.5rem/1 var(--serif); color: var(--accent-ink); }
+.artimg figcaption { font-size: var(--step--1); }
+.wfig { margin: var(--sp-4) 0; max-width: 22rem; }
+.wfig .artimg__pic { aspect-ratio: 16 / 9; font-size: 2.5rem; }
+.wfig figcaption { margin-top: var(--sp-1); font-size: var(--step--1); color: var(--ink-soft); font-style: italic; }
+.pstack .artimg__pic { aspect-ratio: 16 / 7; font-size: 2.5rem; }
+.artimg--add { width: 100%; min-height: 6rem; display: flex; align-items: center; justify-content: center; gap: .35rem; cursor: pointer;
+  border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); background: none; color: var(--ink-soft); font: 600 var(--step--1)/1 var(--sans); }
+.refs { list-style: none; counter-reset: ref; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.refs li { counter-increment: ref; display: grid; grid-template-columns: 1.6rem 1.1rem minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; }
+.refs li::before { content: counter(ref) "."; font: 600 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.refs__ext { text-align: center; color: var(--ink-soft); }
+.fnref { font: 600 .7em/1 var(--mono); color: var(--accent); margin-left: .1em; }
+.privblock .qbw-gm__label { text-transform: none; letter-spacing: 0; }
+.mirror__row { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--step--1); margin-top: var(--sp-2); }
+.custody { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.custody li { display: flex; gap: var(--sp-3); align-items: baseline; }
+.sg { display: grid; gap: var(--sp-3); justify-items: center; font-size: var(--step--1); }
+.sg__row { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: center; position: relative; padding-top: var(--sp-3); border-top: 1px solid var(--rule-strong); }
+.sg__box { display: grid; gap: .15rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); text-align: center; }
+.sg__box--me { border-color: var(--accent); background: var(--accent-soft); }
+.sg__box--rival { border-color: var(--warn); }
+.sg__box--ally { border-color: var(--good); }
+.sg__rel { font: 600 .65rem/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.hcstill { position: static; animation: none; max-width: 22rem; margin: 0 auto; }
+.owners { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.owner { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.owner__who { flex: 1 1 12rem; display: grid; gap: .1rem; }
+.owner__who .faint { font-size: var(--step--1); }
+.field--sm { width: auto; padding: .3rem .5rem; font-size: var(--step--1); }
+.drop { display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.drop .artimg__pic { width: 9rem; font-size: 2.5rem; }
+.vers { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.ver { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.ver + .ver { border-top: 1px solid var(--rule); }
+.ver__pick { padding-top: .2rem; }
+.ver__main { flex: 1; min-width: 0; display: grid; gap: .2rem; }
+.ver__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.ver__prev { font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp__h { font-size: var(--step--1); margin-bottom: var(--sp-2); }
+.cmp__l { margin: 0; padding: .2rem .4rem; border-radius: var(--r-1); font-size: var(--step--1); }
+.cmp__l--del { background: var(--warn-soft); text-decoration: line-through; }
+.cmp__l--ins { background: var(--good-soft, var(--accent-soft)); }
+.bedlabel { display: block; padding: var(--sp-3) var(--sp-5) 0; font: 600 var(--step--1)/1 var(--sans); color: var(--ink-soft); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+.panelbed .menu { position: static; width: 100%; max-width: 22rem; margin: 0 auto; box-shadow: none; }
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+.typemap { border-collapse: collapse; font-size: var(--step--1); margin: var(--sp-2) 0 0; }
+.typemap th, .typemap td { text-align: left; padding: .35rem var(--sp-3) .35rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.typemap th { font-weight: 600; white-space: nowrap; }
+.edfields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0 var(--sp-4); align-items: start; }
+.edfields .form__row { margin: 0; }
+.edfields__wide { grid-column: 1 / -1; }
+.chiprow { gap: var(--sp-2); align-items: center; }
+.chip__x { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 .2rem; font: inherit; }
+.edtbl { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.edtbl th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 0 var(--sp-2) var(--sp-1) 0; }
+.edtbl td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; vertical-align: middle; }
+.edtbl .field { width: 100%; }
+.edtbl tr.qbw-gmrow td { background: var(--gm-soft); }
+.statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.statgrp { border: 1px solid var(--rule); border-radius: var(--r-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); margin: 0; min-width: 0; }
+.statgrp legend { font: 600 var(--step--1)/1 var(--sans); padding: 0 .3rem; }
+.statgrp .form__row { margin: var(--sp-2) 0 0; }
+.rows { display: grid; gap: var(--sp-1); }
+.lsug { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.lsug li { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.srcsnip { margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-sunk); font: var(--step--1)/1.6 var(--mono); white-space: pre-wrap; }
+.drop { display: grid; justify-items: center; gap: var(--sp-1); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { min-width: 0; }
+.cmp2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+.cmp2__side { min-width: 0; border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp2__h { margin: 0 0 var(--sp-2); font-size: var(--step-0); }
+.cmp2__read { max-height: 24rem; overflow: hidden; font-size: var(--step--1); -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+@container app (max-width: 760px) { .cmp, .cmp2 { grid-template-columns: minmax(0, 1fr); } }
+.props, .relrows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.prop { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); display: grid; gap: var(--sp-1); }
+.prop--busy { opacity: .85; }
+.prop__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.prop__note, .prop__src { margin: 0; font-size: var(--step--1); }
+.prop__body { margin: 0; }
+.prop__acts { margin-top: var(--sp-2); }
+.propedit { margin-top: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--rule); }
+.relrow { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.stages { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: var(--sp-3) 0; font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 6c of 8</span>
+      <h1>Writing the wiki</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">The wiki as it is written: <b>editing a page</b>, <b>a new page</b>, <b>a draft</b> the LLM wrote,
+    <b>Suggested wiki updates</b>, and <b>Wiki health</b>. D58 settled the editor &mdash; side by side, with
+    <code>[[</code> autocomplete and autosave &mdash; and Design A drew it (its screen 8). Drafts, the suggestions queue
+    and wiki health are drawn here for the first time.</p>
+  <p class="intro">Who may write follows Settings &rarr; Wiki (lane 2b): only the GM, each player their own pages (today),
+    anyone, or players suggest and the GM decides. Reading the wiki is lane 6b.</p>
+  <p class="intro">Same campaign: Dana runs <i>The Amberwake Accord</i>; Priya plays Ossian Vale.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#edit">WIKI-7 Editing a page</a>
+    <a href="#new">WIKI-8 A new page</a>
+    <a href="#draft">WIKI-9 A draft</a>
+    <a href="#suggest">WIKI-10 Suggested wiki updates</a>
+    <a href="#health">WIKI-16 Wiki health</a>
+    <a href="#open">Settled, and still open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Settled, and still open</h2></div>
+
+    <h3>Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D58 &mdash; side by side.</b> Write on the left, the page as it will read on the right, <code>[[</code>
+        autocomplete and autosave; Write and Preview tabs on a phone.</li>
+      <li><b>Lane 2b&rsquo;s four settings</b> decide who may write, and whether a player&rsquo;s page goes straight in or
+        to the queue.</li>
+      <li><b>#593 already plans the blocks</b>: GM notes move into a GM block (<code>IS-028</code>), and a GM block is one
+        case of a block for any audience (<code>IS-127</code>). The editor draws both.</li>
+      <li><b>D12</b>: a stat block, a draft and a suggestion are gone for good when deleted, so each asks first.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Decided while drawing, and would undo if you disagree</h3>
+    <ul class="prose">
+      <li><b>One Save for the whole page.</b> The fields, the text, the facts, the timeline and the stat block are saved
+        together; today the stat block has its own Save.</li>
+      <li><b>Facts and a timeline on every kind of page</b>, not only a player&rsquo;s character, each row with who sees
+        it.</li>
+      <li><b>Changing a page&rsquo;s kind keeps what was written</b> and sets aside the fields that no longer apply,
+        rather than clearing them (<code>WK-137</code>).</li>
+      <li><b>A block for some people is written <code>:::for Ossian Vale</code></b>, naming characters, so a secret
+        follows the character to whoever plays them.</li>
+      <li><b>A player&rsquo;s suggested change is a draft to read</b>, like an update from a recording, rather than an
+        in-place edit.</li>
+    </ul>
+
+    <p class="prose"><b>The coverage check: 186 placements, none missing.</b> 144 drawn, 18 replaced by a decision, 23
+      belonging to another surface, and 1 behaviour with nothing to see. The check is <code>coverage/lane6c.py</code>
+      beside the catalogue.</p>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane6b">lane 6b, reading the wiki</a> · <a href="lane6">lane 6a, talking</a> ·
+    <a href="lane5">lane 5, prep</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
+<script src="shared/shell.js"></script>
+<script src="shared/talk.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB, W = window.QBW;
+
+/* The Contents, as lanes 1, 2 and 6a left it. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', viewer === 'player' ? 2 : 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', viewer === 'player' ? null : 2, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 7]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+const wikiCrumb = (...parts) => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Wiki</span>${parts.filter(Boolean).map(p => `<span>›</span><span>${esc(p)}</span>`).join('')}`;
+function appPage(o, doc) {
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? (o.where || 'Wiki') : (o.crumb || wikiCrumb(...(o.parts || []))));
+  window.QBS.config.sections = sectionsFor(o.viewer === 'player' ? 'player' : 'gm');
+  if (o.phone) {
+    const sh = o.sheet ? sheet(o.active || 'wiki', o).replace(' hidden>', '>') : '';
+    return `<div class="app" style="position: relative">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${sh}</div>`;
+  }
+  const r = rail(o.active || 'wiki', o);
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const menuBed = inner => `<div class="panelbed panelbed--full">${inner}</div>`;
+const spin = t => `<p class="save"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+const DANA = QB.gm.name;
+const SECTIONS = [];
+
+/* ── The wiki's furniture (Design A's, as look.html ported it) ─────────── */
+const WIKI_GROUPS = ['People', 'Places', 'Groups', 'Things', 'Events', 'Lore', 'Quests'];
+const KIND_GROUPS = new Set(['people', 'places', 'groups', 'things', 'events', 'lore']);
+const GROUP_ICON = { People: 'people', Places: 'places', Groups: 'groups', Things: 'things', Events: 'events', Lore: 'lore', Quests: 'quests' };
+const GROUP_LEAD = {
+  People: 'Everyone the party has met, travelled with, or only heard of.', Places: 'Towns and roads, and the places under them.',
+  Groups: 'Companies, offices and families, and how the party stands with each.', Things: 'What the party carries, has found, or is looking for.',
+  Events: 'What happened, by both clocks: when it happened, and when you learned it.', Lore: 'Handouts, creatures, and what the party has read.',
+};
+const ONE = { People: 'person', Places: 'place', Groups: 'group', Things: 'thing', Events: 'event', Lore: 'page' };
+/* The thirteen built types (WK-119 to WK-131), and the group each sorts into. */
+const TYPE_GROUP = [['People', 'Player character, NPC, Deity'], ['Places', 'Settlement, Country, Geography'],
+  ['Groups', 'Organization, Business'], ['Things', 'Artifact'], ['Events', 'Historical event'], ['Lore', 'Creature, Concept, Document']];
+const artVis = a => a.handout ? (a.handout.reveal ? (a.handout.reveal.to === 'everyone' ? 'all' : { only: a.handout.reveal.to }) : 'gm') : (a.vis || 'all');
+const isGM = st => st.viewer !== 'player';
+const wo = (st, extra) => Object.assign({ view: isGM(st) ? 'gm' : 'player', viewer: st.wviewer || 'Ossian Vale', compact: !!st.phone, idPrefix: st.idp }, extra || {});
+const sees = (a, st) => !!a && W.can(artVis(a), wo(st));
+const wsec = (label, html, head) => `<section class="sec"><div class="sec__head"><h2>${label}</h2>${head || ''}</div>${html}</section>`;
+const GM = { viewer: 'gm', idp: 'g' }, PRIYA = { viewer: 'player', wviewer: 'Ossian Vale', idp: 'p' };
+const st = (base, extra) => Object.assign({}, base, extra || {});
+
+/* ══ Writing: the pieces every page here shares ═════════════════════════ */
+const artById = id => QB.wiki.articles.find(a => a.id === id) || null;
+const T = window.QBT;
+const saveLine = k => k === 'saving' ? spin('Saving…')
+  : k === 'saved' ? `<p class="save">${ic('good')} Saved at 21:14</p>`
+  : k === 'failed' ? `<p class="form__err" style="margin: 0">${ic('warning')} <span>Not saved. Your changes are still here, and on this device. <button type="button" class="linkish">Try again</button></span></p>`
+  : `<p class="save">${ic('good')} Kept on this device as you type</p>`;
+const back = t => `<button type="button" class="btn btn--ghost btn--sm leafbar__back">‹ ${esc(t)}</button>`;
+const bar = (t, end) => `<div class="leafbar">${back(t)}<span class="leafbar__end">${end || ''}</span></div>`;
+const GROUP_TYPES = [['People', ['Player character', 'NPC', 'Deity']], ['Places', ['Settlement', 'Country', 'Geography']],
+  ['Groups', ['Organization', 'Business']], ['Things', ['Artifact']], ['Events', ['Historical event']], ['Lore', ['Creature', 'Concept', 'Document']]];
+const kindSelect = (pick, id) => `<select class="field" id="${id}">${GROUP_TYPES.map(([g, ts]) => `<optgroup label="${g}">${ts.map(t => `<option${t === pick ? ' selected' : ''}>${t}</option>`).join('')}</optgroup>`).join('')}</select>`;
+/* The page's own fields, above the text (WK-093 to WK-096). */
+function fields(o) {
+  o = o || {};
+  const id = o.id || 'f';
+  return `<div class="edfields">
+    <div class="form__row"><label class="form__lab" for="${id}k">Kind</label>${kindSelect(o.kind || 'NPC', id + 'k')}</div>
+    <div class="form__row"><label class="form__lab" for="${id}n">Name</label><input class="field" id="${id}n" value="${esc(o.name != null ? o.name : 'Odile Marsh')}" placeholder="What it is called">
+      ${o.taken ? `<span class="form__err">${ic('warning')} <span>There is already a page called ${esc(o.name)}. <button type="button" class="linkish">Open it</button>, or choose another name.</span></span>` : ''}</div>
+    ${o.noPron ? '' : `<div class="form__row"><label class="form__lab" for="${id}p">Pronouns</label><input class="field" id="${id}p" value="${esc(o.pron != null ? o.pron : 'she/her')}"></div>`}
+    <div class="form__row"><span class="form__lab">Also called</span><div class="row-wrap chiprow">${(o.aka || ['Odile', 'Surveyor Odile']).map(x => `<span class="chip">${esc(x)} <button type="button" class="chip__x" aria-label="Remove ${esc(x)}">×</button></span>`).join('')}<button type="button" class="linkish">+ Another name</button></div></div>
+    <div class="form__row edfields__wide"><label class="form__lab" for="${id}s">One line, for lists and previews</label><input class="field" id="${id}s" value="${esc(o.sum != null ? o.sum : 'Tidewatch surveyor. Polite, thorough, and writes down more than she is asked to.')}"></div>
+  </div>`;
+}
+/* The facts and the timeline: rows, each with who sees it (WK-145 to WK-150),
+   now on every kind of page rather than only a player's character. */
+const visPill = v => T.audPill(v === 'gm' ? { k: 'gm' } : v && v.only ? { k: 'chosen', who: v.only, by: 'characters' } : { k: 'table' }, { control: true });
+function factsEd(a, o) {
+  o = o || {};
+  const rows = o.empty ? [] : (a.fields || []).filter(f => f.k !== 'Pronouns');
+  return wsec('The facts', rows.length ? `<table class="edtbl"><thead><tr><th>Fact</th><th>Value</th><th>Who sees it</th><th>From</th><th>Until</th><th></th></tr></thead><tbody>
+    ${rows.map((f, i) => `<tr${f.vis === 'gm' ? ' class="qbw-gmrow"' : ''}><td><input class="field field--sm" value="${esc(f.k)}" aria-label="Fact"></td><td><input class="field field--sm" value="${esc(String(f.v).replace(/\[\[|\]\]/g, ''))}" aria-label="Value"></td>
+      <td>${visPill(f.vis)}</td><td><select class="field field--sm" aria-label="From"><option>${i === 2 ? 'Session 13' : 'Always'}</option></select></td><td><select class="field field--sm" aria-label="Until"><option>Still true</option></select></td><td><button type="button" class="linkish">Remove</button></td></tr>`).join('')}
+    </tbody></table>` : `<p class="muted" style="margin: 0">No facts yet. A fact is a line in the margin: where it is, who runs it, what it costs.</p>`,
+    b(`${ic('add')} Add a fact`, { ghost: true }));
+}
+function timelineEd(o) {
+  o = o || {};
+  const rows = o.empty ? [] : [['6 Seedmonth, 812 AC', 'Takes Bastian’s statement at Lowmoor about the Company charter.', 'Session 2', 'all'],
+    ['7 Rainmonth, 812 AC', 'Sent by the Provost to recover the ledger, quietly and without a warrant.', 'Not yet', 'gm']];
+  return wsec('Timeline', rows.length ? `<table class="edtbl"><thead><tr><th>In the world</th><th>What happened</th><th>Learned in</th><th>Who sees it</th><th></th></tr></thead><tbody>
+    ${rows.map(([d, t, l, v]) => `<tr${v === 'gm' ? ' class="qbw-gmrow"' : ''}><td><input class="field field--sm" value="${esc(d)}" aria-label="When, in the world"></td><td><input class="field field--sm" value="${esc(t)}" aria-label="What happened"></td>
+      <td><select class="field field--sm" aria-label="Learned in"><option>${l}</option></select></td><td>${visPill(v)}</td><td><button type="button" class="linkish">Remove</button></td></tr>`).join('')}
+    </tbody></table>` : `<p class="muted" style="margin: 0">Nothing on the timeline yet. Each entry has two clocks: when it happened, and the session the party learned of it.</p>`,
+    b(`${ic('add')} Add an entry`, { ghost: true }));
+}
+/* The stat block editor (WK-110 to WK-118), in each of its states. */
+function statEd(k) {
+  const head = t => `<div class="sec__head"><h2>Stat block</h2>${t || ''}</div>`;
+  if (k === 'system') return `<section class="sec">${head()}${warn('These stats are for D&amp;D 5e', 'The campaign plays Pathfinder 2e, so they are shown as they are and cannot be edited here.', b('Convert them') + b('Delete them', { ghost: true }))}</section>`;
+  if (k === 'version') return `<section class="sec">${head()}${quiet('Saved against an older Pathfinder 2e stat block', 'These were saved against version 3; the campaign’s game system is on version 4, which added Resistances. They are shown as they are until you update them.', b('Update to version 4', { primary: true }), 'warning')}</section>`;
+  if (k === 'noschema') return `<section class="sec">${head()}${quiet('Pathfinder 2e has no stat block for a place', 'But this page has stats saved anyway: AC 18, Hardness 10, HP 60 for the sea wall’s gate. They are shown, not lost; delete them if they are not wanted.', b('Delete them', { ghost: true }), 'warning')}</section>`;
+  const f = (lab, input, err) => `<div class="form__row"><label class="form__lab">${lab}</label>${input}${err ? `<span class="form__err">${ic('warning')} ${err}</span>` : ''}</div>`;
+  const num = (v, bad) => `<input class="field field--sm" type="number" value="${v}"${bad ? ' aria-invalid="true"' : ''}>`;
+  return `<section class="sec">${head(`<span class="faint" style="font-size: var(--step--1)">Pathfinder 2e · stat block version 4</span>`)}
+    <div class="statgrid">
+      <fieldset class="statgrp"><legend>Basics</legend>${f('Level', num(4))}${f('Size', '<select class="field field--sm"><option>Medium</option></select>')}${f('Unique', '<label class="row-wrap"><input type="checkbox" checked> One of a kind</label>')}
+        ${f('Traits', `<div class="rows">${['human', 'humanoid'].map(t => `<div class="row-wrap"><input class="field field--sm" value="${t}"><button type="button" class="linkish">Remove</button></div>`).join('')}<button type="button" class="linkish">+ Add a trait</button></div>`)}</fieldset>
+      <fieldset class="statgrp"><legend>Defences</legend>${f('AC', num(k === 'invalid' ? 240 : 20, k === 'invalid'), k === 'invalid' ? 'An AC is between 1 and 60.' : '')}${f('HP', num(58))}${f('Fortitude', num(9))}${f('Reflex', num(12))}${f('Will', num(13))}</fieldset>
+      <fieldset class="statgrp"><legend>Offence</legend>${f('Speed', '<input class="field field--sm" value="25 feet">')}${f('Strikes', '<textarea class="field field--sm" rows="3">Survey rod +12 (shove, two-hand d10), 1d8+4 bludgeoning\nHand crossbow +13 (range 60 ft), 1d6+2 piercing</textarea>')}</fieldset>
+    </div>
+    <div class="row-wrap" style="margin-top: var(--sp-3); align-items: center; gap: var(--sp-3)"><span class="form__lab" style="margin: 0">Who sees it</span>${T.audPill({ k: 'gm' }, { control: true })}
+      <span style="margin-left: auto" class="row-wrap">${b('Delete the stat block', { ghost: true })}</span></div>
+    ${k === 'invalid' ? `<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} <span>One field needs fixing before the page can be saved.</span></p>` : ''}</section>`;
+}
+/* Links you could add (WK-106 to WK-108): names in the text that match a page. */
+function linkSugg(k) {
+  const rows = [['the Survey Office', 'First meeting', 'Survey Office'], ['Kettlebridge', 'First meeting', 'Kettlebridge'], ['the Halls', 'On the coast road', 'The Drowned Halls']];
+  const head = n => `<div class="sec__head"><h2>Links you could add${n ? ` · ${n}` : ''}</h2>${n ? b(`Link all ${n === 3 ? 'three' : n}`) : ''}${b('Look again', { ghost: true })}</div>`;
+  if (k === 'none') return `<section class="sec">${head(0)}<p class="muted" style="margin: 0">No other names in the text match a page.</p></section>`;
+  if (k === 'dismissed') return `<section class="sec">${head(0)}<p class="muted" style="margin: 0">Nothing left: you set the other two aside. <button type="button" class="linkish">Show them again</button></p></section>`;
+  return `<section class="sec">${head(3)}<ul class="lsug">${rows.map(([t, where, to]) => `<li><span>“${esc(t)}” in <i>${esc(where)}</i> could link to ${W.link(to, wo(GM))}</span><span class="row-wrap">${b('Link it')}${b('Not this one', { ghost: true })}</span></li>`).join('')}</ul></section>`;
+}
+function editDoc(s, id, o) {
+  o = o || {};
+  const a = artById(id);
+  const gm = isGM(s);
+  const note = o.moved ? `<div style="margin-bottom: var(--sp-4)">${quiet('Dana’s old GM notes are now the GM block at the top', 'They moved there when the notes box went, word for word (IS-028).', '', 'gm-only')}</div>` : '';
+  return `<div class="doc">${bar(a.title, saveLine(o.save))}
+    ${o.noFields ? '' : fields(Object.assign({ id: s.idp + id.slice(0, 2) }, o.fields || {}))}
+    ${note}${W.editor(id, wo(s, { state: o.state, layout: o.layout, section: o.section, src: o.src }))}
+    ${o.parts ? factsEd(a) + timelineEd() + statEd() + linkSugg() : ''}</div>`;
+}
+/* A few lines of source, drawn the way the editor draws them. */
+const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
+const srcLines = lines => `<pre class="srcsnip">${lines.map(l => esc(l)).join('\n')}</pre>`;
+
+SECTIONS.push(`<section class="screen" id="edit">
+  <div class="screen__head"><span class="sid">WIKI-7</span><h2>Editing a page</h2></div>
+  <p class="screen__cap">D58: write on the left, the page as it will read on the right, with <code>[[</code> autocomplete
+    and autosave; on a phone, Write and Preview tabs. Today&rsquo;s editor is one textarea and a toolbar. The page&rsquo;s
+    fields sit above the text, and its facts, timeline, stat block and link suggestions below it, so one Save keeps the
+    lot.</p>
+  <div class="grid grid--full">
+    ${shot('Odile Marsh, the GM', 'Dana, typing a link: [[Kettle offers the pages it could mean, each with its kind, and ends with “Create”. GM blocks are hatched in the text and labelled in the preview.',
+      appPage({ viewer: 'gm', active: 'w-People', parts: ['People', 'Odile Marsh', 'Edit'] }, editDoc(GM, 'odile-marsh', { state: 'autocomplete', parts: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('On a phone: one section', 'IS-048: a phone edits one heading’s section at a time, in Write and Preview tabs.',
+      appPage({ viewer: 'gm', phone: true, where: 'Odile Marsh' }, editDoc(st(GM, { phone: true }), 'odile-marsh', { state: 'section', noFields: true })), 'shot--phone shot--page')}
+    ${shot('Priya, on her own character', 'She edits what she can see, her own block included; nothing of Dana’s is in her copy, and her saves leave it as it was.',
+      appPage({ viewer: 'player', phone: true, wviewer: 'Ossian Vale', where: 'Ossian Vale' }, editDoc(st(PRIYA, { phone: true }), 'ossian-vale', { noFields: true })), 'shot--phone shot--page')}
+  </div>
+  <h3>Who sees a block</h3>
+  <p class="screen__cap">A GM block is one case of a block for some people (<code>IS-127</code>). The toolbar&rsquo;s
+    <b>◐</b> opens lane 6a&rsquo;s picker, characters first (<code>IS-126</code>); the text and the preview both say who
+    each block is for (<code>IS-129</code>).</p>
+  <div class="grid grid--pair">
+    ${shot('A block for Ossian’s player', 'On Ossian Vale’s page. Whoever plays him now reads it, and nobody else.',
+      docBed(W.editor('ossian-vale', wo(GM, { layout: 'split' }))))}
+    ${shot('Choosing who', '', menuBed(T.audMenu({ viewer: DANA, use: 'article', id: 'blk', current: { k: 'chosen', who: ['Ossian Vale'], by: 'characters' } })))}
+  </div>
+  <h3>The rest of the page</h3>
+  <div class="grid grid--pair">
+    ${shot('Links you could add', 'WK-106: names in the text that match a page, one at a time or all at once.', docBed(first(linkSugg())))}
+    <div>
+      ${shot('None to add', 'WK-108: “nothing matched” and “you set the rest aside” say different things.', docBed(first(linkSugg('none'))))}
+      <div style="height: var(--sp-5)"></div>
+      ${shot('The rest set aside', '', docBed(first(linkSugg('dismissed'))))}
+    </div>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The stat block', 'WK-111, WK-112: grouped as the game system groups it, each field the kind it is.', docBed(first(statEd())))}
+    ${shot('A field out of range', 'WK-114: the server checks it; the field says what is wrong.', docBed(first(statEd('invalid'))))}
+  </div>
+  <div class="grid">
+    ${shot('Stats for another system', 'WK-116: shown, not editable; convert them (D5) or delete them.', docBed(first(statEd('system'))))}
+    ${shot('An older version of the stat block', 'WK-117', docBed(first(statEd('version'))))}
+    ${shot('A kind with no stat block', 'WK-118: the stats that are there are shown rather than a broken form.', docBed(first(statEd('noschema'))))}
+  </div>
+  <div class="grid">
+    ${shot('Deleting the stat block', 'It is not kept in the page’s History, so this one asks (D12).', modal('Delete Odile’s stat block?', `<p style="margin: 0">It is not kept in her page’s History, so it is gone for good.</p>`, b('Keep it') + b('Delete it', { danger: true })))}
+    ${shot('Importing from Foundry', 'IS-062: an actor’s Export Data, dropped or pasted.', modal('Import from Foundry', `<div class="drop"><span>odile-marsh.json</span><span class="faint">Odile Marsh · creature 4 · 2 strikes, 4 abilities</span><button type="button" class="linkish">Choose another file</button></div>`, b('Cancel') + b('Replace the stat block', { primary: true })))}
+    ${shot('The wrong file', '', modal('Import from Foundry', `<div class="drop"><span>brass-survey-rod.json</span></div><p class="form__err" style="margin: 0">${ic('warning')} That is a Foundry item, not an actor. Export the actor instead: its sheet, then Export Data.</p>`, b('Cancel') + b('Replace the stat block', { primary: true, disabled: true })))}
+  </div>
+  <h3>Saving, and when it goes wrong</h3>
+  <div class="grid">
+    ${shot('Saving', '', docBed(saveLine('saving')))}
+    ${shot('Saved', '', docBed(saveLine('saved')))}
+    ${shot('Not saved', 'Nothing is lost: the text is still in the editor and on the device (IS-047).', docBed(saveLine('failed')))}
+  </div>
+  <div class="grid grid--full">
+    ${shot('Someone else saved', 'IS-049: Marcus saved while Dana was editing. Her changes are safe; she sees both and chooses.',
+      docBed(W.editor('odile-marsh', wo(GM, { state: 'conflict' }))))}
+  </div>
+  <div class="grid">
+    ${shot('Leaving with changes', 'SH-7’s one unsaved-changes prompt.', modal('Leave without saving?', `<p style="margin: 0">Your changes to Odile Marsh stay on this device, and are here when you come back.</p>`, b('Stay') + b('Leave', { primary: true })))}
+    ${shot('Renaming', 'IS-036, IS-037: the old name stays, so links keep working; the pages that use it can change too.',
+      modal('Rename Odile Marsh', `<div class="form__row"><label class="form__lab" for="rn">New name</label><input class="field" id="rn" value="Surveyor Odile Marsh"></div>
+        <p style="margin: 0">“Odile Marsh” stays as another name, so every link to it still works.</p>
+        <label class="row-wrap"><input type="checkbox" checked> Also change it on the 6 pages that link here</label>`, b('Cancel') + b('Rename', { primary: true })))}
+    ${shot('Moved from the notes box', 'IS-028, once: today’s GM notes become the GM block at the top of the text.', docBed(quiet('Dana’s old GM notes are now the GM block at the top', 'They moved there when the notes box went, word for word.', '', 'gm-only') + srcLines([':::gm', 'Reports to Mercy Adlam. Knows about the ledger.', ':::', '', 'Odile Marsh is a surveyor for the [[Tidewatch Company]]…'])))}
+  </div>
+  <h3>Pictures, pasting and embedding</h3>
+  <div class="grid">
+    ${shot('Pasting a picture', 'IS-044: paste or drag one into the text; it uploads where it lands.', docBed(srcLines(['She signs her name with a small wren.', '![odile-sketch.png](uploading…)']) + spin('Uploading odile-sketch.png · 60%')))}
+    ${shot('Too big to upload', '', docBed(srcLines(['She signs her name with a small wren.']) + warn('The picture did not upload', 'odile-sketch.png is 14 MB; a picture can be up to 10 MB.', b('Choose a smaller one'))))}
+    ${shot('Pasting from a document', 'IS-045: headings, bold and lists come across as Markdown.', docBed(quiet('Pasted from a document, as Markdown', 'Its headings, bold and lists came across; its colours and fonts did not.', b('Undo'))))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Embedding in a page', 'IS-043: a stat block, a map or a handout placed inside the text, and drawn there.',
+      docBed(`<div class="cmp"><div class="cmp__side">${srcLines(['The adders nest under the sea wall.', '', '![[Blackfen adder]]', '', '![[Map: The Amber Coast]]'])}</div>
+        <div class="cmp__side">${W.statBlock('blackfen-adder', wo(GM, { compact: true }))}<div class="mapthumb" inert style="margin-top: var(--sp-3)">${W.map(wo(GM, { start: 'coast', height: 160, off: ['quest', 'holding', 'note', 'event'], compact: false }))}</div></div></div>`))}
+    ${shot('Can’t edit this one', 'WK-092: with “Players write their own pages”, Priya reads Odile’s page as normal, with a line saying why there is no editor.',
+      docBed(quiet('You can read this page, not change it', 'In this campaign Dana writes the wiki and each player writes their own character’s page. Yours is Ossian Vale.', '', 'lock') + `<div style="margin-top: var(--sp-4)">${W.articleHead('odile-marsh', wo(PRIYA))}</div>`))}
+  </div>
+</section>`);
+
+/* ══ WIKI-8 · a new page ══════════════════════════════════════════════════ */
+const TEMPLATE_NPC = `## Appearance\n\n## Personality\n\n## Wants\n\n:::gm\n## Secrets\n\n:::`;
+function newDoc(s, o) {
+  o = o || {};
+  const gm = isGM(s);
+  const title = o.name != null ? o.name : 'Halvard Crane';
+  if (o.loading) return `<div class="doc">${bar('People')}${spin('Opening a new page…')}</div>`;
+  if (o.error) return `<div class="doc">${bar('People')}<span class="label">The wiki</span><h1>A new page</h1><div style="margin-top: var(--sp-4)">${warn('The new page did not open', 'Something went wrong on our side. Nothing has been created.', b('Try again') + b('Back to People', { ghost: true }))}</div></div>`;
+  if (o.blocked) return `<div class="doc">${bar('People')}<span class="label">The wiki</span><h1>You have strayed from the path</h1>
+    <p class="prose" style="margin: 0">New pages are Dana’s to write in this campaign. You write your own character’s page, Ossian Vale.</p>
+    <div class="row-wrap" style="margin-top: var(--sp-4)">${b('Back to the wiki', { primary: true })}${b('Ossian Vale', { ghost: true })}</div></div>`;
+  const from = o.from ? `<div style="margin-bottom: var(--sp-4)">${quiet('Linked from Odile Marsh and Tidewatch Company', 'The name comes from the link. Both pages point here once it exists.', '', 'wiki')}</div>` : '';
+  const sug = o.suggest ? `<div style="margin-bottom: var(--sp-4)">${quiet('Dana decides whether it goes in', 'In this campaign players suggest pages. Yours goes to Suggested wiki updates, and nothing is added until Dana accepts it (IS-054).', '', 'suggestions')}</div>` : '';
+  const acts = o.creating ? b('Creating…', { primary: true, disabled: true }) : b(o.suggest ? 'Suggest this page' : 'Create the page', { primary: true, disabled: !title });
+  return `<div class="doc">${bar('People', saveLine())}<span class="label">The wiki · A new page</span><h1>${esc(title || 'A new page')}</h1>
+    ${from}${sug}
+    ${fields({ id: s.idp + 'new', kind: o.kind || 'NPC', name: title, pron: '', aka: [], sum: '', taken: o.taken, noPron: o.kind && o.kind !== 'NPC' && o.kind !== 'Player character' })}
+    ${o.changed ? `<p class="faint" style="font-size: var(--step--1); margin: calc(-1 * var(--sp-2)) 0 var(--sp-3)">Changed from NPC to Settlement: what you wrote stays; pronouns and the stat block are set aside, not lost (WK-137).</p>` : ''}
+    <p class="faint" style="font-size: var(--step--1); margin: 0 0 var(--sp-2)">Started from the NPC template${gm ? ': change it in Settings → Wiki' : ''}. ${gm ? `<button type="button" class="linkish">Import from Foundry…</button>` : ''}</p>
+    ${W.editor('odile-marsh', wo(s, { src: o.src != null ? o.src : TEMPLATE_NPC, title: title || 'A new page', layout: s.phone ? 'write' : 'split', noActs: true }))}
+    ${o.full ? factsEd({ fields: [] }, { empty: true }) + timelineEd({ empty: true }) : ''}
+    ${o.failed ? `<p class="form__err" style="margin: var(--sp-3) 0 0">${ic('warning')} The page was not created. Nothing you wrote is lost; try again.</p>` : ''}
+    <div class="form__acts">${acts}${b('Cancel', { ghost: true })}</div></div>`;
+}
+/* The per-kind starting text, which a campaign can change (IS-046). */
+function templateDoc() {
+  return `<div class="doc"><span class="label">Settings · Wiki</span><h2 style="margin-top: 0">What a new page starts with</h2>
+    <p class="muted" style="margin: 0 0 var(--sp-3)">Each kind of page starts from its own text. Change them for this campaign.</p>
+    <div class="row-wrap" style="margin-bottom: var(--sp-3)">${['NPC', 'Player character', 'Settlement', 'Organization', 'Artifact', 'Creature'].map((t, i) => `<button type="button" class="chip chip--btn" aria-pressed="${i === 0}">${t}</button>`).join('')}</div>
+    ${srcLines(TEMPLATE_NPC.split('\n'))}
+    <div class="form__acts">${b('Save', { primary: true })}${b('Back to Quest Board’s', { ghost: true })}</div></div>`;
+}
+
+SECTIONS.push(`<section class="screen" id="new">
+  <div class="screen__head"><span class="sid">WIKI-8</span><h2>A new page</h2></div>
+  <p class="screen__cap">The same editor, started from the kind&rsquo;s template (<code>IS-046</code>). Reached from New in
+    a group, from a dashed link to a page nobody has written (<code>IS-034</code>), and from a Prep tool&rsquo;s
+    &ldquo;Save as a wiki page&rdquo; (lane 5). Who may start one follows Settings &rarr; Wiki (lane 2b).</p>
+  <div class="grid grid--full">
+    ${shot('From a dashed link, the GM', 'The name comes with it, and the NPC template is ready to fill in.',
+      appPage({ viewer: 'gm', active: 'w-People', parts: ['People', 'New page'] }, newDoc(GM, { from: true, full: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A player, where players suggest', 'IS-054: the same page, sent to Dana’s queue instead of the wiki.',
+      appPage({ viewer: 'player', phone: true, wviewer: 'Ossian Vale', where: 'A new page' }, newDoc(st(PRIYA, { phone: true }), { name: 'The ferryman’s dog', suggest: true, src: 'A grey lurcher that rides the Sallow Reach ferry and will not get off it.' })), 'shot--phone shot--page')}
+    ${shot('A player, where only Dana writes', 'IS-377’s not-for-you page, saying what she can write instead.', docBed(newDoc(PRIYA, { blocked: true }).replace('<div class="doc">', '<div>')))}
+  </div>
+  <div class="grid">
+    ${shot('A name already taken', 'Said on the name, with a way to the page that has it.', docBed(fields({ id: 'tk', kind: 'Settlement', name: 'Kettlebridge', aka: [], sum: '', taken: true, noPron: true })))}
+    ${shot('Changing the kind', 'WK-137 clears what was typed today; now it is kept.', docBed(fields({ id: 'ck', kind: 'Settlement', name: 'Halvard Crane', aka: [], sum: '', noPron: true }) + `<p class="faint" style="font-size: var(--step--1); margin: 0">Changed from NPC to Settlement: what you wrote stays; pronouns and the stat block are set aside, not lost.</p>`))}
+    ${shot('The templates', 'IS-046, in Settings → Wiki: each kind’s starting text, per campaign.', docBed(templateDoc().replace('<div class="doc">', '<div>')))}
+  </div>
+  <div class="grid">
+    ${shot('Creating', '', docBed(`<div class="form__acts" style="margin: 0">${b('Creating…', { primary: true, disabled: true })}${b('Cancel', { ghost: true })}</div>`))}
+    ${shot('Not created', '', docBed(`<p class="form__err" style="margin: 0 0 var(--sp-3)">${ic('warning')} The page was not created. Nothing you wrote is lost; try again.</p><div class="form__acts" style="margin: 0">${b('Create the page', { primary: true })}${b('Cancel', { ghost: true })}</div>`))}
+    ${shot('Opening', '', docBed(newDoc(GM, { loading: true }).replace('<div class="doc">', '<div>')))}
+    ${shot('Would not open', '', docBed(newDoc(GM, { error: true }).replace('<div class="doc">', '<div>')))}
+  </div>
+</section>`);
+
+/* ══ WIKI-9 · a draft ═════════════════════════════════════════════════════ */
+const ADDER_TEXT = `Blackfen adders nest under the sea wall at [[Amberwake]]. From the old bestiary: *AC 19, 45 hit points, swims as fast as it crawls.* Its bite carries blackfen venom, which the [[Blackfen antidote]] treats.`;
+const KINDS = {
+  rephrase: ['Rephrase', 'Odile Marsh, rephrased', 'The LLM rewrote the page in plainer words. It kept every fact, link and GM block; check that it did.', 'Replace the page with this'],
+  merge: ['An update to merge', 'The Drowned Halls, with Session 13’s update', 'What the recording heard, merged into the page as it stands. Suggested wiki updates sent it here rather than changing the page itself.', 'Replace the page with the merged one'],
+  backstory: ['A backstory', 'A backstory for Odile Marsh', 'Drafted from what the wiki and the sessions already say about her. It is added to the page, under its own heading.', 'Add it to the page'],
+  statblock: ['A stat block', 'A stat block for Odile Marsh', 'Pathfinder 2e stats that fit what the page says she can do.', 'Save the stat block'],
+  convert: ['Converting the stats', 'Blackfen adder, in Pathfinder 2e', 'The stats in the text, read into the campaign’s game system. The text itself is not touched.', 'Save the converted stats'],
+  promote: ['From the table', 'Tamsin’s crate, from Session 13’s shelf', 'A card from the shelf, tidied into a page of its own.', 'Make it a page'],
+};
+function draftStatus(k, n) {
+  if (k === 'generating') return spin(`Writing the draft · round ${n || 1}. It usually takes a minute or two.`);
+  if (k === 'stalled') return warn('This page has stopped waiting', 'The draft has not moved for 3 minutes. It may still arrive.', b('Check again') + b('It looks stuck — start over', { ghost: true }));
+  if (k === 'pollfail') return `${spin('Writing the draft · round 2.')}<p class="form__err" style="margin: var(--sp-1) 0 0">${ic('warning')} The last check did not get through. Still trying.</p>`;
+  if (k === 'tooSoon') return `${warn('This page has stopped waiting', 'The draft has not moved for 3 minutes. It may still arrive.', b('Check again') + b('It looks stuck — start over', { ghost: true }))}<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} Not stuck yet: it started 6 minutes ago, and a draft gets 15 before it can be started over.</p>`;
+  if (k === 'failed') return warn('The draft did not finish', 'The LLM stopped before it was done. The page is as it was.', b('Try again') + b('Throw it away', { ghost: true }));
+  if (k === 'nothing') return quiet('There were no stats in the text to convert', 'That is an answer, not a failure: the page describes the adder but never gives its numbers. Write a stat block from scratch instead.', b('Write a stat block', { primary: true }), 'good');
+  if (k === 'actionFail') return warn('The page was not changed', 'Approving did not go through. The draft is still here, as it was.', b('Try again'));
+  return quiet(`Ready${n ? ` · round ${n}` : ''}`, n ? `After ${n - 1} round${n > 2 ? 's' : ''} of your comments.` : 'Read it, change what you like, then approve it.', '', 'good');
+}
+function draftDoc(kind, o) {
+  o = o || {};
+  const [lab, h, blurb, approve] = KINDS[kind];
+  const aid = kind === 'merge' ? 'drowned-halls' : kind === 'convert' ? 'blackfen-adder' : 'odile-marsh';
+  const a = artById(aid) || artById('odile-marsh');
+  const left = kind === 'convert' ? `<h3 class="cmp2__h">The page’s text, unchanged</h3><div class="prose cmp2__read">${W.md(ADDER_TEXT, wo(GM))}</div>`
+    : `<h3 class="cmp2__h">The page now</h3><div class="prose cmp2__read">${W.body(aid, wo(GM))}</div>`;
+  const conf = (f, v, c, from) => `<div class="form__row"><label class="form__lab">${f}</label><input class="field field--sm" value="${v}"><span class="faint" style="font-size: var(--step--1)">${c} · ${from}</span></div>`;
+  const right = kind === 'convert' ? `<h3 class="cmp2__h">The stats, proposed</h3>${o.none ? `<p class="muted">It found no stats to map. Fill the fields in yourself, or throw the draft away.</p>` : `<div class="statgrid">
+      ${conf('AC', '19', 'sure', 'from “AC 19” in the text')}${conf('HP', '45', 'sure', 'from “45 hit points”')}${conf('Speed', '20 feet, swim 20 feet', 'fairly sure', 'from “swims as fast as it crawls”')}
+      ${conf('Fangs', '+12, 1d8+4 piercing', 'guessed', 'no attack line; from its level')}</div>`}`
+    : kind === 'statblock' && o.loose ? `<h3 class="cmp2__h">The stat block, proposed</h3>${o.none ? `<p class="muted">No stat rows were written. Add them yourself, or send it back.</p>` : `<table class="edtbl"><tbody>${[['Level', '4'], ['AC', '20'], ['HP', '58'], ['Perception', '+11']].map(([k2, v]) => `<tr><td><input class="field field--sm" value="${k2}"></td><td><input class="field field--sm" value="${v}"></td><td>${T.audPill({ k: 'gm' }, { control: true })}</td></tr>`).join('')}</tbody></table>`}`
+    : kind === 'statblock' && o.raw ? `<h3 class="cmp2__h">The stat block, proposed</h3><p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The game system’s field names did not load, so these are shown as they are stored.</p>${srcLines(['attributes.ac.value: 20   sure', 'attributes.hp.max: 58   sure', 'perception.mod: 11   fairly sure'])}`
+    : `<h3 class="cmp2__h">The draft ${o.status === 'failed' ? '<span class="faint">· cannot be edited while it has failed</span>' : ''}</h3>
+      <div class="form__row"><label class="form__lab">Name</label><input class="field" value="${esc(a.title)}"${o.status === 'failed' ? ' disabled' : ''}></div>
+      <div class="form__row"><label class="form__lab">The text</label><textarea class="field" rows="9"${o.status === 'failed' ? ' disabled' : ''}>${esc(kind === 'backstory' ? '## Before the Company\n\nOdile grew up in Fogshore, where her mother kept the bell-house. She left at sixteen with a letter to the Survey Office and has not been back.' : kind === 'promote' ? 'A crate the Sallow Reach ferrymen would not carry for coin. The party took it across for Tamsin Reed in Session 12.' : String(a.body || '').split('\n').slice(0, 6).join('\n'))}</textarea><span class="form__hint">Markdown, and [[Title]] links a page.</span></div>`;
+  return `<div class="doc">${bar(kind === 'merge' ? 'The Drowned Halls' : kind === 'convert' ? 'Blackfen adder' : 'Odile Marsh', saveLine(o.save || 'kept'))}
+    <span class="label">A draft · ${lab}</span><h1>${esc(h)}</h1><p class="doc__lead">${blurb}</p>
+    <div style="margin: var(--sp-4) 0">${draftStatus(o.status, o.round)}</div>
+    <div class="cmp2"><div class="cmp2__side">${left}</div><div class="cmp2__side">${right}</div></div>
+    <section class="sec"><h2>Send it back</h2><textarea class="field" rows="2" placeholder="${kind === 'convert' ? 'What did it read wrong? For example: the speed is 25 feet.' : 'What should change? For example: shorter, and keep the wren.'}">${esc(o.comment || '')}</textarea>
+      <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Send it back', { disabled: !o.comment })}</div></section>
+    <div class="form__acts">${b(approve, { primary: true, disabled: o.status && o.status !== 'ready' })}${b('Throw the draft away', { ghost: true })}${b('Back to the page', { ghost: true })}</div></div>`;
+}
+const draftTop = (kind, o) => docBed(draftDoc(kind, o).split('<section class="sec">')[0].replace('<div class="doc">', '<div>') + '</div>');
+const draftHead = (kind, o) => { const [lab, h, blurb] = KINDS[kind]; return docBed(`<span class="label">A draft · ${lab}</span><h2 style="margin-top: 0">${esc(h)}</h2><p class="muted" style="margin: 0 0 var(--sp-3)">${blurb}</p>${draftStatus(o.status, o.round)}`); };
+
+SECTIONS.push(`<section class="screen" id="draft">
+  <div class="screen__head"><span class="sid">WIKI-9</span><h2>A draft</h2></div>
+  <p class="screen__cap">Everything the LLM writes for the wiki arrives as a draft, next to the page it would change:
+    a rephrasing, an update from a session, a backstory, a stat block, converted stats (D5), or a card promoted from the
+    shelf. Nothing reaches the page until the GM approves it, and each kind&rsquo;s Approve says exactly what it will do.
+    Design A did not draw it.</p>
+  <div class="grid grid--full">
+    ${shot('A rephrasing, ready', 'Dana, after one round of comments. The page as it is on the left; the draft on the right, hers to change.',
+      appPage({ viewer: 'gm', active: 'w-People', parts: ['People', 'Odile Marsh', 'Draft'] }, draftDoc('rephrase', { status: 'ready', round: 2, comment: '' })), 'shot--page')}
+  </div>
+  <h3>Every kind</h3>
+  <div class="grid grid--pair">
+    ${shot('Converting stats, with how sure it is', 'WK-172: each field says how sure it is and where in the text it came from.', docBed(draftDoc('convert', { status: 'ready' }).replace('<div class="doc">', '<div>')))}
+    ${shot('An update from a session', 'WK-192: “Review the merge…” in the queue lands here.', docBed(draftDoc('merge', { status: 'ready' }).replace('<div class="doc">', '<div>')))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A backstory', '', draftHead('backstory', { status: 'ready' }))}
+    ${shot('Promoted from the shelf', 'TB-058’s “Promote to wiki”, lane 4.', draftHead('promote', { status: 'ready' }))}
+  </div>
+  <h3>While it is written, and when it goes wrong</h3>
+  <p class="screen__cap">Four stages, said the same way here and in the queue (<code>IS-002</code>): not yet, being
+    written, failed, ready. Failed reads differently from not-yet.</p>
+  <div class="grid">
+    ${shot('Being written', 'With its round, after comments.', draftHead('rephrase', { status: 'generating', round: 2 }))}
+    ${shot('Stopped waiting', 'WK-160: after three minutes without news.', draftHead('rephrase', { status: 'stalled' }))}
+    ${shot('A check that did not get through', 'WK-161: still trying, and saying so.', draftHead('rephrase', { status: 'pollfail' }))}
+  </div>
+  <div class="grid">
+    ${shot('Too soon to start over', 'WK-163: said beside the button, not as the page’s error.', draftHead('rephrase', { status: 'tooSoon' }))}
+    ${shot('It did not finish', 'In plain words, not the raw error (IS-370). The draft cannot be edited until it is tried again.', draftHead('rephrase', { status: 'failed' }))}
+    ${shot('Nothing to convert', 'WK-165: an expected answer, not a failure.', draftHead('convert', { status: 'nothing' }))}
+  </div>
+  <div class="grid grid--four">
+    ${shot('A stat block, as rows', 'WK-175: when the draft has no game-system shape, its rows are edited one by one.', draftTop('statblock', { status: 'ready', loose: true }))}
+    ${shot('Nothing mapped', 'WK-173', draftTop('convert', { status: 'ready', none: true }))}
+    ${shot('No rows written', 'WK-175', draftTop('statblock', { status: 'ready', loose: true, none: true }))}
+    ${shot('The field names did not load', 'WK-174', draftTop('statblock', { status: 'ready', raw: true }))}
+  </div>
+  <div class="grid">
+    ${shot('Approving did not go through', 'WK-167', draftHead('rephrase', { status: 'actionFail' }))}
+    ${shot('Throwing it away', 'It is gone for good, so it asks (D12).', modal('Throw this draft away?', `<p style="margin: 0">The draft and your changes to it go. The page stays as it is.</p>`, b('Keep it') + b('Throw it away', { danger: true })))}
+    ${shot('No draft', 'WK-156: reached from an old link.', docBed(`${bar('Odile Marsh')}<p class="muted" style="margin: 0">There is no draft for Odile Marsh now. It was approved or thrown away.</p>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A player', 'WK-155: drafts are the GM’s.', docBed(`<span class="label">The wiki</span><h2 style="margin-top: 0">You have strayed from the path</h2><p class="prose" style="margin: 0">Drafts are Dana’s: what the LLM writes waits for her before it reaches the wiki.</p><div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back to the page', { primary: true })}</div>`))}
+    ${shot('Opening, and would not open', 'WK-154', docBed(spin('Opening the draft…') + `<div style="margin-top: var(--sp-3)">${warn('The draft did not open', 'Something went wrong on our side. The draft and the page are both fine.', b('Try again'))}</div>`))}
+  </div>
+</section>`);
+
+/* ══ WIKI-10 · suggested wiki updates ════════════════════════════════════ */
+const PROPS = [
+  { kind: 'New page', type: 'NPC', t: 'Hollow Tom', body: 'The Sallow Reach ferry’s cook. Feeds Pike when nobody is looking.', at: '0:31:10' },
+  { kind: 'New page', type: 'NPC', t: 'Surveyor Marsh', body: 'A Tidewatch surveyor on the coast road.', at: '1:12:40', same: 'Odile Marsh' },
+  { kind: 'Update', type: 'Settlement', t: 'Fogshore', body: 'Add a bell-house on the shore, rung at dusk by someone the villagers will not name.', at: '2:14:05' },
+  { kind: 'Update', type: 'Geography', t: 'The Drowned Halls', body: 'The lower gallery floods on a turning tide, and the chalk arrows at the landing are under water now.', at: '0:48:22' },
+  { kind: 'Priya suggests', type: 'Settlement', t: 'Kettlebridge', body: 'Add: “The assay office closes at the eighth bell, and nobody gets in after.”', who: 'Priya' },
+];
+function propRow(p, o) {
+  o = o || {};
+  const busy = o.busy, dis = o.busyOther;
+  const acts = p.same ? b(`Merge into ${p.same}`, { primary: true, disabled: dis }) + b('Keep both', { disabled: dis })
+    : p.kind === 'Update' || p.who ? b('Review the merge…', { primary: true, disabled: dis })
+    : b(busy ? 'Adding…' : 'Add it', { primary: true, disabled: dis || busy });
+  return `<li class="prop${busy ? ' prop--busy' : ''}"><div class="prop__top"><span class="chip${p.kind === 'Update' || p.who ? ' chip--warn' : ''}">${esc(p.kind)}</span> <span class="faint">${esc(p.type)}</span> <b>${esc(p.t)}</b></div>
+    ${p.kind === 'Update' ? `<p class="faint prop__note">Merged into ${W.link(p.t, wo(GM))} for you to read before it changes the page.</p>` : ''}
+    ${p.same ? `<p class="faint prop__note">Probably ${W.link(p.same, wo(GM))}: same surname, same job, same road.</p>` : ''}
+    <p class="prop__body">${esc(p.body)}</p>
+    <div class="prop__src faint">${p.who ? `From ${esc(p.who)}, Tuesday` : `Session ${QB.last.n} · heard at ${esc(p.at)}`}</div>
+    ${o.editing ? propEdit(p, o) : `<div class="row-wrap prop__acts">${acts}${b('Edit first', { ghost: true, disabled: dis })}${b('Discard', { ghost: true, disabled: dis })}</div>`}
+    ${o.err ? `<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} It was not added. The suggestion is still here; try again.</p>` : ''}</li>`;
+}
+function propEdit(p, o) {
+  return `<div class="propedit">${fields({ id: 'pe', kind: p.type, name: p.t, pron: '', aka: [], sum: '', noPron: p.type !== 'NPC' })}
+    <div class="form__row"><label class="form__lab">The text</label><textarea class="field" rows="3">${esc(p.body)}</textarea></div>
+    ${o.saveErr ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} Your changes were not saved. Try again.</p>` : ''}
+    <div class="row-wrap">${b(o.saving ? 'Saving…' : 'Save', { primary: true, disabled: o.saving })}${b('Cancel', { ghost: true })}</div></div>`;
+}
+const RELS = [['Odile Marsh', 'reports to', 'Halvard Crane', 'Halvard Crane: has reporting to him'], ['Tamsin Reed', 'ferries for', 'Sallow Reach ferrymen', '']];
+const relRow = r => `<li class="relrow">${W.link(r[0], wo(GM))} <span class="chip">${esc(r[1])}</span> ${W.link(r[2], wo(GM))}${r[3] ? `<span class="faint" style="font-size: var(--step--1)"> · the other way: ${esc(r[3])}</span>` : ''}<span class="row-wrap" style="margin-left: auto">${b('Add it', { primary: true })}${b('Discard', { ghost: true })}</span></li>`;
+const STAGES = [['Session 13', 'Ready', 'good'], ['Session 12', 'All reviewed', 'good'], ['Session 14', 'Not yet: it has not been played', '']];
+function suggestDoc(o) {
+  o = o || {};
+  const head = `<span class="label">Running it</span><div class="spread" style="align-items: flex-start"><h1>Suggested wiki updates · ${o.empty ? 0 : PROPS.length + RELS.length}</h1></div>
+    <p class="doc__lead">What the recordings heard, and what players suggest, waiting for you. Nothing reaches the wiki until you say so. An <b>Update</b> changes a page that exists, so you read the merge first.</p>`;
+  if (o.loading) return `<div class="doc">${head}${spin('Loading the suggestions…')}</div>`;
+  if (o.error) return `<div class="doc">${head}${warn('The suggestions did not load', 'They are all still there. Try again in a moment.', b('Try again'))}</div>`;
+  if (o.empty) return `<div class="doc">${head}<p class="muted" style="margin-top: var(--sp-4); max-width: 60ch">Nothing suggested right now. Suggestions arrive after a session’s recording is summarised, and when a player suggests a change.</p></div>`;
+  const receipt = o.receipt ? `<div style="margin: var(--sp-4) 0">${quiet('Nobody’s Bridge toll-house is in the wiki', 'Added to Places.', b('Open it'))}</div>` : '';
+  const stages = `<div class="stages">${STAGES.map(([s, t, tone]) => `<span class="stage"><b>${s}</b> <span class="${tone === 'good' ? '' : 'faint'}">${t}</span></span>`).join('')}</div>`;
+  const rows = PROPS.map((p, i) => propRow(p, { busy: o.busy && i === 0, busyOther: o.busy && i !== 0, err: o.err && i === 0, editing: o.editing && i === 0, saving: o.saving, saveErr: o.saveErr })).join('');
+  return `<div class="doc">${head}${stages}${receipt}
+    <section class="sec"><h2>Pages · ${PROPS.length}</h2><ul class="props">${rows}</ul></section>
+    <section class="sec"><h2>Relationships · ${RELS.length}</h2><ul class="relrows">${RELS.map(relRow).join('')}</ul></section></div>`;
+}
+
+SECTIONS.push(`<section class="screen" id="suggest">
+  <div class="screen__head"><span class="sid">WIKI-10</span><h2>Suggested wiki updates</h2></div>
+  <p class="screen__cap">The GM&rsquo;s whole queue; the wiki&rsquo;s front page shows only its first few
+    (<code>IS-203</code>). A new page is added in place; an update, or a player&rsquo;s suggested change, opens a draft to
+    read first &mdash; and the button says which before it is pressed.</p>
+  <div class="grid grid--full">
+    ${shot('The queue', 'Dana. Where each session’s suggestions stand (IS-002), then the pages, then the relationships, each counted.',
+      appPage({ viewer: 'gm', active: 'suggestions', parts: ['Suggested wiki updates'] }, suggestDoc({ receipt: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Adding one', 'WK-196: one at a time, and every other button waits while it runs.', docBed(`<ul class="props">${PROPS.slice(0, 2).map((p, i) => propRow(p, { busy: i === 0, busyOther: i !== 0 })).join('')}</ul>`))}
+    ${shot('It was not added', 'WK-195: said on the row that failed.', docBed(`<ul class="props">${propRow(PROPS[0], { err: true })}</ul>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Editing first', 'WK-193', docBed(`<ul class="props">${propRow(PROPS[1], { editing: true })}</ul>`))}
+    ${shot('Edits not saved', '', docBed(`<ul class="props">${propRow(PROPS[1], { editing: true, saveErr: true })}</ul>`))}
+  </div>
+  <div class="grid">
+    ${shot('Discarding one', 'Gone for good, so it asks (D12).', modal('Discard this suggestion?', `<p style="margin: 0">“Hollow Tom” goes, and the recording will not suggest it again.</p>`, b('Keep it') + b('Discard it', { danger: true })))}
+    ${shot('Nothing waiting', 'WK-186', docBed(suggestDoc({ empty: true }).replace('<div class="doc">', '<div>')))}
+    ${shot('Loading, and would not load', 'WK-180', docBed(spin('Loading the suggestions…') + `<div style="margin-top: var(--sp-3)">${warn('The suggestions did not load', 'They are all still there. Try again in a moment.', b('Try again'))}</div>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The count could not be read', 'WK-017: said beside the link, not shown as nothing waiting.', docBed(`<ul class="toc"><li><button type="button"><span>${ic('suggestions')}Suggested wiki updates</span><span class="toc__count" title="Could not be counted">?</span></button></li></ul><p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} Couldn’t count the suggestions. They are still there.</p>`))}
+    ${shot('A player', 'WK-181: the queue is Dana’s.', docBed(`<span class="label">Running it</span><h2 style="margin-top: 0">You have strayed from the path</h2><p class="prose" style="margin: 0">Suggested wiki updates are Dana’s to review. Anything you suggest waits there for her.</p>`))}
+  </div>
+</section>`);
+
+/* ══ WIKI-16 · wiki health ════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="health">
+  <div class="screen__head"><span class="sid">WIKI-16</span><h2>Wiki health</h2></div>
+  <p class="screen__cap">New with #593, for the GM: five kinds of loose end, each with its own section and a way to fix
+    it. The front page folds a count of them away; this is the whole list. Deleted articles are reached from its foot
+    (lane 6b).</p>
+  <div class="grid grid--full">
+    ${shot('The GM', 'Wanted pages (IS-055), unlinked mentions both ways (IS-056), possible duplicates with what tells them apart (IS-057), orphans (IS-058) and stale pages (IS-059). Merging is WIKI-6’s.',
+      appPage({ viewer: 'gm', active: 'w-health', parts: ['Wiki health'] }, `<div class="doc"><span class="label">The wiki</span><h1>Wiki health</h1><p class="doc__lead">Loose ends in the wiki. None of them is wrong; each is a page that could be better connected.</p>
+        ${W.health(wo(GM))}<p class="faint" style="margin-top: var(--sp-5); font-size: var(--step--1)">${ic('wiki')} <button type="button" class="linkish">Deleted articles · 2</button> — pages waiting to be put back or gone for good.</p></div>`), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Nothing to tidy', '', docBed(`<span class="label">The wiki</span><h2 style="margin-top: 0">Wiki health</h2><p class="muted" style="margin: 0">Nothing to tidy: every link goes somewhere, and every page is linked from another.</p>`))}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+W.mount(document.querySelector('[data-lane]'));
+})();
+</script>
+</body>
+</html>
