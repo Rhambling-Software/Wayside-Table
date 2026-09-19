@@ -141,6 +141,27 @@
 
   <section class="screen" id="open">
     <div class="screen__head"><h2>Settled, and still open</h2></div>
+
+    <h3>The backfill (#696)</h3>
+    <p class="prose">A row-by-row check on 18 September found the shell had dropped 7 of its features and half-drawn 5.
+      Two were drawn elsewhere in the meantime: the Contents opening into Settings&rsquo; nine sections (lane 2b) and
+      the live bar&rsquo;s absence inside Table mode (lane 4). The rest are drawn now: the Contents on Home with one
+      campaign and with none, marking a single notification read, and &mdash; on lane 2&rsquo;s page, where the
+      campaign banners live &mdash; the owner&rsquo;s own pending offer, a lapsed plan for the owner, a GM and a player,
+      and the busy states for accepting an offer and restoring an archive.</p>
+    <ul class="prose">
+      <li><b>Decided while drawing:</b> the old <b>&larr; Campaigns</b> link in the bar (<code>CA-001</code>) is not
+        redrawn. The wordmark goes Home, and every campaign&rsquo;s Contents ends with <b>All campaigns</b>.</li>
+      <li><b>Decided while drawing:</b> a lapsed plan is renewed by the owner only; a GM can still take a copy, and a
+        player is told who can put it right, as the other banners do.</li>
+      <li><b>Found while drawing:</b> the lapsed-plan banner told everyone &ldquo;you can export it at any
+        time&rdquo;, which a player cannot.</li>
+    </ul>
+    <p class="prose"><b>The coverage check: 59 placements, none missing.</b> 40 drawn, 8 replaced by a decision, 9
+      behaviour with nothing to see, 1 belonging to another surface, and 1 deferred as speculative. The check is
+      <code>coverage/lane1.py</code> beside the catalogue.</p>
+
+    <h3 style="margin-top: var(--sp-6)">Settled on 15 September</h3>
     <p class="screen__cap">Where the four questions from the first pass landed, on 15 September.</p>
     <ul class="prose">
       <li><b>The phone bar</b> — a real search box inside a campaign, at the cost of the wordmark and the title.</li>
@@ -246,6 +267,9 @@ SECTIONS.push(`<section class="screen" id="sh1">
       appbar2({ pane: 'campaign', phone: true, phoneAlt: true, unread: 3 }, 'This week'), 'shot--phone')}
   </div>
   <p class="screen__cap">All of them drop the word "Contents" to its icon, which the sheet re-states the moment it opens.</p>
+  <p class="screen__cap">Today&rsquo;s bar also carries a <b>&larr; Campaigns</b> link back to the dashboard
+    (<code>CA-001</code>). It is not lost: the wordmark goes Home, and every campaign&rsquo;s Contents ends with
+    <b>All campaigns</b>.</p>
 </section>`);
 
 /* ── SH-9 ───────────────────────────────────────────────────────────────── */
@@ -305,7 +329,7 @@ SECTIONS.push(`<section class="screen" id="sh5">
       stage(appbar2({ pane: 'campaign', open: 'bell', unread: 3 }, CRUMB.campaign), bellPanel({ open: 'bell' })), 'shot--tall')}
   </div>
   <div class="grid grid--pair">
-    ${shot('Three unread', 'A dot and heavier text, so the mark does not depend on seeing a colour.', `<div class="panelbed panelbed--full">${bellPanel({ open: 'bell' })}</div>`)}
+    ${shot('Three unread', 'A dot and heavier text, so the mark does not depend on seeing a colour. Each unread row can be marked read on its own (IS-160); opening it does that too.', `<div class="panelbed panelbed--full">${bellPanel({ open: 'bell' })}</div>`)}
     ${shot('All read', 'No badge on the bell, and “Mark all read” has nothing to do, so it is not there.',
       `<div class="panelbed panelbed--full">${bellPanel({ open: 'bell', notifications: QB.notifications.map(n => Object.assign({}, n, { unread: false })) })}</div>`)}
     ${shot('Nothing yet', 'A new account. The empty state says what will turn up here rather than apologising.',
@@ -357,9 +381,13 @@ SECTIONS.push(`<section class="screen" id="sh2">
   <div class="screen__head"><span class="sid">SH-2</span><h2>Contents, on Home</h2></div>
   <p class="screen__cap">On the desktop the Contents is a rail down the left. On a phone the same list is a sheet that
     comes up from the bottom. It is the book's contents page: where you are in bold, everything else one tap away.</p>
-  <div class="grid grid--pair">
-    ${shot('Desktop', 'Two campaigns, so the list is a list. With one, it is still a row — not a dropdown that hides it, which is what happens today.',
+  <div class="grid">
+    ${shot('Desktop', 'Two campaigns, so the list is a list.',
       rail('home', { viewer: 'gm' }), 'shot--rail')}
+    ${shot('One campaign', 'Still a row, where today it becomes plain text in the bar until a second one turns up.',
+      rail('home', { viewer: 'gm', camps: 1 }), 'shot--rail')}
+    ${shot('None yet', 'A new account. It says how a campaign arrives.',
+      rail('home', { viewer: 'gm', camps: 0 }), 'shot--rail')}
   </div>
 </section>`);
 

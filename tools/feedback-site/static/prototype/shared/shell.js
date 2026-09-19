@@ -95,8 +95,13 @@
       /* No "You" group here any more: on desktop the identity disc owns it,
          and on a phone the sheet appends the full one (youGroup). Two
          half-copies of the account menu was one too many. */
-      return `<span class="label">Contents</span>${tocList([['home', 'Home'], ['needs', 'Needs you', QB.needs.length]], 'home')}
-        <div class="rail__group"><span class="label">Campaigns</span>${tocList([['thisweek', QB.campaign.name, null, null, 'campaigns'], ['other', QB.other.name, null, null, 'campaigns']], '')}</div>`;
+      /* SH-018, SH-019: one campaign is still a row, and none says so --
+         never a dropdown that hides the list until there are two. */
+      const n = o && o.camps != null ? o.camps : 2;
+      const camps = [['thisweek', QB.campaign.name, null, null, 'campaigns'], ['other', QB.other.name, null, null, 'campaigns']].slice(0, n);
+      return `<span class="label">Contents</span>${tocList([['home', 'Home'], ['needs', 'Needs you', n ? QB.needs.length : null]], 'home')}
+        <div class="rail__group"><span class="label">Campaigns</span>${n ? tocList(camps, '')
+          : '<p class="faint" style="font-size: var(--step--1); margin: var(--sp-1) var(--sp-3) 0">None yet. Start one from Home, or open an invite link.</p>'}</div>`;
     }
     return `<span class="label">Contents</span>${tocList(window.QBS.config.sections, active, o)}
       ${window.QBS.config.wikiToc(active, o)}
@@ -105,7 +110,7 @@
   }
   function rail(active, o) {
     const head = active === 'home'
-      ? `<div class="rail__title">${esc(QB.gm.name)}</div><div class="rail__meta">2 campaigns</div>`
+      ? `<div class="rail__title">${esc(QB.gm.name)}</div><div class="rail__meta">${o && o.camps === 0 ? 'No campaigns yet' : o && o.camps === 1 ? '1 campaign' : '2 campaigns'}</div>`
       : `<div class="rail__title">${esc(QB.campaign.name)}</div><div class="rail__meta">${esc(QB.campaign.system)} · ${QB.campaign.members} members<br>${o.viewer === 'player' ? `You play ${esc(String(o.wviewer || 'Ossian Vale').split(' ')[0])}` : 'You run it'}</div>`;
     return `<nav class="rail" aria-label="Contents">${head}${tocBody(active, o)}</nav>`;
   }
@@ -276,6 +281,7 @@
             <span class="notes__what">${n.gone ? '<em class="faint">This is no longer available to you.</em>' : esc(n.what)}</span>
             <span class="notes__meta">${esc(n.where)} · ${esc(n.when)}${n.unread ? '<span class="vh"> — unread</span>' : ''}</span>
           </span>
+          ${n.unread ? `<button type="button" class="btn btn--ghost btn--sm notes__read" aria-label="Mark as read">${ic('yes')}</button>` : ''}
         </li>`).join('')}</ul></div>`;
     return `<div class="menu menu--wide" data-bell-panel ${o.open === 'bell' ? '' : 'hidden'} role="dialog" aria-label="Notifications">
       <div class="menu__head">
@@ -527,6 +533,7 @@
       t: 'This campaign is archived',
       d: 'It is hidden from your active list and reminders have stopped. Everything in it is kept and still readable. Archived on 2 August by Dana.',
       acts: o => o.canRestore ? ['Restore campaign'] : [],
+      busy: 'Restoring…',
       /* Someone who cannot restore is told who can, rather than shown a
          button that refuses them. */
       foot: o => o.canRestore ? '' : 'Dana, who owns it, can bring it back.',
@@ -536,6 +543,7 @@
       t: 'Dana has offered you this campaign',
       d: 'Owning it means you can archive, delete and transfer it. It does not make you a GM, and it does not change who runs the table. The offer expires on 23 September.',
       acts: () => ['Accept', 'Decline'],
+      busy: 'Accepting…',
     },
     offerPending: {
       cls: 'banner--quiet', icon: 'owner', rank: 6, name: 'your ownership offer to Priya',
@@ -570,8 +578,12 @@
     lapsed: {
       cls: 'banner--warn', icon: 'lock', rank: 2, name: 'the plan has lapsed',
       t: 'This campaign is read-only',
-      d: 'The plan behind it lapsed on 9 September. Everything is kept and you can export it at any time. You have 21 days to renew before it is archived.',
-      acts: () => ['Renew', 'Export a copy'],
+      d: 'The plan behind it lapsed on 9 September. Everything is kept, and nothing in it can change until it is renewed. If it is not, it is archived on 30 September.',
+      /* Renewing is the owner's; a copy is anyone's who can already export. A
+         player is told who can put it right, as with the other banners. */
+      acts: o => o.isOwner ? ['Renew', 'Export a copy'] : o.viewer === 'player' ? [] : ['Export a copy'],
+      foot: o => o.isOwner ? '' : 'Dana, who owns it, can renew it.',
+      busy: 'Renewing…',
     },
   };
   function banners(o) {
@@ -591,7 +603,7 @@
         <span class="banner__body">
           <span class="banner__t">${top.t}</span>
           <span class="banner__d">${top.d}${foot ? ` <b>${esc(foot)}</b>` : ''}</span>
-          ${acts.length ? `<span class="banner__acts">${acts.map((a, i) => `<button type="button" class="btn btn--sm ${i === 0 ? 'btn--primary' : ''}">${esc(a)}</button>`).join('')}</span>` : ''}
+          ${acts.length ? `<span class="banner__acts">${acts.map((a, i) => `<button type="button" class="btn btn--sm ${i === 0 ? 'btn--primary' : ''}"${o.busy ? ' disabled' : ''}>${esc(o.busy && i === 0 && top.busy ? top.busy : a)}</button>`).join('')}</span>` : ''}
         </span>
       </div>${more}</div>`;
   }

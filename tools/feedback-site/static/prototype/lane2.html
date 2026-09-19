@@ -383,10 +383,16 @@ const BAN_CASES = [
   ['noGm-owner', { show: ['noGm'], isOwner: true }, 'Nobody is GM · the owner', 'The one person who can fix it gets the button.'],
   ['noGm-player', { show: ['noGm'], viewer: 'player' }, 'Nobody is GM · a player', 'Shown to everyone, from 16 September. A player whose campaign has quietly stopped working is owed the reason — and told whose job it is, so they can ask the right person.'],
   ['offer', { show: ['offer'] }, 'You have been offered the campaign', 'Addressed to one person. It says what ownership does and does not change, because the two get confused.'],
+  ['offer-busy', { show: ['offer'], busy: true }, 'The offer, being accepted', 'Both buttons off while it goes through.'],
+  ['offerPending', { show: ['offerPending'] }, 'Your own offer, still out', 'Seen by the owner who made it. Cancelling is here, and in Settings → Ownership.'],
   ['discord-gm', { show: ['discord'] }, 'Discord has stopped delivering · the GM', 'Names the reason, when it last tried, and what is still working.'],
   ['discord-player', { show: ['discord'], viewer: 'player' }, 'The same thing · a player', 'Shown to players on purpose: someone who stopped getting reminders is owed the reason. Only the fix is the GM’s.'],
   ['archived-owner', { show: ['archived'], canRestore: true }, 'Archived · the owner', ''],
   ['archived-player', { show: ['archived'] }, 'Archived · anyone else', 'Told who can bring it back, rather than shown a button that would refuse them.'],
+  ['archived-busy', { show: ['archived'], canRestore: true, busy: true }, 'Archived · restoring', ''],
+  ['lapsed-owner', { show: ['lapsed'], isOwner: true }, 'Read-only · the owner', 'Planned (#642). What happened, what is kept, and the date it becomes archived.'],
+  ['lapsed-gm', { show: ['lapsed'] }, 'Read-only · a GM who does not own it', 'A copy, but not the renewal, which is the owner’s.'],
+  ['lapsed-player', { show: ['lapsed'], viewer: 'player' }, 'Read-only · a player', 'Told who can put it right.'],
 ];
 SECTIONS.push(`<section class="screen" id="sh8">
   <div class="screen__head"><span class="sid">SH-8</span><h2>The campaign banners</h2></div>
