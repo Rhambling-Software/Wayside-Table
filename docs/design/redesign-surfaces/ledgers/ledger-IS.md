@@ -600,6 +600,8 @@ drawn both ways for a decision. Added 2026-09-17 (#659, lane 2b).
 | IS-379 | Every version of a session’s summary is listed under it — when, and what made it (first write, rewrite after corrections, a GM’s edit) — and any version can be put back | GM | #659 lane 3 backfill (D51); `API-024` | one version; several; putting one back | SESS-4 |
 | IS-380 | Find at the table searches tonight’s cards, the wiki and the game’s rules in one box; a result opens as a preview card in the side panel — an article or a stat block — with Spotlight, Show the table and Add to the shelf | GM | #659 lane 4 backfill (D53) | nothing typed; results in three sections; no matches; a preview open | TABLE-1 |
 | IS-381 | A quick note at the table, each line stamped with the recording time, saved into the GM’s “just me” notes for the session | GM | #659 lane 4 backfill (D54) | recording; not recording (no stamp) | TABLE-1 + SESS-7 |
+| IS-382 | Who “Add someone” and “Attach to an account” can find is an instance setting — anyone on this server, or only people the GM has played with — and the line under the search box says which is in force | admin | #659 lane 2 backfill (D56); #702 | anyone on this server; people you have played with | CAMP-8 + ADMIN-1 |
+| IS-383 | The owner can step down as GM and keep ownership, but only while another member is GM | owner | #659 lane 2 backfill (D57) | another GM exists (offered); sole GM (absent) | CAMP-8 + CAMP-11 |
 
 ## Surfaces found
 

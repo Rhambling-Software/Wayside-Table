@@ -256,6 +256,7 @@
 - **States to mock:** table loading/error; a row collapsed vs. expanded (only one open at a time) with its per-campaign membership sub-table (loading/error/"No campaign memberships."); role badge (Admin/User); the signed-in admin's own row (toggle and delete both hidden); make/revoke-admin `confirm()`; delete-user modal's three states — normal typed-name-gated flow, ownership-blocked (lists owned campaigns), and generic error — plus its "Deleting…" busy state.
 - **Opens:** the delete-user modal.
 - **Watch for:** deleting a user who owns a campaign is blocked outright — the modal just tells the admin to run `PUT /api/admin/campaigns/{id}/owner` by hand; there's no button for it here (see ledger-AD notes).
+- **Decided (D56, 2026-09-18):** this surface gains the instance setting for **who a GM’s name search can find** — anyone on this server, or only people they have played with. `IS-382`.
 
 ### ADMIN-2
 - **Who:** instance admins.
@@ -539,6 +540,8 @@
 - **States to mock:** one member (new campaign); many members with several characters each; pending approval requests; an unlinked member without an account; a player viewing (no controls).
 - **Opens:** remove member (confirm), erase member recordings (typed name), transfer ownership (offer and accept), character form.
 - **Watch for:** heard-as aliases and pronouns sit on the character form today; the owner badge is separate from GM.
+- **Decided (D56, 2026-09-18):** who **Add someone** and **Attach to an account** can find is the **instance’s** choice — anyone on the server, or only people the GM has played with — and the line under the box says which. `IS-382`.
+- **Decided (D57, 2026-09-18):** the owner can **step down as GM** and keep the campaign, but only while another member is GM; with no other GM the control is absent. `IS-383`.
 
 ### CAMP-9
 - **Who:** every member reads the campaign name/system/description; the GM edits everything here, including the stat-conversion queue.
@@ -573,6 +576,7 @@
 - **Opens:** nothing (inline form); the result is a pending-offer banner shown up on CAMP-8/the ownership panel, not a dialog here.
 - **Watch for:** ownership and the GM role are orthogonal — the owner may be a plain player, so this control and CAMP-8's make/remove-GM control must both stay usable for a non-GM owner; the "offer pending" (owner's view) and "offer received" (recipient's view) banners are two separate call sites with their own test IDs — keep them visually distinguishable, not merged.
 - **Decided (D26, 2026-09-17):** the section is **Ownership**, not "Ownership & GMs". It was named for two things and held one: every GM control — Make GM / Remove GM (`CA-040`), the owner badge (`CA-035`), even the "Transfer ownership…" entry point (`CA-029`) — lives on CAMP-8, where it sits on the row of the person it affects, and it stays there. What belongs here is the transfer form and a plain statement of who owns the campaign and who runs it.
+- **Decided (D57, 2026-09-18):** the owner can step down as GM while another member is GM, from their own row on Members; ownership itself is unchanged. `IS-383`.
 
 ### CAMP-12
 - **Who:** GM only manages these fields; the failing-notifications banner itself (EX-038) is shown to every member.

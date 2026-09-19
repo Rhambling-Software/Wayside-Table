@@ -23,6 +23,7 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 
 | Script | Surfaces | Result when committed |
 |---|---|---|
+| [`lane2.py`](lane2.py) | CAMP-1, CAMP-2, CAMP-3, CAMP-8 | 117 placements: 99 drawn, 7 replaced, 10 elsewhere, 1 deferred |
 | [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 238 placements: 185 drawn, 29 replaced, 5 behaviour, 15 elsewhere, 4 deferred |
 | [`lane4.py`](lane4.py) | TABLE-1 to TABLE-5 | 203 placements: 144 drawn, 12 replaced, 15 behaviour, 23 elsewhere, 9 deferred |
 
