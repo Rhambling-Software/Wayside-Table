@@ -303,7 +303,8 @@
     QB.sessions.forEach(s => out.push({
       group: 'Sessions', icon: 'sessions',
       title: s.title ? `Session ${s.n} — ${s.title}` : `Session ${s.n}`,
-      line: s.line || (s.state === 'confirmed' ? `${s.when} · not yet played` : `${s.when} · ${s.state}`),
+      /* A played session's line starts with the day it was played (CA-096). */
+      line: s.line ? `${s.when} · ${s.line}` : (s.state === 'confirmed' ? `${s.when} · not yet played` : `${s.when} · ${s.state}`),
       hay: [s.title, s.line, 'session ' + s.n, s.when].join(' '),
     }));
     out.push({ group: 'People', icon: 'gm', title: QB.gm.name, line: `Runs the table · ${QB.gm.pron}`, hay: QB.gm.name });
@@ -364,18 +365,30 @@
      nothing-found message still names the campaign, because there the name
      is the useful part of the sentence rather than a disclaimer. */
   const GROUP_ORDER = ['Sessions', 'People', 'Wiki', 'Rules'];
+  /* CA-096: the match is marked where it falls, in the title and in the line,
+     so a result says why it was found. Marked after escaping, so the mark is
+     the only markup that can get in. */
+  function marked(text, q) {
+    const t = esc(text);
+    const n = esc(String(q || '').trim());
+    if (!n) return t;
+    const re = new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    return t.replace(re, m => `<mark class="sr__mark">${m}</mark>`);
+  }
   function searchPanel(o) {
     const q = o.q || '';
     if (o.state === 'loading') return `<div class="menu menu--wide" data-search-panel><p class="menu__empty">Searching…</p></div>`;
     if (o.state === 'error') return `<div class="menu menu--wide" data-search-panel><p class="menu__empty" style="color: var(--warn)">Search is not answering.<br><button type="button" class="btn btn--sm" style="margin-top:.5rem">Try again</button></p></div>`;
     if (!q.trim()) return `<div class="menu menu--wide" data-search-panel><p class="menu__empty">A name, a place, a session or a rule.</p></div>`;
+    /* CA-095: it waits for a second letter. One matches most of a campaign. */
+    if (q.trim().length === 1) return `<div class="menu menu--wide" data-search-panel><p class="menu__empty">One more letter. A single one matches most of the campaign.</p></div>`;
     const hits = searchFor(q, o);
     if (!hits.length) return `<div class="menu menu--wide" data-search-panel><p class="menu__empty">Nothing in ${esc(QB.campaign.name)} for “${esc(q)}”.</p></div>`;
     const row = r => `<li class="sr__row"><button type="button">
       ${ic(r.icon, 'sr__icon')}
       <span class="sr__body">
-        <span class="sr__title">${esc(r.title)}${o.flat ? `<span class="sr__kind">${esc(r.group)}</span>` : ''}${r.spoken ? `<span class="chip">${ic('record')}Spoken</span>` : ''}${r.gm ? `<span class="chip qbw-chip qbw-chip--gm">${ic('gm-only')}GM only</span>` : ''}</span>
-        <span class="sr__line">${esc(r.line)}</span>
+        <span class="sr__title"><span>${marked(r.title, q)}</span>${o.flat ? `<span class="sr__kind">${esc(r.group)}</span>` : ''}${r.spoken ? `<span class="chip">${ic('record')}Spoken</span>` : ''}${r.gm ? `<span class="chip qbw-chip qbw-chip--gm">${ic('gm-only')}GM only</span>` : ''}</span>
+        <span class="sr__line">${marked(r.line, q)}</span>
       </span></button></li>`;
     const body = o.flat /* kept only so the rejected alternative can still be shown beside the chosen one */
       ? `<ul class="sr">${hits.slice(0, 7).map(row).join('')}</ul>`

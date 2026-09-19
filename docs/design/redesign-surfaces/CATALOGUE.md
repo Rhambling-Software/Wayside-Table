@@ -130,6 +130,8 @@ All twelve are recorded here with the rest.
 | D53 | **Two ways to look something up at the table.** Design A drew a look-up box in Table mode’s side panel with a peek card; the product has a Ctrl-K palette over the shelf and the wiki, and rules search is planned as a third section (`IS-173`). | **One search, with a preview beside it.** Find (and Ctrl-K) searches tonight’s cards, the wiki and the game’s rules. A result opens as a preview card in the side panel — an article, or a creature’s stat block — with Spotlight, Show the table and Add to the shelf. One box, not two. | TABLE-1 |
 | D54 | **Notes at the table, two ways.** Each card has its own “Tonight’s notes” (`TB-035`); Design A drew one quick note stamped with the recording time. | **Both.** Per-card notes stay on the card and on the spotlight. The quick note is a running log, stamped with the recording time, and it saves into the GM’s own “just me” notes for the session (D30), so it is there afterwards. | TABLE-1, SESS-7 |
 | D55 | **The shelf’s header has a session switcher and “Copy from…”.** Table mode is for the session being played, and Prep already moves between sessions. | **The switcher goes; Copy from stays.** “Copy from another session…” lives in the shelf’s menu and in the empty-shelf state. | TABLE-1 |
+| D56 | **Adding someone by name searches every account on the server.** A GM types one letter into “Add someone” or “Attach to an account” and sees up to ten matching display names from the whole instance (`CA-033`, `CA-050`) — harmless on a private server, a way to list strangers on a hosted one. | **The instance decides.** An admin setting chooses between *anyone on this server* and *people you have played with*, and the line under the search box says which is in force, because it changes what “no account found” means. Needs a server change: `IS-382`. | CAMP-8, ADMIN-1 |
+| D57 | **Can the owner step down as GM and keep the campaign?** Today the owner’s own row has Make GM / Remove GM (`CA-040`); lane 2’s first drawing said nobody could change their own role. | **Yes, while someone else is GM.** The owner’s own row offers “Step down as GM” only when another member is GM, so a campaign never ends up with nobody running it; with no other GM the control is absent rather than greyed. `IS-383`. | CAMP-8, CAMP-11 |
 
 ## Surface index
 
@@ -168,10 +170,10 @@ All twelve are recorded here with the rest.
 | [CAMP-5](#camp-5) | Highlights (campaign quotes) | 6 | 0 | 0 | 4 |
 | [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 4 | 10 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
-| [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 7 | 2 |
+| [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 9 | 2 |
 | [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 4 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
-| [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 7 |
+| [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 8 |
 | [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 0 | 4 |
 | [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 3 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
@@ -215,7 +217,7 @@ All twelve are recorded here with the rest.
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [ADMIN-1](#admin-1) | Users | 17 | 0 | 0 | 0 |
+| [ADMIN-1](#admin-1) | Users | 17 | 0 | 0 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 4 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
 | [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 0 | 3 |
@@ -1362,6 +1364,8 @@ _Today:_ CampaignDetail member list, characters, InvitePanel's member side, Camp
 - **States to mock:** one member (new campaign); many members with several characters each; pending approval requests; an unlinked member without an account; a player viewing (no controls).
 - **Opens:** remove member (confirm), erase member recordings (typed name), transfer ownership (offer and accept), character form.
 - **Watch for:** heard-as aliases and pronouns sit on the character form today; the owner badge is separate from GM.
+- **Decided (D56, 2026-09-18):** who **Add someone** and **Attach to an account** can find is the **instance’s** choice — anyone on the server, or only people the GM has played with — and the line under the box says which. `IS-382`.
+- **Decided (D57, 2026-09-18):** the owner can **step down as GM** and keep the campaign, but only while another member is GM; with no other GM the control is absent. `IS-383`.
 
 **Built today** (31)
 
@@ -1399,7 +1403,7 @@ _Today:_ CampaignDetail member list, characters, InvitePanel's member side, Camp
 | CA-206 | Erase modal: Confirm/Cancel + inline error | GM | `CampaignDetail.jsx:3758-3774,1164-1179` | busy "Erasing…" |
 | CA-225 | Compact invite mode (single newest live link + Copy, or "Create an invite link") used inside the add-member "no account found" fallback | GM or owner | `InvitePanel.jsx:224-235,308-334` | also: CAMP-10 |
 
-**Planned** (7)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1410,6 +1414,8 @@ _Today:_ CampaignDetail member list, characters, InvitePanel's member side, Camp
 | IS-274 | "Last synced" timestamp shown per member | member | #8 | — |
 | IS-275 | Manual "refresh" action to re-sync a member's actor data | GM | #8 | stale/fresh |
 | IS-276 | Fallback manual character-sheet URL/notes field for non-Foundry campaigns | member | #8 | — |
+| IS-382 | Who “Add someone” and “Attach to an account” can find is an instance setting — anyone on this server, or only people the GM has played with — and the line under the search box says which is in force | admin | #659 lane 2 backfill (D56) | anyone on this server; people you have played with · also: ADMIN-1 |
+| IS-383 | The owner can step down as GM and keep ownership, but only while another member is GM | owner | #659 lane 2 backfill (D57) | another GM exists (offered); sole GM (absent) · also: CAMP-11 |
 
 **Also shown or reached here** (2): CA-003 (SH-7), CA-012 (CAMP-1)
 
@@ -1504,6 +1510,7 @@ _Today:_ CampaignOwnership (#644)
 - **Opens:** nothing (inline form); the result is a pending-offer banner shown up on CAMP-8/the ownership panel, not a dialog here.
 - **Watch for:** ownership and the GM role are orthogonal — the owner may be a plain player, so this control and CAMP-8's make/remove-GM control must both stay usable for a non-GM owner; the "offer pending" (owner's view) and "offer received" (recipient's view) banners are two separate call sites with their own test IDs — keep them visually distinguishable, not merged.
 - **Decided (D26, 2026-09-17):** the section is **Ownership**, not "Ownership & GMs". It was named for two things and held one: every GM control — Make GM / Remove GM (`CA-040`), the owner badge (`CA-035`), even the "Transfer ownership…" entry point (`CA-029`) — lives on CAMP-8, where it sits on the row of the person it affects, and it stays there. What belongs here is the transfer form and a plain statement of who owns the campaign and who runs it.
+- **Decided (D57, 2026-09-18):** the owner can step down as GM while another member is GM, from their own row on Members; ownership itself is unchanged. `IS-383`.
 
 **Built today** (1)
 
@@ -1517,7 +1524,7 @@ _Today:_ CampaignOwnership (#644)
 |---|---|---|---|---|
 | IS-195 | Accepting an ownership transfer requires a free slot, on a hosted instance | owner-to-be | #642 (+#644) | — · also: HOME-1 |
 
-**Also shown or reached here** (7): API-015 (ADMIN-2), CA-005 (SH-8), CA-006 (SH-8), CA-007 (SH-8), CA-029 (CAMP-8), CA-035 (CAMP-8), CA-040 (CAMP-8)
+**Also shown or reached here** (8): API-015 (ADMIN-2), CA-005 (SH-8), CA-006 (SH-8), CA-007 (SH-8), CA-029 (CAMP-8), CA-035 (CAMP-8), CA-040 (CAMP-8), IS-383 (CAMP-8)
 
 <a id="camp-12"></a>
 ### CAMP-12 · Settings: Discord
@@ -3614,6 +3621,7 @@ _Today:_ Admin Users tab
 - **States to mock:** table loading/error; a row collapsed vs. expanded (only one open at a time) with its per-campaign membership sub-table (loading/error/"No campaign memberships."); role badge (Admin/User); the signed-in admin's own row (toggle and delete both hidden); make/revoke-admin `confirm()`; delete-user modal's three states — normal typed-name-gated flow, ownership-blocked (lists owned campaigns), and generic error — plus its "Deleting…" busy state.
 - **Opens:** the delete-user modal.
 - **Watch for:** deleting a user who owns a campaign is blocked outright — the modal just tells the admin to run `PUT /api/admin/campaigns/{id}/owner` by hand; there's no button for it here (see ledger-AD notes).
+- **Decided (D56, 2026-09-18):** this surface gains the instance setting for **who a GM’s name search can find** — anyone on this server, or only people they have played with. `IS-382`.
 
 **Built today** (17)
 
@@ -3636,6 +3644,8 @@ _Today:_ Admin Users tab
 | AD-015 | Delete-user modal: generic error message for any other failure | admin | `Admin.jsx:2488-2490` |  |
 | AD-016 | Delete-user modal Cancel button | admin | `Admin.jsx:2492-2499` |  |
 | AD-017 | Delete-user modal busy state "Deleting…" on the confirm button | admin | `Admin.jsx:2500-2507` |  |
+
+**Also shown or reached here** (1): IS-382 (CAMP-8)
 
 <a id="admin-2"></a>
 ### ADMIN-2 · Campaigns
@@ -4484,12 +4494,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 381 | 381 |
+| IS | 383 | 383 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1650** | **1650** |
+| **Total** | **1652** | **1652** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.
