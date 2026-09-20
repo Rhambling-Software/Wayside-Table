@@ -9,7 +9,7 @@ python-multipart==0.0.32
 # ── Database ───────────────────────────────────────────────────────────────────
 sqlalchemy[asyncio]==2.0.52
 asyncpg==0.31.0
-alembic==1.19.2
+alembic==1.20.0
 
 # ── Authentication ─────────────────────────────────────────────────────────────
 authlib==1.8.0
@@ -28,7 +28,7 @@ pydantic-settings==2.15.0
 slowapi==0.1.10
 
 # ── Structured logging ─────────────────────────────────────────────────────────
-python-json-logger==3.3.0
+python-json-logger==4.2.0
 
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
 cryptography==50.0.1
@@ -46,7 +46,7 @@ python-magic==0.4.27
 
 # ── Observability ──────────────────────────────────────────────────────────────
 prometheus-client==0.26.0
-sentry-sdk==2.68.1
+sentry-sdk==2.69.1
 
 # ── Content packs ──────────────────────────────────────────────────────────────
 # EDN (Clojure data) parsing, for Dungeon Master's Vault `.orcbrew` imports (#553).

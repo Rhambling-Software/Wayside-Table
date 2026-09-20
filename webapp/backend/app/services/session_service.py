@@ -288,6 +288,7 @@ async def build_session_response(
             else None
         ),
         audio_processing_error=session.audio_processing_error,
+        audio_processing_started_at=session.audio_processing_started_at,
         content_approved_at=session.content_approved_at,
         content_approved_by_id=session.content_approved_by_id,
         post_session_tasks=session.post_session_tasks,

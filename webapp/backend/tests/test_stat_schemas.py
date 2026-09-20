@@ -212,6 +212,7 @@ async def test_create_lore_entry_stats_on_generic_system_rejected(
     await game_system_service.ensure_builtin_systems(db)
     c = Campaign(
         name="Generic Campaign",
+        owner_id=gm_user.id,
         game_system_id=game_system_service.GENERIC_SYSTEM_ID,
     )
     db.add(c)

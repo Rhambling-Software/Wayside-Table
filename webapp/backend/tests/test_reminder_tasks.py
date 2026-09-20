@@ -1,6 +1,9 @@
-"""Tests for reminder task delivery safeguards."""
+"""Tests for reminder task delivery safeguards.
 
-from contextlib import asynccontextmanager
+`same_task_session` (patches `app.database.task_session`) is shared via
+conftest.py — see #457.
+"""
+
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -46,6 +49,7 @@ async def test_rescheduled_session_delivers_each_reminder_offset_once(
     db: AsyncSession,
     campaign: Campaign,
     gm_user: User,
+    same_task_session,
 ):
     """The poller is the only delivery path: no duplicate reminder on reschedule."""
     from app.schemas.session import SessionUpdate
@@ -66,16 +70,10 @@ async def test_rescheduled_session_delivers_each_reminder_offset_once(
     db.add(session)
     await db.flush()
 
-    @asynccontextmanager
-    async def _same_task_session():
-        yield db
-
     backend = MagicMock()
 
     async def _poll():
-        with patch("app.database.task_session", _same_task_session), patch(
-            "app.tasks.reminder_tasks._BACKENDS", [backend]
-        ):
+        with patch("app.tasks.reminder_tasks._BACKENDS", [backend]):
             await _poll_session_reminders_async()
 
     await _poll()
@@ -218,6 +216,7 @@ async def test_vote_nonresponder_reminder_mentions_only_nonvoting_linked_players
     campaign_with_player: Campaign,
     player_user: User,
     discord_link: PlatformLink,
+    same_task_session,
 ):
     campaign_with_player.guild_id = "guild-123"
     campaign_with_player.notification_channel_id = "channel-123"
@@ -274,11 +273,7 @@ async def test_vote_nonresponder_reminder_mentions_only_nonvoting_linked_players
     )
     await db.flush()
 
-    @asynccontextmanager
-    async def _same_task_session():
-        yield db
-
-    with patch("app.database.task_session", _same_task_session), patch(
+    with patch(
         "app.tasks.reminder_tasks._post_bot_notification",
         return_value=True,
     ) as mock_post, patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
@@ -302,6 +297,7 @@ async def test_vote_nonresponder_reminder_skips_confirmed_session(
     db: AsyncSession,
     campaign_with_player: Campaign,
     player_user: User,
+    same_task_session,
 ):
     campaign_with_player.guild_id = "guild-123"
     campaign_with_player.notification_channel_id = "channel-123"
@@ -316,13 +312,9 @@ async def test_vote_nonresponder_reminder_skips_confirmed_session(
     db.add(session)
     await db.flush()
 
-    @asynccontextmanager
-    async def _same_task_session():
-        yield db
-
-    with patch("app.database.task_session", _same_task_session), patch(
-        "app.tasks.reminder_tasks._post_bot_notification"
-    ) as mock_post, patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
+    with patch("app.tasks.reminder_tasks._post_bot_notification") as mock_post, patch(
+        "app.tasks.reminder_tasks.publish_bot_event"
+    ) as mock_publish:
         sent = await _send_vote_nonresponders_reminder_async(str(session.id))
 
     assert sent is False
@@ -335,6 +327,7 @@ async def test_vote_nonresponder_reminder_is_idempotent(
     db: AsyncSession,
     campaign_with_player: Campaign,
     player_user: User,
+    same_task_session,
 ):
     campaign_with_player.guild_id = "guild-123"
     campaign_with_player.notification_channel_id = "channel-123"
@@ -351,13 +344,9 @@ async def test_vote_nonresponder_reminder_is_idempotent(
     db.add(session)
     await db.flush()
 
-    @asynccontextmanager
-    async def _same_task_session():
-        yield db
-
-    with patch("app.database.task_session", _same_task_session), patch(
-        "app.tasks.reminder_tasks._post_bot_notification"
-    ) as mock_post, patch("app.tasks.reminder_tasks.publish_bot_event") as mock_publish:
+    with patch("app.tasks.reminder_tasks._post_bot_notification") as mock_post, patch(
+        "app.tasks.reminder_tasks.publish_bot_event"
+    ) as mock_publish:
         sent = await _send_vote_nonresponders_reminder_async(str(session.id))
 
     assert sent is False

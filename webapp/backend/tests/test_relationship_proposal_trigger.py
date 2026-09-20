@@ -90,7 +90,7 @@ def scheduler():
 async def _second_campaign(db: AsyncSession, gm_user: User) -> Campaign:
     """An independent second campaign, same GM — for asserting the debounce
     key is scoped per campaign rather than global."""
-    c = Campaign(name="Second Test Campaign", game_system="D&D 5e")
+    c = Campaign(name="Second Test Campaign", game_system="D&D 5e", owner_id=gm_user.id)
     db.add(c)
     await db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))

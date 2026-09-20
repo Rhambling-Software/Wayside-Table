@@ -1,0 +1,2121 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — Admin</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.setgroup { font-size: var(--step-0); margin: var(--sp-5) 0 var(--sp-2); }
+.setnav__st { display: block; font-size: var(--step--1); color: var(--ink-faint); }
+.tscroll { overflow-x: auto; }
+.atbl { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.atbl th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 0 var(--sp-3) var(--sp-2) 0; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+.atbl td { padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-top: 1px solid var(--rule); vertical-align: top; }
+.atbl tr.is-open > td { background: var(--paper-sunk); }
+.atbl tr.is-dim > td { color: var(--ink-soft); }
+.atbl .atbl__sub > td { background: var(--paper-sunk); padding: var(--sp-2) var(--sp-3) var(--sp-3) calc(var(--sp-3) + 1.1em); border-top: 0; }
+.atbl--inner { background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-2); }
+.atbl--inner th, .atbl--inner td { padding-left: var(--sp-3); }
+.atbl__sub2 { display: block; font-size: var(--step--1); color: var(--ink-faint); font-weight: 400; }
+.atbl__sub2.bad { color: var(--live); }
+.atbl__exp { border: 0; background: none; color: var(--ink-soft); cursor: pointer; padding: 0 .15rem 0 0; font: inherit; }
+.atbl__exp--none { display: inline-block; width: 1em; }
+.rowacts { white-space: nowrap; text-align: right; }
+.rowacts .btn + .btn { margin-left: var(--sp-1); }
+.ownlist { list-style: none; margin: var(--sp-3) 0; padding: 0; display: grid; gap: var(--sp-2); }
+.ownlist li { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); }
+.ownlist li > span { display: grid; gap: .1rem; }
+.ownlist .faint { font-size: var(--step--1); }
+.infobox { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-2); background: var(--paper-sunk); font-size: var(--step--1); }
+.pager { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-3); }
+.pager .faint { margin-right: auto; font-size: var(--step--1); }
+.auditf { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-2) var(--sp-3); max-width: none; }
+.auditf .form__row { margin: 0; }
+.inlineform--block { display: block; padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); margin-top: var(--sp-3); grid-column: 1 / -1; }
+.pk__notice { margin-top: var(--sp-1); }
+.pk__notice summary { cursor: pointer; font-size: var(--step--1); color: var(--accent-ink); }
+.pk__notice p { font-size: var(--step--1); margin: var(--sp-1) 0 0; color: var(--ink-soft); max-width: 60ch; }
+.nhist { margin: 0; padding-left: 1.2rem; display: grid; gap: var(--sp-1); font-size: var(--step--1); }
+.gaps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
+.gap { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper); }
+.gap > span:last-child { display: grid; gap: .1rem; }
+.gap__d { font-size: var(--step--1); color: var(--ink-soft); }
+.gap--high { border-color: var(--live); } .gap--know { border-color: var(--warn); }
+.keyshow { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--warn); border-radius: var(--r-2); background: var(--warn-soft); }
+.keyshow code { flex: 1; overflow-wrap: anywhere; }
+.secrets { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
+.secrets li { display: flex; gap: var(--sp-2); align-items: center; }
+.secrets li > span:nth-of-type(1) { flex: 1; }
+.tscroll + h3 { margin-top: var(--sp-5); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 7 of 8</span>
+      <h1>Admin</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">The server itself, as its administrator sees it: <b>accounts</b>, <b>campaigns</b>, <b>retention and
+    recordings</b>, <b>backups</b>, <b>content packs and notices</b>, <b>the AI models</b>, <b>Discord and email</b>,
+    <b>its health</b> and <b>the audit log</b>. Fourteen surfaces and 179 placements; Design A drew none of them. Today
+    they are ten tabs on one page, and four of the fourteen have a server behind them and no screen at all.</p>
+  <p class="intro">Dana runs this server as well as <i>The Amberwake Accord</i>, so she is its administrator. Tomás,
+    who owns <i>Hollow &amp; Ash</i>, is the other.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#nav">Admin, and getting there</a>
+    <a href="#users">ADMIN-1 Users</a>
+    <a href="#camps">ADMIN-2 Campaigns</a>
+    <a href="#rec">ADMIN-5/6 Recording &amp; retention</a>
+    <a href="#backup">ADMIN-7 Backup</a>
+    <a href="#packs">ADMIN-11 Content packs</a>
+    <a href="#notices">ADMIN-13 Content notices</a>
+    <a href="#ai">ADMIN-4/8 AI models</a>
+    <a href="#usage">ADMIN-4 AI usage &amp; speed</a>
+    <a href="#discord">ADMIN-4/3 Discord</a>
+    <a href="#email">ADMIN-3 Email</a>
+    <a href="#health">ADMIN-14 Instance health</a>
+    <a href="#audit">ADMIN-10 Audit log</a>
+    <a href="#import">ADMIN-9 Import a campaign</a>
+    <a href="#plans">ADMIN-12 Plans</a>
+    <a href="#open">Proposed, and settled</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Proposed, and settled</h2></div>
+
+    <h3>Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D8</b>: one Recording &amp; retention section where there were two tabs.</li>
+      <li><b>D24</b>: each kind of record has a default a campaign starts from and a cap none may pass
+        (<code>IS-311</code>); lane 2b drew the campaign&rsquo;s side.</li>
+      <li><b>D56</b>: the instance decides who a GM&rsquo;s name search can find (<code>IS-382</code>).</li>
+      <li><b>D21</b>: sections open from the Contents, each with its own address. <b>D25</b>: campaigns&rsquo; own models
+        are kept, not lost, when the switch is off. <b>D12</b>: how strongly each destructive action asks.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Proposed while drawing, for the owner&rsquo;s review</h3>
+    <ul class="prose">
+      <li><b>Admin opens into its sections in Home&rsquo;s Contents</b>, with an index saying how each stands. The ten
+        tabs go.</li>
+      <li><b>Bot Settings splits in three</b>: AI models, AI usage &amp; speed, and Discord. The fallback webhook moves
+        from Notification Settings to sit beside the bot, leaving Email on its own, and the wiki pipeline&rsquo;s mode
+        joins the summary mode under AI models.</li>
+      <li><b>Every Test works on what is typed</b>, saved or not. Today the AI tests appear only after a save.</li>
+      <li><b>An account that owns a campaign is sent to hand each one on</b>, from a new Campaigns section, where an
+        owner who has gone can be replaced without an offer. Today the dialog says to call the API by hand.</li>
+      <li><b>Making someone an administrator asks, and says what they will be able to do</b>; taking it away is undone.</li>
+      <li><b>The audit log is filtered by names</b>, not ids, and a row&rsquo;s detail reads as labelled lines with the
+        stored record one click further.</li>
+      <li><b>Backing up now does not ask.</b> A backup loses nothing.</li>
+      <li><b>The default for audio is to bin it once the summary is approved</b>, which is when it stops being needed
+        today, rather than &ldquo;once transcribed&rdquo;.</li>
+      <li><b>A non-administrator who opens Admin is told so</b> (<code>IS-377</code>), rather than sent to the dashboard
+        without a word.</li>
+      <li><b>Plans &amp; entitlements appears only on the hosted service</b>, and is drawn only as a placeholder: nothing
+        is catalogued for it yet.</li>
+    </ul>
+
+    <p class="prose"><b>The coverage check: 179 placements, none missing.</b> 154 drawn, 17 replaced by a decision or
+      a proposal here, and 8 belonging to another surface. ADMIN-12 has no rows yet. The check is
+      <code>coverage/lane7.py</code> beside the catalogue.</p>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane2b">lane 2b, the campaign&rsquo;s own Settings</a> · <a href="lane1b">lane 1b, Home and you</a> ·
+    <a href="lane1">lane 1, the shell</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB;
+
+/* Same Contents lane 1 settled and lane 2 used. Settings is GM-only. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* The nine sections, in the order lane 2's index lists them. `key` is what the
+   Contents sub-list and the back bar both address (IS-310). */
+const SET = [
+  ['general',   'General',                      'settings',    'The name, the system, the timezone, and when reminders go out.', 'GM · members read it on This week'],
+  ['invites',   'Invites &amp; joining',        'invite',      'Links people join by, and whether you approve them first.',      'GM'],
+  ['ownership', 'Ownership',                    'owner',       'Who owns the campaign, and who runs the table.',                 'Owner'],
+  ['discord',   'Discord',                      'discussions', 'The channel, the bot, and what gets posted there.',              'GM'],
+  ['recording', 'Recording, retention &amp; AI','record',      'What is recorded, how long it is kept, and which models do the work.', 'GM'],
+  ['cwiki',     'Wiki',                         'wiki',        'Who may edit the campaign&rsquo;s pages, and how reputation is counted.',                       'GM'],
+  ['packs',     'Content packs',                'rules',       'Rules and bestiary content loaded for this campaign only.',      'GM'],
+  ['foundry',   'Foundry',                      'table',       'The Foundry server this campaign talks to.',                     'GM'],
+  ['archive',   'Archive, export &amp; delete', 'lock',        'Take a copy, put it away, or end it.',                           'GM exports · owner archives and deletes'],
+];
+/* The Contents sub-list wants plain text, not entities -- tocList escapes. */
+const SUB = SET.map(([k, name]) => [k, name.replace(/&amp;/g, '&').replace(/&rsquo;/g, '\u2019')]);
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* A whole page, as lane 2 draws one. `o.set` names which settings section is
+   open, which is what puts the sub-list in the Contents and the label on the
+   back bar. */
+function appPage(o, doc) {
+  const where = o.where || 'Settings';
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Settings</span>${o.set ? `<span>&rsaquo;</span><span>${esc(o.setName || '')}</span>` : ''}`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? where : crumb);
+  /* The Contents sheet ships closed -- it is opened by a tap the product has
+     and a still does not. Unhiding it is reviewer furniture, the same kind as
+     lane 2 pulling .menu back into flow to photograph it. */
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${o.sheet ? sheet('settings', railOpts(o)).replace(' hidden>', '>') : ''}</div>`;
+  const r = rail('settings', railOpts(o));
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+/* Whether the Contents carries the sub-list at all is the open question (D21):
+   `o.subnav` false draws the flat Contents lane 2 already has. */
+function railOpts(o) {
+  /* No subHead: the parent row one line above already says "Settings", and a
+     heading that repeats the word directly beneath it is furniture. The wiki
+     needs one because its parent row is a group, not the article. */
+  return Object.assign({}, o, o.subnav === false ? {} : { sub: SUB, subActive: o.set });
+}
+/* The back bar, drawn above a section's document. The other half of D21. */
+function backBar() {
+  return `<div class="leafbar"><button type="button" class="btn btn--ghost btn--sm leafbar__back">&lsaquo; Settings</button></div>`;
+}
+/* Every section document opens the same way, so the nine feel like one page
+   rather than nine pages that happen to be adjacent. */
+function setDoc(key, lead, body, o) {
+  const s = SET.find(x => x[0] === key);
+  const name = s[1].replace(/&amp;/g, '&');
+  return `<div class="doc">
+    ${o && o.back ? backBar() : ''}
+    <span class="label">Settings &middot; ${name}</span>
+    <h1>${s[1]}</h1>
+    ${lead ? `<p class="doc__lead">${lead}</p>` : ''}
+    ${body}
+  </div>`;
+}
+const SECTIONS = [];
+
+/* ── Backfill helpers (#696) ─────────────────────────────────────────────
+   The same small helpers lanes 2, 3 and 4 draw with, so a state drawn here
+   looks like the same state drawn there. */
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const formBed = inner => docBed(`<div class="form" style="max-width: none">${inner}</div>`);
+const busyLine = t => `<p class="faint" style="margin: 0; display: flex; align-items: center; gap: var(--sp-2)"><span class="spin" aria-hidden="true"></span> ${t}</p>`;
+
+/* ══ CAMP-10 · Invites & joining ═════════════════════════════════════════ */
+/* A link row. `dead` carries the reason it no longer works, and a dead row is
+   dimmed rather than removed -- a GM needs to see that the link they pasted in
+   a Discord message two weeks ago is the one that stopped working. */
+function linkRow(o) {
+  const dead = !!o.dead;
+  return `<li class="ilink ${dead ? 'ilink--dead' : ''}">
+    <div class="ilink__main">
+      <div class="ilink__top"><span class="ilink__label">${esc(o.label)}</span>
+        ${dead ? `<span class="chip">${esc(o.dead)}</span>` : ''}</div>
+      <div class="ilink__meta">${dead ? '' : `<em>${esc(o.expires)}</em> &middot; `}${esc(o.used)}</div>
+      <div class="ilink__url"><code>${esc(o.url)}</code></div>
+    </div>
+    <div class="ilink__acts">
+      ${dead
+        ? `<button type="button" class="btn btn--ghost btn--sm">Remove</button>`
+        : `<button type="button" class="btn btn--sm">${o.copied ? `${ic('good')} Copied` : 'Copy'}</button>
+           <button type="button" class="btn btn--ghost btn--sm">Revoke</button>`}
+    </div>
+  </li>`;
+}
+function invitesDoc(o) {
+  o = o || {};
+  const links = o.empty ? [] : [
+    { label: 'Autumn table', expires: 'expires in 6 days', used: '2 of 10 used', url: 'questboard.example/j/7qK2vR', copied: o.copied },
+    { label: 'For Ade', expires: 'never expires', used: '1 used \u00b7 no limit', url: 'questboard.example/j/mW4dLp' },
+    { label: 'Summer one-shot', dead: 'Expired', used: '3 of 5 used', url: 'questboard.example/j/aB8xQz' },
+    { label: 'Posted in #lfg', dead: 'Used up', used: '5 of 5 used', url: 'questboard.example/j/Ht1nCe' },
+    { label: 'The first one', dead: 'No longer works', used: '4 used · you stopped it on 2 September', url: 'questboard.example/j/Zr5mWe' },
+  ];
+  return setDoc('invites',
+    'Anyone with a working link can join. You decide whether they wait for you first.',
+    `<section class="sec sec--first">
+      <div class="tog"><div class="tog__body"><b>New members need my approval</b>
+        <span class="form__hint">They wait in the member list until you say yes, and see nothing in the campaign meanwhile.</span>
+        ${o.waiting ? `<a class="tog__link" href="#">${ic('needs-you')} 2 people are waiting now</a>` : ''}</div>
+        <button type="button" class="tog__sw" aria-pressed="${o.waiting ? 'true' : 'false'}" aria-label="New members need my approval"></button></div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('invite')} Links</h2>
+      ${links.length
+        ? `<ul class="ilinks">${links.map(linkRow).join('')}</ul>`
+        : `<p class="muted" style="max-width: 60ch">No invite links yet. Make one and send it to whoever you want at the table \u2014 they do not need an account first.</p>`}
+    </section>
+
+    <section class="sec">
+      <h2>${ic('add')} A new link</h2>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="il">What it is for <span class="faint" style="font-weight: 400">\u00b7 optional</span></label>
+          <input class="field" id="il" placeholder="Autumn table">
+          <div class="form__hint">Only you see this. It is how you tell two links apart later.</div></div>
+        <div class="form__two">
+          <div class="form__row"><span class="form__lab">Stops working after</span>
+            <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">1 day</button><button type="button" class="btn btn--sm" aria-pressed="true">7 days</button><button type="button" class="btn btn--sm" aria-pressed="false">30 days</button><button type="button" class="btn btn--sm" aria-pressed="false">Never</button></div></div>
+          <div class="form__row"><span class="form__lab">Can be used</span>
+            <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Once</button><button type="button" class="btn btn--sm" aria-pressed="true">5 times</button><button type="button" class="btn btn--sm" aria-pressed="false">10 times</button><button type="button" class="btn btn--sm" aria-pressed="false">Any number</button></div></div>
+        </div>
+        <div class="form__acts"><button type="button" class="btn btn--primary"${o.busy ? ' disabled' : ''}>${o.busy ? 'Creating…' : 'Make the link'}</button></div>
+      </form>
+    </section>`, o);
+}
+
+/* ══ CAMP-11 · Ownership ═════════════════════════════════════════════════ */
+function ownershipDoc(o) {
+  o = o || {};
+  return setDoc('ownership',
+    'The owner is responsible for the campaign. It is not the same thing as running the table \u2014 you can own a campaign you play in.',
+    `<section class="sec sec--first">
+      <h2>${ic('owner')} As it stands</h2>
+      <dl class="kv">
+        <dt>Owned by</dt><dd><b>${esc(QB.gm.name)}</b> \u2014 you</dd>
+        <dt>Run by</dt><dd>${esc(QB.gm.name)} (you)${o.coGm ? ' and Marcus' : ''}</dd>
+        <dt>Members</dt><dd>${QB.campaign.members}</dd>
+      </dl>
+      <p class="form__hint" style="margin-top: var(--sp-3)">Who runs the table is set beside each person on
+        <a href="#">Members &amp; characters</a>, where the rest of what you can do to someone already is.${o.coGm
+        ? ' While Marcus is GM too, you can step down there, beside your own name, and still own the campaign.' : ''}</p>
+    </section>
+
+    ${o.pending ? `<section class="sec">
+      <h2>${ic('clock')} An offer is out</h2>
+      <div class="banner banner--quiet">${ic('clock')}<span class="banner__body">
+        <span class="banner__t">You have offered the campaign to Priya</span>
+        <span class="banner__d">Nothing changes until she accepts. The offer runs out on 23 September.</span></span>
+        <span class="banner__acts"><button type="button" class="btn btn--sm">Cancel the offer</button></span></div>
+    </section>` : `<section class="sec">
+      <h2>${ic('members')} Hand it on</h2>
+      <p class="muted" style="max-width: 62ch">The person you choose gets an offer and has seven days to take it.
+        Nothing changes until they do. Afterwards they can archive it, delete it and hand it on, and you cannot
+        — everything else you do here stays the same.${o.hosted ? ` <b>On this server a campaign takes one of its
+        owner&rsquo;s campaign slots</b>, so whoever you choose may be asked to add one before they can accept.` : ''}</p>
+      <form class="form" style="margin-top: var(--sp-4)" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="ow">Offer it to</label>
+          <select class="field" id="ow" style="max-width: 24rem" ${o.alone ? 'disabled' : ''}>
+            ${o.alone ? '<option>Nobody else is in this campaign yet</option>' : QB.party.map(p => `<option>${esc(p.player)}</option>`).join('')}
+          </select>
+          ${o.alone ? `<div class="form__hint">${ic('warning')} Add someone to the campaign first. There is nobody to offer it to.</div>` : ''}</div>
+        <div class="form__acts"><button type="button" class="btn btn--primary"${o.alone || o.busy ? ' disabled' : ''}>${o.busy ? 'Offering…' : 'Offer ownership'}</button></div>
+      </form>
+    </section>`}`, o);
+}
+
+/* ══ CAMP-13 · Recording, retention & AI ═════════════════════════════════ */
+/* `title` is markup, and the switch needs the same words as plain text. Tags
+   come out, and named entities have to be resolved rather than escaped -- an
+   aria-label of "&ldquo;" is read aloud as "ampersand ldquo semicolon", which
+   is invisible on screen and is the whole of the label for anyone listening. */
+const ENTS = { amp: '&', lt: '<', gt: '>', ldquo: '“', rdquo: '”', rsquo: '’', mdash: '—', hellip: '…', nbsp: ' ' };
+function plain(markup) {
+  return markup.replace(/<[^>]+>/g, '').replace(/&([a-z]+);/gi, (m, n) => (n.toLowerCase() in ENTS ? ENTS[n.toLowerCase()] : m));
+}
+function tog(title, hint, on, note) {
+  return `<div class="tog"><div class="tog__body"><b>${title}</b>
+    ${hint ? `<span class="form__hint">${hint}</span>` : ''}
+    ${note ? `<span class="form__hint">${ic('warning')} ${note}</span>` : ''}</div>
+    <button type="button" class="tog__sw" aria-pressed="${on ? 'true' : 'false'}" aria-label="${esc(plain(title))}"></button></div>`;
+}
+/* CA-083: what a summariser test can come back with. */
+function llmTestRow(k) {
+  const v = k === 'error'
+    ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Could not reach it &mdash; the connection was refused after 5&nbsp;s. Check the address, and that the server is running.</span>`
+    : k === 'gaps'
+    ? `<span style="font-size: var(--step--1)">${ic('warning')} Answered in 310&nbsp;ms &middot; Ollama &middot; <b>two things this campaign asks for it cannot do</b>: structured output, and a 32k context. Summaries will work; wiki drafts will not.</span>`
+    : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered in 240&nbsp;ms &middot; llama.cpp &middot; does everything this campaign asks of it</span>`;
+  return `<div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button>${v}</div>`;
+}
+/* CA-091: saving, saved, and not saved. */
+function aiFoot(save) {
+  const busy = save === 'busy';
+  return `${save === 'saved' ? quiet('Saved', 'The next session this campaign records uses these.')
+      : save === 'error' ? warn('Not saved', 'The server did not answer, so nothing was changed. Try again.') : ''}
+    <div class="form__acts" style="margin-top: var(--sp-4)">
+      <button type="button" class="btn btn--primary"${busy ? ' disabled' : ''}>${busy ? 'Saving&hellip;' : 'Save'}</button>
+      <button type="button" class="btn"${busy ? ' disabled' : ''}>Cancel</button>
+      <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto">Clear both and use the instance&rsquo;s</button>
+    </div>`;
+}
+/* The AI side is its own animal: operator-grade fields -- endpoints, keys,
+   context windows -- sitting in the same document as "email everyone a recap".
+   Drawn inside its own panel so the eye can skip the whole thing, because most
+   GMs never touch it and the ones who do are doing something else entirely.
+
+   States: own (the summariser is the campaign's, the transcriber the
+   instance's), swap (the other way round), back (switched on again after an
+   admin had it off), off (D25), none (off, and never set up: no panel),
+   loading. */
+function aiPanel(state, o) {
+  o = o || {};
+  if (state === 'loading') return `<div class="panel">${busyLine('Loading AI settings&hellip;')}</div>`;
+  /* IS-314's first state. Switched off, and nothing was ever set here, so
+     there is nothing to keep and nothing to reassure anyone about. */
+  if (state === 'none') return `<p class="muted" style="max-width: 64ch; margin: 0">This campaign uses the instance&rsquo;s models.</p>`;
+  if (state === 'off') {
+    /* D25. CA-076 removes this panel outright when the instance switch is off,
+       while the model keeps every override and restores it if the switch comes
+       back. A GM sees an empty space where their configuration was. */
+    return `<div class="panel panel--muted">
+      <div class="spread" style="align-items: flex-start"><h3 style="margin: 0">${ic('lock')} Your own AI providers</h3>
+        <span class="chip">Turned off for this instance</span></div>
+      <p class="muted" style="max-width: 64ch; margin-top: var(--sp-3)">An administrator has turned per-campaign AI
+        providers off, so this campaign is using the instance&rsquo;s models. <b>What you set is still stored</b> &mdash;
+        your address, your model and your key are untouched, and they apply again the moment that switch goes back on.
+        Nothing has been lost.</p>
+      <dl class="kv" style="margin-top: var(--sp-4)">
+        <dt>Your summariser</dt><dd class="faint">llama.cpp &middot; <code>qwen3.5-32b</code> &mdash; not in use</dd>
+        <dt>Your transcriber</dt><dd class="faint">Nothing set &mdash; it was using the instance&rsquo;s anyway</dd>
+      </dl>
+    </div>`;
+  }
+  const swap = state === 'swap';
+  const own = `<span class="chip chip--on">This campaign&rsquo;s own</span>`;
+  const inst = `<span class="chip">The instance&rsquo;s</span>`;
+  const theirs = 'placeholder="Using the instance&rsquo;s"';
+  /* CA-083: while the summariser is the instance's there is nothing of the
+     campaign's to test, so there is no Test. */
+  const llm = swap ? `
+        <div class="form__row"><label class="form__lab" for="lu2">Where it runs</label>
+          <input class="field" id="lu2" ${theirs}>
+          <div class="form__hint">Fill it in to use your own.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="lm2">Model</label><input class="field" id="lm2" ${theirs}></div>
+          <div class="form__row"><label class="form__lab" for="lp2">Kind of server</label>
+            <select class="field" id="lp2"><option>Work it out from the address</option><option>llama.cpp</option><option>Ollama</option><option>OpenAI-compatible</option></select></div>
+        </div>` : `
+        <div class="form__row"><label class="form__lab" for="lu">Where it runs</label>
+          <input class="field" id="lu" value="http://10.3.0.28:8090/v1">
+          <div class="form__hint">Clear it to go back to the instance&rsquo;s.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="lm">Model</label><input class="field" id="lm" value="qwen3.5-32b"></div>
+          <div class="form__row"><label class="form__lab" for="lp">Kind of server</label>
+            <select class="field" id="lp"><option>Work it out from the address</option><option selected>llama.cpp</option><option>Ollama</option><option>OpenAI-compatible</option></select></div>
+        </div>
+        <div class="form__row"><label class="form__lab" for="lk">Key</label>
+          <input class="field" id="lk" type="password" value="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;">
+          <div class="form__hint">${ic('lock')} A key is set. It is never shown again, and nobody else can read it &mdash; not another member, not an administrator.</div>
+          <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div></div>
+        <div class="form__row"><label class="form__lab" for="lc">How much it can read at once</label>
+          <input class="field" id="lc" value="32768" style="max-width: 12rem">
+          <div class="form__hint">Tokens. On llama.cpp this is <code>--ctx-size</code> divided by <code>--parallel</code>,
+            not <code>--ctx-size</code> itself &mdash; the commonest reason a long session comes back cut short.</div></div>
+        ${llmTestRow(o.llmTest)}`;
+  /* CA-084..089: the transcriber, the campaign's own in the swap state --
+     with its key removable and its own test, like the summariser's. */
+  const asr = `
+        <div class="form__row"><label class="form__lab" for="au${swap ? 2 : ''}">Where it runs</label>
+          <input class="field" id="au${swap ? 2 : ''}" ${swap ? 'value="http://10.3.0.28:9000"' : theirs}>
+          <div class="form__hint">${ic('warning')} <b>Every recording this campaign makes is uploaded to this address.</b>
+            Your players&rsquo; voices go wherever you point it. Left blank, they go to the instance&rsquo;s transcriber instead.</div></div>
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="am${swap ? 2 : ''}">Model</label><input class="field" id="am${swap ? 2 : ''}" ${swap ? 'value="large-v3"' : theirs}></div>
+          <div class="form__row"><label class="form__lab" for="ap${swap ? 2 : ''}">Kind of server</label>
+            <select class="field" id="ap${swap ? 2 : ''}"><option>Work it out from the address</option><option${swap ? ' selected' : ''}>Whisper</option><option>OpenAI-compatible</option></select></div>
+        </div>
+        <div class="form__row"><label class="form__lab" for="ak${swap ? 2 : ''}">Key</label>
+          ${swap ? `<input class="field" id="ak2" type="password" value="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;">
+          <div class="form__hint">${ic('lock')} A key is set. It is never shown again.</div>
+          <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`
+          : `<input class="field" id="ak" type="password" placeholder="No key set">
+          <div class="form__hint">${ic('lock')} Never shown again once saved.</div>`}</div>
+        ${swap ? `<div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button><span class="faint" style="font-size: var(--step--1)">${ic('good')} Transcribed a three-second test clip in 1.4&nbsp;s &middot; Whisper large-v3</span></div>` : ''}`;
+  return `<div class="panel">
+    <h3 style="margin: 0">${ic('record')} Your own AI providers</h3>
+    ${state === 'back' ? `<div style="margin-top: var(--sp-3)">${quiet('Per-campaign providers are on again', 'Your summariser is back in use, as you left it. Nothing had to be set up again.')}</div>` : ''}
+    <p class="muted" style="max-width: 64ch; margin-top: var(--sp-2)">Leave these alone and this campaign uses the
+      instance&rsquo;s models. Fill them in and it uses yours &mdash; and the bill is yours too. The two halves are
+      separate: your own summariser and the instance&rsquo;s transcriber is an ordinary way to set this up.</p>
+
+    <div class="aisec">
+      <div class="spread"><h4>Summaries, recaps and wiki drafts</h4>${swap ? inst : own}</div>
+      <form class="form" onsubmit="return false">${llm}
+      </form>
+    </div>
+
+    <div class="aisec">
+      <div class="spread"><h4>Turning speech into text</h4>${swap ? own : inst}</div>
+      <form class="form" onsubmit="return false">${asr}
+      </form>
+    </div>
+
+    ${aiFoot(o.save)}
+  </div>`;
+}
+function recordingDoc(o) {
+  o = o || {};
+  return setDoc('recording',
+    'What the bot records, what gets made from it afterwards, and how long any of it is kept.',
+    `<section class="sec sec--first">
+      <h2>${ic('recap')} After a session</h2>
+      ${tog('Write a journal entry', 'From the transcript, once you have approved the summary. Needs the bot and a summariser.', true)}
+      ${tog('Email everyone a recap', 'Reaches only the people who have also asked for recap emails in their own settings.', true)}
+      ${tog('Open the next session with &ldquo;previously on&rdquo;', 'Skipped until a session has been approved, so the first one never opens with a blank.', true)}
+      ${tog('Players can add loot and XP', 'Each of them can only change their own entries. Yours stay yours.', true)}
+      <div class="form__row" style="margin-top: var(--sp-4)">
+        <span class="form__lab">Who was there</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Suggest it to me</button><button type="button" class="btn btn--sm" aria-pressed="false">Fill it in</button><button type="button" class="btn btn--sm" aria-pressed="false">Leave it alone</button></div>
+        <div class="form__hint">Worked out from who spoke. &ldquo;Fill it in&rdquo; never overwrites attendance you set yourself.</div>
+      </div>
+      <div class="form__two" style="margin-top: var(--sp-4)">
+        <div class="form__row"><label class="form__lab" for="sl">Spoken at the table</label>
+          <select class="field" id="sl"><option>Work it out</option><option selected>English</option><option>Fran&ccedil;ais</option><option>Deutsch</option></select>
+          <div class="form__hint">Working it out goes wrong on short sessions. Say so if you know.</div></div>
+        <div class="form__row"><label class="form__lab" for="mq">Quotes kept per session</label>
+          <input class="field" id="mq" value="8" style="max-width: 8rem">
+          <div class="form__hint">Up to 20. Zero turns quotes off.</div></div>
+      </div>
+      ${tog('Put one in the Discord recap', 'The best-scoring quote from the session, posted alongside it.', true)}
+    </section>
+
+    <section class="sec">
+      <h2>${ic('clock')} How long it is kept</h2>
+      ${audioRet(o.audio)}
+      <div class="ret">
+        <div class="ret__h"><b>Transcripts</b><span class="faint">the words</span></div>
+        <div class="row-wrap pick">
+          <button type="button" class="btn btn--sm" aria-pressed="false">The instance&rsquo;s</button>
+          <button type="button" class="btn btn--sm" aria-pressed="true">Keep them</button>
+          <button type="button" class="btn btn--sm" aria-pressed="false">Keep for</button>
+          <input class="field" value="" style="max-width: 5.5rem" aria-label="Months to keep transcripts" disabled><span class="faint">months</span>
+        </div>
+        <div class="form__hint">This instance keeps transcripts <b>for good</b>, and sets no limit.
+          ${ic('warning')} There is no bin behind a deleted transcript, the way there is for audio.</div>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('settings')} The models that do the work</h2>
+      ${aiPanel(o.ai || 'own', o)}
+    </section>`, o);
+}
+/* IS-312: the audio row names the instance's default and its cap in every
+   state, so a GM sees the room they have before using it. CA-073's fourth
+   mode, keeping it for good, exists only where the instance sets no cap. */
+function audioRet(st) {
+  st = st || 'own';
+  const opt = (k, l) => `<button type="button" class="btn btn--sm" aria-pressed="${st === k}">${l}</button>`;
+  const days = st === 'own' ? '90' : st === 'cap' ? '180' : '';
+  const keeping = st === 'own' || st === 'cap';
+  const hint = st === 'default' ? 'Using this instance&rsquo;s: <b>30 days</b>. A campaign may keep its own for up to <b>180</b>.'
+    : st === 'cap' ? `This instance keeps recordings <b>30 days</b>. ${ic('warning')} <b>180 is as long as it allows</b> &mdash; an administrator can raise that.`
+    : st === 'forever' ? 'This instance keeps recordings <b>30 days</b>, and sets no limit on how long a campaign may keep its own.'
+    : 'This instance keeps recordings <b>30 days</b>, and lets a campaign go up to <b>180</b>.';
+  return `<div class="ret">
+        <div class="ret__h"><b>Recordings</b><span class="faint">the audio itself</span></div>
+        <div class="row-wrap pick">
+          ${opt('default', 'The instance&rsquo;s')}${opt('bin', 'Bin it once transcribed')}<button type="button" class="btn btn--sm" aria-pressed="${keeping}">Keep for</button>
+          <input class="field" value="${days}" style="max-width: 5.5rem" aria-label="Days to keep recordings"${keeping ? '' : ' disabled'}><span class="faint">days</span>
+          ${st === 'forever' ? opt('forever', 'Keep it') : ''}
+        </div>
+        <div class="form__hint">${hint}${st === 'forever' ? '' : ` Audio that goes spends a week in a bin first, and you are told three days before it goes for good.`}</div>
+      </div>`;
+}
+/* IS-313 / D12: the confirmation this setting has never had. A consequence, a
+   count, and a way to take a copy -- the same three parts as the delete modal,
+   without its typed name. This destroys records; it does not destroy the
+   campaign, and the typed-name tier is for the thing itself going. */
+function retentionConfirm(kind) {
+  if (kind === 'audio') return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Keep recordings for 30 days?</h3>
+    <p style="margin: 0"><b>Three sessions have audio older than that</b> &mdash; Sessions&nbsp;8, 10 and&nbsp;11. It goes to
+      the bin the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0">It stays in the bin a week, and you are told three days before it goes for good.
+      The transcripts are not touched.</p>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Keep for 30 days</button></div>
+  </div></div>`;
+  if (kind === 'both') return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Shorten both?</h3>
+    <p style="margin: 0"><b class="modal__danger">Transcripts: eight sessions&rsquo; go for good</b> &mdash; Sessions&nbsp;1
+      to&nbsp;8. There is no bin behind a transcript, and for six of them the audio is already gone.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>Recordings: three sessions&rsquo; audio goes to the bin</b> for a week, with
+      three days&rsquo; warning before it goes for good.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
+      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--danger">Shorten both</button></div>
+  </div></div>`;
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Keep transcripts for 3 months?</h3>
+    <p style="margin: 0"><b>Eight sessions have transcripts older than that</b> &mdash; Sessions&nbsp;1 to&nbsp;8, March
+      to June, including <i>The Amberwake Accord</i>. They go the next time the nightly clean-up runs.</p>
+    <p style="margin: var(--sp-3) 0 0"><b class="modal__danger">A deleted transcript is gone.</b> There is no bin behind
+      it the way there is for a recording &mdash; and for six of these eight the audio has already been binned, so the
+      transcript is the only record left of what was said.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">An export carries every transcript this campaign holds.</span></div>
+      <button type="button" class="btn btn--sm">${ic('lore')} Export the campaign</button>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--danger">Keep for 3 months</button></div>
+  </div></div>`;
+}
+
+/* ══ CAMP-14 · Wiki ══════════════════════════════════════════════════════ */
+/* Two rows, both unbuilt, and one of those the catalogue itself flags as
+   speculative and says not to over-build. So: the four-option setting, drawn
+   properly, and nothing else. */
+function wikiDoc(o) {
+  const opts = [
+    ['Only me', 'Players read the wiki. Nobody but you writes in it.'],
+    ['Players write their own pages', 'Their character, their notes, anything they made. Everything else is yours. This is how it works today.'],
+    ['Players write anything', 'Any member can edit any page. Every change is kept, so nothing is lost to a bad edit.'],
+    ['Players suggest, I decide', 'They write, you see it in Suggested wiki updates, nothing changes until you accept it.'],
+  ];
+  return setDoc('cwiki',
+    'Who may edit the wiki, and the levels a group&rsquo;s standing with the party is counted in. Both govern every article, for every member.',
+    `<section class="sec sec--first">
+      <fieldset class="choices">
+        <legend class="form__lab">Who may edit</legend>
+        ${opts.map(([t, d], i) => `<label class="choice ${i === 1 ? 'choice--on' : ''}">
+          <input type="radio" name="wikiperm" ${i === 1 ? 'checked' : ''}>
+          <span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span>
+        </label>`).join('')}
+      </fieldset>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </section>
+
+    <!-- IS-088: how the party stands with each group. Pathfinder's seven to
+         start; a campaign renames them, adds its own or takes some away. -->
+    <section class="sec">
+      <h2>${ic('groups')} Reputation</h2>
+      <p class="muted" style="max-width: 62ch">How the party stands with each group, best first. It shows on every
+        group&rsquo;s page, and each change is recorded against the session it happened in.</p>
+      <ol class="levels">
+        ${['Revered', 'Admired', 'Liked', 'Ignored', 'Disliked', 'Hated', 'Hunted'].map((l, i) =>
+          `<li class="level"><span class="level__n">${i + 1}</span><input class="field" value="${l}" aria-label="Level ${i + 1}">${b('Remove', { ghost: true })}</li>`).join('')}
+      </ol>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b('+ Add a level', { ghost: true })}${b('Back to Pathfinder&rsquo;s', { ghost: true })}</div>
+      <div class="form__hint">Pathfinder&rsquo;s seven, to begin with. Rename them, add your own, or take some away.</div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </section>`, o);
+}
+
+/* ══ CAMP-15 · Content packs ═════════════════════════════════════════════ */
+function packRow(p) {
+  /* What you can do to a pack depends on what state it is in, and the two that
+     are not "in use" can do almost nothing. Turning off a pack that would not
+     load is meaningless, and exporting one that has not finished reading is
+     exporting nothing -- so neither control is drawn rather than drawn and
+     then refused. */
+  const settled = p.state !== 'loading' && p.state !== 'failed';
+  return `<li class="pk ${p.state === 'disabled' ? 'pk--off' : ''}">
+    <div class="pk__main">
+      <div class="pk__top"><span class="pk__name">${esc(p.name)}</span><span class="faint">${esc(p.ver)}</span>
+        <span class="chip ${p.chip || ''}">${esc(p.badge)}</span></div>
+      <div class="pk__meta">${esc(p.what)}</div>
+      ${p.detail ? `<div class="pk__detail ${p.bad ? 'pk__detail--bad' : ''}">${p.detail}</div>` : ''}
+      ${p.lic ? `<div class="pk__lic">${p.lic}</div>` : ''}
+      <div class="pk__by">Loaded by ${esc(p.by)}, ${esc(p.on)}</div>
+    </div>
+    <div class="pk__acts">
+      ${p.admin && settled ? `<button type="button" class="btn btn--ghost btn--sm">${p.state === 'disabled' ? 'Turn on' : 'Turn off'}</button>` : ''}
+      ${settled && p.exportable !== false ? `<button type="button" class="btn btn--ghost btn--sm">Export</button>` : ''}
+      <button type="button" class="btn btn--ghost btn--sm">${p.state === 'loading' ? 'Stop' : 'Remove'}</button>
+    </div>
+  </li>`;
+}
+function packsDoc(o) {
+  o = o || {};
+  const admin = !!o.admin;
+  const packs = o.empty ? [] : [
+    { name: 'Tidewater Bestiary', ver: 'v2.1', badge: 'In use', chip: 'chip--on', admin,
+      what: 'Pathfinder 2e · 214 creatures, 40 hazards',
+      lic: `${ic('good')} <b>CC BY 4.0</b> &middot; <a href="#">terms</a> &middot; <button type="button" class="linkish">what that means</button>`,
+      by: 'Dana', on: '2 August' },
+    { name: 'Amberwake house rules', ver: 'v1.0', badge: 'In use', chip: 'chip--on', admin,
+      what: 'Pathfinder 2e · 18 rules, 6 conditions',
+      lic: `${ic('warning')} <b>No licence given</b> &mdash; nothing in this pack can be exported.
+        <button type="button" class="linkish">Say what its licence is</button>`,
+      by: 'Dana', on: '14 August', exportable: false },
+    { name: 'Sallow Reach gazetteer', ver: 'v0.3', badge: 'Loading', chip: 'chip--warn', state: 'loading', admin,
+      what: 'Pathfinder 2e · reading the file',
+      detail: `<span class="spin" aria-hidden="true"></span> Running for 1 min 40 s. You can leave this page; it carries on.`,
+      lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
+    { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin, bad: true,
+      what: 'Unknown system · nothing imported',
+      detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+      lic: null, by: 'Dana', on: '1 September', exportable: false },
+    ...(admin ? [{ name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', admin, state: 'disabled',
+      what: 'Pathfinder 2e · 600 spells',
+      detail: `Turned off by an administrator: &ldquo;Rightsholder asked us to, 12 Sept.&rdquo;`,
+      lic: `${ic('good')} <b>OGL 1.0a</b> &middot; <a href="#">terms</a>`, by: 'Dana', on: '20 July' }] : []),
+  ];
+  return setDoc('packs',
+    'Rules and bestiary content for this campaign alone. Only you can see it, unless you say otherwise.',
+    `<section class="sec sec--first">
+      <h2>${ic('rules')} Loaded here</h2>
+      ${packs.length
+        ? `<ul class="pks">${packs.map(packRow).join('')}</ul>`
+        : `<p class="muted" style="max-width: 60ch">Nothing loaded yet. A pack is a file of rules, monsters or items
+           that the wiki and the table can then look things up in.</p>`}
+      ${admin ? '' : `<p class="form__hint" style="margin-top: var(--sp-3)">Turning a pack off, rather than removing it,
+        is an administrator&rsquo;s job.</p>`}
+    </section>
+
+    ${loadForm(o)}`, o);
+}
+/* CA-118: the affirmation's words come from the server, never from the page,
+   so there is a moment with none; and when they change under an open page (a
+   422) it re-arms with the new text rather than asking for a reload. */
+function affirmBox(st) {
+  if (st === 'loading') return `<div class="affirm">${busyLine('Loading the affirmation&hellip;')}</div>`;
+  return `<div class="affirm">
+          ${st === 'changed' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} The wording changed while this page was open. Read it again and tick it again &mdash; nothing was loaded.</p>` : ''}
+          <label class="choice"><input type="checkbox">
+            <span class="choice__body"><span class="choice__t">I have the right to load this</span>
+            <span class="choice__d">I own this content, or its licence lets me use it here${st === 'changed' ? ', and I will not share what it holds beyond what that licence allows' : ''}. Quest Board records that I
+              said so, with today&rsquo;s wording, and an administrator can see it.</span></span></label>
+        </div>`;
+}
+/* CA-119, CA-120: importing, the error, and the two outcomes -- with what it
+   skipped, rather than a silent count that does not add up. */
+function importFoot(o) {
+  o = o || {};
+  return `${o.err ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} ${o.err}</p>` : ''}
+        <div class="form__acts" style="margin: 0"><button type="button" class="btn btn--primary"${o.busy ? ' disabled' : ''}>${o.busy ? 'Importing&hellip;' : 'Load the pack'}</button></div>
+        ${o.outcome === 'now' ? `<div style="margin-top: var(--sp-3)">${quiet('Tidewater Bestiary is in', '214 creatures and 40 hazards, ready to look up here and at the table.')}</div>
+          <ul class="warns"><li>3 records were skipped: two had no name, and one repeated <i>Marsh viper</i>.</li></ul>`
+        : o.outcome === 'background' ? `<div style="margin-top: var(--sp-3)">${quiet('Sallow Reach gazetteer is loading in the background', 'It is big enough to take a few minutes. It shows in the list above as it goes, and you can leave this page.', null, 'clock')}</div>` : ''}`;
+}
+function loadForm(o) {
+  o = o || {};
+  const url = !!o.url;
+  return `<section class="sec${o.first ? ' sec--first' : ''}">
+      <h2>${ic('add')} Load one</h2>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><span class="form__lab">From</span>
+          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
+        ${url ? `<div class="form__row"><label class="form__lab" for="pu">The address</label>
+          <input class="field" id="pu" value="https://packs.example/sallow-reach-gazetteer.zip">
+          <div class="form__hint">Quest Board fetches it itself, over http or https: a JSON file or a zip, up to 50&nbsp;MB.
+            It has to be reachable from the server, which is not always the same as from your desk.</div></div>`
+        : `<div class="form__row"><label class="form__lab" for="pf">The file</label>
+          <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">tidewater-bestiary-2.1.qbpack &middot; 1.8 MB</span></div>
+          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+        <div class="form__two">
+          <div class="form__row"><label class="form__lab" for="ps">Game system</label>
+            <select class="field" id="ps"><option selected>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option><option>Something else</option></select></div>
+          <div class="form__row"><label class="form__lab" for="pfm">Format</label>
+            <select class="field" id="pfm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div>
+        </div>
+        <div class="form__row"><span class="form__lab">Who can look things up in it</span>
+          <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Just me</button><button type="button" class="btn btn--sm" aria-pressed="false">Everyone here</button></div>
+          <div class="form__hint">A campaign pack is yours alone unless you change this. It also wins over an instance-wide pack when both have something by the same name.</div></div>
+        ${affirmBox(o.affirm)}
+        ${importFoot(o)}
+      </form>
+    </section>`;
+}
+/* The list's own states, for the stills: empty, loading and failing. */
+function packsList(st) {
+  const head = `<h2>${ic('rules')} Loaded here</h2>`;
+  const body = st === 'loading' ? busyLine('Loading the packs&hellip;')
+    : st === 'error' ? warn('The packs would not load', 'Nothing has changed: everything loaded is still in use at the table.', b('Try again'))
+    : `<p class="muted" style="max-width: 60ch">Nothing loaded yet. A pack is a file of rules, monsters or items
+           that the wiki and the table can then look things up in.</p>`;
+  return `<section class="sec sec--first">${head}${body}</section>`;
+}
+
+/* IS-315. "No licence declared -- nothing can be exported" is a dead end
+   today, and it lands hardest on the pack a group wrote themselves: house
+   rules and homebrew arrive with no licence and are locked out of the export,
+   which is backwards, because it is the one pack they certainly hold the
+   rights to. A licence the GM sets is marked as theirs, so nobody later reads
+   it as something the file claimed. */
+function licenceModal() {
+  const opts = [
+    ['We wrote it', 'Ours to do what we like with. Exports normally.'],
+    ['CC BY 4.0', 'Free to share, with credit.'],
+    ['OGL 1.0a', 'The Open Game Licence.'],
+    ['Something else', 'Name it and paste the terms.'],
+    ['Do not export it', 'Keep using it here, and leave it out of every export.'],
+  ];
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>What may Amberwake house rules be used for?</h3>
+    <p style="margin: 0">This pack did not say, so nothing in it can leave Quest Board. If you wrote it, say so and
+      it exports like anything else.</p>
+    <fieldset class="choices" style="margin-top: var(--sp-3)">
+      <legend class="vh">Licence</legend>
+      ${opts.map(([t, d], i) => `<label class="choice ${i === 0 ? 'choice--on' : ''}">
+        <input type="radio" name="lic" ${i === 0 ? 'checked' : ''}>
+        <span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span>
+      </label>`).join('')}
+    </fieldset>
+    <p class="form__hint" style="margin-top: var(--sp-3)">${ic('lock')} Recorded as <b>your</b> answer, with your name
+      and today's date &mdash; not as something the file said. Only you can change it back.</p>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Save it</button></div>
+  </div></div>`;
+}
+
+/* ══ CAMP-16 · Foundry ═══════════════════════════════════════════════════ */
+/* Nothing exists today: four planned rows and no code at all. Drawn as it
+   would be once #5 and #6 land, because the Settings index already promises
+   the door and a reviewer will open it. */
+function foundryDoc(o) {
+  o = o || {};
+  return setDoc('foundry',
+    'If you run a Foundry server, Quest Board can talk to it &mdash; so a monster you look up here is the one on the map there.',
+    `<section class="sec sec--first">
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="fu">Your Foundry</label>
+          <input class="field" id="fu" value="${o.blank ? '' : 'https://foundry.amberwake.example'}" placeholder="https://foundry.example.com">
+          <div class="form__hint">The address you open Foundry at. It has to be reachable from wherever Quest Board runs, which is not always the same as from your desk.</div></div>
+        <div class="form__row"><label class="form__lab" for="fk">Key</label>
+          <input class="field" id="fk" type="password" value="${o.blank ? '' : '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;'}" placeholder="No key set">
+          <div class="form__hint">${ic('lock')} ${o.blank ? 'Made in Foundry, under the Quest Board module.' : 'A key is set. It is never shown again — replace it or remove it, but you cannot read it back.'}</div>
+          ${o.blank ? '' : `<div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Remove the key</button></div>`}</div>
+        <div class="form__row"><label class="form__lab" for="fs">System over there</label>
+          <select class="field" id="fs" style="max-width: 24rem"><option selected>Pathfinder 2e (pf2e)</option><option>D&amp;D 5e (dnd5e)</option></select>
+          <div class="form__hint">Guessed from this campaign&rsquo;s game system. Change it if your Foundry world uses another.</div></div>
+        <div class="row-wrap">
+          <button type="button" class="btn btn--sm">Test it</button>
+          ${o.fail
+            ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Reached the server, but the key was refused. Check it is the Quest Board module&rsquo;s key and not a user&rsquo;s.</span>`
+            : o.blank ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Answered · Foundry v12 · world &ldquo;Amberwake&rdquo; · pf2e</span>`}
+        </div>
+        <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+      </form>
+    </section>
+    ${pairsSec(o)}`, o);
+}
+/* IS-321 (D33): a scene can be paired with a Foundry map, both ways. One of
+   each state: paired, not paired, a paired map Foundry no longer has -- and,
+   before any of it can work, Foundry not connected. The scenes are lane 4's. */
+function pairsSec(o) {
+  const head = `<h2>${ic('map')} Scenes and maps</h2>`;
+  if (o.blank || o.fail) return `<section class="sec">${head}
+      <p class="muted" style="max-width: 62ch">Once Foundry answers, each scene can be paired with one of its maps.</p></section>`;
+  const rows = [
+    ['The coast road', `${ic('good')} Coast road &mdash; fog`, 'Unpair'],
+    ['Kettlebridge', `${ic('good')} Kettlebridge &mdash; assay yard`, 'Unpair'],
+    ['Sallow Reach ferry', '<span class="faint">Not paired</span>', 'Pair with a map&hellip;'],
+    ['The Drowned Halls', `${ic('warning')} Its map, <i>Drowned Halls &mdash; lower</i>, is no longer in Foundry`, 'Pair with another&hellip;', true],
+  ];
+  return `<section class="sec">${head}
+      <p class="muted" style="max-width: 62ch">A paired scene and map follow each other: switch the map in Foundry and
+        that scene&rsquo;s cards come up at the table; open the scene here and Foundry loads the map.</p>
+      <ul class="pairs">${rows.map(([sc, m, a, bad]) => `<li class="pair"><span class="pair__scene">${sc}</span><span class="pair__map${bad ? ' pair__map--bad' : ''}">${m}</span>${b(a, { ghost: true })}</li>`).join('')}</ul>
+    </section>`;
+}
+
+/* ══ CAMP-17 · Archive, export, clone & delete ═══════════════════════════ */
+function archiveDoc(o) {
+  o = o || {};
+  return setDoc('archive',
+    'Take a copy of the campaign, put it away, start another one from it, or end it.',
+    `<section class="sec sec--first">
+      <h2>${ic('lore')} A copy of everything</h2>
+      <p class="muted" style="max-width: 62ch">One file holding every session, transcript, summary, wiki article, note
+        and ledger entry. Yours to keep, and what you would load into another Quest Board.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.busy ? ' disabled' : ''}>${o.busy ? 'Making it&hellip;' : 'Export the campaign'}</button></div>
+      <div class="form__hint" style="margin-top: var(--sp-2)">${ic('warning')} Rules content you loaded without a licence
+        is not included &mdash; 18 rules and 6 conditions from <i>Amberwake house rules</i>. Everything you wrote is.</div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('campaigns')} Start another one from this</h2>
+      <p class="muted" style="max-width: 62ch">A new campaign with the same world and the same settings, and none of
+        what happened. No sessions, no transcripts, no votes, no attendance.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Make a copy&hellip;</button></div>
+    </section>
+
+    <section class="sec">
+      <h2>${ic('shelf')} Put it away</h2>
+      ${o.archived ? `<p class="muted" style="max-width: 62ch"><b>Put away on 2 August.</b> It is out of everyone&rsquo;s
+        active list and its reminders have stopped. Everyone can still read it.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn">Restore campaign</button></div>`
+      : `<p class="muted" style="max-width: 62ch">Archiving moves the campaign out of everyone&rsquo;s active list and stops
+        its reminders. Nothing is deleted, everyone keeps their access, and you can bring it back whenever you like.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn"${o.archiving ? ' disabled' : ''}>${o.archiving ? 'Archiving&hellip;' : 'Archive it'}</button></div>`}
+    </section>
+
+    <section class="sec sec--danger">
+      <h2>${ic('warning')} End it</h2>
+      <p class="muted" style="max-width: 62ch">Deleting takes the campaign and everything in it. If you are not sure,
+        archive it instead &mdash; that is reversible and this is not.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)"><button type="button" class="btn btn--danger">Delete the campaign&hellip;</button></div>
+    </section>`, o);
+}
+/* The typed-name tier from D12 -- the same one CAMP-8 uses for erasing a
+   member's recordings. Drawn with the export inside it, because the moment
+   someone is about to lose six months of play is the only moment the offer of
+   a copy is actually useful. */
+function deleteModal(st) {
+  /* CA-200, CA-202: the copy being made inside the dialog, deleting, and a
+     delete that did not happen. */
+  st = st || 'ready';
+  const typed = st === 'deleting' || st === 'error';
+  return `<div class="panelbed panelbed--pad"><div class="modal">
+    <h3>Delete ${esc(QB.campaign.name)}?</h3>
+    <p style="margin: 0">This takes all fourteen sessions with it, and their recordings, transcripts and summaries;
+      every wiki article; every note; every loot and XP entry; and the campaign itself. The five people in it lose
+      access to all of it.</p>
+    <p style="margin: var(--sp-3) 0 0"><b>You have 30 days to change your mind.</b> Until then it sits in your deleted
+      campaigns, and you can put it back. After that it is gone for good.</p>
+    <div class="modal__take">
+      <div><b>Take a copy first?</b><span class="form__hint">One file with everything in it.</span></div>
+      <button type="button" class="btn btn--sm"${st === 'exporting' ? ' disabled' : ''}>${st === 'exporting' ? 'Making it&hellip;' : `${ic('lore')} Export the campaign`}</button>
+    </div>
+    <div class="form__row"><label class="form__lab" for="dn-${st}">Type <b>${esc(QB.campaign.name)}</b> to be sure</label>
+      <input class="field" id="dn-${st}" placeholder="${esc(QB.campaign.name)}"${typed ? ` value="${esc(QB.campaign.name)}"` : ''}${st === 'deleting' ? ' disabled' : ''}></div>
+    ${st === 'error' ? `<p class="form__err">${ic('warning')} It was not deleted &mdash; the server did not answer. Nothing has changed.</p>` : ''}
+    <div class="modal__acts"><button type="button" class="btn"${st === 'deleting' ? ' disabled' : ''}>Cancel</button>
+      <button type="button" class="btn btn--danger"${st === 'error' ? '' : ' disabled'}>${st === 'deleting' ? 'Deleting&hellip;' : 'Delete it'}</button></div>
+  </div></div>`;
+}
+/* IS-226's checkbox tree. The default is everything the world needs and
+   nothing that happened in it, which is what "start another one from this"
+   means -- so the tree opens with the answer already right for most people. */
+function cloneModal() {
+  const groups = [
+    ['People', 24, 'on'], ['Places', 31, 'on'], ['Groups', 9, 'on'], ['Things', 46, 'part'],
+    ['Quests', 12, 'off'], ['Events', 58, 'off'], ['Handouts', 7, 'part'],
+  ];
+  return `<div class="panelbed panelbed--pad"><div class="modal modal--wide">
+    <h3>Start a campaign from ${esc(QB.campaign.name)}</h3>
+    <div class="form__row"><label class="form__lab" for="cn">Call it</label>
+      <input class="field" id="cn" value="The Amberwake Accord (2)"></div>
+    <div class="tog"><div class="tog__body"><b>Bring the same people</b>
+      <span class="form__hint">The five of them join without needing an invite. Their characters do not come.</span></div>
+      <button type="button" class="tog__sw" aria-pressed="true" aria-label="Bring the same people"></button></div>
+    <div class="form__row" style="margin-top: var(--sp-3)">
+      <span class="form__lab">Wiki articles to bring</span>
+      <div class="form__hint" style="margin-bottom: var(--sp-2)">The world, usually &mdash; not what happened in it.</div>
+      <ul class="tree">
+        ${groups.map(([n, c, s]) => `<li class="tree__row"><span class="tri tri--${s}" aria-hidden="true"></span>
+          <span class="tree__n">${n}</span><span class="tree__c">${s === 'part' ? `some of ${c}` : s === 'off' ? `none of ${c}` : c}</span>
+          <button type="button" class="linkish">${s === 'part' ? 'choose' : 'choose'}</button></li>`).join('')}
+      </ul>
+    </div>
+    <div class="modal__acts"><button type="button" class="btn">Cancel</button>
+      <button type="button" class="btn btn--primary">Make the campaign</button></div>
+  </div></div>`;
+}
+
+/* ══ CAMP-9 · General, finished ══════════════════════════════════════════ */
+/* The game-system control (CA-052, CA-216): linked, loading, a server with
+   no registry systems, and the registry-match nudge. */
+function sysRow(o) {
+  if (o.unlinked) return `<input class="field" id="gs" value="Pathfinder 2nd ed.">
+             <div class="nudge">${ic('rules')}<div><b>This looks like Pathfinder 2e.</b>
+               <span class="form__hint">Linking it lets stat blocks and conditions be looked up at the table, and lets
+                 anything written for another system be converted.</span></div>
+               <div class="row-wrap"><button type="button" class="btn btn--sm btn--primary">Link it</button><button type="button" class="btn btn--ghost btn--sm">No thanks</button></div></div>`;
+  if (o.sys === 'loading') return `<select class="field" id="gs" disabled><option>Loading the systems&hellip;</option></select>`;
+  if (o.sys === 'none') return `<input class="field" id="gs" value="Pathfinder 2e">
+             <div class="form__hint">The rules registry has no systems on this server yet, so this is plain text for now. It can be linked later.</div>`;
+  return `<select class="field" id="gs"><option selected>Pathfinder 2e</option><option>Free text / other</option></select>
+             <div class="form__hint">${ic('good')} Linked to the rules registry, so stat blocks and conditions can be looked up at the table.</div>`;
+}
+/* CA-060: up to four. With three set, the fourth is offered as the last. */
+function remindersRow(n) {
+  n = n || 2;
+  const set = [['3', 'days'], ['2', 'hours'], ['30', 'minutes']].slice(0, n);
+  return `<div class="form__row">
+        <span class="form__lab">Reminders before a session</span>
+        <div class="slots">
+          ${set.map(([v, u], i) => `<div class="slot"><span class="slot__n">${i + 1}</span><input class="field" style="max-width: 6rem" value="${v}" aria-label="Amount"><select class="field" style="max-width: 9rem" aria-label="Unit"><option>${u}</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>`).join('')}
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" style="justify-self: start; padding: 0">${n === 3 ? '+ Add a fourth, the last one' : '+ Add a third reminder'}</button>
+        <div class="form__hint">Up to four. They go to Discord, and by email to anyone who asked for it.</div>
+      </div>`;
+}
+/* CA-075: saving, and not saved. */
+function genFoot(save) {
+  const busy = save === 'busy';
+  return `${save === 'error' ? `<p class="form__err" style="margin: 0 0 var(--sp-2)">${ic('warning')} Not saved &mdash; the server did not answer. Your changes are still here; try again.</p>` : ''}
+      <div class="form__acts" style="margin-top: 0"><button type="button" class="btn btn--primary"${busy ? ' disabled' : ''}>${busy ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn"${busy ? ' disabled' : ''}>Cancel</button></div>`;
+}
+/* CA-100: the conversion queue D5 put here, in each of its states. */
+function convSec(st, inPage) {
+  const open = `<section class="sec${inPage ? '' : ' sec--first'}"${inPage ? ' style="margin-top: var(--sp-6)"' : ''}>
+      <h2>${ic('rules')} Written for another system</h2>`;
+  if (st === 'loading') return `${open}${busyLine('Loading&hellip;')}</section>`;
+  if (st === 'empty') return `${open}<p class="muted" style="max-width: 62ch">Nothing here is written for another system.
+      An article whose stat blocks come from a different game turns up here to be converted.</p></section>`;
+  if (st === 'error') return `${open}${warn('The list would not load', 'Nothing has changed, and anything already converting carries on.', b('Try again'))}</section>`;
+  return `${open}
+      <p class="muted" style="max-width: 62ch">Eleven articles carry stat blocks from a system this campaign is not
+        using. Converting one writes a draft for you to read before anything changes.</p>
+      <ul class="conv">
+        ${[['Odile Marsh', 'Person'], ['The assayer&rsquo;s clerk', 'Person'], ['Marsh hound', 'Creature'],
+           ['Tidewatch surveyor', 'Creature'], ['Sallow Reach ferry', 'Thing']].map(([n, t], i) =>
+          `<li class="conv__row"><span class="chip">${t}</span><span class="conv__n">${n}</span>
+           ${st === 'starting' && i === 0 ? '<button type="button" class="btn btn--ghost btn--sm" disabled>Starting&hellip;</button>' : '<button type="button" class="btn btn--ghost btn--sm">Convert</button>'}</li>`).join('')}
+        <li class="conv__more"><button type="button" class="linkish">and six more</button></li>
+      </ul>
+      <p class="form__hint" style="margin-top: var(--sp-3)">You can also convert a single article from its own page, or
+        the lot of them from Prep.</p>
+    </section>`;
+}
+/* D45: what a member reads of all this, on This week rather than here. The
+   same card lane 2 draws there -- and with no system and no description, both
+   lines simply go (CA-017, CA-019). */
+function aboutCard(o) {
+  o = o || {};
+  return `<div class="about"><span class="label">${ic('campaigns')} About the campaign</span>
+    <p class="about__name">${esc(QB.campaign.name)}</p>
+    <p class="about__sys">${o.blank ? '' : `${esc(QB.campaign.system)} · `}run by ${esc(QB.gm.name)} · six at the table</p>
+    ${o.blank ? '' : `<p class="about__d">${esc(QB.campaign.blurb)}</p>`}</div>`;
+}
+/* Lane 2 drew this at about thirteen of its eighteen rows. Missing were the
+   registry-match nudge (CA-018), the whole stat-conversion panel that D5 put
+   here (CA-099, CA-100, CA-101), and the blank-timezone warning. */
+function generalDoc(o) {
+  o = o || {};
+  return setDoc('general',
+    'The name, system and description are what every member reads on This week. Only you can change them here.',
+    `<form class="form" onsubmit="return false">
+      <div class="form__row"><label class="form__lab" for="gn">Name</label><input class="field" id="gn" value="${esc(QB.campaign.name)}"></div>
+      <div class="form__row"><label class="form__lab" for="gs">Game system</label>
+        ${sysRow(o)}</div>
+      <div class="form__row"><label class="form__lab" for="gd">What it is about</label>
+        <textarea class="field" id="gd">${esc(QB.campaign.blurb)}</textarea></div>
+      <div class="form__row"><label class="form__lab" for="gtz">The campaign&rsquo;s timezone</label>
+        <select class="field" id="gtz">${o.notz ? '<option selected>Not set</option>' : ''}<option ${o.notz ? '' : 'selected'}>America/Chicago &mdash; Central</option></select>
+        ${o.notz
+          /* It does not stop anything being scheduled: the session form falls
+             back to the scheduler's own zone (CA-132, drawn in lane 2). */
+          ? `<div class="form__hint">${ic('warning')} <b>No timezone yet.</b> Until there is one, a session is set in the zone of whoever schedules it, and &ldquo;Monday&rdquo; can mean two different days to two people.</div>`
+          /* D17: one time, the reader's own. The first drawing still promised
+             this zone's time with the reader's beneath it. */
+          : `<div class="form__hint">Session times are set in this zone &mdash; &ldquo;Monday, 8&nbsp;pm&rdquo; means a Monday evening here &mdash; and everyone sees them in their own. It is not your timezone, it is the table&rsquo;s.</div>`}</div>
+      ${remindersRow(o.reminders)}
+      <div class="form__two">
+        <div class="form__row"><label class="form__lab" for="gq">Fewest players for a session to be worth it</label><input class="field" id="gq" value="4">
+          <div class="form__hint">Below this, the session is marked at risk. Leave it blank and nothing is ever marked.</div></div>
+        <div class="form__row"><label class="form__lab" for="gv">Close a time vote after</label><input class="field" id="gv" placeholder="never">
+          <div class="form__hint">Hours. Blank means it stays open until you confirm one.</div></div>
+      </div>
+      ${genFoot(o.save)}
+    </form>
+    ${o.unlinked ? '' : convSec(o.conv, true)}`, o);
+}
+
+/* ══ CAMP-12 · Discord, finished ═════════════════════════════════════════ */
+/* Lane 2 drew Discord once, working. Each of its controls has a way of going
+   wrong the drawing never showed (CA-055..058). */
+function serverRow(o) {
+  const id = o.id || '';
+  return `<div class="form__row"><label class="form__lab" for="dg${id}">Server</label>
+        <input class="field" id="dg${id}" value="${o.noBot ? '' : 'Amberwake &amp; Friends'}" placeholder="None &mdash; post by webhook only">
+        <div class="form__hint">${o.noBot ? 'Blank: posts go by webhook only, and the recording bot has no server to join, so nothing is recorded.'
+          : `${ic('good')} The bot is in this server. Leave it blank to post by webhook only.`}</div></div>`;
+}
+function channelRow(o) {
+  const id = o.id || '';
+  const verdict = o.chanTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
+    : o.chanTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord refused it: the bot cannot see that channel. Give the Quest Board role access to #amberwake, then try again.</span>`
+    : o.chanErr ? '' : `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>`;
+  return `<div class="form__row"><label class="form__lab" for="dc${id}">Channel</label>
+        <input class="field" id="dc${id}" value="${o.chanErr ? '81277403928546100l' : '812774039285461001'}"${o.chanErr ? ' aria-invalid="true" style="border-color: var(--warn)"' : ''}>
+        ${o.chanErr ? `<p class="form__err" style="margin: 0">${ic('warning')} A channel ID is 17 to 20 digits and nothing else. This one ends in a letter.</p>`
+          : '<div class="form__hint">Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It is 17 to 20 digits and nothing else.</div>'}
+        <div class="row-wrap">${b('Send a test message', { disabled: o.chanTest === 'busy' || !!o.chanErr })}${verdict}</div></div>`;
+}
+function hookRow(o) {
+  const id = o.id || '';
+  const verdict = o.hookTest === 'busy' ? '<span class="faint" style="font-size: var(--step--1)">Sending&hellip;</span>'
+    : o.hookTest === 'failed' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Discord says this webhook does not exist. It may have been deleted there &mdash; make a new one and paste it in.</span>`
+    : o.hookTest === 'sent' ? `<span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent &mdash; check #amberwake.</span>` : '';
+  return `<div class="form__row"><label class="form__lab" for="dw${id}">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
+        <input class="field" id="dw${id}" type="password" value="................................">
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="row-wrap">${b('Test it', { disabled: o.hookTest === 'busy' })}${b('Remove it', { ghost: true })}${verdict}</div></div>`;
+}
+function discordDoc(o) {
+  o = o || {};
+  return setDoc('discord',
+    'Where this campaign&rsquo;s reminders, recaps and votes are posted, and where the recording bot listens.',
+    `<form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
+      ${serverRow(o)}
+      ${channelRow(o)}
+      ${hookRow(o)}
+      <div class="form__row">
+        <span class="form__lab">Post when someone votes on a time</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Never</button><button type="button" class="btn btn--sm" aria-pressed="false">Every vote</button><button type="button" class="btn btn--sm" aria-pressed="true">Once everyone has</button></div>
+        <div class="form__hint">"Every vote" is five posts for a five-person table. Most groups want the last one.</div>
+      </div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </form>`, o);
+}
+
+/* ══ Moving between the nine (D21, D22) ══════════════════════════════════ */
+/* ══ Lane 7 · Admin ══════════════════════════════════════════════════════
+   The instance, as its administrator sees it. Dana runs this server as well
+   as the Amberwake table, so she is the admin throughout; Tomás, who owns
+   Hollow & Ash, is the other. */
+const { tocList } = window.QBS;
+
+/* Admin's sections. The ten tabs become the Contents opened into them --
+   D21's shape, the one Settings and Profile already use -- so each has its
+   own address and a phone gets the same list in its sheet. The order is how
+   often an administrator comes here for each. */
+const ADM = [
+  ['a-users',   'Users',                   'members',     'Everyone with an account here, and who is an administrator.'],
+  ['a-camps',   'Campaigns',               'campaigns',   'Every campaign on the instance: who owns it, who runs it, and whether its posts arrive.'],
+  ['a-rec',     'Recording &amp; retention','record',     'How long audio and transcripts are kept, and every recording on disk.'],
+  ['a-backup',  'Backup',                  'lock',        'When the instance backs itself up, where to, and how the last runs went.'],
+  ['a-packs',   'Content packs',           'rules',       'Rules and bestiary content every campaign here can look things up in.'],
+  ['a-notices', 'Content notices',         'safety',      'Rightsholder notices, and what was done about each.'],
+  ['a-ai',      'AI models',               'settings',    'The transcriber and the summariser, what they can do, and whether campaigns may bring their own.'],
+  ['a-usage',   'AI usage &amp; speed',    'analytics',   'What the pipeline has used, and how long a session takes on this hardware.'],
+  ['a-discord', 'Discord',                 'discussions', 'The bot, and where posts go for a campaign with no channel of its own.'],
+  ['a-email',   'Email',                   'invite',      'The mail server the instance sends from.'],
+  ['a-health',  'Instance health',         'live',        'Whether anything is stuck, and whether the instance can read its own secrets.'],
+  ['a-audit',   'Audit log',               'recap',       'Who did what, and when.'],
+  ['a-import',  'Import a campaign',       'add',         'Bring in a Quest Board export as a new campaign.'],
+];
+const ASUB = ADM.map(([k, n]) => [k, n.replace(/&amp;/g, '&')]);
+const admName = key => (ADM.find(x => x[0] === key) || [0, 'Admin'])[1];
+
+function adminRail(o) {
+  const camps = [['thisweek', QB.campaign.name, null, null, 'campaigns'], ['other', QB.other.name, null, null, 'campaigns']];
+  return `<nav class="rail" aria-label="Contents"><div class="rail__title">${esc(QB.gm.name)}</div><div class="rail__meta">2 campaigns</div>
+    <span class="label">Contents</span>${tocList([['home', 'Home'], ['needs', 'Needs you', 5]], '')}
+    <div class="rail__group"><span class="label">Campaigns</span>${tocList(camps, '')}</div>
+    <div class="rail__group"><span class="label">This instance</span>${tocList([['admin', 'Admin', null, null, 'settings']], 'admin', { sub: ASUB, subActive: o.sec || null })}</div></nav>`;
+}
+function admPage(o, doc) {
+  o = o || {};
+  const crumb = `<b>Admin</b>${o.sec ? `<span>&rsaquo;</span><span>${admName(o.sec)}</span>` : ''}`;
+  const bar = appbar2(Object.assign({ pane: 'home', unread: 3 }, o), o.phone ? (o.sec ? admName(o.sec).replace(/&amp;/g, '&') : 'Admin') : crumb);
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${adminRail(o)}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+/* Every section opens the same way, as Settings' do. */
+function admDoc(key, lead, body, o) {
+  return `<div class="doc">
+    ${o && o.back ? `<div class="leafbar"><button type="button" class="btn btn--ghost btn--sm leafbar__back">&lsaquo; Admin</button></div>` : ''}
+    <span class="label">Admin &middot; ${admName(key)}</span>
+    <h1>${admName(key)}</h1>
+    ${lead ? `<p class="doc__lead">${lead}</p>` : ''}
+    ${body}
+  </div>`;
+}
+/* A section's page without its heading, for a still of part of it. */
+const bare = html => html.replace(/<div class="doc">[\s\S]*?(?=<section)/, '<div>');
+const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
+const err = t => `<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} <span>${t}</span></p>`;
+const tbl = (head, rows, cls) => `<div class="tscroll"><table class="atbl ${cls || ''}"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+
+/* ══ Admin: the index, and getting there ═════════════════════════════════ */
+const STATUS = {
+  'a-users': '9 people &middot; 2 administrators', 'a-camps': `4 campaigns &middot; <span class="bad">1 not getting its Discord posts</span>`,
+  'a-rec': '5 recordings on disk &middot; 1 failed', 'a-backup': `<span class="bad">Last night&rsquo;s backup failed</span>`,
+  'a-packs': '5 packs', 'a-notices': `<span class="bad">1 notice open</span>`, 'a-ai': 'Both set up &middot; 1 thing worth knowing, 1 minor',
+  'a-usage': '19 runs this month', 'a-discord': 'The bot is connected', 'a-email': 'Sending from quests@amberwake.example',
+  'a-health': 'Nothing stuck', 'a-audit': '1,204 entries', 'a-import': '',
+};
+function admIndex(o) {
+  o = o || {};
+  const groups = [['People and campaigns', ['a-users', 'a-camps']], ['Keeping things', ['a-rec', 'a-backup', 'a-import']],
+    ['Content', ['a-packs', 'a-notices']], ['AI and delivery', ['a-ai', 'a-usage', 'a-discord', 'a-email']], ['Watching it', ['a-health', 'a-audit']]];
+  const row = k => { const s = ADM.find(x => x[0] === k); return `<button type="button" class="setnav__row">${ic(s[2])}<span class="setnav__main"><span class="setnav__name">${s[1]}</span><span class="setnav__sum">${s[3]}</span>${STATUS[k] ? `<span class="setnav__st">${STATUS[k]}</span>` : ''}</span></button>`; };
+  return `<div class="doc"><span class="label">This instance</span><h1>Admin</h1>
+    <p class="doc__lead">Everything about this server rather than any one campaign. Only its administrators see it.</p>
+    ${groups.map(([h, ks], i) => `<h2 class="setgroup"${i ? '' : ' style="margin-top: var(--sp-4)"'}>${h}</h2><div class="setnav">${ks.map(row).join('')}</div>`).join('')}</div>`;
+}
+const strayed = () => `<div class="doc"><span class="label">Admin</span><h1>You have strayed from the path</h1>
+  <p class="prose">Admin is for the people who run this server: its accounts, its storage and its AI. Priya, you play here; nothing in it is yours to change.</p>
+  <div class="row-wrap">${b('Back to Home', { primary: true })}</div></div>`;
+
+SECTIONS.push(`<section class="screen" id="nav">
+  <div class="screen__head"><span class="sid">ADMIN</span><h2>Admin, and getting there</h2></div>
+  <p class="screen__cap">Today Admin is a page of ten tabs, reached from the account menu. It keeps that door (lane 1
+    drew it), and becomes a place in Home&rsquo;s Contents that opens into its sections, the way Settings does
+    (D21): each has its own address, and the list is the same on a phone. The index says how each one stands, so
+    the failed backup and the open notice are the first things seen.</p>
+  <div class="grid grid--full">
+    ${shot('The index', 'Dana, who runs this server. Grouped by what they are for, each with where it stands.', admPage({ viewer: 'gm' }, admIndex()), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('On a phone', 'The same list. A section carries a back bar, as Settings&rsquo; do.', admPage({ viewer: 'gm', phone: true }, admIndex()), 'shot--phone shot--page')}
+    ${shot('Not an administrator', 'AD-001: today a player who types the address is sent to the dashboard without a word. Now it says why (IS-377).', admPage({ viewer: 'player', phone: true }, strayed()), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ══ ADMIN-1 · Users ═════════════════════════════════════════════════════ */
+const ACCOUNTS = [
+  { name: 'Dana', acct: 'dana.k', email: 'dana@amberwake.example', last: 'Today', joined: 'March 2026', admin: true, me: true },
+  { name: 'Tomás', acct: 'tomas.r', email: 'tomas@amberwake.example', last: 'Yesterday', joined: 'March 2026', admin: true },
+  { name: 'Priya', acct: 'priya.n', email: 'priya@example.org', last: 'Today', joined: 'March 2026',
+    camps: [['The Amberwake Accord', 'Player', 'March 2026', '13 of 13'], ['Hollow &amp; Ash', 'Player', 'May 2026', '6 of 8']] },
+  { name: 'Marcus', acct: 'marcus.o', email: 'marcus@example.org', last: '3 days ago', joined: 'March 2026' },
+  { name: 'Ines', acct: 'ines.v', email: 'ines@example.org', last: 'Last week', joined: 'March 2026' },
+  { name: 'Ade', acct: 'adeola', display: 'Ade', email: 'ade@example.org', last: '2 weeks ago', joined: 'March 2026' },
+  { name: 'Jun', acct: 'jun.w', email: 'jun@example.org', last: 'Last month', joined: 'March 2026' },
+  { name: 'Rook Tallis', acct: 'rook', email: 'rook@example.org', last: '7 months ago', joined: 'January 2026', owns: ['The Salt Crown', 'Brinewatch (a one-shot)'] },
+  { name: 'Wes', acct: 'wes.h', email: 'wes@example.org', last: 'Never', joined: 'This week' },
+];
+function userRow(u, o) {
+  const open = o.open === u.acct;
+  const acts = u.me ? `<span class="faint">You</span>` : `${b(u.admin ? 'Remove administrator' : 'Make administrator', { ghost: true })}${b('Delete', { ghost: true })}`;
+  const sub = !open ? '' : o.sub === 'loading' ? `<tr class="atbl__sub"><td colspan="6">${busyLine('Loading their campaigns&hellip;')}</td></tr>`
+    : o.sub === 'error' ? `<tr class="atbl__sub"><td colspan="6">${err('Their campaigns would not load. <button type="button" class="linkish">Try again</button>')}</td></tr>`
+    : o.sub === 'none' ? `<tr class="atbl__sub"><td colspan="6"><p class="muted" style="margin: 0">Not in any campaign yet.</p></td></tr>`
+    : `<tr class="atbl__sub"><td colspan="6">${tbl(['Campaign', 'Role', 'Joined', 'Came to'], (u.camps || []).map(c => `<tr><td>${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td><td class="tnum">${c[3]}</td></tr>`).join(''), 'atbl--inner')}</td></tr>`;
+  return `<tr class="${open ? 'is-open' : ''}"><td><button type="button" class="atbl__exp" aria-expanded="${open}">${open ? '▾' : '▸'}</button> <b>${esc(u.display || u.name)}</b>${u.display ? `<span class="atbl__sub2">account ${esc(u.acct)}</span>` : ''}</td>
+    <td>${esc(u.email)}</td><td>${esc(u.last)}</td><td>${esc(u.joined)}</td><td>${u.admin ? '<span class="chip chip--on">Administrator</span>' : ''}</td><td class="rowacts">${acts}</td></tr>${sub}`;
+}
+function usersDoc(o) {
+  o = o || {};
+  const list = o.loading ? busyLine('Loading everyone&hellip;') : o.failed ? warn('The accounts would not load', 'Nothing has changed. Try again in a moment.', b('Try again'))
+    : tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], ACCOUNTS.map(u => userRow(u, o)).join(''));
+  const who = `<section class="sec"><h2>${ic('search')} Who a GM can find by name</h2>
+    <p class="muted" style="max-width: 64ch; margin-top: 0">When a GM adds someone to a campaign by name, the search reaches&hellip;</p>
+    <fieldset class="choices"><legend class="vh">Who a GM can find</legend>
+      <label class="choice${o.find === 'played' ? '' : ' choice--on'}"><input type="radio" name="fnd"${o.find === 'played' ? '' : ' checked'}><span class="choice__body"><span class="choice__t">Anyone on this server</span><span class="choice__d">Right for a private server where everyone knows everyone.</span></span></label>
+      <label class="choice${o.find === 'played' ? ' choice--on' : ''}"><input type="radio" name="fnd"${o.find === 'played' ? ' checked' : ''}><span class="choice__body"><span class="choice__t">Only people they have played with</span><span class="choice__d">In a campaign with them, now or before. Anyone else joins by an invite link.</span></span></label>
+    </fieldset>
+    <p class="form__hint">D56. The line under a GM&rsquo;s search box says which is in force, because it changes what &ldquo;no account found&rdquo; means.</p></section>`;
+  return admDoc('a-users', 'Everyone with an account on this server. Open a row to see their campaigns.',
+    `${o.banner || ''}<section class="sec sec--first">${list}</section>${o.noFind ? '' : who}`, o);
+}
+function deleteUser(k) {
+  const u = k === 'blocked' ? ACCOUNTS.find(x => x.acct === 'rook') : ACCOUNTS.find(x => x.acct === 'wes');
+  if (k === 'blocked') return modal(`Rook Tallis owns two campaigns`, `<p style="margin: 0">An account that owns a campaign cannot be deleted: the campaign would have nobody who can archive, export or end it. Hand each one on first.</p>
+    <ul class="ownlist">${u.owns.map((c, i) => `<li><span><b>${c}</b><span class="faint">${i ? '1 member &middot; last played in January' : 'Archived &middot; 3 members'}</span></span>${b('Hand it on&hellip;')}</li>`).join('')}</ul>
+    <p class="form__hint">Handing on opens it in Campaigns, where a new owner is chosen without an offer, since Rook is not here to accept one.</p>`, b('Close'));
+  const busy = k === 'busy';
+  return modal('Delete Wes&rsquo;s account?', `<p style="margin: 0"><b class="modal__danger">This cannot be undone.</b> Wes is signed out everywhere and cannot sign in again. Anything they wrote stays, credited to &ldquo;Deleted user&rdquo;.</p>
+    <div class="form__row" style="margin-top: var(--sp-3)"><label class="form__lab" for="du${k}">Type <b>Wes</b> to confirm</label><input class="field" id="du${k}" value="${k === 'typing' ? 'We' : 'Wes'}"${busy ? ' disabled' : ''}></div>
+    ${k === 'error' ? err('It did not go: the server did not answer. Nothing was deleted.') : ''}`,
+    b('Cancel', { disabled: busy }) + b(busy ? 'Deleting&hellip;' : 'Delete the account', { danger: true, disabled: k === 'typing' || busy }));
+}
+const makeAdmin = () => modal('Make Ines an administrator?', `<p style="margin: 0">Ines will see everything in Admin and change any of it: every account, every campaign&rsquo;s owner, the AI keys, the backups. They will not see inside anyone&rsquo;s campaign that they are not in.</p>`, b('Cancel') + b('Make administrator', { primary: true }));
+
+SECTIONS.push(`<section class="screen" id="users">
+  <div class="screen__head"><span class="sid">ADMIN-1</span><h2>Users</h2></div>
+  <p class="screen__cap">Every account, with a row opening to that person&rsquo;s campaigns (one open at a time). The
+    signed-in administrator&rsquo;s own row has no controls. Deleting asks for the name, as D12 asks of anything that
+    ends an account; an account that owns a campaign is sent to hand each one on, where today the dialog says to call
+    the API by hand.</p>
+  <div class="grid grid--full">
+    ${shot('Users', 'Ade has a display name, so the account name sits under it. Priya&rsquo;s row is open.', admPage({ viewer: 'gm', sec: 'a-users' }, usersDoc({ open: 'priya.n' })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Their campaigns, loading', '', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(ACCOUNTS[2], { open: 'priya.n', sub: 'loading' }))))}
+    ${shot('Not in any campaign', 'Wes joined this week.', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(ACCOUNTS[8], { open: 'wes.h', sub: 'none' }))))}
+    ${shot('Their campaigns would not load', '', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(ACCOUNTS[2], { open: 'priya.n', sub: 'error' }))))}
+  </div>
+  <div class="grid">
+    ${shot('Making someone an administrator', 'It says what they will be able to do. Taking it away again is undone rather than asked (D12).', makeAdmin())}
+    ${shot('Taken away, with an undo', '', docBed(quiet('Tomás is no longer an administrator', '', b('Undo'))))}
+    ${shot('It did not change', 'AD-010: said above the list.', docBed(warn('Ines is still not an administrator', 'The server did not answer. Try again.', b('Try again'))))}
+  </div>
+  <div class="grid">
+    ${shot('Deleting an account', 'AD-012, AD-013: the name, typed.', deleteUser('ready'))}
+    ${shot('Not typed yet', 'The button waits for the whole name.', deleteUser('typing'))}
+    ${shot('Deleting', '', deleteUser('busy'))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Owns a campaign', 'AD-014: each campaign, with a way to hand it on.', deleteUser('blocked'))}
+    ${shot('It did not go', 'AD-015', deleteUser('error'))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Loading', '', docBed(first(usersDoc({ loading: true, noFind: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
+    ${shot('Would not load', '', docBed(first(usersDoc({ failed: true, noFind: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-2 · Campaigns ═════════════════════════════════════════════════ */
+const CAMPS = [
+  { name: 'The Amberwake Accord', owner: 'Dana', gms: ['Dana'], members: 6, sessions: 14, discord: 'Amberwake · #the-accord', keep: 'Audio 90 days', made: 'March 2026' },
+  { name: 'Hollow &amp; Ash', owner: 'Tomás', gms: ['Tomás', 'Marcus'], members: 4, sessions: 8, discord: 'Hollow &amp; Ash · #table', fail: true, keep: '', made: 'May 2026' },
+  { name: 'The Salt Crown', owner: 'Rook Tallis', gms: ['Rook Tallis'], members: 3, sessions: 22, discord: '', keep: 'Transcripts for good', made: 'January 2026', state: 'Archived' },
+  { name: 'Brinewatch', owner: 'Rook Tallis', gms: ['Rook Tallis'], members: 1, sessions: 1, discord: '', keep: '', made: 'January 2026', state: 'In the bin, gone 3 October' },
+];
+function campsDoc(o) {
+  o = o || {};
+  const rows = CAMPS.map(c => `<tr class="${c.state ? 'is-dim' : ''}"><td><b>${c.name}</b>${c.state ? `<span class="atbl__sub2">${c.state}</span>` : ''}</td><td>${esc(c.owner)}</td>
+    <td>${c.gms.map(esc).join(', ')}${c.gms.length > 1 ? ` <span class="chip">${c.gms.length} GMs</span>` : ''}</td><td class="tnum">${c.members} &middot; ${c.sessions}</td>
+    <td>${c.discord ? `${c.discord}${c.fail ? `<span class="atbl__sub2 bad">${ic('warning')} Posts failing since Friday</span>` : ''}` : '<span class="faint">None</span>'}</td>
+    <td>${c.keep ? esc(c.keep) : '<span class="faint">The instance&rsquo;s</span>'}</td><td>${c.made}</td><td class="rowacts">${b('Hand it on&hellip;', { ghost: true })}</td></tr>`).join('');
+  const body = o.loading ? busyLine('Loading every campaign&hellip;') : o.failed ? warn('The campaigns would not load', 'Try again in a moment.', b('Try again'))
+    : tbl(['Campaign', 'Owner', 'GMs', 'Members &middot; sessions', 'Discord', 'Keeps its own', 'Started', ''], rows);
+  return admDoc('a-camps', 'Every campaign on this server, whether you are in it or not. What is in each is its members&rsquo; business: this is who and how, never what.',
+    `<section class="sec sec--first">${body}</section>`, o);
+}
+const handOn = () => modal('Hand The Salt Crown on', `<p style="margin: 0">Rook Tallis owns it and has not been here for seven months, so it cannot be offered: whoever you choose owns it straight away. Rook stays a member.</p>
+  <div class="form__row" style="margin-top: var(--sp-3)"><label class="form__lab" for="ho">New owner</label><select class="field" id="ho"><option>Ade · a player in it since January</option><option>Jun · a player in it since January</option></select></div>
+  <p class="form__hint">Only its members can be chosen. Both are told, and it goes in the audit log.</p>`, b('Cancel') + b('Hand it on', { primary: true }));
+
+SECTIONS.push(`<section class="screen" id="camps">
+  <div class="screen__head"><span class="sid">ADMIN-2</span><h2>Campaigns</h2></div>
+  <p class="screen__cap">The server has always known all of this (<code>API-014</code>) and nothing has ever shown it.
+    Who owns each and who runs it, how big it is, where it posts and whether that is working, and anything it keeps for
+    longer than the instance does. Metadata only: no link goes inside a campaign (<code>IS-248</code>).</p>
+  <div class="grid grid--full">
+    ${shot('Campaigns', 'Hollow &amp; Ash has two GMs and its Discord posts are failing. The Salt Crown is archived, and its owner has not been here since January.', admPage({ viewer: 'gm', sec: 'a-camps' }, campsDoc()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Handing one on', 'API-015: the only way back when an owner has gone.', handOn())}
+    ${shot('Loading', '', docBed(first(campsDoc({ loading: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
+    ${shot('Would not load', '', docBed(first(campsDoc({ failed: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-5 + ADMIN-6 · Recording & retention (D8) ══════════════════════ */
+/* D8: one section where there were two tabs. D24 / IS-311: each kind of
+   record gets a default every campaign starts from and a cap none may pass.
+   The bin (AD-084, which was on the other tab) sits with the audio it holds. */
+function retForm(o) {
+  o = o || {};
+  const pick = (opts, on) => `<div class="row-wrap pick">${opts.map(([k, l]) => `<button type="button" class="btn btn--sm" aria-pressed="${on === k}">${l}</button>`).join('')}</div>`;
+  const audio = o.audio || 'bin';
+  return `<section class="sec sec--first">
+      <h2>${ic('record')} Recordings</h2>
+      <div class="ret"><div class="ret__h"><b>A new campaign starts by</b><span class="faint">the default</span></div>
+        ${pick([['bin', 'Binning it once approved'], ['days', 'Keeping it for'], ['forever', 'Keeping it']], audio)}
+        ${audio === 'days' ? `<div class="row-wrap"><input class="field" value="30" style="max-width: 5.5rem" aria-label="Days"><span class="faint">days</span></div>` : ''}
+        ${audio === 'bin' ? `<div class="infobox">${ic('clock')} <span>Once a session&rsquo;s summary is approved its audio goes to the bin, and waits there before it goes for good, in case the transcript needs doing again. Until then it stays, however long that takes. Recommended: audio is the most personal thing Quest Board holds.</span></div>` : ''}</div>
+      <div class="ret"><div class="ret__h"><b>No campaign may keep it longer than</b><span class="faint">the cap</span></div>
+        <div class="row-wrap"><input class="field" value="180" style="max-width: 5.5rem" aria-label="Days"><span class="faint">days</span>${b('No limit', { ghost: true, pressed: false })}</div>
+        <div class="form__hint">A GM sees both numbers in their campaign&rsquo;s settings, so they know the room they have. Two campaigns keep their own today; neither is over.</div></div>
+      <div class="ret"><div class="ret__h"><b>The bin keeps audio for</b><span class="faint">before it goes for good</span></div>
+        <div class="row-wrap"><input class="field" value="7" style="max-width: 5.5rem" aria-label="Days in the bin"><span class="faint">days</span></div>
+        <div class="form__hint">The campaign&rsquo;s GM is told three days before. Anything in the bin can be put back, below.</div></div>
+    </section>
+    <section class="sec">
+      <h2>${ic('recap')} Transcripts</h2>
+      <div class="ret"><div class="ret__h"><b>A new campaign starts by</b><span class="faint">the default</span></div>
+        ${pick([['forever', 'Keeping them'], ['months', 'Keeping them for']], 'forever')}</div>
+      <div class="ret"><div class="ret__h"><b>No campaign may keep them longer than</b><span class="faint">the cap</span></div>
+        <div class="row-wrap"><input class="field" value="" placeholder="No limit" style="max-width: 7rem" aria-label="Months"><span class="faint">months</span></div>
+        <div class="form__hint">${ic('warning')} There is no bin behind a transcript. A cap that is shorter than what a campaign keeps now asks before anything goes.</div></div>
+    </section>
+    ${o.save === 'saved' ? quiet('Saved', 'The nightly clean-up uses these from tonight.') : o.save === 'error' ? warn('Not saved', 'The server did not answer, so nothing changed. Try again.') : ''}
+    <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button></div>`;
+}
+const capConfirm = () => modal('Cap transcripts at 12 months?', `<p style="margin: 0"><b class="modal__danger">The Salt Crown keeps its transcripts for good today.</b> Under the cap, <b>9 of its sessions</b> are older than 12 months, and their transcripts go the next time the nightly clean-up runs.</p>
+  <p style="margin: var(--sp-3) 0 0">There is no bin behind a transcript, and the audio for all nine went long ago, so these are the only record of those sessions. Its GM, Rook Tallis, has not been here since January and will not see a warning in time.</p>
+  <div class="modal__take"><div><b>Take a copy first?</b><span class="form__hint">An export of The Salt Crown carries every transcript it holds.</span></div>${b(`${ic('lore')} Export it`)}</div>`,
+  b('Cancel') + b('Cap at 12 months', { danger: true }));
+const RECS = [
+  ['The Amberwake Accord', 'Session 13', 'Processing', 'chip--warn', { detail: `<span class="spin" aria-hidden="true"></span> Transcribing again, as Dana asked: 3 of 6 voices` }],
+  ['The Amberwake Accord', 'Session 12', 'Approved', 'chip--on', { detail: 'Kept 90 days, as the campaign asks: until 23 November' }],
+  ['Hollow &amp; Ash', 'Session 8', 'Failed', 'chip--live', { detail: `${ic('warning')} The transcriber answered with an error: &ldquo;model not loaded&rdquo;. The audio is safe.`, act: 'Try again' }],
+  ['Hollow &amp; Ash', 'Session 7', 'Ready', '', { detail: 'Waiting for Tomás to approve it.' }],
+  ['Hollow &amp; Ash', 'Session 6', 'In the bin', '', { detail: 'Binned when Tomás approved it, 14 September &middot; goes for good 21 September', act: 'Put it back' }],
+];
+function recTable(o) {
+  o = o || {};
+  if (o.loading) return busyLine('Loading the recordings&hellip;');
+  if (o.empty) return `<p class="muted" style="margin: 0">No recordings on disk.</p>`;
+  return tbl(['Recording', 'Where it stands', ''], RECS.map(([c, s, st, chip, x]) => {
+    const busy = o.busy && x.act;
+    return `<tr><td><b>${c}</b> &middot; ${s}${x.detail ? `<span class="atbl__sub2${st === 'Failed' ? ' bad' : ''}">${x.detail}</span>` : ''}</td><td><span class="chip ${chip}">${st}</span></td>
+      <td class="rowacts">${x.act ? b(busy ? (st === 'Failed' ? 'Starting&hellip;' : 'Putting back&hellip;') : x.act, { ghost: true, disabled: !!busy }) : ''}</td></tr>`;
+  }).join(''));
+}
+function recDoc(o) {
+  o = o || {};
+  return admDoc('a-rec', 'How long the audio and the transcripts are kept, and every recording on disk now.',
+    `${retForm(o)}<section class="sec"><h2>${ic('record')} On disk now</h2>${recTable(o)}</section>`, o);
+}
+
+SECTIONS.push(`<section class="screen" id="rec">
+  <div class="screen__head"><span class="sid">ADMIN-5 &middot; ADMIN-6</span><h2>Recording &amp; retention</h2></div>
+  <p class="screen__cap">Two tabs today: a policy on Data retention, and on Recordings the number of days binned audio
+    lasts. They are one setting seen from two sides, so D8 makes them one section. D24 splits each kind of record into a
+    <b>default</b> a campaign starts from and a <b>cap</b> no campaign may pass (<code>IS-311</code>); lane 2b drew the
+    campaign&rsquo;s side of the same numbers.</p>
+  <div class="grid grid--full">
+    ${shot('Recording &amp; retention', 'Session 13 is being transcribed again, Hollow &amp; Ash&rsquo;s Session 8 failed, and its Session 6 is in the bin.', admPage({ viewer: 'gm', sec: 'a-rec' }, recDoc()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Kept for a number of days', 'AD-079: the days appear with the choice.', docBed(retForm({ audio: 'days' }).split('<section class="sec">')[0]))}
+    ${shot('Capping what a campaign keeps now', 'D12: this destroys records nobody can get back, so it names them and offers a copy.', capConfirm())}
+    ${shot('Saved', '', docBed(`${quiet('Saved', 'The nightly clean-up uses these from tonight.')}`))}
+  </div>
+  <div class="grid">
+    ${shot('Trying again, putting back', 'AD-087, AD-088', docBed(recTable({ busy: true })))}
+    ${shot('Nothing on disk', '', docBed(recTable({ empty: true })))}
+    ${shot('Loading', '', docBed(recTable({ loading: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The settings, loading', 'AD-077', docBed(busyLine('Loading the retention settings&hellip;')))}
+    ${shot('Not saved', '', docBed(warn('Not saved', 'The server did not answer, so nothing changed. Try again.')))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-7 · Backup ════════════════════════════════════════════════════ */
+function backupDoc(o) {
+  o = o || {};
+  const runs = o.noRuns ? `<p class="muted" style="margin: 0">No backups have run yet.</p>` : tbl(['Started', 'How it went', 'Size', 'Where'], [
+    ...(o.running ? [['Just now', '<span class="chip chip--warn">Running</span>', '&mdash;', '/backups &middot; b2:qb-offsite']] : []),
+    ['Last night, 3:00 AM', '<span class="chip chip--live">Failed</span><span class="atbl__sub2 bad">The remote refused the upload: &ldquo;403 quota exceeded&rdquo;. The copy on this machine was made.</span>', '1.2 GB', '/backups &middot; b2:qb-offsite'],
+    ['Thursday, 3:00 AM', '<span class="chip chip--on">Done</span>', '1.2 GB', '/backups &middot; b2:qb-offsite'],
+    ['Wednesday, 3:00 AM', '<span class="chip chip--on">Done</span>', '1.1 GB', '/backups &middot; b2:qb-offsite'],
+  ].map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join(''));
+  return admDoc('a-backup', 'A copy of everything, made on a schedule. A backup that only lives on this machine dies with it.',
+    `<section class="sec sec--first"><h2>${ic('clock')} When and where</h2>
+      ${tog('Back up every night', 'At 3:00 AM, server time.', o.off ? false : true)}
+      <div class="form__two"><div class="form__row"><label class="form__lab" for="bd">On this machine, in</label><input class="field" id="bd" value="/backups"><div class="form__hint">A folder inside the worker&rsquo;s container.</div></div>
+        <div class="form__row"><label class="form__lab" for="bk">Keep the last</label><div class="row-wrap"><input class="field" id="bk" value="14" style="max-width: 5.5rem"><span class="faint">backups</span></div></div></div>
+      <div class="form__row"><label class="form__lab" for="br">And somewhere else</label><input class="field" id="br" value="b2:qb-offsite">
+        <div class="form__hint">An rclone destination. Without one, a disk failure takes the backups with the server.</div>
+        ${o.noRclone ? err('rclone is not installed in this image, so nothing will reach b2:qb-offsite. Only the copy on this machine is being made.') : ''}</div>
+      ${tog('Include the recordings', 'Off by default: audio is large. The database copy never includes it &mdash; and for a session whose transcription failed, the audio is the only record there is.', !!o.audio)}
+      <p class="form__hint">${ic('warning')} <b>Map images are not known to be in a backup yet</b> (<code>IS-081</code>). Until that is checked, keep your own copies.</p>
+      ${o.save === 'saved' ? quiet('Saved', 'The next backup runs tonight at 3:00 AM.') : ''}
+      <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button>
+        <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto"${o.running ? ' disabled' : ''}>${o.running ? 'Backing up&hellip;' : 'Back up now'}</button></div>
+      ${o.running ? quiet('A backup is running', 'It shows below, and says when it is done.', null, 'clock') : ''}
+    </section>
+    <section class="sec"><h2>${ic('recap')} The last runs</h2>${o.loading ? busyLine('Loading&hellip;') : runs}</section>`, o);
+}
+SECTIONS.push(`<section class="screen" id="backup">
+  <div class="screen__head"><span class="sid">ADMIN-7</span><h2>Backup</h2></div>
+  <p class="screen__cap">The schedule, the two places a backup goes, whether audio goes with it, and how the last runs
+    went, with the failure said in words. <b>Back up now</b> does not ask first: running a backup loses nothing
+    (D12). The page does not pretend map images are covered, because nobody has checked (<code>IS-081</code>).</p>
+  <div class="grid grid--full">
+    ${shot('Backup', 'Last night&rsquo;s upload was refused, so only the local copy exists.', admPage({ viewer: 'gm', sec: 'a-backup' }, backupDoc()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('No rclone', 'AD-094: the remote is set and cannot be reached.', docBed(bare(backupDoc({ noRclone: true })).split('<section class="sec"><h2>')[0] + '</div>'))}
+    ${shot('Backing up now', 'AD-096: no confirmation; it starts, and shows in the list.', docBed(bare(backupDoc({ running: true }))))}
+    ${shot('Never run', '', docBed(`<h2 style="margin-top: 0">${ic('recap')} The last runs</h2><p class="muted" style="margin: 0">No backups have run yet.</p>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Loading', 'AD-089', docBed(busyLine('Loading backup settings&hellip;')))}
+    ${shot('Saved', 'AD-097', docBed(quiet('Saved', 'The next backup runs tonight at 3:00 AM.')))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-9 · Import a campaign ═════════════════════════════════════════ */
+function importDoc(o) {
+  o = o || {};
+  return admDoc('a-import', 'A Quest Board export, brought in as a new campaign. It is the same as <b>New campaign &rarr; Import a file</b> on Home (D46), here for restoring one on someone else&rsquo;s behalf.',
+    `<section class="sec sec--first"><form class="form" onsubmit="return false">
+      <div class="form__row"><span class="form__lab">The export</span>
+        <div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">${o.none ? 'A .zip, as Settings &rarr; Export makes it' : 'the-salt-crown-2026-01-14.zip &middot; 48 MB'}</span></div></div>
+      <p class="form__hint">You become its GM. Its members come in as <b>unmatched players</b>, with their characters and their notes, until each is matched to an account in the campaign&rsquo;s Members.</p>
+      ${o.err ? err(o.err) : ''}
+      <div class="form__acts"><button type="button" class="btn btn--primary"${o.none || o.busy ? ' disabled' : ''}>${o.busy ? 'Importing&hellip;' : 'Import it'}</button></div>
+      ${o.done ? quiet('The Salt Crown is in', '3 players are waiting to be matched to their accounts.', b('Open its Members')) : ''}
+    </form></section>`, o);
+}
+SECTIONS.push(`<section class="screen" id="import">
+  <div class="screen__head"><span class="sid">ADMIN-9</span><h2>Import a campaign</h2></div>
+  <p class="screen__cap">It duplicates Home&rsquo;s import, which lane 1b drew as one of New campaign&rsquo;s four
+    starts (D46), so it is drawn as the same form saying the same things.</p>
+  <div class="grid">
+    ${shot('Nothing chosen', 'AD-133', docBed(bare(importDoc({ none: true }))))}
+    ${shot('Importing', '', docBed(bare(importDoc({ busy: true }))))}
+    ${shot('In', 'AD-130: how many players are still to match, and where.', docBed(bare(importDoc({ done: true }))))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Not a Quest Board export', 'AD-132', docBed(bare(importDoc({ err: 'That zip is not a Quest Board export: it has no <code>manifest.json</code>. Nothing was imported.' }))))}
+    <div></div>
+  </div>
+</section>`);
+
+/* ══ ADMIN-10 · Audit log ════════════════════════════════════════════════ */
+const AUDIT = [
+  ['Today 9:14 AM', 'Dana', 'Setting changed', 'Who a GM can find by name', '', 'Now anyone on this server.', null],
+  ['Today 3:00 AM', 'The system', 'Backup failed', '', '', 'The remote refused the upload.', [['Remote', 'b2:qb-offsite'], ['Error', '403 quota exceeded'], ['Local copy', 'made, 1.2 GB']]],
+  ['Yesterday 9:40 PM', 'Dana', 'Retention changed', '', 'The Amberwake Accord', 'Audio kept 90 days.', [['Audio', '30 days &rarr; 90 days'], ['Transcripts', 'unchanged']]],
+  ['Thursday', 'Priya', 'Signed in', '', '', '', null],
+  ['12 September', 'Tomás', 'Content pack turned off', 'Grimoire of Excess', '', 'Rightsholder asked us to.', [['Reason', 'Rightsholder asked us to, 12 Sept.'], ['Notice', 'CN-3'], ['Records hidden', '600']]],
+];
+function auditDoc(o) {
+  o = o || {};
+  const rows = AUDIT.map(([t, who, what, on, camp, desc, ctx], i) => {
+    const open = o.open === i && ctx;
+    return `<tr class="${open ? 'is-open' : ''}"><td>${ctx ? `<button type="button" class="atbl__exp" aria-expanded="${!!open}">${open ? '▾' : '▸'}</button> ` : '<span class="atbl__exp atbl__exp--none"></span> '}${t}</td>
+      <td>${who === 'The system' ? '<span class="faint">The system</span>' : esc(who)}</td><td><b>${what}</b></td><td>${on || ''}</td><td>${camp || ''}</td><td>${desc}</td></tr>
+      ${open ? `<tr class="atbl__sub"><td colspan="6"><dl class="kv">${ctx.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl><button type="button" class="linkish" style="margin-top: var(--sp-2)">The record as stored</button></td></tr>` : ''}`;
+  }).join('');
+  const body = o.loading ? busyLine('Loading the log&hellip;') : o.failed ? warn('The log would not load', 'Try again in a moment.', b('Try again'))
+    : o.empty ? `<p class="muted" style="margin: 0">Nothing matches these filters.</p>`
+    : `${tbl(['When', 'Who', 'What happened', 'To', 'Campaign', ''], rows)}<div class="pager"><span class="faint">1&ndash;50 of 1,204</span>${b('Earlier', { ghost: true })}${b('Later', { ghost: true, disabled: true })}</div>`;
+  return admDoc('a-audit', 'Who did what, and when. Changes to accounts, campaigns, content and this server are recorded here and nowhere else.',
+    `<section class="sec sec--first"><form class="form auditf" onsubmit="return false">
+      <div class="form__row"><label class="form__lab" for="aw">What happened</label><select class="field" id="aw"><option>Anything</option><option>Accounts</option><option>Content packs and notices</option><option>Retention and backups</option><option>Settings</option></select></div>
+      <div class="form__row"><label class="form__lab" for="ap">Who</label><input class="field" id="ap" placeholder="Anyone, or a name"></div>
+      <div class="form__row"><label class="form__lab" for="ac">Campaign</label><input class="field" id="ac" placeholder="Any, or a name"></div>
+      <div class="form__row"><label class="form__lab" for="af">From</label><input class="field" id="af" type="date"></div>
+      <div class="form__row"><label class="form__lab" for="at">To</label><input class="field" id="at" type="date"></div>
+      <div class="form__acts" style="margin: 0; align-self: end">${b('Show these', { primary: true })}</div></form></section>
+    <section class="sec">${body}</section>`, o);
+}
+SECTIONS.push(`<section class="screen" id="audit">
+  <div class="screen__head"><span class="sid">ADMIN-10</span><h2>Audit log</h2></div>
+  <p class="screen__cap">Filtered by names rather than the ids the form asks for today, and a row&rsquo;s detail reads as
+    labelled lines, with the stored record one click further. A row with no detail has no arrow: that is a state, not
+    a fault.</p>
+  <div class="grid grid--full">
+    ${shot('The audit log', 'The failed backup is open.', admPage({ viewer: 'gm', sec: 'a-audit' }, auditDoc({ open: 1 })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Nothing matches', 'AD-137', docBed(`<p class="muted" style="margin: 0">Nothing matches these filters.</p>`))}
+    ${shot('Loading', '', docBed(busyLine('Loading the log&hellip;')))}
+    ${shot('Would not load', 'AD-138', docBed(warn('The log would not load', 'Try again in a moment.', b('Try again'))))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-11 · Content packs (instance) ═════════════════════════════════ */
+/* The same component as CAMP-15 (lane 2b), at instance scope: packRow,
+   affirmBox and importFoot are lane 2b's own. What only an administrator has:
+   turning a pack off with a reason, the starter packs, and "who can look
+   things up" defaulting to every member. */
+/* Lane 2b's outcomes name its campaign's packs; here they are the instance's. */
+const instFoot = o => importFoot(o).replace('Tidewater Bestiary is in', 'Coastal Hazards is in').replace('214 creatures and 40 hazards, ready to look up here and at the table.', '212 hazards, ready for every Pathfinder 2e campaign to look up.').replace(/Sallow Reach gazetteer/g, 'Coastal Hazards');
+const notice = t => `<details class="pk__notice"><summary>Notice</summary><p>${t}</p></details>`;
+const IPACKS = [
+  { name: 'Pathfinder 2e Core', ver: 'v4.0', badge: 'In use', chip: 'chip--on', admin: true,
+    what: 'Pathfinder 2e · 4,812 records · 1,203 creatures, 988 spells · 12 warnings',
+    lic: `${ic('good')} <b>ORC</b> &middot; <a href="#">terms</a>${notice('This product uses material from the Pathfinder Second Edition Remaster Core, under the ORC License, available at the Library of Congress.')}`,
+    by: 'Dana, from the starter packs', on: 'March 2026' },
+  { name: 'SRD 5.2.1', ver: 'v5.2.1', badge: 'In use', chip: 'chip--on', admin: true,
+    what: 'Dungeons & Dragons 5e · 2,140 records · 330 creatures, 361 spells',
+    lic: `${ic('good')} <b>CC BY 4.0</b> &middot; <a href="#">terms</a>${notice('This work includes material from the System Reference Document 5.2.1 by Wizards of the Coast LLC, licensed under CC BY 4.0.')}`,
+    by: 'Tomás, from the starter packs', on: 'May 2026' },
+  { name: 'Coastal Hazards', ver: 'v1.2', badge: 'Loading', chip: 'chip--warn', state: 'loading', admin: true,
+    what: 'Pathfinder 2e · reading the file',
+    detail: `<span class="spin" aria-hidden="true"></span> Importing for 2 min &middot; a large pack is read in the background. You can leave this page.`,
+    lic: `<span class="faint">Licence read once it is in.</span>`, by: 'Dana', on: 'today' },
+  { name: 'Grimoire of Excess', ver: 'v3.0', badge: 'Turned off', state: 'disabled', admin: true,
+    what: 'Pathfinder 2e · 600 spells',
+    detail: `Turned off by Tomás, 12 September: &ldquo;Rightsholder asked us to.&rdquo; &middot; <a href="#">Notice CN-3</a>`,
+    lic: `${ic('good')} <b>OGL 1.0a</b> &middot; <a href="#">terms</a>`, by: 'Dana', on: 'July 2026' },
+  { name: 'Old SRD dump', ver: 'v5.1', badge: 'Would not load', chip: 'chip--live', state: 'failed', admin: true, bad: true,
+    what: 'Unknown system · nothing imported',
+    detail: `${ic('warning')} The file is not any format Quest Board reads. It looks like a spreadsheet saved as JSON.`,
+    lic: null, by: 'Tomás', on: '1 September', exportable: false },
+];
+function offForm() {
+  return `<div class="inlineform inlineform--block"><div class="form__row" style="margin: 0"><label class="form__lab" for="ofr">Why it is being turned off</label>
+    <input class="field" id="ofr" value="Rightsholder asked us to, notice CN-4">
+    <div class="form__hint">Required. Every campaign looking things up in it stops finding them, and its GM sees this reason. It goes in the audit log.</div></div>
+    <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Turn it off', { primary: true })}${b('Cancel', { ghost: true })}</div></div>`;
+}
+function instLoad(o) {
+  o = o || {};
+  const url = !!o.url;
+  return `<section class="sec"><h2>${ic('add')} Import one</h2><form class="form" onsubmit="return false">
+      <div class="form__row"><span class="form__lab">From</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="${!url}">A file</button><button type="button" class="btn btn--sm" aria-pressed="${url}">A web address</button></div></div>
+      ${url ? `<div class="form__row"><label class="form__lab" for="iu">The address</label><input class="field" id="iu" value="https://packs.example/coastal-hazards.zip">
+          <div class="form__hint">Fetched by the server, over http or https: a JSON file or a zip, up to 50&nbsp;MB.</div></div>`
+        : `<div class="form__row"><label class="form__lab" for="if">The file</label><div class="filepick"><button type="button" class="btn btn--sm">Choose a file</button><span class="faint">coastal-hazards-1.2.zip &middot; 31 MB</span></div>
+          <div class="form__hint">A Quest Board pack, a Foundry export, 5etools JSON, an <code>.orcbrew</code>, Open5e JSON, or a plain JSON array or CSV. Up to 50&nbsp;MB.</div></div>`}
+      <div class="form__two">
+        <div class="form__row"><label class="form__lab" for="is">Game system</label><select class="field" id="is"><option selected>The pack says</option><option>Pathfinder 2e</option><option>Dungeons &amp; Dragons 5e</option></select></div>
+        <div class="form__row"><label class="form__lab" for="ifm">Format</label><select class="field" id="ifm"><option selected>Work it out</option><option>Quest Board pack</option><option>Foundry VTT</option><option>5etools JSON</option></select></div></div>
+      <div class="form__row"><span class="form__lab">Who can look things up in it</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="true">Every member</button><button type="button" class="btn btn--sm" aria-pressed="false">Only GMs</button></div>
+        <div class="form__hint">In every campaign whose game system matches. A campaign&rsquo;s own pack wins where both have something by the same name.</div></div>
+      ${affirmBox(o.affirm)}${instFoot(o)}</form></section>`;
+}
+function starters(st) {
+  const list = st === 'loading' ? busyLine('Loading the starter packs&hellip;') : st === 'error' ? warn('The starter packs would not load', 'They come from Quest Board&rsquo;s releases, which this server could not reach.', b('Try again'))
+    : `<ul class="pks">${[['Pathfinder 2e Core', 'pf2e', 'ORC', 'The Remaster core rules, creatures and spells.', true], ['SRD 5.1', 'dnd5e', 'CC BY 4.0', 'The 2014 System Reference Document.', false], ['SRD 5.2.1', 'dnd5e', 'CC BY 4.0', 'The 2024 System Reference Document.', true]].map(([n, k, l, d, has]) =>
+      `<li class="pk"><div class="pk__main"><div class="pk__top"><span class="pk__name">${n}</span><span class="faint">${k}</span><span class="chip">${l}</span></div><div class="pk__meta">${d}</div></div><div class="pk__acts">${has ? '<span class="faint">Added</span>' : b('Add', { primary: true })}</div></li>`).join('')}</ul>`;
+  return `<section class="sec"><h2>${ic('rules')} Starter packs</h2>
+    <p class="muted" style="max-width: 64ch; margin-top: 0">Published with Quest Board&rsquo;s releases, not inside it, under licences that let them be shared. Adding one fetches it.</p>
+    ${list}${st ? '' : affirmBox()}</section>`;
+}
+function packsInst(o) {
+  o = o || {};
+  const list = o.list === 'loading' ? busyLine('Loading content packs&hellip;') : o.list === 'error' ? warn('The packs would not load', 'Nothing has changed: every pack is still in use.', b('Try again'))
+    : o.list === 'empty' ? `<p class="muted" style="margin: 0">No content packs yet. Add a starter pack or import one below.</p>`
+    : `<ul class="pks">${IPACKS.map(p => { let r = packRow(p); if (o.offForm && p.name === 'SRD 5.2.1') r = r.replace('</li>', offForm() + '</li>'); return r; }).join('')}</ul>`;
+  return admDoc('a-packs', 'Rules and bestiary every campaign here can look things up in. A GM can add packs for their own campaign too; turning a pack off is only ever done here.',
+    `<section class="sec sec--first"><h2>${ic('rules')} On this server</h2>${o.failBanner ? warn('SRD 5.2.1 is still on', 'The server did not answer. Try again.') : ''}${list}</section>${o.noLoad ? '' : instLoad(o)}${o.noStarters ? '' : starters(o.starters)}`, o);
+}
+const removePack = () => modal('Remove SRD 5.2.1?', `<p style="margin: 0"><b class="modal__danger">2,140 records go for good.</b> Hollow &amp; Ash looks things up in it, and will stop finding them. Pages made from its entries keep their own copies.</p>
+  <p style="margin: var(--sp-3) 0 0">To stop it being used without losing it, turn it off instead.</p>`, b('Cancel') + b('Turn it off instead', { ghost: true }) + b('Remove it', { danger: true }));
+
+SECTIONS.push(`<section class="screen" id="packs">
+  <div class="screen__head"><span class="sid">ADMIN-11</span><h2>Content packs</h2></div>
+  <p class="screen__cap">Lane 2b drew this component at a campaign&rsquo;s scope and settled most of it there. What only
+    an administrator has: turning a pack off, with a reason every GM using it sees; the starter packs, with their own
+    affirmation; and a default of every member being able to look things up. Removing a pack names what goes and offers
+    turning it off instead (D12).</p>
+  <div class="grid grid--full">
+    ${shot('Content packs', 'One in use from each starter, one importing in the background, one turned off under a notice, and one that would not load.', admPage({ viewer: 'gm', sec: 'a-packs' }, packsInst()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Turning one off', 'AD-111: the reason is required, and recorded.', docBed(`<ul class="pks">${packRow(IPACKS[1]).replace('</li>', offForm() + '</li>')}</ul>`))}
+    ${shot('Removing one', 'AD-113', removePack())}
+    ${shot('It did not change', 'AD-114', docBed(warn('SRD 5.2.1 is still on', 'The server did not answer. Try again.', b('Try again'))))}
+  </div>
+  <div class="grid">
+    ${shot('From a web address', 'AD-117', docBed(instLoad({ url: true, first: true }).replace('<section class="sec">', '<section class="sec sec--first">')))}
+    ${shot('The wording changed', 'AD-122: re-armed with the new text, nothing imported.', docBed(affirmBox('changed')))}
+    ${shot('Queued', 'AD-123: a big pack goes on in the background.', docBed(instFoot({ outcome: 'background' })))}
+  </div>
+  <div class="grid">
+    ${shot('Imported, with what it skipped', '', docBed(instFoot({ outcome: 'now' })))}
+    ${shot('Starter packs would not load', '', docBed(first(starters('error'))))}
+    ${shot('No packs yet', '', docBed(`<p class="muted" style="margin: 0">No content packs yet. Add a starter pack or import one below.</p>`))}
+  </div>
+  <div class="grid">
+    ${shot('The list, loading', 'AD-103', docBed(busyLine('Loading content packs&hellip;')))}
+    ${shot('The list would not load', 'AD-103', docBed(warn('The packs would not load', 'Nothing has changed: every pack is still in use.', b('Try again'))))}
+    ${shot('It would not import', 'AD-124', docBed(instFoot({ err: 'That file is not a pack Quest Board reads: it is a PDF. Nothing was imported.' })))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-13 · Content notices & takedowns ══════════════════════════════ */
+const NOTICES = [
+  ['CN-4', 'Tidal Press', 'Coastal Hazards', '14 records copied from <i>The Drowned Coast Almanac</i>', 'Open', 'chip--warn', 'Received 17 September'],
+  ['CN-3', 'Emberlight Games', 'Grimoire of Excess', 'The whole pack, redistributed without permission', 'Acted on', 'chip--on', 'Pack turned off 12 September'],
+  ['CN-2', 'A. Marlowe', 'SRD 5.2.1', 'Claims a spell description is theirs', 'Dismissed', '', 'It is in the SRD, under CC BY 4.0'],
+];
+function noticesDoc(o) {
+  o = o || {};
+  const list = o.empty ? `<p class="muted" style="margin: 0">No notices have been filed.</p>`
+    : tbl(['Notice', 'From', 'About', 'Where it stands'], NOTICES.map(([id, who, pack, claim, st, chip, note]) => `<tr><td><a href="#">${id}</a></td><td>${who}</td><td><b>${pack}</b><span class="atbl__sub2">${claim}</span></td><td><span class="chip ${chip}">${st}</span><span class="atbl__sub2">${note}</span></td></tr>`).join(''));
+  return admDoc('a-notices', 'When someone says content here is theirs: what they claimed, what was done, and why.',
+    `<section class="sec sec--first"><h2>${ic('invite')} Where they write to</h2>
+      <div class="row-wrap"><input class="field" value="notices@amberwake.example" style="max-width: 22rem" aria-label="Address">${b('Save')}</div>
+      ${tog('Show it on Licences &amp; notices', 'The public page anyone can read (PUB-6). Withdraw it and the page says to use the server&rsquo;s contact instead.', true)}</section>
+    <section class="sec"><div class="spread"><h2>${ic('safety')} Notices</h2>${b(`${ic('add')} Record a notice`, { ghost: true })}</div>
+      <div class="row-wrap pick" style="margin-bottom: var(--sp-3)">${['All', 'Open', 'Acted on', 'Dismissed', 'Countered'].map((x, i) => `<button type="button" class="btn btn--sm" aria-pressed="${i === 0}">${x}</button>`).join('')}</div>${list}</section>`, o);
+}
+function noticeDetail(o) {
+  o = o || {};
+  return `<div class="doc" style="padding: var(--sp-5)"><span class="label">Content notice</span><h2 style="margin-top: 0">CN-4 &middot; Tidal Press</h2>
+    <dl class="kv"><dt>Received</dt><dd>17 September, by email to notices@amberwake.example</dd><dt>From</dt><dd>Tidal Press, rights@tidalpress.example</dd>
+      <dt>They say</dt><dd>Fourteen hazards in <b>Coastal Hazards</b> are copied word for word from <i>The Drowned Coast Almanac</i> (2021).</dd>
+      <dt>About</dt><dd>Coastal Hazards &middot; 14 of its 212 records</dd><dt>Looking at it</dt><dd>Dana</dd></dl>
+    <h3 style="margin-top: var(--sp-4)">What has happened</h3>
+    <ol class="nhist"><li><b>17 September</b> Recorded by Dana.</li><li><b>18 September</b> Dana compared three of the fourteen: they match. <span class="faint">Note</span></li></ol>
+    ${o.act ? actForm() : `<div class="form__two" style="margin-top: var(--sp-4)"><div class="form__row"><label class="form__lab" for="nst">Where it stands</label><select class="field" id="nst"><option selected>Open</option><option>Acted on</option><option>Dismissed</option><option>Countered</option></select></div>
+      <div class="form__row"><label class="form__lab" for="nrv">Looking at it</label><select class="field" id="nrv"><option>Dana</option><option>Tomás</option></select></div></div>
+      <div class="form__row"><label class="form__lab" for="nn">A note</label><textarea class="field" id="nn" rows="2">Pack author says the entries are their own; asked for drafts.</textarea></div>
+      <div class="form__row"><label class="form__lab" for="ncn">Counter-notice</label><textarea class="field" id="ncn" rows="2" placeholder="If the pack&rsquo;s author disputes it, what they said, and when."></textarea></div>
+      <div class="form__acts">${b('Save', { primary: true })}${b('Act on it&hellip;')}</div>`}</div>`;
+}
+function actForm() {
+  return `<div class="panel" style="margin-top: var(--sp-4)"><h3 style="margin: 0">Act on CN-4</h3>
+    <fieldset class="choices" style="margin-top: var(--sp-3)"><legend class="vh">Action</legend>
+      <label class="choice"><input type="radio" name="na"><span class="choice__body"><span class="choice__t">Turn the pack off</span><span class="choice__d">All 212 records stop being found. It can be turned back on.</span></span></label>
+      <label class="choice choice--on"><input type="radio" name="na" checked><span class="choice__body"><span class="choice__t">Remove the 14 records named</span><span class="choice__d">The rest of the pack stays in use. They are gone for good.</span></span></label>
+      <label class="choice"><input type="radio" name="na"><span class="choice__body"><span class="choice__t">Remove the pack</span><span class="choice__d">All 212 records, for good.</span></span></label></fieldset>
+    <p class="form__hint">${ic('lock')} All or nothing: if any part fails, nothing changes. It goes in the audit log with this notice&rsquo;s number, and the pack&rsquo;s GMs are told why.</p>
+    <div class="form__acts">${b('Cancel')}${b('Remove 14 records', { danger: true })}</div></div>`;
+}
+const fileNotice = () => modal('Record a notice', `<div class="form__row"><label class="form__lab" for="fnw">From</label><input class="field" id="fnw" value="Tidal Press, rights@tidalpress.example"></div>
+  <div class="form__row"><label class="form__lab" for="fnc">What they say</label><textarea class="field" id="fnc" rows="3">Fourteen hazards in Coastal Hazards are copied word for word from The Drowned Coast Almanac (2021).</textarea></div>
+  <div class="form__row"><label class="form__lab" for="fnp">About</label><select class="field" id="fnp"><option>Coastal Hazards · 14 records chosen</option></select><div class="form__hint">A whole pack, or records in it.</div></div>
+  <div class="form__row"><label class="form__lab" for="fnd">Received</label><input class="field" id="fnd" value="17 September"></div>`, b('Cancel') + b('Record it', { primary: true }));
+
+SECTIONS.push(`<section class="screen" id="notices">
+  <div class="screen__head"><span class="sid">ADMIN-13</span><h2>Content notices</h2></div>
+  <p class="screen__cap">The server has had all of this since #553 and nothing has shown it: where rightsholders
+    write, each notice and its history, and acting on one &mdash; turning a pack off, removing it, or removing just the
+    records named, all or nothing and audited. Today&rsquo;s only mechanism is the free-text reason on turning a pack
+    off.</p>
+  <div class="grid grid--full">
+    ${shot('Content notices', 'One open, one acted on, one dismissed.', admPage({ viewer: 'gm', sec: 'a-notices' }, noticesDoc()), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A notice', 'API-020, API-021: what was claimed, what has happened, and where it stands.', noticeDetail())}
+    ${shot('Acting on it', 'API-022', noticeDetail({ act: true }))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Recording one', 'API-018', fileNotice())}
+    ${shot('None yet', '', docBed(`<p class="muted" style="margin: 0">No notices have been filed.</p>`))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-12 · Plans & entitlements ═════════════════════════════════════ */
+/* No rows: #642 is a design record, and D49 drew the owner's side
+   provisionally. Drawn only far enough to show where it would sit. */
+SECTIONS.push(`<section class="screen" id="plans">
+  <div class="screen__head"><span class="sid">ADMIN-12</span><h2>Plans &amp; entitlements</h2></div>
+  <p class="screen__cap">Nothing is catalogued here yet (#642 is later), and a self-hosted server like Dana&rsquo;s has
+    no billing at all, so this section does not appear in her Admin. On the hosted service it would be where support
+    looks up an owner&rsquo;s slots and credits, against D49&rsquo;s provisional prices. Drawn as a placeholder only.</p>
+  <div class="grid grid--pair">
+    ${shot('On the hosted service, one owner', 'Provisional, like D49.', docBed(`<span class="label">Admin &middot; Plans &amp; entitlements</span><h2 style="margin-top: 0">Tomás</h2>
+      <dl class="kv"><dt>Campaign slots</dt><dd>2 paid &middot; 1 in use (Hollow &amp; Ash)</dd><dt>AI credits</dt><dd>140 left &middot; 60 used this month</dd><dt>Paid through</dt><dd>The payment provider&rsquo;s page. Quest Board holds no card details.</dd></dl>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Add credits as a courtesy')}${b('Open in the payment provider', { ghost: true })}</div>`))}
+    ${shot('On a self-hosted server', 'Nothing to show, so no section.', docBed(`<p class="muted" style="margin: 0">There is no Plans &amp; entitlements section on a self-hosted server: nobody is billed.</p>`))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-4 · AI models ═════════════════════════════════════════════════ */
+/* Bot Settings today is forty-nine fields in one form with one Save. It
+   splits by what each part is for: the models (here), what they cost and how
+   fast they run (AI usage & speed), and the Discord bot (Discord). Instance
+   health (ADMIN-14) was already its own surface. */
+const SEV = { high: ['High impact', 'chip--live'], know: ['Worth knowing', 'chip--warn'], minor: ['Minor', ''] };
+function capPanel(st) {
+  if (st === 'loading') return `<div class="panel">${busyLine('Working out what your models can do&hellip;')}</div>`;
+  if (st === 'error') return `<div class="panel">${warn('Could not work it out', 'The models themselves may be fine; the check did not finish.', b('Try again'))}</div>`;
+  const gaps = st === 'none' ? [] : st === 'many' ? [['high', 'No transcriber set', 'Recordings are kept, but nothing turns them into text, so there are no summaries either.'], ['know', 'No structured output', 'Wiki drafts come back as prose and are read more loosely, so more of them need fixing by hand.']]
+    : [['know', 'No structured output', 'Wiki drafts come back as prose and are read more loosely, so more of them need fixing by hand.'], ['minor', 'Context under 64k', 'A session over about five hours is summarised in two halves.']];
+  return `<div class="panel"><h3 style="margin: 0">What your AI can and cannot do</h3>
+    <dl class="kv" style="margin-top: var(--sp-3)"><dt>Turning speech into text</dt><dd>${st === 'many' ? '<span class="faint">Nothing set</span>' : 'Whisper &middot; <code>large-v3</code>'}</dd>
+      <dt>Summaries, recaps and drafts</dt><dd>llama.cpp &middot; <code>qwen3.5-32b</code> &middot; reads 32,768 tokens at once</dd></dl>
+    ${gaps.length ? `<ul class="gaps">${gaps.map(([s, t, d]) => `<li class="gap gap--${s}"><span class="chip ${SEV[s][1]}">${SEV[s][0]}</span><span><b>${t}</b><span class="gap__d">${d}</span></span></li>`).join('')}</ul>`
+      : `<p style="margin: var(--sp-3) 0 0">${ic('good')} Everything Quest Board asks of them, they can do.</p>`}</div>`;
+}
+function testRow(kind, st) {
+  const ok = kind === 'asr' ? `${ic('good')} Answered in 1.4&nbsp;s &middot; &ldquo;&hellip;and the tide came in over the stones.&rdquo; &middot; Whisper (worked out from the address)`
+    : `${ic('good')} Answered in 240&nbsp;ms &middot; &ldquo;Ready.&rdquo; &middot; llama.cpp (worked out from the address) &middot; <a href="#">1 thing worth knowing</a>`;
+  const v = st === 'busy' ? `<span class="faint"><span class="spin" aria-hidden="true"></span> Testing&hellip;</span>`
+    : st === 'bad' ? `<span class="bad" style="font-size: var(--step--1)">${ic('warning')} Could not reach it: the connection was refused after 5&nbsp;s. Nothing was saved.</span>`
+    : st === 'ok' ? `<span class="faint" style="font-size: var(--step--1)">${ok}</span>` : '';
+  return `<div class="row-wrap"><button type="button" class="btn btn--sm"${st === 'busy' ? ' disabled' : ''}>Test it</button>${v}</div>
+    <div class="form__hint">Tests what is in the form now, saved or not.</div>`;
+}
+const keyField = (id, set) => set ? `<input class="field" id="${id}" type="password" placeholder="A key is set. Leave blank to keep it.">`
+  : `<input class="field" id="${id}" type="password" placeholder="No key set">`;
+function modelsDoc(o) {
+  o = o || {};
+  const unset = !!o.unset;
+  const cfg = s => s ? '<span class="chip chip--on">Set up</span>' : '<span class="chip">Not set up</span>';
+  return admDoc('a-ai', 'The two models every campaign uses unless it brings its own: one turns speech into text, the other writes summaries, recaps and drafts.',
+    `<section class="sec sec--first">${capPanel(unset ? 'many' : o.cap)}</section>
+    <section class="sec"><div class="spread"><h2>${ic('record')} Turning speech into text</h2>${cfg(!unset)}</div>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="wu">Where it runs</label><input class="field" id="wu" ${unset ? 'placeholder="http://…"' : 'value="http://10.3.0.28:9000"'}>
+          <div class="form__hint">${ic('warning')} Every recording on this server is uploaded here unless its campaign brings its own.</div></div>
+        <div class="form__two"><div class="form__row"><label class="form__lab" for="wp">Kind of server</label><select class="field" id="wp"><option selected>Work it out from the address${unset ? '' : ' (Whisper)'}</option><option>Whisper</option><option>OpenAI</option><option>Groq</option></select>
+            <div class="form__hint">Worked out from the address&rsquo;s name, which can be wrong. Choose one if it is.</div></div>
+          <div class="form__row"><label class="form__lab" for="wm">Model</label><input class="field" id="wm" ${unset ? 'placeholder="whisper-1"' : 'value="large-v3"'}></div></div>
+        <div class="form__row"><label class="form__lab" for="wk">Key</label>${keyField('wk', !unset)}</div>
+        ${testRow('asr', o.asrTest || (unset ? '' : 'ok'))}
+        ${tog('Trim silence before transcribing', 'Sends less audio, so it is faster and cheaper. Off until you have checked it keeps quiet speakers.', !!o.vad)}
+        ${o.vad ? `<div class="form__two"><div class="form__row"><label class="form__lab" for="vs">Silence longer than</label><div class="row-wrap"><input class="field" id="vs" value="2000" style="max-width: 7rem"><span class="faint">ms is cut</span></div></div>
+          <div class="form__row"><label class="form__lab" for="vn">Anything quieter than</label><div class="row-wrap"><input class="field" id="vn" value="-30" style="max-width: 7rem"><span class="faint">dB counts as silence</span></div></div></div>` : ''}
+      </form></section>
+    <section class="sec"><div class="spread"><h2>${ic('recap')} Summaries, recaps and drafts</h2>${cfg(true)}</div>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="lu7">Where it runs</label><input class="field" id="lu7" value="http://10.3.0.28:8090/v1"></div>
+        <div class="form__two"><div class="form__row"><label class="form__lab" for="lp7">Kind of server</label><select class="field" id="lp7"><option selected>Work it out from the address (llama.cpp)</option><option>llama.cpp</option><option>Ollama</option><option>OpenAI-compatible</option><option>Anthropic</option></select></div>
+          <div class="form__row"><label class="form__lab" for="lm7">Model</label><input class="field" id="lm7" value="qwen3.5-32b"></div></div>
+        <div class="form__two"><div class="form__row"><label class="form__lab" for="lk7">Key</label>${keyField('lk7', true)}</div>
+          <div class="form__row"><label class="form__lab" for="lc7">How much it can read at once</label><input class="field" id="lc7" value="32768"><div class="form__hint">Tokens. 0 works it out from the model&rsquo;s name.</div></div></div>
+        ${testRow('llm', o.llmTest || 'ok')}
+      </form></section>
+    <section class="sec"><h2>${ic('settings')} How the work is done</h2>
+      <div class="form__row"><span class="form__lab">Summaries</span><fieldset class="choices"><legend class="vh">Summaries</legend>
+        <label class="choice choice--on"><input type="radio" name="sm" checked><span class="choice__body"><span class="choice__t">From checked events (recommended)</span><span class="choice__d">Lists what happened, checks each event against the transcript, then writes. Slower, and far fewer invented details.</span></span></label>
+        <label class="choice"><input type="radio" name="sm"><span class="choice__body"><span class="choice__t">Straight to prose</span><span class="choice__d">The older way, kept to fall back on for one release. About a third of the time; checks nothing.</span></span></label></fieldset></div>
+      <div class="form__row"><span class="form__lab">Wiki suggestions</span><fieldset class="choices"><legend class="vh">Wiki suggestions</legend>
+        <label class="choice choice--on"><input type="radio" name="wp2" checked><span class="choice__body"><span class="choice__t">Several passes (recommended)</span><span class="choice__d">Finds the people, places and things first, then drafts each. Better suggestions, more calls.</span></span></label>
+        <label class="choice"><input type="radio" name="wp2"><span class="choice__body"><span class="choice__t">One pass</span><span class="choice__d">One call per session. For a slow or small model that struggles with several.</span></span></label></fieldset></div></section>
+    <section class="sec"><h2>${ic('campaigns')} Campaigns&rsquo; own models</h2>
+      ${tog('Let campaigns bring their own', 'A GM can then point their campaign at their own transcriber or summariser, in its Recording settings.', o.own !== false,
+        o.own === false ? 'Off. <b>One campaign has its own summariser set</b>: The Amberwake Accord. It is kept, not used, and applies again if this goes back on (D25).' : null)}
+      ${o.own === false ? '' : `<p class="form__hint">One campaign uses its own now: The Amberwake Accord&rsquo;s summariser.</p>`}</section>
+    ${o.save === 'saved' ? quiet('Saved', 'The next recording uses these.') : o.save === 'error' ? warn('Not saved', 'The server did not answer, so nothing changed. Try again.') : ''}
+    <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button></div>`, o);
+}
+SECTIONS.push(`<section class="screen" id="ai">
+  <div class="screen__head"><span class="sid">ADMIN-4 &middot; ADMIN-8</span><h2>AI models</h2></div>
+  <p class="screen__cap">The first part of Bot Settings&rsquo; forty-nine fields: what the models can do, first, then
+    the two models, then how the work is done &mdash; where the summary mode, which has had a server switch and no screen
+    (<code>API-012</code>, <code>API-013</code>), sits beside the wiki pipeline&rsquo;s (ADMIN-8, a tab of its own
+    today). <b>Test works on what is typed</b>, where today it appears only after a save. The switch for campaigns&rsquo;
+    own models names who is using it, keeping the link to lane 2b&rsquo;s side.</p>
+  <div class="grid grid--full">
+    ${shot('AI models', 'Both set up, both tested, one thing worth knowing.', admPage({ viewer: 'gm', sec: 'a-ai' }, modelsDoc()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Nothing set up yet', 'A new server: the gap says what it costs.', docBed(capPanel('many')))}
+    ${shot('Nothing missing', '', docBed(capPanel('none')))}
+    ${shot('Working it out', '', docBed(capPanel('loading')))}
+  </div>
+  <div class="grid">
+    ${shot('Testing', '', docBed(testRow('llm', 'busy')))}
+    ${shot('It could not be reached', 'AD-074', docBed(testRow('llm', 'bad')))}
+    ${shot('Trimming silence', 'AD-065, AD-066: shown when it is on.', docBed(tog('Trim silence before transcribing', 'Sends less audio, so it is faster and cheaper.', true) + `<div class="form__two"><div class="form__row"><label class="form__lab" for="vsx">Silence longer than</label><div class="row-wrap"><input class="field" id="vsx" value="2000" style="max-width: 7rem"><span class="faint">ms is cut</span></div></div><div class="form__row"><label class="form__lab" for="vnx">Anything quieter than</label><div class="row-wrap"><input class="field" id="vnx" value="-30" style="max-width: 7rem"><span class="faint">dB</span></div></div></div>`))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Campaigns&rsquo; own, turned off', 'It says what is kept, as the campaign&rsquo;s own panel does (D25).', docBed(tog('Let campaigns bring their own', 'A GM can then point their campaign at their own transcriber or summariser.', false, 'Off. <b>One campaign has its own summariser set</b>: The Amberwake Accord. It is kept, not used, and applies again if this goes back on (D25).')))}
+    ${shot('Not saved', '', docBed(warn('Not saved', 'The server did not answer, so nothing changed. Try again.')))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-4 · AI usage & speed ══════════════════════════════════════════ */
+function preflight(st) {
+  if (st === 'never') return `<p class="muted" style="margin: 0">Not measured yet. It takes about two minutes and sends a short clip and a short prompt to each model.</p>${b('Measure it', { primary: true })}`;
+  if (st === 'busy') return busyLine('Measuring: transcribing a 30-second clip&hellip;');
+  if (st === 'failed') return warn('The measurement did not finish', 'The summariser stopped answering after 90 s. Nothing else changed.', b('Try again'));
+  return `<div class="spread"><span><span class="chip chip--on">GPU</span> <span class="faint">as measured on 18 September</span></span>${b('Measure again', { ghost: true })}</div>
+    <dl class="kv" style="margin-top: var(--sp-3)"><dt>Writing</dt><dd>38 tokens a second &middot; <code>qwen3.5-32b</code></dd>
+      <dt>Transcribing</dt><dd>12&times; faster than real time &middot; measured on a 30-second clip</dd>
+      <dt>A 3&frac12;-hour session, five voices</dt><dd><b>about 41 minutes</b> after it ends &middot; 18 transcribing, 23 summarising</dd>
+      <dt>Both answering</dt><dd>${ic('good')} yes</dd></dl>
+    ${st === 'done' ? `<ul class="gaps"><li class="gap gap--know"><span class="chip chip--warn">Worth knowing</span><span><b>A five-hour session takes about an hour</b><span class="gap__d">Longer than most tables wait for a recap. A faster summariser, or trimming silence, would bring it down.</span></span></li></ul>` : ''}
+    ${st === 'reasoning' ? `<p class="form__hint">${ic('warning')} The summariser thought but never gave a visible answer, so the writing speed above is from its thinking. A real summary may be slower.</p>` : ''}
+    ${st === 'thinking' ? `<p class="form__hint">${ic('warning')} The summariser spent its whole answer thinking the first time, so it was measured again with more room. The figure above is from the second run.</p>` : ''}
+    ${st === 'cpu' ? warn('This measured like a CPU, but runs with a GPU&rsquo;s time limits', 'Long sessions will time out. Set <code>QB_AI_PROFILE=cpu</code> for the worker and restart it.') : ''}`;
+}
+function usage(st) {
+  if (st === 'loading') return busyLine('Loading what has been used&hellip;');
+  if (st === 'error') return warn('Usage would not load', 'Try again in a moment.', b('Try again'));
+  if (st === 'empty') return `<p class="muted" style="margin: 0">Nothing has run in the last 30 days.</p>`;
+  const cs = s => `<span class="tnum" title="This model runs on your own hardware, so there is no bill; this is the time it took.">${s} of compute</span>`;
+  return `<p class="faint" style="margin: 0 0 var(--sp-3); font-size: var(--step--1)">The last 30 days. Both models run on this server, so there are no bills: what is shown is the time they took. A hosted model&rsquo;s cost is shown as an estimate from its list prices as of 1 September.</p>
+    <h3>By month</h3>${tbl(['Month', 'Runs', 'Used'], [['September', '19', cs('6 h 12 min')], ['August', '12', cs('4 h 5 min')]].map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join(''))}
+    <h3>By campaign</h3>${tbl(['Campaign', 'Runs', 'Audio sent', 'Trimmed', 'Tokens in &middot; out', 'Used'], [['The Amberwake Accord', '12', '41 h', '&mdash;', '1.9M &middot; 88k <span class="faint">(1.2M cached)</span>', cs('4 h 30 min')], ['Hollow &amp; Ash', '7', '22 h', '&mdash;', '0.9M &middot; 40k', cs('1 h 42 min')]].map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join(''))}
+    <h3>The latest runs</h3>${tbl(['Session', 'When', 'How it went', 'Transcribing', 'Summarising', 'Used'], [
+      ['Amberwake &middot; Session 13', 'Mon 8 Sep', '<span class="chip chip--on">Done</span>', '3 h 40 min of audio &middot; large-v3', '14 calls &middot; 160k in, 9k out', cs('41 min')],
+      ['Hollow &amp; Ash &middot; Session 8', 'Sat 6 Sep', '<span class="chip chip--live">Failed</span> <span class="bad">after 2 tries</span>', '<span class="bad">model not loaded</span>', '&mdash;', cs('2 min')],
+    ].map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join(''))}`;
+}
+function usageDoc(o) {
+  o = o || {};
+  return admDoc('a-usage', 'How long a session takes to become a summary on this hardware, and what the models have used.',
+    `<section class="sec sec--first"><h2>${ic('clock')} How fast this server is</h2><p class="muted" style="margin-top: 0">Measured, not guessed: an estimate for a 3&frac12;-hour session with five players.</p>${preflight(o.pre || 'done')}</section>
+    <section class="sec"><h2>${ic('analytics')} What it has used</h2>${usage(o.use)}</section>`, o);
+}
+SECTIONS.push(`<section class="screen" id="usage">
+  <div class="screen__head"><span class="sid">ADMIN-4</span><h2>AI usage &amp; speed</h2></div>
+  <p class="screen__cap">The second part of Bot Settings: the hardware measurement and the usage report, which answer
+    &ldquo;how long will Monday&rsquo;s summary take&rdquo; and &ldquo;what is this costing&rdquo;. On a self-hosted
+    model there is no bill, so usage is shown as the time it took rather than as $0.00.</p>
+  <div class="grid grid--full">
+    ${shot('AI usage &amp; speed', '', admPage({ viewer: 'gm', sec: 'a-usage' }, usageDoc()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Never measured', '', docBed(preflight('never')))}
+    ${shot('Measuring', '', docBed(preflight('busy')))}
+    ${shot('It did not finish', 'AD-042', docBed(preflight('failed')))}
+  </div>
+  <div class="grid">
+    ${shot('Measured twice', 'AD-037', docBed(preflight('thinking')))}
+    ${shot('The wrong time limits', 'AD-040', docBed(preflight('cpu')))}
+    ${shot('Nothing has run', '', docBed(usage('empty')))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A run that never answered', 'AD-038', docBed(preflight('reasoning')))}
+    ${shot('Usage would not load', '', docBed(usage('error')))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-4 · Discord (+ ADMIN-3's fallback webhook) ════════════════════ */
+function botKey(st) {
+  if (st === 'none') return `<p style="margin: 0">${ic('warning')} <b>No key yet.</b> The bot cannot talk to Quest Board until it has one.</p>${b('Make a key', { primary: true })}`;
+  if (st === 'new') return `<div class="keyshow"><code>qb_9f3e1c7a52d04b8e8a61f0c2d7b93a44</code>${b('Copy')}</div>
+    <p class="form__hint">${ic('warning')} <b>Shown this once.</b> Put it in the bot&rsquo;s <code>BOT_API_KEY</code> now; it cannot be shown again.</p>`;
+  return `<div class="row-wrap"><span class="chip chip--on">Set</span><span>The bot sends this with everything it asks Quest Board. It is never shown again.</span>${b('Make a new key&hellip;', { ghost: true })}</div>`;
+}
+function adDiscordDoc(o) {
+  o = o || {};
+  const conn = o.conn === 'bad' ? `<span class="bad">${ic('warning')} Not answering at http://bot:8081. Is it running?</span>` : o.conn === 'checking' ? `<span class="faint"><span class="spin" aria-hidden="true"></span> Checking&hellip;</span>` : `<span>${ic('good')} Connected &middot; answered in 80&nbsp;ms, just now</span>`;
+  return admDoc('a-discord', 'The Quest Board bot, which records sessions and posts to each campaign&rsquo;s channel, and where posts go for a campaign with no channel of its own.',
+    `<section class="sec sec--first"><h2>${ic('discussions')} The bot</h2>
+      <div class="form__row"><label class="form__lab" for="bu">Where it runs</label><input class="field" id="bu" value="http://bot:8081">
+        <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Check it')}${conn}</div>
+        <div class="form__hint">Checked each time this page opens. With the bot connected, a campaign&rsquo;s posts go through it; without it, through the campaign&rsquo;s webhook.</div></div>
+      <div class="form__row"><label class="form__lab" for="bt">Its Discord token</label><input class="field" id="bt" type="password" placeholder="A token is set. Leave blank to keep it."></div>
+      <div class="form__row"><span class="form__lab">Its key for Quest Board</span>${botKey(o.key)}</div></section>
+    <section class="sec"><h2>${ic('vote')} Send a test message</h2>
+      <div class="form__two"><div class="form__row"><label class="form__lab" for="tg">Server id</label><input class="field" id="tg" value="1187345120056"></div>
+        <div class="form__row"><label class="form__lab" for="tc">Channel id</label><input class="field" id="tc" value="1187345120991"></div></div>
+      <div class="row-wrap">${b('Send it')}${o.test === 'bad' ? `<span class="bad">${ic('warning')} Not sent: the bot is not in that server.</span>` : o.test === 'ok' ? `<span>${ic('good')} Sent.</span>` : ''}</div></section>
+    <section class="sec"><h2>${ic('discussions')} For a campaign with no channel</h2>
+      <div class="form__row"><label class="form__lab" for="gw">Fallback webhook</label><input class="field" id="gw" value="https://discord.com/api/webhooks/1187…/…">
+        <div class="form__hint">Only for a campaign that has not set up its own channel, and only when the bot is not connected. One campaign relies on it: The Salt Crown.</div></div></section>
+    <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>`, o);
+}
+const newKeyConfirm = () => modal('Make a new key?', `<p style="margin: 0"><b>The bot stops working the moment you do</b>, until its <code>BOT_API_KEY</code> is changed to the new one and it is restarted. A session being recorded now would lose its audio.</p>`, b('Cancel') + b('Make a new key', { danger: true }));
+SECTIONS.push(`<section class="screen" id="discord">
+  <div class="screen__head"><span class="sid">ADMIN-4 &middot; ADMIN-3</span><h2>Discord</h2></div>
+  <p class="screen__cap">The bot&rsquo;s half of Bot Settings, with Notification Settings&rsquo; fallback webhook moved
+    beside it, because the webhook only matters when the bot is not connected and the two are read together. It says
+    which campaigns rely on the fallback, since it is easy to mistake for the main way posts go.</p>
+  <div class="grid grid--full">
+    ${shot('Discord', '', admPage({ viewer: 'gm', sec: 'a-discord' }, adDiscordDoc({ test: 'ok' })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('No key yet', 'AD-050', docBed(botKey('none')))}
+    ${shot('A new key, shown once', 'AD-049', docBed(botKey('new')))}
+    ${shot('Making a new one', 'D12: it breaks the bot until it is updated, so it says so.', newKeyConfirm())}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Not answering', 'AD-052, AD-053', docBed(adDiscordDoc({ conn: 'bad' }).replace(/<div class="doc">[\s\S]*?<section class="sec sec--first">/, '<div><section class="sec sec--first">').split('<section class="sec"><h2>')[0] + '</div>'))}
+    ${shot('The test did not arrive', 'AD-055', docBed(`<div class="row-wrap">${b('Send it')}<span class="bad">${ic('warning')} Not sent: the bot is not in that server.</span></div>`))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-3 · Email ═════════════════════════════════════════════════════ */
+function emailDoc(o) {
+  o = o || {};
+  if (o.loading) return admDoc('a-email', '', busyLine('Loading&hellip;'), o);
+  const set = !o.unset;
+  return admDoc('a-email', 'The mail server Quest Board sends from: invites, reminders and recaps. Without one, nobody gets email and the option does not appear for them.',
+    `<section class="sec sec--first"><div class="spread"><h2>${ic('invite')} The mail server</h2>${set ? '<span class="chip chip--on">Set up</span>' : '<span class="chip">Not set up</span>'}</div>
+      <form class="form" onsubmit="return false">
+        <div class="form__two"><div class="form__row"><label class="form__lab" for="sh">Server</label><input class="field" id="sh" ${set ? 'value="smtp.fastmail.example"' : 'placeholder="smtp.example.com"'}></div>
+          <div class="form__row"><label class="form__lab" for="sp">Port</label><input class="field" id="sp" value="587" style="max-width: 7rem"></div></div>
+        <div class="form__two"><div class="form__row"><label class="form__lab" for="su">User name</label><input class="field" id="su" ${set ? 'value="quests@amberwake.example"' : ''}></div>
+          <div class="form__row"><label class="form__lab" for="spw">Password</label><input class="field" id="spw" type="password" placeholder="${set ? 'A password is set. Leave blank to keep it.' : ''}"></div></div>
+        <div class="form__row"><label class="form__lab" for="sf">Sent from</label><input class="field" id="sf" ${set ? 'value="Quest Board &lt;quests@amberwake.example&gt;"' : ''}></div>
+        <label class="row-wrap"><input type="checkbox" checked> Use STARTTLS</label>
+        ${o.msg === 'sent' ? quiet('Sent', 'Check dana@amberwake.example.') : o.msg === 'failed' ? warn('Not sent', 'The server said: 535 authentication failed. Check the user name and password.') : o.msg === 'saved' ? quiet('Saved', '') : ''}
+        <div class="form__acts"><button type="button" class="btn btn--primary"${o.busy === 'save' ? ' disabled' : ''}>${o.busy === 'save' ? 'Saving&hellip;' : 'Save'}</button>
+          <button type="button" class="btn"${o.busy === 'send' || !set ? ' disabled' : ''}>${o.busy === 'send' ? 'Sending&hellip;' : 'Send me a test'}</button></div>
+        <p class="form__hint">The test uses what is typed here, saved or not.</p>
+      </form></section>`, o);
+}
+SECTIONS.push(`<section class="screen" id="email">
+  <div class="screen__head"><span class="sid">ADMIN-3</span><h2>Email</h2></div>
+  <p class="screen__cap">Notification Settings without the Discord webhook, which moved beside the bot. The password is
+    never shown back, and the test sends with what is typed, so a wrong password is found before it is saved.</p>
+  <div class="grid grid--full">
+    ${shot('Email', '', admPage({ viewer: 'gm', sec: 'a-email' }, emailDoc({ msg: 'sent' })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Not set up', 'Nothing to test yet.', docBed(bare(emailDoc({ unset: true }))))}
+    ${shot('Sending', '', docBed(bare(emailDoc({ busy: 'send' }))))}
+    ${shot('The test failed', 'AD-019', docBed(bare(emailDoc({ msg: 'failed' }))))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Loading', 'AD-018', docBed(busyLine('Loading&hellip;')))}
+    ${shot('Saving', 'AD-029', docBed(`<div class="form__acts" style="margin: 0"><button type="button" class="btn btn--primary" disabled>Saving&hellip;</button><button type="button" class="btn" disabled>Send me a test</button></div>`))}
+  </div>
+</section>`);
+
+/* ══ ADMIN-14 · Instance health ══════════════════════════════════════════ */
+function healthDoc(o) {
+  o = o || {};
+  const q = o.stuck
+    ? [['Turning speech into text', '1 of 1 busy', '3 waiting', `<span class="bad">${ic('warning')} Nothing has finished in 40 minutes. This looks stuck, not busy.</span>`], ['Summaries', '0 of 2 busy', 'none waiting', 'Free']]
+    : [['Turning speech into text', '1 of 1 busy', '2 waiting', 'About 6 minutes for the next. Busy, not stuck: one finished 4 minutes ago.'], ['Summaries', '0 of 2 busy', 'none waiting', 'Free']];
+  const secrets = [['The bot&rsquo;s Discord token', true], ['The transcriber&rsquo;s key', true], ['The summariser&rsquo;s key', true], ['The mail server&rsquo;s password', !o.badKey], ['Campaigns&rsquo; own keys (1)', true]];
+  return admDoc('a-health', 'Is anything broken? Two questions the rest of Admin cannot answer at a glance.',
+    `<section class="sec sec--first"><h2>${ic('live')} Right now</h2>${tbl(['Model', 'In use', 'Waiting', ''], q.map(r => `<tr>${r.map((c, i) => `<td>${i ? c : `<b>${c}</b>`}</td>`).join('')}</tr>`).join(''))}
+      <p class="form__hint">Refreshes every 10 seconds.</p></section>
+    <section class="sec"><h2>${ic('lock')} Secrets this server can read</h2>
+      <ul class="secrets">${secrets.map(([t, ok]) => `<li>${ok ? ic('good') : ic('warning')} <span>${t}</span>${ok ? '<span class="faint">readable</span>' : `<span class="bad">cannot be read</span>`}</li>`).join('')}</ul>
+      ${o.badKey ? warn('One saved secret cannot be read', 'It was saved under a different <code>SECRET_KEY</code>, which usually means a backup was restored onto a new server. Enter the password again in Email.', b('Go to Email')) : ''}</section>`, o);
+}
+SECTIONS.push(`<section class="screen" id="health">
+  <div class="screen__head"><span class="sid">ADMIN-14</span><h2>Instance health</h2></div>
+  <p class="screen__cap">Split out of Bot Settings so &ldquo;is something broken?&rdquo; is not at the end of a long
+    form. The queue tells stuck from busy (<code>API-010</code>); the secrets list catches a backup restored onto a
+    server with a different key (<code>API-011</code>). First-run setup (PUB-8) should reuse these checks, not build
+    its own (#439).</p>
+  <div class="grid grid--full">
+    ${shot('Instance health', 'Busy, not stuck. Everything readable.', admPage({ viewer: 'gm', sec: 'a-health' }, healthDoc()), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Stuck', '', docBed(healthDoc({ stuck: true }).replace(/<div class="doc">[\s\S]*?<section class="sec sec--first">/, '<div><section class="sec sec--first">').split('<section class="sec"><h2>')[0] + '</div>'))}
+    ${shot('A secret it cannot read', 'After a restore onto a new server.', docBed(healthDoc({ badKey: true }).replace(/<div class="doc">[\s\S]*?<section class="sec"><h2>/, '<div><section class="sec sec--first"><h2>')))}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+/* ?only=camp13 shows one section and hides the rest, so a single screen can be
+   linked to and looked at on its own. Reviewer furniture; nothing in the
+   product. */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+})();
+</script>
+</body>
+</html>

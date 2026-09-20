@@ -15,11 +15,8 @@ being reachable, which is precisely the failure it is meant to detect.
 from __future__ import annotations
 
 import logging
-from contextlib import asynccontextmanager
-from unittest.mock import patch
 
 import httpx
-import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import settings_service
@@ -29,17 +26,8 @@ from tests.conformance.stubs import LlmFake, WhisperFake, install_transport
 WHISPER_URL = "https://whisper.example.test"
 LLM_URL = "https://llm.example.test"
 
-
-@asynccontextmanager
-async def _same_task_session(db: AsyncSession):
-    """The task's own connection cannot see fixture rows — see #457."""
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db: AsyncSession):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 async def _configure(db: AsyncSession, *, whisper=True, llm=True) -> None:

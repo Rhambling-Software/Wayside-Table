@@ -1,0 +1,1681 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — the campaign core</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.screen > h3 { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.grid + .screen__cap, .grid + .ask { margin-top: var(--sp-5); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 2 of 8</span>
+      <h1>The campaign core</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">The four screens a campaign is actually used through — <b>This week</b>, the <b>sessions list</b>,
+    the form that <b>makes a session</b>, and <b>members &amp; characters</b> — plus the two pieces of chrome that
+    belong to a campaign rather than to the app: the <b>live-session bar</b> and the <b>banners</b>. Then the
+    <b>frame</b> Settings needs, with two of its nine sections drawn whole to set the pattern.</p>
+  <p class="intro">Everything sits inside lane 1's shell, unchanged. Same invented campaign: Dana runs
+    <i>The Amberwake Accord</i>; Priya, Marcus, Tomás, Ines and Ade play in it.</p>
+  <p class="intro"><b>Backfilled 18 September (#696).</b> A row-by-row check found this page had dropped 34 of its
+    features and half-drawn 30 more. They are drawn now, in the four campaign screens below; what changed is listed
+    under <a href="#open">Found, settled, and open</a>.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#sh6">SH-6 The live bar</a>
+    <a href="#sh8">SH-8 Banners</a>
+    <a href="#camp1">CAMP-1 This week</a>
+    <a href="#camp2">CAMP-2 Sessions</a>
+    <a href="#camp3">CAMP-3 New session</a>
+    <a href="#camp8">CAMP-8 Members</a>
+    <a href="#set">Settings, the frame</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>The backfill (#696)</h3>
+    <p class="prose">A row-by-row check on 18 September found this page had dropped 34 of its features and half-drawn
+      30 more. Most were states — what a form says while it saves and when it fails, what a list says when it is
+      empty — and whole flows drawn only as the button that starts them: inviting, adding someone, editing a character,
+      handing the campaign over. All of them are drawn now. Settings (CAMP-9 to 17) is lane 2b's, and is next.</p>
+
+    <h3 style="margin-top: var(--sp-5)">Settled for the backfill</h3>
+    <ul class="prose">
+      <li><b>D45 — the campaign's name, system and description are read on This week</b>, at the foot of the
+        right-hand column, rather than in Settings.</li>
+      <li><b>D56 — who the name search can find is the instance's choice</b>: anyone on the server, or only people the
+        GM has played with. It needs a server change: <code>IS-382</code>, filed as #702.</li>
+      <li><b>D57 — the owner can step down as GM and keep the campaign</b>, but only while someone else is GM.
+        <code>IS-383</code>.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Decided while drawing, and would undo if you disagree</h3>
+    <ul class="prose">
+      <li><b>The time picker keeps a minute it did not offer.</b> Today's picker moves 8:07 to 8:00 the moment the form
+        opens; this one keeps it and says why the minute looks odd.</li>
+      <li><b>A session being played is ended from its row</b> (Mark as played), and a played one can be put back (Mark
+        as not played) — lane 3's words, in both directions.</li>
+      <li><b>New session opens the form as a page</b>, so the list's "+ New session / Cancel" toggle goes.</li>
+      <li><b>Quorum and the vote's auto-close stay campaign settings</b> in Settings → General, not fields on every
+        session. The vote's line on the form follows the setting.</li>
+      <li><b>Every member gets a role word</b>, GM or Player, not only the GM.</li>
+      <li><b>In a Foundry campaign the Foundry actor is the sheet</b>, so the typed Sheet link gives way to Open in
+        Foundry. The numbers and "Synced" are for everyone; Refresh is the GM's.</li>
+      <li><b>Invite players opens the newest link, ready to copy.</b> Every other link, and the joining rules, stay in
+        Settings → Invites.</li>
+      <li><b>An action that fails on Members raises one banner</b> at the top of the page, saying what did not
+        happen.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">The coverage check</h3>
+    <p class="prose"><b>117 placements, none missing.</b> 99 drawn, 7 replaced by a decision, 10 belonging to other
+      surfaces, and 1 deferred (the post-session prompt, which is not specified yet). Before the backfill: 34 missing
+      and 30 half-drawn. The check is <code>coverage/lane2.py</code> beside the catalogue.</p>
+
+    <h3 style="margin-top: var(--sp-5)">Faults the backfill found</h3>
+    <ol class="prose">
+      <li><b>Monday night's This week still asked "Are you in?"</b>, and offered the nudge, the prep card and the
+        calendar, under a line saying the session was in five days. From the first drawing; lane 3 found the same on
+        the session page.</li>
+      <li><b>The empty Sessions stills had tab counts that contradicted them</b> — "Upcoming 1" over "Nothing
+        scheduled". Also from the first drawing.</li>
+      <li><b>On a phone, the time picker's AM/PM fell onto a line of its own</b>, under a slot number that had wrapped
+        away from it too. Found by rendering.</li>
+      <li><b>Marking a search match split the title</b>, with gaps either side of the match. Found by rendering.</li>
+      <li><b>A live session's row said "1:12 in" while the bar above it said 1:42.</b> Found by rendering.</li>
+      <li><b>Stills of very different heights shared a row</b>, and consecutive stills had no space between them.
+        Found by rendering.</li>
+    </ol>
+
+    <h3 style="margin-top: var(--sp-6)">Three things wrong in the catalogue, found while scoping this lane</h3>
+    <ul class="prose">
+      <li><b>This week could not be drawn from its own rows.</b> Design A's screen 2 shows "Are you in?", the roster
+        and Add to calendar — and all nine of those rows sat on the <i>session</i> page only, with no note that This
+        week draws them too. Both surfaces' prose admitted the overlap; the ledger did not. Fixed:
+        <code>SE-025</code>–<code>027</code>, <code>SE-147</code>–<code>150</code>, <code>IS-011</code> and
+        <code>IS-231</code> now also sit on <code>CAMP-1</code>, which went from 5 borrowed rows to 14.</li>
+      <li><b>SH-6 had no features at all.</b> Design A asserts a live-session bar and nothing said what was in it.
+        Six rows written and added: <code>IS-304</code>–<code>309</code>.</li>
+      <li><b>Lane 1 quietly created a second search box.</b> Now settled — see <b>D16</b> below.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Settled</h3>
+    <ul class="prose">
+      <li><b>D14 · Analytics</b> — a player sees the campaign-wide numbers and their own row; the full table stays the
+        GM's. Drawn in lane 3, where CAMP-7 lives.</li>
+      <li><b>D15 · The footer</b> — a link to the project joins the four, next to the version, because the person
+        reading either one is on their way to filing a bug. It is at the bottom of every page drawn here.</li>
+      <li><b>D16 · The two search boxes</b> — the filter wins. The sessions list narrows the list you are looking at;
+        searching the campaign is the app bar's job, and <b>GM transcript search moved there as a switch</b> rather
+        than being lost with the panel. Drawn under CAMP-2.</li>
+      <li><b>D17 · One clock</b> — the session time shows in the reader's own timezone, always with its
+        abbreviation, and only one time is shown. When the reader's <i>day</i> differs from the table's, a line
+        reconciles it. This supersedes <code>IS-003</code>'s side-by-side times.</li>
+      <li><b>IS-308 · The live bar stays in its campaign</b> — it does not follow you to Home or to your other
+        campaign. The version not taken is still drawn under SH-6, for the record.</li>
+      <li><b>The "no GM" banner is shown to everyone</b>, not just the owner, and names who can put it right — the
+        same shape as the Discord banner. A player whose campaign has quietly stopped working is owed the reason.</li>
+      <li><b>The GM's roster row</b> keeps her own pronouns beside her own name, as drawn.</li>
+      <li><b>D20 · No explanatory callouts on pages people open constantly.</b> "Shown in your timezone — change it
+        in your profile" has gone, and so have the <code>.ics</code> compatibility note and "change it any time
+        before Monday". Each is true, each is read once, and each is clutter on every visit after that. Someone who
+        needs to change a thing will look in Settings or in Help. This holds for every lane from here on; it does
+        <i>not</i> hold for settings forms, one-off flows, or a sentence that changes whether someone acts at all —
+        "anything you raise here is anonymous" stays.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">What I decided myself, and would undo if you disagree</h3>
+    <ul class="prose">
+      <li><b>Banners stack worst-first, one at a time</b>, with the rest folded into a line that names them. Five at
+        once is possible and five at once is a wall.</li>
+      <li><b>The live bar has three states, not one</b>, because a session being in progress and the bot recording
+        are different facts and today nothing distinguishes them.</li>
+      <li><b>Settings is one page of nine sections</b>, not nine Contents entries.</li>
+    </ul>
+
+    <p class="screen__cap" style="margin-top: var(--sp-5)">The other seven settings sections (Invites, Ownership,
+      Recording &amp; AI, Wiki, Content packs, Foundry, Archive &amp; delete) are drawn in lane 2b.</p>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane1">lane 1, the shell</a> · <a href="look">the six looks</a> ·
+    <a href="icons">the icon set</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, dot, appbar2, rail, footer, liveBar, banners, roster } = window.QBS;
+const QB = window.QB;
+
+/* The Contents, same as lane 1 settled it. Settings is GM-only: every way
+   into it is gated on isGm and the server refuses a player's write too. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+const played = QB.sessions.filter(s => s.state === 'played');
+const cancelled = QB.sessions.filter(s => s.state === 'cancelled');
+const upcoming = QB.sessions.filter(s => s.state === 'confirmed' || s.state === 'proposed');
+const N = QB.next, L = QB.last;
+const tally = `${N.yes} in · ${N.maybe} maybe · ${N.no} out`;
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* A whole page: the bar, whatever campaign chrome applies, the Contents and
+   the document, exactly as they stack in the product. */
+function appPage(o, doc) {
+  const crumb = o.crumb || `<b>${esc(QB.campaign.name)}</b><span>›</span><span>${esc(o.where || 'This week')}</span>`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? (o.where || 'This week') : crumb);
+  const chrome = (o.live ? liveBar(Object.assign({}, o, { state: o.live })) : '') + (o.banners ? banners(o) : '');
+  if (o.phone) return `<div class="app">${bar}${chrome}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  window.QBS.config.sections = sectionsFor(o.viewer === 'player' ? 'player' : 'gm');
+  const r = rail(o.active || 'thisweek', o);
+  window.QBS.config.sections = sectionsFor('gm');
+  return `<div class="app">${bar}${chrome}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const SECTIONS = [];
+
+/* ══ SH-6 ════════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="sh6">
+  <div class="screen__head"><span class="sid">SH-6</span><h2>The live-session bar</h2></div>
+  <p class="screen__cap">Design A says a bar appears on a campaign's pages while a session is in progress, and gives
+    you one tap back to the table. <b>Nothing else was ever written down about it</b> — the surface had zero features
+    on it. Six are now placed (<code>IS-304</code>–<code>309</code>), and this is what they say.</p>
+
+  <div class="found">
+    <p><b>The bar cannot have one state.</b> Whether a session is in progress and whether the bot is recording are
+      two independent facts. A table can sit down, mark the session in progress and never start the bot; the bot can
+      drop out of the voice channel mid-session and the session stays in progress.</p>
+    <p>A single red "recording" bar would be wrong in both cases — and wrong in the direction that matters, because
+      it tells five people their evening is being captured when it is not. So there are three, and each says its own
+      words rather than relying on its colour.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('Recording', 'The ordinary case. The clock is the proof: a bar that claims to be recording has to show something moving.',
+      appbar2({ pane: 'campaign' }, `<b>${esc(QB.campaign.name)}</b><span>›</span><span>This week</span>`) + liveBar({ state: 'live' }) + `<div class="under">…the page you were on.</div>`)}
+    ${shot('In progress, nothing being recorded', 'Deliberately not the live colour. Nothing is being captured, and a red bar that means “fine” teaches people to read red as “fine”.',
+      appbar2({ pane: 'campaign' }, `<b>${esc(QB.campaign.name)}</b><span>›</span><span>This week</span>`) + liveBar({ state: 'quiet' }) + `<div class="under">…the page you were on.</div>`)}
+    ${shot('The recording has gone quiet', 'Lane 1’s honesty rule (IS-001) applied here: say when the reading is from, not just what it said.',
+      appbar2({ pane: 'campaign' }, `<b>${esc(QB.campaign.name)}</b><span>›</span><span>This week</span>`) + liveBar({ state: 'stale' }) + `<div class="under">…the page you were on.</div>`)}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">On a phone</h3>
+  <p class="screen__cap">It is sticky, and it is competing with the app bar for the only row of chrome a phone has,
+    so the second line goes and the button loses its words. <b>What does not go is the state.</b> The first version
+    of this put "recording · 1:42:17" on that second line, and the phone drew two bars — "you are being recorded" and
+    "you are not" — that differed by a tint and nothing else. That is the failure <code>IS-295</code> exists to stop,
+    in the one place it would matter most. The state is in the bold line now, and the clock with it.</p>
+  <div class="grid grid--pair">
+    ${shot('Recording', 'Says so, and shows the clock, in the one line it has.', appbar2({ pane: 'campaign', phone: true }, 'This week') + liveBar({ state: 'live', phone: true }) + `<div class="under">…the page you were on.</div>`, 'shot--phone')}
+    ${shot('Not being recorded', 'Says that instead. Cover the colour with your thumb and the two are still different.', appbar2({ pane: 'campaign', phone: true }, 'This week') + liveBar({ state: 'quiet', phone: true }) + `<div class="under">…the page you were on.</div>`, 'shot--phone')}
+  </div>
+
+  <div class="ask">
+    <p><b>Settled 16 September (<code>IS-308</code>): the bar stays inside the campaign it belongs to.</b> If your
+      group starts playing while you are on Home or reading your other campaign, the bar does not follow you there.</p>
+    <p>That is the narrower reading of Design A, and the right one: a live bar that appears on every page you visit
+      is charming the first Tuesday and an interruption by the fourth, and the people who need telling a session
+      started are reached by Discord, which is where they already are.</p>
+  </div>
+  <div class="grid grid--wide">
+    ${shot('The version not taken', 'For the record: what it would have looked like if it followed you into your other campaign. Not built.',
+      appbar2({ pane: 'campaign' }, `<b>${esc(QB.other.name)}</b><span>›</span><span>This week</span>`) + liveBar({ state: 'elsewhere' }) + `<div class="under">…Hollow &amp; Ash, which is not the one playing.</div>`)}
+  </div>
+</section>`);
+
+/* ══ SH-8 ════════════════════════════════════════════════════════════════ */
+const BAN_CASES = [
+  ['noGm-owner', { show: ['noGm'], isOwner: true }, 'Nobody is GM · the owner', 'The one person who can fix it gets the button.'],
+  ['noGm-player', { show: ['noGm'], viewer: 'player' }, 'Nobody is GM · a player', 'Shown to everyone, from 16 September. A player whose campaign has quietly stopped working is owed the reason — and told whose job it is, so they can ask the right person.'],
+  ['offer', { show: ['offer'] }, 'You have been offered the campaign', 'Addressed to one person. It says what ownership does and does not change, because the two get confused.'],
+  ['offer-busy', { show: ['offer'], busy: true }, 'The offer, being accepted', 'Both buttons off while it goes through.'],
+  ['offerPending', { show: ['offerPending'] }, 'Your own offer, still out', 'Seen by the owner who made it. Cancelling is here, and in Settings → Ownership.'],
+  ['discord-gm', { show: ['discord'] }, 'Discord has stopped delivering · the GM', 'Names the reason, when it last tried, and what is still working.'],
+  ['discord-player', { show: ['discord'], viewer: 'player' }, 'The same thing · a player', 'Shown to players on purpose: someone who stopped getting reminders is owed the reason. Only the fix is the GM’s.'],
+  ['archived-owner', { show: ['archived'], canRestore: true }, 'Archived · the owner', ''],
+  ['archived-player', { show: ['archived'] }, 'Archived · anyone else', 'Told who can bring it back, rather than shown a button that would refuse them.'],
+  ['archived-busy', { show: ['archived'], canRestore: true, busy: true }, 'Archived · restoring', ''],
+  ['lapsed-owner', { show: ['lapsed'], isOwner: true }, 'Read-only · the owner', 'Planned (#642). What happened, what is kept, and the date it becomes archived.'],
+  ['lapsed-gm', { show: ['lapsed'] }, 'Read-only · a GM who does not own it', 'A copy, but not the renewal, which is the owner’s.'],
+  ['lapsed-player', { show: ['lapsed'], viewer: 'player' }, 'Read-only · a player', 'Told who can put it right.'],
+];
+SECTIONS.push(`<section class="screen" id="sh8">
+  <div class="screen__head"><span class="sid">SH-8</span><h2>The campaign banners</h2></div>
+  <p class="screen__cap">Five conditions can put a banner at the top of a campaign: no GM, an ownership offer to you,
+    an ownership offer from you, Discord not delivering, and the campaign being archived — with a sixth, a lapsed
+    plan, planned (#642). The catalogue notes that <b>all of them can apply at once</b> and then says the rows do not
+    settle how they stack. So here is an answer.</p>
+
+  <div class="ask">
+    <p><b>One at a time, worst first, the rest folded.</b> Ranked by what it costs you to miss it: the campaign is
+      read-only (archived, lapsed) → a decision only you can make (an offer addressed to you) → something silently
+      broken (no GM, then Discord) → something merely pending (an offer you made).</p>
+    <p>The fold names what is behind it instead of counting it. "Also: nobody is GM; Discord is not receiving
+      notices" is a sentence someone can act on; "2 more notices" is a thing to dismiss.</p>
+  </div>
+
+  <div class="grid grid--pair">
+    ${BAN_CASES.map(([, o, cap, note]) => shot(cap, note, `<div class="panelbed">${banners(o)}</div>`)).join('')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">All of them at once</h3>
+  <p class="screen__cap">An archived campaign with no GM, a broken Discord channel and an ownership offer outstanding.
+    Rare, but reachable — and the version that stacks all four is not a page any more.</p>
+  <div class="grid grid--pair">
+    ${shot('The rule, applied', 'One banner, then a line naming the rest.',
+      `<div class="panelbed">${banners({ show: ['archived', 'noGm', 'discord', 'offerPending'], canRestore: true })}</div>`)}
+    ${shot('What it replaces', 'For the record: the same four, each in full, above the page.',
+      `<div class="panelbed">${['archived', 'noGm', 'discord', 'offerPending'].map(k => banners({ show: [k], canRestore: true })).join('')}</div>`)}
+  </div>
+</section>`);
+
+/* ══ CAMP-1 ══════════════════════════════════════════════════════════════ */
+/* This week. Nine of the rows drawn here were on the session page only until
+   this lane corrected the catalogue — the RSVP control, its counter, its
+   roster, and the whole Add-to-Calendar panel. */
+/* D20: no explanatory note under the buttons. SE-149's ".ics works with Apple
+   Calendar, Outlook and anything else that reads calendar files" is true and
+   is read once; on a page opened twice a week it is furniture from then on.
+   Anyone who needs it looks in Help. */
+/* ── Backfill helpers (#696) ─────────────────────────────────────────────
+   The same small helpers lanes 3 and 4 draw with, so a state added here
+   looks like the same state drawn there. */
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}${o && o.label ? ` aria-label="${o.label}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+
+/* ══ CAMP-1 ══════════════════════════════════════════════════════════════ */
+function calendarPanel() {
+  return `<div><span class="label">${ic('calendar-add')} Add to your calendar</span>
+    <div class="row-wrap"><button type="button" class="btn btn--sm">Google Calendar</button><button type="button" class="btn btn--sm">Download .ics</button></div></div>`;
+}
+/* D45 (owner, 18 September): every member reads the campaign's name, system
+   and description here, not in Settings. At the FOOT of the right-hand
+   column, not the top: it is read once, and D20 keeps a page opened every
+   week from leading with something read once. The description is clamped. */
+function aboutCard() {
+  return `<div class="about"><span class="label">${ic('campaigns')} About the campaign</span>
+    <p class="about__name">${esc(QB.campaign.name)}</p>
+    <p class="about__sys">${esc(QB.campaign.system)} · run by ${esc(QB.gm.name)} · six at the table</p>
+    <p class="about__d">${esc(QB.campaign.blurb)}</p></div>`;
+}
+/* SE-006. Loading and "nothing to recap" both render nothing at all: a
+   campaign with no last session has no section, rather than an empty one.
+   A failure says so and offers a retry, with no Hide: hiding an error is not
+   the same as hiding the recap, and would come back next visit anyway. */
+function recapSec(state, first) {
+  const head = `<h2>${ic('recap')} Previously on</h2>`;
+  if (state === 'none') return '';
+  if (state === 'error') return `<section class="sec${first ? ' sec--first' : ''}">${head}${warn('Last time’s recap would not load', 'The rest of this page is fine.', b('Try again'))}</section>`;
+  return `<section class="sec${first ? ' sec--first' : ''}">${head}
+    <div class="prose initial"><p>${esc(QB.recap[QB.recap.length - 1])}</p></div>
+    <div class="row-wrap"><button type="button" class="btn btn--ghost btn--sm">Read the full recap</button><button type="button" class="btn btn--ghost btn--sm">Hide this</button></div>
+  </section>`;
+}
+/* The same answer control lane 3 draws on the session page, with the same
+   words, because it is the same control (SE-025). */
+function rsvpBlock(o) {
+  o = o || {};
+  const pick = o.pick || 'yes';
+  const said = { yes: 'Saved — you are in.', maybe: 'Saved — a maybe.', no: 'Saved — you are out.' }[pick];
+  return `<div class="rsvp" role="group" aria-label="Are you in?">
+      ${[['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']].map(([k, w]) => `<button type="button" class="btn" aria-pressed="${k === pick}"${o.saving && k === pick ? ' disabled' : ''}>${o.saving && k === pick ? '<span class="spin" aria-hidden="true"></span>' : ic(k)} ${w}</button>`).join('')}
+    </div>
+    ${o.saving ? `<p class="form__hint">Saving…</p>`
+      : o.err ? `<p class="form__hint">${ic('warning')} <b>That did not save.</b> It still says what it said before. ${b('Try again', { ghost: true })}</p>`
+      : `<p class="form__hint">${ic('good')} ${said}</p>`}`;
+}
+function thisWeekDoc(o) {
+  const gm = o.viewer !== 'player';
+  const atRisk = !!o.atRisk;
+  /* Once the session has started, the RSVP, the nudge, prep and the calendar
+     are no use to anyone, and the first drawing kept all four. */
+  const live = !!o.live;
+  const needs = live ? '' : [
+    `<li>${ic('maybe')}<div class="list__main"><div class="list__title">${esc(N.needs)}</div><div class="list__sub">Nix Tallow (Ines) said maybe</div></div>${gm ? '<button type="button" class="btn btn--sm">Nudge on Discord</button>' : ''}</li>`,
+    gm ? `<li>${ic('edit')}<div class="list__main"><div class="list__title">No title yet</div><div class="list__sub">Ideas from Session ${L.n} are waiting</div></div><button type="button" class="btn btn--sm">Name it</button></li>` : '',
+    gm ? `<li>${ic('prep')}<div class="list__main"><div class="list__title">Prep sheet in progress</div><div class="list__sub">${QB.prep.beats.length} beats · ${QB.prep.generated.length} generated · ${QB.shelf.length} cards on the shelf</div></div><button type="button" class="btn btn--sm">Continue</button></li>` : '',
+  ].join('');
+  const tableCard = o.live
+    ? `<div class="card" style="border-color: var(--live)"><span class="label" style="color: var(--live)">${ic('live')} In progress</span><p style="margin: var(--sp-2) 0 var(--sp-3)">Session ${N.n} is being recorded right now.</p><button type="button" class="btn btn--primary btn--block">${ic('table')} Back to the table</button></div>`
+    : `<div class="card"><span class="label">${ic('table')} The table</span><p style="margin: var(--sp-2) 0 var(--sp-3)">Opens by itself when recording starts. ${gm ? 'Open it early to lay out the shelf.' : 'Open it early to check your notes.'}</p><button type="button" class="btn btn--block">${ic('table')} Open the table</button></div>`;
+  return `<div class="doc">
+    <span class="label">This week</span>
+    <h1>Session ${N.n} <span class="faint" style="font-weight: 400">· no title yet</span></h1>
+    <div class="doc__meta">${live ? `<span class="chip chip--live">${ic('live')} Being played now</span><span>started 8:04 PM CDT</span><span>·</span><span>four at the table</span>`
+      : `<span class="chip chip--on">${ic('good')} Confirmed</span><span>in ${N.inDays} days</span><span>·</span><span>${tally}</span>`}</div>
+    ${atRisk ? `<div class="banner banner--warn" style="margin-top: var(--sp-4)">${ic('warning')}<span class="banner__body"><span class="banner__t">At risk — below the ${gm ? 'quorum you set' : 'minimum the campaign needs'}</span><span class="banner__d">Three have said yes and this campaign needs four. It has not been cancelled; nobody has to do anything yet.</span></span></div>` : ''}
+    <div class="doc__grid">
+      <div>
+        <!-- D17 (owner, 16 September): ONE time, in the reader's own zone,
+             always carrying its abbreviation. Two times side by side made the
+             reader work out which one was theirs, and the wrong guess is the
+             expensive one. The abbreviation stays because it is what tells a
+             traveller their device has moved.
+             Broken deliberately after the date: left to itself the line wraps
+             between the time and the zone, and those two must not be read
+             apart. -->
+        <section class="sec sec--first hero">
+          <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">${esc(o.zoneDate || 'Mon 22 Sep,')}</span> <span style="white-space: nowrap">${esc(o.zoneTime || '8:00 PM')} <span class="faint">${esc(o.zone || QB.campaign.tzLabel)}</span></span></div>
+          <!-- Only when the reader's day differs from the table's. Otherwise
+               there is nothing to reconcile and the line would be noise. -->
+          ${o.zoneShift ? `<div class="hero__alt">${ic('warning')} The table calls this <b>Monday's</b> session — you are ${esc(o.zoneShift)} ahead.</div>` : ''}
+          <div class="row-wrap" style="margin-top: var(--sp-3)">
+            ${gm && !live ? '<button type="button" class="btn btn--sm">Change the time</button>' : ''}
+            <button type="button" class="btn btn--ghost btn--sm">${ic('sessions')} Open the session</button>
+          </div>
+        </section>
+        ${live ? '' : `<section class="sec">
+          <h2>${ic('this-week')} Are you in?</h2>
+          <div class="rsvp" role="group" aria-label="Are you in?">
+            <button type="button" class="btn" aria-pressed="true">${ic('yes')} Yes</button>
+            <button type="button" class="btn" aria-pressed="false">${ic('maybe')} Maybe</button>
+            <button type="button" class="btn" aria-pressed="false">${ic('no')} No</button>
+          </div>
+          <p class="faint" style="margin: var(--sp-2) 0 var(--sp-4)">Saved — you are in. <b>${o.pending ? '5 of 6 have answered' : '6 of 6 have answered'}.</b></p>
+          ${roster({ pending: o.pending })}
+          <p class="faint" style="margin-top: var(--sp-2)">${esc(QB.companion.name)} comes with Wren — ${esc(QB.companion.what)}.</p>
+        </section>`}
+        ${recapSec(o.recap)}
+      </div>
+      <aside class="aside">
+        ${live ? '' : `<div><span class="label">${ic('needs-you')} Still needed</span><ul class="list">${needs}</ul></div>`}
+        ${gm && !live ? `<div class="card"><span class="label">${ic('prep')} Prep this session</span><p class="camp__last" style="margin: var(--sp-2) 0 var(--sp-3)">${esc(QB.prep.want)}</p><button type="button" class="btn btn--primary btn--sm">${ic('prep')} Open the prep sheet</button></div>` : ''}
+        ${tableCard}
+        ${live ? '' : calendarPanel()}
+        <div><span class="label">${ic('recap')} Last time</span><p class="camp__last initial"><b>Session ${L.n} · ${esc(L.title)}.</b> ${esc(QB.sessions[1].line)}</p><button type="button" class="btn btn--ghost btn--sm" style="margin-top: var(--sp-2)">${ic('recap')} Read the recap</button></div>
+        <div><span class="label">${ic('safety')} Table rules &amp; safety</span><p class="faint" style="font-size: var(--step--1); margin: 0 0 var(--sp-2)">Lines and veils this table has agreed. Anything you raise here is anonymous — no name is stored, ever.</p><button type="button" class="btn btn--sm btn--block">${ic('safety')} Flag a concern</button></div>
+        ${aboutCard()}
+      </aside>
+    </div>
+  </div>`;
+}
+/* CA-010..015. Done-ness is read from what the campaign already has, not a
+   stored flag, so there is nothing to migrate. The card goes when all four are
+   done or when it is hidden, and never appears on an archived campaign. */
+function checklist(o) {
+  o = o || {};
+  const tz = o.tz !== false;
+  const row = (done, what, sub, cta) => `<li class="ck__row ${done ? 'ck__row--done' : ''}">${ic(done ? 'good' : 'add')}
+    <div class="ck__what"><div>${esc(what)}</div><div class="faint" style="font-size: var(--step--1)">${esc(sub)}</div></div>
+    ${done ? '<span class="faint" style="font-size: var(--step--1)">Done</span>' : `<button type="button" class="btn btn--sm">${esc(cta)}</button>`}</li>`;
+  return `<section class="sec sec--first">
+      <h2>${ic('good')} Getting this campaign going <span class="faint" style="font-weight: 400; font-size: var(--step-0)">· ${tz ? 3 : 4} left</span></h2>
+      <ul class="ck">
+        ${tz ? row(true, 'Set the campaign’s timezone', 'America/Chicago — so everyone sees the same Monday', 'Set timezone')
+          : row(false, 'Set the campaign’s timezone', 'Until it is set, “Monday” can mean two different days to two people', 'Set timezone')}
+        ${row(false, 'Invite your players', 'A link they can open; nobody needs an account first', 'Get the invite link')}
+        ${row(false, 'Connect Discord', 'Reminders, recaps and the recording bot all go through it', 'Connect Discord')}
+        ${row(false, 'Schedule your first session', 'Pick a time, or let the table vote on three', 'New session')}
+      </ul>
+      <button type="button" class="btn btn--ghost btn--sm" style="margin-top: var(--sp-3)">Hide this</button>
+    </section>`;
+}
+function newCampaignDoc(o) {
+  o = o || {};
+  return `<div class="doc">
+    <span class="label">This week</span>
+    <h1>Nothing scheduled yet</h1>
+    <p class="doc__lead">This campaign is four minutes old. Here is what it needs before it can do anything useful.</p>
+    ${o.hidden ? '' : checklist(o)}
+    <section class="sec${o.hidden ? ' sec--first' : ''}">
+      <h2>${ic('sessions')} Your first session</h2>
+      <!-- It cannot promise a day. Nothing is scheduled, so "before Monday"
+           names a Monday this campaign has never had. -->
+      <p class="muted" style="max-width: 60ch">Nothing is scheduled yet. Once there is a session, this page becomes it —
+        the time, who is coming, and what still needs doing before you play.</p>
+      <button type="button" class="btn btn--primary" style="margin-top: var(--sp-3)">${ic('add')} New session</button>
+    </section>
+    <section class="sec">${aboutCard()}</section>
+  </div>`;
+}
+/* An archived campaign keeps its page. Nothing can be scheduled, so the
+   left column is what happened last rather than what happens next, and the
+   banner above (SH-8) says why and who can bring it back. */
+function archivedWeekDoc() {
+  return `<div class="doc">
+    <span class="label">This week</span>
+    <h1>Nothing this week</h1>
+    <p class="doc__lead">The campaign is put away, so nothing can be scheduled. Everything that happened in it is here to read.</p>
+    <div class="doc__grid">
+      <div>
+        <section class="sec sec--first"><h2>${ic('recap')} The last session</h2>
+          <p class="camp__last initial"><b>Session ${L.n} · ${esc(L.title)}.</b> ${esc(QB.sessions[1].line)}</p>
+          <button type="button" class="btn btn--ghost btn--sm" style="margin-top: var(--sp-2)">${ic('recap')} Read the recap</button></section>
+      </div>
+      <aside class="aside">${aboutCard()}</aside>
+    </div>
+  </div>`;
+}
+SECTIONS.push(`<section class="screen" id="camp1">
+  <div class="screen__head"><span class="sid">CAMP-1</span><h2>This week</h2></div>
+  <p class="screen__cap">The page a campaign is opened on. Design A drew it as screen 2 and it is the only lane 2
+    surface that was drawn at all — but nine of the things on that drawing were catalogued on the session page
+    instead, so this is the first time the page and its feature list agree.</p>
+  <p class="screen__cap">It answers three questions in the order people ask them: <b>when</b>, <b>who is coming</b>,
+    and <b>what still needs doing</b>. The right-hand column is the doing; the left is the reading.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The GM, on a desktop', 'Dana. Prep, the nudge, and naming the session are hers; the rest is everyone’s.',
+      appPage({ viewer: 'gm' }, thisWeekDoc({ viewer: 'gm' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('A player, on a desktop', 'Priya. No prep card, no nudge, no “name it” — and no Settings in the Contents. Everything else is the same page, which is the point.',
+      appPage({ viewer: 'player', wviewer: 'Ossian Vale' }, thisWeekDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>One clock, not two — settled 16 September (D17).</b> <code>IS-003</code> asked for the campaign's timezone
+      and the reader's side by side. Two times makes the reader work out which one is theirs, and the wrong guess is
+      the expensive one. So there is one time, <b>always the reader's own</b>, and it always carries its
+      abbreviation — because the abbreviation is what tells someone their laptop has moved.</p>
+    <p>The one case that still needs saying out loud is when the reader's <i>day</i> differs from the table's. Ines
+      in London sees Tuesday; everyone else calls it Monday's session. That is not a second time, it is a
+      reconciliation, and it appears only when there is something to reconcile.</p>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Most people, most of the time', 'Same zone as the table. Nothing extra to say.',
+      `<div class="panelbed"><div class="hero" style="max-width: 32rem">
+        <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">Mon 22 Sep,</span> <span style="white-space: nowrap">8:00 PM <span class="faint">CDT</span></span></div>
+      </div></div>`)}
+    ${shot('Ines, in London', 'A different day, so the line that reconciles it appears. 8pm Central is 2am the next morning for her.',
+      `<div class="panelbed"><div class="hero" style="max-width: 32rem">
+        <div class="hero__when">${ic('clock')} <span style="white-space: nowrap">Tue 23 Sep,</span> <span style="white-space: nowrap">2:00 AM <span class="faint">BST</span></span></div>
+        <div class="hero__alt">${ic('warning')} The table calls this <b>Monday's</b> session — you are 6 hours ahead.</div>
+      </div></div>`)}
+  </div>
+
+  <div class="ask">
+    <p><b>About the campaign — settled 18 September (D45).</b> Every member reads the campaign's name, system and
+      description on this page, rather than in Settings, which stays the GM's. It is the last thing in the right-hand
+      column in every still here, not the first: it is read once, and a page opened every week should not lead with
+      something read once (D20). On a phone it is the last thing on the page.</p>
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The states it has to survive</h3>
+
+  <p class="screen__cap"><b>Not answering is not the same as saying no</b>, and the roster has to show the
+    difference — otherwise a GM chasing an answer cannot tell who to chase. A "no" is a decision and gets a
+    coloured dot; silence gets a grey disc, grey dot and the words "No answer".</p>
+  <div class="grid grid--pair">
+    ${shot('Everyone has answered', 'Ade is out, Nix is a maybe. Both of those are answers.', `<div class="panelbed">${roster()}</div>`)}
+    ${shot('One person has not', 'Tomás has not opened it. He is not "out" — he is not there yet.', `<div class="panelbed">${roster({ pending: ['Bastian Crowe'] })}</div>`)}
+  </div>
+  <p class="screen__cap"><b>One thing to check in that roster.</b> Every row shows pronouns beside the bold name,
+    and the bold name is the <i>character</i> for the players and the <i>person</i> for Dana, who has no character.
+    So Dana's are hers and the rest are their characters'. That is deliberate — the pronouns follow whichever noun is
+    on the line, and "runs the table" underneath says which kind of noun it is — but it is the one place on this page
+    where the two could be confused, so say if you would rather Dana's row named her differently.</p>
+
+  <p class="screen__cap"><b>Answering</b> is the same control as on the session page, so it says the same things in
+    the same words. Each answer confirms itself in its own words, and a failure says it did not save and shows what
+    was there before, rather than the answer that did not stick.</p>
+  <div class="grid grid--pair">
+    ${shot('Saving', '', docBed(rsvpBlock({ pick: 'maybe', saving: true })))}
+    ${shot('A maybe', '', docBed(rsvpBlock({ pick: 'maybe' })))}
+    ${shot('Out', '', docBed(rsvpBlock({ pick: 'no' })))}
+    ${shot('It did not save', 'Priya pressed Maybe; it still says Yes, because that is what the server has.', docBed(rsvpBlock({ pick: 'yes', err: true })))}
+  </div>
+
+  <div class="grid grid--pair">
+    ${shot('Previously on, when it would not load', 'A retry and no Hide. With nothing to recap — a first session, or a recap still being written — the section is not there at all.',
+      docBed(recapSec('error', true)))}
+    ${shot('About the campaign', 'The same for the GM and a player. The description is the GM’s, written in Settings → General; three lines, then it stops.',
+      docBed(aboutCard()))}
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('A session at risk', 'Three yes, quorum of four. It says nothing has been cancelled and nobody has to act — because the warning exists to prevent a surprise, not to create one.',
+      appPage({ viewer: 'gm' }, thisWeekDoc({ viewer: 'gm', atRisk: true, pending: ['Bastian Crowe'] })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('A brand-new campaign, GM', 'Four minutes old. The checklist is the page, because there is nothing else to be.',
+      appPage({ viewer: 'gm' }, newCampaignDoc()), 'shot--page')}
+  </div>
+  <p class="screen__cap"><b>The checklist, in the states the first drawing skipped.</b> Each item is done when the
+    campaign already has the thing — a timezone, a second member, a Discord channel, a session — so ticking one off is
+    something the GM does elsewhere, not here. The card goes when all four are done, and the page is then the one
+    drawn at the top of this section. <b>Hide this</b> hides it for this campaign on this device; in a private window
+    the browser may not keep that, and the card simply comes back next time, with no error, because nothing was lost.</p>
+  <div class="grid grid--pair">
+    ${shot('The timezone not set yet', 'Four left. The reason to set it is the one that bites: two people meaning different Mondays.',
+      docBed(checklist({ tz: false })))}
+    ${shot('Hidden', 'Nothing scheduled and the checklist put away. The page says what it will become.',
+      docBed(newCampaignDoc({ hidden: true })))}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('An archived campaign', 'No checklist, nothing to answer, nothing to prep. What happened last, what the campaign is, and the banner saying why and who can bring it back.',
+      appPage({ viewer: 'gm', banners: true, show: ['archived'], canRestore: true }, archivedWeekDoc()), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Monday night, mid-session', 'The live bar above, and the page underneath changes its mind about what you are most likely to want: the answer buttons, the nudge, prep and the calendar go, since none of them is any use once the session has started. The first drawing kept all four.',
+      appPage({ viewer: 'gm', live: 'live' }, thisWeekDoc({ viewer: 'gm', live: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">On a phone</h3>
+  <p class="screen__cap">One column, same order. Players check this on a phone far more than on anything else, and
+    the first thing under the fold has to be the RSVP, not the prose.</p>
+  <div class="grid grid--pair">
+    ${shot('A player, on a phone', '',
+      appPage({ viewer: 'player', phone: true, wviewer: 'Ossian Vale' }, thisWeekDoc({ viewer: 'player' })), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ══ CAMP-2 ══════════════════════════════════════════════════════════════ */
+/* The GM's per-row actions, by state. A session being played is ended from
+   its row (CA-146) because a forgotten "in progress" is the commonest thing
+   to tidy here; a played one can be put back (CA-147), in the same words
+   lane 3 uses for the other direction. */
+const ROW_ACTS = {
+  confirmed: ['Prep'], live: ['Back to the table', 'Mark as played'], played: ['Mark as not played'],
+  cancelled: ['Reuse', 'Merge notes', 'Reinstate'], proposed: [], pencilled: [],
+};
+function sessionRows(list, o) {
+  if (!list.length) {
+    return `<p class="muted" style="padding: var(--sp-5) 0; max-width: 56ch">${esc(o.empty)}</p>`;
+  }
+  return `<ul class="slist">${list.map(s => {
+    const cls = s.state === 'cancelled' ? 'slist--x' : s.state === 'confirmed' || s.state === 'live' ? 'slist--up' : '';
+    const title = s.title ? esc(s.title) : `Session ${s.n} <span class="faint" style="font-weight: 400">· no title yet</span>`;
+    /* CA-144: a status that is neither "confirmed" nor "played" gets a word,
+       because the row's line cannot say it alone. */
+    const tag = s.state === 'live' ? `<span class="chip chip--live">${ic('live')} Being played now</span>`
+      : s.state === 'proposed' ? `<span class="chip">${ic('vote')} Voting</span>`
+      : s.state === 'pencilled' ? `<span class="chip">${ic('maybe')} Pencilled in</span>` : '';
+    const line = s.state === 'cancelled'
+      ? `<div class="slist__line faint">${ic('no')} Cancelled — Dana was ill</div>`
+      : s.state === 'confirmed'
+        ? `<div class="slist__line faint">${tally}</div>`
+        : `<div class="slist__line${s.state === 'played' ? '' : ' faint'}">${esc(s.line || '')}</div>`;
+    const names = o.gm ? ROW_ACTS[s.state] || [] : [];
+    const acts = names.length ? `<div class="row-wrap" style="margin-top: var(--sp-2)">${
+      names.map(a => `<button type="button" class="btn btn--ghost btn--sm" style="padding: 0 .4rem 0 0">${esc(a)}</button>`).join('')}</div>` : '';
+    return `<li class="${cls}"><span class="slist__n">S${s.n}</span><div><div class="slist__title">${title}${tag}</div>${line}${acts}</div><span class="slist__when">${esc(s.when)}</span></li>`;
+  }).join('')}</ul>`;
+}
+/* A busier fortnight than the fixture has: Monday's session under way, the
+   next one out to a vote, and one after that pencilled in (D50). */
+const BUSY = [
+  { n: 14, title: null, when: 'Mon 22 Sep', state: 'live', line: 'Recording · 1:42 in' },
+  { n: 15, title: null, when: '3 times', state: 'proposed', line: '4 of 6 have voted · Tue 30 Sep is ahead' },
+  { n: 16, title: null, when: 'Mon 20 Oct?', state: 'pencilled', line: '3 soft yeses so far · nobody is asked to commit' },
+];
+function sessionsDoc(o) {
+  const gm = o.viewer !== 'player';
+  const tab = o.tab || 'upcoming';
+  const up = o.list || upcoming;
+  const lists = {
+    upcoming: [up, gm ? 'Nothing scheduled. Make one, or let the table vote on a few times.' : 'Nothing scheduled yet. Dana will put the next one up.'],
+    completed: [played, gm ? 'No sessions played yet. Once one is marked as played, its recap turns up here.' : 'No sessions played yet — the recaps turn up here afterwards.'],
+    cancelled: [cancelled, 'Nothing has been cancelled.'],
+  };
+  /* The counts have to agree with the list under them. An empty Completed tab
+     is a new campaign, so nothing has been cancelled in it either. */
+  const cnt = { upcoming: up.length, completed: played.length, cancelled: cancelled.length };
+  if (o.emptyList) {
+    cnt[tab] = 0;
+    if (tab === 'completed') cnt.cancelled = 0;
+  }
+  const lead = cnt.completed ? `${cnt.completed} played, ${cnt.cancelled} cancelled, ${cnt.upcoming} coming up.`
+    : cnt.upcoming ? `Nothing played yet. ${cnt.upcoming} coming up.` : 'Nothing yet.';
+  const tabs = [['upcoming', 'Upcoming'], ['completed', 'Completed']].concat(gm ? [['cancelled', 'Cancelled']] : []);
+  const [list, empty] = lists[tab];
+  const body = o.emptyList ? `<p class="muted" style="padding: var(--sp-5) 0; max-width: 56ch">${esc(empty)}</p>`
+    : o.noMatch ? `<p class="muted" style="padding: var(--sp-5) 0; max-width: 56ch">No sessions match “${esc(o.q)}”. <button type="button" class="linkish">Clear the filter</button></p>`
+    : sessionRows(o.rows ? list.slice(-o.rows) : list, { gm, empty });
+  const more = !o.emptyList && !o.noMatch && tab === 'completed'
+    ? (o.loadingMore ? `<button type="button" class="btn btn--sm" style="margin-top: var(--sp-4)" disabled>Loading…</button>`
+      : `<button type="button" class="btn btn--sm" style="margin-top: var(--sp-4)">Load more (10 of ${played.length})</button>`) : '';
+  return `<div class="doc">
+    ${o.rows ? '' : `<span class="label">Sessions</span>
+    <div class="spread" style="align-items: flex-start; flex-wrap: wrap">
+      <h1>Sessions</h1>
+      ${gm ? `<button type="button" class="btn btn--primary btn--sm">${ic('add')} New session</button>` : ''}
+    </div>
+    <p class="doc__lead">${lead}</p>
+    <div class="tabs" role="tablist" style="margin-top: var(--sp-5)">
+      ${tabs.map(([k, l]) => `<button type="button" class="tabs__btn" role="tab" aria-selected="${k === tab}">${esc(l)} <span class="tabs__n">${cnt[k]}</span></button>`).join('')}
+    </div>
+    ${o.filter !== false ? `<div class="row-wrap" style="margin-bottom: var(--sp-4)">
+      <input class="field" style="max-width: 20rem" type="search" placeholder="Filter ${list.length} ${list.length === 1 ? 'session' : 'sessions'}" value="${esc(o.q || '')}">
+    </div>` : ''}`}
+    ${body}
+    ${more}
+  </div>`;
+}
+/* CA-194, CA-195, CA-197. The caution about replacing is a hint in bold, not
+   an error: it is true before anything has gone wrong, and the error state
+   needs to look different from it. */
+function mergeModal(st) {
+  st = st || 'ready';
+  const busy = st === 'saving';
+  const note = st === 'loading'
+    ? `<p class="faint" style="margin: 0; padding: var(--sp-4) 0">Loading note…</p>`
+    : `<textarea class="field"${busy ? ' disabled' : ''}>Nobody could make Monday. Carried the Kettlebridge thread to the next one — the assayer is still waiting.</textarea>`;
+  const opts = `<option>Session 10 — Nobody's Bridge (completed)</option><option>Session 14 (confirmed)</option>`;
+  const sel = `<select class="field" id="mgt-${st}"${busy || st === 'loading' ? ' disabled' : ''}>${st === 'choose' ? '<option>Choose a session</option>' : ''}${opts}</select>`;
+  const msg = st === 'error' ? `<p class="form__err">${ic('warning')} The notes did not move. Nothing was changed — try again.</p>`
+    : st === 'choose' || st === 'loading' ? ''
+    : `<p class="form__hint" style="margin: 0">${ic('warning')} <b>This replaces Session 10's existing note.</b> It is not added to it.</p>`;
+  const go = busy ? b('Moving…', { primary: true, disabled: true })
+    : b('Move the notes', { primary: true, disabled: st === 'loading' || st === 'choose' });
+  return modal('Move Session 9’s notes', `<p class="faint" style="margin: 0">“A Civil Matter”, cancelled on 14 July. Its public note is below.</p>
+    ${note}
+    <div class="form__row"><label class="form__lab" for="mgt-${st}">Move it into</label>${sel}</div>
+    ${msg}`, b('Cancel', { disabled: busy }) + go);
+}
+SECTIONS.push(`<section class="screen" id="camp2">
+  <div class="screen__head"><span class="sid">CAMP-2</span><h2>The sessions list</h2></div>
+  <p class="screen__cap">Every session the campaign has had or will have, in three tabs. The Cancelled tab is the
+    GM's alone — it is a list of evenings that did not happen, and it is a maintenance view, not a history.</p>
+
+  <div class="found">
+    <p><b>Lane 1 created a second search box and nobody noticed.</b> The app-bar search we settled last week
+      (<code>IS-298</code>) covers "sessions, people, wiki and rules". This page had its own <b>Session Search</b>
+      panel. #593's rule, which we have been holding to all the way through, is <i>one box, results tagged by kind</i>.</p>
+    <p>And that panel was not redundant: it held <code>CA-094</code>, the <b>GM-only "Include transcripts" toggle</b>,
+      the only transcript search that exists anywhere in the product. Deleting the panel carelessly would have taken
+      that with it.</p>
+    <p><b>Settled 16 September (D16): the filter wins.</b> This page keeps a <i>filter</i> — narrowing the list you
+      are already looking at, which is a different act from searching a campaign — and transcript search moves into
+      the app-bar box as a switch. Drawn immediately below, because a capability that moves has to be shown arriving
+      somewhere.</p>
+  </div>
+
+  <h3>Where transcript search went</h3>
+  <p class="screen__cap">A switch on the one search, not a second box. Off by default: most searches are for a name,
+    and reading a hundred hours of speech is slower and noisier. It is absent entirely for a player — there is
+    nothing behind it they are allowed to have, and the server is what enforces that, not the switch. The match is
+    marked in each result, and a played session's line starts with the day it was played.</p>
+  <div class="grid grid--pair">
+    ${shot('The GM searches “tide”, switch off', 'Summaries, people, wiki, rules — the ordinary search.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', transcripts: 'off' })}</div>`)}
+    ${shot('The same search, switch on', 'What people said, added to what was written. Marked “Spoken”, and marked GM only — a player would get neither.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', transcripts: 'on' })}</div>`)}
+    ${shot('A player searches “tide”', 'No switch at all. There is nothing to offer them.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', viewer: 'player', transcripts: 'on' })}</div>`)}
+    ${shot('“black water” — said, never written down', 'The case that justifies keeping the capability: a phrase nobody summarised. With the switch off there is nothing to find.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'black water', transcripts: 'on' })}</div>`)}
+  </div>
+  <p class="screen__cap">And the four ways it can come back with nothing, which the old panel had and the first drawing
+    did not show.</p>
+  <div class="grid grid--pair">
+    ${shot('One letter', 'It waits for a second. The old panel disabled its button instead; there is no button now.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 't' })}</div>`)}
+    ${shot('Searching', '', `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', state: 'loading' })}</div>`)}
+    ${shot('Nothing found', 'It names the campaign, the useful part of that sentence.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'kraken', transcripts: 'off' })}</div>`)}
+    ${shot('Search is not answering', 'The shared failure pattern: what happened and a way to try again.',
+      `<div class="panelbed panelbed--full">${window.QBS.searchPanel({ q: 'tide', state: 'error' })}</div>`)}
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('Upcoming · the GM', 'One session, and the per-row way into its prep.',
+      appPage({ viewer: 'gm', active: 'sessions', where: 'Sessions' }, sessionsDoc({ viewer: 'gm', tab: 'upcoming' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Upcoming · the GM, on a busier Monday night', 'Every status a row can have that is not confirmed, played or cancelled: one being played now, one out to a vote, one pencilled in. The session being played is ended from here — a forgotten “in progress” is the commonest thing to tidy on this page — with the same confirmation lane 3 draws.',
+      appPage({ viewer: 'gm', active: 'sessions', where: 'Sessions', live: 'live' }, sessionsDoc({ viewer: 'gm', tab: 'upcoming', list: BUSY })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Completed · a player', 'No filter checkbox, no per-row GM actions, and the recap line is the point of every row.',
+      appPage({ viewer: 'player', active: 'sessions', where: 'Sessions', wviewer: 'Ossian Vale' }, sessionsDoc({ viewer: 'player', tab: 'completed' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Completed · the GM', 'Each row can be put back to not played: the same words as lane 3’s “Mark as played”, the other way round.',
+      appPage({ viewer: 'gm', active: 'sessions', where: 'Sessions' }, sessionsDoc({ viewer: 'gm', tab: 'completed' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Cancelled · the GM only', 'Reuse takes the title and description into a new session; Merge notes moves what was written into another one.',
+      appPage({ viewer: 'gm', active: 'sessions', where: 'Sessions' }, sessionsDoc({ viewer: 'gm', tab: 'cancelled' })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Marking a played session as not played', 'D12’s middle tier: it says what moves and what stays.',
+      modal('Mark Session 13 as not played?', `<p style="margin: 0">It moves back to Upcoming. Its recap, transcript and notes stay exactly as they are.</p>`,
+        b('Keep it played') + b('Mark as not played', { primary: true })))}
+    ${shot('Loading more', 'The button says what it is doing and cannot be pressed twice.',
+      docBed(sessionsDoc({ viewer: 'player', tab: 'completed', rows: 2, loadingMore: true })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Empty, and the ways of saying so</h3>
+  <p class="screen__cap">The wording differs by who is reading and by tab. A GM's empty list is a thing to fix; a
+    player's is a thing to be told about. The counts in the tabs agree with the list under them.</p>
+  <div class="grid grid--pair">
+    ${shot('Nothing upcoming · the GM', '', `<div class="panelbed">${sessionsDoc({ viewer: 'gm', tab: 'upcoming', emptyList: true, filter: false })}</div>`)}
+    ${shot('Nothing upcoming · a player', '', `<div class="panelbed">${sessionsDoc({ viewer: 'player', tab: 'upcoming', emptyList: true, filter: false })}</div>`)}
+    ${shot('Nothing played yet · the GM', 'A new campaign, one session booked.', `<div class="panelbed">${sessionsDoc({ viewer: 'gm', tab: 'completed', emptyList: true, filter: false })}</div>`)}
+    ${shot('Nothing played yet · a player', '', `<div class="panelbed">${sessionsDoc({ viewer: 'player', tab: 'completed', emptyList: true, filter: false })}</div>`)}
+    ${shot('Nothing cancelled · the GM', 'The only one of the three the GM alone ever sees.', `<div class="panelbed">${sessionsDoc({ viewer: 'gm', tab: 'cancelled', emptyList: true, filter: false })}</div>`)}
+    ${shot('A filter that matches nothing', 'Different from an empty tab: the sessions are there, the words are not in them.', `<div class="panelbed">${sessionsDoc({ viewer: 'gm', tab: 'completed', q: 'kraken', noMatch: true })}</div>`)}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Merging a cancelled session's notes</h3>
+  <p class="screen__cap">The one modal this page opens, in each of its states.</p>
+  <div class="grid grid--pair">
+    ${shot('Merge notes', 'It says “replaces”, because it does. Today it silently overwrites whatever the target already had.', mergeModal('ready'))}
+    ${shot('Fetching the note', 'Nothing to move yet, so Move is off.', mergeModal('loading'))}
+    ${shot('Nowhere chosen', 'Move stays off until there is a session to move into and something to move.', mergeModal('choose'))}
+    ${shot('Moving', '', mergeModal('saving'))}
+    ${shot('It did not move', 'And says that nothing changed, which is the thing a GM needs to know before trying again.', mergeModal('error'))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">On a phone</h3>
+  <p class="screen__cap">One column: the number, the title, the line, and the date tucked to the right. The GM's row
+    actions stay on the row, because on a phone there is no hover to reveal them.</p>
+  <div class="grid grid--pair">
+    ${shot('Completed · a player, on a phone', '',
+      appPage({ viewer: 'player', phone: true, active: 'sessions', where: 'Sessions', wviewer: 'Ossian Vale' }, sessionsDoc({ viewer: 'player', tab: 'completed' })), 'shot--phone shot--page')}
+    ${shot('Upcoming · the GM, on a phone, Monday night', '',
+      appPage({ viewer: 'gm', phone: true, active: 'sessions', where: 'Sessions', live: 'live' }, sessionsDoc({ viewer: 'gm', tab: 'upcoming', list: BUSY })), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ══ CAMP-3 ══════════════════════════════════════════════════════════════ */
+const CHIPS = ['The Coast Road', 'What the Surveyors Want', 'Ninety Miles of Fog', 'A Bell, Slowly Rung'];
+const CHIP_D = [
+  'The fog road north, and a bell somewhere ahead of them.',
+  'Odile Marsh comes back with questions about the ledger.',
+  'Nothing on the road for three days, and then something.',
+  'Whoever is ringing the bell has been waiting for them.',
+];
+/* CA-126..128, SE-012. Regenerate shows "Requesting…" while it asks, then the
+   hint says the new ideas are being written; a failure to ask replaces the
+   hint and leaves the old ideas where they were. Each chip carries its
+   description, shown on hover and focus. */
+function suggestions(state) {
+  if (state === 'error') {
+    return `<div class="form__hint">${ic('warning')} Couldn't fetch title ideas. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Try again</button></div>`;
+  }
+  if (state === 'busy') {
+    return `<div class="form__hint">Generating… check back in a moment. <button type="button" class="btn btn--ghost btn--sm" style="padding: 0">Refresh</button></div>`;
+  }
+  const chips = CHIPS.map((c, i) => `<button type="button" class="chip chip--btn" title="${esc(CHIP_D[i])}"${state === 'tip' && i === 0 ? ' aria-describedby="tip1"' : ''}>${esc(c)}</button>`).join('');
+  const regen = state === 'requesting' ? b('Requesting…', { ghost: true, disabled: true }) : '<button type="button" class="btn btn--ghost btn--sm">↻ Regenerate</button>';
+  const tip = state === 'tip' ? `<div class="tipbub" id="tip1" role="tooltip"><b>${esc(CHIPS[0])}</b> — ${esc(CHIP_D[0])}</div>` : '';
+  const hint = state === 'regenError'
+    ? `<div class="form__err">${ic('warning')} The model did not answer, so these are still the ideas you had.</div>`
+    : `<div class="form__hint">From Session ${L.n}&#39;s recap. Pick one to use it.</div>`;
+  return `<div class="row-wrap">${chips}${regen}</div>${tip}${hint}`;
+}
+/* CA-214, CA-215: the structured picker. A day, then hour, minute and AM/PM.
+   The minute offers quarter hours; a time already set off the quarter is KEPT
+   and said so under the row, rather than silently snapped the moment the form
+   opens — which is what today's picker does. */
+const dtp = (t, id) => `<span class="dtp">
+    <input class="field dtp__day" value="${esc(t[0])}" aria-label="Day"${id ? ` id="${id}"` : ''}>
+    <select class="field dtp__t" aria-label="Hour"><option>${t[1]}</option></select>
+    <select class="field dtp__t" aria-label="Minute"><option>${t[2]}</option></select>
+    <select class="field dtp__t" aria-label="AM or PM"><option>${t[3]}</option></select></span>`;
+/* Remove appears on every row once there are more than two, not only on the
+   rows after the second — with three options a GM may want rid of the first
+   one, and a control that only ever removes from the end is a puzzle. Two is
+   the floor, so at two there is nothing to remove. */
+const slot = (n, t, warnTxt, total, hint) => `<div class="slot"><span class="slot__n">${n}</span>
+    ${dtp(t)}
+    ${warnTxt ? `<span class="slot__warn">${ic('warning')} ${esc(warnTxt)}</span>` : ''}
+    ${total > 2 ? '<button type="button" class="btn btn--ghost btn--sm">Remove</button>' : ''}
+    ${hint ? `<span class="form__hint slot__hint">${hint}</span>` : ''}</div>`;
+function whenRow(o, mode) {
+  /* CA-132: a campaign with no timezone falls back to the device's, and says
+     so in the label, because "Monday 8pm" then means the GM's Monday. */
+  const zone = o.noTz
+    ? `<span class="slot__warn" style="font-weight: 400">${ic('warning')} your device’s timezone, America/Chicago — the campaign has none yet</span>`
+    : `<span class="faint" style="font-weight: 400">· ${esc(QB.campaign.tz)}, the campaign's own clock</span>`;
+  const T = ['Mon 22 Sep', '8', ':00', 'PM'];
+  const slots = mode === 'vote'
+    ? slot(1, T, '', 3) + slot(2, ['Tue 23 Sep', '8', ':00', 'PM'], '2 unavailable — Ade, Ines', 3) + slot(3, ['Thu 25 Sep', '7', ':30', 'PM'], '1 unavailable — Tomás', 3)
+    : o.offGrid ? slot(1, ['Mon 22 Sep', '8', ':07', 'PM'], '', 1, 'Kept at 8:07 — it was set before the picker offered quarter hours. Choose another minute to change it.')
+    : slot(1, T, '', 1, mode === 'series' ? 'The first one. The rest follow every other Monday.' : '');
+  return `<div class="form__row">
+      <span class="form__lab">${mode === 'vote' ? 'The times they choose between' : 'When'} ${zone}</span>
+      <div class="slots">${slots}</div>
+      ${mode === 'vote' ? `<button type="button" class="btn btn--ghost btn--sm" style="justify-self: start; padding: 0">+ Add another time (up to 5)</button>
+        <div class="form__hint">The warnings come from the standing availability people set on their profile. They are a nudge, not a block.</div>` : ''}
+      ${o.noTz ? `<div class="form__hint"><button type="button" class="linkish">Set the campaign’s timezone</button> so that a Monday is the same day to everyone.</div>` : ''}
+    </div>`;
+}
+/* CA-141, CA-142: the foot is the only part that changes, so it is drawn on
+   its own (lane 1b's lesson). */
+function formFoot(o, mode) {
+  return `${o.err ? `<p class="form__err">${ic('warning')} ${esc(o.err)}</p>` : ''}
+      <div class="form__acts">
+        ${o.busy ? `<button type="button" class="btn btn--primary" disabled>${o.editing ? 'Saving…' : 'Creating…'}</button>`
+          : `<button type="button" class="btn btn--primary">${o.editing ? 'Save' : mode === 'series' ? 'Create the series' : 'Create the session'}</button>`}
+        <button type="button" class="btn"${o.busy ? ' disabled' : ''}>Cancel</button>
+      </div>`;
+}
+/* SE-011, SE-012: editing is the same form cut down to what it edits. The
+   time is not here — moving a session tells people, so it has its own
+   control on the session page (lane 3's "Moving it"). */
+function editFormDoc(o) {
+  return `<div class="doc">
+    <span class="label">Sessions · Session ${N.n}</span>
+    <h1>Edit Session ${N.n}</h1>
+    <p class="doc__lead">The title and what it is about. Moving it has its own control on the session page, because moving it tells people.</p>
+    <form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
+      <div class="form__row">
+        <label class="form__lab" for="t${o.idp}">Title</label>
+        <input class="field" id="t${o.idp}" placeholder="Leave it blank and name it afterwards" value="${esc(o.title || '')}">
+        ${suggestions(o.sug)}
+      </div>
+      <div class="form__row">
+        <label class="form__lab" for="d${o.idp}">What it is about <span class="faint" style="font-weight: 400">· optional, and the players see it</span></label>
+        <textarea class="field" id="d${o.idp}">${esc(o.desc || '')}</textarea>
+      </div>
+      <div class="form__two"><div class="form__row"><label class="form__lab" for="s${o.idp}">In the story, from</label><input class="field" id="s${o.idp}" value="4th of Harvestmoon"></div>
+        <div class="form__row"><label class="form__lab" for="u${o.idp}">To <span class="faint" style="font-weight: 400">· optional</span></label><input class="field" id="u${o.idp}" placeholder="the same day"></div></div>
+      ${formFoot({ editing: true, busy: o.busy }, 'direct')}
+    </form>
+  </div>`;
+}
+function sessionFormDoc(o) {
+  if (o.editing) return editFormDoc(o);
+  const mode = o.mode || 'vote';
+  const modeBtn = (k, l) => `<button type="button" class="btn btn--sm" aria-pressed="${mode === k}">${esc(l)}</button>`;
+  return `<div class="doc">
+    <span class="label">Sessions · New</span>
+    <h1>A new session</h1>
+    <p class="doc__lead">Pick a time yourself, or put two to five up and let the table choose.</p>
+    ${o.reuse ? `<p class="faint" style="margin: var(--sp-3) 0 0">${ic('recap')} From Session 9, cancelled on 14 July: its title and what it was about. The time is yours to pick again.</p>` : ''}
+    <form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
+      <div class="form__row">
+        <label class="form__lab" for="t${o.idp}">${mode === 'series' ? 'Title template' : 'Title'}</label>
+        <input class="field" id="t${o.idp}" placeholder="Leave it blank and name it afterwards" value="${esc(o.title || '')}">
+        ${suggestions(o.sug)}
+      </div>
+      ${mode === 'series' ? '' : `<div class="form__row">
+        <label class="form__lab" for="d${o.idp}">What it is about <span class="faint" style="font-weight: 400">· optional, and the players see it</span></label>
+        <textarea class="field" id="d${o.idp}">${esc(o.desc || '')}</textarea>
+      </div>`}
+      <div class="form__row">
+        <span class="form__lab">How the time gets picked</span>
+        <div class="row-wrap pick">${modeBtn('vote', 'Let them vote')}${modeBtn('direct', 'I know the time')}${modeBtn('tentative', 'Pencil it in')}</div>
+        <!-- The vote's line follows the campaign's auto-close setting (CA-062,
+             Settings → General). This campaign leaves it blank, so the vote
+             stays open until the GM confirms a time. -->
+        <div class="form__hint">${mode === 'vote' ? 'Two to five options. Everyone picks what works, and the vote stays open until you confirm one.'
+          : mode === 'direct' || mode === 'series' ? 'Confirmed straight away. Everyone is asked whether they are in.'
+          : 'A time with a question mark on it. People can give a soft answer, nobody is asked to commit, and it goes in nobody’s calendar.'}</div>
+      </div>
+      ${mode === 'direct' || mode === 'series' ? `<div class="tog" style="border-top: 0">
+        <div class="tog__body"><b>Make this a recurring series</b><span class="form__hint">Every other Monday, forever, until you stop it. Sessions appear on their own.</span></div>
+        <button type="button" class="tog__sw" aria-pressed="${mode === 'series'}" aria-label="Make this a recurring series"></button>
+      </div>` : ''}
+      ${mode === 'series' ? `<div class="form__two">
+        <div class="form__row"><label class="form__lab" for="c${o.idp}">How often</label><select class="field" id="c${o.idp}"><option>Every other week</option><option>Every week</option><option>Every month</option></select></div>
+        <div class="form__row"><label class="form__lab" for="w${o.idp}">Which day</label><select class="field" id="w${o.idp}"><option>Monday</option><option>Tuesday</option></select></div>
+      </div>` : ''}
+      ${whenRow(o, mode)}
+      ${formFoot(o, mode)}
+    </form>
+  </div>`;
+}
+const footBed = inner => docBed(`<div class="form" style="max-width: none">${inner}</div>`);
+SECTIONS.push(`<section class="screen" id="camp3">
+  <div class="screen__head"><span class="sid">CAMP-3</span><h2>Making a session</h2></div>
+  <p class="screen__cap">The GM's form. Nineteen rows, and the only one of the four core screens that is purely
+    about doing rather than reading — so it is a document with a form in it, not a panel bolted to a page.</p>
+  <p class="screen__cap">The three scheduling modes are named by what the GM is actually deciding, rather than by the
+    mechanism: <b>let them vote</b>, <b>I know the time</b>, <b>pencil it in</b>. "Vote / Direct / Tentative" are the
+    words the code uses, and nobody has to learn them.</p>
+
+  <div class="grid grid--wide">
+    ${shot('Letting the table vote', 'Three options, with a quiet warning on the two that clash with someone’s standing availability. Each time is a day and three small choices, not a box to type a time into.',
+      appPage({ viewer: 'gm', active: 'sessions', where: 'Sessions' }, sessionFormDoc({ mode: 'vote', idp: 'a' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('A recurring series', 'Ticking the switch reveals the cadence fields and turns Title into Title template. The description goes: a template cannot describe fifty different evenings.',
+      appPage({ viewer: 'gm', active: 'sessions', where: 'Sessions' }, sessionFormDoc({ mode: 'series', idp: 'b', title: 'The Amberwake Accord — Session {n}' })), 'shot--page')}
+  </div>
+
+  <div class="found"><p><b>A trap worth keeping out of the rebuild.</b> Today, switching the scheduling mode away
+    from "I know the time" <i>silently clears</i> the recurring-series flag — the GM sets up a series, changes their
+    mind about one thing, and loses the series without being told. The switch above is drawn where it belongs, inside
+    the mode it applies to, so there is nothing to silently clear.</p></div>
+
+  <h3 style="margin-top: var(--sp-6)">The other ways into the form</h3>
+  <p class="screen__cap">Plain "I know the time", with the series switch off; and <b>Reuse</b> from a cancelled
+    session, which arrives with that session's title and description filled in and says where they came from. New
+    session opens this as a page of its own, so there is no "+ New session / Cancel" toggle on the list any more:
+    Cancel here is the way back.</p>
+  <div class="grid grid--pair">
+    ${shot('I know the time', 'Confirmed as soon as it is made.', docBed(sessionFormDoc({ mode: 'direct', idp: 'd' })))}
+    ${shot('Reused from a cancelled session', '', docBed(sessionFormDoc({ mode: 'direct', idp: 'e', reuse: true, title: 'A Civil Matter',
+      desc: 'The assayer wants a word about the ledger, and a magistrate wants a word with the assayer.' })))}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Editing Session 14', 'Reached from the session page’s Manage menu. The same title ideas as a new session — lane 3’s drawing of this form left them out.',
+      docBed(sessionFormDoc({ editing: true, idp: 'f', desc: 'The fog road north. Somebody is ringing a bell.' })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The title suggestions, in each of their states</h3>
+  <p class="screen__cap">Generated from the last session's recap. They are chips because they are disposable — a
+    dropdown implies one of them is correct. Each carries a line about what it would be, on hover and on focus;
+    picking one fills in the title, and the description too when that is still empty.</p>
+  <div class="grid grid--pair">
+    ${shot('Ideas ready', '', `<div class="panelbed"><div class="form" style="max-width: none">${suggestions()}</div></div>`)}
+    ${shot('Hovering an idea', 'What it would be about, so a title is not picked blind.', `<div class="panelbed"><div class="form" style="max-width: none">${suggestions('tip')}</div></div>`)}
+    ${shot('Asking for new ones', 'The moment Regenerate is pressed.', `<div class="panelbed"><div class="form" style="max-width: none">${suggestions('requesting')}</div></div>`)}
+    ${shot('Being generated', 'It does not block the form. A title is the one field here that does not matter yet.', `<div class="panelbed"><div class="form" style="max-width: none">${suggestions('busy')}</div></div>`)}
+    ${shot('Asking failed', 'The old ideas stay put and the line under them says why.', `<div class="panelbed"><div class="form" style="max-width: none">${suggestions('regenError')}</div></div>`)}
+    ${shot('The LLM is not answering', 'The shared failure pattern: what happened, and a way to try again. A player never sees this state at all.', `<div class="panelbed"><div class="form" style="max-width: none">${suggestions('error')}</div></div>`)}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The time, when it is not straightforward</h3>
+  <div class="grid grid--pair">
+    ${shot('The campaign has no timezone yet', 'The times fall back to the GM’s own device, and the label says so — with the fix one click away, since this is a form and not a page anyone reads every week.',
+      footBed(whenRow({ noTz: true }, 'direct')))}
+    ${shot('A time set before the picker', 'Today’s picker quietly moves 8:07 to 8:00 the moment the form opens. This one keeps it and says why the minute looks odd.',
+      footBed(whenRow({ offGrid: true }, 'direct')))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Submitting</h3>
+  <div class="grid grid--pair">
+    ${shot('Creating', 'Both buttons off, so it cannot be made twice.', footBed(formFoot({ busy: true }, 'vote')))}
+    ${shot('Saving an edit', '', footBed(formFoot({ editing: true, busy: true })))}
+    ${shot('It was not created', '', footBed(formFoot({ err: 'The session was not created — the server did not answer. Nothing was saved, so it is safe to try again.' }, 'vote')))}
+    ${shot('Fewer than two times', 'The same words when a session goes back to voting from its own page.', footBed(formFoot({ err: 'Offer at least two times, or choose “I know the time”.' }, 'vote')))}
+  </div>
+
+  <div class="grid grid--pair">
+    ${shot('Pencilled in, on a phone', 'A time with a question mark on it. On a phone the picker wraps onto two lines rather than squeezing.',
+      appPage({ viewer: 'gm', phone: true, active: 'sessions', where: 'Sessions' }, sessionFormDoc({ mode: 'tentative', idp: 'c' })), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ══ CAMP-8 ══════════════════════════════════════════════════════════════ */
+/* Foundry (IS-272..275): what the campaign's Foundry server returned for each
+   character, looked up by name. One of each state, so a single still shows
+   them all. */
+const FVTT = {
+  'Ossian Vale': { stats: 'AC 24 · HP 78 · Perception +14', sync: '2 hours ago' },
+  'Wren Halloway': { stats: 'AC 21 · HP 71 · Perception +15', sync: '9 days ago', stale: true },
+  'Bastian Crowe': { syncing: true },
+  'Nix Tallow': { stats: 'AC 23 · HP 76 · Perception +12', sync: '2 hours ago' },
+  'Sister Quill': { missing: true },
+};
+const SHEET = { 'Ossian Vale': 1, 'Wren Halloway': 1, 'Nix Tallow': 1 };
+const NO_WIKI = ['Sister Quill', 'Hessa Dunn'];
+function charLine(c, o, canEdit, multi) {
+  /* CA-037: the name links to the character's wiki page when there is one. */
+  const name = NO_WIKI.indexOf(c.name) === -1
+    ? `<a class="char__name char__name--link" href="#">${esc(c.name)}</a>`
+    : `<span class="char__name">${esc(c.name)}</span>`;
+  const f = o.fvtt && c.active !== false ? FVTT[c.name] : null;
+  /* In a Foundry campaign the sheet IS the Foundry actor, so the typed link
+     gives way to the deep link (IS-273); elsewhere the player's own link. */
+  const sheet = !o.fvtt && SHEET[c.name] && c.active !== false ? '<a class="char__sheet" href="#">Sheet ↗</a>' : '';
+  const fl = !f ? ''
+    : f.missing ? `<span class="char__fvtt char__fvtt--warn">${ic('warning')} No actor called “${esc(c.name)}” in Foundry. The names have to match.${o.gm ? b('Try again', { ghost: true }) : ''}</span>`
+    : f.syncing ? '<span class="char__fvtt">Fetching from Foundry…</span>'
+    : `<span class="char__fvtt"><span class="char__stats">${esc(f.stats)}</span><a href="#">Open in Foundry ↗</a><span class="${f.stale ? 'char__stale' : 'faint'}">Synced ${esc(f.sync)}</span>${o.gm ? b('Refresh', { ghost: true }) : ''}</span>`;
+  return `<div class="char ${c.active === false ? 'char--off' : ''}">
+        ${name}
+        ${c.active === false ? '<span class="chip">Past character</span>' : multi ? '<span class="chip chip--on">Playing now</span>' : ''}
+        <span class="char__meta">${esc(c.pron)} · ${esc(c.cls)}${c.aka ? ` · also heard as ${esc(c.aka)}` : ''}</span>
+        ${sheet}
+        ${canEdit && o.editing !== c.name ? `<span class="char__acts">${c.active === false ? '<button type="button" class="btn btn--ghost btn--sm">Play this one</button>' : ''}<button type="button" class="btn btn--ghost btn--sm">Edit</button></span>` : ''}
+        ${fl}
+      </div>`;
+}
+/* CA-043..046, IS-276. The sheet link and notes are the player's own: a GM
+   editing someone else's character gets the wiki-page choice instead, and is
+   told whose the missing fields are rather than left to wonder. */
+function charForm(c, o) {
+  const id = o.formId || 'x';
+  return `<div class="mem__form"><form class="form" onsubmit="return false">
+      <div class="form__two">
+        <div class="form__row"><label class="form__lab" for="cn${id}">Character’s name</label><input class="field" id="cn${id}" value="${esc(c.name)}"></div>
+        <div class="form__row"><label class="form__lab" for="cp${id}">The character’s pronouns</label><input class="field" id="cp${id}" value="${esc(c.pron)}"></div>
+      </div>
+      <div class="form__row"><label class="form__lab" for="ca${id}">Also heard as</label><input class="field" id="ca${id}" value="${esc(c.aka || '')}">
+        <div class="form__hint">Other names people use for ${esc(c.name.split(' ')[0])} at the table, separated by commas. The transcript counts them as ${esc(c.name.split(' ')[0])}, rather than as somebody new.</div></div>
+      ${o.own ? `<div class="form__row"><label class="form__lab" for="cs${id}">Character sheet <span class="faint" style="font-weight: 400">· a link, optional</span></label><input class="field" id="cs${id}" value="https://sheets.example/ossian-vale">
+          <div class="form__hint">Everyone at the table can follow it from this page.</div></div>
+        <div class="form__row"><label class="form__lab" for="co${id}">Notes <span class="faint" style="font-weight: 400">· optional</span></label><textarea class="field" id="co${id}" rows="2">Owes Bastian two silver. Does not remember why.</textarea></div>`
+      : `<div class="form__row"><label class="form__lab" for="cw${id}">Wiki page</label>
+          <select class="field" id="cw${id}"><option>${esc(c.name)} — player character</option><option>Match or create one from the name</option></select>
+          <div class="form__hint">Picking a page fills in the name and pronouns from it.</div></div>
+        <p class="form__hint" style="margin: 0">The sheet link and notes are ${esc(o.whose)}’s to set.</p>`}
+      <div class="form__acts">
+        ${o.busy ? b('Saving…', { primary: true, disabled: true }) + b('Cancel', { ghost: true, disabled: true })
+          : b('Save', { primary: true }) + b('Cancel', { ghost: true })}
+        <span style="margin-left: auto">${b('Delete character', { danger: true, disabled: !!o.busy })}</span>
+      </div>
+    </form></div>`;
+}
+/* CA-029, CA-030. What ownership is, said before anyone is offered it, since
+   people confuse it with running the table. */
+function transferForm() {
+  return `<div class="mem__form"><form class="form" onsubmit="return false">
+      <div class="form__row"><label class="form__lab" for="tro">Offer the campaign to</label>
+        <select class="field" id="tro"><option>Choose someone at this table</option>${QB.party.map(p => `<option>${esc(p.player)}</option>`).join('')}</select></div>
+      <p class="form__hint" style="margin: 0">Owning it means archiving, deleting and handing it on, and choosing who is GM.
+        It does not change who runs the table: you stay GM unless the new owner changes that. They have a week to accept,
+        and nothing changes until they do.</p>
+      <div class="form__acts">${b('Offer ownership', { primary: true, disabled: true })}${b('Cancel', { ghost: true })}</div>
+    </form></div>`;
+}
+function memberRow(p, o) {
+  const me = o.me || (o.viewer === 'player' ? 'Priya' : QB.gm.name);
+  const you = p.player === me;
+  /* The viewer owns the campaign unless the still says otherwise. Roles are
+     the owner's to change (CA-040); a GM who is not the owner can remove a
+     player but never another GM, and nobody removes the owner (CA-042). */
+  const owner = o.gm && o.owner !== false;
+  const canEdit = o.gm || you;
+  const chars = p.chars || [{ name: p.char, pron: p.pron, cls: p.cls, active: true, aka: p.aka }];
+  const busy = o.busy && o.busy[p.player];
+  const acts = [];
+  if (o.gm && !you) {
+    if (owner) acts.push(busy ? b(p.gm ? 'Removing GM…' : 'Making GM…', { ghost: true, disabled: true }) : b(p.gm ? 'Remove GM' : 'Make GM', { ghost: true }));
+    acts.push(b('Erase recordings', { ghost: true, disabled: !!busy }));
+    if (!p.owner && (owner || !p.gm)) acts.push(b('Remove', { ghost: true, disabled: !!busy }));
+  }
+  if (you && owner) {
+    /* D57 (owner, 18 September): the owner may step down as GM and keep the
+       campaign, but only while someone else is GM — it never ends up with
+       nobody running it. With no other GM the control is absent, not
+       greyed: it is on the owner's own row on every visit. */
+    if (o.coGm) acts.push(b('Step down as GM', { ghost: true }));
+    if (o.solo) acts.push(`<span class="mem__why">${b('Hand over ownership…', { ghost: true, disabled: true })}<span class="form__hint">Add another member first</span></span>`);
+    else if (!o.offerOut && !o.transfer) acts.push(b('Hand over ownership…', { ghost: true }));
+  }
+  /* The disc carries the PERSON's initial, because the bold name beside it is
+     the person. It keeps the character's colour, so a player is the same
+     colour here as in a roster — but the letter has to agree with the name it
+     sits next to, or this page makes the very mistake it exists to prevent. */
+  return `<div class="mem">
+    <div class="mem__top">
+      <div class="mem__who">
+        ${disc(p.player[0], p.gm ? 'who__disc--gm' : '', { name: p.char, player: p.player })}
+        <div>
+          <div class="mem__name">${esc(p.player)}${you ? ' <span class="faint" style="font-weight: 400">(you)</span>' : ''}
+            <span class="mem__pron">${esc(p.playerPron)}</span>
+            ${p.gm ? `<span class="chip">${ic('gm')} GM</span>` : '<span class="chip">Player</span>'}
+            ${p.owner ? `<span class="chip">${ic('owner')} Owner</span>` : ''}</div>
+        </div>
+      </div>
+      ${acts.length ? `<div class="mem__acts">${acts.join('')}</div>` : ''}
+    </div>
+    <div class="chars">
+      ${p.noChar ? `<div class="char"><span class="char__meta">Runs the table. No character of her own.</span></div>` : ''}
+      ${chars.map(c => charLine(c, o, canEdit, chars.length > 1) + (o.editing === c.name ? charForm(c, Object.assign({ own: you, whose: p.player }, o.form)) : '')).join('')}
+      ${canEdit && !p.noChar && !o.editing ? `<div><button type="button" class="btn btn--ghost btn--sm" style="padding: 0">+ Add a character</button></div>` : ''}
+    </div>
+    ${o.transfer && you && owner ? transferForm() : ''}
+  </div>`;
+}
+function people(o) {
+  const list = [
+    { player: QB.gm.name, playerPron: QB.gm.pron, initial: QB.gm.initial, gm: true, owner: true,
+      char: QB.gm.name, noChar: true, chars: [] },
+  ].concat(QB.party.map((p, i) => Object.assign({}, p, {
+    aka: i === 0 ? 'Oz, Ossie' : null,
+    gm: !!(o.coGm && p.player === 'Marcus'),
+    chars: i === 1 ? [
+      { name: p.char, pron: p.pron, cls: p.cls, active: true, aka: 'Wren, the druid' },
+      { name: 'Hessa Dunn', pron: 'she/her', cls: 'Ranger 3 · died Session 6', active: false },
+    ] : null,
+  })));
+  return o.solo ? list.slice(0, 1) : list;
+}
+const byName = (o, name) => people(o).filter(p => p.player === name)[0];
+function membersHead(o) {
+  const gm = o.viewer !== 'player';
+  return `<span class="label">Members &amp; characters</span>
+    <div class="spread" style="align-items: flex-start; flex-wrap: wrap">
+      <h1>Members &amp; characters</h1>
+      ${gm ? `<div class="row-wrap">${o.adding ? b('Close', { pressed: true, label: 'Close adding a member' }) : b(`${ic('add')} Add someone`, { label: 'Add a member' })}${o.invite ? b('Hide invite', { pressed: true }) : b(`${ic('invite')} Invite players`, { primary: true })}</div>` : ''}
+    </div>
+    <p class="doc__lead">${o.solo ? 'Just you so far. Invite the people you play with, or add someone who already has an account.'
+      : 'Six people, five of them playing a character, and one character who is no longer played. A person’s pronouns and their character’s are separate facts, and this page keeps them apart.'}</p>`;
+}
+/* CA-026, CA-031, CA-012. The newest live link, ready to copy — the one thing
+   a GM who pressed "Invite players" came for. Every other link, and the
+   joining rules, are Settings → Invites (CAMP-10). */
+const compactInvite = () => `<div class="invp__link"><span class="invp__url">quest-board.example/join/7fk2qa-amber</span>${b('Copy', { primary: true })}</div>`;
+function invitePanel() {
+  return `<div class="invp">
+    <div class="spread" style="align-items: baseline; flex-wrap: wrap"><b>${ic('invite')} The newest invite link</b><span class="faint" style="font-size: var(--step--1)">“Autumn table” · used twice · expires in 6 days</span></div>
+    ${compactInvite()}
+    <p class="form__hint" style="margin: 0">Anyone with it can ask to join. You approve each person before they see anything.</p>
+    <div class="row-wrap">${b('Make a new link')}${b('All links and joining rules', { ghost: true })}</div>
+  </div>`;
+}
+/* CA-027, CA-033, CA-225, and D56 (owner, 18 September): who the name search
+   can find is the INSTANCE's choice. A self-hosted server can let a GM find
+   anyone on it; a hosted one finds only people the GM has played with, so no
+   GM can list strangers. The line under the box says which, because it
+   changes what "no account found" means. Adding is immediate: no invite, no
+   approval — the difference from a link. */
+function addPanel(st) {
+  const scope = st === 'self' ? 'Finds anyone with an account on this server.'
+    : 'Finds people you have played with in another campaign. Anyone else joins with a link.';
+  const found = st === 'self'
+    ? [['Jonah Reed', 'Played with you in “Low Tide”, a one-shot'], ['Joanna Pike', 'Not in any of your campaigns'], ['Jordi Vance', 'Not in any of your campaigns']]
+    : [['Jonah Reed', 'Played with you in “Low Tide”, a one-shot'], ['Josie Hart', 'Plays in “The Bramble Court”, with you']];
+  const res = st === 'loading' ? '<p class="faint" style="margin: 0">Looking…</p>'
+    : st === 'none' ? `<p class="muted" style="margin: 0">No account found for “saoirse”. Send the link instead — an account can be made when it is opened.</p>${compactInvite()}`
+    : `<ul class="list">${found.map(([n, s]) => `<li>${disc(n[0], '', { initial: n[0] })}<div class="list__main"><div class="list__title">${esc(n)}</div><div class="list__sub">${esc(s)}</div></div>${b('Add')}</li>`).join('')}</ul>`;
+  return `<div class="invp">
+    <div class="form__row" style="margin: 0"><label class="form__lab" for="am-${st}">Add someone who already has an account</label>
+      <input class="field" id="am-${st}" type="search" value="${st === 'none' ? 'saoirse' : 'jo'}">
+      <div class="form__hint">${scope}</div></div>
+    ${res}
+  </div>`;
+}
+/* CA-048..050. An imported member is a name, a character, and whatever the
+   import said they owned in the wiki; attaching them to an account carries
+   all of it across. The search follows D56 too. */
+function stubCard(o) {
+  const st = o.attach;
+  const attach = !st ? '' : `<div class="mem__form"><div class="form" style="max-width: none">
+      <div class="form__row" style="margin: 0"><label class="form__lab" for="att-${st}">Whose account is Halvard Crane?</label>
+        <input class="field" id="att-${st}" type="search" value="${st === 'none' ? 'zed' : 'hal'}">
+        <div class="form__hint">Finds people you have played with who are not at this table yet.</div></div>
+      ${st === 'none' ? '<p class="muted" style="margin: 0">Nobody by that name who is not already at this table. They may need an invite first.</p>'
+        : `<ul class="list"><li>${disc('H', '', { initial: 'H' })}<div class="list__main"><div class="list__title">Hal Brennan</div><div class="list__sub">Played with you in “Low Tide”, a one-shot</div></div>${b('Attach')}</li></ul>`}
+      <div>${b('Cancel', { ghost: true })}</div>
+    </div></div>`;
+  return `<div class="mem" style="margin-top: var(--sp-3)">
+      <div class="mem__top"><div class="mem__who">${disc('H', 'who__disc--off')}<div><div class="mem__name">Halvard Crane <span class="chip">Player</span></div></div></div>
+      ${st ? '' : `<div class="mem__acts">${b('Attach to an account')}</div>`}</div>
+      <div class="chars"><div class="char"><a class="char__name char__name--link" href="#">Halvard Crane</a><span class="char__meta">he/him · Fighter 4</span></div>
+        <div class="row-wrap">${['House Crane', 'The Salt Oath'].map(t => `<span class="chip">${ic('owner')} Player owner of “${t}”</span>`).join('')}</div></div>
+      ${attach}
+    </div>`;
+}
+function membersDoc(o) {
+  const gm = o.viewer !== 'player';
+  const ppl = people(o);
+  const pend = !!o.pending && gm;
+  const first = !pend && !o.invite && !o.adding && !o.error;
+  return `<div class="doc">
+    ${o.bare ? '' : membersHead(o)}
+    ${o.invite ? invitePanel() : ''}
+    ${o.adding ? addPanel(o.adding) : ''}
+    ${o.error ? `<div style="margin-top: var(--sp-4)">${o.error}</div>` : ''}
+    ${pend ? `<section class="sec sec--first">
+      <h2>${ic('needs-you')} Waiting for you to approve <span class="faint" style="font-weight: 400; font-size: var(--step-0)">· 2</span></h2>
+      <ul class="list">
+        <li>${disc('J', '', { initial: 'J' })}<div class="list__main"><div class="list__title">Jonah Reed</div><div class="list__sub">Used the link labelled “Autumn table” · 2 hours ago</div></div><div class="row-wrap">${o.pending === 'busy' ? b('Approving…', { primary: true, disabled: true }) + b('Decline', { disabled: true }) : b('Approve', { primary: true }) + b('Decline')}</div></li>
+        <li>${disc('S', '', { initial: 'S' })}<div class="list__main"><div class="list__title">Saoirse Bell</div><div class="list__sub">Used the link labelled “Autumn table” · yesterday</div></div><div class="row-wrap">${b('Approve', { primary: true })}${b('Decline')}</div></li>
+      </ul>
+      <p class="faint" style="margin-top: var(--sp-2); font-size: var(--step--1)">They are not members until you say so, and they cannot see anything in the campaign meanwhile.</p>
+    </section>` : ''}
+    ${o.rows === 0 ? '' : `<section class="sec ${first ? 'sec--first' : ''}">
+      <h2>${ic('members')} At this table <span class="faint" style="font-weight: 400; font-size: var(--step-0)">· ${ppl.length}</span></h2>
+      <div class="mlist">${ppl.slice(0, o.rows || ppl.length).map(p => memberRow(p, Object.assign({}, o, { gm }))).join('')}</div>
+    </section>`}
+    ${o.stubs && gm ? `<section class="sec">
+      <h2>${ic('warning')} Imported, with nobody attached <span class="faint" style="font-weight: 400; font-size: var(--step-0)">· 1</span></h2>
+      <p class="muted" style="max-width: 60ch">This came in with the campaign file. It is a character and a name, with no
+        account behind it — attach it to someone and it becomes an ordinary member, keeping the wiki pages the file said
+        were theirs.</p>
+      ${stubCard(o)}
+    </section>` : ''}
+    ${!gm && !o.rows ? `<section class="sec"><h2>${ic('leave')} Leaving</h2>
+      <p class="muted" style="max-width: 60ch">You can leave this campaign at any time. You would need a new invite to come back, and what you have written stays.</p>
+      <button type="button" class="btn btn--sm" style="margin-top: var(--sp-3)">Leave the campaign</button></section>` : ''}
+  </div>`;
+}
+/* A single member row, on its own, for the stills that are about one row. */
+const rowBed = (name, o) => docBed(`<div class="mlist">${memberRow(byName(o, name), Object.assign({ gm: o.viewer !== 'player' }, o))}</div>`);
+/* CA-203..206: the typed-name tier from D12. */
+function eraseModal(st) {
+  st = st || 'ready';
+  const typed = st !== 'ready';
+  /* Amber, not Save's blue: the destructive style lane 2b introduced, which
+     lanes 3 and 4 use for everything that cannot be undone. */
+  const go = st === 'erasing' ? b('Erasing…', { danger: true, disabled: true })
+    : b('Erase the recordings', { danger: true, disabled: !typed });
+  return modal('Erase Ade’s recordings', `<p style="margin: 0">This removes Ade's voice from every recording this campaign holds, redacts her lines from every transcript, and deletes any quote attributed to her. <b class="modal__danger">It cannot be undone, and it runs across all ${played.length} recorded sessions.</b></p>
+    <div class="tog"><div class="tog__body"><b>Rewrite the summaries afterwards</b><span class="form__hint">Ade is named in four approved summaries. Rewriting them will change wording you have already read and approved.</span></div><button type="button" class="tog__sw" aria-pressed="true" aria-label="Rewrite the summaries afterwards"${st === 'erasing' ? ' disabled' : ''}></button></div>
+    <div class="form__row"><label class="form__lab" for="ern-${st}">Type <b>Ade</b> to confirm</label><input class="field" id="ern-${st}" placeholder="Ade" value="${typed ? 'Ade' : ''}"${st === 'erasing' ? ' disabled' : ''}></div>
+    ${st === 'error' ? `<p class="form__err">${ic('warning')} The erasure did not start. Nothing has been changed — try again.</p>` : ''}`,
+    b('Cancel', { disabled: st === 'erasing' }) + go);
+}
+SECTIONS.push(`<section class="screen" id="camp8">
+  <div class="screen__head"><span class="sid">CAMP-8</span><h2>Members &amp; characters</h2></div>
+  <p class="screen__cap">New as a surface: #656 took it out of Settings, where only the GM could reach it, and gave
+    it to everyone. It is the page a player opens to remember who plays whom, which is why it is a page and not a
+    settings panel.</p>
+  <p class="screen__cap">It is also where <b>#653</b> bites hardest. Marcus plays Wren Halloway. Marcus is he/him;
+    Wren is she/her. The row shows the person, their pronouns and their role; the character sits beneath with its
+    own. There is nowhere on this page where one could be mistaken for the other.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The GM', 'Every control is inline, on the row it affects. Dana’s own row has the one thing only an owner can do to herself: hand the campaign over. Nobody can remove themselves. A character with a wiki page links to it; a player who has added a sheet gets a Sheet link.',
+      appPage({ viewer: 'gm', active: 'members', where: 'Members & characters' }, membersDoc({ viewer: 'gm' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('A player', 'The same page with the controls gone, plus the one thing that is a player’s alone: leaving. Priya can still edit her own character.',
+      appPage({ viewer: 'player', active: 'members', where: 'Members & characters', wviewer: 'Ossian Vale' }, membersDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Two people waiting, and an import that never finished', 'Both states at once, because a campaign that has just been imported and opened to invites has both. The imported character says which wiki pages the file gave its player.',
+      appPage({ viewer: 'gm', active: 'members', where: 'Members & characters' }, membersDoc({ viewer: 'gm', pending: true, stubs: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Inviting, and adding someone directly</h3>
+  <p class="screen__cap"><b>Invite players</b> opens the newest link, ready to copy — the one thing a GM pressing that
+    button came for — and becomes <b>Hide invite</b>. <b>Add someone</b> finds a person who already has an account
+    and adds them on the spot, with no invite and no approval. When nobody is found, the link is offered right there.</p>
+  <div class="ask">
+    <p><b>Who the name search can find — settled 18 September (D56): the instance decides.</b> Today a GM can type
+      one letter and list every account on the server. On a private self-hosted server that is fine; on a hosted one
+      it lets any GM list strangers. So it becomes an instance setting (lane 7, Admin → Users): <i>anyone on this
+      server</i>, or <i>people you have played with</i>. The line under the box says which is in force, because it
+      changes what "no account found" means. It needs a server change, recorded as <code>IS-382</code> and filed as
+      <b>#702</b>.</p>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Invite players, opened', '', docBed(membersHead({ viewer: 'gm', invite: true }) + invitePanel()))}
+    ${shot('Approving', 'Both buttons off on that row while it goes through; the other row still works.',
+      docBed(membersDoc({ viewer: 'gm', pending: 'busy', rows: 0, bare: true })))}
+    ${shot('Add someone · a hosted server', 'People Dana has played with, and nobody else.', docBed(addPanel('results')))}
+    ${shot('Add someone · a self-hosted server', 'The same box where the admin has chosen “anyone on this server”.', docBed(addPanel('self')))}
+    ${shot('Looking', '', docBed(addPanel('loading')))}
+    ${shot('Nobody found', 'The link instead, one click to copy.', docBed(addPanel('none')))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">A character, edited</h3>
+  <p class="screen__cap">The form opens under the character it edits. A player sets their own sheet link and notes;
+    a GM editing someone else's character can tie it to a wiki page instead, and is told whose the rest is.
+    <b>+ Add a character</b> opens the same form, empty and without Delete.</p>
+  <div class="grid grid--pair">
+    ${shot('Priya edits Ossian Vale', '', rowBed('Priya', { viewer: 'player', editing: 'Ossian Vale', form: { formId: 'p' } }))}
+    ${shot('Dana edits Marcus’s character', '', rowBed('Marcus', { viewer: 'gm', editing: 'Wren Halloway', form: { formId: 'm' } }))}
+    ${shot('Saving', '', rowBed('Ines', { viewer: 'gm', editing: 'Nix Tallow', form: { formId: 'n', busy: true } }))}
+    ${shot('Deleting a past character', 'A plain confirmation, D12’s lowest tier: it says what goes with it.',
+      modal('Delete Hessa Dunn?', `<p style="margin: 0">She comes off Marcus’s list, and her wiki page is no longer linked to him. The page itself stays, and so does every transcript that names her.</p>`,
+        b('Keep her') + b('Delete the character', { danger: true })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">A campaign connected to Foundry</h3>
+  <p class="screen__cap">Planned (#8): each character is looked up in the campaign's Foundry world by name, and what
+    comes back — a few numbers and a link into Foundry — is shown on the row, with when it was last fetched. The GM can
+    fetch again; everyone can read it. In a Foundry campaign the actor <i>is</i> the sheet, so the typed Sheet link
+    gives way to <b>Open in Foundry</b>; without Foundry the player's own link is the fallback (<code>IS-276</code>).
+    One of each state, in a single still: fresh, nine days old, being fetched, and a name Foundry does not have.</p>
+  <div class="grid grid--wide">
+    ${shot('Members, with Foundry', '',
+      appPage({ viewer: 'gm', active: 'members', where: 'Members & characters' }, membersDoc({ viewer: 'gm', fvtt: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Ownership, and who runs the table</h3>
+  <p class="screen__cap">Only the owner changes roles. A GM who is not the owner can remove a player but never another
+    GM, and nobody can remove the owner.</p>
+  <div class="ask">
+    <p><b>The owner can step down as GM — settled 18 September (D57) — but only while someone else is GM.</b> Dana can
+      hand the running of the table to Marcus and keep the campaign. With no other GM the control is not there at
+      all, rather than greyed out on her own row on every visit. Recorded as <code>IS-383</code>.</p>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Handing it over', 'Opens under Dana’s row. Offer stays off until someone is chosen.', rowBed(QB.gm.name, { viewer: 'gm', transfer: true }))}
+    ${shot('Just Dana', 'A campaign with one member has nobody to hand it to, and says so under the button.',
+      docBed(membersDoc({ viewer: 'gm', solo: true })))}
+    ${shot('Two GMs · Dana’s view', 'Dana can step down, because Marcus is GM too; Marcus’s row offers Remove GM.',
+      docBed(membersDoc({ viewer: 'gm', coGm: true, rows: 3 })))}
+    ${shot('Two GMs · Marcus’s view', 'A GM but not the owner: no role controls, no Remove on Dana, and Remove on players only.',
+      docBed(membersDoc({ viewer: 'gm', coGm: true, me: 'Marcus', owner: false, rows: 3 })))}
+    ${shot('Stepping down', '', modal('Step down as GM?', `<p style="margin: 0">Marcus stays GM and runs the table. You stay the owner, and can make yourself GM again whenever you like.</p>`,
+      b('Stay GM') + b('Step down', { primary: true })))}
+    ${shot('Removing Marcus as GM', 'The row, while it goes through.', rowBed('Marcus', { viewer: 'gm', coGm: true, busy: { Marcus: 1 } }))}
+    ${shot('An offer already out', 'The button goes while an offer is pending; the banner at the top of the campaign is where it is cancelled.',
+      `<div class="panelbed">${banners({ show: ['offerPending'] })}</div>` + rowBed(QB.gm.name, { viewer: 'gm', offerOut: true }))}
+    ${shot('When an action fails', 'One banner at the top of the page for any control on it, saying what did not happen.',
+      docBed(`${warn('Ade was not removed', 'The server did not answer. Nothing has changed, so it is safe to try again.', b('Dismiss', { ghost: true }))}<div class="mlist" style="margin-top: var(--sp-4)">${memberRow(byName({}, 'Ade'), { gm: true, viewer: 'gm' })}</div>`))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Attaching an imported member</h3>
+  <div class="grid grid--pair">
+    ${shot('Finding the account', 'The same search as Add someone, so the same instance rule decides who it can find.',
+      docBed(stubCard({ attach: 'results' })))}
+    ${shot('Nobody by that name', '', docBed(stubCard({ attach: 'none' })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Erasing someone's recordings</h3>
+  <p class="screen__cap">The heaviest thing on this page, and the reason it needs a typed name: it reaches every
+    session this campaign has ever recorded, and it cannot be undone.</p>
+  <div class="grid">
+    ${shot('Erase a member’s recordings', 'The typed-name tier from D12. The checkbox is the part people miss, so it says what it will change rather than what it does.', eraseModal('ready'))}
+    ${shot('Erasing', '', eraseModal('erasing'))}
+    ${shot('It did not start', '', eraseModal('error'))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Queued', 'It runs in the background, so the page says so and lets Dana go. It stays until the next erase is opened, not on a timer — it is still there if she looks away and back.',
+      docBed(quiet('Erasure queued', `Ade’s voice is being removed from all ${played.length} recorded sessions. It carries on if you leave this page.`)))}
+  </div>
+</section>`);
+
+/* ══ Settings, the frame ═════════════════════════════════════════════════ */
+const SET_SECTIONS = [
+  ['General', 'settings', 'The name, the system, the timezone, and when reminders go out.', 'GM · members read it on This week'],
+  ['Invites &amp; joining', 'invite', 'Links people join by, and whether you approve them first.', 'GM'],
+  ['Ownership', 'owner', 'Who owns the campaign, and handing it on.', 'Owner'],
+  ['Discord', 'discussions', 'The channel, the bot, and what gets posted there.', 'GM'],
+  ['Recording, retention &amp; AI', 'record', 'What is recorded, how long it is kept, and which models do the work.', 'GM'],
+  ['Wiki', 'wiki', 'Who may edit the campaign’s pages, and how reputation is counted.', 'GM'],
+  ['Content packs', 'rules', 'Rules and bestiary content loaded for this campaign only.', 'GM'],
+  ['Foundry', 'table', 'The Foundry server this campaign talks to.', 'GM'],
+  ['Archive, export &amp; delete', 'lock', 'Take a copy, put it away, or end it.', 'GM exports · owner archives and deletes'],
+];
+function settingsIndexDoc() {
+  return `<div class="doc">
+    <span class="label">Settings</span>
+    <h1>Settings</h1>
+    <p class="doc__lead">Nine sections. Each says whose it is, so nobody has to find out by clicking.</p>
+    <div class="setnav" style="margin-top: var(--sp-5)">
+      <!-- Settings is the GM's: D45 moved what members read of General to This
+           week, so a padlock on every row would mark nothing. The owner's mark
+           picks out the parts only the owner can do. -->
+      ${SET_SECTIONS.map(([name, icon, sum, who]) => `<button type="button" class="setnav__row">${ic(icon)}
+        <span class="setnav__main"><span class="setnav__name">${name}</span><span class="setnav__sum">${sum}</span></span>
+        <span class="setnav__who">${/owner/i.test(who) ? ic('owner') : ''} ${who}</span></button>`).join('')}
+    </div>
+  </div>`;
+}
+function settingsGeneralDoc() {
+  return `<div class="doc">
+    <span class="label">Settings · General</span>
+    <h1>General</h1>
+    <p class="doc__lead">The name, system and description are what every member reads on This week. Only you can change them here.</p>
+    <form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
+      <div class="form__row"><label class="form__lab" for="gn">Name</label><input class="field" id="gn" value="${esc(QB.campaign.name)}"></div>
+      <div class="form__row"><label class="form__lab" for="gs">Game system</label>
+        <select class="field" id="gs"><option>Pathfinder 2e</option><option>Free text / other</option></select>
+        <div class="form__hint">${ic('good')} Linked to the rules registry, so stat blocks and conditions can be looked up at the table.</div></div>
+      <div class="form__row"><label class="form__lab" for="gd">What it is about</label>
+        <textarea class="field" id="gd">${esc(QB.campaign.blurb)}</textarea></div>
+      <div class="form__row"><label class="form__lab" for="gtz">The campaign's timezone</label>
+        <select class="field" id="gtz"><option>America/Chicago — Central</option></select>
+        <div class="form__hint">Session times are set in this zone — “Monday, 8 pm” means a Monday evening here — and everyone sees them in their own. It is not your timezone, it is the table's.</div></div>
+      <div class="form__row">
+        <span class="form__lab">Reminders before a session</span>
+        <div class="slots">
+          <div class="slot"><span class="slot__n">1</span><input class="field" style="max-width: 6rem" value="3"><select class="field" style="max-width: 9rem"><option>days</option><option>hours</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>
+          <div class="slot"><span class="slot__n">2</span><input class="field" style="max-width: 6rem" value="2"><select class="field" style="max-width: 9rem"><option>hours</option></select><button type="button" class="btn btn--ghost btn--sm">Remove</button></div>
+        </div>
+        <button type="button" class="btn btn--ghost btn--sm" style="justify-self: start; padding: 0">+ Add a third reminder</button>
+        <div class="form__hint">Up to four. They go to Discord, and by email to anyone who asked for it.</div>
+      </div>
+      <div class="form__two">
+        <div class="form__row"><label class="form__lab" for="gq">Fewest players for a session to be worth it</label><input class="field" id="gq" value="4">
+          <div class="form__hint">Below this, the session is marked at risk. Leave it blank and nothing is ever marked.</div></div>
+        <div class="form__row"><label class="form__lab" for="gv">Close a time vote after</label><input class="field" id="gv" placeholder="never">
+          <div class="form__hint">Hours. Blank means it stays open until you confirm one.</div></div>
+      </div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </form>
+  </div>`;
+}
+function settingsDiscordDoc() {
+  return `<div class="doc">
+    <span class="label">Settings · Discord</span>
+    <h1>Discord</h1>
+    <p class="doc__lead">Where this campaign's reminders, recaps and votes are posted, and where the recording bot
+      listens.</p>
+    <form class="form" style="margin-top: var(--sp-5)" onsubmit="return false">
+      <div class="form__row"><label class="form__lab" for="dg">Server</label><input class="field" id="dg" value="Amberwake &amp; Friends">
+        <div class="form__hint">${ic('good')} The bot is in this server.</div></div>
+      <div class="form__row"><label class="form__lab" for="dc">Channel</label>
+        <input class="field" id="dc" value="812774039285461001">
+        <div class="form__hint">Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID. It is 17 to 20 digits and nothing else.</div>
+        <div class="row-wrap"><button type="button" class="btn btn--sm">Send a test message</button><span class="faint" style="font-size: var(--step--1)">${ic('good')} Sent — check #amberwake.</span></div></div>
+      <div class="form__row"><label class="form__lab" for="dw">Webhook <span class="faint" style="font-weight: 400">· optional, and only if you are not using the bot</span></label>
+        <input class="field" id="dw" type="password" value="................................">
+        <div class="form__hint">${ic('lock')} A webhook is a key: anyone holding it can post to your channel as Quest Board. It is never shown again once saved, and only you can see that one is set.</div>
+        <div class="row-wrap"><button type="button" class="btn btn--sm">Test it</button><button type="button" class="btn btn--ghost btn--sm">Remove it</button></div></div>
+      <div class="form__row">
+        <span class="form__lab">Post when someone votes on a time</span>
+        <div class="row-wrap pick"><button type="button" class="btn btn--sm" aria-pressed="false">Never</button><button type="button" class="btn btn--sm" aria-pressed="false">Every vote</button><button type="button" class="btn btn--sm" aria-pressed="true">Once everyone has</button></div>
+        <div class="form__hint">"Every vote" is five posts for a five-person table. Most groups want the last one.</div>
+      </div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>
+    </form>
+  </div>`;
+}
+SECTIONS.push(`<section class="screen" id="set">
+  <div class="screen__head"><span class="sid">CAMP-9…17</span><h2>Settings, and the frame it needs</h2></div>
+  <p class="screen__cap">Settings is <b>nine surfaces and 109 features</b> — bigger than the whole rest of this lane.
+    The catalogue describes all nine and never says how a person gets between them: <code>IS-199</code> asks for
+    "labelled sections, each stating who can see it" and stops there. The Contents has one entry.</p>
+
+  <div class="ask">
+    <p><b>One page of nine sections, not nine entries in the Contents.</b> The Contents is the campaign's table of
+      contents — the chapters you read. Settings is a cupboard, and a cupboard gets one door. Nine entries would also
+      push everything a player actually uses below the fold.</p>
+    <p>Each row says who can see it, which is the whole of <code>IS-199</code>'s ask, and it says so <i>before</i> you
+      click rather than after.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('The frame', 'Nine sections, each with what it holds and who it is for.',
+      appPage({ viewer: 'gm', active: 'settings', where: 'Settings' }, settingsIndexDoc()), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Two of the nine, drawn whole</h3>
+  <p class="screen__cap">General and Discord, to set the pattern the other seven follow in lane 2b. Both are
+    documents with a form in them, the same shape as the session form — a settings page is not a different kind of
+    thing from any other page.</p>
+  <div class="grid grid--wide">
+    ${shot('General', 'The helper text carries the reasoning, not the label. "It is not your timezone, it is the table’s" is the sentence that stops the commonest mistake here.',
+      appPage({ viewer: 'gm', active: 'settings', where: 'Settings' }, settingsGeneralDoc()), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('Discord', '',
+      appPage({ viewer: 'gm', active: 'settings', where: 'Settings' }, settingsDiscordDoc()), 'shot--page')}
+  </div>
+
+  <div class="found">
+    <p><b>The webhook field is drawn as a secret, and today it is not one.</b> While checking whether a player needed
+      a Settings link, I found that <code>GET /campaigns/{id}</code> — which any member may call — returns the
+      Discord webhook URL, the guild and channel ids, and the analytics share token in full. The <i>form</i> is
+      GM-only; the <i>data</i> is not.</p>
+    <p>A webhook URL is a credential. Anyone holding it can post to the group's Discord as Quest Board, with no
+      authentication and no trace — a fake cancellation, a fake reminder. That is filed as <b>#671</b>, and it is
+      being fixed on its own branch rather than waiting for the rebuild; the drawing above is what it should have
+      looked like all along.</p>
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+/* ?only=camp1 shows one section and hides the rest. It exists so a single
+   screen can be linked to, looked at on its own, and screenshotted without
+   the other six around it. Reviewer furniture; nothing in the product. */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+})();
+</script>
+</body>
+</html>

@@ -46,6 +46,13 @@ class FixtureRunResult:
     attribution: scoring.AttributionResult | None
     chronology: scoring.ChronologyResult | None
     beat_validation: scoring.BeatValidationResult | None
+    precision: scoring.PrecisionResult | None = None
+    """Did the summary claim anything the fixture says never happened (#586)?
+
+    The only metric here that can fall when a summary gets *longer*. ``None``
+    on a skipped fixture, and ``.score is None`` on a fixture that pins no
+    forbidden claims — the harness cannot report a precision it did not measure.
+    """
 
     wall_seconds: float | None = None
     """How long this fixture took, end to end (#353).
@@ -154,6 +161,7 @@ async def run_fixture(
             attribution=None,
             chronology=None,
             beat_validation=None,
+            precision=None,
         )
 
     # The same narrowing the pipeline applies before composing (#568), called
@@ -198,6 +206,7 @@ async def run_fixture(
         attribution=scoring.score_attribution(fixture.events, summary),
         chronology=scoring.score_chronology(fixture.events, summary),
         beat_validation=scoring.score_beat_validation(validations),
+        precision=scoring.score_precision(fixture.forbidden, summary),
         coverage_in_beats=scoring.score_coverage(fixture.events, rendered),
     )
 
@@ -242,7 +251,7 @@ def render_report(results: list[FixtureRunResult]) -> str:
     header = (
         f"{'fixture':<28} {'provider':<8} {'model':<12} {'coverage':>9} "
         f"{'attrib.':>8} {'chron.(tau)':>12} {'chron.(0-1)':>12} "
-        f"{'beat val.':>10} {'cov.in beats':>13}"
+        f"{'beat val.':>10} {'precision':>10} {'cov.in beats':>13}"
     )
     lines = [header, "-" * len(header)]
 
@@ -260,6 +269,7 @@ def render_report(results: list[FixtureRunResult]) -> str:
             f"{_fmt(result.chronology.tau if result.chronology else None):>12} "
             f"{_fmt(result.chronology.normalised if result.chronology else None):>12} "
             f"{_fmt(result.beat_validation.rate if result.beat_validation else None):>10}"
+            f" {_fmt(result.precision.score if result.precision else None):>10}"
             f" {_fmt(result.coverage_in_beats.score if result.coverage_in_beats else None):>13}"
         )
 
@@ -271,7 +281,8 @@ def render_report(results: list[FixtureRunResult]) -> str:
         f"{_fmt(aggregates['attribution']):>8} "
         f"{'':>12} "
         f"{_fmt(aggregates['chronology_normalised']):>12} "
-        f"{_fmt(aggregates['beat_validation_rate']):>10}"
+        f"{_fmt(aggregates['beat_validation_rate']):>10} "
+        f"{_fmt(aggregates['precision']):>10}"
     )
     skipped = sum(1 for r in results if r.skipped_reason)
     if skipped:
@@ -320,6 +331,16 @@ def aggregate_metrics(results: list[FixtureRunResult]) -> dict[str, float | None
                 if r.beat_validation and r.beat_validation.rate is not None
             ]
         ),
+        # Fixtures pinning no forbidden claims are left out rather than counted
+        # as 1.0 (#586): averaging "not measured" as a clean pass would let the
+        # mean rise as fixtures *without* the check were added.
+        "precision": _mean(
+            [
+                r.precision.score
+                for r in scored
+                if r.precision and r.precision.score is not None
+            ]
+        ),
     }
 
 
@@ -330,6 +351,7 @@ def check_thresholds(
     fail_under_attribution: float | None = None,
     fail_under_chronology: float | None = None,
     fail_under_beat_validation: float | None = None,
+    fail_under_precision: float | None = None,
 ) -> list[str]:
     """Return breach messages for any threshold the mean aggregate falls below.
 
@@ -342,6 +364,7 @@ def check_thresholds(
         ("attribution", fail_under_attribution),
         ("chronology_normalised", fail_under_chronology),
         ("beat_validation_rate", fail_under_beat_validation),
+        ("precision", fail_under_precision),
     ]
     breaches: list[str] = []
     for key, threshold in checks:
@@ -391,6 +414,13 @@ def to_history_records(
                 "beat_validation_rate": r.beat_validation.rate
                 if r.beat_validation
                 else None,
+                "precision": r.precision.score if r.precision else None,
+                # The claims themselves, not just the number: a precision drop
+                # is only actionable if the history says *which* invented claim
+                # appeared (#586).
+                "precision_fired": list(r.precision.fired_claim_ids)
+                if r.precision
+                else [],
                 # What the scores cost (#353). A history line that records
                 # accuracy but not wall time cannot answer "is the cheap tier
                 # good enough", which is the question the hardware profiles in

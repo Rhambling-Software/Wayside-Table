@@ -4,7 +4,6 @@ All functions take an AsyncSession and return plain Python / SQLAlchemy objects.
 HTTP concerns (status codes, HTTPException) are handled in the router layer.
 """
 
-import secrets
 import uuid
 from datetime import datetime, timezone
 
@@ -16,6 +15,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignCreate,
+    CampaignOwnerRef,
     CampaignResponse,
     CampaignSummary,
     CampaignUpdate,
@@ -25,24 +25,95 @@ from app.schemas.campaign import (
 from app.services import campaign_character_service, game_system_service
 
 
-def to_campaign_response(campaign: Campaign) -> CampaignResponse:
+async def viewer_holds_gm_role(
+    db: AsyncSession, campaign_id: uuid.UUID, viewer: User | None
+) -> bool:
+    """Whether *viewer* holds the GM role in this campaign (#671).
+
+    Deliberately GM, and deliberately **not** "GM or owner". An owner who is
+    only a player reads nothing GM-only — `invite_service.can_manage_membership`
+    says so in as many words, and grants them membership management and nothing
+    that reads campaign content — and an owner who wants the webhook back can
+    simply give themselves the role. A viewer of None reads as *not* a GM,
+    which is the safe direction for the callers that pass none.
+    """
+    if viewer is None:
+        return False
+    return (
+        await db.scalar(
+            select(CampaignMember.user_id)
+            .where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == viewer.id,
+                CampaignMember.role == MemberRole.gm,
+            )
+            .limit(1)
+        )
+    ) is not None
+
+
+async def to_campaign_response(
+    db: AsyncSession, campaign: Campaign, viewer: User | None = None
+) -> CampaignResponse:
     """Build a CampaignResponse, resolving the effective game-system display name.
 
     Requires `campaign.game_system_ref` to already be loaded (see
     `get_campaign` / `_reload_with_game_system`) — a lazy load here would
     fail in async context.
+
+    Async because of ownership (#644): the owner's display name and whether the
+    campaign has any GM are each a query, and `has_gm` is what lets the owner's
+    page say "This campaign has no GM" instead of every GM control silently
+    failing. `is_owner` is relative to *viewer*, and False without one.
+
+    **Four fields are GM-only and come back None for everyone else (#671):**
+    `discord_webhook_url`, `analytics_share_token`, `guild_id` and
+    `notification_channel_id`. A Discord webhook URL is a credential rather
+    than a setting — anyone holding it can post to the group's channel as Quest
+    Board, unauthenticated and with nothing tying the message back to them —
+    and the share token hands out a link carrying every member's name and
+    attendance rate. Both are *written* behind `require_gm`, but until #671
+    both were *readable* by every member, because `GET /campaigns/{id}` is
+    gated on membership and one response model serves both "show me the
+    campaign" and "fill in the settings form". The two Discord ids go with
+    them on the plain principle that nothing member-facing reads them.
+
+    Redacting here rather than at the route is the whole point: this is the
+    only place a `CampaignResponse` is constructed, so every existing route and
+    every route added tomorrow is covered by construction rather than by
+    someone remembering.
+
+    `discord_delivery_status` is **not** redacted and must stay that way — it
+    carries no secret and a player wondering why the reminders stopped deserves
+    the same answer their GM gets; the schema field carries the reasoning.
+    `analytics_share_link_exists` keeps the one thing the token honestly told a
+    player: that a public link to their own attendance exists at all.
     """
+    from app.services import ownership_service
+
+    owner = await db.get(User, campaign.owner_id)
+    viewer_is_gm = await viewer_holds_gm_role(db, campaign.id, viewer)
     return CampaignResponse(
         id=campaign.id,
         name=campaign.name,
+        owner=CampaignOwnerRef(
+            id=campaign.owner_id,
+            display_name=owner.effective_display_name if owner else "Unknown",
+        ),
+        is_owner=viewer is not None and viewer.id == campaign.owner_id,
+        has_gm=await ownership_service.campaign_has_gm(db, campaign.id),
         game_system=game_system_service.resolve_effective_system_name(campaign),
         game_system_ref=game_system_service.build_game_system_ref(campaign),
         description=campaign.description,
-        discord_webhook_url=campaign.discord_webhook_url,
-        guild_id=campaign.guild_id,
-        notification_channel_id=campaign.notification_channel_id,
+        # GM-only — see the note above on what each of these is and why.
+        discord_webhook_url=campaign.discord_webhook_url if viewer_is_gm else None,
+        guild_id=campaign.guild_id if viewer_is_gm else None,
+        notification_channel_id=(
+            campaign.notification_channel_id if viewer_is_gm else None
+        ),
+        # Deliberately not redacted. Do not "tidy" this into the block above.
         discord_delivery_status=campaign.discord_delivery_status,
-        invite_code=campaign.invite_code,
+        join_requires_approval=campaign.join_requires_approval,
         timezone=campaign.timezone,
         reminder_offsets_minutes=campaign.reminder_offsets_minutes,
         vote_notification_mode=campaign.vote_notification_mode,
@@ -55,12 +126,18 @@ def to_campaign_response(campaign: Campaign) -> CampaignResponse:
         highlights_in_discord=campaign.highlights_in_discord,
         attendance_autofill=campaign.attendance_autofill,
         narrative_style=campaign.narrative_style,
+        # Was never copied, so every response said "detect automatically" and
+        # the edit form lost a GM's choice on the next save (#419; caught while
+        # moving the test of it onto this builder for #644).
+        transcription_language=campaign.transcription_language,
         recap_in_reminder=campaign.recap_in_reminder,
         audio_retention_mode=campaign.audio_retention_mode,
         audio_retention_days=campaign.audio_retention_days,
         transcript_retention_mode=campaign.transcript_retention_mode,
         transcript_retention_months=campaign.transcript_retention_months,
-        analytics_share_token=campaign.analytics_share_token,
+        # GM-only, with the bare fact of a link kept for everyone (#671).
+        analytics_share_token=campaign.analytics_share_token if viewer_is_gm else None,
+        analytics_share_link_exists=campaign.analytics_share_token is not None,
         is_archived=campaign.is_archived,
         archived_at=campaign.archived_at,
         created_at=campaign.created_at,
@@ -87,7 +164,7 @@ async def create_campaign(
     creator: User,
     data: CampaignCreate,
 ) -> Campaign:
-    """Create a campaign and add the creator as its first GM.
+    """Create a campaign with the creator as its owner and first GM (#644).
 
     Raises ValueError if `data.game_system_id` is set but does not resolve to
     a known, active game system.
@@ -95,13 +172,13 @@ async def create_campaign(
     await game_system_service.validate_game_system_id(db, data.game_system_id)
     campaign = Campaign(
         name=data.name,
+        owner_id=creator.id,
         game_system=data.game_system,
         game_system_id=data.game_system_id,
         description=data.description,
         discord_webhook_url=data.discord_webhook_url,
         timezone=data.timezone,
         reminder_offsets_minutes=data.reminder_offsets_minutes,
-        invite_code=secrets.token_urlsafe(8),
     )
     db.add(campaign)
     await db.flush()  # populate campaign.id before creating the member row
@@ -339,19 +416,19 @@ async def list_trashed_campaigns(
     db: AsyncSession,
     user_id: uuid.UUID,
 ) -> list[Campaign]:
-    """Trashed campaigns this user is a GM of, newest deletion first.
+    """Trashed campaigns this user owns, newest deletion first.
 
-    Scoped by GM membership rather than listing the whole trash: the rows are
+    Scoped to the owner rather than listing the whole trash: the rows are
     still there, so an unscoped query would hand any authenticated user the
-    name of every campaign anyone had ever deleted.
+    name of every campaign anyone had ever deleted. Owner rather than GM since
+    #644, because only the owner can take a campaign back out of the trash —
+    listing it to a GM would offer a Restore button that can only 403.
     """
     result = await db.execute(
         select(Campaign)
         .options(selectinload(Campaign.game_system_ref))
-        .join(CampaignMember, Campaign.id == CampaignMember.campaign_id)
         .where(
-            CampaignMember.user_id == user_id,
-            CampaignMember.role == MemberRole.gm,
+            Campaign.owner_id == user_id,
             Campaign.deleted_at.is_not(None),
         )
         .order_by(Campaign.deleted_at.desc())
@@ -400,59 +477,6 @@ async def restore_campaign(
     return await _reload_with_game_system(db, campaign)
 
 
-async def join_campaign(
-    db: AsyncSession,
-    user: User,
-    invite_code: str,
-) -> Campaign:
-    """Add user to a campaign as a player.  Raises ValueError for invalid states."""
-    result = await db.execute(
-        select(Campaign).where(
-            Campaign.invite_code == invite_code,
-            # A trashed campaign's invite code stops working, and says the same
-            # thing an unknown code says (#405) — "this campaign was deleted"
-            # would tell a stranger holding an old link that it once existed.
-            Campaign.deleted_at.is_(None),
-        )
-    )
-    campaign = result.scalar_one_or_none()
-    if campaign is None:
-        raise ValueError("Invalid invite code")
-    if campaign.is_archived:
-        raise ValueError("This campaign is archived and cannot accept new members")
-
-    existing = await db.execute(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign.id,
-            CampaignMember.user_id == user.id,
-        )
-    )
-    if existing.scalar_one_or_none() is not None:
-        raise ValueError("You are already a member of this campaign")
-
-    db.add(
-        CampaignMember(
-            campaign_id=campaign.id,
-            user_id=user.id,
-            role=MemberRole.player,
-        )
-    )
-    await db.commit()
-    await db.refresh(campaign)
-    return await _reload_with_game_system(db, campaign)
-
-
-async def regenerate_invite_code(
-    db: AsyncSession,
-    campaign: Campaign,
-) -> Campaign:
-    """Replace the existing invite code with a fresh one, invalidating the old one."""
-    campaign.invite_code = secrets.token_urlsafe(8)
-    await db.commit()
-    await db.refresh(campaign)
-    return await _reload_with_game_system(db, campaign)
-
-
 async def add_member(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -475,6 +499,11 @@ async def add_member(
             role=MemberRole.player,
         )
     )
+    # Someone added by hand while their join request was pending (#643) is in;
+    # leaving the request would show the GM an Approve button for a member.
+    from app.services import invite_service
+
+    await invite_service.clear_join_request(db, campaign_id, user_id)
     await db.commit()
 
 
@@ -679,6 +708,9 @@ async def assign_unlinked_member(
             pronouns=stub.character_pronouns,
             sheet_url=stub.character_sheet_url,
             sheet_notes=stub.character_sheet_notes,
+            # Carried from the export through the stub to the real row (#580).
+            # This is the point of holding them on the stub at all.
+            heard_as=list(stub.character_heard_as or []),
             lore_entry_id=character_lore_entry_id,
             make_active=True,
             actor_id=user_id,
@@ -732,9 +764,18 @@ async def leave_campaign(
 ) -> None:
     """Allow a user to leave a campaign voluntarily.
 
-    Raises ValueError if the user is not a member, or if they are the last GM
-    (they must transfer the GM role or delete the campaign instead).
+    Raises ValueError if the user is not a member, or if they own the campaign.
+
+    **The last GM can leave (#644).** This used to refuse, with advice to
+    "transfer the GM role" that no endpoint could follow, so a GM who quit the
+    group was stuck in it. What must never be left empty is the owner, and the
+    owner cannot leave while owning: they transfer ownership first. A campaign
+    with no GM is a legitimate state — GM-only actions are simply refused until
+    the owner assigns one.
     """
+    from app.services import ownership_service
+
+    campaign = await db.get(Campaign, campaign_id)
     result = await db.execute(
         select(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -745,21 +786,19 @@ async def leave_campaign(
     if member is None:
         raise ValueError("You are not a member of this campaign")
 
-    if member.role == MemberRole.gm:
-        gm_count = await db.scalar(
-            select(func.count()).where(
-                CampaignMember.campaign_id == campaign_id,
-                CampaignMember.role == MemberRole.gm,
-            )
+    if campaign is not None and campaign.owner_id == user_id:
+        raise ValueError(
+            "You own this campaign and cannot leave it. "
+            "Transfer ownership to another member first."
         )
-        if (gm_count or 0) <= 1:
-            raise ValueError(
-                "You are the last GM and cannot leave. "
-                "Transfer the GM role to another member or delete the campaign."
-            )
 
+    await ownership_service.cancel_offers_involving(db, campaign_id, user_id)
     await db.delete(member)
     await db.commit()
+
+
+class MemberRemovalForbidden(PermissionError):
+    """The requester may not remove this particular member (a 403, not a 400)."""
 
 
 async def remove_member(
@@ -768,29 +807,48 @@ async def remove_member(
     user_id_to_remove: uuid.UUID,
     requesting_user_id: uuid.UUID,
 ) -> None:
-    """Remove a member from a campaign.  Raises ValueError for invalid operations."""
+    """Remove a member from a campaign.
+
+    Who may remove whom (#644):
+
+    * **Nobody removes the owner** (ValueError). Ownership is never left empty;
+      the owner transfers it and can then be removed like anyone else.
+    * **The owner** may remove any other member, GMs included.
+    * **A GM** may remove players only. Removing another GM takes away that
+      GM's role as well as their seat, and changing roles is the owner's call,
+      so a GM gets `MemberRemovalForbidden` for it.
+    * Anyone else gets `MemberRemovalForbidden`.
+
+    There is no last-GM rule any more: the owner removing the only GM leaves a
+    campaign with no GM, which is allowed.
+    """
+    from app.services import ownership_service
+
     if user_id_to_remove == requesting_user_id:
         raise ValueError("You cannot remove yourself from a campaign")
 
-    # Prevent removing the last GM
-    gm_count = await db.scalar(
-        select(func.count()).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.role == MemberRole.gm,
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise ValueError("Campaign not found")
+    requester = await db.get(CampaignMember, (campaign_id, requesting_user_id))
+    member = await db.get(CampaignMember, (campaign_id, user_id_to_remove))
+
+    requester_is_owner = campaign.owner_id == requesting_user_id
+    requester_is_gm = requester is not None and requester.role == MemberRole.gm
+    if not (requester_is_owner or requester_is_gm):
+        raise MemberRemovalForbidden(
+            "Only this campaign's GM or owner can remove members"
         )
-    )
-    target = await db.execute(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == user_id_to_remove,
-        )
-    )
-    member = target.scalar_one_or_none()
     if member is None:
         raise ValueError("User is not a member of this campaign")
+    if campaign.owner_id == user_id_to_remove:
+        raise ValueError(
+            "The campaign's owner cannot be removed. "
+            "Ownership has to be transferred first."
+        )
+    if member.role == MemberRole.gm and not requester_is_owner:
+        raise MemberRemovalForbidden("Only the campaign's owner can remove a GM")
 
-    if member.role == MemberRole.gm and (gm_count or 0) <= 1:
-        raise ValueError("Cannot remove the last GM from a campaign")
-
+    await ownership_service.cancel_offers_involving(db, campaign_id, user_id_to_remove)
     await db.delete(member)
     await db.commit()

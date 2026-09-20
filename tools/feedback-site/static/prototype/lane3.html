@@ -1,0 +1,1535 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — the session, start to finish</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 3 of 8</span>
+      <h1>The session, start to finish</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">One page, five lives. A session is <b>proposed</b> while people vote on a time, <b>confirmed</b> once
+    there is one, <b>cancelled</b> if it falls through, and afterwards it is the thing the whole product exists to
+    produce: a transcript, a summary, and a record of what happened. Plus the <b>notes</b> three different audiences
+    keep on it.</p>
+  <p class="intro">This lane was <b>lane 2's</b> — #659 scoped it as "This week, the session lifecycle, Members,
+    Settings". Settings turned out to be 109 features, forced the 2/2b split, and the session pages were quietly
+    dropped. <b>168 features across six surfaces</b>. The first draw left 83 of them out and half-drew 55 more;
+    <b>the backfill (#696) draws the rest</b> &mdash; the rest of the vote, pencilled in, the GM&rsquo;s Manage menu,
+    the recording and transcript, every version of the summary, and the ledger.</p>
+  <p class="intro">Same campaign. Dana runs <i>The Amberwake Accord</i>; Priya, Marcus, Tomás, Ines and Ade play in it.
+    Session 13, <i>The Drowned Halls</i>, was played on 8 September and ran three hours forty-two.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#sess1">SESS-1 Voting on a time</a>
+    <a href="#sess2">SESS-2 Confirmed, and being played</a>
+    <a href="#sess5">SESS-5 Cancelled</a>
+    <a href="#read">SESS-3 After: reading</a>
+    <a href="#review">SESS-4 After: the GM's review</a>
+    <a href="#notes">SESS-7 Notes</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>Nothing open</h3>
+    <p class="prose">The first draw&rsquo;s six questions are <b>D27&ndash;D32</b>. The backfill asked three more, and
+      they are recorded as <b>D50&ndash;D52</b>.</p>
+
+    <h3 style="margin-top: var(--sp-6)">Settled for the backfill</h3>
+    <ul class="prose">
+      <li><b>D50 &mdash; pencilled in asks softly.</b> Players can say whether they could make it; no reminder, nothing in
+        a calendar, and the answers carry over when the GM confirms.</li>
+      <li><b>D51 &mdash; every version of the summary, and any can be put back.</b> The GM&rsquo;s own edit counts as a
+        version, which is what <code>IS-245</code> could not restore. Needs a server change: <code>IS-379</code>.</li>
+      <li><b>D52 &mdash; Manage.</b> Move it and Add to your calendar stay buttons; the rest go in a menu, the
+        destructive ones last and apart.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">Decided while drawing</h3>
+    <ul class="prose">
+      <li><b>The status chip names the mode.</b> &ldquo;Finding a time&rdquo;, &ldquo;Pencilled in&rdquo;,
+        &ldquo;Confirmed&rdquo; say everything <code>SE-014</code>&rsquo;s separate mode badge said, so there is one chip,
+        not two.</li>
+      <li><b>Who usually can&rsquo;t is written out,</b> not left in a tooltip: there is no hover on a phone.</li>
+      <li><b>Add to your calendar is for sessions still to come.</b> Today it shows on anything with a confirmed time,
+        played sessions included; D9 already took it off cancelled ones.</li>
+      <li><b>On the Review tab the events stay open.</b> They are the work there; the Read tab folds them.</li>
+      <li><b>A session being played asks nobody whether they are in.</b> Its page leads with the way to the table.</li>
+      <li><b>The checklist loses its journal row</b>, because D47 removed the journal.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">The coverage check</h3>
+    <p class="prose"><b>237 placements, none missing.</b> 185 drawn, 29 replaced by a decision, 5 behaviour with nothing
+      to see, 14 belonging to other surfaces, and 4 deferred as speculative. Before the backfill: 83 missing and 55
+      half-drawn of 232.</p>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering caught in the backfill</h3>
+    <ol class="prose">
+      <li><b>The first draw broke D17.</b> The travelling GM was shown the table&rsquo;s time, with their own in a line
+        underneath &mdash; the two-times design D17 replaced. It shows theirs now, and says which day the table calls it.</li>
+      <li><b>The vote&rsquo;s headings sat at different heights</b>: the leader&rsquo;s star stacked above its date, and
+        the cells centred themselves.</li>
+      <li><b>Removing Sat 27 Sep said three answers would go</b>; four had been given.</li>
+      <li><b>A pencilled-in session said it was made by the series</b>, which a pencilled-in session never is.</li>
+      <li><b>The GM who pencilled a session in was asked whether they could make it.</b></li>
+      <li><b>A session being played still asked &ldquo;Are you in?&rdquo;</b></li>
+      <li><b>The new &ldquo;Unclear&rdquo; moment sat at 00:45, above 00:38.</b></li>
+      <li><b>Versions said the current summary came from the three corrections still waiting to be applied.</b></li>
+      <li><b>One event was a table note in one still and being made story in another.</b></li>
+      <li><b>Checklist notes ran into their labels</b> (&ldquo;Transcript &amp; summaryApproved&rdquo;), and a row with
+        suggestions still to review was struck through as done.</li>
+      <li><b>Lane 3 had no space between grids</b>, so every new group of stills sat on the one above it.</li>
+    </ol>
+
+    <h3 style="margin-top: var(--sp-6)">Two decisions that were invisible</h3>
+
+    <p class="prose"><b>D17</b> (one time, always the reader&rsquo;s) and <b>D20</b> (no explanatory callouts) are
+      recorded in the catalogue&rsquo;s decisions table as governing <code>SESS-1</code>, <code>SESS-2</code>,
+      <code>SESS-3</code> and <code>TABLE-1</code> &mdash; but <b>no <code>Decided</code> line appeared on any of those
+      surfaces</b>, unlike every other decision. Someone reading the surface block, which is what you read when you
+      draw it, would have missed both. Added before drawing, along with the lane&rsquo;s own six.</p>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering caught the first time</h3>
+    <p class="screen__cap">Six again, and two of them are faults in the <b>shared kit</b> rather than in this lane
+      &mdash; so they were about to bite lanes 4 to 8 as well.</p>
+    <ol class="prose">
+      <li><b>Four of the five rows in the voting grid were empty.</b> <code>.dot</code> has a width and a height and
+        <i>no <code>display</code></i>, so as a bare inline span it collapses to nothing. Every existing caller happens
+        to put a dot inside a flex row, which gives it a box; a table cell does not. Fixed in <code>kit.css</code>, so
+        the next lane that reaches for a dot outside a flex parent does not lose an evening to it.</li>
+      <li><b>A Session 14 page said &ldquo;Session 13&rdquo; in its own Contents.</b> <code>shell.js</code> hardcoded
+        the heading whenever the active key was <code>session13</code> &mdash; true for look.html, which only ever
+        drew one session. It now prefers whatever the caller passes.</li>
+      <li><b>Four of five rows read as colour alone.</b> The reader&rsquo;s own row said &ldquo;Yes&rdquo;; everyone
+        else&rsquo;s was a bare coloured dot, which is <code>IS-295</code>&rsquo;s exact failure &mdash; and the roster
+        directly beneath the grid already does it correctly, dot <i>and</i> word.</li>
+      <li><b>Two slots tied on seven points and only one had the star.</b> A reviewer would have read that as a bug in
+        the scoring, and they would have been right to.</li>
+      <li><b>Ade voted on every slot while the roster beneath said she had not answered.</b> The lane 2 fault exactly
+        &mdash; a count disagreeing with the list under it. Her row now reads &ldquo;&mdash;&rdquo; across, and the
+        legend says that not answering is not the same as a no.</li>
+      <li><b>&ldquo;Who was there&rdquo; was showing RSVPs on a session that had already been played</b> &mdash;
+        &ldquo;Maybe&rdquo; for Nix, &ldquo;Out&rdquo; for Sister Quill &mdash; directly under a banner saying four
+        voices had been matched. <code>roster()</code> answers <i>who said they would come</i>, which is the right
+        question on Sunday and the wrong one on Tuesday.</li>
+    </ol>
+
+    <h3 style="margin-top: var(--sp-6)">Three things in the code worth knowing</h3>
+    <div class="found">
+      <p><b>A reload silently discards a GM&rsquo;s corrections.</b> Strikes, rewordings, relabels and emphasis live
+        in local state until Regenerate is pressed; <code>SE-154</code>&rsquo;s leave-page guard is the only thing
+        between a GM and twenty minutes of lost work on a three-hour transcript. <b>D31</b> keeps the batch and
+        persists the pending set &mdash; <code>IS-317</code>, because it needs a server change.</p>
+      <p><b>The recording panel has no lifecycle gate at all</b> (<code>SE-157</code>): Start and Stop stay live on a
+        completed <i>and</i> on a cancelled session. <b>D10</b> settles it, and drawing <code>SESS-5</code> from D9
+        rather than from today&rsquo;s behaviour is what makes that visible.</p>
+      <p><b>An in-progress session has no badge colour.</b> <code>STATUS_CLASSES</code> has no
+        <code>in_progress</code> entry, so the badge goes plain on the one status that matters while it is happening.
+        Drawn with a word in every state, which is <code>IS-295</code>&rsquo;s rule anyway and makes the missing entry
+        stop being a visible fault.</p>
+    </div>
+
+    <h3 style="margin-top: var(--sp-6)">Deferred on purpose</h3>
+    <p class="prose"><b><code>SESS-6</code>, the session Talk tab</b> (D32). One planned row, and it explicitly reuses
+      CAMP-19/20&rsquo;s thread model, which lane 6 owns and has not designed. Drawing a thread here would pre-empt
+      the lane that owns it, and being consistent with it is the whole point of the row.</p>
+
+    <h3 style="margin-top: var(--sp-6)">Where the table is</h3>
+    <p class="prose">Table mode and recording &mdash; <code>TABLE-1</code> to <code>TABLE-5</code> &mdash; are lane 4.
+      This page links to them: Open the table, At the table, and Sweep the shelf.</p>
+  </section>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, dot, appbar2, rail, footer, sheet, roster } = window.QBS;
+const QB = window.QB;
+
+/* The Contents lane 1 settled. A session page is not itself a Contents entry --
+   it lives under Sessions, so it marks that row as its parent and hangs its own
+   headings underneath, exactly as a wiki article does. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', null, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.sections = sectionsFor('gm');
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+const N = QB.next, L = QB.last;
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+/* A whole page, as lanes 2 and 2b draw one. `o.sub` hangs the session's own
+   headings under Sessions in the Contents; shell.js already knows to head that
+   list with the session number. */
+function appPage(o, doc) {
+  const where = o.where || `Session ${o.n || L.n}`;
+  const crumb = `<b>${esc(QB.campaign.name)}</b><span>&rsaquo;</span><span>Sessions</span><span>&rsaquo;</span><span>${esc(where)}</span>`;
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? where : crumb);
+  const ro = Object.assign({}, o, { parent: 'sessions', sub: o.sub, subHead: o.subHead });
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${o.sheet ? sheet('session13', ro).replace(' hidden>', '>') : ''}</div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${rail('session13', ro)}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const SECTIONS = [];
+
+/* Small pieces every still below is made of. */
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}${o && o.style ? ` style="${o.style}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const gmBanner = (t, d, acts) => banner('banner--gm', 'edit', t, d, acts);
+const modal = (title, body, acts, wide) => `<div class="panelbed panelbed--pad"><div class="modal${wide ? ' modal--wide' : ''}">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const busy = t => `<p class="save" style="margin: 0"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+const bed = inner => `<div class="panelbed panelbed--pad">${inner}</div>`;
+const gap = (n) => `<div style="height: var(--sp-${n || 3})"></div>`;
+
+/* The page's own heading list, for the Contents sub-list. Differs by state,
+   because a proposed session has no summary and a played one has no vote. */
+const SUB = {
+  proposed: [['times', 'Times to vote on'], ['who', 'Who is in'], ['notes', 'Notes']],
+  pencilled: [['when', 'When'], ['who', 'Could you make it?'], ['notes', 'Notes']],
+  confirmed: [['when', 'When'], ['who', 'Are you in?'], ['prev', 'Previously on'], ['notes', 'Notes']],
+  confirmedGm: [['when', 'When'], ['who', 'Are you in?'], ['prev', 'Previously on'], ['recording', 'Recording'], ['notes', 'Notes']],
+  after: [['summary', 'What happened'], ['shown', 'Shown at the table'], ['highlights', 'Highlights'], ['ledger', 'Loot & XP'], ['who', 'Who was there'], ['notes', 'Notes']],
+  review: [['todo', 'Still to do'], ['recording', 'The recording'], ['summary', 'The summary'], ['events', 'The events'], ['who', 'Who was there'], ['highlights', 'Highlights']],
+};
+
+/* What the GM wrote the session is about (SE-010), shown at every status. */
+const DESC = {
+  14: 'Kettlebridge, and whoever keeps the assay office’s books. Bring the ledger.',
+  13: 'Back into the Halls for whatever the tide left behind.',
+};
+
+/* The page head every state shares: what it is, when it is, and what state it
+   is in. The chip carries a word as well as a colour -- an in-progress
+   session has no colour at all today (STATUS_CLASSES has no entry for it), so
+   a badge that leaned on colour would simply go blank. The words also name
+   how the time is being picked, which is all SE-014's mode badge ever told
+   anyone: "Finding a time" is a vote, "Pencilled in" is tentative, and a
+   session whose time was simply set is "Confirmed" from the start. */
+function sessHead(o) {
+  const chip = { proposed: ['chip--warn', 'Finding a time'], pencilled: ['chip--warn', 'Pencilled in'],
+    confirmed: ['chip--on', 'Confirmed'], live: ['chip--live', 'Being played now'],
+    cancelled: ['', 'Cancelled'], played: ['', 'Played'] }[o.state];
+  return `<span class="label">Session ${o.n}</span>
+    <div class="spread" style="align-items: flex-start; flex-wrap: wrap; gap: var(--sp-3)">
+      <h1>${o.title ? esc(o.title) : `Session ${o.n}`}</h1>
+      <span class="chip ${chip[0]}">${chip[1]}</span>
+    </div>`;
+}
+const descLine = n => DESC[n] ? `<p class="prose sess__desc">${esc(DESC[n])}</p>` : '';
+
+/* D52: the GM's rarer actions, in one menu. Drawn open where it matters; the
+   button alone everywhere else. */
+const MANAGE = {
+  proposed: [['Edit the title and description'], ['—'], ['Start the vote again', 'danger'], ['Cancel the session', 'danger']],
+  pencilled: [['Edit the title and description'], ['Let the table vote instead'], ['—'], ['Cancel the session', 'danger']],
+  confirmed: [['Edit the title and description'], ['Mark as played'], ['Take it out of the series'], ['—'], ['Back to voting', 'danger'], ['Cancel the session', 'danger']],
+  live: [['Edit the title and description'], ['Mark as played'], ['—'], ['Cancel the session', 'danger']],
+};
+function manageMenu(kind) {
+  const groups = [[]];
+  MANAGE[kind].forEach(it => { if (it[0] === '—') groups.push([]); else groups[groups.length - 1].push(it); });
+  return `<div class="menu menu--manage" role="menu">${groups.map((g, i) => `<ul class="menu__list${i ? ' menu__list--last' : ''}">${g.map(([t, d]) => `<li><button type="button" role="menuitem"${d ? ' class="menu__danger"' : ''}>${t}</button></li>`).join('')}</ul>`).join('')}</div>`;
+}
+const manageBtn = open => `<span class="manage">${b(`Manage ${open ? '&#9652;' : '&#9662;'}`, { pressed: !!open })}</span>`;
+
+/* ══ SESS-1 · proposed: voting on a time ═════════════════════════════════ */
+/* Four slots, five players. Times carry their abbreviation (D17). Each slot
+   also knows what it is in Lisbon, for the reader who is travelling. */
+const SLOTS = [
+  { d: 'Mon 22 Sep', t: '8:00 PM', away: ['Tue 23 Sep', '2:00 AM', 'Monday'], votes: ['yes', 'yes', 'yes', 'maybe', 'none'], answers: 4 },
+  { d: 'Tue 23 Sep', t: '8:00 PM', away: ['Wed 24 Sep', '2:00 AM', 'Tuesday'], votes: ['yes', 'no', 'yes', 'yes', 'none'], clash: ['Marcus', 'Ade'], answers: 4 },
+  { d: 'Wed 24 Sep', t: '7:30 PM', away: ['Thu 25 Sep', '1:30 AM', 'Wednesday'], votes: ['maybe', 'yes', 'no', 'yes', 'none'], answers: 4 },
+  { d: 'Sat 27 Sep', t: '2:00 PM', away: ['Sat 27 Sep', '8:00 PM', null], votes: ['no', 'no', 'maybe', 'yes', 'none'], clash: ['Marcus'], answers: 3 },
+];
+const SCORE = { yes: 2, maybe: 1, no: 0, none: 0 };
+const WORD = { yes: 'Yes', maybe: 'Maybe', no: 'No', none: '—' };
+function slotScore(s) { return s.votes.reduce((a, v) => a + SCORE[v], 0); }
+/* The star goes on every slot that shares the top score, and on none of them
+   while the top score is nothing (SE-124): a "best" time that everyone has
+   said no to is worse than no star at all. */
+function starred(slots) {
+  const top = Math.max.apply(null, slots.map(slotScore));
+  return slots.map(s => top > 0 && slotScore(s) === top);
+}
+const NOBODY = SLOTS.map(s => Object.assign({}, s, { votes: s.votes.map(v => v === 'none' ? 'none' : 'no'), clash: null }));
+const clashLine = s => s.clash ? `${ic('warning')} ${esc(s.clash.join(', '))} usually can&rsquo;t` : '';
+
+/* The desktop grid: slots across, people down. */
+function voteGrid(o) {
+  o = o || {};
+  const slots = o.slots || SLOTS;
+  const star = starred(slots);
+  const me = 0;  /* the reader is the first player */
+  const mark = on => on ? ` <span class="vg__star">${ic('good')}<span class="vh">Ahead so far</span></span>` : '';
+  const when = (s, on) => o.travel
+    ? `<span class="vg__d">${s.away[0]}${mark(on)}</span><span class="vg__t">${s.away[1]} WEST</span>${s.away[2] ? `<span class="vg__away">${s.away[2]} for the table</span>` : ''}`
+    : `<span class="vg__d">${s.d}${mark(on)}</span><span class="vg__t">${s.t} CDT</span>`;
+  return `<div class="vg-wrap"><table class="vg">
+    <thead><tr><th class="vg__corner"><span class="vh">Who</span></th>
+      ${slots.map((s, i) => `<th class="vg__slot ${star[i] ? 'vg__slot--best' : ''}">
+        ${when(s, star[i])}
+        <span class="vg__score">${slotScore(s)} <abbr title="two for a yes, one for a maybe">pts</abbr></span>
+        ${s.clash ? `<span class="vg__clash">${clashLine(s)}</span>` : ''}
+        ${o.gm && slots.length > 2 ? `<span class="vg__rm">${b('Remove', { ghost: true })}</span>` : ''}
+      </th>`).join('')}</tr></thead>
+    <tbody>
+      ${QB.party.map((p, r) => `<tr>
+        <th class="vg__who">${disc(p.initial, '', { name: p.char, player: p.player })}
+          <span>${esc(p.player)}${r === me ? ' <span class="faint">(you)</span>' : ''}</span></th>
+        ${slots.map((s, i) => {
+          const v = s.votes[r];
+          if (r !== me) return `<td class="vg__cell vg__cell--${v}"><span class="vg__said">${dot(v)}${WORD[v]}</span></td>`;
+          if (o.busy === i) return `<td class="vg__cell vg__cell--mine"><span class="vg__said"><span class="spin" aria-hidden="true"></span>Saving</span></td>`;
+          if (o.failed === i) return `<td class="vg__cell vg__cell--mine vg__cell--failed"><button type="button" class="vg__btn">${dot(v)}<span>${WORD[v]}</span></button><span class="vg__fail">${ic('warning')}<span class="vh">Not saved</span></span></td>`;
+          return `<td class="vg__cell vg__cell--${v} vg__cell--mine"><button type="button" class="vg__btn">${dot(v)}<span>${WORD[v]}</span></button></td>`;
+        }).join('')}
+      </tr>`).join('')}
+    </tbody>
+  </table></div>
+  ${legend(star.some(Boolean))}`;
+}
+/* One key for everything the grid uses (SE-129): what each answer is worth,
+   what "not answered" means, which row is yours, and what the star says. */
+function legend(anyStar) {
+  return `<p class="vg-legend">
+    <span>${dot('yes')}Yes, 2 points</span><span>${dot('maybe')}Maybe, 1</span><span>${dot('no')}No</span>
+    <span>${dot('none')}&mdash; not answered, which is not a no</span>
+    <span><span class="faint">(you)</span> your row: tap a cell to change it</span>
+    ${anyStar ? `<span>${ic('good')} ahead so far</span>` : `<span>${ic('good')} appears once a time is ahead</span>`}</p>`;
+}
+
+/* D29: the phone gets the same information the other way up. One slot per row,
+   your answer inline and full-size, everyone else's collapsed to a tally --
+   because on a phone the task is "answer for each time", and the other five
+   people are context. The names of anyone who usually can't are written out:
+   a tooltip is no use on a phone. */
+function voteList(o) {
+  o = o || {};
+  const slots = o.slots || SLOTS;
+  const star = starred(slots);
+  return `<ul class="vl">
+    ${slots.map((s, i) => {
+      const n = v => s.votes.filter(x => x === v).length;
+      return `<li class="vl__row ${star[i] ? 'vl__row--best' : ''}">
+        <div class="vl__when"><b>${s.d}</b><span>${s.t} CDT</span>
+          ${star[i] ? `<span class="chip chip--on">${ic('good')} Ahead so far</span>` : ''}</div>
+        <div class="vl__tally">${dot('yes')}${n('yes')} &middot; ${dot('maybe')}${n('maybe')} &middot; ${dot('no')}${n('no')}
+          ${s.clash ? `<span class="vl__clash">${clashLine(s)}</span>` : ''}</div>
+        ${o.failed === i ? `<p class="vl__fail">${ic('warning')} Your answer did not save. It still shows what it was.</p>` : ''}
+        <div class="rsvp vl__mine">
+          ${['yes', 'maybe', 'no'].map(v => `<button type="button" class="btn btn--sm" aria-pressed="${s.votes[0] === v}">${WORD[v]}</button>`).join('')}
+        </div>
+      </li>`;
+    }).join('')}
+  </ul>`;
+}
+
+/* The slot that failed is named, and Try again re-sends that exact answer
+   rather than whatever the cell now shows (SE-128). */
+const voteFailed = warn('Your answer for Tue 23 Sep did not save', 'It still shows what it was before. Your other answers are fine.', b('Send “Yes” again'));
+
+/* SE-119: the non-destructive way to widen the vote. Up to five times; the
+   form says so only once it matters. */
+function addTime(o) {
+  o = o || {};
+  return `<div class="addtime">
+    <span class="label">Another time</span>
+    <div class="form__two">
+      <div class="form__row"><label class="form__lab">Day</label><input class="field" value="${o.full ? 'Sun 28 Sep' : 'Thu 25 Sep'}"></div>
+      <div class="form__row"><label class="form__lab">Time <span class="faint" style="font-weight: 400">&middot; CDT</span></label><input class="field" value="8:00 PM"></div>
+    </div>
+    ${o.full ? `<p class="form__hint" style="margin: 0">${ic('warning')} <b>A vote can offer at most five times.</b> Remove one first.</p>` : ''}
+    <div class="form__acts" style="margin: 0">${b('Add it', { primary: true, disabled: !!o.full })}${b('Cancel', { ghost: true })}</div>
+  </div>`;
+}
+
+function proposedDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  const empty = o.empty;
+  return `<div class="doc">
+    ${o.actionErr ? `<div style="margin-bottom: var(--sp-4)">${warn('Session 14 was not confirmed', 'Something went wrong on our side. The vote is still open and nothing changed &mdash; try again.', b('Try again'))}</div>` : ''}
+    ${sessHead({ n: N.n, title: null, state: 'proposed' })}
+    ${descLine(14)}
+    <p class="doc__lead">${empty ? 'No time yet, and nothing to vote on.' : 'No time yet. Five people need to answer, and four have.'}</p>
+
+    <section class="sec sec--first" id="times">
+      <h2>${ic('clock')} Times to vote on</h2>
+      ${empty
+        ? `<p class="muted" style="max-width: 60ch; margin: 0">No times to vote on yet.${gm ? '' : ' Dana has not put any up.'}</p>`
+        : (o.phone ? voteList(o) : voteGrid(o))}
+      ${o.failed != null && !o.phone ? `<div style="margin-top: var(--sp-3)">${voteFailed}</div>` : ''}
+      ${o.adding ? addTime(o) : ''}
+      ${gm ? `<div class="row-wrap" style="margin-top: var(--sp-4)">
+        ${b(`${ic('add')} ${empty ? 'Add a time' : 'Add another time'}`, { primary: true })}
+        ${empty ? '' : b('Confirm Monday')}
+        <span style="margin-left: auto">${manageBtn(o.menu)}</span>
+      </div>
+      ${o.menu ? manageMenu('proposed') : ''}` : ''}
+    </section>
+
+    ${o.short ? '' : `<section class="sec" id="who">
+      <h2>${ic('members')} Who is in</h2>
+      <ul class="list mlist">${roster({ pending: ['Sister Quill'] })}</ul>
+    </section>`}
+  </div>`;
+}
+
+/* D50: pencilled in. A time with a question mark on it -- and a soft answer,
+   so the GM has something to go on when deciding whether to confirm. No
+   reminder, and nothing in anyone's calendar until it is confirmed. */
+function pencilledDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${sessHead({ n: N.n, title: null, state: 'pencilled' })}
+    ${descLine(14)}
+    <p class="doc__lead">Pencilled in for Monday. Not fixed yet.</p>
+    <section class="sec sec--first" id="when">
+      <h2>${ic('clock')} When</h2>
+      <p class="hero__when" style="margin: 0">Mon 22 Sep, 8:00 PM <span class="faint">CDT</span></p>
+      ${gm ? `<div class="row-wrap" style="margin-top: var(--sp-4)">${b('Confirm it', { primary: true })}${b('Move it')}
+        <span style="margin-left: auto">${manageBtn()}</span></div>` : ''}
+    </section>
+    <section class="sec" id="who">
+      <h2>${ic('vote')} Could you make it?</h2>
+      ${gm ? '' : `<div class="rsvp" style="max-width: 26rem">
+        <button type="button" class="btn" aria-pressed="true">${ic('yes')} Yes</button>
+        <button type="button" class="btn" aria-pressed="false">${ic('maybe')} Maybe</button>
+        <button type="button" class="btn" aria-pressed="false">${ic('no')} No</button>
+      </div>
+      <p class="form__hint">${ic('good')} Noted. Dana sees it before deciding.</p>`}
+      <div class="spread" style="margin-top: var(--sp-5); align-items: baseline">
+        <span class="label">So far</span><span class="faint" style="font-size: var(--step--1)">3 of 5 have said</span>
+      </div>
+      <ul class="list mlist">${roster({ pending: ['Nix Tallow', 'Sister Quill'] })}</ul>
+    </section>
+  </div>`;
+}
+
+/* ══ SESS-2 · confirmed, and being played ════════════════════════════════ */
+/* SE-116: the vote does not vanish once a time wins. Folded, with the winner
+   marked, on every page after it. */
+function pickedFold(open) {
+  const star = starred(SLOTS);
+  return `<details class="log picked"${open ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
+      <span class="log__sum">How the time was picked</span>
+      <span class="log__sub">4 times offered &middot; Mon 22 Sep won with 7 points</span></summary>
+    <div class="log__body"><ul class="list">${SLOTS.map((s, i) => `<li><div class="list__main"><div class="list__title">${s.d}, ${s.t} CDT</div>
+      <div class="list__sub">${slotScore(s)} points &middot; ${s.answers} answered</div></div>
+      ${star[i] ? `<span class="chip chip--on">${ic('good')} Confirmed</span>` : ''}</li>`).join('')}</ul></div></details>`;
+}
+
+/* D17: one time, the reader's own, with its abbreviation. The reconciling line
+   appears only when the reader's day is not the table's. */
+function whenLine(o) {
+  return o.travelling
+    ? `<p class="hero__when" style="margin: 0">Tue 23 Sep, 2:00 AM <span class="faint">WEST</span></p>
+       <p class="form__hint">${ic('warning')} The table calls this Monday&rsquo;s session.</p>`
+    : `<p class="hero__when" style="margin: 0">${esc(N.when)} <span class="faint">CDT</span></p>`;
+}
+
+function rsvpBlock(o) {
+  o = o || {};
+  const pick = o.pick || 'yes';
+  const said = { yes: 'Saved &mdash; you are in.', maybe: 'Saved &mdash; a maybe.', no: 'Saved &mdash; you are out.' }[pick];
+  return `<div class="rsvp" style="max-width: 26rem">
+      ${[['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']].map(([k, w]) => `<button type="button" class="btn" aria-pressed="${k === pick}"${o.saving && k === pick ? ' disabled' : ''}>${o.saving && k === pick ? '<span class="spin" aria-hidden="true"></span>' : ic(k)} ${w}</button>`).join('')}
+    </div>
+    ${o.saving ? `<p class="form__hint">Saving&hellip;</p>`
+      : o.err ? `<p class="form__hint">${ic('warning')} <b>That did not save.</b> It still says what it said before. ${b('Try again', { ghost: true })}</p>`
+      : `<p class="form__hint">${ic('good')} ${said}</p>`}`;
+}
+
+/* Quests the cold open lists, each with its status (SE-007). */
+const OPEN_QUESTS = [['The Tidewatch ledger', 'Open'], ['Ninety miles in one night', 'Open'], ['Where Sister Quill has been', 'New last time']];
+function prevOn(o) {
+  o = o || {};
+  const head = `<div class="sec__head"><h2>${ic('recap')} Previously on</h2><span class="grow"></span>${b(o.hidden ? 'Show' : 'Hide', { ghost: true })}</div>`;
+  if (o.hidden) return `<section class="sec" id="prev">${head}</section>`;
+  if (o.err) return `<section class="sec" id="prev">${head}${warn('Last time’s recap would not load', 'The rest of this page is fine.', b('Try again'))}</section>`;
+  return `<section class="sec" id="prev">${head}
+      <div class="plate" style="margin-top: 0">
+        <p class="prose" style="margin: 0">${esc(QB.recap[3])}</p>
+        <p class="prose" style="margin-top: var(--sp-3)">${esc(QB.recap[4])}</p>
+        <p style="margin: var(--sp-3) 0 0"><button type="button" class="linkish">Read all of Session 13</button></p>
+      </div>
+      <div class="qbw-qlog" style="margin-top: var(--sp-4)">
+        <span class="label">Still open</span>
+        <ul class="list" style="margin-top: var(--sp-2)">${OPEN_QUESTS.map(([t, s]) => `<li>${ic('quests')}<div class="list__main"><div class="list__title">${esc(t)}</div></div><span class="chip${s === 'Open' ? '' : ' chip--warn'}">${s}</span></li>`).join('')}</ul>
+      </div>
+      <p class="form__hint" style="margin-top: var(--sp-3)">${ic('shelf')} Three cards carried forward from last time.</p>
+    </section>`;
+}
+
+/* Two ways into a calendar, named for what they do (SE-147, SE-148). */
+function calMenu() {
+  return `<div class="menu menu--manage" role="menu"><ul class="menu__list">
+    <li><button type="button" role="menuitem">Google Calendar &nearr;</button></li>
+    <li><button type="button" role="menuitem">Apple Calendar, Outlook and others (.ics)</button></li></ul></div>`;
+}
+
+/* SE-094 and D10: the GM sees where the recording will be, even before there
+   is one. It starts from the table or from Discord; this only says whether it
+   has. */
+const recordingSec = `<section class="sec" id="recording">
+    <h2>${ic('record')} Recording</h2>
+    <p class="muted" style="margin: 0 0 var(--sp-3)">Not recorded yet.</p>
+    ${b('Open the table &rarr;')}
+  </section>`;
+
+function notesPanel(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  const who = o.who || 'mine';
+  const opts = [['mine', `${ic('lock')} Just me`, 'Nobody else ever sees this, including Dana.'],
+    ['table', `${ic('members')} The table`, 'Everyone in the campaign can read this.'],
+    ['gm', `${ic('gm')} GM only`, 'Yours, and any other GM of this campaign.']];
+  const shown = gm ? opts : opts.filter(x => x[0] !== 'gm');
+  return `<div class="aud" role="group" aria-label="Who can read this note">
+      ${shown.map(([k, label]) => `<button type="button" class="aud__btn" aria-pressed="${k === who}">${label}</button>`).join('')}
+    </div>
+    <p class="form__hint">${shown.find(s => s[0] === who)[2]}</p>
+    <textarea class="field note-ta" rows="3" placeholder="${esc(o.ph || 'Anything to remember')}">${esc(o.body || '')}</textarea>`;
+}
+
+function confirmedDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${o.carried ? `<div style="margin-bottom: var(--sp-4)">${quiet('Confirmed', 'The three answers you had while it was pencilled in carry over. Everyone else is asked now.')}</div>` : ''}
+    ${sessHead({ n: N.n, title: null, state: 'confirmed' })}
+    ${descLine(14)}
+    <p class="doc__lead">Monday, in five days. Three in, one maybe, one out.</p>
+    ${gm ? `<p class="sess__meta">${o.carried ? '' : `${ic('sessions')} Made by the series &middot; every other Monday <button type="button" class="linkish">Manage the series</button>`}
+      <span class="sess__meta-sep"></span>${b(`${ic('prep')} Prep this session`, { ghost: true })}</p>` : ''}
+
+    ${o.atRisk ? `<div style="margin: var(--sp-4) 0">${warn(`At risk &mdash; below the ${gm ? 'four you set' : 'four this campaign needs'}`, 'Three have said yes. Nothing has been cancelled and nobody has to do anything.')}</div>` : ''}
+
+    <section class="sec sec--first" id="when">
+      <h2>${ic('clock')} When</h2>
+      ${whenLine(o)}
+      <div class="row-wrap" style="margin-top: var(--sp-4)">
+        <span class="manage">${b(`${ic('events')} Add to your calendar &#9662;`, { pressed: !!o.cal })}</span>
+        ${gm ? `${b('Move it')}<span style="margin-left: auto">${manageBtn(o.menu)}</span>` : ''}
+      </div>
+      ${o.cal ? calMenu() : ''}
+      ${o.menu ? manageMenu('confirmed') : ''}
+      <div style="margin-top: var(--sp-4)">${pickedFold(o.picked)}</div>
+    </section>
+
+    <section class="sec" id="who">
+      <h2>${ic('vote')} Are you in?</h2>
+      ${rsvpBlock(o.rsvp)}
+      <div class="spread" style="margin-top: var(--sp-5); align-items: baseline">
+        <span class="label">At the table</span>
+        <span class="faint" style="font-size: var(--step--1)">4 of 5 have answered</span>
+      </div>
+      <ul class="list mlist">${roster({ pending: ['Sister Quill'] })}</ul>
+    </section>
+
+    ${prevOn(o.prev)}
+    ${gm ? recordingSec : ''}
+    <section class="sec" id="notes">
+      <h2>${ic('note')} Notes</h2>
+      ${notesPanel({ viewer: o.viewer, ph: 'Anything to remember before Monday' })}
+      <div class="form__acts">${b('Save', { primary: true })}</div>
+    </section>
+  </div>`;
+}
+
+/* SE-013's missing colour, drawn: the one status that matters while it is
+   happening. The way into the table (SE-005) is the page's first action. */
+function liveDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${sessHead({ n: N.n, title: null, state: 'live' })}
+    ${descLine(14)}
+    <p class="doc__lead">Started 8:04 PM CDT &middot; four at the table.</p>
+    <div class="row-wrap" style="margin-top: var(--sp-4)">
+      ${gm ? b('Open the table &rarr;', { primary: true }) : b('At the table &rarr;', { primary: true })}
+      ${gm ? `<span style="margin-left: auto">${manageBtn(o.menu)}</span>` : ''}
+    </div>
+    ${o.menu ? manageMenu('live') : ''}
+    <section class="sec sec--first" id="notes" style="margin-top: var(--sp-5)">
+      <h2>${ic('note')} Notes</h2>
+      ${notesPanel({ viewer: o.viewer, ph: 'Anything worth remembering from tonight' })}
+    </section>
+  </div>`;
+}
+
+/* ══ SESS-5 · cancelled ══════════════════════════════════════════════════ */
+/* D9. This surface has no feature rows of its own in the catalogue -- what it
+   shows today is whatever the other surfaces leave running on it, including a
+   recording panel that still offers Start and Stop. Four things, and none of
+   them a control that pretends the session is still going to happen. */
+function cancelledDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  return `<div class="doc">
+    ${sessHead({ n: 9, title: 'A Civil Matter', state: 'cancelled' })}
+    <p class="doc__lead">Would have been Monday 14 July, 8:00 PM CDT.</p>
+    <section class="sec sec--first">
+      <h2>${ic('note')} Why</h2>
+      <p class="prose" style="margin: 0">Called off the morning of &mdash; three of us were out and Dana was losing
+        her voice. Nobody rescheduled it; the next session picked up where Session&nbsp;8 left off.</p>
+      <p class="form__hint" style="margin-top: var(--sp-3)">Cancelled by Dana, 14 July.</p>
+    </section>
+    <section class="sec">
+      <h2>${ic('note')} The notes from it</h2>
+      <p class="muted" style="max-width: 62ch">Somebody wrote half a page before it was called off. It can go into
+        another session rather than sitting here on one that never happened.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">
+        ${b('Move these notes into another session&hellip;')}
+        ${gm ? b('Put it back on the calendar', { ghost: true }) : ''}
+      </div>
+    </section>
+  </div>`;
+}
+
+/* CA-194 to CA-196: moving a cancelled session's table note. It replaces the
+   note on the session chosen -- it does not add to it -- and says so. */
+function mergeModal(o) {
+  o = o || {};
+  return modal('Move the notes from Session 9', `<div class="form__row"><label class="form__lab">Into</label>
+      <select class="field"><option>Session 14 · Mon 22 Sep · confirmed</option><option>Session 13 · The Drowned Halls · played</option></select></div>
+    <div class="form__row"><label class="form__lab">The note, as it will read</label>
+      <textarea class="field" rows="4" placeholder="${o.none ? 'Session 9 had no note for the table. Write one here, or cancel.' : ''}">${o.none ? '' : 'Dana wanted the Kettlebridge magistrate introduced here: a civil matter over the assay office’s seal, which the party would have been asked to witness.'}</textarea></div>
+    <p class="form__hint" style="margin: 0">${ic('warning')} <b>This replaces the table note on Session 14.</b> It does not add to it. Session 14 has no table note yet.</p>`,
+    b('Cancel') + b('Move the notes', { primary: true }), true);
+}
+
+/* Who was actually there, which is a different question from who said they
+   would be. roster() answers the RSVP -- right before a session, wrong after
+   it, where "Maybe" is not an answer anybody is still waiting for. */
+function attendanceList(o) {
+  o = o || {};
+  const rows = QB.party.map(p => {
+    const here = L.present.indexOf(p.char) !== -1;
+    const end = o.toggles
+      ? `<span class="seg seg--sm" role="group" aria-label="${esc(p.player)}"><button type="button" class="seg__btn" aria-pressed="${here}">There</button><button type="button" class="seg__btn" aria-pressed="${!here}">Not there</button></span>`
+      : `${here ? `${dot('yes')}There` : `${dot('no')}Not there`}`;
+    const pin = o.pins && here ? (p.player === 'Marcus'
+      ? `<div class="list__sub">playing <select class="field field--inline" aria-label="Marcus played"><option>Wren Halloway</option><option>Corvin Ash</option></select></div>`
+      : `<div class="list__sub">playing ${esc(p.char)}</div>`) : '';
+    const src = o.proposals ? `<span class="chip">${p.char === 'Nix Tallow' ? 'in channel, silent' : 'spoke'}</span>` : '';
+    return `<li>${disc(p.initial, here ? '' : 'who__disc--off', { name: p.char, player: p.player })}
+      <div class="list__main">
+        <div class="roster__char">${esc(p.char)} <span class="mem__pron">${esc(p.pron)}</span></div>
+        <div class="list__sub">${esc(p.player)} &middot; ${esc(p.cls)}</div>${pin}
+      </div>
+      <span class="list__end">${o.proposals ? (here ? src : `${dot('no')}not heard`) : end}</span></li>`;
+  });
+  rows.unshift(`<li>${disc(QB.gm.initial, 'who__disc--gm', { name: QB.gm.name })}
+    <div class="list__main">
+      <div class="roster__char">${esc(QB.gm.name)} <span class="mem__pron">${esc(QB.gm.pron)}</span></div>
+      <div class="list__sub">ran it</div>
+    </div>
+    <span class="list__end">${o.proposals ? '<span class="chip">spoke</span>' : `${dot('yes')}There`}</span></li>`);
+  return rows.join('');
+}
+
+/* ══ SESS-3 / SESS-4 · after the session ═════════════════════════════════ */
+/* D27: two tabs, not two pages and not one page with the machinery layered
+   over it. Read is what every member gets; Review is the GM's. */
+function afterTabs(active, gm) {
+  if (!gm) return '';
+  return `<div class="tabs" role="tablist" style="margin-top: var(--sp-4)">
+    <button type="button" class="tabs__btn" role="tab" aria-selected="${active === 'read'}">${ic('recap')} Read</button>
+    <button type="button" class="tabs__btn" role="tab" aria-selected="${active === 'review'}">${ic('edit')} Review
+      ${active === 'review' ? '' : `<span class="tabs__n">3 to do</span>`}</button>
+  </div>`;
+}
+
+/* The transcript's state, which is the one piece of machinery a player does
+   want -- it is the answer to "is the summary ready yet". Every state that
+   means the audio is gone reads as final, never as something to retry. */
+function transcriptState(state) {
+  const S = {
+    ready: [`${ic('good')}`, 'Ready', 'Approved by Dana on 9 September.'],
+    review: [`${ic('edit')}`, 'Ready for Dana to look over', 'Transcribed and summarised Tuesday, 12:40 AM CDT. Players see it once it is approved.'],
+    processing: [`<span class="spin" aria-hidden="true"></span>`, 'Still working', 'Transcribing &mdash; 6 minutes so far; a three-hour session usually takes two to five. You can leave this page.'],
+    queued: [`<span class="spin" aria-hidden="true"></span>`, 'Waiting its turn', 'Queued behind two other sessions &mdash; about 25 minutes. Nothing is stuck; there is no need to try again.'],
+    failed: [`${ic('warning')}`, 'Could not be transcribed', 'The transcriber refused four of Ade&rsquo;s spans. Dana can try again.'],
+    failedGm: [`${ic('warning')}`, 'Could not be transcribed', 'The transcriber refused four of Ade&rsquo;s spans after three tries. The recording is safe; try again, or ask an admin to look at the transcriber.'],
+    trash: [`${ic('good')}`, 'Approved &mdash; the recording is in the bin', 'Approved by Dana on Sunday. The audio is deleted for good on Sun 21 Sep; an admin can restore it before then.'],
+    trashFailed: [`${ic('warning')}`, 'Could not be transcribed &mdash; the recording is in the bin', 'It is deleted for good on Sun 21 Sep, and it is the only copy of what was said. An admin can restore it before then.'],
+    gone: [`${ic('lock')}`, 'Recording deleted', 'Deleted on 12 June, after the 90 days this campaign keeps recordings. The transcript and summary stay.'],
+    prefix: [`${ic('lock')}`, 'Recorded before a timeline fix', 'Some lines may sit slightly out of order. The audio is gone, so it cannot be transcribed again.'],
+  }[state];
+  const cls = { review: 'processing', queued: 'processing', trash: 'ready', trashFailed: 'failed', prefix: 'gone', failedGm: 'failed' }[state] || state;
+  return `<div class="tstate tstate--${cls}"><span class="tstate__i">${S[0]}</span>
+    <div><b>${S[1]}</b><span class="form__hint">${S[2]}</span></div></div>`;
+}
+
+/* The event log as everyone reads it. One moment has nobody attached to it
+   (SE-071), and the GM alone sees what they struck (SE-072, SE-085). */
+const EVENTS = QB.events.slice(0, 5).concat([{ t: '00:45', kind: 'other', who: 'Unclear', what: 'Someone asked whether the ledge had ever held anyone.' }], QB.events.slice(5));
+function eventLog(o) {
+  o = o || {};
+  const from = o.gm ? 8 : 0;
+  const rows = (from ? `<div class="events__row"><span class="events__t"></span><span class="events__what faint">&hellip; ${from} earlier</span></div>` : '') + EVENTS.slice(from, from + 9).map(e => {
+    const struck = o.gm && e === QB.events[11];
+    return `<div class="events__row${struck ? ' events__row--struck' : ''}">
+      <span class="events__t">${e.t}</span>
+      <span class="events__what"><span class="events__who${e.who === 'Unclear' ? ' faint' : ''}">${esc(e.who)}</span> &middot; ${esc(e.what)}${e.kind !== 'other' ? `<span class="ev-kind ev-kind--${e.kind}">${e.kind}</span>` : ''}
+        ${struck ? '<span class="ev-struck">struck by you &middot; only you see it</span>' : ''}</span>
+    </div>`;
+  }).join('');
+  return `<details class="log" style="margin-top: var(--sp-5)"${o.open ? ' open' : ''}>
+    <summary><span class="log__chev">&rsaquo;</span>
+      <span class="log__sum">Everything that happened</span>
+      <span class="log__sub">${EVENTS.length} moments, in order, as the recording heard them</span></summary>
+    <div class="log__body">
+      <div class="log__filters">
+        <button type="button" class="chip chip--btn" aria-pressed="true">All</button>
+        <button type="button" class="chip chip--btn" aria-pressed="false">Reveals</button>
+        <button type="button" class="chip chip--btn" aria-pressed="false">Decisions</button>
+      </div>
+      <div class="events">${rows}
+        <div class="events__row"><span class="events__t"></span>
+          <span class="events__what faint">&hellip; and ${EVENTS.length - 9 - from} more</span></div>
+      </div>
+    </div>
+  </details>`;
+}
+
+/* A quote has a speaker; a moment is just what happened (SE-105). */
+const MOMENT = { moment: true, t: '2:41', line: 'The whole table went quiet when the ledger fell open on the coastal map.' };
+function highlightsList(o) {
+  o = o || {};
+  const items = QB.quotes.concat([MOMENT]);
+  return items.map((q, i) => {
+    const draft = o.gm && i === 2;
+    const acts = o.edit ? `<span class="hl__acts">${b('Edit', { ghost: true })}${b('Delete', { ghost: true })}</span>` : '';
+    if (q.moment) return `<div class="hl"><p class="moment">${esc(q.line)}<span class="moment__t">at ${q.t}</span></p>${acts}</div>`;
+    return `<div class="hl"><blockquote class="quote">&ldquo;${esc(q.line)}&rdquo;
+      <cite>${esc(q.who)}${draft ? ' <span class="chip chip--warn">Draft &mdash; publishes when the summary is approved</span>' : ''}</cite></blockquote>${acts}</div>`;
+  }).join('');
+}
+
+/* SE-133: what the session brought in, itemised, read-only. The gold column
+   carries its sign as well as its colour. */
+function ledger() {
+  return `<div class="ledger">
+    <table class="ngrid"><thead><tr><th>Loot</th><th>How many</th><th>Worth</th><th>Who has it</th></tr></thead><tbody>
+      <tr><th>Brass split-key</th><td>1</td><td class="faint">&mdash;</td><td>Nix Tallow</td></tr>
+      <tr><th>Blackfen antidote</th><td>2</td><td>90 sp</td><td>Party pool</td></tr>
+      <tr><th>Water-stained ledger</th><td>1</td><td class="faint">&mdash;</td><td>Bastian Crowe</td></tr></tbody></table>
+    <div class="ledger__two">
+      <table class="ngrid"><thead><tr><th>Experience</th><th>XP</th></tr></thead><tbody>
+        <tr><th>The party, each</th><td>${L.xp}</td></tr><tr><th>Ossian Vale, for the ledge</th><td>40</td></tr></tbody></table>
+      <table class="ngrid"><thead><tr><th>Coin</th><th>Amount</th></tr></thead><tbody>
+        <tr><th>The abandoned camp</th><td class="amt amt--plus">+1,250 sp</td></tr>
+        <tr><th>A ferryman who would not take coin</th><td class="amt">0 sp</td></tr>
+        <tr><th>Rope, lost in the gallery</th><td class="amt amt--minus">&minus;12 sp</td></tr></tbody></table>
+    </div>
+    <p style="margin: var(--sp-3) 0 0"><button type="button" class="linkish">Everything the party carries &rarr;</button></p>
+  </div>`;
+}
+
+function readDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  const noSummary = o.tstate === 'processing' || o.tstate === 'queued';
+  return `<div class="doc">
+    ${sessHead({ n: L.n, title: L.title, state: 'played' })}
+    ${descLine(13)}
+    <p class="doc__lead">${esc(L.when)} <span class="faint">CDT</span> &middot; ran ${esc(L.ran)} &middot; four of five there.</p>
+    <p class="sess__meta">${ic('storyline')} In the story: the 3rd and 4th of Harvestmoon</p>
+    ${o.short ? '' : `<div style="margin-bottom: var(--sp-4)">${pickedFold()}</div>`}
+    ${afterTabs('read', gm)}
+
+    <section class="sec sec--first" id="summary">
+      <h2>${ic('recap')} What happened</h2>
+      ${transcriptState(o.tstate || 'ready')}
+      ${noSummary ? `<p class="muted" style="margin: var(--sp-4) 0 0">No summary yet.</p>` : `<div class="plate" style="margin-top: var(--sp-4)">
+        ${QB.recap.map(p => `<p class="prose">${esc(p)}</p>`).join('')}
+      </div>`}
+      ${o.limited ? `<div style="margin-top: var(--sp-3)">${quiet('Summarised with a limited setup', 'Speaker names were not available, and the model could only read part of the session at a time. An admin can see the detail under Bot settings.', '', 'lock')}</div>` : ''}
+      ${noSummary ? '' : eventLog({ gm: gm && o.struck, open: o.logOpen })}
+    </section>
+
+    ${o.short ? '' : `<section class="sec" id="shown">
+      <h2>${ic('reveal')} Shown at the table</h2>
+      <ul class="list">
+        <li>${ic('handouts')}<div class="list__main"><div class="list__title">The ledger&rsquo;s coastal map</div><div class="list__sub">shown at 2:41 to everyone</div></div>${b('Open', { ghost: true })}</li>
+        <li>${ic('things')}<div class="list__main"><div class="list__title">The Tidewatch wren-and-key</div><div class="list__sub">shown at 2:49 to everyone</div></div>${b('Open', { ghost: true })}</li>
+      </ul>
+    </section>
+
+    ${o.noHighlights ? '' : `<section class="sec" id="highlights">
+      <h2>${ic('highlights')} Highlights</h2>
+      ${o.hlState === 'loading' ? busy('Loading highlights&hellip;')
+        : o.hlState === 'error' ? warn('The highlights would not load', 'The rest of the page is fine.', b('Try again'))
+        : highlightsList()}
+    </section>`}
+
+    <section class="sec" id="ledger">
+      <h2>${ic('loot')} Loot &amp; XP</h2>
+      ${ledger()}
+    </section>
+
+    <section class="sec" id="who">
+      <h2>${ic('attendance')} Who was there</h2>
+      <ul class="list mlist">${attendanceList()}</ul>
+    </section>`}
+  </div>`;
+}
+
+/* ── SESS-4, the Review tab ──────────────────────────────────────────── */
+/* An event the GM has changed. The corrections are held as a batch and applied
+   in one regeneration (D31) -- but they are saved as they are made, so a
+   reload does not take them. Every tag says what will happen in words. */
+function evRow(e, mark, o) {
+  o = o || {};
+  const tag = { struck: 'Struck', rewritten: 'Reworded', relabelled: 'Now a table note', story: '&rarr; story: reveal',
+    emph: '&rarr; emphasised', unemph: '&rarr; not emphasised' }[mark];
+  const cite = o.cite ? `<button type="button" class="linkish evx__cite">lines ${o.cite}</button>` : '';
+  const what = mark === 'rewritten'
+    ? `Ossian roped himself to Wren, tried the ledge, and went in.<details class="evx__orig"><summary>Corrected by you</summary>${esc(e.what)}</details>`
+    : esc(e.what);
+  const star = o.starred ? `<span class="evx__star" title="Emphasised by you">${ic('good')}<span class="vh">Emphasised by you</span></span>` : '';
+  const kind = e.kind !== 'other' && !mark ? `<span class="ev-kind ev-kind--${e.kind}">${e.kind}</span>` : '';
+  const was = mark === 'relabelled' ? `<span class="evx__wasnote">was: ${e.kind === 'other' ? 'a story event' : `a story event, ${e.kind}`}</span>` : '';
+  const fail = o.failed ? `<span class="evx__bad">${ic('warning')} Did not check out: ${esc(o.failed)}</span>` : '';
+  const acts = mark
+    ? `<button type="button" class="linkish">Undo</button>`
+    : o.plain ? '' : `${b('Strike', { ghost: true })}${b('Reword', { ghost: true })}${b(`${ic('more')}<span class="vh">More</span>`, { ghost: true })}`;
+  return `<div class="evx ${mark ? `evx--${mark}` : ''}${o.failed ? ' evx--bad' : ''}">
+    <span class="evx__t">${e.t}</span>
+    <span class="evx__who">${esc(e.who)}</span>
+    <span class="evx__what">${star}${what}${kind}${tag ? `<span class="evx__tag">${tag}</span>` : ''}${was}${fail}${cite}</span>
+    <span class="evx__acts">${acts}</span>
+  </div>`;
+}
+
+/* A line the last run filed as table talk that belongs in the story. */
+const TABLE_NOTE = { t: '01:12', kind: 'reveal', who: 'Tomás', what: 'Asked whether the bedroll in the camp was still warm.' };
+
+/* The post-session checklist (D28: the GM's alone). SE-102's six words and
+   the recap email's "Sent" (SE-101). */
+const PILL = { done: ['chip--on', 'Done'], sent: ['chip--on', 'Sent'], todo: ['', 'No record'], queued: ['', 'Queued'],
+  run: ['chip--warn', 'Running…'], skip: ['', 'Skipped'], fail: ['chip--live', 'Failed'] };
+function checklist(rows) {
+  return `<div class="ck">${rows.map(([what, st, note, act]) => `<div class="ck__row ${(st === 'done' || st === 'sent') && !act ? 'ck__row--done' : ''}">
+      <span class="ck__what">${what}<span class="form__hint">${note}</span></span>
+      ${act || ''}<span class="chip ${PILL[st][0]}">${PILL[st][1]}</span></div>`).join('')}</div>`;
+}
+const CK_MAIN = [
+  ['Transcript &amp; summary', 'done', 'Approved 9 Sept'],
+  ['Suggested wiki updates', 'done', '3 suggested wiki updates ready', b('Review them &rarr;', { ghost: true })],
+  ['Campaign storyline', 'done', 'Chapter 5 added 9 Sept'],
+  ['Next-session titles', 'queued', 'Waiting for the transcript queue'],
+  ['Recap email', 'sent', 'To four players, 9 Sept'],
+];
+
+/* The recording, and the transcript behind the summary. The transcript is
+   the GM's because the server withholds it from everyone else. */
+const TX = [
+  ['00:38:12', 'Priya', 'she/her', 'Okay, I rope myself to Wren and I go for the ledge.'],
+  ['00:38:19', 'Marcus', 'he/him', 'Wren braces. Absolutely not, but braces.'],
+  ['00:38:24', 'Dana', 'she/her', 'Roll me athletics. With disadvantage — it is wet.'],
+  ['00:38:31', 'Speaker A', null, 'Is that the thing from the map? The heron?'],
+  ['00:38:40', 'Priya', 'she/her', 'Seven. That is a seven.'],
+];
+function transcriptBlock(o) {
+  o = o || {};
+  const lines = TX.map(([t, who, pron, line]) => `<div class="tx__line"><span class="tx__t">${t}</span>
+    <span class="tx__who">${who === 'Speaker A' && o.naming
+      ? `<select class="field field--inline" aria-label="Who is Speaker A?"><option>Who is this?</option>${QB.party.map(p => `<option>${esc(p.player)}</option>`).join('')}<option>A guest</option></select>`
+      : `${esc(who)}${pron ? ` <span class="faint">${pron}</span>` : ''}`}</span>
+    <span class="tx__said">${esc(line)}</span></div>`).join('');
+  if (o.editing) return `<textarea class="field tx__edit" rows="7">${TX.map(([t, who, , line]) => `[${t}] ${who}: ${line}`).join('\n')}</textarea>
+    <div class="form__acts">${b('Save the transcript', { primary: true })}${b('Cancel', { ghost: true })}</div>`;
+  return `<div class="tx">${lines}<div class="tx__line"><span class="tx__t"></span><span class="tx__who"></span><span class="tx__said faint">&hellip; 2,318 more lines</span></div></div>
+    ${o.canEdit ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${b('Edit the transcript', { ghost: true })}</div>` : ''}`;
+}
+/* API-025: who the recording heard, and how much. A speaker who talked for
+   forty minutes and came out as a dozen lines is the thing to notice. */
+function speakersTable() {
+  const rows = [['Dana', '1 h 21 m', '702'], ['Priya', '38 m', '341'], ['Marcus', '31 m', '288'], ['Tomás', '29 m', '251'], ['Ines', '41 m', '12', true], ['Speaker A', '1 m 30 s', '9']];
+  return `<table class="ngrid"><thead><tr><th>Who</th><th>Talking</th><th>Lines</th></tr></thead><tbody>
+    ${rows.map(([w, t, n, bad]) => `<tr><th>${w}</th><td>${t}</td><td>${n}${bad ? ` <span class="evx__bad">${ic('warning')} far fewer than their talking suggests &mdash; their track may not have transcribed well</span>` : ''}</td></tr>`).join('')}
+  </tbody></table>`;
+}
+function recordingSection(o) {
+  o = o || {};
+  const st = o.tstate || 'ready';
+  const pending = st === 'review';
+  return `<section class="sec" id="recording">
+    <h2>${ic('record')} The recording</h2>
+    ${transcriptState(st === 'failed' ? 'failedGm' : st)}
+    ${pending ? `<p class="sess__meta" style="margin-top: var(--sp-3)">From the table on Discord: ${ic('yes')} 3 say it looks right &middot; ${ic('warning')} 1 flagged a problem</p>` : ''}
+    ${o.audioErr ? `<div style="margin-top: var(--sp-3)">${warn('The approval did not go through', 'The transcript is still waiting for you, and nothing was moved to the bin.', b('Try again'))}</div>` : ''}
+    ${st === 'failed' || pending ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${st === 'failed' ? b('Try again', { primary: true }) : b('Approve the transcript', { primary: true })}</div>` : ''}
+    <details class="log" style="margin-top: var(--sp-4)"${o.speakers ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
+      <span class="log__sum">Who the recording heard</span><span class="log__sub">6 voices &middot; one looks thin</span></summary>
+      <div class="log__body">${speakersTable()}</div></details>
+    <details class="log" style="margin-top: var(--sp-3)"${o.tx ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
+      <span class="log__sum">The full transcript</span><span class="log__sub">2,323 lines &middot; one voice to name</span></summary>
+      <div class="log__body">${transcriptBlock({ naming: o.naming, editing: o.txEdit, canEdit: pending })}</div></details>
+  </section>`;
+}
+
+/* D51: every version of the summary, and any of them can be put back. The
+   GM's own edit is a version too, which is what IS-245 was missing. */
+const VERSIONS = [['Now', 'Rewritten after two corrections', 'Mon 15 Sep'], ['Your edit', 'You changed two sentences', 'Sun 14 Sep'], ['First write', 'From the recording', 'Tue 9 Sep']];
+function versionsFold(open) {
+  return `<details class="log" style="margin-top: var(--sp-4)"${open ? ' open' : ''}><summary><span class="log__chev">&rsaquo;</span>
+      <span class="log__sum">Versions</span><span class="log__sub">3 &middot; any can be put back</span></summary>
+    <div class="log__body"><ul class="list">${VERSIONS.map(([w, why, when], i) => `<li><div class="list__main"><div class="list__title">${w}</div>
+      <div class="list__sub">${why} &middot; ${when}</div></div>${i ? b('Put this one back', { ghost: true }) : '<span class="chip chip--on">Showing</span>'}</li>`).join('')}</ul></div></details>`;
+}
+function summarySection(o) {
+  o = o || {};
+  const body = o.editing
+    ? `<textarea class="field" rows="7">${esc(QB.recap[0])}\n\n${esc(QB.recap[1])}</textarea>
+       <div class="form__acts">${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div>`
+    : `<div class="plate" style="margin-top: 0"><p class="prose" style="margin: 0">${esc(QB.recap[0])}</p></div>`;
+  const status = o.regen === 'running' ? busy('Rewriting from 21 events &middot; 0:48 so far &middot; usually a minute or two')
+    : o.regen === 'stale' ? warn('This rewrite has shown nothing for 34 minutes', 'The summary has not changed. It can be started again.', b('Start it again'))
+    : o.regen === 'failed' ? warn('The rewrite failed', 'The model answered with an error: the session was too long for it in one piece. The summary was not changed.', b('Try again'))
+    : o.regen === 'done' ? quiet('Rewritten from the corrected events', 'The version before is in Versions, and can be put back.') : '';
+  return `<section class="sec" id="summary">
+    <h2>${ic('recap')} The summary</h2>
+    ${status ? `<div style="margin-bottom: var(--sp-3)">${status}</div>` : ''}
+    ${body}
+    ${o.editing ? '' : `<div class="row-wrap" style="margin-top: var(--sp-3)">
+      ${b('Edit it yourself')}${b('Rewrite from the events', { disabled: o.regen === 'running' })}
+      ${o.approve ? b('Approve the summary', { primary: true, style: 'margin-left: auto' }) : b('Withdraw approval', { ghost: true, style: 'margin-left: auto' })}
+    </div>`}
+    ${o.editing ? '' : versionsFold(o.versions)}
+  </section>`;
+}
+
+function reviewDoc(o) {
+  o = o || {};
+  return `<div class="doc">
+    ${sessHead({ n: L.n, title: L.title, state: 'played' })}
+    <p class="doc__lead">${esc(L.when)} <span class="faint">CDT</span> &middot; ran ${esc(L.ran)} &middot; four of five there.</p>
+    ${afterTabs('review', true)}
+
+    ${o.pending ? gmBanner('Three changes waiting to be applied', 'Saved as you made them &mdash; they will still be here if you close this. Nothing changes in the summary until you rewrite it.',
+      b('Rewrite the summary', { primary: true }) + b('Discard the three')) : ''}
+
+    <section class="sec sec--first" id="todo">
+      <h2>${ic('prep')} Still to do</h2>
+      ${checklist(CK_MAIN)}
+      <p class="sess__meta" style="margin-top: var(--sp-3)">${ic('shelf')} Six cards from this session are still on the shelf. ${b('Sweep the shelf &rarr;', { ghost: true })}</p>
+    </section>
+
+    ${recordingSection()}
+    ${summarySection()}
+
+    <section class="sec" id="events">
+      <h2>${ic('events')} The events it was built from</h2>
+      <p class="sess__meta" style="margin: 0 0 var(--sp-3)">24 events checked against the transcript &middot; one did not check out</p>
+      <div class="evlist">
+        ${evRow(QB.events[4], 'rewritten')}
+        ${evRow(QB.events[8], null, { failed: 'Sister Quill was not at the table; nobody said this.' })}
+        ${evRow(QB.events[9], 'relabelled')}
+        ${evRow(QB.events[16], null, { starred: true })}
+        ${evRow(QB.events[11], 'struck')}
+        ${evRow(QB.events[20], 'emph')}
+      </div>
+      <details class="log" style="margin-top: var(--sp-3)"><summary><span class="log__chev">&rsaquo;</span>
+        <span class="log__sum">7 table notes</span><span class="log__sub">rules calls, dice and snacks, kept out of the story</span></summary>
+        <div class="log__body"></div></details>
+    </section>
+
+    <section class="sec" id="who">
+      <h2>${ic('attendance')} Who was there</h2>
+      <ul class="list mlist">${attendanceList({ gm: true, pins: true })}</ul>
+    </section>
+
+    <section class="sec" id="highlights">
+      <h2>${ic('highlights')} Highlights</h2>
+      <p class="form__hint" style="margin-bottom: var(--sp-3)">One of these is still a draft.</p>
+      ${highlightsList({ gm: true, edit: true })}
+      <div class="row-wrap">${b(`${ic('add')} Add one`, { ghost: true })}</div>
+    </section>
+  </div>`;
+}
+
+/* The auto-filled attendance, before it is used (SE-142): who was heard, and
+   how -- a voice, or only a presence in the channel. */
+function proposals(o) {
+  o = o || {};
+  if (o.err) return warn('Could not read who was in the channel', 'That is not the same as nobody being there. Try again.', b('Try again'));
+  if (o.applied) return quiet('Filled in from the recording', 'Four there and one not. Change anyone below.');
+  return `${quiet('Worked out from the recording', 'Five were heard or seen. One more voice spoke for about ninety seconds and matched nobody &mdash; usually someone on a guest’s account.', b('Use these', { primary: true }) + b('Leave it'))}
+    <ul class="list mlist" style="margin-top: var(--sp-4)">${attendanceList({ proposals: true })}
+      <li>${disc('?', 'who__disc--off', { name: 'Speaker A' })}<div class="list__main"><div class="roster__char">Speaker A</div><div class="list__sub">not matched to anyone</div></div><span class="list__end"><span class="chip">spoke, 1 m 30 s</span></span></li></ul>`;
+}
+
+/* ══ SESS-7 · notes ══════════════════════════════════════════════════════ */
+/* D30. Three panels became one with an audience switch, using
+   #593's single audience model rather than a fourth bespoke one. The old
+   "GM Notes, public" are "The table" here -- the same reader, a clearer name. */
+function notesDoc(o) {
+  o = o || {};
+  const gm = o.viewer !== 'player';
+  const who = o.who || 'table';
+  const body = { mine: 'Ask Dana whether the split-key mark on the scrap is the same one as on the ledger board. Also: I still have two doses of the antidote and nobody has asked.',
+    table: 'Ledger found under a stone at the tideline. Coastal map, dozen unmarked landings, Tidewatch wren-and-key on the back board. Bastian has seen the mark before, behind the bar at Lowmoor.',
+    gm: 'They have not worked out that the ninety miles is the point. Do not explain it. If they ask Quill directly next session, let her be honest — she was at Kettlebridge and she did not tell them.' }[who];
+  return `<div class="doc">
+    ${sessHead({ n: L.n, title: L.title, state: 'played' })}
+    <p class="doc__lead">${esc(L.when)} <span class="faint">CDT</span> &middot; ran ${esc(L.ran)} &middot; four of five there.</p>
+    ${afterTabs('read', gm)}
+    <section class="sec sec--first" id="notes">
+      <h2>${ic('note')} Notes</h2>
+      ${notesPanel({ viewer: o.viewer, who: who, body: o.empty ? '' : body, ph: who === 'table' ? 'Nothing for the table yet' : 'Anything to remember' })}
+      ${who === 'table' && !o.empty ? `<p class="form__hint">Last changed by Marcus on Tuesday.</p>` : ''}
+      <div class="form__acts"><button type="button" class="btn btn--primary btn--sm">Save</button>
+        <button type="button" class="btn btn--sm">Cancel</button></div>
+      ${o.conflict ? `<div style="margin-top: var(--sp-4)">${warn('Marcus saved this note while you were writing', 'What you have typed is still here and has not been sent. Read his version first, then decide &mdash; loading it will replace what is in the box.', b('Show me his'))}</div>` : ''}
+    </section>
+  </div>`;
+}
+
+/* ══ SESS-1 ══════════════════════════════════════════════════════════════ */
+const P14 = (o, extra) => Object.assign({ n: 14, where: 'Session 14', subHead: 'Session 14' }, o, extra);
+SECTIONS.push(`<section class="screen" id="sess1">
+  <div class="screen__head"><span class="sid">SESS-1</span><h2>Voting on a time</h2></div>
+  <p class="screen__cap">The grid is the oldest thing in the product and the one the catalogue says least about:
+    <b>&ldquo;phone and desktop, no split called out&rdquo;</b> &mdash; for a table five slots wide and six people tall.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The grid, on a desktop', 'Slots across, people down, your own row the only one you can touch. The names of anyone who usually can&rsquo;t are written out: a tooltip is no use on a phone, and not much on a desktop.',
+      appPage(P14({ viewer: 'player', sub: SUB.proposed }), proposedDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>D29: on a phone it turns ninety degrees.</b> One time per row, your answer full-size and inline, everyone
+      else&rsquo;s collapsed to a tally. Voting is &ldquo;answer for each time&rdquo;; the other five people are
+      context, not the task.</p>
+  </div>
+
+  <div class="grid">
+    ${shot('The same four times, on a phone', 'The tally still says where the table is leaning, and the leading slot still carries its badge.',
+      appPage(P14({ viewer: 'player', phone: true }), proposedDoc({ viewer: 'player', phone: true })), 'shot--phone shot--page')}
+    ${shot('An answer that would not save', 'On the slot it belongs to, and the page says which. Try again sends that answer again, not whatever the cell shows now.',
+      appPage(P14({ viewer: 'player', phone: true }), proposedDoc({ viewer: 'player', phone: true, failed: 1, short: true })), 'shot--phone shot--page')}
+    ${shot('The GM, on a phone', 'Adding a time keeps every answer; starting again deletes them all (D11). The destructive one is in Manage now (D52).',
+      appPage(P14({ viewer: 'gm', phone: true }), proposedDoc({ viewer: 'gm', phone: true, short: true })), 'shot--phone shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The GM&rsquo;s side of the vote</h3>
+  <div class="grid grid--wide">
+    ${shot('The GM, on a desktop, with Manage open', 'Remove sits under each time while more than two are left. Manage holds what is rare or destructive, the destructive ones last and apart (D52).',
+      appPage(P14({ viewer: 'gm', sub: SUB.proposed }), proposedDoc({ viewer: 'gm', gm: true, menu: true, short: true })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Adding a time', 'The non-destructive way to widen the vote (SE-119). The zone is the campaign&rsquo;s, and it says so.', docBed(`<h2 style="margin: 0">${ic('clock')} Times to vote on</h2>${addTime()}`))}
+    ${shot('Five already', 'The cap is said when it matters, not in advance.', docBed(`<h2 style="margin: 0">${ic('clock')} Times to vote on</h2>${addTime({ full: true })}`))}
+    ${shot('Removing a time', 'D12&rsquo;s middle tier: what it costs, in numbers.', modal('Remove Sat 27 Sep from the vote?', `<p style="margin: 0">The four answers already given for it are deleted. The other times keep theirs.</p>`, b('Keep it') + b('Remove it', { danger: true })))}
+    ${shot('It did not work', 'A GM action that failed says what did not happen (SE-120).', docBed(warn('Sat 27 Sep was not removed', 'Nothing in the vote changed.', b('Try again'))))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The grid&rsquo;s own states</h3>
+  <div class="grid grid--pair">
+    ${shot('Saving an answer', 'Only the cell being saved waits (CA-208); the rest of the row can still be changed.', docBed(voteGrid({ busy: 1 })))}
+    ${shot('Nothing ahead yet', 'Everyone who has answered said no to every time. No star, and the key says when one appears.', docBed(voteGrid({ slots: NOBODY })))}
+    ${shot('Someone travelling', 'D17: every time in the reader&rsquo;s own zone, with its abbreviation, and the table&rsquo;s day beside it only where the two differ.', docBed(voteGrid({ travel: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('No times yet, the GM', 'The grid is not drawn at all with nothing in it (SE-130).', docBed(proposedDoc({ viewer: 'gm', empty: true, short: true })))}
+    ${shot('No times yet, a player', '', docBed(proposedDoc({ viewer: 'player', empty: true, short: true })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Pencilled in (D50)</h3>
+  <p class="screen__cap">A time with a question mark on it. Players can say whether they could make it &mdash; no
+    reminder, nothing in anyone&rsquo;s calendar &mdash; and the answers carry over when Dana confirms it.</p>
+  <div class="grid grid--pair">
+    ${shot('A player', 'The same three buttons as a confirmed session, asking a softer question.',
+      appPage(P14({ viewer: 'player', phone: true }), pencilledDoc({ viewer: 'player' })), 'shot--phone shot--page')}
+    ${shot('The GM', 'Confirm it is the page&rsquo;s first action; letting the table vote instead is in Manage. The GM is not asked whether they could make it.',
+      appPage(P14({ viewer: 'gm', phone: true }), pencilledDoc({ viewer: 'gm' })), 'shot--phone shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The page itself</h3>
+  <div class="grid">
+    ${shot('Loading', '', docBed(`<span class="label">Session</span>${busy('Loading the session&hellip;')}`))}
+    ${shot('Not there', 'A deleted session, or a link from another campaign (SE-152).', docBed(`<span class="label">Session</span><h1>This session is not here</h1>
+      <p class="prose" style="margin: 0">It may have been deleted, or the link is from another campaign.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-4)">${b('Back to Sessions', { primary: true })}${b('Your campaigns', { ghost: true })}</div>`))}
+    ${shot('A GM action that failed', 'Confirming, cancelling, moving: one banner at the top of the page says which, and that nothing changed (SE-153).', docBed(proposedDoc({ viewer: 'gm', actionErr: true, short: true }).replace(/<section class="sec sec--first" id="times">[\s\S]*<\/section>/, '')))}
+  </div>
+</section>`);
+
+/* ══ SESS-2 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="sess2">
+  <div class="screen__head"><span class="sid">SESS-2</span><h2>Confirmed, and being played</h2></div>
+  <p class="screen__cap">The page a player opens on Sunday night to check they said yes.</p>
+
+  <div class="grid grid--wide">
+    ${shot('A player', 'One time, theirs, with its abbreviation (D17). The vote that picked it is folded underneath, winner marked (SE-116). &ldquo;Previously on&rdquo; is the last two paragraphs of what happened, and links to the rest.',
+      appPage(P14({ viewer: 'player', sub: SUB.confirmed }), confirmedDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+  <div class="grid grid--wide">
+    ${shot('The GM, travelling, with the session at risk', 'The time is the one where Dana is, with a line saying which day the table calls it (D17). Prep this session and the series sit under the title; Move it and Manage beside the time.',
+      appPage(P14({ viewer: 'gm', sub: SUB.confirmedGm }), confirmedDoc({ viewer: 'gm', atRisk: true, travelling: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Manage (D52)</h3>
+  <div class="grid grid--pair">
+    ${shot('The menu, open', 'Five actions that were five buttons. Back to voting and Cancel are last and set apart.', docBed(`<h2 style="margin: 0">${ic('clock')} When</h2>${whenLine({})}
+      <div class="row-wrap" style="margin-top: var(--sp-4)">${b(`${ic('events')} Add to your calendar &#9662;`)}${b('Move it')}<span style="margin-left: auto">${manageBtn(true)}</span></div>${manageMenu('confirmed')}`))}
+    ${shot('Editing it', 'The title, what it is about, and where it falls in the story (IS-092).', docBed(`<form class="form" onsubmit="return false">
+      <div class="form__row"><label class="form__lab">Title</label><input class="field" placeholder="Session 14"></div>
+      <div class="form__row"><label class="form__lab">What it is about</label><textarea class="field" rows="2">${esc(DESC[14])}</textarea></div>
+      <div class="form__two"><div class="form__row"><label class="form__lab">In the story, from</label><input class="field" value="4th of Harvestmoon"></div>
+        <div class="form__row"><label class="form__lab">To <span class="faint" style="font-weight: 400">&middot; optional</span></label><input class="field" placeholder="the same day"></div></div>
+      <div class="form__acts">${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div></form>`))}
+    ${shot('Moving it', 'The time is entered in the campaign&rsquo;s zone and says so.', docBed(`<h2 style="margin: 0">${ic('clock')} When</h2>
+      <div class="addtime"><span class="label">Move it to</span><div class="form__two">
+        <div class="form__row"><label class="form__lab">Day</label><input class="field" value="Tue 23 Sep"></div>
+        <div class="form__row"><label class="form__lab">Time <span class="faint" style="font-weight: 400">&middot; CDT</span></label><input class="field" value="8:00 PM"></div></div>
+        <p class="form__hint" style="margin: 0">Everyone who has answered is told, and asked again.</p>
+        <div class="form__acts" style="margin: 0">${b('Move it', { primary: true })}${b('Cancel', { ghost: true })}</div></div>`))}
+    ${shot('Marking it as played', 'D12&rsquo;s middle tier.', modal('Mark Session 14 as played?', `<p style="margin: 0">It moves to Completed and stops asking who is in. Anything recorded is processed as usual.</p>`, b('Not yet') + b('Mark as played', { primary: true })))}
+    ${shot('Taking it out of the series', 'The same words lane 2c used from the series editor.', modal('Take Session 14 out of the series?', `<p style="margin: 0">It stays on the calendar as it is. Changing the series will no longer move or rename it.</p>`, b('Keep it in') + b('Take it out', { primary: true })))}
+    ${shot('Cancelling', 'What it costs: five people have arranged their Monday around this.', modal('Cancel Monday&rsquo;s session?', `<p style="margin: 0">Everyone who said yes is told, on Discord and by email if they asked for it. The notes and
+          the times stay, so you can put it back on the calendar later.</p>
+        <div class="form__row"><label class="form__lab" for="cw">Why, for the people you are telling</label>
+          <input class="field" id="cw" placeholder="Three of us are out and I have no voice"></div>`, b('Keep it') + b('Cancel the session', { danger: true })))}
+    ${shot('Going back to voting', 'The one that destroys something. D11 made it secondary; D12 makes it say what it takes.', modal('Put this back to a vote?', `<p style="margin: 0"><b class="modal__danger">The four answers you already have are deleted</b> and everyone is
+          asked again from scratch.</p>
+        <p style="margin: var(--sp-3) 0 0">If you only want to offer another time, <b>add one</b> instead &mdash; that keeps every answer.</p>`, b('Add a time instead') + b('Start the vote again', { danger: true })))}
+    ${shot('Then, the times to offer', 'Two to five (SE-019). It says so only when there are too few.', docBed(`<form class="form" onsubmit="return false"><span class="label">Times to vote on</span>
+      ${[['Mon 22 Sep', '8:00 PM'], ['', '']].map(([d, t], i) => `<div class="slotrow"><input class="field" value="${d}" placeholder="Day" aria-label="Day"><input class="field" value="${t}" placeholder="Time, CDT" aria-label="Time">${b('Remove', { ghost: true, disabled: true })}</div>`).join('')}
+      ${b(`${ic('add')} Another time`, { ghost: true })}
+      <p class="form__hint" style="margin: 0">${ic('warning')} <b>Offer at least two times.</b> One is not a vote; to set a time, move the session instead.</p>
+      <div class="form__acts">${b('Start the vote', { primary: true })}${b('Cancel', { ghost: true })}</div></form>`))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Answering</h3>
+  <div class="grid">
+    ${shot('Saving', '', docBed(rsvpBlock({ saving: true, pick: 'maybe' })))}
+    ${shot('A maybe', 'The confirmation says what was saved, in words, for each answer.', docBed(rsvpBlock({ pick: 'maybe' })))}
+    ${shot('Out', '', docBed(rsvpBlock({ pick: 'no' })))}
+    ${shot('It did not save', '', docBed(rsvpBlock({ err: true, pick: 'yes' })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Previously on, and the calendar</h3>
+  <div class="grid">
+    ${shot('Hidden', 'Hide is remembered for this session only. With nothing to recap &mdash; a first session &mdash; the section is not there at all.', docBed(prevOn({ hidden: true }).replace('class="sec"', 'class="sec sec--first"')))}
+    ${shot('It would not load', 'In words, with a way to try again, and no way to dismiss it and forget.', docBed(prevOn({ err: true }).replace('class="sec"', 'class="sec sec--first"')))}
+    ${shot('Add to your calendar', 'Two ways in, named for what they do (SE-147, SE-148). The event lasts as long as the session is planned for &mdash; today it is always four hours.', docBed(`<div class="row-wrap">${b(`${ic('events')} Add to your calendar &#9652;`, { pressed: true })}</div>${calMenu()}`))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Confirmed from pencilled in, and being played</h3>
+  <div class="grid grid--pair">
+    ${shot('Just confirmed', 'D50: the answers given while it was pencilled in carry over.', docBed(confirmedDoc({ viewer: 'gm', carried: true }).replace(/<section class="sec sec--first" id="when">[\s\S]*$/, '</div>')))}
+    ${shot('Being played now', 'SE-013&rsquo;s status with no colour, drawn: a word and a colour. The way to the table is the first thing on the page (SE-005), and nobody is asked whether they are in.',
+      appPage(P14({ viewer: 'player', phone: true }), liveDoc({ viewer: 'player' })), 'shot--phone shot--page')}
+  </div>
+</section>`);
+
+/* ══ SESS-5 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="sess5">
+  <div class="screen__head"><span class="sid">SESS-5</span><h2>Cancelled</h2></div>
+  <p class="screen__cap"><b>This surface has no features of its own in the catalogue.</b> What a cancelled session shows
+    today is whatever the other surfaces leave running on it &mdash; including <b>a recording panel that still offers
+    Start and Stop</b> (<code>SE-157</code>).</p>
+
+  <div class="ask">
+    <p><b>D9: the title, when it would have been, why, and somewhere for the notes to go.</b> Nothing else is
+      actionable.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('All of it', 'Four things. A cancelled session is a fact, not a workspace &mdash; and D10 takes the recording controls away.',
+      appPage({ viewer: 'gm', n: 9, where: 'A Civil Matter' }, cancelledDoc({ viewer: 'gm' })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Putting it back', 'D12&rsquo;s middle tier: what happens, and what stays.', modal('Put Session 9 back on the calendar?', `<p style="margin: 0">It goes back to Upcoming as it was before it was called off, and everyone is told. Why it was called off stays in its history.</p>`, b('Leave it cancelled') + b('Put it back', { primary: true })))}
+    ${shot('Moving the notes', 'Drawn with SESS-7 below, where the note lands.', docBed(`<p class="muted" style="margin: 0">&darr; See <b>Moving notes from a cancelled session</b>, under SESS-7.</p>`))}
+  </div>
+</section>`);
+
+/* ══ SESS-3 ══════════════════════════════════════════════════════════════ */
+const P13 = (o, extra) => Object.assign({ n: 13, where: L.title, subHead: `Session ${L.n}` }, o, extra);
+SECTIONS.push(`<section class="screen" id="read">
+  <div class="screen__head"><span class="sid">SESS-3</span><h2>After: what everyone reads</h2></div>
+  <p class="screen__cap">The page this product exists to produce. <b>D27 makes it a Read tab</b>, with the GM&rsquo;s
+    machinery behind a Review tab beside it rather than layered on top.</p>
+
+  <div class="grid grid--wide">
+    ${shot('A player', 'No tabs &mdash; a player has only this. What was shown at the table is findable here the next morning, for whoever had no phone out (IS-017). Loot and XP itemised, read-only; the party page is where it is changed.',
+      appPage(P13({ viewer: 'player', sub: SUB.after }), readDoc({ viewer: 'player' })), 'shot--page')}
+  </div>
+
+  <div class="ask">
+    <p><b>D28: the checklist is gone from here.</b> What a player wants is the one line above the summary: <i>is it
+      ready?</i> That stays, and it has nine states.</p>
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Is it ready?</h3>
+  <div class="grid">
+    ${shot('Still working', 'How long so far, how long it usually takes, and that you can leave.', bed(transcriptState('processing')))}
+    ${shot('Waiting its turn', 'Where it is in the queue, roughly how long, and that retrying will not help (SE-052).', bed(transcriptState('queued')))}
+    ${shot('It failed', '', bed(transcriptState('failed')))}
+    ${shot('Approved, recording in the bin', 'The date it goes, and who can stop it (SE-057).', bed(transcriptState('trash')))}
+    ${shot('Failed, recording in the bin', 'The extra clause: it is the only copy.', bed(transcriptState('trashFailed')))}
+    ${shot('Recording deleted', 'Named with its date (SE-028). Final, not something to retry.', bed(transcriptState('gone')))}
+    ${shot('Recorded before a timeline fix', 'An older session. Also final (SE-064).', bed(transcriptState('prefix')))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('No summary yet', 'While it is still being worked on, the page says so rather than showing an empty box.', docBed(readDoc({ viewer: 'player', tstate: 'processing', short: true }).replace(/^<div class="doc">/, '<div>')))}
+    ${shot('Summarised with a limited setup', 'Said once, quietly, under the summary it applies to (SE-065).', docBed(readDoc({ viewer: 'player', limited: true, short: true }).replace(/^<div class="doc">/, '<div>').replace(/<details class="log"[\s\S]*<\/details>/, '')))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Highlights, and the log</h3>
+  <div class="grid">
+    ${shot('Loading', '', docBed(`<h2 style="margin: 0 0 var(--sp-3)">${ic('highlights')} Highlights</h2>${busy('Loading highlights&hellip;')}`))}
+    ${shot('It would not load', '', docBed(`<h2 style="margin: 0 0 var(--sp-3)">${ic('highlights')} Highlights</h2>${warn('The highlights would not load', 'The rest of the page is fine.', b('Try again'))}`))}
+    ${shot('Nothing approved yet, for a player', 'The section is not there, and the Contents does not list it (SE-113).', appPage(P13({ viewer: 'player', phone: true }), readDoc({ viewer: 'player', noHighlights: true }).replace(/<section class="sec" id="ledger">[\s\S]*$/, '</div>')), 'shot--phone shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The log, for the GM on the Read tab', 'A struck event stays visible to the GM who struck it, and to nobody else (IS-242). &ldquo;Unclear&rdquo; is a moment nobody could be attached to.', docBed(eventLog({ gm: true, open: true })))}
+  </div>
+</section>`);
+
+/* ══ SESS-4 ══════════════════════════════════════════════════════════════ */
+const sec = html => docBed(html.replace('class="sec"', 'class="sec sec--first"'));
+SECTIONS.push(`<section class="screen" id="review">
+  <div class="screen__head"><span class="sid">SESS-4</span><h2>After: the GM&rsquo;s review</h2></div>
+  <p class="screen__cap">Sixty-nine features &mdash; the densest surface outside Table mode. Approving the transcript,
+    correcting the events, rewriting the summary, filling in who was there, and the checklist D28 moved here.</p>
+
+  <div class="grid grid--wide">
+    ${shot('The Review tab, with three corrections waiting', 'The corrections are a batch &mdash; you rewrite once, not after every change &mdash; but they are saved as you make them (D31). The shelf from the night is one link away from its sweep.',
+      appPage(P13({ viewer: 'gm', sub: SUB.review }), reviewDoc({ pending: true })), 'shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The checklist</h3>
+  <div class="grid grid--pair">
+    ${shot('Every word a row can say', 'SE-102&rsquo;s six, and the recap email&rsquo;s own &ldquo;Sent&rdquo; (SE-101). A failed or skipped row says why.', docBed(checklist([
+      ['Transcript &amp; summary', 'run', 'Summarising &mdash; 2 minutes so far'],
+      ['Suggested wiki updates', 'todo', 'Not looked for yet', b('Suggest wiki updates', { ghost: true })],
+      ['Campaign storyline', 'skip', 'Turned off for this campaign'],
+      ['Next-session titles', 'queued', 'Waiting for the summary'],
+      ['Recap email', 'fail', 'The mail server refused it &mdash; relay access denied']])))}
+    ${shot('The wiki-updates row, in each of its states', 'SE-053&rsquo;s five words, and the button that changes its name when a run looks stuck (SE-063).', docBed(checklist([
+      ['Suggested wiki updates', 'run', 'Reading the transcript&hellip;'],
+      ['Suggested wiki updates', 'run', 'Matching against the wiki&hellip;'],
+      ['Suggested wiki updates', 'done', '3 suggested wiki updates ready', b('Review them &rarr;', { ghost: true })],
+      ['Suggested wiki updates', 'fail', 'The model did not answer', b('Look for wiki updates again', { ghost: true })],
+      ['Suggested wiki updates', 'run', 'No progress for 40 minutes', b('Looks stuck &mdash; run again', { ghost: true })]])))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The recording and the transcript</h3>
+  <div class="grid grid--pair">
+    ${shot('Waiting for Dana', 'Before approval: the table&rsquo;s reactions on Discord are counted here (SE-058), and the transcript can still be corrected.', sec(recordingSection({ tstate: 'review' })))}
+    ${shot('Approving the transcript', 'The wording differs by what is being approved (SE-059).', modal('Approve the transcript?', `<p style="margin: 0">The audio moves to the bin. It can be restored for seven days, then it is deleted for good. The transcript and the summary stay.</p>`, b('Not yet') + b('Approve', { primary: true })))}
+    ${shot('Approving the summary', '', modal('Approve the summary?', `<p style="margin: 0">It is posted to Discord, and its three highlights are published to the players.</p>`, b('Not yet') + b('Approve and post', { primary: true })))}
+    ${shot('Withdrawing approval', '', modal('Withdraw approval?', `<p style="margin: 0">So you can correct the summary. The highlights are hidden from the players until you approve it again.</p>`, b('Keep it approved') + b('Withdraw', { primary: true })))}
+    ${shot('It failed', 'What went wrong, and Try again (SE-056, SE-062).', sec(recordingSection({ tstate: 'failed' })))}
+    ${shot('An approval that did not go through', 'SE-050: said where it happened, with nothing moved.', sec(recordingSection({ tstate: 'review', audioErr: true })))}
+    ${shot('Who the recording heard', 'API-025. A voice that talked for forty minutes and came out as twelve lines is the thing to notice.', sec(recordingSection({ speakers: true })))}
+    ${shot('Naming a voice', 'IS-170: a room microphone&rsquo;s &ldquo;Speaker A&rdquo;, named from the members. Every label carries its person&rsquo;s pronouns (IS-233).', sec(recordingSection({ tstate: 'review', tx: true, naming: true })))}
+    ${shot('Editing the transcript', 'Only before it is approved (SE-092).', sec(recordingSection({ tstate: 'review', tx: true, txEdit: true })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The summary (D51)</h3>
+  <p class="screen__cap"><b>D51: every version is listed, and any of them can be put back.</b> A GM&rsquo;s own edit is a
+    version too &mdash; which is the case IS-245 could not restore. Needs a server change: <code>IS-379</code>.</p>
+  <div class="grid grid--pair">
+    ${shot('Versions', 'When, and what made each one.', sec(summarySection({ versions: true })))}
+    ${shot('Putting one back', 'The version it replaces is kept, so this is reversible.', modal('Put back your edit from Sunday?', `<p style="margin: 0">It replaces the summary you have now, which stays in Versions.</p>`, b('Cancel') + b('Put it back', { primary: true })))}
+    ${shot('Editing it yourself', '', sec(summarySection({ editing: true })))}
+    ${shot('Rewriting from the events', 'The count of changes is in the question. The second paragraph appears only once it is approved (SE-087).', modal('Rewrite the summary from the corrected events?', `<p style="margin: 0">Your three changes are applied. The summary you have now is kept in Versions.</p>
+      <p style="margin: var(--sp-3) 0 0">It is already approved and posted: the Discord post will not change unless you withdraw approval and approve again.</p>`, b('Not now') + b('Rewrite it', { primary: true })))}
+    ${shot('Rewriting', 'SE-088: how long so far, and how long it usually takes.', sec(summarySection({ regen: 'running' })))}
+    ${shot('Done', 'IS-246: the result is said, never swallowed.', sec(summarySection({ regen: 'done' })))}
+    ${shot('Looks stuck', 'The server decides when a run is stale (SE-089).', sec(summarySection({ regen: 'stale' })))}
+    ${shot('It failed', 'With the error, and what did not change (SE-090).', sec(summarySection({ regen: 'failed' })))}
+    ${shot('Before approval', 'Approve sits where Withdraw does once it is approved.', sec(summarySection({ approve: true })))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">The events</h3>
+  <div class="grid grid--pair">
+    ${shot('Rewording one', 'Up to 500 characters (SE-075). Escape cancels.', docBed(`<div class="evlist"><div class="evx evx--editing">
+      <span class="evx__t">${QB.events[4].t}</span><span class="evx__who">${esc(QB.events[4].who)}</span>
+      <span class="evx__what"><textarea class="field" rows="3">Ossian roped himself to Wren, tried the ledge, and went in.</textarea>
+        <span class="form__hint">58 of 500</span>
+        <span class="row-wrap" style="margin-top: var(--sp-2)">${b('Save the correction', { primary: true })}${b('Cancel', { ghost: true })}</span></span><span></span></div></div>`))}
+    ${shot('Making a table note a story event', 'The kind is chosen as it is moved back, and the picker opens ready to choose (SE-078).', docBed(`<div class="evlist"><div class="evx">
+      <span class="evx__t">${TABLE_NOTE.t}</span><span class="evx__who">${esc(TABLE_NOTE.who)}</span>
+      <span class="evx__what">${esc(TABLE_NOTE.what)}<span class="row-wrap" style="margin-top: var(--sp-2)">
+        <select class="field field--inline" aria-label="What kind of event"><option>other</option><option>combat</option><option>decision</option><option selected>reveal</option><option>travel</option><option>social</option></select>
+        ${b('Apply', { primary: true })}${b('Cancel', { ghost: true })}</span></span><span></span></div></div>`))}
+    ${shot('Emphasis', 'A star on what the last run was told to weigh; a pending change says which way it goes, with Undo (SE-080 to SE-083).', docBed(`<div class="evlist">${evRow(QB.events[16], null, { starred: true })}${evRow(QB.events[20], 'emph')}${evRow(QB.events[22], 'unemph')}${evRow(TABLE_NOTE, 'story')}</div>`))}
+    ${shot('Where each came from, and one that did not check out', 'Every event cites the transcript lines behind it (IS-241). One that failed the check is shown, marked, with the reason (IS-240).', docBed(`<div class="evlist">${evRow(QB.events[6], null, { cite: '1,204&ndash;1,209', plain: true })}${evRow(QB.events[8], null, { failed: 'Sister Quill was not at the table; nobody said this.', cite: '1,388', plain: true })}${evRow(QB.events[16], null, { cite: '2,871&ndash;2,874', plain: true })}</div>`))}
+    ${shot('Corrected, and relabelled', 'The original wording behind a disclosure (SE-086); the kind it had before (SE-084).', docBed(`<div class="evlist">${evRow(QB.events[4], 'rewritten')}${evRow(QB.events[9], 'relabelled')}</div>`))}
+    ${shot('The table notes, open', 'Rules calls and dice, folded out of the story (SE-070).', docBed(`<details class="log" open><summary><span class="log__chev">&rsaquo;</span><span class="log__sum">7 table notes</span><span class="log__sub">rules calls, dice and snacks, kept out of the story</span></summary>
+      <div class="log__body"><div class="evlist">${[['00:40', 'Dana', 'Athletics with disadvantage, because the ledge is wet.'], ['01:12', 'Tomás', 'Asked whether the bedroll in the camp was still warm.'], ['02:02', 'Ines', 'Pizza arrived.']].map(([t, w, x]) => `<div class="evx"><span class="evx__t">${t}</span><span class="evx__who">${w}</span><span class="evx__what">${x}</span><span class="evx__acts">${b('Make it story', { ghost: true })}</span></div>`).join('')}</div></div></details>`))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Who was there, and as whom</h3>
+  <div class="grid grid--pair">
+    ${shot('Worked out from the recording', 'Each proposal says how it was known: a voice, or only a presence in the channel. The voice nobody matched is listed on its own (SE-142).', sec(`<section class="sec"><h2>${ic('attendance')} Who was there</h2>${proposals()}</section>`))}
+    ${shot('Used', 'What happened after Use these.', sec(`<section class="sec"><h2>${ic('attendance')} Who was there</h2>${proposals({ applied: true })}<ul class="list mlist" style="margin-top: var(--sp-4)">${attendanceList({ toggles: true })}</ul></section>`))}
+    ${shot('It could not read the channel', 'Which would otherwise look like the recording recognised nobody (SE-146).', sec(`<section class="sec"><h2>${ic('attendance')} Who was there</h2>${proposals({ err: true })}</section>`))}
+    ${shot('Nothing yet', 'Before anyone is marked, each member is one tap: there, or not (SE-145).', sec(`<section class="sec"><h2>${ic('attendance')} Who was there</h2><p class="muted" style="margin: 0 0 var(--sp-3)">No attendance yet.</p><ul class="list mlist">${attendanceList({ toggles: true }).replace(/aria-pressed="true"/g, 'aria-pressed="false"')}</ul></section>`))}
+    ${shot('Who played whom', 'IS-236 to IS-238: pinned per session, so a later swap does not relabel an old recording. Only Marcus, who has two characters, has anything to choose.', sec(`<section class="sec"><h2>${ic('attendance')} Who was there</h2><ul class="list mlist">${attendanceList({ gm: true, pins: true })}</ul></section>`))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Highlights</h3>
+  <div class="grid grid--pair">
+    ${shot('Adding one', 'A quote has a speaker; a moment does not (SE-108).', docBed(`<form class="form" onsubmit="return false"><span class="label">A highlight</span>
+      <div class="seg" style="max-width: 16rem"><button type="button" class="seg__btn" aria-pressed="true">A quote</button><button type="button" class="seg__btn" aria-pressed="false">A moment</button></div>
+      <div class="form__two"><div class="form__row"><label class="form__lab">Who said it</label><select class="field"><option>Nix Tallow</option></select></div>
+        <div class="form__row"><label class="form__lab">When <span class="faint" style="font-weight: 400">&middot; optional</span></label><input class="field" placeholder="1:09"></div></div>
+      <div class="form__row"><label class="form__lab">What was said</label><textarea class="field" rows="2"></textarea><span class="form__hint">${ic('warning')} <b>Write the line itself.</b></span></div>
+      <div class="form__acts">${b('Add it', { primary: true })}${b('Cancel', { ghost: true })}</div></form>`))}
+    ${shot('Editing one', 'In place, with the same fields (SE-109).', docBed(`<form class="form" onsubmit="return false">
+      <div class="form__row"><label class="form__lab">What was said</label><textarea class="field" rows="2">${esc(QB.quotes[1].line)}</textarea></div>
+      <div class="form__acts">${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div></form>`))}
+    ${shot('Deleting one', 'There is no &ldquo;unpublish just this one&rdquo;: deleting is how a highlight comes out (SE-110).', modal('Delete this highlight?', `<p style="margin: 0">&ldquo;${esc(QB.quotes[1].line)}&rdquo; is taken off this session and off Highlights. The players stop seeing it.</p>`, b('Keep it') + b('Delete it', { danger: true })))}
+    ${shot('None yet', '', docBed(`<h2 style="margin: 0 0 var(--sp-3)">${ic('highlights')} Highlights</h2><p class="muted" style="margin: 0 0 var(--sp-3)">No highlights yet.</p>${b(`${ic('add')} Add one`, { ghost: true })}`))}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Corrections that wait (D31), and leaving</h3>
+  <div class="grid">
+    ${shot('Nothing waiting', 'No banner at all.', docBed(`<p class="sess__meta" style="margin: 0">${ic('good')} No corrections waiting.</p>`))}
+    ${shot('On another device', 'The same three changes, made on the phone this morning, waiting on the laptop tonight.', docBed(gmBanner('Three changes waiting to be applied', 'Made on your phone this morning. Nothing changes in the summary until you rewrite it.', b('Rewrite the summary', { primary: true }) + b('Discard the three'))))}
+    ${shot('Applied', 'Once rewritten, the batch is gone and the result says so.', docBed(quiet('Three changes applied', 'The summary was rewritten from them on Tuesday. The version before is in Versions.')))}
+    ${shot('Leaving with an unsaved edit', 'Corrections are saved as they are made, so only typed-but-unsaved summary or transcript text is at risk. The SH-7 pattern (SE-154).', modal('Leave without saving?', `<p style="margin: 0">Your edit to the summary is not saved.</p>`, b('Stay') + b('Leave without saving', { danger: true })))}
+  </div>
+</section>`);
+
+/* ══ SESS-7 ══════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="notes">
+  <div class="screen__head"><span class="sid">SESS-7</span><h2>Notes</h2></div>
+  <p class="screen__cap">Three panels today &mdash; session notes, &ldquo;My Notes&rdquo;, &ldquo;GM Notes&rdquo; &mdash;
+    each with its own badge, editor and save. #593 settled <b>one audience model</b> for the whole product.</p>
+
+  <div class="ask">
+    <p><b>D30: one panel, one editor, and a switch for who can read it.</b> Today&rsquo;s public &ldquo;GM Notes&rdquo;
+      are &ldquo;The table&rdquo; here &mdash; the same readers, named for who they are.</p>
+  </div>
+
+  <div class="grid grid--wide">
+    ${shot('The Notes section of the Read tab, for the GM', 'The line under the switch says who, in words, every time &mdash; this is the one place where getting the audience wrong is unrecoverable.',
+      appPage(P13({ viewer: 'gm', sub: SUB.after }), notesDoc({ viewer: 'gm', who: 'gm' })), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('A player, with two audiences', 'No GM-only option at all, rather than one they can see and cannot use.',
+      appPage(P13({ viewer: 'player', phone: true }), notesDoc({ viewer: 'player', who: 'mine' })), 'shot--phone shot--page')}
+    ${shot('Someone else saved first', 'What you typed is never thrown away on your behalf. Replacing yours is a second, deliberate step.',
+      appPage(P13({ viewer: 'player', phone: true }), notesDoc({ viewer: 'player', who: 'table', conflict: true })), 'shot--phone shot--page')}
+    ${shot('Nothing for the table yet', 'The shared note, empty (SE-139). Once written it says who changed it last.',
+      appPage(P13({ viewer: 'gm', phone: true }), notesDoc({ viewer: 'gm', who: 'table', empty: true })), 'shot--phone shot--page')}
+  </div>
+
+  <h3 style="margin-top: var(--sp-6)">Moving notes from a cancelled session</h3>
+  <div class="grid grid--pair">
+    ${shot('With a note to move', 'The target list carries each session&rsquo;s status; the note is editable before it lands; and it says it <b>replaces</b> (CA-196).', mergeModal())}
+    ${shot('With nothing to move', 'The box is empty and says so, rather than moving nothing.', mergeModal({ none: true }))}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+})();
+</script>
+</body>
+</html>

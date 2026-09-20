@@ -14,7 +14,6 @@ Two rules are under test:
 """
 
 import uuid
-from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -38,22 +37,8 @@ from app.tasks.reminder_tasks import (
 )
 
 
-@asynccontextmanager
-async def _same_task_session(db: AsyncSession):
-    """Yield the test's own `db` in place of the task's real `task_session()`.
-
-    The `db` fixture never really commits (commit is patched to flush and the
-    connection is rolled back at teardown), so the separate connection
-    `task_session()` normally opens cannot see the fixture rows. Same pattern as
-    test_session_title_suggestions.py.
-    """
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db: AsyncSession):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 # ── _retry_unless_permanent ───────────────────────────────────────────────────

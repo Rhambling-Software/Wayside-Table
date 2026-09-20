@@ -578,12 +578,14 @@ function AudioStatusSection({ session, isGm, onAction }) {
       )}
 
       {/* "Processing…" and nothing else, indefinitely, is indistinguishable
-          from a hang (#381). `updated_at` is the closest thing the session
-          carries to a start stamp — the pipeline sets the status and nothing
-          else writes while it runs; an unrelated edit resets it, so this can
-          under-report but never over-report. */}
+          from a hang (#381). Anchored on the hand-off stamp (#534); the
+          `updated_at` fallback only covers a backend older than that column,
+          where an unrelated edit resets it and the timer under-reports. */}
       {status === "processing" && (
-        <ElapsedTimer since={session.updated_at} hint={AUDIO_PIPELINE_HINT} />
+        <ElapsedTimer
+          since={session.audio_processing_started_at ?? session.updated_at}
+          hint={AUDIO_PIPELINE_HINT}
+        />
       )}
 
       <ProcessingQueueNote wait={session.processing_wait} />

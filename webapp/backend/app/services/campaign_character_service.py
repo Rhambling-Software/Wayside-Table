@@ -118,9 +118,17 @@ async def _reject_alias_collisions(
       the session; a feature that quietly renames one player's character to
       another's is worse than the misspelling it was fixing.
 
-    Only ``campaign_characters`` is consulted, because that is the table the
-    alias map is built from: a name that cannot produce a snap cannot be
-    collided with.
+    ``campaign_characters`` **and** the character names held on unclaimed
+    ``unlinked_members`` stubs (#580). The stubs matter because an import turns
+    a campaign's characters into stubs, and a stub is a character that has not
+    happened yet: claiming it creates the row. Without them, an imported
+    campaign could accept "Wyatt" as a misspelling of Idani while a stub called
+    Wyatt was waiting to be claimed, and the alias map would then rewrite every
+    line that mentions Wyatt — the exact harm this function exists to prevent,
+    reached by a route that did not exist before stubs carried aliases.
+
+    A stub's *own* aliases are deliberately not consulted. They cannot produce
+    a snap until the stub is claimed, and that claim goes through this check.
     """
     if not heard_as:
         return
@@ -145,6 +153,21 @@ async def _reject_alias_collisions(
         for other_id, other_name in rows
         if other_id != character_id
     }
+
+    from app.models.unlinked_member import UnlinkedMember
+
+    pending = (
+        await db.execute(
+            select(UnlinkedMember.character_name).where(
+                UnlinkedMember.campaign_id == campaign_id,
+                UnlinkedMember.character_name.is_not(None),
+            )
+        )
+    ).all()
+    for (stub_name,) in pending:
+        key = (stub_name or "").strip().casefold()
+        if key:
+            others.setdefault(key, stub_name)
     for alias in heard_as:
         clash = others.get(alias.casefold())
         if clash is not None:

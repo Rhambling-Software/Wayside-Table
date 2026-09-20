@@ -10,38 +10,19 @@ The two compound: a canonical-name pick regenerated the summary *and* fired the
 fan-out that rebuilt the storyline, so one click could destroy both.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.session import SessionStatus
 from app.tasks.reminder_tasks import _update_campaign_storyline_async
 from app.providers.llm import LLMConfig
 
-
-@asynccontextmanager
-async def _same_task_session(db: AsyncSession):
-    """Yield the test's own `db` in place of the task's real `task_session()`.
-
-    The `db` fixture never really commits, so the separate connection the task
-    would open cannot see fixture rows — the task would find no sessions and
-    return early, and every "the storyline was not overwritten" assertion here
-    would pass without the guard existing. Same pattern as
-    test_lore_generation_failure.py.
-    """
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db: AsyncSession):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
-
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 _LLM_CFG = LLMConfig(
     endpoint_url="https://api.example/v1/chat/completions",

@@ -78,8 +78,10 @@ os.environ["CELERY_BROKER_URL"] = "memory://"
 os.environ["CELERY_RESULT_BACKEND"] = "cache+memory://"
 
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
@@ -273,6 +275,36 @@ async def db(engine):
             await conn.rollback()
 
 
+# ── Celery task harness ────────────────────────────────────────────────────────
+
+
+@asynccontextmanager
+async def _same_task_session_cm(db: AsyncSession):
+    yield db
+
+
+@pytest.fixture
+def same_task_session(db: AsyncSession):
+    """Make ``app.database.task_session()`` yield this test's own ``db``.
+
+    Celery task bodies open their own session via ``task_session()`` rather
+    than taking one as a dependency, because in production that session has to
+    be a fresh connection independent of the request that queued the task. In
+    a test, that independence is exactly the problem: the ``db`` fixture's
+    session never really commits (``commit`` is aliased to ``flush``, and the
+    connection is rolled back at teardown — see the ``db`` fixture above), so
+    a task's *own* connection cannot see any row the test set up. Without this
+    patch, the task queries an empty table, finds nothing to do, and returns
+    early — every assertion downstream of that still passes, but for the wrong
+    reason: the test never reached the code it was written to exercise. That
+    silent-pass shape is what #400 and #401 turned out to be, and the pattern
+    below is the fix that generalises across the task tests that hit it
+    (#457).
+    """
+    with patch("app.database.task_session", lambda: _same_task_session_cm(db)):
+        yield
+
+
 # ── User fixtures ──────────────────────────────────────────────────────────────
 
 
@@ -449,6 +481,7 @@ async def dnd5e_campaign(db: AsyncSession, gm_user: User) -> Campaign:
         name="D&D Campaign",
         game_system="D&D 5e",
         game_system_id=game_system_service.DND5E_SYSTEM_ID,
+        owner_id=gm_user.id,
     )
     db.add(c)
     await db.flush()
@@ -463,7 +496,7 @@ async def dnd5e_campaign(db: AsyncSession, gm_user: User) -> Campaign:
 @pytest_asyncio.fixture
 async def campaign(db: AsyncSession, gm_user: User) -> Campaign:
     """A campaign with gm_user as GM."""
-    c = Campaign(name="Test Campaign", game_system="D&D 5e")
+    c = Campaign(name="Test Campaign", game_system="D&D 5e", owner_id=gm_user.id)
     db.add(c)
     await db.flush()
     db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))

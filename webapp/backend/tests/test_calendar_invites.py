@@ -123,7 +123,9 @@ async def _seed(
         db.add_all([opted_in, opted_out, no_email])
         await db.flush()
 
-        campaign = Campaign(name=campaign_name or f"Camp {suffix}")
+        campaign = Campaign(
+            name=campaign_name or f"Camp {suffix}", owner_id=opted_in.id
+        )
         db.add(campaign)
         await db.flush()
 

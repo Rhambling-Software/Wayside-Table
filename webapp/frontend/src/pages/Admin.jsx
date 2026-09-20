@@ -2481,8 +2481,9 @@ export default function Admin() {
 
             {blockingCampaigns && blockingCampaigns.length > 0 ? (
               <p className="text-sm text-red-400">
-                They're the sole GM of: {blockingCampaigns.map((c) => c.name).join(", ")} —
-                transfer GM or delete those campaigns first.
+                They own: {blockingCampaigns.map((c) => c.name).join(", ")} — ownership of
+                each must move to another member first (they can transfer it, or an admin
+                can reassign it with PUT /api/admin/campaigns/&#123;id&#125;/owner).
               </p>
             ) : (
               deleteError && <p className="text-sm text-red-400">{deleteError}</p>

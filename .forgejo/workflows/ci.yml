@@ -21,10 +21,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Node
-        uses: https://data.forgejo.org/actions/setup-node@v4
+        uses: https://data.forgejo.org/actions/setup-node@v7
         with:
           # Keep in step with the frontend stages in the root Dockerfile.
           # Node 20 went end-of-life on 2026-04-30; testing on a major the
@@ -104,10 +104,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -157,10 +157,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -191,10 +191,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -225,10 +225,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -248,6 +248,38 @@ jobs:
       - name: Ruff format check
         run: ruff format --check webapp/backend/ scripts/
 
+  # tools/feedback-site is not part of Quest Board and shares no code with it,
+  # but it is where the whole redesign is reviewed (#659) -- one page per lane,
+  # each needing a route. #673 shipped a lane page with no route and a test that
+  # would have caught it, because nothing ran that test (#675). It also serves
+  # /prototype/shared/{name}, the one piece of this service with real security
+  # logic, whose tests were equally unrun.
+  #
+  # Unconditional rather than path-gated: the suite is about a second, and a
+  # paths filter is one more thing to get wrong.
+  feedback-site:
+    name: Feedback site tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v7
+
+      - name: Set up Python
+        uses: https://data.forgejo.org/actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # From the file, not an inline list, so this and the README's local
+      # command install the same versions the image does.
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+        working-directory: tools/feedback-site
+
+      - name: Tests
+        run: python -m pytest -q
+        working-directory: tools/feedback-site
+
   # Cross-component gate: the backend and bot each carry version constants that
   # CLAUDE.md requires be bumped on both sides in the same commit. Nothing
   # enforced that, and BOT_EXPECTED_APP_VERSION silently drifted across six
@@ -263,10 +295,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       - name: Set up Python
-        uses: https://data.forgejo.org/actions/setup-python@v5
+        uses: https://data.forgejo.org/actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -281,7 +313,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       # Builds the production stages so a base-image or prod-dependency bump that
       # breaks the image is caught before merge. This is the gate that makes
@@ -331,7 +363,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: https://data.forgejo.org/actions/checkout@v4
+        uses: https://data.forgejo.org/actions/checkout@v7
 
       # The harness runs inside the backend image so it decodes and resamples
       # with the same Debian ffmpeg and libopus production does, rather than
@@ -375,6 +407,13 @@ jobs:
 
       # The guards, each watched firing on real audio, with the Whisper wire
       # format faked in process.
+      # Deliberately serial (#684). Running these under pytest-xdist was tried
+      # and measured: the work is ffmpeg spawn latency and serialised I/O, not
+      # CPU, so a serial run takes the same ~160s whether the container has 12
+      # cores or 2. Parallelism therefore buys little and costs a per-worker
+      # copy of the ~36s module-scoped session fixture -- -n 4 measured 132s on
+      # 12 cores but 236s on 2, against 156s serial. Unless the runner is known
+      # to be wide, -n is a regression risk for a 20% gain.
       - name: Guards and negative fixtures
         run: docker run --rm --env-file .harness.env questboard-harness:ci pytest -q --tb=short tests/test_synthetic_session_guards.py
 

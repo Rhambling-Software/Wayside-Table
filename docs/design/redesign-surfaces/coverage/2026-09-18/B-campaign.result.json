@@ -1,0 +1,906 @@
+{
+ "CAMP-1|CA-010": {
+  "surface": "CAMP-1",
+  "id": "CA-010",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<h2>...Getting this campaign going <span ...>· 3 left</span></h2>",
+  "note": "Only the '3 left, not dismissed' state is shown; hidden/dismissed, all-4-done, and archived-campaign states are never drawn."
+ },
+ "CAMP-1|CA-011": {
+  "surface": "CAMP-1",
+  "id": "CA-011",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "row(true, 'Set the campaign's timezone', ..., 'Set timezone') renders only the done checkmark + 'Done'",
+  "note": "Only the done state is shown; the not-done state exposing the 'Set timezone' action button never appears (this item is always pinned done in the one checklist shot)."
+ },
+ "CAMP-1|CA-012": {
+  "surface": "CAMP-1",
+  "id": "CA-012",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "row(false,'Invite your players', 'A link they can open...', 'Get the invite link') button",
+  "note": ""
+ },
+ "CAMP-1|CA-013": {
+  "surface": "CAMP-1",
+  "id": "CA-013",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "row(false,'Connect Discord', ..., 'Connect Discord') button",
+  "note": ""
+ },
+ "CAMP-1|CA-014": {
+  "surface": "CAMP-1",
+  "id": "CA-014",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "row(false,'Schedule your first session', ..., 'New session') button",
+  "note": ""
+ },
+ "CAMP-1|CA-015": {
+  "surface": "CAMP-1",
+  "id": "CA-015",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button ...style=\"margin-top: var(--sp-3)\">Hide this</button>",
+  "note": "The silent-persistence-failure note describes inherently invisible behaviour; the dismiss button itself is drawn."
+ },
+ "CAMP-1|CA-243": {
+  "surface": "CAMP-1",
+  "id": "CA-243",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "appPage() desktop 'book book--rail' layout (GM/player desktop shots) vs. single-column appPage({phone:true}) in 'A player, on a phone'",
+  "note": "Row's own note for this placement asks only for phone-vs-desktop, which is shown; This week has no third ≥xl rail to demonstrate."
+ },
+ "CAMP-1|IS-003": {
+  "surface": "CAMP-1",
+  "id": "IS-003",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "\"One clock, not two — settled 16 September (D17)\" + single-time <div class=\"hero__when\">...8:00 PM <span class=\"faint\">CDT</span></div>",
+  "note": "Superseded by D17: one time only, in the reader's own zone; the side-by-side rendering IS-003 asks for is explicitly not built."
+ },
+ "CAMP-1|IS-006": {
+  "surface": "CAMP-1",
+  "id": "IS-006",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<h2>...Previously on</h2>",
+  "note": ""
+ },
+ "CAMP-1|IS-011": {
+  "surface": "CAMP-1",
+  "id": "IS-011",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "rsvp buttons Yes/Maybe/No + \"Nix Tallow (Ines) said maybe\" in the Still needed list",
+  "note": ""
+ },
+ "CAMP-1|IS-205": {
+  "surface": "CAMP-1",
+  "id": "IS-205",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<button ...>...Flag a concern</button>",
+  "note": ""
+ },
+ "CAMP-1|IS-213": {
+  "surface": "CAMP-1",
+  "id": "IS-213",
+  "kind": "also",
+  "status": "deferred",
+  "evidence": "row's own description: \"...bot DM if the campaign opts in (speculative)\"",
+  "note": "Marked speculative in the catalogue row itself; no star+wish post-session prompt appears anywhere on this page."
+ },
+ "CAMP-1|IS-231": {
+  "surface": "CAMP-1",
+  "id": "IS-231",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<span class=\"mem__pron\">${esc(p.pron)}</span> inside roster()",
+  "note": ""
+ },
+ "CAMP-1|SE-006": {
+  "surface": "CAMP-1",
+  "id": "SE-006",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "<h2>Previously on</h2> + recap text + \"Read the full recap\"/\"Hide this\"",
+  "note": "Only the has-content state is shown; loading (nothing rendered), error (inline banner+retry) and empty states are never drawn."
+ },
+ "CAMP-1|SE-017": {
+  "surface": "CAMP-1",
+  "id": "SE-017",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<span class=\"banner__t\">At risk — below the ${gm ? 'quorum you set' : ...}</span> (atRisk shot)",
+  "note": ""
+ },
+ "CAMP-1|SE-025": {
+  "surface": "CAMP-1",
+  "id": "SE-025",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "aria-pressed=\"true\" Yes button + \"Saved — you're in.\"",
+  "note": "Only the Yes-selected/confirmed state is shown; busy \"Saving…\", the Maybe/No confirmation-text variants, and error text never appear."
+ },
+ "CAMP-1|SE-026": {
+  "surface": "CAMP-1",
+  "id": "SE-026",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "\"6 of 6 have answered.\" and \"5 of 6 have answered.\" (pending variant, at-risk shot)",
+  "note": ""
+ },
+ "CAMP-1|SE-027": {
+  "surface": "CAMP-1",
+  "id": "SE-027",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "roster({pending:['Bastian Crowe']}) → dot('none') + \"No answer\"",
+  "note": ""
+ },
+ "CAMP-1|SE-147": {
+  "surface": "CAMP-1",
+  "id": "SE-147",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<button type=\"button\" class=\"btn btn--sm\">Google Calendar</button>",
+  "note": ""
+ },
+ "CAMP-1|SE-148": {
+  "surface": "CAMP-1",
+  "id": "SE-148",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<button type=\"button\" class=\"btn btn--sm\">Download .ics</button>",
+  "note": ""
+ },
+ "CAMP-1|SE-149": {
+  "surface": "CAMP-1",
+  "id": "SE-149",
+  "kind": "also",
+  "status": "replaced",
+  "evidence": "D20: \"...the .ics compatibility note (SE-149)... are all gone\" + calendarPanel() drawn without any compatibility text",
+  "note": "Removed per D20, not replaced by alternate UI — the callout is simply gone by design."
+ },
+ "CAMP-1|SE-150": {
+  "surface": "CAMP-1",
+  "id": "SE-150",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "calendarPanel() rendered under the confirmed next session on This week",
+  "note": "The specific edge-case bug (a cancelled session that had a confirmed time keeps the panel) can't arise on This week, which never depicts a cancelled session's page."
+ },
+ "CAMP-2|CA-092": {
+  "surface": "CAMP-2",
+  "id": "CA-092",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "D16: \"the filter wins\" + filter input placeholder=\"Filter ${list.length} sessions\"",
+  "note": "The 'Session Search' heading + 'Clear' are gone, replaced by an inline filter input, per D16."
+ },
+ "CAMP-2|CA-093": {
+  "surface": "CAMP-2",
+  "id": "CA-093",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "filter <input class=\"field\" type=\"search\" placeholder=\"Filter N sessions\" value=\"${esc(o.q)}\">",
+  "note": "The 2-character-minimum submit gate is dropped; replaced by a live filter with no stated minimum."
+ },
+ "CAMP-2|CA-094": {
+  "surface": "CAMP-2",
+  "id": "CA-094",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "Shot captions \"The GM searches “tide”, switch off\" / \"A player searches “tide”\" + tog__sw aria-label=\"Look inside transcripts\"",
+  "note": "D16 moves CA-094 into the app-bar search as a switch, drawn in three states (GM off/on, player-none) directly in this CAMP-2 section."
+ },
+ "CAMP-2|CA-095": {
+  "surface": "CAMP-2",
+  "id": "CA-095",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Neither the filter input nor the app-bar search panel is ever shown 2-char-disabled or busy \"Searching…\"; searchPanel supports state:'loading' but no shot on this page invokes it."
+ },
+ "CAMP-2|CA-096": {
+  "surface": "CAMP-2",
+  "id": "CA-096",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"sr__title\">${esc(r.title)}</span> + <span class=\"sr__line\">${esc(r.line)}</span> (searchPanel session rows)",
+  "note": "Title + a context line + a clickable row are shown via the app-bar search results, but no highlighted match snippet (no mark/highlight styling) and no distinct 'occurred date' field ever appear."
+ },
+ "CAMP-2|CA-097": {
+  "surface": "CAMP-2",
+  "id": "CA-097",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No shot on this page renders zero results; searchPanel's own \"Nothing in <campaign> for…\" branch is never invoked by any call in lane2.html."
+ },
+ "CAMP-2|CA-098": {
+  "surface": "CAMP-2",
+  "id": "CA-098",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "searchPanel's state:'error' branch (\"Search is not answering.\") is defined but never invoked by any shot on this page."
+ },
+ "CAMP-2|CA-122": {
+  "surface": "CAMP-2",
+  "id": "CA-122",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button class=\"tabs__btn\" role=\"tab\">${esc(l)} <span class=\"tabs__n\">${n}</span></button>; Cancelled tab absent from the player shot",
+  "note": ""
+ },
+ "CAMP-2|CA-123": {
+  "surface": "CAMP-2",
+  "id": "CA-123",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button class=\"btn btn--primary btn--sm\">...New Session</button>",
+  "note": "Only the static '+ New Session' label is ever shown; no still shows it toggled to 'Cancel' with the form expanded beneath the list."
+ },
+ "CAMP-2|CA-143": {
+  "surface": "CAMP-2",
+  "id": "CA-143",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Nothing upcoming · the GM\" / \"Nothing upcoming · a player\" shots (GM: \"Nothing scheduled. Make one...\"; player: \"Nothing scheduled yet. Dana will put the next one up.\")",
+  "note": "Only the Upcoming tab's empty wording (GM vs player) is shown; Completed's and Cancelled's own empty-state wording is never drawn."
+ },
+ "CAMP-2|CA-144": {
+  "surface": "CAMP-2",
+  "id": "CA-144",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "sessionRows() rendering title/when/status line, e.g. cancelled row \"Cancelled — Dana was ill\"",
+  "note": "Only confirmed, played(completed) and cancelled status styling appear; proposed and in_progress never appear — shared/data.js has no session in either state."
+ },
+ "CAMP-2|CA-145": {
+  "surface": "CAMP-2",
+  "id": "CA-145",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "acts mapping state==='confirmed' → ['Prep'] ghost button, shown in \"Upcoming · the GM\" shot",
+  "note": ""
+ },
+ "CAMP-2|CA-146": {
+  "surface": "CAMP-2",
+  "id": "CA-146",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "sessionRows()'s action ternary has no in_progress branch at all (confirmed→Prep, cancelled→[Reuse,Merge notes,Reinstate], else→Undo complete); 'End session' is never rendered by this code, and no in_progress session exists in the fixture data either."
+ },
+ "CAMP-2|CA-147": {
+  "surface": "CAMP-2",
+  "id": "CA-147",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "'Undo complete' only renders for a GM viewing a played/completed row, but no CAMP-2 shot pairs the GM viewer with the Completed tab (shots are Upcoming/GM, Completed/player, Cancelled/GM) — it never actually appears."
+ },
+ "CAMP-2|CA-148": {
+  "surface": "CAMP-2",
+  "id": "CA-148",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"Reuse\" ghost button in \"Cancelled · the GM only\" shot",
+  "note": ""
+ },
+ "CAMP-2|CA-149": {
+  "surface": "CAMP-2",
+  "id": "CA-149",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"Merge notes\" ghost button + the merge modal drawn separately (\"Move Session 9's notes\")",
+  "note": ""
+ },
+ "CAMP-2|CA-150": {
+  "surface": "CAMP-2",
+  "id": "CA-150",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"Reinstate\" ghost button in the Cancelled·GM shot",
+  "note": ""
+ },
+ "CAMP-2|CA-151": {
+  "surface": "CAMP-2",
+  "id": "CA-151",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button class=\"btn btn--sm\">Load more (10 of ${played.length})</button>",
+  "note": "The pagination button itself is shown (Completed·player shot); its busy \"Loading…\" state is never drawn."
+ },
+ "CAMP-2|CA-194": {
+  "surface": "CAMP-2",
+  "id": "CA-194",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<h3>Move Session 9's notes</h3> + pre-loaded textarea note",
+  "note": "Only the already-loaded state is shown; the \"Loading note…\" busy state is never drawn."
+ },
+ "CAMP-2|CA-195": {
+  "surface": "CAMP-2",
+  "id": "CA-195",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<select id=\"mgt\"><option>Session 10 — Nobody's Bridge (completed)</option><option>Session 14 (confirmed)</option></select>",
+  "note": ""
+ },
+ "CAMP-2|CA-197": {
+  "surface": "CAMP-2",
+  "id": "CA-197",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<div class=\"modal__acts\"><button>Cancel</button><button class=\"btn btn--primary\">Move the notes</button></div> + <p class=\"form__err\">...replaces Session 10's existing note...</p>",
+  "note": "Busy \"Saving…\" and a visibly disabled-until-valid submit are never shown; the only inline message shown is a caution styled with the error class, not a validation failure."
+ },
+ "CAMP-2|CA-014": {
+  "surface": "CAMP-2",
+  "id": "CA-014",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "\"+ New Session\" button in sessionsDoc — the destination CA-014's action opens",
+  "note": "The checklist item text itself lives only on CAMP-1; CAMP-2 shows the entry point it leads to."
+ },
+ "CAMP-2|CA-243": {
+  "surface": "CAMP-2",
+  "id": "CA-243",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "appPage() desktop book--rail layout across all three CAMP-2 shots",
+  "note": "No phone shot exists for CAMP-2's sessions list on this page — only desktop is demonstrated here."
+ },
+ "CAMP-3|CA-062": {
+  "surface": "CAMP-3",
+  "id": "CA-062",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "\"Close a time vote after\" only appears in Settings → General (CAMP-9, a different surface); the new/edit session form itself never shows an auto-close field in any of the three CAMP-3 shots."
+ },
+ "CAMP-3|CA-063": {
+  "surface": "CAMP-3",
+  "id": "CA-063",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "\"Fewest players for a session to be worth it\" only appears in Settings → General (CAMP-9); the session form never shows a quorum field."
+ },
+ "CAMP-3|CA-124": {
+  "surface": "CAMP-3",
+  "id": "CA-124",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "All three CAMP-3 stills show the unsubmitted form; no shot shows the post-creation success-banner state (text grepped, absent from lane2.html)."
+ },
+ "CAMP-3|CA-125": {
+  "surface": "CAMP-3",
+  "id": "CA-125",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "label = mode === 'series' ? 'Title template' : 'Title' — both shown across the vote-mode and series-mode shots",
+  "note": ""
+ },
+ "CAMP-3|CA-126": {
+  "surface": "CAMP-3",
+  "id": "CA-126",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button class=\"chip chip--btn\">${esc(c)}</button> chips (e.g. \"The Coast Road\")",
+  "note": "Chips are clickable and fill the title field, but no tooltip/description attribute is coded anywhere (no title=\"\" on the chip); CAMP-3 is GM-only in every shot so the non-GM-hidden state doesn't apply here."
+ },
+ "CAMP-3|CA-127": {
+  "surface": "CAMP-3",
+  "id": "CA-127",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"Couldn't fetch title ideas. <button>Try again</button>\" (\"The LLM is not answering\" shot)",
+  "note": ""
+ },
+ "CAMP-3|CA-128": {
+  "surface": "CAMP-3",
+  "id": "CA-128",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"↻ Regenerate\" button + \"Generating… check back in a moment. <button>Refresh</button>\" (\"Being generated\" shot)",
+  "note": "The row's own busy label \"Requesting…\" (the moment Regenerate is clicked) is never shown as its own distinct state — only the settled \"Generating…\" hint appears."
+ },
+ "CAMP-3|CA-129": {
+  "surface": "CAMP-3",
+  "id": "CA-129",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "description textarea shown in the vote-mode shot; hidden (mode==='series' ? '' : ...) in the series-mode shot",
+  "note": ""
+ },
+ "CAMP-3|CA-130": {
+  "surface": "CAMP-3",
+  "id": "CA-130",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "modeBtn('vote','Let them vote') modeBtn('direct','I know the time') modeBtn('tentative','Pencil it in') — rendered unconditionally",
+  "note": ""
+ },
+ "CAMP-3|CA-131": {
+  "surface": "CAMP-3",
+  "id": "CA-131",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<div class=\"tog\"><b>Make this a recurring series</b>...<button aria-pressed=\"${mode === 'series'}\">...</div> (series-mode shot, ticked)",
+  "note": "Plain Direct mode (unticked) is never drawn as its own still — only the ticked/series state is shown; the three CAMP-3 shots are vote, series and tentative, never plain direct."
+ },
+ "CAMP-3|CA-132": {
+  "surface": "CAMP-3",
+  "id": "CA-132",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"faint\">· ${esc(QB.campaign.tz)}, the campaign's own clock</span> label on every slot group",
+  "note": "Only the campaign-timezone label is ever shown; the \"your device's timezone\" fallback variant never appears."
+ },
+ "CAMP-3|CA-133": {
+  "surface": "CAMP-3",
+  "id": "CA-133",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "slot(2, ..., '2 unavailable — Ade, Ines', 3) → warning shown in the vote-mode shot",
+  "note": ""
+ },
+ "CAMP-3|CA-134": {
+  "surface": "CAMP-3",
+  "id": "CA-134",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"+ Add another time (up to 5)\" button (vote mode only)",
+  "note": ""
+ },
+ "CAMP-3|CA-141": {
+  "surface": "CAMP-3",
+  "id": "CA-141",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "o.err is never passed truthy in any CAMP-3 shot; the <p class=\"form__err\"> branch exists in code but no shot triggers it."
+ },
+ "CAMP-3|CA-142": {
+  "surface": "CAMP-3",
+  "id": "CA-142",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "'Create the series'/'Create the session' + 'Cancel' buttons shown across shots",
+  "note": "Both submit-label variants and Cancel are shown, but o.busy is never true in any shot, so \"Creating…\" never appears."
+ },
+ "CAMP-3|CA-214": {
+  "surface": "CAMP-3",
+  "id": "CA-214",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "slot() renders a single free-text <input value=\"...\">, not a structured date/hour(1-12)/minute(:00/:15/:30/:45)/AM-PM picker; the DateTimePicker component itself is never drawn anywhere on this page."
+ },
+ "CAMP-3|CA-215": {
+  "surface": "CAMP-3",
+  "id": "CA-215",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Since the DateTimePicker itself is never drawn (CA-214), its optional hint line has nothing to attach to and never appears either — only the unrelated slot__warn conflict warning is shown."
+ },
+ "CAMP-3|SE-011": {
+  "surface": "CAMP-3",
+  "id": "SE-011",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "o.editing is never true in any CAMP-3 shot (<h1>${o.editing ? 'Edit Session ...' : 'A new session'}</h1> always renders 'A new session'); the edit-session variant is coded but never invoked."
+ },
+ "CAMP-3|SE-012": {
+  "surface": "CAMP-3",
+  "id": "SE-012",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "suggestions() states shown generically (\"Ideas ready\"/\"Being generated\"/\"LLM is not answering\")",
+  "note": "Because SE-011's edit-form state is never rendered, these chip states are only ever shown inside the 'new session' creation form, not embedded in an editing context; the non-GM 'renders nothing' variant is also never shown (CAMP-3 is GM-only throughout)."
+ },
+ "CAMP-3|CA-014": {
+  "surface": "CAMP-3",
+  "id": "CA-014",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "CAMP-3 IS the new-session form this checklist action opens (h1 \"A new session\")",
+  "note": ""
+ },
+ "CAMP-3|CA-123": {
+  "surface": "CAMP-3",
+  "id": "CA-123",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "CAMP-3's form is the destination the '+New Session' toggle (CAMP-2) opens",
+  "note": "The toggle button itself lives on CAMP-2; only the reached form is shown here."
+ },
+ "CAMP-3|CA-148": {
+  "surface": "CAMP-3",
+  "id": "CA-148",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "CAMP-3's generic \"A new session\" form is the destination reached",
+  "note": "No shot shows the Reuse-specific pre-filled state (title/description carried over from a cancelled session); all three CAMP-3 shots show hand-authored example content instead."
+ },
+ "CAMP-3|CA-207": {
+  "surface": "CAMP-3",
+  "id": "CA-207",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "row's own note: \"hosted on the session page, not this one — listed per scope note\"",
+  "note": "Explicitly stated in the catalogue row to live on SESS-1, not CAMP-3."
+ },
+ "CAMP-3|PR-042": {
+  "surface": "CAMP-3",
+  "id": "PR-042",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Prep's 'Series Titles' tool (PREP-1) is not drawn anywhere on this page (text grepped, absent); PREP-1 isn't a lane-2 surface."
+ },
+ "CAMP-3|PR-044": {
+  "surface": "CAMP-3",
+  "id": "PR-044",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Same as PR-042 — PREP-1 isn't a lane-2 surface; nothing shown here."
+ },
+ "CAMP-3|SE-018": {
+  "surface": "CAMP-3",
+  "id": "SE-018",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No reschedule-specific form (date+time only, no title/description) appears anywhere; CAMP-1's 'Change the time' button exists but opens nothing drawn on this page, and sessionFormDoc has no reschedule mode."
+ },
+ "CAMP-3|SE-019": {
+  "surface": "CAMP-3",
+  "id": "SE-019",
+  "kind": "also",
+  "status": "partial",
+  "evidence": "the vote-mode CAMP-3 shot (2-5 slot rows with add/remove) structurally matches reopen-for-voting's slot pattern",
+  "note": "The specific validation text \"Please provide at least 2 proposed times.\" is never shown (o.err never set); no shot is explicitly framed as a reopen-for-voting flow versus a fresh vote-mode creation."
+ },
+ "CAMP-3|SE-100": {
+  "surface": "CAMP-3",
+  "id": "SE-100",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "PostSessionChecklist's 'Next-session titles' row (SESS-3) is not drawn on this page (text grepped, absent)."
+ },
+ "CAMP-8|CA-004": {
+  "surface": "CAMP-8",
+  "id": "CA-004",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No success banner is shown after queuing an erase (text grepped, absent); only the pre-submit confirmation modal is drawn."
+ },
+ "CAMP-8|CA-025": {
+  "surface": "CAMP-8",
+  "id": "CA-025",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<h1>Members &amp; characters</h1> + doc__lead \"Six people, five of them playing a character, and one character who is no longer played.\"",
+  "note": "No heading carries a numeric count in the \"Members (N)\" pattern the row describes; the count is only stated in body prose."
+ },
+ "CAMP-8|CA-026": {
+  "surface": "CAMP-8",
+  "id": "CA-026",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button class=\"btn btn--primary btn--sm\">...Invite players</button>",
+  "note": "Only the closed 'Invite players' state is ever shown; no still shows it toggled to 'Hide invite' with the panel open."
+ },
+ "CAMP-8|CA-027": {
+  "surface": "CAMP-8",
+  "id": "CA-027",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button class=\"btn btn--sm\">...Add someone</button>",
+  "note": "Labelled 'Add someone', not '+Add', with no aria-label=\"Add a member\"; the inline search box it should toggle open is never shown expanded."
+ },
+ "CAMP-8|CA-028": {
+  "surface": "CAMP-8",
+  "id": "CA-028",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<h2>Leaving</h2> + <button class=\"btn btn--sm\">Leave the campaign</button> (\"A player\" shot)",
+  "note": "The confirm() dialog text is native browser chrome and isn't drawable; the triggering button is shown."
+ },
+ "CAMP-8|CA-029": {
+  "surface": "CAMP-8",
+  "id": "CA-029",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Transfer ownership…' control appears anywhere on the Members page (grepped, absent). The page's own 'still to draw' note defers the Settings Ownership *section* (CAMP-11) to lane 2b, but CA-029 is catalogued on CAMP-8 (Members), which is otherwise fully drawn here."
+ },
+ "CAMP-8|CA-031": {
+  "surface": "CAMP-8",
+  "id": "CA-031",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The invite panel is never shown embedded/expanded in the member list header."
+ },
+ "CAMP-8|CA-032": {
+  "surface": "CAMP-8",
+  "id": "CA-032",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Waiting for you to approve · 2\" heading + \"Jonah Reed\" / \"Used the link labelled “Autumn table” · 2 hours ago\" + Approve/Decline buttons",
+  "note": "The row's busy state (both buttons disabled while acting) is never shown."
+ },
+ "CAMP-8|CA-033": {
+  "surface": "CAMP-8",
+  "id": "CA-033",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Only the closed 'Add someone' trigger button exists; the query box, loading state, result rows, and the 'No account found' fallback are never shown expanded."
+ },
+ "CAMP-8|CA-034": {
+  "surface": "CAMP-8",
+  "id": "CA-034",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${p.gm ? <span class=\"chip\">GM</span> : ''}",
+  "note": "Only the GM pill is ever drawn; there is no equivalent 'Player' pill anywhere — a non-GM member simply gets no role chip."
+ },
+ "CAMP-8|CA-035": {
+  "surface": "CAMP-8",
+  "id": "CA-035",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${p.owner ? <span class=\"chip\">Owner</span> : ''} on Dana's row",
+  "note": ""
+ },
+ "CAMP-8|CA-036": {
+  "surface": "CAMP-8",
+  "id": "CA-036",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${you ? ' <span class=\"faint\">(you)</span>' : ''} on Dana's row (GM shot) and Priya's row (player shot)",
+  "note": ""
+ },
+ "CAMP-8|CA-037": {
+  "surface": "CAMP-8",
+  "id": "CA-037",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"char__meta\">${esc(c.pron)} · ${esc(c.cls)}${c.aka ? ' · also heard as '+esc(c.aka) : ''}</span> (e.g. Ossian Vale \"also heard as Oz, Ossie\")",
+  "note": "No Sheet link is ever drawn anywhere on the page, and the character name is always a plain <span>, never a link — the 'linked to its wiki article when resolvable' variant never appears."
+ },
+ "CAMP-8|CA-038": {
+  "surface": "CAMP-8",
+  "id": "CA-038",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"chip chip--on\">Playing now</span> / <span class=\"chip\">Past character</span> + \"Play this one\"/\"Edit\" (Marcus's two-character row)",
+  "note": "Same gap as CA-037 — no Sheet link and no linked character name anywhere."
+ },
+ "CAMP-8|CA-039": {
+  "surface": "CAMP-8",
+  "id": "CA-039",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"+ Add a character\" button + per-char \"Edit\" button (single-character members, e.g. Bastian Crowe)",
+  "note": ""
+ },
+ "CAMP-8|CA-040": {
+  "surface": "CAMP-8",
+  "id": "CA-040",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${p.gm ? 'Remove GM' : 'Make GM'} — 'Make GM' shown on party rows in the GM shot",
+  "note": "'Remove GM' never appears — no non-owner GM exists in the fixture data — and the control is hidden entirely on the acting viewer's own row (o.gm && !you), contradicting the row's own note that \"role choice includes the owner's own row.\""
+ },
+ "CAMP-8|CA-041": {
+  "surface": "CAMP-8",
+  "id": "CA-041",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button class=\"btn btn--ghost btn--sm\">Erase recordings</button> (GM shot, non-self rows)",
+  "note": ""
+ },
+ "CAMP-8|CA-042": {
+  "surface": "CAMP-8",
+  "id": "CA-042",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button class=\"btn btn--ghost btn--sm\">Remove</button> (GM shot, non-self rows), hidden on the viewer's own row",
+  "note": "The owner-cannot-be-removed and GM-cannot-remove-GM exclusion rules aren't separately demonstrable — no second GM exists in the fixture to test against."
+ },
+ "CAMP-8|CA-043": {
+  "surface": "CAMP-8",
+  "id": "CA-043",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The inline character add/edit form is never expanded in any still; only the display row + 'Edit' trigger button are shown."
+ },
+ "CAMP-8|CA-044": {
+  "surface": "CAMP-8",
+  "id": "CA-044",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Same as CA-043 — the character sheet URL/notes fields only exist inside the never-expanded edit form."
+ },
+ "CAMP-8|CA-045": {
+  "surface": "CAMP-8",
+  "id": "CA-045",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The GM-only wiki-link selector lives inside the never-expanded edit form (text grepped, absent)."
+ },
+ "CAMP-8|CA-046": {
+  "surface": "CAMP-8",
+  "id": "CA-046",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Save/Cancel/Delete live inside the never-expanded edit form (text grepped, 'Delete character' absent)."
+ },
+ "CAMP-8|CA-047": {
+  "surface": "CAMP-8",
+  "id": "CA-047",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<h2>Imported, with nobody attached <span>· 1</span></h2> (\"Two people waiting...\" shot)",
+  "note": "Heading text differs from the catalogue's literal 'Imported Member Stubs (N)' but the panel and its gating (only rendered when stubs exist) match."
+ },
+ "CAMP-8|CA-048": {
+  "surface": "CAMP-8",
+  "id": "CA-048",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<div class=\"mem__name\">Halvard Crane <span class=\"chip\">Player</span></div> + <span class=\"char__name\">Halvard Crane</span><span class=\"char__meta\">he/him · Fighter 4</span>",
+  "note": "Name/role pill/character info are shown; the 'wiki link if resolvable' variant never appears (plain text only, as elsewhere on this page)."
+ },
+ "CAMP-8|CA-049": {
+  "surface": "CAMP-8",
+  "id": "CA-049",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No '<role> owner of <lore entry>' badge is drawn on the stub row (text grepped, absent)."
+ },
+ "CAMP-8|CA-050": {
+  "surface": "CAMP-8",
+  "id": "CA-050",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Only the static 'Attach to an account' trigger button is shown; the expanded search, its empty state, and Cancel are never drawn (text grepped, absent)."
+ },
+ "CAMP-8|CA-203": {
+  "surface": "CAMP-8",
+  "id": "CA-203",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"This removes Ade's voice from every recording this campaign holds, redacts her lines from every transcript, and deletes any quote attributed to her.\"",
+  "note": ""
+ },
+ "CAMP-8|CA-204": {
+  "surface": "CAMP-8",
+  "id": "CA-204",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<input id=\"ern\" placeholder=\"Ade\"> + disabled submit <button disabled style=\"opacity: .5\">Erase the recordings</button>",
+  "note": "Only the disabled/unfilled state is shown; the enabled-after-exact-match state isn't demonstrated, though the more important default state is."
+ },
+ "CAMP-8|CA-205": {
+  "surface": "CAMP-8",
+  "id": "CA-205",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<b>Rewrite the summaries afterwards</b><span class=\"form__hint\">Ade is named in four approved summaries...</span>",
+  "note": "Labelled 'Rewrite the summaries afterwards' rather than the catalogue's literal 'Regenerate session summaries,' but the checkbox and its warning both match."
+ },
+ "CAMP-8|CA-206": {
+  "surface": "CAMP-8",
+  "id": "CA-206",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<div class=\"modal__acts\"><button>Cancel</button><button class=\"btn btn--primary\" disabled>Erase the recordings</button></div>",
+  "note": "Confirm/Cancel are shown; the inline-error state and busy 'Erasing…' state never appear."
+ },
+ "CAMP-8|CA-225": {
+  "surface": "CAMP-8",
+  "id": "CA-225",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Since the 'no account found' add-member fallback (CA-033) is never shown expanded, the compact invite-link panel that would sit inside it never appears either."
+ },
+ "CAMP-8|IS-200": {
+  "surface": "CAMP-8",
+  "id": "IS-200",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"The GM\" and \"A player\" shots both render the full page; caption \"The same page with the controls gone... Priya can still edit her own character.\"",
+  "note": ""
+ },
+ "CAMP-8|IS-230": {
+  "surface": "CAMP-8",
+  "id": "IS-230",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<span class=\"mem__pron\">${esc(p.playerPron)}</span> next to .mem__name on every row",
+  "note": ""
+ },
+ "CAMP-8|IS-272": {
+  "surface": "CAMP-8",
+  "id": "IS-272",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Foundry actor-fetch behaviour is represented on CAMP-8 (text grepped; only an unrelated Settings-index row mentions 'Foundry')."
+ },
+ "CAMP-8|IS-273": {
+  "surface": "CAMP-8",
+  "id": "IS-273",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No key stats or deep link from stored actor data appear on any member row."
+ },
+ "CAMP-8|IS-274": {
+  "surface": "CAMP-8",
+  "id": "IS-274",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Last synced' timestamp is shown per member (text grepped, absent)."
+ },
+ "CAMP-8|IS-275": {
+  "surface": "CAMP-8",
+  "id": "IS-275",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No manual re-sync action for actor data appears on this page (grepped 'refresh'; only an unrelated title-suggestions 'Refresh' link exists)."
+ },
+ "CAMP-8|IS-276": {
+  "surface": "CAMP-8",
+  "id": "IS-276",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Same never-expanded-edit-form gap as CA-044 — the fallback character-sheet URL/notes field is never drawn."
+ },
+ "CAMP-8|CA-003": {
+  "surface": "CAMP-8",
+  "id": "CA-003",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No generic inline action-error banner is shown anywhere in any CAMP-8 still."
+ },
+ "CAMP-8|CA-012": {
+  "surface": "CAMP-8",
+  "id": "CA-012",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Like CA-031, the invite panel this checklist action would open/scroll to is never shown on CAMP-8."
+ }
+}

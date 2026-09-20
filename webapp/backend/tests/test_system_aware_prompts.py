@@ -12,8 +12,11 @@ Covers the helper directly, then two of the call sites it feeds:
 hint override) and ``lore_service.generate_session_lore_proposals``.
 
 ``audio_service.summarise`` was a third, reached through the canonical-name
-route until that route stopped summarising (#401). See the note where those
-tests used to be.
+route until that route stopped summarising (#401). Its remaining call site —
+``process_audio`` — is covered separately in
+``test_process_audio_system_context.py``, which drives the whole task through
+a provider-stubbed seam and asserts on what `summarise` is actually called
+with.
 """
 
 import json
@@ -111,12 +114,9 @@ async def test_never_crashes_on_unloaded_game_system_ref(
 #
 # The behaviour they checked is still covered: the linked-vs-free-form
 # distinction is unit-tested directly above, and threading into a call site is
-# covered twice below (generate_name_options, lore proposals).
-#
-# What is NOT covered any more is that `summarise`'s own remaining call site —
-# process_audio, reminder_tasks.py:2211 — passes the resolved context. No test
-# drives _process_audio_async at all today, so adding that needs a harness this
-# file does not have. Recorded here rather than left as a silent gap.
+# covered twice below (generate_name_options, lore proposals), plus
+# `summarise`'s own remaining call site (process_audio) in
+# test_process_audio_system_context.py.
 
 
 # ── generate_name_options() call site: POST /sessions/{id}/name-options ────

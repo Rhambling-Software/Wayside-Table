@@ -322,6 +322,7 @@ async def test_generic_system_campaign_uses_free_form_no_stats(
     await game_system_service.ensure_builtin_systems(db)
     c = Campaign(
         name="Generic Campaign",
+        owner_id=gm_user.id,
         game_system_id=game_system_service.GENERIC_SYSTEM_ID,
     )
     db.add(c)

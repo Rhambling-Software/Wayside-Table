@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -204,10 +205,101 @@ class CampaignUpdate(BaseModel):
 
 
 class JoinRequest(BaseModel):
-    invite_code: str
+    # Bounded like the `/join/<code>` pattern the login flow accepts.
+    invite_code: str = Field(min_length=1, max_length=64)
+
+
+class JoinResponse(BaseModel):
+    """What redeeming an invite did (#643).
+
+    Not a `CampaignResponse`: a person whose request is waiting for approval is
+    not a member, and must not be handed the campaign's webhook URL, share
+    token or Discord IDs. The name is safe to return — the invite preview
+    already shows it to anyone holding the code.
+    """
+
+    outcome: Literal["joined", "requested", "already_member"]
+    campaign_id: uuid.UUID
+    campaign_name: str
+
+
+class InviteCreate(BaseModel):
+    """A new invite link (#643). The UI offers 1/7/30 days and 1/5/10/unlimited uses."""
+
+    label: str | None = Field(default=None, max_length=100)
+    expires_in_days: int = Field(default=7, ge=1, le=30)
+    # None = unlimited.
+    max_uses: int | None = Field(default=None, ge=1, le=100)
+
+
+class InviteResponse(BaseModel):
+    """One invite in a GM's list."""
+
+    id: uuid.UUID
+    code: str
+    label: str | None
+    created_at: datetime
+    expires_at: datetime | None
+    max_uses: int | None
+    use_count: int
+    # False once expired or used up. Revoked invites are not listed at all.
+    is_live: bool
+
+
+class JoinApprovalUpdate(BaseModel):
+    join_requires_approval: bool
+
+
+class JoinRequestResponse(BaseModel):
+    """A pending join request, for the member list's Approve / Decline row."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    display_name: str
+    avatar_url: str | None
+    requested_at: datetime
+    # The label of the invite they used, if it had one and still exists.
+    invite_label: str | None
 
 
 class AddMemberRequest(BaseModel):
+    user_id: uuid.UUID
+
+
+class CampaignOwnerRef(BaseModel):
+    """A person named in an ownership context (#644): the owner, or either side
+    of a transfer offer."""
+
+    id: uuid.UUID
+    display_name: str
+
+
+class MemberRoleUpdate(BaseModel):
+    """PUT /{campaign_id}/members/{user_id}/role — owner only (#644)."""
+
+    role: MemberRole
+
+
+class OwnershipOfferCreate(BaseModel):
+    """POST /{campaign_id}/ownership/offer — the member to offer ownership to."""
+
+    user_id: uuid.UUID
+
+
+class OwnershipOfferResponse(BaseModel):
+    """An open offer to transfer ownership (#644)."""
+
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    from_user: CampaignOwnerRef
+    to_user: CampaignOwnerRef
+    created_at: datetime
+    expires_at: datetime
+
+
+class AdminOwnerUpdate(BaseModel):
+    """PUT /api/admin/campaigns/{campaign_id}/owner — recovery (#644)."""
+
     user_id: uuid.UUID
 
 
@@ -259,10 +351,25 @@ class CampaignResponse(BaseModel):
 
     id: uuid.UUID
     name: str
+    # Ownership (#644). Visible to every member: who is accountable for the
+    # campaign is not a secret, and the member list badges them anyway.
+    owner: CampaignOwnerRef
+    # Relative to the caller. The page uses it to show the owner-only controls;
+    # the routes enforce them regardless.
+    is_owner: bool = False
+    # False when nobody holds the GM role, which #644 allows. The owner's page
+    # turns it into "This campaign has no GM. Assign one."
+    has_gm: bool = True
     # Resolved effective display name — see CampaignSummary.game_system.
     game_system: str | None
     game_system_ref: GameSystemRef | None = None
     description: str | None
+    # GM-only, and None for every other member (#671). A webhook URL is a
+    # credential, not a setting: anyone holding it can post to the group's
+    # channel as Quest Board with no authentication and no audit trail. The two
+    # Discord ids go with it because nothing member-facing reads them. The
+    # redaction lives in `campaign_service.to_campaign_response`, the only
+    # place this model is built.
     discord_webhook_url: str | None
     guild_id: str | None
     notification_channel_id: str | None
@@ -272,7 +379,8 @@ class CampaignResponse(BaseModel):
     # visible to every member, not just the GM: a player wondering why the
     # reminders stopped deserves the same answer.
     discord_delivery_status: dict | None = None
-    invite_code: str | None
+    # Invites themselves are listed by `GET /campaigns/{id}/invites` (#643).
+    join_requires_approval: bool = False
     timezone: str | None
     reminder_offsets_minutes: list[int] | None
     vote_notification_mode: str | None
@@ -291,7 +399,14 @@ class CampaignResponse(BaseModel):
     audio_retention_days: int | None = None
     transcript_retention_mode: str | None = None
     transcript_retention_months: int | None = None
+    # GM-only too (#671): the link it builds is public and carries every
+    # member's name and attendance rate, so handing the token to the people
+    # named in it lets any of them republish the rest.
     analytics_share_token: str | None
+    # The one part of that a player is owed. Whether a public link to their own
+    # attendance exists is their business; being able to hand it out is not, so
+    # this is a boolean and not the token.
+    analytics_share_link_exists: bool = False
     is_archived: bool = False
     archived_at: datetime | None = None
     created_at: datetime

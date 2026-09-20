@@ -1018,9 +1018,18 @@ async def test_retry_failed_audio(
     audio_dir = Path(settings.audio_temp_dir) / str(failed_audio_session.id)
     audio_dir.mkdir(parents=True, exist_ok=True)
     failed_audio_session.audio_file_path = str(audio_dir)
+    # The failed run's stamp, a day old. A retry is a new run and must restart
+    # the elapsed timer rather than inherit it (#534).
+    stale = datetime.now(timezone.utc) - timedelta(days=1)
+    failed_audio_session.audio_processing_started_at = stale
     await db.flush()
     resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/retry")
     assert resp.status_code == 202
+
+    await db.refresh(failed_audio_session)
+    assert failed_audio_session.audio_processing_started_at > stale + timedelta(
+        hours=23
+    )
 
 
 @patch("app.tasks.reminder_tasks.process_audio")
@@ -1256,3 +1265,48 @@ async def test_record_stream_emits_cached_and_live_updates(
     assert "event: recording" in response.text
     assert '"active": false' in response.text
     assert '"active": true' in response.text
+
+
+# ── audio_processing_started_at migration (#534) ───────────────────────────────
+
+
+def _alembic_scripts():
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    backend_root = Path(__file__).resolve().parent.parent
+    config = Config(str(backend_root / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_root / "alembic"))
+    return ScriptDirectory.from_config(config)
+
+
+def test_the_processing_started_at_migration_is_on_the_one_chain():
+    """It was the head; #643 chained ``d3e4f5a6b7c8`` onto it.
+
+    What stays true as migrations land: exactly one head, and this migration is
+    still on the way to it. The current tip is pinned by
+    ``tests/test_campaign_ownership.py``.
+    """
+    scripts = _alembic_scripts()
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "c2d3e4f5a6b7" in chain
+    assert scripts.get_revision("c2d3e4f5a6b7").down_revision == "b1c2d3e4f5a6"
+
+
+def test_the_processing_started_at_migration_is_raw_ddl_and_backfills():
+    """Raw SQL per CLAUDE.md. The backfill is the part that matters: a session
+    mid-pipeline during the upgrade keeps the anchor its timer already had,
+    rather than blanking."""
+    source = (
+        Path(__file__).resolve().parent.parent
+        / "alembic"
+        / "versions"
+        / "c2d3e4f5a6b7_audio_processing_started_at.py"
+    ).read_text(encoding="utf-8")
+
+    assert "ADD COLUMN audio_processing_started_at TIMESTAMPTZ" in source
+    assert "SET audio_processing_started_at = updated_at" in source
+    assert "WHERE audio_processing_status = 'processing'" in source
+    assert "op.add_column(" not in source

@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — home and you</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+/* A found problem, as opposed to a question. Amber so the two do not blur. */
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid + .grid { margin-top: var(--sp-6); }
+.screen > h3 + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+
+/* A whole page, drawn at its natural height.
+   The product scrolls the document inside a fixed viewport; a still must not,
+   or the reviewer is handed a page with its bottom cut off and no way to
+   reach it. So for these the app grows to fit and nothing scrolls. */
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+/* On a short page the Contents is taller than the document, and the footer
+   would otherwise sit halfway up the still with empty paper beneath it.
+   In the product the rail scrolls in a fixed viewport and this never shows. */
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+/* A phone at a real phone's height. The Contents sheet is positioned against
+   .app, so on a .shot--page -- where the app grows to fit its document -- the
+   panel lands at the foot of a two-thousand-pixel page instead of over the
+   screen. Anything drawn with an overlay wants this instead. */
+.shot--screen .shot__box { height: 1180px; }
+.shot--screen .app { height: 100%; }
+.shot--screen .book { min-height: 0; }
+.shot--screen .book__main { overflow: auto; }
+
+/* A panel shown on its own, where the detail is what matters. */
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+/* .menu is absolutely positioned, because in the product it hangs off the bar
+   that opened it. Drawn on its own it has to come back into flow, or it is
+   lifted out of the box and the box collapses to nothing. Same rule lane 1
+   carries; it is needed here now that this page draws the search panel. */
+.panelbed .menu { position: static; width: 100%; max-width: 30rem; margin: 0 auto; box-shadow: none; }
+/* A still must not end on a half-cut row: the panel's own scroll is a product
+   behaviour, not something to photograph. */
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+/* A bar drawn on the page it would sit on, with a little of that page under it. */
+.under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 1b</span>
+      <h1>Home, and you</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">The pages that belong to a person rather than a campaign: Home, starting and joining a campaign, the
+    campaigns you have put away, your profile, your notifications, and &mdash; on a hosted instance &mdash; what you pay.
+    <b>Seven surfaces and 104 features</b>, 75 of them built today, that no lane owned until the coverage check found them (#696). The plan said
+    &ldquo;shell and Home first&rdquo;; the shell was drawn and Home was not.</p>
+  <p class="intro">Same people. Dana runs The Amberwake Accord and plays in Hollow &amp; Ash; it is Wednesday, five days
+    before Session 14.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#home">HOME-1 Home</a>
+    <a href="#join">HOME-3 Joining</a>
+    <a href="#new">HOME-2 A new campaign (D46)</a>
+    <a href="#away">HOME-4 Put away</a>
+    <a href="#profile">HOME-5 Profile</a>
+    <a href="#notify">HOME-6 Notifications (D48)</a>
+    <a href="#billing">HOME-7 Plan &amp; billing (D49)</a>
+    <a href="#open">Found, settled, and open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Found, settled, and open</h2></div>
+
+    <h3>One thing to judge</h3>
+    <div class="ask">
+      <p><b>D49, Plan &amp; billing, is provisional</b> &mdash; drawn now with your placeholder prices so there is
+        something to react to: $4 a month per campaign slot, credits at $1 for 60, an hour of recording at 60. The
+        credit costs of the smaller AI features are mine and are guesses. Change any of it on seeing it.</p>
+    </div>
+
+    <h3 style="margin-top: var(--sp-6)">Changed after your review</h3>
+    <ul class="prose">
+      <li><b>No card details, anywhere.</b> Paying happens on the payment provider&rsquo;s own page &mdash; Stripe is drawn
+        as the stand-in &mdash; so Quest Board never sees or keeps a card and card data stays out of its PCI scope. The plan
+        page links out for payment details and invoices; buying credits goes to Stripe and back, with what the page says
+        while it waits, when credits land, and when someone leaves without paying; a failed payment is fixed on
+        Stripe&rsquo;s page. Adding a slot to a plan that already pays only asks. Patreon for extra perks is noted as an
+        idea, not drawn.</li>
+      <li><b>Priya&rsquo;s Home said &ldquo;you run it&rdquo;</b> on the campaign she plays in. It says &ldquo;you
+        play&rdquo;.</li>
+      <li><b>The hosted no-free-slot warning was crushed</b>: the whole form was drawn in a quarter-width still. Those
+        states are drawn as the foot of the form now, two to a row, and a banner anywhere drops its buttons below the
+        text when there is no room beside it.</li>
+      <li><b>The notification grid squeezed its email choices on a phone</b> to &ldquo;Ea&rdquo;. On a narrow screen
+        each kind is a row with its controls beneath, and &ldquo;always in the bell&rdquo; is said once above.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D46 &mdash; a New campaign page that opens on a choice</b>: blank, from a template, a one-shot, or import.
+        Join stays small, on Home.</li>
+      <li><b>D48 &mdash; notifications as a grid</b>, with a channel only where it can work and in-app always on.</li>
+      <li><b>D49 &mdash; Plan &amp; billing drawn now</b>, within #642: slots on the owner&rsquo;s plan, no free tier, no
+        billing at all on a self-hosted instance.</li>
+      <li>And the calls you let stand: Profile in sections with the Contents listing them, put-away campaigns folded at
+        the foot of Home, and a pasted invite link taking the invite page&rsquo;s path.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">Decided while drawing</h3>
+    <ul class="prose">
+      <li><b>The Contents shows Profile only while you are on it.</b> Lane 1 kept the desktop Contents free of a
+        &ldquo;You&rdquo; group, because the disc is always in the corner. That holds; but a page you are on needs a
+        place in the Contents to hang its sections from, so Profile and Plan &amp; billing appear there while open.</li>
+      <li><b>Credits are the owner&rsquo;s, shared across the campaigns they own</b> &mdash; one of #642&rsquo;s open
+        questions, answered the simple way. Each campaign&rsquo;s use is shown, and a campaign on its own AI keys uses
+        none.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-6)">What rendering and the coverage check caught</h3>
+    <p class="screen__cap">This lane ran the coverage check before review rather than after it, which is the point of #696.</p>
+    <p class="prose"><b>The coverage check: 113 placements, none missing</b> (six added by your review). 101 drawn, 5 replaced by a decision, 3 behaviour
+      with nothing to see, 2 belonging to other surfaces, 2 deferred as speculative. The first draw had missed nine, all
+      drawn now: Needs you failing to load; the GM&rsquo;s rumours and a player&rsquo;s question in Needs you (IS-152);
+      an ownership offer that needs a free slot (IS-195); what you land on after creating a campaign; importing while it
+      works; Profile loading and saving; a link that is not a Matrix ID; a calendar link that could not be remade; and the
+      calendar-invite switch on an instance with no mail.</p>
+    <p class="prose" style="margin-top: var(--sp-3)"><b>Rendering caught six:</b></p>
+    <ol class="prose">
+      <li><b>The kit had no disabled style</b>, so every &ldquo;disabled until you choose a file&rdquo; still drew an
+        active button. Fixed in the shared stylesheet, which also puts five buttons in lanes 2 to 4 into the state their
+        markup already asked for.</li>
+      <li><b>Monday&rsquo;s session was being played</b> while the campaign card below still counted down &ldquo;in 4
+        days, 22 hours&rdquo;.</li>
+      <li><b>Priya was drawn in a desktop frame squeezed into a phone&rsquo;s width</b>, with Dana&rsquo;s name and both
+        campaigns in her Contents.</li>
+      <li><b>&ldquo;Remove a slot&rdquo; said both slots were in use</b> while the plan beside it showed one free. It is
+        drawn as later now, once Tidewater Nights fills the second.</li>
+      <li><b>&ldquo;Joined&rdquo; said the campaign was in the list</b> without showing the list.</li>
+      <li><b>A fold drawn on its own opened on an empty band</b>, because it kept the rule it draws above itself on Home.</li>
+    </ol>
+  </section>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/shell.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, disc, dot, appbar2, rail, footer, accountMenu, tocList } = window.QBS;
+const QB = window.QB;
+
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.disabled ? ' disabled' : ''}>${t}</button>`;
+const bLg = (t, o) => `<button type="button" class="btn${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.disabled ? ' disabled' : ''}>${t}</button>`;
+const pick = (html, ids) => ids.map(id => (html.match(new RegExp('<section class="sec[^"]*" id="' + id + '">[\\s\\S]*?</section>')) || [''])[0]).join('');
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const warn = (t, d, acts) => `<div class="banner banner--warn">${ic('warning')}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts) => `<div class="banner banner--quiet">${ic('good')}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const SECTIONS = [];
+
+/* ── The frame ────────────────────────────────────────────────────────── */
+/* Home's Contents is lane 1's Home variant. Profile and Plan & billing are
+   reached from the disc, not the Contents -- but a page you are on needs a
+   place to hang its sections from, so they appear under "You" while open. */
+const PROFILE_SUB = [['p-you', 'You'], ['p-when', 'When you can play'], ['p-notify', 'Notifications'],
+  ['p-accounts', 'Connected accounts'], ['p-cal', 'Calendar'], ['p-data', 'Your data and leaving']];
+function homeRail(o) {
+  o = o || {};
+  const you = o.you ? `<div class="rail__group"><span class="label">You</span>${tocList(
+    [['profile', 'Profile', null, null, 'members']].concat(o.billing ? [['billing', 'Plan & billing', null, null, 'owner']] : []),
+    o.you, { sub: o.you === 'profile' ? PROFILE_SUB : null, subActive: o.subActive })}</div>` : '';
+  const player = o.viewer === 'player';
+  const camps = [['thisweek', QB.campaign.name, null, null, 'campaigns']].concat(player ? [] : [['other', QB.other.name, null, null, 'campaigns']]);
+  return `<nav class="rail" aria-label="Contents"><div class="rail__title">${player ? 'Priya' : esc(QB.gm.name)}</div><div class="rail__meta">${player ? '1 campaign' : '2 campaigns'}</div>
+    <span class="label">Contents</span>${tocList([['home', 'Home'], ['needs', 'Needs you', o.needs == null ? 5 : o.needs]], o.you ? '' : 'home')}
+    <div class="rail__group"><span class="label">Campaigns</span>${tocList(camps, '')}</div>
+    ${you}</nav>`;
+}
+function frame(o, doc) {
+  o = o || {};
+  const crumb = o.crumb || '<b>Home</b>';
+  const bar = appbar2(Object.assign({ pane: 'home', unread: 3 }, o), o.phone ? (o.title || 'Home') : crumb);
+  if (o.phone) return `<div class="app">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${homeRail(o)}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+
+/* ══ HOME-1 · Home ═══════════════════════════════════════════════════════ */
+/* Design A's screen 1: what needs you, then your campaigns. Every row names
+   its kind in words beside its icon (IS-295); the GM-only kinds -- a
+   transcript to review, wiki suggestions -- are only ever Dana's. */
+const NEEDS = {
+  live: ['live', 'Being played now', 'Session 14 · The Amberwake Accord', 'started 8:04 PM', 'Join the table'],
+  transcript: ['recap', 'A transcript to review', 'Session 13 · The Amberwake Accord', 'played Mon 8 Sep', 'Review'],
+  wiki: ['suggestions', '3 wiki suggestions', 'The Amberwake Accord', 'from Session 13', 'Review'],
+  vote: ['vote', 'Vote on a time', 'Session 9 · Hollow & Ash', '4 options · closes Fri', 'Vote'],
+  question: ['discussions', 'A question for you', 'Hollow & Ash · Tomás, in Discussions', 'yesterday', 'Answer'],
+  rsvp: ['attendance', 'Are you in?', 'Session 14 · The Amberwake Accord', 'Mon 22 Sep, 8:00 PM CDT', 'Answer'],
+  rumours: ['quests', '2 rumours to decide on', 'The Amberwake Accord · raised by the table', 'true, false, or neither?', 'Decide'],
+  pquestion: ['discussions', 'A question for the party', 'The Amberwake Accord · Dana, in Discussions', 'Tuesday', 'Answer'],
+  offer: ['owner', 'Take over Hollow & Ash?', 'Tomás offered you ownership', 'uses your free slot', 'Accept'],
+};
+const needRow = (k, i) => { const [icon, what, who, when, cta] = NEEDS[k];
+  return `<li>${ic(icon)}<div class="list__main"><div class="list__title">${esc(what)}</div><div class="list__sub">${esc(who)} &middot; ${esc(when)}</div></div>${b(cta, { primary: i === 0 })}</li>`; };
+function campCard(o) {
+  if (o.fresh) return `<article class="card camp">
+    <h3 class="camp__name">Tidewater Nights <span class="chip">New</span></h3>
+    <div class="camp__meta">Mothership &middot; 1 member &middot; you run it</div>
+    <dl class="camp__week"><dt>This week</dt><dd>Nothing scheduled yet</dd></dl>
+    <div class="row-wrap">${b('Schedule the first session', { primary: true })}${b('Invite players', { ghost: true })}</div></article>`;
+  if (o.other) return `<article class="card camp">
+    <h3 class="camp__name">${esc(QB.other.name)}</h3>
+    <div class="camp__meta">${esc(QB.other.system)} <span class="chip">${ic('rules')} Rules linked</span> &middot; ${QB.other.members} members &middot; you play</div>
+    <dl class="camp__week"><dt>This week</dt><dd>Session 9 &middot; voting on a time, 4 options</dd><dt>Last time</dt><dd class="faint">No recap yet</dd></dl>
+    <div class="row-wrap">${b('Open')}${b('Vote', { ghost: true })}</div></article>`;
+  return `<article class="card camp">
+    <h3 class="camp__name">${esc(QB.campaign.name)}</h3>
+    <div class="camp__meta">${esc(QB.campaign.system)} <span class="chip">${ic('rules')} Rules linked</span> &middot; ${QB.campaign.members} members &middot; ${o.player ? 'you play' : 'you run it'}</div>
+    <dl class="camp__week"><dt>This week</dt><dd>Session ${QB.next.n} &middot; ${o.live ? `<b>being played now</b> &middot; <button type="button" class="linkish">Join the table</button>` : `${esc(QB.next.when)} ${esc(QB.campaign.tzLabel)} &middot; <button type="button" class="linkish">in 4 days, 22 hours</button>`}</dd>
+      <dt>Last time</dt><dd>Session ${QB.last.n}, &ldquo;${esc(QB.last.title)}&rdquo;</dd></dl>
+    <p class="camp__last">${esc(QB.recap[0].split('. ')[0])}.</p>
+    <div class="row-wrap">${b('Open')}${b('Read the last recap', { ghost: true })}</div></article>`;
+}
+function campHead(o) {
+  return `<div class="sec__head"><h2>Your campaigns</h2><span class="grow"></span>${b(`${ic('add')} New campaign`, { primary: o.first })}${b('Join a campaign', { ghost: !o.first })}</div>`;
+}
+function homeDoc(o) {
+  o = o || {};
+  const needs = o.needs || ['transcript', 'wiki', 'rumours', 'vote', 'question'];
+  const needsHtml = o.needsErr ? `<span class="label">Home</span><h1>Needs you</h1>${warn('What needs you could not be loaded', 'Your campaigns are below as usual.', b('Try again'))}`
+    : needs.length ? `<span class="label">Home</span><h1>Needs you</h1>
+    <ul class="list">${needs.map(needRow).join('')}</ul>` : '<span class="label">Home</span>';
+  let camps;
+  if (o.camps === 'loading') camps = `<p class="save"><span class="spin" aria-hidden="true"></span>Loading your campaigns&hellip;</p>`;
+  else if (o.camps === 'error') camps = warn('Your campaigns could not be loaded', 'Nothing has changed in them.', b('Try again'));
+  else if (o.camps === 'none') camps = `<p class="muted">You are not in a campaign yet. Start one, or join one with the link or code your GM sent you.</p>`;
+  else if (o.camps === 'archived') camps = `<p class="muted">No campaigns on the go. The ones you have put away are below.</p>`;
+  else camps = `<div class="campgrid">${campCard({ live: o.needs && o.needs[0] === 'live', player: o.player })}${o.player ? '' : campCard({ other: true })}</div>`;
+  const join = o.join ? joinForm(o.join) : '';
+  const fold = o.fold === false ? '' : awayFold(o.foldOpen ? 'open' : 'closed');
+  return `<div class="doc">${needsHtml}
+    <section class="sec ${needs.length ? '' : 'sec--first'}">${o.camps === 'none' ? `<h2>Your campaigns</h2>` : campHead(o)}${join}${camps}
+      ${o.camps === 'none' ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${bLg(`${ic('add')} Start a campaign`, { primary: true })}${bLg('Join a campaign')}</div>` : ''}</section>
+    ${fold}</div>`;
+}
+
+/* ══ HOME-3 · joining, in place on Home ══════════════════════════════════ */
+function joinForm(st) {
+  const field = `<div class="form__row"><label class="form__lab" for="j-${st}">Invite link or code</label>
+    <div class="row-wrap"><input class="field" id="j-${st}" value="${st === 'empty' ? '' : 'HX7-KQ2'}" placeholder="Paste the link, or type the code" style="flex: 1; min-width: 12rem">
+    ${st === 'busy' ? b('<span class="spin" aria-hidden="true"></span> Joining…', { disabled: true }) : b('Join', { primary: true })}${b('Cancel', { ghost: true })}</div></div>`;
+  const out = {
+    joined: quiet('You are in Hollow & Ash', 'It is in your campaigns now.', b('Open it')),
+    requested: quiet('Asked to join Tidewater Nights', 'Its GM approves new players. It appears here once they say yes.'),
+    member: quiet('You are already in Hollow & Ash', 'Nothing has changed.', b('Open it')),
+    expired: warn('That code has expired', 'Codes last seven days now (#643). Ask the GM for a new link.'),
+  }[st] || '';
+  return `<div class="card" style="margin-bottom: var(--sp-4); display: grid; gap: var(--sp-3)">${st === 'joined' || st === 'member' || st === 'requested' ? out : field + out}</div>`;
+}
+
+/* ══ HOME-4 · put away, folded at the foot of Home ═══════════════════════ */
+function awayFold(st) {
+  if (st === 'closed') return `<details class="fold"><summary>${ic('more')}1 archived &middot; 1 in the bin</summary></details>`;
+  const bin = (name, when, owner, restoring) => `<li><div class="list__main"><div class="list__title">${esc(name)}</div>
+    <div class="list__sub">${when}</div></div>${owner ? (restoring ? b('<span class="spin" aria-hidden="true"></span> Restoring…', { disabled: true }) : b('Restore')) : `<span class="list__end">Only ${esc(owner === false ? 'Tomás' : '')}, the owner, can restore it</span>`}</li>`;
+  return `<details class="fold" open><summary>${ic('more')}1 archived &middot; 1 in the bin</summary>
+    <h3 style="font-size: var(--step-1); margin-bottom: var(--sp-2)">Archived</h3>
+    <div class="campgrid"><article class="card camp camp--dim"><h3 class="camp__name">Summer one-shot <span class="chip">Archived</span></h3>
+      <div class="camp__meta">Pathfinder 2e &middot; 4 members &middot; you ran it</div><div class="row-wrap">${b('Open')}${b('Un-archive', { ghost: true })}</div></article></div>
+    <h3 style="font-size: var(--step-1); margin: var(--sp-4) 0 var(--sp-2)">In the bin</h3>
+    <ul class="list">${bin('The Lantern Road', 'Deleted Sunday &middot; gone for good in 5 days, 3 hours', true, st === 'restoring')}
+      ${st === 'lapsed' ? bin('Old test campaign', 'Deleted a month ago &middot; waiting for the next clear-out', true) : ''}
+      ${st === 'player' ? bin('Hollow & Ash: the prequel', 'Deleted Friday &middot; gone for good in 2 days', false) : ''}</ul>
+    ${st === 'error' ? `<div style="margin-top: var(--sp-3)">${warn('The bin could not be loaded', 'Nothing in it has been lost.', b('Try again'))}</div>` : ''}
+  </details>`;
+}
+
+/* ══ HOME-2 · a new campaign (D46) ═══════════════════════════════════════ */
+const START = [['blank', 'Start from nothing', 'A name, a game, and you are in.'],
+  ['template', 'From a template', 'A campaign already set up for how your group plays.'],
+  ['oneshot', 'A one-shot', 'One session, pencilled in, with lighter reminders and no arcs.'],
+  ['import', 'Import a file', 'A campaign exported from this or another Quest Board.']];
+function startChoice(on) {
+  return `<fieldset class="choices"><legend class="form__lab">How do you want to start?</legend><div class="choice-grid">
+    ${START.map(([k, t, d]) => `<label class="choice ${k === on ? 'choice--on' : ''}"><input type="radio" name="start-${on}" ${k === on ? 'checked' : ''}>
+      <span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span></label>`).join('')}</div></fieldset>`;
+}
+function systemPicker(st) {
+  if (st === 'loading') return `<select class="field" disabled><option>Loading game systems…</option></select>`;
+  if (st === 'none') return `<input class="field" value="" placeholder="Which game? Type it"><span class="form__hint">No game systems are set up on this instance, so it is a name only.</span>`;
+  if (st === 'free') return `<select class="field"><option>Something else — I will type it</option></select><input class="field" value="Mothership" aria-label="Game system name">`;
+  return `<select class="field"><option>Pathfinder 2e</option></select><span class="form__hint">${ic('rules')} Rules linked: stat blocks and look-ups know this game.</span>`;
+}
+function newDoc(o) {
+  o = o || {};
+  const on = o.on || 'blank';
+  let body = '';
+  if (on === 'blank' || on === 'oneshot') body = `<div class="form__row"><label class="form__lab">Name</label><input class="field" value="${on === 'oneshot' ? 'The Salt Chapel' : 'Tidewater Nights'}"></div>
+    <div class="form__row"><label class="form__lab">Game</label>${systemPicker(o.sys)}</div>
+    <div class="form__row"><label class="form__lab">What it is about <span class="faint" style="font-weight: 400">&middot; optional, and the players see it</span></label><textarea class="field" rows="2"></textarea></div>
+    ${on === 'oneshot' ? `<div class="form__row"><label class="form__lab">When, roughly</label><input class="field" value="Sat 4 Oct, afternoon" style="max-width: 16rem"><span class="form__hint">Pencilled in, not fixed: the table can still move it.</span></div>` : ''}`;
+  if (on === 'template') body = `<fieldset class="choices"><legend class="form__lab">Template</legend>
+    ${[['A weekly campaign', 'The same night every week as a series; a reminder the day before and two hours before.'],
+      ['Every other week, voted', 'Each session starts as a vote on two to five times; reminders the day before.'],
+      ['The setup of one of yours', 'Settings only — scheduling, reminders, wiki kinds — from The Amberwake Accord. Nothing from its story comes with it.']]
+      .map(([t, d], i) => `<label class="choice ${i === 0 ? 'choice--on' : ''}"><input type="radio" name="tpl" ${i === 0 ? 'checked' : ''}><span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span></label>`).join('')}</fieldset>
+    <div class="form__row"><label class="form__lab">Name</label><input class="field" value="Tidewater Nights"></div>`;
+  if (on === 'import') body = `<p class="muted" style="margin: 0">An import is a new campaign that you own. Its members arrive as names waiting to be claimed: each is asked to link up when they next sign in.</p>
+    <div class="form__row"><label class="form__lab">The export file</label><input class="field" value="${o.file ? 'amberwake-accord-2026-09-18.zip' : ''}" placeholder="Choose a .zip file"></div>`;
+  const busy = o.busy ? b('<span class="spin" aria-hidden="true"></span> ' + (on === 'import' ? 'Importing…' : 'Creating…'), { disabled: true }) : '';
+  const go = on === 'import' ? bLg('Import', { primary: true, disabled: !o.file }) : bLg(on === 'oneshot' ? 'Create the one-shot' : 'Create the campaign', { primary: true, disabled: !!o.noslot });
+  const slot = o.hosted ? `<p class="form__hint" style="margin: 0">${ic('owner')} Uses one of your campaign slots. ${o.noslot ? '' : 'You have 1 free.'}</p>` : '';
+  const foot = `${o.noslot ? warn('You have no free campaign slot', 'A slot is $4 a month. You can also archive a campaign you are not playing to free one.', b('Add a slot') + b('Your plan', { ghost: true })) : slot}
+      ${o.error ? warn('The campaign was not created', 'Something went wrong on our side. Nothing was saved — try again.') : ''}
+      ${o.imported ? quiet('Imported “The Amberwake Accord”', '4 members are waiting to be claimed. Each is asked to link up when they next sign in.', b('Open it')) : ''}
+      ${o.imported ? '' : `<div class="form__acts">${busy || go}${b('Cancel', { ghost: true, disabled: !!o.busy })}</div>`}`;
+  /* A state that only changes the foot of the form is drawn as the foot: the
+     whole form squeezed into a narrow still crushed the banner in it. */
+  if (o.tail) return `<form class="form" onsubmit="return false">
+      <div class="form__row"><label class="form__lab">Name</label><input class="field" value="Tidewater Nights"></div>${foot}</form>`;
+  return `<div class="doc"><span class="label">Home &middot; New campaign</span><h1>A new campaign</h1>
+    <form class="form" style="margin-top: var(--sp-5); max-width: 44rem" onsubmit="return false">${startChoice(on)}${body}
+      ${foot}</form></div>`;
+}
+
+/* ══ HOME-5 · Profile, in sections ═══════════════════════════════════════ */
+function profileSections(o) {
+  o = o || {};
+  if (o.loading) return `<section class="sec sec--first" id="p-when"><h2>When you can play</h2><p class="save"><span class="spin" aria-hidden="true"></span>Loading your times&hellip;</p></section>
+    <section class="sec" id="p-accounts"><h2>Connected accounts</h2><p class="save"><span class="spin" aria-hidden="true"></span>Loading&hellip;</p></section>
+    <section class="sec" id="p-cal"><h2>Calendar</h2>${calFeed('loading')}</section>`;
+  const disco = {
+    verified: `<div class="list__main"><div class="list__title">Discord <span class="chip">${ic('good')} verified</span></div><div class="list__sub"><code>184 552 903 117 440 512</code> &middot; Linked and verified through the Discord bot.</div></div>${b('Unlink', { ghost: true })}`,
+    unverified: `<div class="list__main"><div class="list__title">Discord <span class="chip chip--warn">not verified yet</span></div><div class="list__sub"><code>184 552 903 117 440 512</code> &middot; Linked. Bot features stay off until the bot has confirmed it is you.</div></div>${b('Unlink', { ghost: true })}`,
+    none: `<div class="list__main"><div class="list__title">Discord <span class="chip">not linked</span></div><div class="list__sub">Run <code>/link</code> in any server with the Quest Board bot; it sends you a link to finish here. An ID cannot be typed in by hand.</div></div>`,
+  }[o.discord || 'verified'];
+  return `
+    <section class="sec sec--first" id="p-you"><h2>You</h2>
+      <p class="form__hint" style="margin-top: 0">Signed in as <b>Dana Whitlock</b>, the name your sign-in gives.</p>
+      <div class="form__two"><div class="form__row"><label class="form__lab">Display name</label><input class="field" value="Dana" placeholder="Dana Whitlock"><span class="form__hint">Blank uses your sign-in name.</span></div>
+        <div class="form__row"><label class="form__lab">Pronouns</label><input class="field" value="she/her"><span class="row-wrap">${['she/her', 'he/him', 'they/them'].map(p => `<button type="button" class="chip chip--btn" aria-pressed="${p === 'she/her'}">${p}</button>`).join('')}</span></div></div>
+      <div class="form__row" style="max-width: 22rem"><label class="form__lab">Time zone</label><select class="field"><option>My browser’s — America/Chicago</option></select></div>
+      <div class="form__acts">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save', { primary: true })}${o.saving ? '' : o.saveErr ? `<span class="save save--warn">${ic('warning')}Not saved: the server did not answer. Your changes are still here.</span>` : `<span class="save">${ic('good')}Saved</span>`}</div></section>
+
+    <section class="sec" id="p-when"><h2>When you can play</h2>
+      <p class="form__hint" style="margin-top: 0">In your time zone (America/Chicago). Used when a GM picks times for a vote.</p>
+      ${o.empty ? `<p class="muted">No weekly times set.</p>` : `<ul class="list" style="max-width: 36rem">${[['Monday', '18:00', '23:00'], ['Thursday', '19:00', '22:30']].map(([d, s, e]) => `<li><select class="field" aria-label="Day" style="max-width: 9rem"><option>${d}</option></select><input class="field" value="${s}" aria-label="From" style="max-width: 6rem"><span>to</span><input class="field" value="${e}" aria-label="Until" style="max-width: 6rem"><span class="grow"></span>${b('Remove', { ghost: true })}</li>`).join('')}</ul>`}
+      <div class="form__acts">${b(`${ic('add')} Add a time`)}${b('Save times', { primary: true })}</div>
+      <h3 style="margin-top: var(--sp-4)">Away</h3>
+      ${o.empty ? `<p class="muted">No time away recorded.</p>` : `<ul class="list" style="max-width: 36rem"><li><div class="list__main"><div class="list__title">Sat 11 &ndash; Sun 19 Oct</div><div class="list__sub">Lisbon</div></div>${b('Delete', { ghost: true })}</li></ul>`}
+      <div class="form__two" style="max-width: 36rem; margin-top: var(--sp-3)"><div class="form__row"><label class="form__lab">From</label><input class="field" placeholder="Start date"></div><div class="form__row"><label class="form__lab">Until</label><input class="field" placeholder="End date"></div></div>
+      <div class="form__acts">${b('Add', { primary: true })}</div></section>
+
+    <section class="sec" id="p-notify"><h2>Notifications</h2>${notifyGrid({})}</section>
+
+    <section class="sec" id="p-accounts"><h2>Connected accounts</h2>
+      <p class="form__hint" style="margin-top: 0">Linking Discord lets the bot know it is you.</p>
+      <ul class="list" style="max-width: 40rem"><li>${disco}</li></ul>
+      <h3 style="margin-top: var(--sp-4)">Other accounts</h3>
+      ${o.empty ? `<p class="muted">No other accounts linked.</p>` : `<ul class="list" style="max-width: 40rem"><li><div class="list__main"><div class="list__title">Matrix <span class="chip">${ic('good')} verified</span></div><div class="list__sub"><code>@dana:amberwake.chat</code></div></div>${b('Unlink', { ghost: true })}</li></ul>`}
+      <div class="row-wrap" style="margin-top: var(--sp-3); max-width: 40rem"><select class="field" aria-label="Which service" style="max-width: 9rem"><option>Matrix</option></select><input class="field" placeholder="Your user ID there" value="${o.linkErr ? 'dana:amberwake' : ''}" style="flex: 1; min-width: 10rem">${b('Link')}</div>
+      <p class="form__hint">${o.linkErr ? `${ic('warning')} <b>That is not a Matrix ID.</b> It looks like <code>@name:server</code>.` : 'The bot will ask you to confirm it there.'}</p></section>
+
+    <section class="sec" id="p-cal"><h2>Calendar</h2>
+      <p class="form__hint" style="margin-top: 0">Every confirmed session, in every campaign, in your calendar app.</p>
+      ${calFeed(o.cal || 'on')}
+      ${o.calErr ? `<p class="form__hint">${ic('warning')} <b>A new link could not be made.</b> The old one still works.</p>` : ''}
+      ${o.nomail ? '' : `<div class="tog" style="max-width: 40rem"><div class="tog__body"><b>Email me calendar invites</b><span class="form__hint">They update themselves when a session moves, and cancel themselves when it is called off.</span></div>
+        <button type="button" class="tog__sw" aria-pressed="true" aria-label="Email me calendar invites"></button></div>`}</section>
+
+    <section class="sec" id="p-data"><h2>Your data and leaving</h2>
+      <h3>Download your data first</h3>
+      <ul class="list" style="max-width: 40rem"><li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">You run it</div></div>${b('Export')}</li></ul>
+      <p class="muted" style="max-width: 60ch">Deleting your account removes you from every campaign. What you said in recorded sessions stays in their
+        transcripts. Your sign-in account itself is not deleted: signing in again starts a new, empty Quest Board account.</p>
+      ${bLg('Delete my account…')}</section>`;
+}
+function profileDoc(o) {
+  return `<div class="doc"><span class="label">You</span><h1>Profile</h1>
+    ${o && o.linked ? `<div style="margin: var(--sp-3) 0">${quiet('Discord linked', 'The bot knows it is you now.')}</div>` : ''}${profileSections(o)}</div>`;
+}
+function calFeed(st) {
+  if (st === 'none') return `<div class="row-wrap" style="margin-bottom: var(--sp-3)">${b('Make a calendar link')}</div>`;
+  if (st === 'loading') return `<p class="save"><span class="spin" aria-hidden="true"></span>Loading&hellip;</p>`;
+  return `<div class="row-wrap" style="max-width: 40rem; margin-bottom: var(--sp-3)"><input class="field" readonly value="https://questboard.example/cal/7f3c9e21b0d44a6e.ics" style="flex: 1; min-width: 14rem; font-family: var(--mono); font-size: var(--step--1)">
+    ${st === 'copied' ? `<span class="save">${ic('good')}Copied</span>` : b('Copy')}${b('Make a new link', { ghost: true })}${b('Turn it off', { ghost: true })}</div>`;
+}
+function modal(title, body, acts) {
+  return `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+}
+const DELETE = {
+  typed: modal('Delete your account?', `<p style="margin: 0">This takes you out of both your campaigns and cannot be undone.</p>
+    <div class="form__row"><label class="form__lab">Type <b>Dana</b> to confirm</label><input class="field" value="Dan"></div>`,
+    b('Cancel') + b('Delete permanently', { disabled: true })),
+  owner: modal('You still own a campaign', `<p style="margin: 0">An account that owns a campaign cannot be deleted, or the campaign would have no owner. Hand it on first:</p>
+    <ul class="list"><li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">Settings &rsaquo; Ownership</div></div>${b('Go there')}</li></ul>
+    <p class="form__hint" style="margin: 0">A campaign in the bin has to be restored before it can be handed on.</p>`, b('Close')),
+  error: modal('Delete your account?', `<div class="form__row"><label class="form__lab">Type <b>Dana</b> to confirm</label><input class="field" value="Dana"></div>
+    ${warn('Your account was not deleted', 'Something went wrong on our side. Nothing has changed.')}`, b('Cancel') + b('Delete permanently', { primary: true })),
+  regen: modal('Make a new calendar link?', `<p style="margin: 0">The old link stops working at once. Any calendar using it stops updating until you give it the new one.</p>`, b('Cancel') + b('Make a new link', { primary: true })),
+  revoke: modal('Turn off your calendar link?', `<p style="margin: 0">Calendars using it stop updating at once, and nothing replaces it until you make another.</p>`, b('Cancel') + b('Turn it off', { primary: true })),
+};
+
+/* ══ HOME-6 · notifications (D48) ════════════════════════════════════════ */
+/* A channel appears only where it can work (D36's rule): no mail set up on
+   the instance, no email column; Discord not linked, no DM column. In-app is
+   always on, because the bell is the record. */
+function notifyGrid(o) {
+  o = o || {};
+  const mail = o.mail !== false, dm = o.dm !== false;
+  const email = v => `<span class="ngrid__l" aria-hidden="true">Email</span><select class="field" aria-label="Email"><option>${v}</option></select>`;
+  const sw = on => `<span class="ngrid__l" aria-hidden="true">Discord DM</span><button type="button" class="tog__sw" aria-pressed="${on}" aria-label="Discord DM"></button>`;
+  const rows = [['Sessions', 'times, votes, reminders, changes', 'Each one', true], ['Session recaps', 'after each session is summarised', 'Each one', false],
+    ['Discussions', 'replies to you, and questions for you', 'Weekly digest', true], ['Wiki', 'suggestions, and pages you follow', 'Off', false],
+    ['GM tasks', 'transcripts to review, joins to approve', 'Each one', true]];
+  /* On a phone the table becomes a row per kind with its controls beneath,
+     and the in-app column, the same on every row, is said once above. */
+  return `<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Quest Board, always.</p>
+    <table class="ngrid"><thead><tr><th></th><th>In Quest Board</th>${mail ? '<th>Email</th>' : ''}${dm ? '<th>Discord DM</th>' : ''}</tr></thead>
+    <tbody>${rows.map(([t, d, e, x]) => `<tr><th>${t}<span class="sub">${d}</span></th><td class="ngrid__app"><span class="always">${ic('good')} Always</span></td>${mail ? `<td>${email(e)}</td>` : ''}${dm ? `<td>${sw(x)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+    ${!dm ? `<p class="form__hint" style="margin-top: var(--sp-2)">Discord DMs become a choice here once your Discord is linked, under Connected accounts.</p>` : ''}
+    <h3 style="margin-top: var(--sp-4)">Per campaign</h3>
+    <ul class="list" style="max-width: 46rem"><li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">As above</div></div>${b('Mute')}</li>
+      <li><div class="list__main"><div class="list__title">${esc(QB.other.name)}</div><div class="list__sub">Muted since Friday: only the bell</div></div>${b('Unmute')}</li></ul>
+    <div class="form__acts">${b('Save', { primary: true })}</div>`;
+}
+
+/* ══ HOME-7 · Plan & billing (D49, provisional) ══════════════════════════ */
+/* #642: slots sit on the owner's plan, there is no free tier, and a
+   self-hosted instance shows none of this. Prices are the owner's
+   placeholders; the smaller AI costs are guesses. */
+const COSTS = [['An hour of recording, transcribed and summarised', 60], ['The plan for a session', 3], ['A wiki draft, or a regenerated recap', 2], ['Names, a read-aloud, a random table, an NPC', 1]];
+function planDoc(o) {
+  o = o || {};
+  const credits = o.out ? 0 : o.low ? 38 : o.back === 'added' ? 812 : 212;
+  const pay = o.failed ? warn('Your last payment did not go through', 'Stripe will try again, and has emailed you. Your campaigns carry on as they are until Thu 2 Oct; after that they become read-only — nothing is deleted, and export still works.', b('Update your payment on Stripe ↗', { primary: true }))
+    : o.back === 'confirming' ? `<p class="save" style="margin: 0"><span class="spin" aria-hidden="true"></span>Confirming your payment with Stripe&hellip; your credits appear here in a moment.</p>`
+    : o.back === 'added' ? quiet('600 credits added', 'You have 812 now — about 13½ hours of recording. The receipt is in your email.')
+    : o.back === 'left' ? quiet('No payment was made', 'You left Stripe’s page before paying. Nothing has changed.')
+    : o.out ? warn('Out of AI credits', 'Recording and summaries are paused in The Amberwake Accord until you add more. Everything else works.', b('Buy credits', { primary: true }))
+    : o.low ? warn('Under an hour of recording left', '38 credits. Session 14 is on Monday.', b('Buy credits', { primary: true })) : '';
+  const slotsOnly = o.part === 'slots', creditsOnly = o.part === 'credits';
+  return `<div class="doc"><span class="label">You</span><h1>Plan &amp; billing</h1>
+    ${pay ? `<div style="margin: var(--sp-3) 0">${pay}</div>` : ''}
+    ${creditsOnly ? '' : `<section class="sec sec--first"><div class="sec__head"><h2>Campaign slots</h2><span class="faint">$4 a month each</span></div>
+      <p style="margin: 0"><span class="price">2 slots</span> <span class="muted">&middot; $8 a month &middot; ${o.failed ? 'the payment due Thu 18 Sep did not go through' : 'next payment Wed 1 Oct'}</span></p>
+      <ul class="list" style="max-width: 44rem; margin-top: var(--sp-3)">
+        <li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">You own it and run it</div></div><span class="chip">In use</span></li>
+        <li><div class="list__main"><div class="list__title faint">A free slot</div><div class="list__sub">Ready for a new campaign</div></div></li></ul>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b(`${ic('add')} Add a slot`)}${b('Remove a slot', { ghost: true })}${b('Payment details and invoices ↗', { ghost: true })}</div>
+      <p class="form__hint">Payments are handled by Stripe. Quest Board never sees or keeps your card.</p></section>`}
+    ${slotsOnly ? '' : `<section class="sec${creditsOnly ? ' sec--first' : ''}"><div class="sec__head"><h2>AI credits</h2><span class="faint">$1 for 60</span></div>
+      <p style="margin: 0"><span class="price">${credits} credits</span> <span class="muted">&middot; ${credits ? `about ${credits >= 60 ? (Math.round(credits / 60 * 2) / 2) + ' hours' : Math.round(credits) + ' minutes'} of recording` : 'none left'}</span></p>
+      <div class="meter" style="margin-top: var(--sp-2)" role="img" aria-label="${credits} credits left"><span style="width: ${Math.min(100, Math.round(credits / 900 * 100))}%"></span></div>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Buy credits', { primary: !pay })}</div>
+      <h3 style="margin-top: var(--sp-4)">Used this month</h3>
+      <ul class="list" style="max-width: 44rem"><li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div>
+        <div class="list__sub">Session 13 recorded, 2 h 51 m &middot; 171 &nbsp;&middot;&nbsp; prep tools &middot; 14 &nbsp;&middot;&nbsp; wiki drafts &middot; 9</div></div><span class="list__end">194 credits</span></li></ul>
+      <p class="form__hint">A campaign using its own AI keys uses no credits.</p>
+      ${creditsOnly ? '' : `<h3 style="margin-top: var(--sp-4)">What things cost</h3>`}
+      ${creditsOnly ? '' : `<ul class="list" style="max-width: 44rem">${COSTS.map(([t, c]) => `<li><div class="list__main">${esc(t)}</div><span class="list__end">${c} credit${c === 1 ? '' : 's'}</span></li>`).join('')}</ul>`}</section>`}</div>`;
+}
+const BILLING = {
+  buy: modal('Buy AI credits', `<fieldset class="choices">${[['300 credits', '$5 · about 5 hours of recording'], ['600 credits', '$10 · about 10 hours'], ['1,200 credits', '$20 · about 20 hours']]
+    .map(([t, d], i) => `<label class="choice ${i === 1 ? 'choice--on' : ''}"><input type="radio" name="buy" ${i === 1 ? 'checked' : ''}><span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span></label>`).join('')}</fieldset>
+    <p class="form__hint" style="margin: 0">You pay on Stripe’s page, then come back here. Quest Board never sees your card.</p>`, b('Cancel') + b('Continue to payment ↗', { primary: true })),
+  add: modal('Add a slot?', `<p style="margin: 0">$4 a month more, from today: $12 a month in all. Stripe charges the payment details it holds for you, and
+    this month only for the days left in it.</p>`, b('Cancel') + b('Add the slot', { primary: true })),
+  down: modal('Remove a slot', `<p style="margin: 0">Both your slots are in use, so one campaign has to stop being active. It becomes read-only: nothing is deleted,
+    everyone can still read it, and export still works. Add a slot again and it picks up where it was.</p>
+    <fieldset class="choices"><legend class="form__lab">Which stays active?</legend>${[[QB.campaign.name, 'Played last on Mon 8 Sep'], ['Tidewater Nights', 'Not played yet']]
+      .map(([t, d], i) => `<label class="choice ${i === 0 ? 'choice--on' : ''}"><input type="radio" name="keep" ${i === 0 ? 'checked' : ''}><span class="choice__body"><span class="choice__t">${esc(t)}</span><span class="choice__d">${d}</span></span></label>`).join('')}</fieldset>
+    <p class="form__hint" style="margin: 0">From your next bill: $4 a month.</p>`, b('Cancel') + b('Remove the slot', { primary: true })),
+};
+
+/* ══ sections ════════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="home">
+  <div class="screen__head"><span class="sid">HOME-1</span><h2>Home</h2></div>
+  <p class="screen__cap">Design A&rsquo;s screen 1: what needs you, then your campaigns. Each kind of waiting thing
+    says what it is in words beside its icon, and each row goes straight to where it is done.</p>
+  <div class="grid grid--wide">
+    ${shot('Dana, on Wednesday', 'Three things only a GM sees — a transcript, wiki suggestions and rumours to settle — and two from the campaign she plays in. The countdown is the one-click way into Monday’s session (SH-065).',
+      frame({ viewer: 'gm' }, homeDoc({})), 'shot--page')}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Other people, other moments</h3>
+  <div class="grid">
+    ${shot('Priya, a player', 'One campaign, and nothing a GM does: her answer for Monday, and a question Dana put to the party (IS-152).',
+      frame({ viewer: 'player', phone: true }, homeDoc({ needs: ['rsvp', 'pquestion'], player: true, fold: false })), 'shot--phone shot--page')}
+    ${shot('Dana, Monday at 8:15 PM', 'A session being played goes to the top, above everything that can wait.',
+      frame({ viewer: 'gm', phone: true }, homeDoc({ needs: ['live', 'transcript', 'wiki'], fold: false })), 'shot--phone shot--screen')}
+    ${shot('Dana, with nothing waiting', 'Needs you is not there at all, rather than a box saying so (SH-040).',
+      frame({ viewer: 'gm', phone: true, needs: 0 }, homeDoc({ needs: [], fold: false })), 'shot--phone shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('New here', 'No campaigns yet: the two ways in, and nothing else.', docBed(homeDoc({ needs: [], camps: 'none', fold: false })))}
+    ${shot('Loading', 'Needs you and the campaigns load separately; either failing leaves the other working (SH-049).', docBed(homeDoc({ camps: 'loading', fold: false })))}
+    ${shot('It would not load', 'In words, with a way to try again — today it is raw red text (SH-062).', docBed(homeDoc({ needs: [], camps: 'error', fold: false })))}
+    ${shot('Everything put away', 'No campaign on the go: the fold is open, since it holds all there is (SH-066).', docBed(homeDoc({ needs: [], camps: 'archived', foldOpen: true })))}
+    ${shot('Needs you would not load', 'It says so, and the campaigns carry on regardless — today it vanishes without a word (SH-049).', docBed(homeDoc({ needsErr: true, fold: false })))}
+    ${shot('An ownership offer, hosted', 'Accepting takes a free slot on a hosted instance (IS-195). Self-hosted, it is simply Accept.', docBed(homeDoc({ needs: ['offer', 'transcript'], fold: false })))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="join">
+  <div class="screen__head"><span class="sid">HOME-3</span><h2>Joining a campaign</h2></div>
+  <p class="screen__cap">D46 keeps Join small and on Home: joining someone else&rsquo;s game is not starting your own.
+    It takes a code or a whole pasted link; a link goes the same way as clicking it, so every outcome reads the same
+    however you arrived (IS-357).</p>
+  <div class="grid">
+    ${shot('Open', 'Paste a link or type a code.', docBed(`<section class="sec sec--first">${campHead({})}${joinForm('empty')}</section>`))}
+    ${shot('Joining', '', docBed(`<section class="sec sec--first">${campHead({})}${joinForm('busy')}</section>`))}
+    ${shot('Joined', 'The campaign is in the list at once.', docBed(`<section class="sec sec--first">${campHead({})}${joinForm('joined')}<div class="campgrid">${campCard({ other: true })}</div></section>`))}
+    ${shot('Waiting for the GM', 'The GM approves new players, so nothing is added yet (SH-057).', docBed(`<section class="sec sec--first">${campHead({})}${joinForm('requested')}</section>`))}
+    ${shot('Already in it', 'Said by name, and no second card (SH-058).', docBed(`<section class="sec sec--first">${campHead({})}${joinForm('member')}</section>`))}
+    ${shot('The code has expired', 'Invites expire after seven days now (#643).', docBed(`<section class="sec sec--first">${campHead({})}${joinForm('expired')}</section>`))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="new">
+  <div class="screen__head"><span class="sid">HOME-2</span><h2>A new campaign</h2></div>
+  <p class="screen__cap"><b>D46: a page that opens on a choice.</b> Starting had outgrown three buttons that each opened a
+    panel on Home, with templates and one-shots on the way. It is a one-off flow, so it may explain itself.</p>
+  <div class="grid grid--wide">
+    ${shot('Starting from nothing', 'A name and a game. Rules linked means stat blocks and look-ups know the game.', frame({ viewer: 'gm', crumb: '<b>Home</b><span>&rsaquo;</span><span>New campaign</span>' }, newDoc({ on: 'blank' })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('From a template', 'A template is a setup, not a story. The templates themselves are placeholders.', docBed(newDoc({ on: 'template' })))}
+    ${shot('A one-shot', 'IS-223’s preset: one pencilled-in session, lighter reminders, no arcs.', docBed(newDoc({ on: 'oneshot' })))}
+    ${shot('Import a file', 'Import stays disabled until a file is chosen (SH-059).', docBed(newDoc({ on: 'import' })))}
+    ${shot('Imported', 'How many members are waiting to be claimed, counted properly (SH-060).', docBed(newDoc({ on: 'import', file: true, imported: true })))}
+    ${shot('Importing', 'A large file takes a while; the button says what it is doing.', docBed(newDoc({ on: 'import', file: true, busy: true })))}
+    ${shot('Created', 'Back on Home with the new campaign first, and the two things a new campaign needs next (SH-054).',
+      docBed(`<section class="sec sec--first">${campHead({})}<div class="campgrid">${campCard({ fresh: true })}${campCard({})}</div></section>`))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">The game, and what can go wrong</h3>
+  <div class="grid">
+    ${shot('Loading the games', '', docBed(`<div class="form__row"><label class="form__lab">Game</label>${systemPicker('loading')}</div>`))}
+    ${shot('None set up here', 'An instance with no game systems: the game is a name only.', docBed(`<div class="form__row"><label class="form__lab">Game</label>${systemPicker('none')}</div>`))}
+    ${shot('Something not on the list', '', docBed(`<div class="form__row"><label class="form__lab">Game</label>${systemPicker('free')}</div>`))}
+  </div>
+  <p class="screen__cap" style="margin-top: var(--sp-5)">The foot of the form, where these four differ.</p>
+  <div class="grid grid--pair">
+    ${shot('Creating', '', docBed(newDoc({ on: 'blank', busy: true, tail: true })))}
+    ${shot('It failed', '', docBed(newDoc({ on: 'blank', error: true, tail: true })))}
+    ${shot('Hosted, with a slot free', 'On a hosted instance a campaign takes a slot (#642). Self-hosted never says any of this.', docBed(newDoc({ on: 'blank', hosted: true, tail: true })))}
+    ${shot('Hosted, no free slot', 'Create waits for a slot. Add a slot asks first, saying the price, as it does on the plan page.', docBed(newDoc({ on: 'blank', hosted: true, noslot: true, tail: true })))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="away">
+  <div class="screen__head"><span class="sid">HOME-4</span><h2>Campaigns put away</h2></div>
+  <p class="screen__cap">Archived and binned campaigns fold at the foot of Home, and the fold is not there when there
+    are none (IS-367). Only an owner can restore from the bin.</p>
+  <div class="grid grid--pair">
+    ${shot('Folded', 'What is there, in one line.', docBed(awayFold('closed')))}
+    ${shot('Open', 'An archived card, dimmed and labelled; a binned one counting down to being cleared.', docBed(awayFold('open')))}
+    ${shot('Restoring', '', docBed(awayFold('restoring')))}
+    ${shot('Past its time', 'Due to be cleared, and waiting for the next clear-out (SH-069).', docBed(awayFold('lapsed')))}
+    ${shot('Not the owner', 'A player sees a binned campaign they were in, and who can bring it back.', docBed(awayFold('player')))}
+    ${shot('It would not load', '', docBed(awayFold('error')))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="profile">
+  <div class="screen__head"><span class="sid">HOME-5</span><h2>Profile</h2></div>
+  <p class="screen__cap">One page in sections, listed in the Contents while you are on it (IS-366). Its own
+    &ldquo;Back to Dashboard&rdquo; header goes: the app bar is the same bar as everywhere else. Each section saves on
+    its own, as Settings does (D22).</p>
+  <div class="grid grid--wide">
+    ${shot('Dana’s profile', 'Discord verified, a Matrix link, a calendar link made. The notification grid is D48, drawn below.',
+      frame({ viewer: 'gm', you: 'profile', crumb: '<b>You</b><span>&rsaquo;</span><span>Profile</span>' }, profileDoc({})), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('On a phone', '', frame({ viewer: 'gm', phone: true, title: 'Profile' }, profileDoc({})), 'shot--phone shot--screen')}
+    ${shot('Straight after linking Discord', 'The page Discord sends you back to says it worked (SH-154).', frame({ viewer: 'gm', phone: true, title: 'Profile' }, profileDoc({ linked: true })), 'shot--phone shot--screen')}
+    ${shot('Nothing set yet', 'No times, no time away, no other accounts, no calendar link.', docBed(pick(profileSections({ empty: true, cal: 'none', discord: 'none' }), ['p-when', 'p-accounts', 'p-cal'])))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Discord, three ways</h3>
+  <div class="grid">
+    ${shot('Verified', '', docBed(`<ul class="list"><li>${profileSections({}).match(/<div class="list__main"><div class="list__title">Discord[\s\S]*?Unlink<\/button>/)[0]}</li></ul>`))}
+    ${shot('Linked, not verified yet', 'Bot features stay off until it is confirmed.', docBed(`<ul class="list"><li>${profileSections({ discord: 'unverified' }).match(/<div class="list__main"><div class="list__title">Discord[\s\S]*?Unlink<\/button>/)[0]}</li></ul>`))}
+    ${shot('Not linked', 'How to do it, since an ID cannot be typed (SH-157).', docBed(`<ul class="list"><li>${profileSections({ discord: 'none' }).match(/<div class="list__main"><div class="list__title">Discord[\s\S]*?<\/div><\/div>/)[0]}</li></ul>`))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">The calendar link, and leaving</h3>
+  <div class="grid">
+    ${shot('Copied', '', docBed(calFeed('copied')))}
+    ${shot('A new link', 'The old one stops working at once, and it says what that means (SH-165).', DELETE.regen)}
+    ${shot('Turning it off', '', DELETE.revoke)}
+    ${shot('Deleting your account', 'D12’s typed name: the button waits for “Dana”.', DELETE.typed)}
+    ${shot('An owner cannot leave yet', 'Which campaign, and where to hand it on (SH-148).', DELETE.owner)}
+    ${shot('It failed', '', DELETE.error)}
+    ${shot('A save failed', 'The rest of the page is untouched; this section says so.', docBed(pick(profileSections({ saveErr: true }), ['p-you'])))}
+    ${shot('Saving', '', docBed(pick(profileSections({ saving: true }), ['p-you'])))}
+    ${shot('Loading', 'Each section arrives by itself.', docBed(profileSections({ loading: true })))}
+    ${shot('Two things that did not work', 'A link that is not a Matrix ID, and a calendar link that could not be remade.', docBed(pick(profileSections({ linkErr: true, calErr: true }), ['p-accounts', 'p-cal'])))}
+    ${shot('No mail on this instance', 'The calendar still works; emailed invites are not offered (SH-133).', docBed(pick(profileSections({ nomail: true }), ['p-cal'])))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="notify">
+  <div class="screen__head"><span class="sid">HOME-6</span><h2>Notifications</h2></div>
+  <p class="screen__cap"><b>D48: a grid.</b> A row per kind, a column per way of hearing. A column appears only when it can
+    work, in-app is always on because the bell is the record, and the weekly digest is simply one of email&rsquo;s
+    settings. The two old toggles on Profile become rows here: session recaps keeps its own row so the opt-in carries
+    over unchanged (IS-166).</p>
+  <div class="grid grid--pair">
+    ${shot('Everything available', 'Mail is set up on this instance and Discord is linked.', docBed(notifyGrid({})))}
+    ${shot('Discord not linked', 'No DM column, rather than a column of switches that do nothing.', docBed(notifyGrid({ dm: false })))}
+    ${shot('No mail on this instance', 'A self-hoster who never set up email: no email column at all.', docBed(notifyGrid({ mail: false })))}
+    ${shot('On a phone', '', frame({ viewer: 'gm', phone: true, title: 'Profile' }, `<div class="doc"><h1>Notifications</h1>${notifyGrid({})}</div>`), 'shot--phone shot--screen')}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="billing">
+  <div class="screen__head"><span class="sid">HOME-7</span><h2>Plan &amp; billing</h2></div>
+  <p class="screen__cap"><b>D49, provisional.</b> Hosted instances only (#642): a campaign needs a slot on its
+    owner&rsquo;s plan, players never pay, and a self-hosted Quest Board shows none of this. Prices are yours; the
+    smaller credit costs are my guesses.</p>
+  <div class="grid grid--wide">
+    ${shot('Dana’s plan', 'Two slots, one in use. Credits shared by the campaigns she owns, with each one’s use shown.',
+      frame({ viewer: 'gm', you: 'billing', billing: true, crumb: '<b>You</b><span>&rsaquo;</span><span>Plan &amp; billing</span>' }, planDoc({})), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('The account menu, hosted', 'Plan & billing sits under Profile.', `<div class="panelbed panelbed--full">${accountMenu({ viewer: 'gm', open: 'account', billing: true })}</div>`)}
+    ${shot('The same menu, self-hosted', 'No billing entry at all.', `<div class="panelbed panelbed--full">${accountMenu({ viewer: 'gm', open: 'account' })}</div>`)}
+    ${shot('Buying credits', 'In blocks. Paying happens on the provider’s own page, so Quest Board never holds card details. Stripe stands in for whichever provider is chosen (#642).', BILLING.buy)}
+    ${shot('Adding a slot', 'The plan already has a payment method at Stripe, so this only asks. A first slot, with nothing at Stripe yet, goes to its page like buying credits.', BILLING.add)}
+    ${shot('Later: removing a slot that is in use', 'Once Tidewater Nights fills the second slot. The owner chooses what stays active; the rest goes read-only, never deleted (#642).', BILLING.down)}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Back from paying</h3>
+  <div class="grid">
+    ${shot('Confirming', 'Stripe sends people back before it confirms the payment, so the page waits for it rather than claiming success.', docBed(planDoc({ back: 'confirming', part: 'credits' })))}
+    ${shot('Added', '', docBed(planDoc({ back: 'added', part: 'credits' })))}
+    ${shot('Left without paying', '', docBed(planDoc({ back: 'left', part: 'credits' })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">When something needs doing</h3>
+  <div class="grid grid--pair">
+    ${shot('Running low', 'Under an hour left, with a session on Monday.', docBed(planDoc({ low: true, part: 'credits' })))}
+    ${shot('Out of credits', 'Recording and summaries pause; everything else carries on (IS-365).', docBed(planDoc({ out: true, part: 'credits' })))}
+    ${shot('A payment that failed', 'Stripe retries and emails; Quest Board gives a grace period, then read-only — the two clocks #642 says must agree. It is fixed on Stripe’s page.', docBed(planDoc({ failed: true, part: 'slots' })))}
+    ${shot('Where the GM sees it', 'Out of credits, in the recording panel (TABLE-4), naming who can fix it.',
+      docBed(`<div class="recp"><div class="recp__head"><span class="chip">Not recording</span><span class="grow"></span>${b(`${ic('record')} Start recording`, { primary: true, disabled: true })}</div>
+        <p class="form__hint">${ic('warning')} <b>This campaign is out of AI credits.</b> Dana, who owns it, can add more under Plan &amp; billing.</p></div>`))}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) { document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {} sync(); return; }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) { document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {} window.__qbMode(); sync(); }
+});
+sync();
+})();
+</script>
+</body>
+</html>

@@ -9,17 +9,18 @@ first and explaining afterwards is the flow this replaces.
 The security model is the same as the public analytics share link
 (`app/routers/public.py`): **the code is the secret**.  So this endpoint
 
-  * answers with the four things the landing page has to render and nothing
+  * answers with the three things the landing page has to render and nothing
     else — no member list, no session history, no Discord IDs, no GM email;
-  * returns 404 for anything it cannot resolve, including a soft-deleted
-    campaign, so an old link cannot be used to confirm that a campaign once
-    existed.  The join path was made to behave this way in #405; the preview
-    has to match it, or it becomes the oracle the join path refuses to be;
+  * reveals a campaign **only for an invite that could be redeemed right now**
+    (#643).  Unknown, revoked, expired and used-up invites, and invites into a
+    trashed or archived campaign, all get the same 404 and the same sentence.
+    "This invite expired" would confirm the link once worked, and "this campaign
+    is archived" would name a campaign to whoever holds an old link — which is
+    why the `archived` flag #387 returned is gone;
   * is rate-limited, so the code space cannot be walked.
 
-An archived campaign resolves and reports ``archived: true`` rather than 404.
-It cannot accept the join that follows, and "this campaign is archived" is a
-better answer for a player holding a real link than "no such invite".
+What "redeemable" means is decided by `invite_service`, the same code the join
+itself runs, so the preview cannot promise a join that would then be refused.
 """
 
 import uuid
@@ -31,8 +32,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.limiter import limiter
-from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign import CampaignMember, MemberRole
 from app.models.user import User
+from app.services import invite_service
 
 router = APIRouter()
 
@@ -46,7 +48,6 @@ class InvitePreview(BaseModel):
     # that hard, not impossible) — the page then drops the "by …" clause.
     gm_display_name: str | None
     member_count: int
-    archived: bool
 
 
 @router.get("/{code}", response_model=InvitePreview)
@@ -57,16 +58,13 @@ async def preview_invite(
     db: AsyncSession = Depends(get_db),
 ) -> InvitePreview:
     """Resolve an invite code to the campaign it opens.  No authentication."""
-    campaign = await db.scalar(
-        select(Campaign).where(
-            Campaign.invite_code == code,
-            Campaign.deleted_at.is_(None),
-        )
-    )
-    if campaign is None:
+    found = await invite_service.find_redeemable_invite(db, code)
+    if found is None:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=invite_service.DEAD_INVITE_MESSAGE,
         )
+    _invite, campaign = found
 
     member_count = (
         await db.scalar(
@@ -94,5 +92,4 @@ async def preview_invite(
         campaign_name=campaign.name,
         gm_display_name=gm.effective_display_name if gm else None,
         member_count=member_count,
-        archived=campaign.is_archived,
     )

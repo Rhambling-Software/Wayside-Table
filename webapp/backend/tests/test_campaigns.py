@@ -3,6 +3,7 @@
 import io
 import zipfile
 from datetime import datetime, timezone
+from pathlib import Path
 
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_character import CampaignCharacter
+from app.models.campaign_invite import CampaignInvite
 from app.models.lore_entry import (
     LoreEntry,
     LoreEntryAlias,
@@ -212,6 +214,82 @@ async def test_get_campaign_non_member_forbidden(
     assert resp.status_code == 403
 
 
+# ── Get campaign — GM-only fields (#671) ───────────────────────────────────────
+
+
+_WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/s3cr3t"
+_GUILD_ID = "700000000000000001"
+_CHANNEL_ID = "700000000000000002"
+_DELIVERY_STATUS = {
+    "state": "failing",
+    "reason": "forbidden",
+    "channel_id": _CHANNEL_ID,
+    "event_type": "session_reminder",
+    "at": "2026-09-01T12:00:00+00:00",
+    "message": "The bot is not allowed to post in that channel.",
+}
+
+
+async def _wire_up_discord_and_sharing(db: AsyncSession, campaign: Campaign) -> None:
+    """Give *campaign* every field #671 redacts, plus the one it must not."""
+    campaign.discord_webhook_url = _WEBHOOK
+    campaign.guild_id = _GUILD_ID
+    campaign.notification_channel_id = _CHANNEL_ID
+    campaign.analytics_share_token = "share-me-not"
+    campaign.discord_delivery_status = _DELIVERY_STATUS
+    await db.flush()
+
+
+async def test_get_campaign_hides_gm_only_fields_from_a_player(
+    player_client: AsyncClient, campaign_with_player: Campaign, db: AsyncSession
+):
+    """A plain member must not be able to read the campaign's credentials (#671).
+
+    The webhook URL is the one that matters: anyone holding it can post to the
+    group's Discord as Quest Board, unauthenticated, with nothing tying the
+    message back to them. The page never showed a player these — the Edit form
+    is GM-gated — but the response carried them all the same.
+    """
+    await _wire_up_discord_and_sharing(db, campaign_with_player)
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["discord_webhook_url"] is None
+    assert data["analytics_share_token"] is None
+    assert data["guild_id"] is None
+    assert data["notification_channel_id"] is None
+    # Neither credential may leak through the serialised body by any other
+    # route either — a field, a nested dict, anywhere.
+    for secret in (_WEBHOOK, "s3cr3t", "share-me-not", _GUILD_ID):
+        assert secret not in resp.text
+    # What a player does keep: that a public link to their own attendance
+    # exists, and why the reminders stopped. `discord_delivery_status` is
+    # member-visible on purpose (#369) and is left alone by #671 — note that it
+    # legitimately names the channel it could not deliver to, which is why the
+    # scan above does not look for the channel id.
+    assert data["analytics_share_link_exists"] is True
+    assert data["discord_delivery_status"] == _DELIVERY_STATUS
+
+
+async def test_get_campaign_still_gives_the_gm_the_settings_fields(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    """The Edit Campaign form loads from this response, so a GM keeps all four (#671)."""
+    await _wire_up_discord_and_sharing(db, campaign)
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["discord_webhook_url"] == _WEBHOOK
+    assert data["analytics_share_token"] == "share-me-not"
+    assert data["guild_id"] == _GUILD_ID
+    assert data["notification_channel_id"] == _CHANNEL_ID
+    assert data["analytics_share_link_exists"] is True
+
+
 # ── Update campaign ────────────────────────────────────────────────────────────
 
 
@@ -337,13 +415,19 @@ async def test_archive_campaign_marks_campaign_archived(
     assert data["archived_at"] is not None
 
 
-async def test_restore_campaign_requires_admin(
+async def test_the_owner_can_restore_their_archived_campaign(
     gm_client: AsyncClient,
     campaign: Campaign,
 ):
+    """Un-archive was admin-only until #644; the owner has it now.
+
+    `gm_user` owns the `campaign` fixture. That a GM who is *not* the owner is
+    still refused is pinned in `test_campaign_ownership.py`.
+    """
     await gm_client.post(f"/api/campaigns/{campaign.id}/archive")
     resp = await gm_client.post(f"/api/campaigns/{campaign.id}/restore")
-    assert resp.status_code == 403
+    assert resp.status_code == 200
+    assert resp.json()["is_archived"] is False
 
 
 async def test_admin_can_restore_archived_campaign(
@@ -396,15 +480,19 @@ async def test_join_campaign_by_invite_code(
     campaign: Campaign,
     db: AsyncSession,
 ):
-    # Set invite code directly to avoid multi-client auth override conflict
-    campaign.invite_code = "TESTJOIN8"
+    # Seed the invite directly to avoid multi-client auth override conflict
+    db.add(CampaignInvite(campaign_id=campaign.id, code="TESTJOIN8"))
     await db.flush()
 
     resp = await player_client.post(
         "/api/campaigns/join", json={"invite_code": "TESTJOIN8"}
     )
     assert resp.status_code == 200
-    assert resp.json()["id"] == str(campaign.id)
+    assert resp.json() == {
+        "outcome": "joined",
+        "campaign_id": str(campaign.id),
+        "campaign_name": campaign.name,
+    }
 
 
 async def test_join_campaign_invalid_code(player_client: AsyncClient):
@@ -419,7 +507,7 @@ async def test_join_campaign_rejects_archived_campaign(
     campaign: Campaign,
     db: AsyncSession,
 ):
-    campaign.invite_code = "ARCHIVE01"
+    db.add(CampaignInvite(campaign_id=campaign.id, code="ARCHIVE01"))
     campaign.is_archived = True
     await db.flush()
 
@@ -427,7 +515,9 @@ async def test_join_campaign_rejects_archived_campaign(
         "/api/campaigns/join", json={"invite_code": "ARCHIVE01"}
     )
     assert resp.status_code == 400
-    assert "archived" in resp.json()["detail"]
+    # The generic dead-invite answer (#643), not "archived": a link holder is
+    # told nothing about a campaign the link no longer opens.
+    assert "no longer valid" in resp.json()["detail"]
 
 
 # ── Members ────────────────────────────────────────────────────────────────────
@@ -574,15 +664,6 @@ async def test_session_search_non_member_forbidden(
     resp = await player_client.get(f"/api/campaigns/{campaign.id}/search?q=moonlit")
 
     assert resp.status_code == 403
-
-
-# -- Invite code ---------------------------------------------------------------
-
-
-async def test_regenerate_invite_code(gm_client: AsyncClient, campaign: Campaign):
-    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/invite/regenerate")
-    assert resp.status_code == 200
-    assert resp.json()["invite_code"] is not None
 
 
 # ── Milestones ─────────────────────────────────────────────────────────────────
@@ -2032,7 +2113,7 @@ async def test_export_data_json_schema_version(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "9"
+    assert data["schema_version"] == "10"
     assert "exported_at" in data
 
 
@@ -2293,6 +2374,400 @@ async def test_export_and_import_preserve_structured_character_data(
     assert imported_entry.sidebar_fields[0]["visibility"] == "player_private"
     assert imported_entry.timeline_events[0]["title"] == "Promoted to captain"
     assert imported_entry.timeline_events[0]["visibility"] == "gm"
+
+
+# ── "heard as" aliases survive a round trip (#580) ───────────────────────────
+#
+# `heard_as` (#579) is what stops a transcript spelling a character's name the
+# way the ASR mishears it all evening. It lives on `campaign_characters`, which
+# an import does not create — it creates `unlinked_members` stubs — so without
+# somewhere on the stub to hold the list, exporting a campaign and importing it
+# elsewhere lost every alias silently.
+
+
+async def _import_zip(client: AsyncClient, zip_bytes: bytes) -> str:
+    resp = await client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+async def test_export_carries_a_characters_heard_as(
+    gm_client: AsyncClient, campaign_with_player: Campaign, player_user: User
+):
+    import json
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}/characters",
+        json={"name": "Viquilonto", "heard_as": ["Vic", "Vick"]},
+    )
+    assert resp.status_code == 201, resp.text
+
+    zip_bytes = await _export_zip(gm_client, campaign_with_player)
+    data = json.loads(zipfile.ZipFile(io.BytesIO(zip_bytes)).read("data.json"))
+
+    characters = [c for m in data["members"] for c in m["characters"]]
+    viq = next(c for c in characters if c["name"] == "Viquilonto")
+    assert viq["heard_as"] == ["Vic", "Vick"]
+
+
+async def test_import_keeps_heard_as_on_the_member_stub(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    """The stub is the only place they can live until a GM claims it."""
+    from app.models.unlinked_member import UnlinkedMember
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}/characters",
+        json={"name": "Viquilonto", "heard_as": ["Vic"]},
+    )
+    assert resp.status_code == 201, resp.text
+
+    new_campaign_id = await _import_zip(
+        gm_client, await _export_zip(gm_client, campaign_with_player)
+    )
+
+    stub = await db.scalar(
+        select(UnlinkedMember).where(
+            UnlinkedMember.campaign_id == new_campaign_id,
+            UnlinkedMember.character_name == "Viquilonto",
+        )
+    )
+    assert stub is not None
+    assert stub.character_heard_as == ["Vic"]
+
+
+async def test_claiming_the_stub_restores_heard_as_to_the_character(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    admin_user: User,
+    db: AsyncSession,
+):
+    """The whole point of holding them on the stub."""
+    from app.models.campaign_character import CampaignCharacter
+    from app.models.unlinked_member import UnlinkedMember
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}/characters",
+        json={"name": "Viquilonto", "heard_as": ["Vic", "Vick"]},
+    )
+    assert resp.status_code == 201, resp.text
+
+    new_campaign_id = await _import_zip(
+        gm_client, await _export_zip(gm_client, campaign_with_player)
+    )
+    stub = await db.scalar(
+        select(UnlinkedMember).where(
+            UnlinkedMember.campaign_id == new_campaign_id,
+            UnlinkedMember.character_name == "Viquilonto",
+        )
+    )
+    assert stub is not None
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{new_campaign_id}/unlinked-members/{stub.id}/assign",
+        json={"user_id": str(admin_user.id)},
+    )
+    assert resp.status_code in (200, 201), resp.text
+
+    character = await db.scalar(
+        select(CampaignCharacter).where(
+            CampaignCharacter.campaign_id == new_campaign_id,
+            CampaignCharacter.name == "Viquilonto",
+        )
+    )
+    assert character is not None
+    assert character.heard_as == ["Vic", "Vick"]
+
+
+async def test_claiming_a_stub_whose_alias_is_another_characters_name_is_refused(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    admin_user: User,
+    db: AsyncSession,
+):
+    """A failure mode this change introduces, and where it is best raised.
+
+    Quest Board refuses such an alias when a GM types it, so only a hand-edited
+    export can carry one. Stubs are not characters, so nothing checks them at
+    import time — the collision surfaces when the stub becomes a real character,
+    which is the first moment the alias could actually rewrite a transcript. The
+    claim is refused with the message naming the clash, the stub is left intact,
+    and the GM can fix either side and try again.
+    """
+    import json
+
+    from app.models.unlinked_member import UnlinkedMember
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}/characters",
+        json={"name": "Wyatt"},
+    )
+    assert resp.status_code == 201, resp.text
+
+    zip_bytes = await _export_zip(gm_client, campaign_with_player)
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        payload = json.loads(zf.read("data.json"))
+        # The export also carries README.md, members.md and the wiki markdown;
+        # they are copied through untouched so this stays a real export with
+        # one field edited, rather than a hand-built minimal one.
+        others = {n: zf.read(n) for n in zf.namelist() if n != "data.json"}
+
+    # What only a hand-edited export can contain: Idani heard as Wyatt, while
+    # Wyatt is a real character in the same campaign.
+    payload["members"].append(
+        {
+            "key": "imported-idani",
+            "display_name": "Imported Player",
+            "role": "player",
+            "character_name": "Idani",
+            "characters": [
+                {
+                    "name": "Idani",
+                    "heard_as": ["Wyatt"],
+                    "is_active": True,
+                    "position": 0,
+                }
+            ],
+        }
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("data.json", json.dumps(payload))
+        for name, content in others.items():
+            zf.writestr(name, content)
+    buf.seek(0)
+
+    new_campaign_id = await _import_zip(gm_client, buf.read())
+
+    stub = await db.scalar(
+        select(UnlinkedMember).where(
+            UnlinkedMember.campaign_id == new_campaign_id,
+            UnlinkedMember.character_name == "Idani",
+        )
+    )
+    assert stub is not None, "the import itself must succeed"
+    assert stub.character_heard_as == ["Wyatt"]
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{new_campaign_id}/unlinked-members/{stub.id}/assign",
+        json={"user_id": str(admin_user.id)},
+    )
+
+    assert resp.status_code == 400, resp.text
+    assert "Wyatt" in resp.json()["detail"]
+
+    await db.refresh(stub)
+    assert stub.character_heard_as == ["Wyatt"], "the stub survives the refusal"
+
+
+async def test_an_export_from_before_v10_imports_with_no_aliases(
+    gm_client: AsyncClient, db: AsyncSession
+):
+    """No export before v10 could carry aliases, so [] is the true value.
+
+    The importer has to keep accepting the old shape — a self-hoster's backup
+    does not get rewritten when the schema moves.
+    """
+    import json
+
+    from app.models.unlinked_member import UnlinkedMember
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "schema_version": "9",
+                    "campaign": {"name": "Pre-v10 Campaign"},
+                    "members": [
+                        {
+                            "key": "0",
+                            "display_name": "Old Player",
+                            "role": "player",
+                            "character_name": "Viquilonto",
+                            "characters": [
+                                {"name": "Viquilonto", "is_active": True, "position": 0}
+                            ],
+                        }
+                    ],
+                    "sessions": [],
+                    "milestones": [],
+                    "lore_entries": [],
+                    "lore_relationships": [],
+                    "npcs": [],
+                }
+            ),
+        )
+    buf.seek(0)
+
+    new_campaign_id = await _import_zip(gm_client, buf.read())
+
+    stub = await db.scalar(
+        select(UnlinkedMember).where(UnlinkedMember.campaign_id == new_campaign_id)
+    )
+    assert stub is not None
+    assert stub.character_heard_as == []
+
+
+async def test_a_messy_alias_in_a_hand_edited_export_is_normalised_on_import(
+    gm_client: AsyncClient, db: AsyncSession
+):
+    """data.json is hand-editable text from another instance, so the same rules
+    the API applies run here too — an alias with a stray space silently never
+    matches anything once the pipeline builds its alias map."""
+    import json
+
+    from app.models.unlinked_member import UnlinkedMember
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "schema_version": "10",
+                    "campaign": {"name": "Hand Edited"},
+                    "members": [
+                        {
+                            "key": "0",
+                            "display_name": "Player",
+                            "role": "player",
+                            "character_name": "Viquilonto",
+                            "characters": [
+                                {
+                                    "name": "Viquilonto",
+                                    "heard_as": ["  Vic  ", "Vic   Toria"],
+                                    "is_active": True,
+                                    "position": 0,
+                                }
+                            ],
+                        }
+                    ],
+                    "sessions": [],
+                    "milestones": [],
+                    "lore_entries": [],
+                    "lore_relationships": [],
+                    "npcs": [],
+                }
+            ),
+        )
+    buf.seek(0)
+
+    new_campaign_id = await _import_zip(gm_client, buf.read())
+
+    stub = await db.scalar(
+        select(UnlinkedMember).where(UnlinkedMember.campaign_id == new_campaign_id)
+    )
+    assert stub is not None
+    assert stub.character_heard_as == ["Vic", "Vic Toria"]
+
+
+async def test_an_export_whose_aliases_break_the_rules_refuses_with_a_message(
+    gm_client: AsyncClient,
+):
+    """Refused, not silently dropped, and not a stack trace.
+
+    Carrying on without the aliases would restore a campaign whose transcripts
+    quietly spell the name wrong — the exact failure this carries them to
+    prevent — so it refuses the way an invalid member role does.
+    """
+    import json
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "schema_version": "10",
+                    "campaign": {"name": "Broken Aliases"},
+                    "members": [
+                        {
+                            "key": "0",
+                            "display_name": "Player",
+                            "role": "player",
+                            "character_name": "Viquilonto",
+                            "characters": [
+                                {
+                                    "name": "Viquilonto",
+                                    "heard_as": ["Vic", "vic"],
+                                    "is_active": True,
+                                    "position": 0,
+                                }
+                            ],
+                        }
+                    ],
+                    "sessions": [],
+                    "milestones": [],
+                    "lore_entries": [],
+                    "lore_relationships": [],
+                    "npcs": [],
+                }
+            ),
+        )
+    buf.seek(0)
+
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("broken.zip", buf.read(), "application/zip")},
+    )
+
+    assert resp.status_code == 422, resp.text
+    assert "Viquilonto" in resp.json()["detail"]
+
+
+def _alembic_scripts():
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    backend_root = Path(__file__).resolve().parent.parent
+    config = Config(str(backend_root / "alembic.ini"))
+    config.set_main_option("script_location", str(backend_root / "alembic"))
+    return ScriptDirectory.from_config(config)
+
+
+def test_the_heard_as_stub_migration_is_on_the_one_chain():
+    """It was the head; #534 chained ``c2d3e4f5a6b7`` onto it.
+
+    What stays true as migrations land: exactly one head, and this migration is
+    still on the way to it. The current tip is pinned by
+    ``tests/test_campaign_ownership.py``.
+    """
+    scripts = _alembic_scripts()
+    heads = list(scripts.get_heads())
+    assert len(heads) == 1, heads
+    chain = {rev.revision for rev in scripts.iterate_revisions(heads[0], "base")}
+    assert "b1c2d3e4f5a6" in chain
+    assert scripts.get_revision("b1c2d3e4f5a6").down_revision == "a0f1a2b3c4d5"
+
+
+def test_the_heard_as_stub_migration_is_raw_ddl_with_a_default():
+    """Raw SQL per CLAUDE.md, and defaulted so every reader gets a list.
+
+    A stub imported before the column existed has no aliases rather than
+    unmeasured ones, so ``'[]'`` is the true value and NOT NULL is honest —
+    unlike the nullable "not measured" JSONB columns on ``summarisation_runs``.
+    """
+    source = (
+        Path(__file__).resolve().parent.parent
+        / "alembic"
+        / "versions"
+        / "b1c2d3e4f5a6_unlinked_member_character_heard_as.py"
+    ).read_text(encoding="utf-8")
+
+    assert "ALTER TABLE unlinked_members " in source
+    assert "ADD COLUMN character_heard_as JSONB NOT NULL DEFAULT '[]'::jsonb" in source
+    assert "op.add_column(" not in source
+    assert "sa.Enum(" not in source
 
 
 async def test_export_and_import_preserve_lore_stats_envelope(

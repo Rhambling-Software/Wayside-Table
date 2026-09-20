@@ -5,10 +5,11 @@ Covers:
   - Grace period configuration (audio_trash_retention_days)
   - The AI provider queue (#356)
   - The instance-wide campaign inventory, metadata only (#437)
+  - Reassigning a campaign's owner, for recovery (#644)
 """
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
@@ -21,6 +22,7 @@ from app.retention import permanent_deletion_at
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
+from app.schemas.campaign import AdminOwnerUpdate
 from app.services.audio_path_service import validate_audio_path
 from app.services.backup_path_service import (
     get_backup_root_display,
@@ -198,6 +200,7 @@ async def admin_retry_audio(
         )
 
     session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
     session.audio_file_path = str(audio_path)
     await db.commit()
@@ -847,7 +850,10 @@ class AdminCampaignListItem(BaseModel):
     id: uuid.UUID
     name: str
     game_system: str | None
-    gms: list[AdminCampaignGm]  # join order
+    # Who is accountable for it (#644) — the first person a support request
+    # about the campaign should reach, and not necessarily one of the GMs.
+    owner: AdminCampaignGm
+    gms: list[AdminCampaignGm]  # join order; may be empty since #644
     gm_count: int  # >1 is the #411 shape worth spotting
     member_count: int
     session_count: int  # every session, cancelled ones included
@@ -936,7 +942,8 @@ async def list_all_campaigns(
         member_count.label("member_count"),
         gm_count.label("gm_count"),
         session_count.label("session_count"),
-    )
+        User,
+    ).join(User, User.id == Campaign.owner_id)
     if not include_deleted:
         stmt = stmt.where(Campaign.deleted_at.is_(None))
     # Case-insensitive: an operator scans this list as names, not as bytes, and
@@ -968,6 +975,9 @@ async def list_all_campaigns(
             id=campaign.id,
             name=campaign.name,
             game_system=campaign.game_system,
+            owner=AdminCampaignGm(
+                id=owner.id, display_name=owner.effective_display_name
+            ),
             gms=gms_by_campaign.get(campaign.id, []),
             gm_count=n_gms,
             member_count=n_members,
@@ -986,5 +996,48 @@ async def list_all_campaigns(
             created_at=campaign.created_at,
             deleted_at=campaign.deleted_at,
         )
-        for campaign, n_members, n_gms, n_sessions in rows
+        for campaign, n_members, n_gms, n_sessions, owner in rows
     ]
+
+
+class AdminOwnerResponse(BaseModel):
+    campaign_id: uuid.UUID
+    owner_id: uuid.UUID
+    previous_owner_id: uuid.UUID
+
+
+@router.put("/admin/campaigns/{campaign_id}/owner", response_model=AdminOwnerResponse)
+async def reassign_campaign_owner(
+    campaign_id: uuid.UUID,
+    body: AdminOwnerUpdate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AdminOwnerResponse:
+    """Hand a campaign to another of its members, without an offer (#644).
+
+    Recovery for an owner who has disappeared: they can neither transfer nor
+    accept, and a campaign with an unreachable owner can never again be
+    archived, trashed or have its GMs changed. The target must already be a
+    member (400 otherwise) — this recovers a campaign for its group, it does not
+    give one away. Written to the audit log, and any open offer is cancelled.
+
+    Reaches trashed campaigns too, deliberately: a trashed campaign whose owner
+    has gone is exactly the one nobody else could take back out of the trash.
+    """
+    from app.services import ownership_service
+
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+    try:
+        previous = await ownership_service.reassign_owner(
+            db, campaign, body.user_id, admin=current_user
+        )
+    except ownership_service.OwnershipError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc))
+    await db.commit()
+    return AdminOwnerResponse(
+        campaign_id=campaign.id, owner_id=body.user_id, previous_owner_id=previous
+    )

@@ -10,7 +10,245 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Every campaign now has an owner, and GMs can be appointed and can
+  step down** (#644). "GM" used to mean both *runs the game* and *is
+  responsible for the campaign*, which left nobody able to make someone a GM, a
+  GM who quit the group stuck in it, and account deletion telling a sole GM to
+  "transfer GM" with no way to. The **owner** is now a property of the campaign,
+  marked **Owner** in the member list. They can be a GM or a player — the
+  person who organises the group can own it — and owning shows them nothing a
+  player cannot see: no prep notes, GM notes or GM transcript views. The owner
+  sets roles with **Make GM** / **Remove GM**, themselves included, and hands
+  the campaign on with **Transfer ownership…**: the other member sees the offer
+  on the campaign page and has seven days to **Accept** or **Decline**, and
+  nothing changes until they accept. The owner, like a GM, can manage invites
+  and approve join requests. An instance administrator can reassign ownership
+  to another member when an owner has disappeared (API only for now,
+  `PUT /api/admin/campaigns/{id}/owner`).
+- **[repo] Lane 4 of the redesign mockups: at the table** (#659).
+  `/feedback/prototype/lane4` draws Table mode — the GM's shelf, the players'
+  view, a shared screen for the whole table, recording, and the end-of-session
+  sweep. **Scenes are drawn as real, reusable things for the first time** (D33,
+  #689), able to exist empty and to pair with a Foundry map. The GM gets a real
+  reduced surface on a phone rather than a back link and a title (D34),
+  recording can be started from inside Table mode (D35), and a reveal only
+  offers Discord when Discord is set up (D36).
+- **[repo] Lane 3 of the redesign mockups: the session lifecycle** (#659).
+  `/feedback/prototype/lane3` draws one page through five lives — proposed
+  while people vote on a time, confirmed, cancelled, and afterwards the Read
+  and Review tabs that carry the transcript, summary and event log — plus the
+  notes panel. This lane was scoped into lane 2 and never drawn: Settings grew
+  to 109 features, forced the 2/2b split, and the session pages were dropped.
+  Six owner decisions as **D27–D32**: the GM's review becomes a tab rather
+  than a layer, the post-session checklist becomes the GM's rather than every
+  member's, the voting grid transposes on a phone, the three note panels become
+  one with an audience switch, and pending event corrections get persisted
+  (`IS-316`, `IS-317`). **D17 and D20 were also recorded against surfaces that
+  carried no note of them**, so anyone drawing those screens would have missed
+  two settled decisions.
+- **[repo] Lane 2b of the redesign mockups: the rest of Settings** (#659).
+  Reviewed and settled 17 September: the Contents opens into the nine sections
+  (**D21**), “Ownership & GMs” becomes **Ownership** (**D26**), and a content
+  pack that declared no licence can now be **given** one (`IS-315`) — the old
+  dead end locked a group out of exporting the one pack they certainly own, the
+  house rules they wrote themselves.
+  `/feedback/prototype/lane2b` draws the seven settings sections lane 2 left —
+  invites and joining, ownership, recording/retention/AI, the wiki's edit
+  permissions, content packs, Foundry, and archive/export/clone/delete — plus
+  how a person moves between all nine sections, and the parts of General lane 2
+  drew short (the registry-match nudge, the blank-timezone warning, and the
+  stat-conversion panel D5 put there). Five owner decisions recorded as D21–D25
+  in the catalogue, with five new feature rows for the scope they created:
+  retention becomes an instance **default** plus an **absolute cap** a campaign
+  may move between, shortening a retention window asks before it destroys
+  anything, and the per-campaign AI panel says it has been switched off instead
+  of vanishing. `CAMP-11` is renamed *Ownership* — every GM control it was
+  named for already lived on the member list.
+- **[repo] A catalogue of every surface in Quest Board, for the redesign's
+  mockup round** (#657). `docs/design/redesign-surfaces/CATALOGUE.md` lists
+  every page and surface anyone can see — public pages, the shell, Home,
+  campaign, session, table, prep, wiki, admin, and what appears outside the app
+  in Discord, email and calendars — and places on one of them each of the 1,566
+  things a person can see or do today or that an open issue plans. It is built
+  from ten read-only sweeps of the code and the issues (kept in `ledgers/`), and
+  its build fails if any feature is left without a surface. It records the
+  thirteen design decisions the owner accepted before mockups begin.
+- **[repo] Three look directions for the redesign, on the feedback site**
+  (#661). `/feedback/prototype/look` shows Design A's screens in three looks —
+  Notice Board, Game Night and Illuminated — each with its own palette in light
+  and dark, type, shape and a rendering of one new set of 67 custom icons, and
+  a live WCAG contrast table for the look on screen. It sits under a new
+  `/prototype` area so the round-two mockups and their form keep collecting
+  answers.
+
+**Changed**
+
+- **[webapp] Only a campaign's owner can now archive, delete, un-archive or
+  restore it, or change anyone's role** (#644). Any GM could archive or delete
+  a campaign before, and only an instance administrator could un-archive one;
+  now all four belong to the owner, and administrators keep un-archive and
+  restore-from-trash for recovery. GMs keep everything else — sessions,
+  recording, the wiki, invites, characters — and can remove players, but not
+  another GM and not the owner. **When you upgrade, each existing campaign is
+  owned by its earliest-joined GM**, which for nearly every campaign is its only
+  GM; co-GMs of an imported campaign should check who that turned out to be. If
+  your database somehow holds a campaign with no GM at all, the upgrade stops
+  and names it, rather than guessing an owner: add a GM to it and upgrade again.
+
+- **[webapp] A GM can now step down, even the last one** (#644). The last GM
+  could neither leave nor be removed. Now they can leave, or the owner can take
+  the role away, and the campaign simply has no GM until the owner appoints one
+  — the owner sees "This campaign has no GM" at the top of the page, and
+  anything that needs a GM is unavailable meanwhile. The owner is the one member
+  who cannot leave or be removed; they transfer ownership first. Deleting your
+  account is now refused while you **own** a campaign, trashed ones included,
+  and no longer while you are merely its only GM; the profile page lists each
+  owned campaign with a link to it.
+
+- **[webapp] Invite links now expire, can run out, and can be revoked — and
+  every existing invite link stops working 7 days after you upgrade** (#643).
+  A campaign used to have one invite code that anyone could use any number of
+  times, for ever; a link pasted into a group chat once stayed a way into that
+  campaign's transcripts and summaries until somebody remembered to press
+  Regenerate. **Invite players** is now a list of links. Each one lasts 1, 7 or
+  30 days (a week unless you choose otherwise), can be limited to 1, 5 or 10
+  uses or left unlimited, can carry a label like "for Sam", and shows how long
+  it has left and how many uses are gone. **Revoke** stops a link at once;
+  Regenerate is gone, because revoke-then-new says what it does. Your
+  campaign's current link carries over as "Original invite link", with no use
+  limit, and **stops working seven days after the upgrade** — make a new one
+  before then if your group is still passing the old one around. A dead link,
+  whatever killed it, says only that it is no longer valid and to ask the GM
+  for a new one: it no longer tells whoever holds it which campaign it was for.
+  Someone who pastes a link they have already used is told they are already
+  in, and it does not use up a place.
+
+- **The "session at risk" warning now listens to RSVPs** (#525). It judged a
+  confirmed session only on who voted against that time slot — an answer given
+  weeks earlier, while the date was still being chosen — and ignored the RSVPs
+  people gave days before the evening itself. Now the most recent answer is the
+  one that counts: a "no" removes that player, a "maybe" counts as half of one,
+  and a "yes" replaces an older vote against the slot, so somebody who changed
+  their mind is no longer counted absent forever. Recorded absences are
+  unchanged and still count regardless of what anyone answered. The practical
+  effect is that the warning fires on tables it used to miss, and stops nagging
+  about ones where everybody has since said they are coming.
+
 **Fixed**
+
+- **[repo] The synthetic session harness's guard tests run 40% faster** (#684).
+  They were spending almost half their time asleep: one test makes every
+  span of one track return 500, and the production span-retry backoff then
+  waited 1s and 2s between attempts on each of that track's 38 spans — 114
+  seconds of `asyncio.sleep` in a test measured at 127. The backoff is now
+  zero for that file only. The retry *count* is untouched, so the guard
+  still asserts what it always did. The file drops from 271s to 152s.
+- **[repo] The feedback site's tests now run in CI** (#675). The site is where
+  the whole redesign is reviewed — one page per lane, eight lanes planned, each
+  needing a route — and nothing ran its 80 tests. #673 shipped a lane page with
+  no route as a result: the test that would have caught it existed and was never
+  executed. There is now a "Feedback site tests" job, its dependencies are
+  pinned in `requirements.txt` (which the image installs too, so CI, the
+  container and a local run are one environment), and two new tests derive what
+  must answer from the folder rather than a hand-kept list — every
+  `static/prototype/*.html` at its route, and every shared asset reachable. A
+  page added without its route now fails in CI instead of 404ing in front of a
+  reviewer.
+
+- **[webapp] A campaign's spoken language setting sticks** (#419). The campaign
+  page always read it back as "Detect automatically", whatever had been saved,
+  so saving the edit form for any other reason quietly put it back to detect —
+  and a group that had set its language got the auto-detection it had opted
+  out of. The setting was stored correctly; it was simply never sent back to
+  the page.
+
+- **[webapp] Signing up works again on an instance with `INVITE_CODE` set**
+  (#643). When the login page lost its invite-code box, the check behind it
+  stayed, so every new player was refused — after signing in with their
+  identity provider, with a message telling them to enter a code there was no
+  longer anywhere to type, and with the invite link they had followed thrown
+  away. Following a working campaign invite link now gets a new player through
+  the gate: they are signed up and put straight into the campaign (or into its
+  approval queue) in one step, and if the link has died in the meantime no
+  account is created at all. The instance code itself still works as before.
+  A code containing non-ASCII characters no longer surfaces as "a database
+  error occurred".
+
+- **[webapp] The "Processing…" clock no longer restarts when a session is
+  edited** (#534). The elapsed timer on a session page counted from the
+  session's last change, because nothing recorded when processing began — so a
+  GM renaming the session twenty minutes into transcription saw the clock drop
+  back to zero, and a long run could look like a fresh one. It now counts from
+  the moment the recording was handed over (or retried), which the session
+  records. Sessions already mid-processing when you upgrade keep the time they
+  were showing.
+
+- **Moving a campaign to another Quest Board keeps how its names are heard**
+  (#580). A character can list the ways the transcriber mishears their name —
+  "Vic" for Viquilonto — and it is what stops a whole evening's transcript
+  spelling them wrong. Exporting a campaign and importing it elsewhere dropped
+  that list silently: the export never carried it, and an imported member is
+  held as a placeholder until you assign it to a real account, with nowhere to
+  keep one. Exports now carry the list, the placeholder holds it, and assigning
+  the placeholder puts it back on the character. Older exports still import
+  exactly as before — they simply have no list to carry.
+
+**Added**
+
+- **[webapp] GMs can approve new members before they get in** (#643). Turn on
+  **New members need my approval** beside a campaign's invite links, and
+  someone who uses a link waits under **Waiting for approval** in the member
+  list — with the link they came through — instead of joining straight away.
+  **Approve** makes them a player; **Decline** turns them away. Until then they
+  can see nothing of the campaign: they are kept apart from its members
+  entirely rather than marked as pending among them. Their invite page and
+  dashboard tell them the request has been sent. Off by default, so nothing
+  changes for a campaign that does not ask for it.
+
+- **The eval harness can now fail a summary for saying something that never
+  happened** (#586). Its four existing measures all ask whether the summary
+  got the real events right; none of them could mark it down for *adding* a
+  false one, so a summary that placed the party in a town they had only
+  discussed scored perfectly on every measure and was caught by a person
+  reading it instead. Fixtures can now list claims a summary must not make,
+  and the harness reports a `precision` score alongside coverage. Nothing
+  about how sessions are summarised changes — this is the harness that checks
+  the summariser, not the summariser.
+
+**Fixed**
+
+- **Fewer phantom lines in a transcript, and your names spelled the way you
+  wrote them** (#574, #576). Quest Board tells the transcriber your campaign's
+  names before it listens, which makes it far better at getting them right — but
+  on quiet stretches the transcriber sometimes hands one straight back as if
+  somebody had said it. It was already dropping lines that were nothing but a
+  whole name; now it also catches the far commoner case of a *piece* of one
+  ("Fulfillment" on its own, from *Office of Prophetic Fulfillment*), and a
+  character's name repeated with nothing else around it. A name said once on
+  its own is still kept — that is somebody calling out. Separately, names with
+  a bracket or an abbreviation in them were being sent to the transcriber with
+  the end chopped off, so "Viquilonto (Viq)" went as "Viquilonto (Viq" and
+  "Whispering Lantern Supply Co." lost its full stop; they now go whole.
+
+- **[webapp] Approving a wiki suggestion you had already deleted now says so**
+  (#630). It previously reported success and then did nothing you could see:
+  the suggestion left the review queue but stayed in the trash, so it never
+  appeared in the wiki and was eventually cleared out with the rest of the
+  trash. It took a stale browser tab or a repeated request to hit — the review
+  page itself never offers a deleted suggestion — but there was no way to tell
+  it had happened. Approving a deleted suggestion is now refused, and the
+  suggestion stays in the trash as a suggestion, so restoring it puts it back
+  in the queue where you can approve it properly.
+
+- **[webapp] The count of suggested wiki updates matches the page it links to**
+  (#524). The number shown beside "suggested wiki updates" counted suggestions
+  a GM had already deleted, so it could promise more than the review page
+  listed — and it disagreed with the dashboard's "Needs you" figure, which has
+  always counted correctly. Because that number is also what the review page
+  pages on, a large enough gap offered a page of suggestions that came back
+  empty. Deleted suggestions are now excluded from both.
 
 - **[bot] A recording that fails while being packaged up no longer loses the
   audio it had not got to yet** (#520). When a session stops, each speaker's

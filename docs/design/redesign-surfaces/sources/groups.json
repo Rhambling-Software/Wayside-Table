@@ -1,0 +1,57 @@
+﻿[
+    {
+        "id":  "PUB",
+        "name":  "outside the signed-in app (public or pre-sign-in)",
+        "intro":  ""
+    },
+    {
+        "id":  "SH",
+        "name":  "the shell around every signed-in page",
+        "intro":  ""
+    },
+    {
+        "id":  "HOME",
+        "name":  "outside any campaign",
+        "intro":  ""
+    },
+    {
+        "id":  "CAMP",
+        "name":  "inside a campaign, outside the wiki",
+        "intro":  ""
+    },
+    {
+        "id":  "SESS",
+        "name":  "one session, through its lifecycle",
+        "intro":  ""
+    },
+    {
+        "id":  "TABLE",
+        "name":  "during play",
+        "intro":  ""
+    },
+    {
+        "id":  "PREP",
+        "name":  "the GM getting ready",
+        "intro":  ""
+    },
+    {
+        "id":  "WIKI",
+        "name":  "the campaign\u0027s book",
+        "intro":  ""
+    },
+    {
+        "id":  "ADMIN",
+        "name":  "the instance (via the account menu)",
+        "intro":  ""
+    },
+    {
+        "id":  "EXT",
+        "name":  "outside the web app (listed so nothing is forgotten)",
+        "intro":  ""
+    },
+    {
+        "id":  "DEV",
+        "name":  "for the people building Quest Board",
+        "intro":  "Not seen by players, GMs or admins, but it is a page someone reads, and #364 asks for it."
+    }
+]

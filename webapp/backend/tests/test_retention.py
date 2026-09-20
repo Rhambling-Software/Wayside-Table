@@ -78,7 +78,9 @@ async def _seed_campaign(db, **campaign_kwargs):
     )
     db.add(user)
     await db.flush()
-    campaign = Campaign(name=f"Retention Campaign {suffix}", **campaign_kwargs)
+    campaign = Campaign(
+        name=f"Retention Campaign {suffix}", owner_id=user.id, **campaign_kwargs
+    )
     db.add(campaign)
     await db.flush()
     db.add(CampaignMember(campaign_id=campaign.id, user_id=user.id, role=MemberRole.gm))
@@ -666,10 +668,16 @@ def test_campaign_update_dumps_new_fields():
     }
 
 
-async def test_campaign_response_roundtrip_new_fields(db):
+async def test_campaign_response_roundtrip_new_fields(db, gm_user):
+    from app.services.campaign_service import (
+        get_campaign as campaign_service_get_campaign,
+        to_campaign_response,
+    )
+
     # Flush + refresh so server-default columns are populated before validation.
     campaign = Campaign(
         name="Response",
+        owner_id=gm_user.id,
         audio_retention_mode=AUDIO_RETENTION_RETAIN_DAYS,
         audio_retention_days=10,
         transcript_retention_mode=TRANSCRIPT_RETENTION_RETAIN_MONTHS,
@@ -679,7 +687,11 @@ async def test_campaign_response_roundtrip_new_fields(db):
     await db.flush()
     await db.refresh(campaign)
 
-    resp = CampaignResponse.model_validate(campaign)
+    # Built the way every route builds it: the owner (#644) is not a column the
+    # ORM object carries, so a bare model_validate cannot produce one any more.
+    loaded = await campaign_service_get_campaign(db, campaign.id)
+    resp = await to_campaign_response(db, loaded)
+    assert isinstance(resp, CampaignResponse)
     assert resp.audio_retention_mode == AUDIO_RETENTION_RETAIN_DAYS
     assert resp.audio_retention_days == 10
     assert resp.transcript_retention_mode == TRANSCRIPT_RETENTION_RETAIN_MONTHS

@@ -12,11 +12,8 @@ results" long after the change that caused it, so there is a test per surface
 here rather than one test for the flag.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
@@ -26,22 +23,8 @@ from app.models.lore_entry_version import LoreEntryVersion
 from app.services import lore_service
 from app.tasks.reminder_tasks import _purge_trashed_lore_entries_async
 
-
-@asynccontextmanager
-async def _same_task_session(db):
-    """The purge runs in a Celery task, which opens its own session.
-
-    That session is a different connection and cannot see rows the test fixture
-    has not committed — so without this the sweep looks at an empty table and
-    every assertion about what it deleted passes for the wrong reason (#457).
-    """
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 async def _entry(db, campaign: Campaign, **overrides) -> LoreEntry:
@@ -146,6 +129,35 @@ async def test_a_trashed_proposal_is_gone_from_the_proposal_queue(
     assert entry.id not in {e.id for e in proposals}
 
 
+async def test_a_trashed_proposal_is_gone_from_the_proposal_count(
+    db, campaign: Campaign
+):
+    """The count is the pager's X-Total-Count, not just a badge (#524).
+
+    It was the one proposal surface without the filter, so it promised a page
+    of suggestions that came back empty — and disagreed with the dashboard's
+    "Needs you" figure, which has always counted correctly.
+    """
+    live = await _entry(
+        db, campaign, proposed_by_bot=True, bot_proposed_at=datetime.now(timezone.utc)
+    )
+    trashed = await _entry(
+        db,
+        campaign,
+        title="Withdrawn suggestion",
+        proposed_by_bot=True,
+        bot_proposed_at=datetime.now(timezone.utc),
+    )
+    await _trash(db, trashed)
+
+    total = await lore_service.count_bot_proposals(db, campaign.id)
+    listed = await lore_service.list_bot_proposals(db, campaign.id)
+
+    assert total == 1
+    assert total == len(listed), "the count and the page it describes must agree"
+    assert {e.id for e in listed} == {live.id}
+
+
 async def test_the_single_entry_getter_does_not_return_it(db, campaign: Campaign):
     """The getter almost every endpoint funnels through."""
     entry = await _entry(db, campaign)
@@ -189,6 +201,49 @@ async def test_a_trashed_entry_cannot_be_edited(
     )
 
     assert resp.status_code == 404
+
+
+async def test_a_trashed_proposal_cannot_be_approved(
+    gm_client: AsyncClient, db, campaign: Campaign
+):
+    """Approving it used to half-resurrect it into nothing at all (#630).
+
+    `approve_lore_proposal` clears `proposed_by_bot` but not `deleted_at`, so
+    the entry came out neither a proposal nor a visible entry: in the trash,
+    counting down to the purge, with the GM shown a success response. This is
+    the one proposal path that does not funnel through `get_lore_entry`.
+    """
+    entry = await _entry(
+        db, campaign, proposed_by_bot=True, bot_proposed_at=datetime.now(timezone.utc)
+    )
+    await _trash(db, entry)
+
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/lore/{entry.id}/approve")
+
+    assert resp.status_code == 404
+
+    await db.refresh(entry)
+    assert entry.deleted_at is not None, "it must still be in the trash"
+    assert (
+        entry.proposed_by_bot is True
+    ), "and still a proposal, so restoring it puts it back in the queue"
+
+
+async def test_a_live_proposal_can_still_be_approved(
+    gm_client: AsyncClient, db, campaign: Campaign
+):
+    """The guard must not cost the ordinary case."""
+    entry = await _entry(
+        db, campaign, proposed_by_bot=True, bot_proposed_at=datetime.now(timezone.utc)
+    )
+
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/lore/{entry.id}/approve")
+
+    assert resp.status_code == 200
+
+    await db.refresh(entry)
+    assert entry.proposed_by_bot is False
+    assert entry.deleted_at is None
 
 
 # ── Restore ───────────────────────────────────────────────────────────────────

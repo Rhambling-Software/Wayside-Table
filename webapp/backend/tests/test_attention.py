@@ -483,7 +483,7 @@ async def test_items_from_a_second_campaign_carry_their_own_campaign_name(
     gm_user: User,
     player_user: User,
 ):
-    other = Campaign(name="The Other Table", game_system="PF2e")
+    other = Campaign(name="The Other Table", game_system="PF2e", owner_id=gm_user.id)
     db.add(other)
     await db.flush()
     db.add(

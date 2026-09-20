@@ -18,24 +18,15 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { createLoreEntry, startAppendDraft } from "../api/campaigns.js";
+import { ENTRY_TYPE_LABELS } from "../entryTypes.js";
 
-// The 13 LoreType values (see backend LoreType). Kept here so the Save form is
-// self-contained and any reusing tool gets the full picker for free.
-const LORE_TYPE_OPTIONS = [
-  { value: "player_character", label: "Player Character" },
-  { value: "npc", label: "NPC" },
-  { value: "settlement", label: "Settlement" },
-  { value: "country", label: "Country" },
-  { value: "geography", label: "Geography" },
-  { value: "organization", label: "Organization" },
-  { value: "deity", label: "Deity" },
-  { value: "business", label: "Business" },
-  { value: "historical_event", label: "Historical Event" },
-  { value: "artifact", label: "Artifact" },
-  { value: "creature", label: "Creature" },
-  { value: "concept", label: "Concept" },
-  { value: "document", label: "Document" },
-];
+// The 13 LoreType values (see backend LoreType), derived from the shared
+// taxonomy so the Save form's picker cannot drift from every other entry-type
+// list in the app.
+const LORE_TYPE_OPTIONS = Object.entries(ENTRY_TYPE_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 export default function WorkbenchResultActions({
   campaignId,

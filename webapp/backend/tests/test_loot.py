@@ -399,9 +399,10 @@ async def test_export_import_round_trip_preserves_ledgers(
     )
 
     zip_bytes = await _export_zip(gm_client, campaign_with_player)
-    # Schema version bumped to 9 (#330 added per-member characters).
+    # Schema version bumped to 10 (#580 added per-character heard_as; 9 was
+    # #330's per-member characters).
     data = json.loads(zipfile.ZipFile(io.BytesIO(zip_bytes)).read("data.json"))
-    assert data["schema_version"] == "9"
+    assert data["schema_version"] == "10"
     assert len(data["loot_entries"]) == 1
     assert len(data["xp_awards"]) == 1
     assert len(data["gold_entries"]) == 1
