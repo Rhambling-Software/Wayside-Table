@@ -1,4 +1,4 @@
-[
+﻿[
     {
         "id":  "PUB-1",
         "group":  "PUB",
@@ -68,6 +68,20 @@
         "name":  "Accessibility statement",
         "today":  "new (decision D4; #367)",
         "notes":  "the WCAG 2.2 AA target, known gaps, how to report a barrier"
+    },
+    {
+        "id":  "PUB-11",
+        "group":  "PUB",
+        "name":  "The front door",
+        "today":  "new (D62); `/` is not a route today",
+        "notes":  "signed out: what Quest Board is, how a night runs, this server's numbers, the way in"
+    },
+    {
+        "id":  "PUB-12",
+        "group":  "PUB",
+        "name":  "Privacy policy and contact",
+        "today":  "new (D63)",
+        "notes":  "what this server keeps and who can see it; written in ADMIN-15"
     },
     {
         "id":  "SH-1",
@@ -656,6 +670,13 @@
         "name":  "Instance health",
         "today":  "backend only: secrets health, AI queue",
         "notes":  "undecryptable settings after a restore, provider queue; overlaps #439"
+    },
+    {
+        "id":  "ADMIN-15",
+        "group":  "ADMIN",
+        "name":  "About this server",
+        "today":  "new (D63)",
+        "notes":  "name, who runs it, contact, the privacy policy, the front door's numbers, the administrator's guide, the server owner (proposed)"
     },
     {
         "id":  "EXT-1",

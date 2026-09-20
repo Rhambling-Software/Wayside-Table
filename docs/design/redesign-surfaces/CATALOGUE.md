@@ -89,7 +89,7 @@ All twelve are recorded here with the rest.
 | # | Question | Decision | Surfaces |
 |---|---|---|---|
 | D14 | **Campaign Analytics shows every member's attendance and vote-participation rate, by name and colour-coded, to every member.** Nobody chose that; it is what the page happens to do. Found while drawing lane 1 (#659). | Keep the page for everyone, but a player sees the campaign-wide numbers and **their own row only**. The GM keeps the full table. The session counts and the cadence figure are genuinely useful to a player; a league table of who turns up is not. | CAMP-7 |
-| D15 | **What belongs in the footer.** Two catalogued pages — the accessibility statement (D4) and the rules licences and notices (#553) — have no door anywhere else in the app. | Five things: the version, a link to the project, Help, Accessibility, and Licences & notices. Not shown in Table mode. | SH-1, PUB-6, PUB-10 |
+| D15 | **What belongs in the footer.** Two catalogued pages — the accessibility statement (D4) and the rules licences and notices (#553) — have no door anywhere else in the app. | Five things: the version, a link to the project, Help, Accessibility, and Licences & notices. Not shown in Table mode. **Amended 2026-09-20 (D63): six — Privacy joins them.** | SH-1, PUB-6, PUB-10, PUB-12 |
 | D16 | **Campaign search now exists twice.** Lane 1 put a search box in the app bar covering sessions, people, wiki and rules (#667); the sessions list keeps its own "Session Search" panel, which holds the only transcript search in the product. #593's rule is one box. | The sessions list keeps a **filter** — narrowing the list already on screen, which is a different act from searching a campaign. Searching the campaign is the app bar's job. **GM transcript search (`CA-094`) moves into the app-bar search as a switch**, off by default, absent entirely for a player. | SH-9, CAMP-2 |
 | D17 | **Session times were to be shown in the campaign's zone and the reader's, side by side (`IS-003`).** Two times make the reader work out which one is theirs. | **One time, always the reader's own**, always carrying its timezone abbreviation — the abbreviation is what tells a traveller their device has moved. When the reader's *day* differs from the table's, a line reconciles the two ("the table calls this Monday's session"); it appears only when there is something to reconcile. Supersedes `IS-003`. | CAMP-1, SESS-1, SESS-2, SESS-3 |
 | D18 | **The "no GM" banner was drawn for the owner only**, since only the owner can fix it. | Show it to **every member**, and name who can put it right. A player whose campaign has quietly stopped working is owed the reason and the right person to ask — the same shape the Discord-delivery banner already uses. Only the action stays owner-gated. | SH-8, CAMP-11 |
@@ -136,28 +136,36 @@ All twelve are recorded here with the rest.
 | D59 | **Are threads a chat or a forum?** #654 names Question, Discussion and Rumour threads but not how the replies read, and Discord already does chatting. | **Forum style.** An opening post, the replies beneath it oldest first, then a box to add one. A Question can have one reply marked as its answer, by whoever asked or by a GM; a Rumour gets the GM’s confirm or deny. These are the things worth keeping out of the Discord scroll. | CAMP-19, CAMP-20, WIKI-4, SESS-6 |
 | D60 | **The front page’s “recently revealed or updated” and Recent changes.** Design A’s screen 6 draws the first; #593 plans the second; WIKI-17 asks for a decision before both are mocked. | **One feed.** The front page shows the latest few entries of the same Recent changes feed, and both are filtered per reader, so nobody learns that something they cannot see has changed. | WIKI-1, WIKI-17 |
 | D61 | **What survives of #123’s handouts.** #593 made a handout a document article with a file attached; whether revealing one posts it to Discord, and whether a PDF previews or only downloads, were left open. | **Both.** Revealing a handout posts it to the campaign’s Discord channel, switchable per handout; a PDF previews on the page, with a download button beside it. | WIKI-14 |
+| D62 | **What a signed-out visitor sees at `/`.** Today `/` is not a route: it bounces to the sign-in page, which is one heading, one line and a button (`SH-075`). A stranger with an invite link learns nothing about what they are joining. | **The front door.** Signed out, the front page is a public site about Quest Board: what it is, how a night runs (plan, play, keep), who runs this server, a few live numbers from it — campaigns running, sessions played, how long it has run — and the way in. Sign in is a page behind it. The numbers are the server's, never a campaign's, and About this server can turn them off. **Owner, 2026-09-20.** | PUB-11, PUB-1, ADMIN-15 |
+| D63 | **What is readable without an account, and where the administrator's help lives.** The two guides are public today; the accessibility statement is D4; nothing else is, and there is no privacy policy, no way to reach whoever runs a server, and no administrator's guide anywhere. | **Help, Accessibility, a privacy policy and how to contact the server are public**, from the front door and every footer (D15 gains Privacy). The privacy policy is a standard text every server starts from, with the retention lines read from the server's settings and room for the administrator's own words. The server administrator's guide is **not in the app**: it lives in the project's docs and wiki, and Admin links to it. A new **About this server** section holds the name, the contact, the policy's words and the numbers switch. **Owner, 2026-09-20.** | PUB-5, PUB-10, PUB-12, PUB-11, ADMIN-15, SH-1 |
+| D64 | **Whether Licences & notices lists what this server loaded.** Lane 1c proposed listing every pack with its required notice, since the server knows them and a licence wants them shown. | **No.** What a table plays with could give a campaign away — a customised pack names the campaign's own monsters. The public page carries a general statement and where to write if something here is yours; each pack's required attribution appears where the content is read — the foot of the rules chapter and the campaign's Content packs — to members only. **Owner, 2026-09-20.** | PUB-6, WIKI-15, CAMP-15, ADMIN-11 |
+| D65 | **How errors sound.** The not-for-you page already speaks in the game's voice (*You have strayed from the path*, SH-7); the rest — not found, a crash, sign-in failed, a dead invitation — were plain. | **Errors wear the world's colours, and stay clear.** A full-page stop opens with one line in the game's voice, then says plainly what happened, what is kept and the way out. A banner beside the thing you were doing, and every field error, stay plain: a joke on the fifth "not saved" wears thin. Drawn both ways on SH-7 so the line can be moved. **Owner, 2026-09-20; the split between stops and banners is the recommendation, for the owner to confirm.** | SH-7, PUB-7, PUB-2, PUB-3 |
+| D66 | **How Quest Board talks.** No rule existed; some copy read like a machine wrote it, and some like a company did. | **Human, semi-professional, a little humour, never corporate.** Short sentences, ordinary words, the fact first; a small business talking to people it knows. No "seamless", no "we're excited", no exclamation marks, no "for any inconvenience". A rule for the brief (#361) and the build; applied on 2026-09-20 to the pages the review touched, with examples on SH-7. **Owner, 2026-09-20.** | every surface; SH-7 carries the examples |
+| D67 | **Where instance-wide Discord settings may post.** Notification Settings has a fallback webhook for campaigns with no channel (`AD-020`), and Bot Settings sends a test message to any channel an administrator types (`AD-054`). | **Instance-wide Discord never posts.** Quest Board does not manage anyone's Discord server: each campaign configures its own channel and its own test. Admin's Discord section keeps the bot — where it runs, its token, its key — and checks it by reading who it signs in as and how many servers it is in, posting nowhere. The fallback webhook goes; a campaign with no channel of its own gets nothing on Discord, and Campaigns lists it as None. **Owner, 2026-09-20.** | ADMIN-4, ADMIN-3, ADMIN-2, CAMP-12 |
 
 ## Surface index
 
 | ID | Surface | Built today | Server only | Planned | Also placed here |
 |---|---|---:|---:|---:|---:|
-| [PUB-1](#pub-1) | Sign in | 9 | 0 | 0 | 2 |
-| [PUB-2](#pub-2) | Sign-in failed | 4 | 0 | 0 | 0 |
-| [PUB-3](#pub-3) | Invite landing / join a campaign | 12 | 0 | 1 | 1 |
+| [PUB-1](#pub-1) | Sign in | 9 | 0 | 1 | 2 |
+| [PUB-2](#pub-2) | Sign-in failed | 4 | 0 | 0 | 1 |
+| [PUB-3](#pub-3) | Invite landing / join a campaign | 12 | 0 | 1 | 2 |
 | [PUB-4](#pub-4) | Public analytics share | 10 | 0 | 0 | 0 |
-| [PUB-5](#pub-5) | Help: index and guides | 29 | 0 | 0 | 3 |
-| [PUB-6](#pub-6) | Rules content licences and notices | 1 | 1 | 1 | 5 |
-| [PUB-7](#pub-7) | Not found, crash (error boundary), app loading, offline | 6 | 0 | 0 | 2 |
-| [PUB-8](#pub-8) | First-run instance setup | 0 | 0 | 7 | 1 |
+| [PUB-5](#pub-5) | Help: index and guides | 29 | 0 | 0 | 4 |
+| [PUB-6](#pub-6) | Rules content licences and notices | 1 | 1 | 2 | 3 |
+| [PUB-7](#pub-7) | Not found, crash (error boundary), app loading, offline | 6 | 0 | 0 | 3 |
+| [PUB-8](#pub-8) | First-run instance setup | 0 | 0 | 7 | 2 |
 | [PUB-9](#pub-9) | Discord account linking: result pages | 2 | 0 | 0 | 0 |
 | [PUB-10](#pub-10) | Accessibility statement | 0 | 0 | 1 | 0 |
+| [PUB-11](#pub-11) | The front door | 0 | 0 | 2 | 2 |
+| [PUB-12](#pub-12) | Privacy policy and contact | 0 | 0 | 2 | 0 |
 | [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 4 |
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
 | [SH-3](#sh-3) | Contents: campaign variant | 3 | 0 | 1 | 1 |
 | [SH-4](#sh-4) | Account menu | 8 | 0 | 2 | 2 |
 | [SH-5](#sh-5) | Notifications panel (the bell) | 0 | 0 | 6 | 2 |
 | [SH-6](#sh-6) | Live-session bar | 0 | 0 | 6 | 0 |
-| [SH-7](#sh-7) | Shared patterns | 6 | 0 | 10 | 18 |
+| [SH-7](#sh-7) | Shared patterns | 6 | 0 | 11 | 18 |
 | [SH-8](#sh-8) | Campaign-wide banners | 5 | 0 | 2 | 0 |
 | [SH-9](#sh-9) | Search a campaign, and its results | 0 | 0 | 6 | 0 |
 | [HOME-1](#home-1) | Home: Needs you and your campaigns | 18 | 0 | 4 | 3 |
@@ -178,10 +186,10 @@ All twelve are recorded here with the rest.
 | [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 4 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
 | [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 8 |
-| [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 0 | 4 |
+| [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 0 | 5 |
 | [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 3 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
-| [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 5 | 3 |
+| [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 5 | 4 |
 | [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 5 | 0 |
 | [CAMP-17](#camp-17) | Settings: Archive, export, clone & delete | 8 | 0 | 4 | 3 |
 | [CAMP-18](#camp-18) | Table rules & safety | 0 | 0 | 5 | 2 |
@@ -217,17 +225,17 @@ All twelve are recorded here with the rest.
 | [WIKI-12](#wiki-12) | The party | 22 | 0 | 20 | 3 |
 | [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
-| [WIKI-15](#wiki-15) | Rules | 0 | 2 | 8 | 4 |
+| [WIKI-15](#wiki-15) | Rules | 0 | 2 | 9 | 4 |
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [ADMIN-1](#admin-1) | Users | 17 | 0 | 0 | 1 |
-| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 4 | 1 |
+| [ADMIN-1](#admin-1) | Users | 17 | 0 | 1 | 1 |
+| [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
-| [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 0 | 3 |
+| [ADMIN-4](#admin-4) | Bot, AI & hardware | 47 | 2 | 1 | 3 |
 | [ADMIN-5](#admin-5) | Data retention | 7 | 0 | 1 | 1 |
 | [ADMIN-6](#admin-6) | Recordings | 5 | 0 | 0 | 0 |
-| [ADMIN-7](#admin-7) | Backup | 10 | 0 | 1 | 0 |
+| [ADMIN-7](#admin-7) | Backup | 10 | 0 | 2 | 0 |
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 0 |
 | [ADMIN-10](#admin-10) | Audit log | 8 | 0 | 0 | 0 |
@@ -235,6 +243,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 0 | 0 |
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
+| [ADMIN-15](#admin-15) | About this server | 0 | 0 | 2 | 4 |
 | [EXT-1](#ext-1) | Discord: slash commands and their replies | 13 | 0 | 2 | 1 |
 | [EXT-2](#ext-2) | Discord: channel posts and embeds | 20 | 0 | 0 | 1 |
 | [EXT-3](#ext-3) | Discord: voting | 3 | 0 | 0 | 5 |
@@ -260,6 +269,7 @@ _Today:_ `/login`
 - **Opens:** "Sign in" leaves the app for the OIDC provider; footer link opens PUB-5 (help guides).
 - **Watch for:** a 401 mid-session lands here with no "your session expired" message — indistinguishable from a fresh signed-out visit (see SH-7 notes).
 - **Proposed (lane 1c, 2026-09-19), for the owner's review:** a session that ran out says so here, where today it lands on the same page as a first visit with nothing said (`SH-032`). Deleting your own account lands here too, and says it is done.
+- **Decided (D62, 2026-09-20):** sign in is a page behind the front door (PUB-11), reached from it and from any page of your own. It keeps the two states that need a page of their own — a session that ran out, and the goodbye after deleting an account (`IS-386`).
 
 **Built today** (9)
 
@@ -275,6 +285,12 @@ _Today:_ `/login`
 | SH-076 | "Sign in" button → `/auth/login` (kicks off the OIDC flow) | public | `Login.jsx:49-54` |  |
 | SH-077 | "New here?" footer links to both end-user guides | public | `Login.jsx:56-65` | also: PUB-5 |
 
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-386 | Sign in is a page behind the front door, reached from it and from any page of your own; it keeps the two states that need a page of their own: a session that ran out, and the goodbye after deleting an account | public | #659 owner review 2026-09-20 (D62) | from the front door; a session that ran out; after deleting your account · also: PUB-11 |
+
 **Also shown or reached here** (2): SH-087 (PUB-3), SH-152 (HOME-5)
 
 <a id="pub-2"></a>
@@ -288,6 +304,7 @@ _Today:_ `/auth-error`
 - **In Design A:** not drawn.
 - **States to mock:** specific failure message (from `?message=`); generic fallback message when none is given.
 - **Opens:** "Back to login" returns to PUB-1.
+- **Decided (D65, 2026-09-20):** it opens in the world's voice — *The gate stayed shut* — and then gives the provider's words, plainly (`IS-393`).
 
 **Built today** (4)
 
@@ -297,6 +314,8 @@ _Today:_ `/auth-error`
 | SH-078 | Sign-in failure message read from `?message=` query param, with a generic fallback when absent | public | `pages/AuthError.jsx:9-10` |  |
 | SH-079 | Warning icon and "Sign-in failed" heading | public | `AuthError.jsx:15-16` |  |
 | SH-080 | "Back to login" button → `/login` | public | `AuthError.jsx:18-23` |  |
+
+**Also shown or reached here** (1): IS-393 (SH-7)
 
 <a id="pub-3"></a>
 ### PUB-3 · Invite landing / join a campaign
@@ -311,6 +330,7 @@ _Today:_ `/join/:code`
 - **Opens:** on success, navigates straight into the campaign; "Open <name>" for an existing member; sign-in link leaves to PUB-1.
 - **Watch for:** the dead-invite message deliberately collapses five different failure reasons into one line; a join can race to "already a member" if the visitor joined in another tab; a standing-consent statement at this step is still an open question (IS-196).
 - **Proposed (lane 1c, 2026-09-19), for the owner's review:** where the campaign records its sessions, the invitation says so before anyone joins, rather than after (`IS-196`). The dead-invite message stays one line for all five reasons, and says why it says no more.
+- **Decided (D65, 2026-09-20):** a dead invitation says *This invitation has run its course*, then the plain line for all five reasons (`IS-393`).
 
 **Built today** (12)
 
@@ -335,7 +355,7 @@ _Today:_ `/join/:code`
 |---|---|---|---|---|
 | IS-196 | Standing-consent / data-processing statement at the join step, for a hosted table a stranger can join (speculative — not yet decided) | public | #642 (open question) | — |
 
-**Also shown or reached here** (1): IS-357 (HOME-3)
+**Also shown or reached here** (2): IS-357 (HOME-3), IS-393 (SH-7)
 
 <a id="pub-4"></a>
 ### PUB-4 · Public analytics share
@@ -378,6 +398,7 @@ _Today:_ `/help`, `/help/:guide`
 - **States to mock:** index listing; an unknown `:guide` value (falls back to the index, not an error); a rendered guide body (headings, lists, code, blockquotes); cross-link to the other guide at the bottom.
 - **Opens:** internal links stay in the SPA; external links open in a new tab.
 - **Watch for:** these two guides are the most detailed existing spec of intended UX in the app — cross-check their copy (e.g. typed-name delete confirms, the 7-day ownership-offer expiry) against whatever the redesign draws elsewhere, since it may be more accurate than the current UI copy.
+- **Decided (D63, 2026-09-20):** the two guides stay public and are linked from the front door. There is no administrator's guide in the app: it lives in the project's docs and wiki, and the index says so in one line (`IS-390`).
 
 **Built today** (29)
 
@@ -413,7 +434,7 @@ _Today:_ `/help`, `/help/:guide`
 | SH-118 | Guide section: 9. Housekeeping | public | `running-your-first-campaign.md:230` |  |
 | SH-119 | Guide section: When something is not working | public | `running-your-first-campaign.md:247` |  |
 
-**Also shown or reached here** (3): SH-072 (HOME-1), SH-077 (PUB-1), SH-091 (PUB-3)
+**Also shown or reached here** (4): IS-390 (ADMIN-15), SH-072 (HOME-1), SH-077 (PUB-1), SH-091 (PUB-3)
 
 <a id="pub-6"></a>
 ### PUB-6 · Rules content licences and notices
@@ -427,7 +448,7 @@ _Today:_ new (#553)
 - **States to mock:** none — no feature exists yet on this surface.
 - **Opens:** nothing.
 - **Watch for:** the only real mechanism anywhere is the admin's free-text "Disable" reason on one content pack (ADMIN-11, AD-151) plus a backend-only notice-contact endpoint (ADMIN-13, API-016) — there is no notices inbox, history view, or public licences page to build from.
-- **Proposed (lane 1c, 2026-09-19), for the owner's review:** the page lists the packs this server actually loaded, each with the notice its licence requires, and one address to write to — which the server already knows (`API-016`) and has never shown.
+- **Decided (D64, 2026-09-20), reversing lane 1c's proposal:** the page lists **nothing** this server has loaded — what a table plays with is its own business, and could give a campaign away. It says that Quest Board carries no rules content of its own, that each server loads packs under their publishers' licences and shows each pack's notice to the members who use it, and where to write if something here is yours (`API-016`, `IS-391`). The attribution a licence requires appears where the content is read (WIKI-15, CAMP-15), to members only (`IS-392`).
 
 **Built today** (1)
 
@@ -441,13 +462,14 @@ _Today:_ new (#553)
 |---|---|---|---|---|
 | API-016 | Read the published rightsholder-notice contact address (for a licences page) (`GET /api/content-packs/notice-contact`) | user | `content_notices.py:197` | also: ADMIN-13 |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-186 | Rules licences and notices page | public/user | #553 | — |
+| IS-391 | Licences & notices lists nothing this server has loaded: a general statement that Quest Board carries no rules content and that servers load packs under their publishers' licences, and where to write if something here is yours (API-016) | public | #659 owner review 2026-09-20 (D64) | a notices address set; not set, so it falls back to the server's contact |
 
-**Also shown or reached here** (5): AD-108 (ADMIN-11), AD-111 (ADMIN-11), AD-149 (ADMIN-11), AD-150 (ADMIN-11), API-017 (ADMIN-13)
+**Also shown or reached here** (3): AD-111 (ADMIN-11), API-017 (ADMIN-13), IS-388 (PUB-12)
 
 <a id="pub-7"></a>
 ### PUB-7 · Not found, crash (error boundary), app loading, offline
@@ -463,6 +485,7 @@ _Today:_ catch-all route, ErrorBoundary, LoadingScreen, PWA
 - **Watch for:** there is no real 404 page — an unmatched URL and a signed-out visit look identical, both bouncing through Home to Login (see SH-7 notes).
 - **Decided (D13, 2026-09-15):** a quiet "Updated — reload" notice when a new version is ready; installation stays with the browser.
 - **Proposed (lane 1c, 2026-09-19), for the owner's review:** an address that does not exist gets a page saying so, instead of bouncing through Home to the sign-in page, where a mistyped link and being signed out look identical (`SH-009`). The crash screens keep their detail behind a fold.
+- **Decided (D65, 2026-09-20):** the full-page stops open in the world's voice — *There is no such place on the map*, *The page tripped over its own feet*, *Quest Board did not make it through the door* — and then say plainly what happened, what is kept and the way out (`IS-393`). Loading and waiting stay plain.
 
 **Built today** (6)
 
@@ -475,7 +498,7 @@ _Today:_ catch-all route, ErrorBoundary, LoadingScreen, PWA
 | SH-013 | Stale-deploy recovery: a lazy chunk 404s after a redeploy (`vite:preloadError`) triggers one automatic full page reload to fetch fresh asset hashes, rate-limited to once per 10s so a genuinely missing chunk can't reload-loop | user | `main.jsx:7-18` | also: SH-7 |
 | SH-030 | Session-check loading screen while the initial `/api/me` probe is in flight, before any protected route renders | user | `components/AuthGuard.jsx:13-15` | also: SH-7 |
 
-**Also shown or reached here** (2): EX-053 (EXT-7), EX-055 (EXT-7)
+**Also shown or reached here** (3): EX-053 (EXT-7), EX-055 (EXT-7), IS-393 (SH-7)
 
 <a id="pub-8"></a>
 ### PUB-8 · First-run instance setup
@@ -490,6 +513,7 @@ _Today:_ new (#439)
 - **Opens:** nothing confirmed — this is itself a multi-step wizard.
 - **Watch for:** whether an incomplete setup leaves a dismissible or blocking banner afterward (SH-8's IS-258) is still an open question tied to this flow.
 - **Proposed (lane 1c, 2026-09-19), for the owner's review:** seven steps, each skippable, with every skip remembered and listed in Admin afterwards rather than nagging (`IS-258`, still open). Taking a backup is not enough: the step reads it back. The connection tests are Instance health's (ADMIN-14), not a second set (#439).
+- **Proposed (2026-09-20), for the owner's review:** the first administrator becomes the server's owner, who cannot be removed or deleted while they own it and hands the server on deliberately (`IS-397`, drawn on ADMIN-1).
 
 **Planned** (7)
 
@@ -503,7 +527,7 @@ _Today:_ new (#439)
 | IS-256 | Step: Discord — bot token, guild, channel, bot API key (speculative) | admin | #439 | — |
 | IS-257 | Completion summary listing anything skipped (speculative) | admin | #439 | — |
 
-**Also shown or reached here** (1): IS-258 (SH-8)
+**Also shown or reached here** (2): IS-258 (SH-8), IS-397 (ADMIN-1)
 
 <a id="pub-9"></a>
 ### PUB-9 · Discord account linking: result pages
@@ -546,6 +570,50 @@ _Today:_ new (decision D4; #367)
 |---|---|---|---|---|
 | IS-293 | Accessibility statement page | public | #367 (inferred; not literally named in the issue text) | — · also: SH-4 · **placement:** Decided (D4): add the page. Inferred from #367's WCAG 2.2 AA target. |
 
+<a id="pub-11"></a>
+### PUB-11 · The front door
+
+_Today:_ new (D62); `/` is not a route today
+
+- **Who:** anyone signed out who reaches `/`; a signed-in visitor goes to Home instead.
+- **Devices:** phone and desktop; a first visit is as likely on a phone, from a Discord link.
+- **Reached from:** the address itself; the brand on every public page (sign in, an invitation, Help, the shared analytics page).
+- **In Design A:** not drawn; decided by the owner on 2026-09-20 (D62).
+- **States to mock:** desktop; phone; the numbers turned off in About this server; a server too new to have numbers; a signed-in visitor (a redirect, nothing to draw).
+- **Opens:** Sign in (PUB-1); the two guides (PUB-5); Accessibility (PUB-10); Privacy (PUB-12); Licences & notices (PUB-6); the project.
+- **Watch for:** the numbers are the server's, not the visitor's — nothing here names a campaign or a person. A hosted service's front door would add its plans (D49); a self-hosted one says who runs it and no more.
+- **Decided (D62, 2026-09-20):** signed out, the front page is a public site about Quest Board — what it is, how a night runs, a few live numbers from this server, and the way in — rather than a sign-in button.
+
+**Planned** (2)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-384 | The front door: signed out, `/` is a public page about Quest Board — what it is, how a night runs (plan, play, keep), who runs this server, and the way in — with links to Help, Accessibility, Privacy and Licences & notices | public | #659 owner review 2026-09-20 (D62) | desktop; phone; a signed-in visitor goes to Home |
+| IS-385 | A few live numbers from this server on the front door — campaigns running, sessions played, how long it has been running — which About this server can turn off | public | #659 owner review 2026-09-20 (D62) | shown; turned off; a server too new to have any · also: ADMIN-15 |
+
+**Also shown or reached here** (2): IS-386 (PUB-1), IS-388 (PUB-12)
+
+<a id="pub-12"></a>
+### PUB-12 · Privacy policy and contact
+
+_Today:_ new (D63)
+
+- **Who:** anyone, signed out or in; written by the server's administrator (ADMIN-15).
+- **Devices:** phone and desktop, one column.
+- **Reached from:** the footer of every page, the front door, and the licences page.
+- **In Design A:** not drawn; decided by the owner on 2026-09-20 (D63).
+- **States to mock:** the standard text alone; with the administrator's own words above it; the contact set and not set; the retention lines following this server's settings (ADMIN-5).
+- **Opens:** nothing; the contact address is a link.
+- **Watch for:** the retention lines must be read from the server's settings, not typed, or the page lies the day the settings change. Recording is standing consent by joining a campaign (repo `CLAUDE.md`): the page says so and adds no gate.
+- **Decided (D63, 2026-09-20):** a privacy policy and how to contact whoever runs the server are public pages, with the administrator's guide kept in the project's docs rather than in the app.
+
+**Planned** (2)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-387 | The privacy policy: what this server keeps (accounts, recordings, transcripts, summaries, the wiki), for how long, who can see it, and how to have it removed; a standard text every server starts from, which its administrator can add to | public | #659 owner review 2026-09-20 (D63) | the standard text; with the administrator's own words; the retention lines follow the server's settings · also: ADMIN-15 |
+| IS-388 | How to reach whoever runs this server — a name, an address, and a link if there is one — on the front door, the privacy page and the licences page | public | #659 owner review 2026-09-20 (D63) | set; not set, and the page says so · also: PUB-11, PUB-6, ADMIN-15 |
+
 ## SH — the shell around every signed-in page
 
 <a id="sh-1"></a>
@@ -560,6 +628,7 @@ _Today:_ NavBar
 - **States to mock:** desktop vs phone; inside a campaign (breadcrumb + campaign name) vs Home (brand only); today's narrow-screen wrap-to-second-line vs Design A's Contents sheet; campaign-switcher silently absent if its fetch fails.
 - **Opens:** bell → notifications panel (SH-5); identity disc/account cluster → account menu (SH-4); phone "Contents" → SH-2/SH-3.
 - **Watch for:** the campaign-switcher fetch fails invisibly today — no error state exists to redesign, so a mockup of "the error state" would be new (see SH-7 notes).
+- **Amended (D63, 2026-09-20):** the footer gains **Privacy** — six things: the version, the project, Help, Accessibility, Privacy, Licences & notices.
 
 **Built today** (7)
 
@@ -733,6 +802,8 @@ _Today:_ across the app
 - **Decided (D12, 2026-09-15):** typed-name confirmation for irreversible deletes that reach a whole campaign, account or member; a confirmation stating the consequence for other irreversible actions; an undo for reversible ones, such as removing a shelf card or "Copy from".
 - **Also settled (2026-09-18):** drawn as a **patterns sheet**. No toasts — confirmations and undo appear where the action happened (`IS-369`); errors in plain words with Try again, never the raw exception (`IS-370`); the unsaved-changes prompt also fires on tab and hash changes (`IS-371`).
 - **Also settled (owner’s review, 2026-09-18):** the not-for-you page speaks in the game’s voice — **“You have strayed from the path”** — with a plain line beneath saying whose page it is. `IS-377`.
+- **Decided (D65, 2026-09-20):** *errors wear the world's colours*. A full-page stop opens with one line in the game's voice, then says plainly what happened, what is kept and the way out; a banner beside the thing you were doing stays plain, and so does every field error. Drawn on this sheet both ways so the line can be moved (`IS-393`).
+- **Decided (D66, 2026-09-20):** *how Quest Board talks*: plain, semi-professional, a little dry humour, never corporate and never a machine's voice — the fact first, short sentences, ordinary words, no "seamless", no exclamation marks. A rule for the brief (#361) and the build; the examples are on this sheet.
 
 **Built today** (6)
 
@@ -745,7 +816,7 @@ _Today:_ across the app
 | SH-035 | Browser-level unsaved-changes guard: closing the tab, reloading, or typing a new URL while an edit is dirty shows the browser's own generic "Leave site?" dialog (text is not customizable) | user | `hooks/useUnsavedChangesWarning.jsx:37-52` | only armed once the page has been interacted with; never fires with nothing to lose |
 | SH-036 | In-app unsaved-changes prompt: any SPA navigation to a different page (nav bar click, Back button, programmatic `navigate()`) while an edit is dirty shows a custom confirm: "You have unsaved changes on this page. They will be lost if you leave. Leave anyway?" | user | `hooks/useUnsavedChangesWarning.jsx:72-121` | only triggers on a change of pathname — an in-page `?tab=` switch or a `#recording` anchor jump does not prompt |
 
-**Planned** (10)
+**Planned** (11)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -759,6 +830,7 @@ _Today:_ across the app
 | IS-370 | An error says what happened in plain words, with Try again — never the raw exception (today’s CA-003 banner) | user | #659 lanes 1b/2c | — |
 | IS-371 | The unsaved-changes prompt also fires on a tab or hash change, not only a change of page | user | #659 lanes 1b/2c | — |
 | IS-377 | The not-for-you page speaks in the game’s voice — “You have strayed from the path” — with a plain line beneath saying whose page it is | user | #659 lane 2c review | — |
+| IS-393 | Full-page stops — not found, a page that crashed, could not start, sign-in failed, a dead invitation, not for you — open with one line in the world's voice, then say plainly what happened, what is kept and the way out; inline field errors stay plain | public, user | #659 owner review 2026-09-20 (D65) | each stop; the plain banner beside it for comparison · also: PUB-7, PUB-2, PUB-3 |
 
 **Also shown or reached here** (18): IS-022 (WIKI-3), IS-047 (WIKI-7), IS-125 (WIKI-7), PR-067 (PREP-1), SE-032 (TABLE-4), SE-154 (SESS-4), SH-011 (PUB-7), SH-013 (PUB-7), SH-030 (PUB-7), SH-032 (PUB-1), TB-014 (TABLE-1), TB-023 (TABLE-1), TB-050 (TABLE-1), TB-051 (TABLE-1), TB-056 (TABLE-1), TB-065 (TABLE-1), TB-101 (TABLE-2), TB-104 (TABLE-2)
 
@@ -1549,6 +1621,7 @@ _Today:_ CampaignDetail Discord channel and test rows
 - **States to mock:** webhook untested vs. sent vs. failed-with-reason, busy "Sending…" (editing the URL clears any prior test result); channel-ID inline error "A channel ID is 17–20 digits and nothing else." vs. valid (shows Discord dev-mode copy instructions); channel test sent/failed, which also refreshes the campaign's stored delivery status; vote-notification mode Disabled/On each vote/When all voted; the EX-038 delivery-failure banner naming why (invalid format/not found/forbidden/not a text channel/can't post there), clearing itself on the next successful post.
 - **Opens:** nothing — all tests are inline.
 - **Watch for:** three separate entry points converge on this same channel-ID field (the first-run checklist, the failing-notifications banner's "Fix" button, and manual Edit) — a redesign should keep that convergence, not scatter Discord config across screens; the failing-notifications banner is deliberately shown to every member, not GM-only, since the payload holds no secrets and a player is owed the same answer.
+- **Decided (D67, 2026-09-20):** there is no instance-wide fallback webhook. A campaign with neither the bot nor a webhook of its own gets nothing on Discord, and this section says so rather than implying a default (`IS-395`).
 
 **Built today** (7)
 
@@ -1562,7 +1635,7 @@ _Today:_ CampaignDetail Discord channel and test rows
 | CA-061 | Vote-notification mode buttons: Disabled / On each vote / When all voted | GM | `CampaignDetail.jsx:2466-2478` |  |
 | EX-038 | Silent delivery-failure recording (no visible post, but changes what the campaign page shows) | GM (surfaces on CAMP-12) | `notifications.py:154-192, 396-567` | when a configured channel can't be reached, the bot records *why* (invalid ID format / channel not found / forbidden / not a text channel / can't post there) against the campaign rather than silently dropping every future notification; clears automatically on the next successful post \| NO FIT → surfaces as a banner on CAMP-12 (Settings: Discord); listed here because the wording a GM eventually sees is authored in the bot |
 
-**Also shown or reached here** (4): CA-008 (SH-8), CA-013 (CAMP-1), CA-060 (CAMP-9), CA-068 (CAMP-13)
+**Also shown or reached here** (5): CA-008 (SH-8), CA-013 (CAMP-1), CA-060 (CAMP-9), CA-068 (CAMP-13), IS-395 (ADMIN-2)
 
 <a id="camp-13"></a>
 ### CAMP-13 · Settings: Recording, retention & AI
@@ -1656,6 +1729,7 @@ _Today:_ ContentPacks (campaign scope)
 - **Opens:** the file picker; the admin-only disable-pack reason form ("Recorded in the audit log"); the remove confirm naming the record count.
 - **Watch for:** this component serves both instance and campaign scope from one codebase — campaign scope's "Default" visibility reads "(GM only)" (vs. instance's "(members)"), and campaign scope has no Starter Packs section at all.
 - **Decided (2026-09-17, lane 2b review):** a pack that declared no licence can be **given** one (`IS-315`). Today “No licence declared — nothing…can be exported” is a dead end, and it lands hardest on the pack a group wrote itself: house rules and homebrew arrive with no licence and are locked out of export, which is backwards, since it is the one pack they certainly hold the rights to. A licence the GM sets is marked as theirs rather than the file’s; a licence the file declared stays read-only.
+- **Decided (D64, 2026-09-20):** the licence line and notice on each pack are for members; nothing about the packs a campaign uses appears on a public page (`IS-392`).
 
 **Built today** (26)
 
@@ -1698,7 +1772,7 @@ _Today:_ ContentPacks (campaign scope)
 | IS-184 | Campaign-scope pack is GM-only-visible by default, and wins over an instance pack on a name clash | GM | #553 | — |
 | IS-315 | Give a pack a licence after it is loaded, when it did not declare one. Content a group wrote itself — house rules, a homebrew bestiary — arrives with no licence and is therefore locked out of export, which is backwards: it is the one pack they certainly hold the rights to | GM (campaign) / admin (instance) | #659 lane 2b review; today `export_service.decide()` withholds anything whose record or pack licence is not `redistributable`, and nothing can add one afterwards | no licence (the export block, with the way out); a licence the GM set, marked as theirs rather than the file's; a licence the file declared, which is not editable · also: ADMIN-11 |
 
-**Also shown or reached here** (3): AD-149 (ADMIN-11), AD-150 (ADMIN-11), IS-185 (ADMIN-11)
+**Also shown or reached here** (4): AD-149 (ADMIN-11), AD-150 (ADMIN-11), IS-185 (ADMIN-11), IS-392 (WIKI-15)
 
 <a id="camp-16"></a>
 ### CAMP-16 · Settings: Foundry
@@ -3556,6 +3630,7 @@ _Today:_ rules and reference entries (#553)
 - **Opens:** nothing yet.
 - **Watch for:** this is flagged as the single largest "built the pipe, not the tap" gap in the whole sweep — a GM can already import and manage whole rulebook packs but can't search or browse inside one anywhere in the app; "Ask the rules" (IS-189) is an explicitly later, unscoped phase — don't design it alongside the search/browse work.
 - **Also settled (lane 6d, 2026-09-19):** the rules are a chapter of the wiki with their own search, and every hit is tagged as rules so it never passes for the story. With no content pack loaded, the page says where a GM loads one. "Ask the rules" (`IS-189`) stays out.
+- **Decided (D64, 2026-09-20):** the licence line at the foot of the chapter (`IS-178`) is where a pack's required attribution is shown to the people who read the content, and the only place outside Settings (`IS-392`).
 
 **Built on the server, no screen yet** (2)
 
@@ -3564,7 +3639,7 @@ _Today:_ rules and reference entries (#553)
 | API-008 | Search a game system's imported reference content (feats/spells/monsters/etc. from content packs) by text, kind, level range (`GET /api/game-systems/{system_key}/reference`) | user (member if `campaign_id` given, for visibility) | `content_packs.py:553`; content packs can be imported and managed (matched, see appendix) but nothing ever searches or browses what's inside one | also: PREP-2 |
 | API-009 | Read one reference entry in full (stats, body, licence) (`GET /api/reference/{entry_id}`) | user | `content_packs.py:586`; same gap as API-008 — imported content is write-only from the UI's perspective | also: PREP-2 |
 
-**Planned** (8)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3576,6 +3651,7 @@ _Today:_ rules and reference entries (#553)
 | IS-176 | A rules hit renders as a rule/condition/action, with its source cited | member | #553 | — |
 | IS-178 | Licence attribution shown alongside rules content | member | #553 | — |
 | IS-189 | "Ask the rules" box answering with citations from retrieved text (speculative — later phase, not yet scoped) | GM | #553 (phase 3/4) | — · also: PREP-2 |
+| IS-392 | Each pack's required attribution appears where the content is read, to members only: at the foot of the rules chapter and in the campaign's Content packs settings — never on a public page | member, GM | #659 owner review 2026-09-20 (D64) | — · also: CAMP-15 |
 
 **Also shown or reached here** (4): IS-035 (WIKI-3), IS-065 (WIKI-1), IS-123 (WIKI-3), IS-134 (WIKI-3)
 
@@ -3659,6 +3735,8 @@ _Today:_ Admin Users tab
 - **Watch for:** deleting a user who owns a campaign is blocked outright — the modal just tells the admin to run `PUT /api/admin/campaigns/{id}/owner` by hand; there's no button for it here (see ledger-AD notes).
 - **Decided (D56, 2026-09-18):** this surface gains the instance setting for **who a GM’s name search can find** — anyone on this server, or only people they have played with. `IS-382`.
 - **Proposed (lane 7, 2026-09-19), for the owner's review:** Admin is a place in Home's Contents that opens into its sections (D21's shape), with an index saying how each stands; the ten tabs go. A non-administrator who opens it is told so (`IS-377`) rather than sent away. Making someone an administrator asks and says what they will be able to do; taking it away is undone (D12). Deleting an account that owns a campaign sends the administrator to hand each campaign on, from Campaigns, instead of to the API.
+- **Reviewed (2026-09-20):** the table's padding was too tight — cells had no left padding, rows too little height, and the narrow stills wrapped the expander away from the name; fixed.
+- **Proposed (2026-09-20), for the owner's review — recommended yes:** one account **owns the server**: the first administrator from setup. Nobody can remove it as an administrator or delete it while it owns the server, itself included, and only it can hand the server on, to another administrator, by an offer they accept (`IS-397`). Why: a server can never be left with no administrator, and rightsholder notices, the contact address and, on the hosted service, billing need one accountable account.
 
 **Built today** (17)
 
@@ -3682,6 +3760,12 @@ _Today:_ Admin Users tab
 | AD-016 | Delete-user modal Cancel button | admin | `Admin.jsx:2492-2499` |  |
 | AD-017 | Delete-user modal busy state "Deleting…" on the confirm button | admin | `Admin.jsx:2500-2507` |  |
 
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-397 | Proposed: one account owns the server — the first administrator from setup — and cannot be removed as an administrator or deleted while it does; it hands the server on to another administrator deliberately, as a campaign is handed on (offer and accept) | admin | #659 owner review 2026-09-20 (open question, recommended) | the owner's own row; another administrator's view of it; handing the server on · also: ADMIN-15, PUB-8 |
+
 **Also shown or reached here** (1): IS-382 (CAMP-8)
 
 <a id="admin-2"></a>
@@ -3697,6 +3781,7 @@ _Today:_ new UI (#437; backend shipped)
 - **Opens:** nothing today; presumably an owner-reassignment action once built.
 - **Watch for:** this is the sweep's own worked example of a fully-shipped backend (`GET /api/admin/campaigns`) with zero UI — reassigning a disappeared owner today means an admin manually calling `PUT /api/admin/campaigns/{id}/owner`.
 - **Proposed (lane 7, 2026-09-19), for the owner's review:** a Campaigns section: every campaign's owner, GMs, size, Discord and anything it keeps longer than the instance, metadata only. An owner who has gone is replaced from here without an offer (`API-015`), by choosing another member.
+- **Decided (D67, 2026-09-20):** a campaign with no channel of its own is listed as **None**, and nothing is posted for it anywhere — there is no instance-wide fallback (`IS-395`).
 
 **Built on the server, no screen yet** (2)
 
@@ -3705,7 +3790,7 @@ _Today:_ new UI (#437; backend shipped)
 | API-014 | Every campaign on the instance regardless of the admin's own membership: owner, GMs, member/session counts, Discord wiring, retention overrides, archived/deleted state (`GET /api/admin/campaigns`) | admin | `admin.py:890`. This is the example named in the sweep brief — confirmed still true; `ADMIN-2` in `SKELETON.md` already notes "backend shipped" |  |
 | API-015 | Reassign a campaign's owner without an offer — the only recovery when an owner has disappeared (`PUT /api/admin/campaigns/{id}/owner`) | admin | `admin.py:1009`. The *only* place this is surfaced today is a sentence of plain text in the admin user-delete confirmation dialog telling the operator to call it by hand: `pages/Admin.jsx:2486` — "…an admin can reassign it with PUT /api/admin/campaigns/{id}/owner" | also: CAMP-11 |
 
-**Planned** (4)
+**Planned** (5)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3713,6 +3798,7 @@ _Today:_ new UI (#437; backend shipped)
 | IS-248 | Metadata only — no drill-through into campaign content | admin | #437 | explicit limitation, written down |
 | IS-249 | Campaigns with more than one GM visibly distinguished | admin | #437 | — |
 | IS-250 | Discord delivery-failing indicator per campaign | admin | #437 | untested reads as false |
+| IS-395 | A campaign with no channel of its own gets nothing on Discord — there is no instance-wide fallback — and Admin's Campaigns lists it as None | GM, admin | #659 owner review 2026-09-20 (D67) | — · also: CAMP-12 |
 
 **Also shown or reached here** (1): AD-014 (ADMIN-1)
 
@@ -3728,7 +3814,7 @@ _Today:_ Admin Notification Settings tab
 - **States to mock:** loading; error (red) and success (green) banners on save/test; SMTP unconfigured vs. configured (password field never pre-filled, "leave blank to keep current" hint); "Send test email" hidden until SMTP is configured, busy "Sending…"; save busy "Saving…".
 - **Opens:** nothing — a single inline settings form.
 - **Watch for:** the global webhook URL here is only a fallback for campaigns that haven't set their own Discord webhook — it's easy to mistake for the primary path.
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** Notification Settings becomes **Email**: the fallback Discord webhook moves beside the bot, where it is read together with it. The test sends with what is typed, saved or not.
+- **Decided (D67, 2026-09-20):** Notification Settings becomes **Email**. The fallback Discord webhook (`AD-020`) goes altogether rather than moving beside the bot: an instance-wide setting never posts to any channel, and a campaign with no channel of its own gets nothing on Discord (`IS-395`). The test sends with what is typed, saved or not.
 
 **Built today** (12)
 
@@ -3736,7 +3822,7 @@ _Today:_ Admin Notification Settings tab
 |---|---|---|---|---|
 | AD-018 | Notification Settings loading state "Loading settings…" | admin | `Admin.jsx:162` |  |
 | AD-019 | Notification Settings error (red) / success (green) banners on save and test | admin | `Admin.jsx:166-175` |  |
-| AD-020 | Global Discord Webhook URL field — fallback for campaigns without their own webhook | admin | `Admin.jsx:178-189` |  |
+| AD-020 | Global Discord Webhook URL field — fallback for campaigns without their own webhook | admin | `Admin.jsx:178-189` | **placement:** Decided (D67, 2026-09-20): gone. An instance-wide setting never posts to any channel; a campaign with no channel of its own gets nothing on Discord (IS-395). |
 | AD-021 | SMTP "Configured" badge | admin | `Admin.jsx:193-199` |  |
 | AD-022 | SMTP Host field | admin | `Admin.jsx:204-211` |  |
 | AD-023 | SMTP Port field (default 587) | admin | `Admin.jsx:213-220` |  |
@@ -3759,7 +3845,7 @@ _Today:_ Admin Bot Settings tab, AdminHardwareProfile, AdminAiUsage
 - **States to mock:** the capability panel (loading, error, populated with per-gap severity colours, or "no gaps"); hardware preflight unmeasured vs. measured (profile class, per-figure "not yet measured"/"probe failed", thinking-budget re-measure notes, CPU-under-GPU-timeout hint); usage panel loading/error/empty/populated (by month, by campaign, recent runs with failures in red); the bot key never-generated vs. just-generated (shown once) vs. regenerate confirm; bot-URL connection check (connected/unreachable, auto-checked on load) and test-notification send success/fail; Whisper/LLM unconfigured vs. configured (secret fields never pre-filled), auto-detected vs. explicit provider, and their test-connection results (only available once already configured); VAD fields shown only when trimming is enabled.
 - **Opens:** nothing — one very long scrolling form; a `confirm()` on regenerating the bot key.
 - **Watch for:** provider auto-detection is a heuristic hostname match that can silently misfire; test-connection only appears once a provider is already saved, so there's no way to test before committing; the "campaigns bring their own AI" toggle here is the sole instance-wide gate on a feature otherwise configured per-campaign (CAMP-13) — keep the two visibly linked. This whole tab is flagged as a strong candidate for the redesign's sectioned-Settings treatment rather than one flat form.
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** Bot Settings splits in three: **AI models** (what they can do, the two models, the summary mode with the wiki pipeline's, campaigns' own models), **AI usage & speed** (the measurement and the usage report), and **Discord** (the bot, its key and token, a test message, and the fallback webhook). Every Test works on what is typed, saved or not. Instance health stays its own section.
+- **Decided (D67, 2026-09-20), amending lane 7's proposal:** Bot Settings splits in three — **AI models**, **AI usage & speed**, and **Discord** — but the Discord section holds only the bot: where it runs, its token, its key, and a check that reads who the bot signs in to Discord as and how many servers it is in, without posting anywhere (`IS-394`). The test message to a typed channel (`AD-054`, `AD-055`) and the fallback webhook go: instance-wide Discord never posts, and each campaign's test lives with its own channel (CAMP-12). Every other Test works on what is typed, saved or not. Instance health stays its own section.
 
 **Built today** (47)
 
@@ -3789,8 +3875,8 @@ _Today:_ Admin Bot Settings tab, AdminHardwareProfile, AdminAiUsage
 | AD-051 | Bot URL field, with inline explanation of bot-vs-webhook notification routing | admin | `Admin.jsx:662-677` |  |
 | AD-052 | "Check connection" button, disabled with no URL entered | admin | `Admin.jsx:504-515, 679-706` | busy "Checking…"; "Connected" (green dot + latency ms) or "Unreachable" (red dot + error) |
 | AD-053 | Connection auto-checked on page load when a Bot URL is already configured | admin | `Admin.jsx:552-557` |  |
-| AD-054 | "Send test notification": Discord Server ID + Channel ID fields, "Send test message" button | admin | `Admin.jsx:517-528, 707-738` | disabled until both ids and the Bot URL are set; busy "Sending…" |
-| AD-055 | Test-notification result: "Message sent successfully" or "Failed — <error>" | admin | `Admin.jsx:739-756` |  |
+| AD-054 | "Send test notification": Discord Server ID + Channel ID fields, "Send test message" button | admin | `Admin.jsx:517-528, 707-738` | disabled until both ids and the Bot URL are set; busy "Sending…" · **placement:** Decided (D67, 2026-09-20): replaced by a check that reads the bot's identity from Discord without posting (IS-394); a campaign tests its own channel (CA-055). |
+| AD-055 | Test-notification result: "Message sent successfully" or "Failed — <error>" | admin | `Admin.jsx:739-756` | **placement:** Decided (D67, 2026-09-20): replaced with AD-054 by the identity check (IS-394). |
 | AD-056 | Discord Bot Token field (password), "Configured" badge, placeholder differs once set | admin | `Admin.jsx:760-777` |  |
 | AD-057 | Whisper section "Configured" badge | admin | `Admin.jsx:781-789` |  |
 | AD-058 | Whisper Endpoint URL field | admin | `Admin.jsx:790-799` |  |
@@ -3819,6 +3905,12 @@ _Today:_ Admin Bot Settings tab, AdminHardwareProfile, AdminAiUsage
 |---|---|---|---|---|
 | API-012 | Read the summarisation pipeline mode (`beats` verified-events vs. legacy `prose`) and what each costs (`GET /api/admin/settings/summarisation`) | admin | `admin.py:620` |  |
 | API-013 | Set the summarisation mode — the one-release rollback lever for the verified-beats pipeline (`PUT /api/admin/settings/summarisation`) | admin | `admin.py:642` |  |
+
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-394 | Instance-wide Discord never posts: Admin checks the bot by reading who it signs in to Discord as and how many servers it is in, and posts to no channel | admin | #659 owner review 2026-09-20 (D67) | signed in, in n servers; the token was refused; not answering |
 
 **Also shown or reached here** (3): API-010 (ADMIN-14), API-011 (ADMIN-14), SE-065 (SESS-3)
 
@@ -3894,6 +3986,7 @@ _Today:_ Admin tab
 - **Opens:** a `confirm()` dialog on "Run backup now."
 - **Watch for:** whether map images are actually included in backups is an open, unverified item (#593/IS-081) — don't let a mockup imply it's already covered.
 - **Proposed (lane 7, 2026-09-19), for the owner's review:** Back up now does not ask: a backup loses nothing (D12).
+- **Checked (2026-09-20):** `IS-081` is answered. The scheduled backup is the database and, when switched on, the audio volume; uploaded images (`media_root` — maps, portraits, handouts) are not in it, and OPERATIONS.md documents a manual tar of the media volume. The page says so plainly; including the media volume in the backup is proposed (`IS-396`).
 
 **Built today** (10)
 
@@ -3910,11 +4003,12 @@ _Today:_ Admin tab
 | AD-097 | Backup "Save Settings" submit | admin | `Admin.jsx:1578-1598, 1737-1744` | busy "Saving…" |
 | AD-098 | Recent Backup Runs table: Started, Status badge (Pending/Success/Failed + error message), Size, Destination | admin | `Admin.jsx:1539-1543, 1749-1789` | empty "No backup runs recorded yet." |
 
-**Planned** (1)
+**Planned** (2)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-081 | Map images included in backups | admin | #593 | open item: confirm media volume is covered |
+| IS-396 | Uploaded images — maps, portraits, handouts — are not in the scheduled backup today (IS-081, checked: the backup is the database and the audio volume; OPERATIONS.md documents a manual tar of the media volume). The Backup page says so; including the media volume is a proposed server change | admin | #659 owner review 2026-09-20 (IS-081 checked) | not included, said plainly (today); included |
 
 <a id="admin-8"></a>
 ### ADMIN-8 · Wiki pipeline
@@ -4000,6 +4094,7 @@ _Today:_ Admin tab (#553)
 - **States to mock:** pack list loading/error-with-retry/empty; a pack row's status (Active, Importing with a live elapsed timer, Failed with a status-detail message, Disabled); the licence line present vs. "No licence declared — nothing can be exported"; import form with source = file vs. URL; the server-fetched affirmation checkbox, including its "wording changed since you loaded this" re-arm on a 422; import outcome as an immediate result with warnings vs. a queued background import; the Starter Packs list (instance-only) empty/error/populated, gated by its own separate affirmation; a Remove confirm naming the record count.
 - **Opens:** an inline "Disable" reason form; the import form itself (inline, not modal); `confirm()` on Remove.
 - **Watch for:** Enable/Disable stays admin-only even at campaign scope, deliberately, because disabling is the host's response to a rightsholder notice; there is no notices inbox, history view, or public licences page anywhere — this free-text Disable reason is the entire mechanism (see PUB-6, ADMIN-13); a large import runs in the background and self-polls, easy to lose if a mockup only shows the synchronous case.
+- **Decided (D64, 2026-09-20):** what a server has loaded is never listed publicly. Each pack's licence and required notice stay here and in the campaign's Content packs (CAMP-15), and the notice appears at the foot of the rules chapter (WIKI-15), to members only (`IS-392`).
 
 **Built today** (30)
 
@@ -4011,7 +4106,7 @@ _Today:_ Admin tab (#553)
 | AD-105 | Pack row status badge: Active / Importing / Failed / Disabled | admin | `ContentPacks.jsx:75-87, 521` |  |
 | AD-106 | Pack row status-detail message (red for failed, amber otherwise) | admin | `ContentPacks.jsx:524-530` |  |
 | AD-107 | Importing pack shows a live elapsed timer ("Importing for Xm · a large pack is read in the background"), auto-polled every 3s until active/failed | admin | `ContentPacks.jsx:301-329, 532-538` |  |
-| AD-108 | Licence line: licence name, external "terms" link, collapsible "Notice" disclosure with the full attribution text a licence requires | admin | `ContentPacks.jsx:127-167, 540` | "No licence declared — nothing in this pack can be exported." when absent · also: PUB-6 |
+| AD-108 | Licence line: licence name, external "terms" link, collapsible "Notice" disclosure with the full attribution text a licence requires | admin | `ContentPacks.jsx:127-167, 540` | "No licence declared — nothing in this pack can be exported." when absent · **placement:** Decided (D64, 2026-09-20): nothing about the packs a server loaded appears on a public page. The licence and its notice stay with the pack, for members. |
 | AD-109 | "Imported by <name>, <date>" line (or just "Imported <date>" when the importer can't be resolved) | admin | `ContentPacks.jsx:542-545` |  |
 | AD-110 | Admin: "Enable" action on a disabled pack | admin | `ContentPacks.jsx:548-557` | busy "Working…" |
 | AD-111 | Admin: "Disable" action opens an inline reason form; reason is required and explicitly noted as recorded in the audit log | admin | `ContentPacks.jsx:558-570, 588-621` | placeholder "Notice received from the rightsholder"; Disable pack / Cancel buttons · also: PUB-6 |
@@ -4032,8 +4127,8 @@ _Today:_ Admin tab (#553)
 | AD-126 | "Starter packs" section (instance scope only): explains these ship separately from the image under a redistribution-permitting licence | admin | `ContentPacks.jsx:797-812` | empty "No starter packs are available yet."; load error |
 | AD-127 | Starter pack list: name, system key, licence name, description, "Add" button per starter | admin | `ContentPacks.jsx:824-852` | disabled until the (separate) starter affirmation is checked; busy "Adding…" |
 | AD-128 | Starter import shares the same affirmation-changed / outcome / error handling as the main import form, with its own affirmed-state and error state | admin | `ContentPacks.jsx:399-427, 813-823` |  |
-| AD-149 | Per-pack licence name + external "terms" link, shown wherever a pack is listed, at either scope | admin, GM | `ContentPacks.jsx:134-167` | also: CAMP-15, PUB-6 |
-| AD-150 | Required attribution notice text, shown behind a per-pack "Notice" disclosure | admin, GM | `ContentPacks.jsx:159-164` | also: CAMP-15, PUB-6 |
+| AD-149 | Per-pack licence name + external "terms" link, shown wherever a pack is listed, at either scope | admin, GM | `ContentPacks.jsx:134-167` | also: CAMP-15 · **placement:** Decided (D64, 2026-09-20): nothing about the packs a server loaded appears on a public page. The licence and its notice stay with the pack, for members. |
+| AD-150 | Required attribution notice text, shown behind a per-pack "Notice" disclosure | admin, GM | `ContentPacks.jsx:159-164` | also: CAMP-15 · **placement:** Decided (D64, 2026-09-20): nothing about the packs a server loaded appears on a public page. The licence and its notice stay with the pack, for members. |
 | CA-121 | Starter packs section is never rendered in campaign scope (instance-only) | GM | `ContentPacks.jsx:216,798` (`!isCampaign` guard) | absence noted so a mockup doesn't accidentally add it to the campaign page |
 
 **Planned** (4)
@@ -4109,6 +4204,29 @@ _Today:_ backend only: secrets health, AI queue
 | API-010 | Live per-provider concurrency snapshot: in-use/waiting slots and estimated wait, to tell "stuck" from "just busy" during a burst (`GET /api/admin/ai/queue`) | admin | `admin.py:256` | also: ADMIN-4 · **placement:** New surface: instance health. |
 | API-011 | Which encrypted settings (bot token, Whisper/LLM keys, SMTP password, etc.) are readable at rest vs. undecryptable — catches a restore onto a host with a different `SECRET_KEY` (`GET /api/admin/settings/secrets-health`) | admin | `admin.py:294` | also: ADMIN-4 · **placement:** New surface: instance health. |
 
+<a id="admin-15"></a>
+### ADMIN-15 · About this server
+
+_Today:_ new (D63)
+
+- **Who:** instance admins; the server-owner controls only its owner (proposed, IS-397).
+- **Devices:** desktop mostly; phone reachable.
+- **Reached from:** Admin's index, first group; the front door's numbers switch and the privacy page's words point here.
+- **In Design A:** not drawn; decided by the owner on 2026-09-20 (D63).
+- **States to mock:** a fresh server's defaults (name from setup, no contact, the standard privacy text, numbers on); saved; not saved; the privacy policy with the administrator's words; the owner's row (proposed).
+- **Opens:** Hand the server on… (proposed); the administrator's guide, in the project's wiki, in a new tab.
+- **Watch for:** the contact address is shown on public pages, so a blank one must show as "not set" rather than as an empty link. The privacy policy's retention lines are not edited here; they follow Recording & retention (ADMIN-5).
+- **Decided (D63, 2026-09-20):** the server's name, who runs it and how to reach them, the privacy policy's own words, whether the front door shows the numbers, and where the administrator's guide lives.
+
+**Planned** (2)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-389 | About this server: the server's name, who runs it and how to reach them, the privacy policy's own words, and whether the front door shows this server's numbers | admin | #659 owner review 2026-09-20 (D63) | a fresh server's defaults; saved; not saved |
+| IS-390 | The server administrator's guide is not in the app: it lives in the project's docs and wiki. Admin's index and About this server link to it, and Help says where it is | admin | #659 owner review 2026-09-20 (D63) | — · also: PUB-5 |
+
+**Also shown or reached here** (4): IS-385 (PUB-11), IS-387 (PUB-12), IS-388 (PUB-12), IS-397 (ADMIN-1)
+
 ## EXT — outside the web app (listed so nothing is forgotten)
 
 <a id="ext-1"></a>
@@ -4123,7 +4241,7 @@ _Today:_ bot cogs
 - **States to mock:** per-command reply variants — not-in-server / not-linked / invalid-id / API-error text, ephemeral vs. public embed replies, `/link`'s DM-then-poll flow (linked / conflict / expired / DMs-closed), `/record`'s denied-vs-unreachable-backend split and its "bot restarted, audio is safe" recovery message.
 - **Opens:** nothing in-app; `/link` DMs a URL that lands on PUB-9 if it's expired or already linked elsewhere.
 - **Watch for:** the `/record start` autocomplete is the only way a GM gets a session ID into the command — losing it re-breaks #393; `/record stop`'s ephemeral GM reply is not a duplicate confirmation, just Discord's required interaction ack — the real announcement is the public post (EXT-2).
-- **Proposed (lane 8, 2026-09-19), for the owner's review:** a reply only the asker needs stays private; anything the table should see is posted. Every refusal says what to do next in words, and the three ways a command can fail — not a campaign server, no such session, Quest Board unreachable — read differently, because they are different.
+- **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** a reply only the asker needs stays private; anything the table should see is posted. Every refusal says what to do next in words, and the three ways a command can fail — not a campaign server, no such session, Quest Board unreachable — read differently, because they are different.
 
 **Built today** (13)
 
@@ -4164,7 +4282,7 @@ _Today:_ bot notifications
 - **States to mock:** the session-lifecycle sequence (proposed poll, slate changed, confirmed, reminder, vote reminder, cancelled, completed, at-risk); the recording outcome set (no audio captured, nobody spoke, already has a transcript, backend unreachable, unhandled error, success) plus the three-way restart-interruption notice; recording-about-to-be-deleted; a shelf card reveal (player-safe text only); summary ready (with feedback reactions) vs. summarisation failed vs. summary approved; the connectivity test; vote-tally update (rich embed vs. its plain-text webhook fallback).
 - **Opens:** nothing — no interactive controls beyond the reactions covered in EXT-3.
 - **Watch for:** the "Open in Quest Board" link is entirely absent (not shown broken) on any instance without a public URL configured; the webhook/plain-text fallback path only appears for campaigns with no bot connected at all — don't mix the two paths into one mockup; deletion warnings reach Discord only if the campaign has bot routing configured, otherwise the sole warning is the in-app countdown.
-- **Proposed (lane 8, 2026-09-19), for the owner's review:** one shape for every post: a coloured edge for its kind, the kind first in the title, the facts as fields, one link back, and the link left out entirely where the server has no public address. A post meant for the GM (at risk, a failed summary, audio about to go) arrives by direct message where the GM has linked Discord, and in the channel only where they have not.
+- **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** one shape for every post: a coloured edge for its kind, the kind first in the title, the facts as fields, one link back, and the link left out entirely where the server has no public address. A post meant for the GM (at risk, a failed summary, audio about to go) arrives by direct message where the GM has linked Discord, and in the channel only where they have not.
 
 **Built today** (20)
 
@@ -4205,7 +4323,7 @@ _Today:_ bot voting cog
 - **States to mock:** adding a reaction (self-deleting confirmation mention); removing a reaction meaning **no**, not "withdraw," on a slot vote; a closed poll (409 — the reaction is stripped back off and a message explains why); an expired/lost poll mapping (30-day TTL or bot restart); not-linked prompt; failure fallback (self-deleting error text, or a ❗ reaction as a last resort).
 - **Opens:** nothing — no menus, just reactions and self-deleting text replies.
 - **Watch for:** removing a reaction means "no," not "undo" — easy to invert in a redesign; these acknowledgements are real, briefly-visible channel messages that self-delete on a timer, not private ephemeral replies — mock them as a transient channel banner, not a toast; "maybe" has no Discord representation at all today.
-- **Proposed (lane 8, 2026-09-19), for the owner's review:** a ❔ reaction for "maybe" on a confirmed session, which Discord has no way to say today, and a footer on every post saying what its reactions mean — since taking a reaction off a time means "no", not "undo".
+- **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** a ❔ reaction for "maybe" on a confirmed session, which Discord has no way to say today, and a footer on every post saying what its reactions mean — since taking a reaction off a time means "no", not "undo".
 
 **Built today** (3)
 
@@ -4229,7 +4347,7 @@ _Today:_ account linking, errors, #121 /concern, #122, #655
 - **States to mock:** the link DM (URL, "expires in 10 minutes") and its resolution (linked / conflict / expired), including the self-deleting @mention fallback when DMs are closed; planned: DM as a delivery option in notification settings, and a `/concern` DM flow.
 - **Opens:** nothing in-app; a stale or already-used link DM opens PUB-9's browser pages.
 - **Watch for:** when a user's DMs are closed, `/link`'s resolution falls back to a visible, self-deleting @mention in the channel rather than failing silently — worth keeping in any mockup of the linking flow.
-- **Proposed (lane 8, 2026-09-19), for the owner's review:** the planned uses are drawn as direct messages in the same voice as the channel posts: a notification for whoever chose Discord (`IS-167`), a private concern to the GM (`IS-211`), and the star-and-wish after a session (`IS-213`).
+- **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** the planned uses are drawn as direct messages in the same voice as the channel posts: a notification for whoever chose Discord (`IS-167`), a private concern to the GM (`IS-211`), and the star-and-wish after a session (`IS-213`).
 
 **Planned** (2)
 
@@ -4252,7 +4370,7 @@ _Today:_ recap email, calendar invites, #655 alerts, #11 digest
 - **States to mock:** recap email sent vs. silently skipped (campaign has it off, is archived, SMTP unset, or nobody opted in), with partial-failure tolerance; the no-bot confirm/reminder fallback emails; the calendar-invite email (REQUEST on confirm/reschedule, CANCEL on cancel) with an inline iMIP part plus an `.ics` attachment; test email success vs. raising outright when SMTP isn't configured at all.
 - **Opens:** nothing in-app; a calendar-invite email renders Accept/Decline UI inside the recipient's own mail client.
 - **Watch for:** recap and calendar-invite are two independent opt-ins, both unsubscribed only via a footer sentence in the email itself — no one-click unsubscribe link exists today, worth flagging if that's wanted; this whole path is a fallback most active (bot-connected) campaigns never see.
-- **Proposed (lane 8, 2026-09-19), for the owner's review:** every email ends with why it arrived and a one-click way to stop it, where today there is only a sentence naming a setting. Times are the reader's own, from their profile (D17).
+- **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** every email ends with why it arrived and a one-click way to stop it, where today there is only a sentence naming a setting. Times are the reader's own, from their profile (D17).
 
 **Built today** (5)
 
@@ -4282,7 +4400,7 @@ _Today:_ webcal feed, .ics
 - **States to mock:** per-session .ics available once a time is scheduled (any status, including a cancelled session carrying `STATUS:CANCELLED`) vs. a 400 with no scheduled time yet; the personal feed covering confirmed/in-progress/completed/cancelled sessions from the last 90 days forward across every campaign (proposed sessions excluded); an unknown/revoked token.
 - **Opens:** nothing — the calendar client itself renders the feed/file.
 - **Watch for:** an unknown or revoked token deliberately returns a bare 404, not 403, so it can't be used to fingerprint which tokens are valid — preserve that if this endpoint changes.
-- **Proposed (lane 8, 2026-09-19), for the owner's review:** a cancelled session stays in the calendar marked cancelled rather than vanishing, and a revoked feed's address keeps answering a bare "not found".
+- **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** a cancelled session stays in the calendar marked cancelled rather than vanishing, and a revoked feed's address keeps answering a bare "not found".
 
 **Built today** (2)
 
@@ -4306,7 +4424,7 @@ _Today:_ manifest, install, update, push (#655 later)
 - **Opens:** nothing.
 - **Watch for:** there is no "update available" prompt today — a new version activates and reloads with zero user-visible choice, so a redesign wanting one is new work, not a re-skin; likewise there's no custom install-prompt UI to redesign, only the browser's native one.
 - **Decided (D13, 2026-09-15):** a quiet "Updated — reload" notice when a new version is ready; installation stays with the browser.
-- **Proposed (lane 8, 2026-09-19), for the owner's review:** offline, the app opens and says so, and anything it would have fetched says it cannot be shown rather than showing something old; D13's quiet "updated — reload" notice waits rather than reloading.
+- **Decided (lane 8 review, 2026-09-20; proposed 2026-09-19):** offline, the app opens and says so, and anything it would have fetched says it cannot be shown rather than showing something old; D13's quiet "updated — reload" notice waits rather than reloading.
 
 **Built today** (6)
 
@@ -4546,12 +4664,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 383 | 383 |
+| IS | 397 | 397 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1652** | **1652** |
+| **Total** | **1666** | **1666** |
 
 Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.

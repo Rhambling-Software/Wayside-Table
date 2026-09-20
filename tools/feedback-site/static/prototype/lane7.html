@@ -117,11 +117,13 @@
 .setnav__st { display: block; font-size: var(--step--1); color: var(--ink-faint); }
 .tscroll { overflow-x: auto; }
 .atbl { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
-.atbl th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 0 var(--sp-3) var(--sp-2) 0; white-space: nowrap; border-bottom: 1px solid var(--rule); }
-.atbl td { padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-top: 1px solid var(--rule); vertical-align: top; }
+.atbl th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 0 var(--sp-3) var(--sp-2) var(--sp-2); white-space: nowrap; border-bottom: 1px solid var(--rule); }
+.atbl td { padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-2); border-top: 1px solid var(--rule); vertical-align: top; }
+.atbl__name { white-space: nowrap; }
+.atbl__name .chip { margin-left: var(--sp-1); vertical-align: middle; }
 .atbl tr.is-open > td { background: var(--paper-sunk); }
 .atbl tr.is-dim > td { color: var(--ink-soft); }
-.atbl .atbl__sub > td { background: var(--paper-sunk); padding: var(--sp-2) var(--sp-3) var(--sp-3) calc(var(--sp-3) + 1.1em); border-top: 0; }
+.atbl .atbl__sub > td { background: var(--paper-sunk); padding: var(--sp-2) var(--sp-3) var(--sp-3) calc(var(--sp-2) + 1.4em); border-top: 0; }
 .atbl--inner { background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-2); }
 .atbl--inner th, .atbl--inner td { padding-left: var(--sp-3); }
 .atbl__sub2 { display: block; font-size: var(--step--1); color: var(--ink-faint); font-weight: 400; }
@@ -175,13 +177,15 @@
 
   <p class="intro">The server itself, as its administrator sees it: <b>accounts</b>, <b>campaigns</b>, <b>retention and
     recordings</b>, <b>backups</b>, <b>content packs and notices</b>, <b>the AI models</b>, <b>Discord and email</b>,
-    <b>its health</b> and <b>the audit log</b>. Fourteen surfaces and 179 placements; Design A drew none of them. Today
-    they are ten tabs on one page, and four of the fourteen have a server behind them and no screen at all.</p>
+    <b>its health</b> and <b>the audit log</b> &mdash; and, since the owner&rsquo;s review, <b>what the public pages say
+    about this server</b>. Fifteen surfaces and 189 placements; Design A drew none of them. Today they are ten tabs on one
+    page, four of them have a server behind them and no screen at all, and one is new.</p>
   <p class="intro">Dana runs this server as well as <i>The Amberwake Accord</i>, so she is its administrator. Tomás,
     who owns <i>Hollow &amp; Ash</i>, is the other.</p>
 
   <nav class="jump" aria-label="Sections">
     <a href="#nav">Admin, and getting there</a>
+    <a href="#about">ADMIN-15 About this server</a>
     <a href="#users">ADMIN-1 Users</a>
     <a href="#camps">ADMIN-2 Campaigns</a>
     <a href="#rec">ADMIN-5/6 Recording &amp; retention</a>
@@ -190,13 +194,13 @@
     <a href="#notices">ADMIN-13 Content notices</a>
     <a href="#ai">ADMIN-4/8 AI models</a>
     <a href="#usage">ADMIN-4 AI usage &amp; speed</a>
-    <a href="#discord">ADMIN-4/3 Discord</a>
+    <a href="#discord">ADMIN-4 Discord</a>
     <a href="#email">ADMIN-3 Email</a>
     <a href="#health">ADMIN-14 Instance health</a>
     <a href="#audit">ADMIN-10 Audit log</a>
     <a href="#import">ADMIN-9 Import a campaign</a>
     <a href="#plans">ADMIN-12 Plans</a>
-    <a href="#open">Proposed, and settled</a>
+    <a href="#open">Reviewed, settled, and still open</a>
   </nav>
 
   <div class="bar">
@@ -214,9 +218,23 @@
   <main data-lane></main>
 
   <section class="screen" id="open">
-    <div class="screen__head"><h2>Proposed, and settled</h2></div>
+    <div class="screen__head"><h2>Reviewed, settled, and still open</h2></div>
 
-    <h3>Settled before drawing</h3>
+    <h3>The owner&rsquo;s review, 20 September</h3>
+    <ul class="prose">
+      <li><b>D63 &mdash; About this server</b> is new: the name, who runs it and how to reach them, the privacy policy&rsquo;s
+        own words, and the front door&rsquo;s numbers switch. The administrator&rsquo;s guide is a link to the
+        project&rsquo;s wiki, not a page here. ADMIN-15.</li>
+      <li><b>D67 &mdash; instance-wide Discord never posts.</b> The Discord section is the bot alone; the fallback webhook
+        and the test message are gone, and a campaign with no channel gets nothing. What replaces the test asks Discord
+        who the token belongs to.</li>
+      <li><b>Users&rsquo; padding</b> was too tight: no left padding in the cells, too little height in the rows, and the
+        narrow stills wrapped the expander away from the name. Fixed.</li>
+      <li><b><code>IS-081</code> is checked</b>, not open: uploaded images are not in the scheduled backup, and Backup says
+        so. Putting the media volume in is proposed (<code>IS-396</code>).</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Settled before drawing</h3>
     <ul class="prose">
       <li><b>D8</b>: one Recording &amp; retention section where there were two tabs.</li>
       <li><b>D24</b>: each kind of record has a default a campaign starts from and a cap none may pass
@@ -226,13 +244,15 @@
         are kept, not lost, when the switch is off. <b>D12</b>: how strongly each destructive action asks.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Proposed while drawing, for the owner&rsquo;s review</h3>
+    <h3 style="margin-top: var(--sp-5)">Still proposed, for the owner&rsquo;s review</h3>
     <ul class="prose">
+      <li><b>A server owner</b> (<code>IS-397</code>, recommended): one account owns the server &mdash; the first
+        administrator from setup &mdash; and cannot be removed as an administrator or deleted while it does. It hands the
+        server on by an offer another administrator accepts. Drawn on Users.</li>
       <li><b>Admin opens into its sections in Home&rsquo;s Contents</b>, with an index saying how each stands. The ten
         tabs go.</li>
-      <li><b>Bot Settings splits in three</b>: AI models, AI usage &amp; speed, and Discord. The fallback webhook moves
-        from Notification Settings to sit beside the bot, leaving Email on its own, and the wiki pipeline&rsquo;s mode
-        joins the summary mode under AI models.</li>
+      <li><b>Bot Settings splits in three</b>: AI models, AI usage &amp; speed, and Discord, with the wiki pipeline&rsquo;s
+        mode joining the summary mode under AI models. (The webhook part of this is settled by D67.)</li>
       <li><b>Every Test works on what is typed</b>, saved or not. Today the AI tests appear only after a save.</li>
       <li><b>An account that owns a campaign is sent to hand each one on</b>, from a new Campaigns section, where an
         owner who has gone can be replaced without an offer. Today the dialog says to call the API by hand.</li>
@@ -248,9 +268,9 @@
         is catalogued for it yet.</li>
     </ul>
 
-    <p class="prose"><b>The coverage check: 179 placements, none missing.</b> 154 drawn, 17 replaced by a decision or
-      a proposal here, and 8 belonging to another surface. ADMIN-12 has no rows yet. The check is
-      <code>coverage/lane7.py</code> beside the catalogue.</p>
+    <p class="prose"><b>The coverage check: 189 placements, none missing.</b> 162 drawn, 19 replaced by a decision or
+      a proposal here, and 8 belonging to another surface. ADMIN-12 has no rows yet.
+      The check is <code>coverage/lane7.py</code> beside the catalogue.</p>
   </section>
 
   <p class="intro" style="margin-top: var(--sp-6)">
@@ -1223,6 +1243,7 @@ const { tocList } = window.QBS;
    own address and a phone gets the same list in its sheet. The order is how
    often an administrator comes here for each. */
 const ADM = [
+  ['a-about',   'About this server',       'home',        'Its name, who runs it and how to reach them, the privacy policy, and what the front door shows.'],
   ['a-users',   'Users',                   'members',     'Everyone with an account here, and who is an administrator.'],
   ['a-camps',   'Campaigns',               'campaigns',   'Every campaign on the instance: who owns it, who runs it, and whether its posts arrive.'],
   ['a-rec',     'Recording &amp; retention','record',     'How long audio and transcripts are kept, and every recording on disk.'],
@@ -1231,7 +1252,7 @@ const ADM = [
   ['a-notices', 'Content notices',         'safety',      'Rightsholder notices, and what was done about each.'],
   ['a-ai',      'AI models',               'settings',    'The transcriber and the summariser, what they can do, and whether campaigns may bring their own.'],
   ['a-usage',   'AI usage &amp; speed',    'analytics',   'What the pipeline has used, and how long a session takes on this hardware.'],
-  ['a-discord', 'Discord',                 'discussions', 'The bot, and where posts go for a campaign with no channel of its own.'],
+  ['a-discord', 'Discord',                 'discussions', 'The bot: where it runs, its token, and its key.'],
   ['a-email',   'Email',                   'invite',      'The mail server the instance sends from.'],
   ['a-health',  'Instance health',         'live',        'Whether anything is stuck, and whether the instance can read its own secrets.'],
   ['a-audit',   'Audit log',               'recap',       'Who did what, and when.'],
@@ -1272,15 +1293,15 @@ const tbl = (head, rows, cls) => `<div class="tscroll"><table class="atbl ${cls 
 
 /* ══ Admin: the index, and getting there ═════════════════════════════════ */
 const STATUS = {
-  'a-users': '9 people &middot; 2 administrators', 'a-camps': `4 campaigns &middot; <span class="bad">1 not getting its Discord posts</span>`,
+  'a-about': 'Amberwake &middot; run by Dana', 'a-users': '9 people &middot; 2 administrators', 'a-camps': `4 campaigns &middot; <span class="bad">1 not getting its Discord posts</span>`,
   'a-rec': '5 recordings on disk &middot; 1 failed', 'a-backup': `<span class="bad">Last night&rsquo;s backup failed</span>`,
   'a-packs': '5 packs', 'a-notices': `<span class="bad">1 notice open</span>`, 'a-ai': 'Both set up &middot; 1 thing worth knowing, 1 minor',
-  'a-usage': '19 runs this month', 'a-discord': 'The bot is connected', 'a-email': 'Sending from quests@amberwake.example',
+  'a-usage': '19 runs this month', 'a-discord': 'The bot is connected &middot; in 2 servers', 'a-email': 'Sending from quests@amberwake.example',
   'a-health': 'Nothing stuck', 'a-audit': '1,204 entries', 'a-import': '',
 };
 function admIndex(o) {
   o = o || {};
-  const groups = [['People and campaigns', ['a-users', 'a-camps']], ['Keeping things', ['a-rec', 'a-backup', 'a-import']],
+  const groups = [['This server', ['a-about']], ['People and campaigns', ['a-users', 'a-camps']], ['Keeping things', ['a-rec', 'a-backup', 'a-import']],
     ['Content', ['a-packs', 'a-notices']], ['AI and delivery', ['a-ai', 'a-usage', 'a-discord', 'a-email']], ['Watching it', ['a-health', 'a-audit']]];
   const row = k => { const s = ADM.find(x => x[0] === k); return `<button type="button" class="setnav__row">${ic(s[2])}<span class="setnav__main"><span class="setnav__name">${s[1]}</span><span class="setnav__sum">${s[3]}</span>${STATUS[k] ? `<span class="setnav__st">${STATUS[k]}</span>` : ''}</span></button>`; };
   return `<div class="doc"><span class="label">This instance</span><h1>Admin</h1>
@@ -1306,9 +1327,49 @@ SECTIONS.push(`<section class="screen" id="nav">
   </div>
 </section>`);
 
+/* ══ ADMIN-15 · About this server ════════════════════════════════════════ */
+function aboutDoc(o) {
+  o = o || {};
+  const fresh = !!o.fresh;
+  return admDoc('a-about', 'What the public pages say about this server, and where its administrator&rsquo;s guide is. The retention lines on the privacy page are not here: they follow Recording &amp; retention.',
+    `<section class="sec sec--first"><h2>${ic('home')} This server</h2>
+      <form class="form" onsubmit="return false">
+        <div class="form__row"><label class="form__lab" for="sn">Its name</label><input class="field" id="sn" value="${fresh ? 'Quest Board' : 'Amberwake'}"><div class="form__hint">On the front door, in the browser tab, and at the foot of every email.</div></div>
+        <div class="form__two"><div class="form__row"><label class="form__lab" for="sr">Run by</label><input class="field" id="sr" value="${fresh ? '' : 'Dana'}" placeholder="A name people can write to"></div>
+          <div class="form__row"><label class="form__lab" for="sc">How to reach them</label><input class="field" id="sc" value="${fresh ? '' : 'dana@amberwake.example'}" placeholder="An email address, or a link"></div></div>
+        ${fresh ? `<p class="form__hint">${ic('warning')} <b>No contact yet.</b> The front door, the privacy page and Licences &amp; notices say so until there is one.</p>` : ''}
+        ${tog('Show this server&rsquo;s numbers on the front door', 'Campaigns running, sessions played, and how long it has run. Never a campaign&rsquo;s name or a person&rsquo;s.', !o.numsOff)}
+      </form></section>
+    <section class="sec"><h2>${ic('lock')} The privacy policy</h2>
+      <p class="muted" style="margin-top: 0; max-width: 64ch">Every server starts from the same text: what is kept, for how long, who can see it, and how to have it removed. What you write here goes above it, in your own voice.</p>
+      <div class="form__row"><label class="form__lab" for="pp">In your words</label><textarea class="field" id="pp" rows="4">${fresh ? '' : 'Amberwake is a private server for a few groups of friends. Nothing here is sold, shared or used to train anything; it is kept so we can remember our own games.'}</textarea>
+        <div class="form__hint">Optional. <a href="#">Read the page as a visitor sees it</a>.</div></div></section>
+    <section class="sec"><h2>${ic('rules')} Running this server</h2>
+      <p style="margin: 0">The administrator&rsquo;s guide &mdash; backups, restoring, the AI models, moving servers &mdash; lives with the project, not in the app: <a href="#">the project&rsquo;s wiki</a>.</p>
+      <p style="margin: var(--sp-3) 0 0">${fresh ? '<b>You own this server.</b>' : '<b>Dana owns this server.</b>'} The owner cannot be removed as an administrator or deleted, and hands the server on from <a href="#">Users</a>. <span class="faint">Proposed, IS-397.</span></p></section>
+    ${o.save === 'saved' ? quiet('Saved', 'The public pages say this from now.') : o.save === 'failed' ? warn('Not saved', 'The server did not answer, so the public pages are as they were. Try again.') : ''}
+    <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button></div>`, o);
+}
+SECTIONS.push(`<section class="screen" id="about">
+  <div class="screen__head"><span class="sid">ADMIN-15</span><h2>About this server</h2></div>
+  <p class="screen__cap">New with D63. What the public pages say about this server is the server&rsquo;s to set, so it
+    lives here: the name, who runs it and how to reach them, the words above the standard privacy policy, and whether
+    the front door shows the numbers (lane 1c, PUB-11 and PUB-12). The administrator&rsquo;s guide is a link out to the
+    project&rsquo;s wiki, not a page in the app. It is the first thing in Admin&rsquo;s index because a new server needs
+    it first.</p>
+  <div class="grid grid--full">
+    ${shot('About this server', 'IS-389, IS-390, IS-385: Amberwake, run by Dana.', admPage({ viewer: 'gm', sec: 'a-about' }, aboutDoc()), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('A fresh server', 'Nothing set beyond what setup gave it; the public pages say so until there is a contact.', docBed(bare(aboutDoc({ fresh: true })).split('<section class="sec"><h2>')[0] + '</div>'))}
+    ${shot('Saved', '', docBed(quiet('Saved', 'The public pages say this from now.')))}
+    ${shot('Not saved', '', docBed(warn('Not saved', 'The server did not answer, so the public pages are as they were. Try again.')))}
+  </div>
+</section>`);
+
 /* ══ ADMIN-1 · Users ═════════════════════════════════════════════════════ */
 const ACCOUNTS = [
-  { name: 'Dana', acct: 'dana.k', email: 'dana@amberwake.example', last: 'Today', joined: 'March 2026', admin: true, me: true },
+  { name: 'Dana', acct: 'dana.k', email: 'dana@amberwake.example', last: 'Today', joined: 'March 2026', admin: true, me: true, owner: true },
   { name: 'Tomás', acct: 'tomas.r', email: 'tomas@amberwake.example', last: 'Yesterday', joined: 'March 2026', admin: true },
   { name: 'Priya', acct: 'priya.n', email: 'priya@example.org', last: 'Today', joined: 'March 2026',
     camps: [['The Amberwake Accord', 'Player', 'March 2026', '13 of 13'], ['Hollow &amp; Ash', 'Player', 'May 2026', '6 of 8']] },
@@ -1321,12 +1382,14 @@ const ACCOUNTS = [
 ];
 function userRow(u, o) {
   const open = o.open === u.acct;
-  const acts = u.me ? `<span class="faint">You</span>` : `${b(u.admin ? 'Remove administrator' : 'Make administrator', { ghost: true })}${b('Delete', { ghost: true })}`;
+  const acts = u.me ? (u.owner ? b('Hand the server on&hellip;', { ghost: true }) : `<span class="faint">You</span>`)
+    : u.owner ? `<span class="faint">Owns this server</span>`
+    : `${b(u.admin ? 'Remove administrator' : 'Make administrator', { ghost: true })}${b('Delete', { ghost: true })}`;
   const sub = !open ? '' : o.sub === 'loading' ? `<tr class="atbl__sub"><td colspan="6">${busyLine('Loading their campaigns&hellip;')}</td></tr>`
     : o.sub === 'error' ? `<tr class="atbl__sub"><td colspan="6">${err('Their campaigns would not load. <button type="button" class="linkish">Try again</button>')}</td></tr>`
     : o.sub === 'none' ? `<tr class="atbl__sub"><td colspan="6"><p class="muted" style="margin: 0">Not in any campaign yet.</p></td></tr>`
     : `<tr class="atbl__sub"><td colspan="6">${tbl(['Campaign', 'Role', 'Joined', 'Came to'], (u.camps || []).map(c => `<tr><td>${c[0]}</td><td>${c[1]}</td><td>${c[2]}</td><td class="tnum">${c[3]}</td></tr>`).join(''), 'atbl--inner')}</td></tr>`;
-  return `<tr class="${open ? 'is-open' : ''}"><td><button type="button" class="atbl__exp" aria-expanded="${open}">${open ? '▾' : '▸'}</button> <b>${esc(u.display || u.name)}</b>${u.display ? `<span class="atbl__sub2">account ${esc(u.acct)}</span>` : ''}</td>
+  return `<tr class="${open ? 'is-open' : ''}"><td><span class="atbl__name"><button type="button" class="atbl__exp" aria-expanded="${open}">${open ? '▾' : '▸'}</button> <b>${esc(u.display || u.name)}</b>${u.owner ? '<span class="chip chip--on">Owner</span>' : ''}</span>${u.display ? `<span class="atbl__sub2">account ${esc(u.acct)}</span>` : ''}</td>
     <td>${esc(u.email)}</td><td>${esc(u.last)}</td><td>${esc(u.joined)}</td><td>${u.admin ? '<span class="chip chip--on">Administrator</span>' : ''}</td><td class="rowacts">${acts}</td></tr>${sub}`;
 }
 function usersDoc(o) {
@@ -1354,6 +1417,9 @@ function deleteUser(k) {
     ${k === 'error' ? err('It did not go: the server did not answer. Nothing was deleted.') : ''}`,
     b('Cancel', { disabled: busy }) + b(busy ? 'Deleting&hellip;' : 'Delete the account', { danger: true, disabled: k === 'typing' || busy }));
 }
+const handServer = () => modal('Hand this server on', `<p style="margin: 0">Only another administrator can take it. They get an offer and have seven days to accept; until they do nothing changes, and you stay its owner. Afterwards you stay an administrator.</p>
+  <div class="form__row" style="margin-top: var(--sp-3)"><label class="form__lab" for="hs">New owner</label><select class="field" id="hs"><option>Tomás &middot; an administrator since May</option></select></div>
+  <p class="form__hint">What the owner is for: nobody can remove the owner as an administrator or delete the account, so this server always has someone who answers for it.</p>`, b('Cancel') + b('Offer it', { primary: true }));
 const makeAdmin = () => modal('Make Ines an administrator?', `<p style="margin: 0">Ines will see everything in Admin and change any of it: every account, every campaign&rsquo;s owner, the AI keys, the backups. They will not see inside anyone&rsquo;s campaign that they are not in.</p>`, b('Cancel') + b('Make administrator', { primary: true }));
 
 SECTIONS.push(`<section class="screen" id="users">
@@ -1361,11 +1427,14 @@ SECTIONS.push(`<section class="screen" id="users">
   <p class="screen__cap">Every account, with a row opening to that person&rsquo;s campaigns (one open at a time). The
     signed-in administrator&rsquo;s own row has no controls. Deleting asks for the name, as D12 asks of anything that
     ends an account; an account that owns a campaign is sent to hand each one on, where today the dialog says to call
-    the API by hand.</p>
+    the API by hand. <b>Proposed, and recommended (IS-397):</b> one account <b>owns the server</b> &mdash; the first
+    administrator from setup. Nobody can remove it as an administrator or delete it while it owns the server, itself
+    included, and only it can hand the server on, by an offer another administrator accepts. Dana&rsquo;s row wears it.
+    The owner&rsquo;s review also found the table&rsquo;s padding too tight; it has room now.</p>
   <div class="grid grid--full">
     ${shot('Users', 'Ade has a display name, so the account name sits under it. Priya&rsquo;s row is open.', admPage({ viewer: 'gm', sec: 'a-users' }, usersDoc({ open: 'priya.n' })), 'shot--page')}
   </div>
-  <div class="grid">
+  <div class="grid grid--pair">
     ${shot('Their campaigns, loading', '', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(ACCOUNTS[2], { open: 'priya.n', sub: 'loading' }))))}
     ${shot('Not in any campaign', 'Wes joined this week.', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(ACCOUNTS[8], { open: 'wes.h', sub: 'none' }))))}
     ${shot('Their campaigns would not load', '', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(ACCOUNTS[2], { open: 'priya.n', sub: 'error' }))))}
@@ -1385,6 +1454,10 @@ SECTIONS.push(`<section class="screen" id="users">
     ${shot('It did not go', 'AD-015', deleteUser('error'))}
   </div>
   <div class="grid grid--pair">
+    ${shot('The owner&rsquo;s row, as Tomás sees it', 'Proposed (IS-397): no Remove, no Delete. It says why instead.', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(Object.assign({}, ACCOUNTS[0], { me: false }), {}))))}
+    ${shot('Handing the server on', 'Proposed (IS-397): an offer, as a campaign is handed on. Only to another administrator.', handServer())}
+  </div>
+  <div class="grid grid--pair">
     ${shot('Loading', '', docBed(first(usersDoc({ loading: true, noFind: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
     ${shot('Would not load', '', docBed(first(usersDoc({ failed: true, noFind: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
   </div>
@@ -1401,7 +1474,7 @@ function campsDoc(o) {
   o = o || {};
   const rows = CAMPS.map(c => `<tr class="${c.state ? 'is-dim' : ''}"><td><b>${c.name}</b>${c.state ? `<span class="atbl__sub2">${c.state}</span>` : ''}</td><td>${esc(c.owner)}</td>
     <td>${c.gms.map(esc).join(', ')}${c.gms.length > 1 ? ` <span class="chip">${c.gms.length} GMs</span>` : ''}</td><td class="tnum">${c.members} &middot; ${c.sessions}</td>
-    <td>${c.discord ? `${c.discord}${c.fail ? `<span class="atbl__sub2 bad">${ic('warning')} Posts failing since Friday</span>` : ''}` : '<span class="faint">None</span>'}</td>
+    <td>${c.discord ? `${c.discord}${c.fail ? `<span class="atbl__sub2 bad">${ic('warning')} Posts failing since Friday</span>` : ''}` : '<span class="faint">None</span><span class="atbl__sub2">Nothing is posted for it</span>'}</td>
     <td>${c.keep ? esc(c.keep) : '<span class="faint">The instance&rsquo;s</span>'}</td><td>${c.made}</td><td class="rowacts">${b('Hand it on&hellip;', { ghost: true })}</td></tr>`).join('');
   const body = o.loading ? busyLine('Loading every campaign&hellip;') : o.failed ? warn('The campaigns would not load', 'Try again in a moment.', b('Try again'))
     : tbl(['Campaign', 'Owner', 'GMs', 'Members &middot; sessions', 'Discord', 'Keeps its own', 'Started', ''], rows);
@@ -1529,7 +1602,7 @@ function backupDoc(o) {
         <div class="form__hint">An rclone destination. Without one, a disk failure takes the backups with the server.</div>
         ${o.noRclone ? err('rclone is not installed in this image, so nothing will reach b2:qb-offsite. Only the copy on this machine is being made.') : ''}</div>
       ${tog('Include the recordings', 'Off by default: audio is large. The database copy never includes it &mdash; and for a session whose transcription failed, the audio is the only record there is.', !!o.audio)}
-      <p class="form__hint">${ic('warning')} <b>Map images are not known to be in a backup yet</b> (<code>IS-081</code>). Until that is checked, keep your own copies.</p>
+      <p class="form__hint">${ic('warning')} <b>Uploaded images are not in the backup.</b> Maps, portraits and handouts live in the media volume, which the scheduled backup does not copy (<code>IS-081</code>, checked). Copy it yourself for now; putting it in the backup is proposed (<code>IS-396</code>).</p>
       ${o.save === 'saved' ? quiet('Saved', 'The next backup runs tonight at 3:00 AM.') : ''}
       <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button>
         <button type="button" class="btn btn--ghost btn--sm" style="margin-left: auto"${o.running ? ' disabled' : ''}>${o.running ? 'Backing up&hellip;' : 'Back up now'}</button></div>
@@ -1541,7 +1614,9 @@ SECTIONS.push(`<section class="screen" id="backup">
   <div class="screen__head"><span class="sid">ADMIN-7</span><h2>Backup</h2></div>
   <p class="screen__cap">The schedule, the two places a backup goes, whether audio goes with it, and how the last runs
     went, with the failure said in words. <b>Back up now</b> does not ask first: running a backup loses nothing
-    (D12). The page does not pretend map images are covered, because nobody has checked (<code>IS-081</code>).</p>
+    (D12). The page says plainly that uploaded images are not in it: <code>IS-081</code> was checked on 20 September, and
+    the scheduled backup is the database and, when switched on, the audio. Putting the media volume in is proposed
+    (<code>IS-396</code>).</p>
   <div class="grid grid--full">
     ${shot('Backup', 'Last night&rsquo;s upload was refused, so only the local copy exists.', admPage({ viewer: 'gm', sec: 'a-backup' }, backupDoc()), 'shot--page')}
   </div>
@@ -1976,30 +2051,29 @@ function botKey(st) {
 function adDiscordDoc(o) {
   o = o || {};
   const conn = o.conn === 'bad' ? `<span class="bad">${ic('warning')} Not answering at http://bot:8081. Is it running?</span>` : o.conn === 'checking' ? `<span class="faint"><span class="spin" aria-hidden="true"></span> Checking&hellip;</span>` : `<span>${ic('good')} Connected &middot; answered in 80&nbsp;ms, just now</span>`;
-  return admDoc('a-discord', 'The Quest Board bot, which records sessions and posts to each campaign&rsquo;s channel, and where posts go for a campaign with no channel of its own.',
+  const who = o.ident === 'refused' ? `<span class="bad">${ic('warning')} Discord refused the token. It may have been reset in the developer portal; paste the new one above.</span>`
+    : o.ident === 'checking' ? `<span class="faint"><span class="spin" aria-hidden="true"></span> Asking Discord&hellip;</span>`
+    : `<span>${ic('good')} Signed in as <b>@QuestBoard</b> &middot; in 2 servers &middot; just now</span>`;
+  return admDoc('a-discord', 'The Quest Board bot: where it runs, its token, and its key. It posts only where a campaign has set up a channel of its own; nothing on this page sends a message anywhere.',
     `<section class="sec sec--first"><h2>${ic('discussions')} The bot</h2>
       <div class="form__row"><label class="form__lab" for="bu">Where it runs</label><input class="field" id="bu" value="http://bot:8081">
         <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Check it')}${conn}</div>
-        <div class="form__hint">Checked each time this page opens. With the bot connected, a campaign&rsquo;s posts go through it; without it, through the campaign&rsquo;s webhook.</div></div>
-      <div class="form__row"><label class="form__lab" for="bt">Its Discord token</label><input class="field" id="bt" type="password" placeholder="A token is set. Leave blank to keep it."></div>
+        <div class="form__hint">Checked each time this page opens.</div></div>
+      <div class="form__row"><label class="form__lab" for="bt">Its Discord token</label><input class="field" id="bt" type="password" placeholder="A token is set. Leave blank to keep it.">
+        <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Check the token')}${who}</div>
+        <div class="form__hint">Asks Discord who the token belongs to and which servers the bot is in. It posts nothing; a campaign tests its own channel from its Settings.</div></div>
       <div class="form__row"><span class="form__lab">Its key for Quest Board</span>${botKey(o.key)}</div></section>
-    <section class="sec"><h2>${ic('vote')} Send a test message</h2>
-      <div class="form__two"><div class="form__row"><label class="form__lab" for="tg">Server id</label><input class="field" id="tg" value="1187345120056"></div>
-        <div class="form__row"><label class="form__lab" for="tc">Channel id</label><input class="field" id="tc" value="1187345120991"></div></div>
-      <div class="row-wrap">${b('Send it')}${o.test === 'bad' ? `<span class="bad">${ic('warning')} Not sent: the bot is not in that server.</span>` : o.test === 'ok' ? `<span>${ic('good')} Sent.</span>` : ''}</div></section>
-    <section class="sec"><h2>${ic('discussions')} For a campaign with no channel</h2>
-      <div class="form__row"><label class="form__lab" for="gw">Fallback webhook</label><input class="field" id="gw" value="https://discord.com/api/webhooks/1187…/…">
-        <div class="form__hint">Only for a campaign that has not set up its own channel, and only when the bot is not connected. One campaign relies on it: The Salt Crown.</div></div></section>
     <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div>`, o);
 }
 const newKeyConfirm = () => modal('Make a new key?', `<p style="margin: 0"><b>The bot stops working the moment you do</b>, until its <code>BOT_API_KEY</code> is changed to the new one and it is restarted. A session being recorded now would lose its audio.</p>`, b('Cancel') + b('Make a new key', { danger: true }));
 SECTIONS.push(`<section class="screen" id="discord">
-  <div class="screen__head"><span class="sid">ADMIN-4 &middot; ADMIN-3</span><h2>Discord</h2></div>
-  <p class="screen__cap">The bot&rsquo;s half of Bot Settings, with Notification Settings&rsquo; fallback webhook moved
-    beside it, because the webhook only matters when the bot is not connected and the two are read together. It says
-    which campaigns rely on the fallback, since it is easy to mistake for the main way posts go.</p>
+  <div class="screen__head"><span class="sid">ADMIN-4</span><h2>Discord</h2></div>
+  <p class="screen__cap">The bot&rsquo;s half of Bot Settings, and only the bot. Nothing on this page posts to Discord
+    (D67): the fallback webhook is gone rather than moved, and the test message with it, because Quest Board does not
+    manage anyone&rsquo;s Discord server &mdash; each campaign has its own channel and its own test. What replaces the
+    test is a check that asks Discord who the token belongs to (<code>IS-394</code>).</p>
   <div class="grid grid--full">
-    ${shot('Discord', '', admPage({ viewer: 'gm', sec: 'a-discord' }, adDiscordDoc({ test: 'ok' })), 'shot--page')}
+    ${shot('Discord', 'AD-051 to AD-053, AD-056, IS-394: the bot, checked two ways, and nothing that posts.', admPage({ viewer: 'gm', sec: 'a-discord' }, adDiscordDoc()), 'shot--page')}
   </div>
   <div class="grid">
     ${shot('No key yet', 'AD-050', docBed(botKey('none')))}
@@ -2008,7 +2082,7 @@ SECTIONS.push(`<section class="screen" id="discord">
   </div>
   <div class="grid grid--pair">
     ${shot('Not answering', 'AD-052, AD-053', docBed(adDiscordDoc({ conn: 'bad' }).replace(/<div class="doc">[\s\S]*?<section class="sec sec--first">/, '<div><section class="sec sec--first">').split('<section class="sec"><h2>')[0] + '</div>'))}
-    ${shot('The test did not arrive', 'AD-055', docBed(`<div class="row-wrap">${b('Send it')}<span class="bad">${ic('warning')} Not sent: the bot is not in that server.</span></div>`))}
+    ${shot('Discord refused the token', 'IS-394: the one thing that can go wrong with a token, said with what to do.', docBed(`<div class="row-wrap">${b('Check the token')}<span class="bad">${ic('warning')} Discord refused the token. It may have been reset in the developer portal; paste the new one above.</span></div>`))}
   </div>
 </section>`);
 
@@ -2034,7 +2108,7 @@ function emailDoc(o) {
 }
 SECTIONS.push(`<section class="screen" id="email">
   <div class="screen__head"><span class="sid">ADMIN-3</span><h2>Email</h2></div>
-  <p class="screen__cap">Notification Settings without the Discord webhook, which moved beside the bot. The password is
+  <p class="screen__cap">Notification Settings without the Discord webhook, which is gone (D67). The password is
     never shown back, and the test sends with what is typed, so a wrong password is found before it is saved.</p>
   <div class="grid grid--full">
     ${shot('Email', '', admPage({ viewer: 'gm', sec: 'a-email' }, emailDoc({ msg: 'sent' })), 'shot--page')}

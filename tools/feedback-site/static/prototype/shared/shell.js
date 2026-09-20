@@ -452,6 +452,7 @@
       <a href="#">The project</a>${sep}
       <a href="#">Help</a>${sep}
       <a href="#">Accessibility</a>${sep}
+      <a href="#">Privacy</a>${sep}
       <a href="#">Licences &amp; notices</a>
     </footer>`;
   }

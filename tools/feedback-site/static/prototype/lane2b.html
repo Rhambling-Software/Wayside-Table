@@ -1209,7 +1209,7 @@ function serverRow(o) {
   const id = o.id || '';
   return `<div class="form__row"><label class="form__lab" for="dg${id}">Server</label>
         <input class="field" id="dg${id}" value="${o.noBot ? '' : 'Amberwake &amp; Friends'}" placeholder="None &mdash; post by webhook only">
-        <div class="form__hint">${o.noBot ? 'Blank: posts go by webhook only, and the recording bot has no server to join, so nothing is recorded.'
+        <div class="form__hint">${o.noBot ? 'Blank: posts go by webhook only, and the recording bot has no server to join, so nothing is recorded. Without a webhook either, nothing is posted anywhere: there is no server-wide fallback (D67).'
           : `${ic('good')} The bot is in this server. Leave it blank to post by webhook only.`}</div></div>`;
 }
 function channelRow(o) {

@@ -109,6 +109,7 @@ A = {
     'IS-069': (D, 'House rules'), 'IS-171': (D, 'Searching; Nothing found; No rules loaded'),
     'IS-175': (D, 'A creature, as a stat block'), 'IS-176': (D, 'A rule, with its source'),
     'IS-178': (D, 'used under the ORC licence · Licences & notices'),
+    'IS-392': (D, 'the required notice at the foot of the chapter, to members, and on no public page (D64)'),
     'IS-189': (X, 'speculative, a later phase: not drawn alongside search'),
     'IS-035': (E, 'WIKI-3, lane 6b'), 'IS-065': (E, 'WIKI-1, lane 6b'),
     'IS-123': (D, 'Based on rules entry Rapier, on the +1 striking rapier'), 'IS-134': (E, 'WIKI-3, lane 6b'),
