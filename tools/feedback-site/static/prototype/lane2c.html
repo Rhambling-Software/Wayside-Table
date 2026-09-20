@@ -115,6 +115,10 @@
 .panelbed--full .menu__scroll { overflow: visible; }
 /* A bar drawn on the page it would sit on, with a little of that page under it. */
 .under { padding: var(--sp-5) var(--sp-7); color: var(--ink-faint); font-size: var(--step--1); }
+.voice { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); font-size: var(--step--1); }
+.voice li { display: grid; gap: .15rem; }
+.voice s { color: var(--ink-faint); }
+.voice span { font-weight: 600; font-size: var(--step-0); }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -434,6 +438,14 @@ function patternsSheet(kind) {
     <div class="form__row"><label class="form__lab">Type <b>The Amberwake Accord</b> to confirm</label><input class="field" value="The Amberwake"></div>`, b('Cancel') + b('Delete it', { disabled: true }));
   if (kind === 'errBefore') return docBed(`<div class="banner banner--live">${ic('warning')}<span class="banner__body"><span class="banner__t">Request failed with status code 500: IntegrityError (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint "uq_rsvp_session_user"</span></span></div>`);
   if (kind === 'errAfter') return docBed(warn('Your answer was not saved', 'Something went wrong on our side. Your choice is still selected — try again.', b('Try again')));
+  if (kind === 'errThemed') return docBed(warn('The dice fell off the table', 'Your answer was not saved. Your choice is still selected — try again.', b('Try again')));
+  if (kind === 'stopThemed') return docBed(`<span class="label">Not found</span><h1>There is no such place on the map.</h1><p class="prose" style="margin: 0">The link may be old, or mistyped. Nothing has gone wrong.</p><div class="row-wrap" style="margin-top: var(--sp-3)">${b('Go to Home', { primary: true })}${b('Help', { ghost: true })}</div>`);
+  if (kind === 'voice') return docBed(`<ul class="voice">
+    <li><s>Your request could not be processed at this time.</s><span>That did not save. Try again in a moment.</span></li>
+    <li><s>We apologise for any inconvenience this may have caused.</s><span>Sorry about that.</span></li>
+    <li><s>Your session has been successfully created!</s><span>Session 14 is on the calendar.</span></li>
+    <li><s>Leverage AI-powered summaries to unlock seamless recaps.</s><span>The next morning there is a summary.</span></li>
+    <li><s>An unexpected error has occurred.</s><span>The page tripped over its own feet. Nothing of yours is lost.</span></li></ul>`);
   if (kind === 'errInline') return docBed(`<div class="form__row" style="max-width: 24rem"><label class="form__lab">Discord channel ID</label><input class="field" value="4411"><span class="form__hint">${ic('warning')} <b>That is too short for a channel ID.</b> They are 17 to 20 digits.</span></div>`);
   if (kind === 'blocked') return docBed(`<span class="label">Prep</span><h1>You have strayed from the path</h1><p class="prose" style="margin: 0">Prep is for the GM of this campaign: it is where Dana gets each session ready.</p><div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back to the campaign', { primary: true })}${b('Your campaigns', { ghost: true })}</div>`);
   if (kind === 'empty') return docBed(`<h2>Discussions</h2><p class="muted">No threads yet.</p>${b(`${ic('add')} Start one`)}`);
@@ -570,6 +582,23 @@ SECTIONS.push(`<section class="screen" id="patterns">
     ${shot('Beside the field', 'Short, next to the thing that failed; nothing at all when nothing failed (SH-034).', patternsSheet('errInline'))}
     ${shot('Not for you', 'A soft stop, in the game’s own voice, with the way back (SH-033). The line under it still says plainly whose page it is.', patternsSheet('blocked'))}
     ${shot('Lost connection', 'Keep what is on screen and say how old it is.', patternsSheet('stale'))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Errors wear the world’s colours (D65)</h3>
+  <p class="screen__cap">The owner’s rule of 20 September: still clear, a bit more fantasy. The recommendation is to
+    put the line on <b>full-page stops</b> — not found, a crash, sign-in failed, a dead invitation, not for you — and
+    to leave a banner beside the thing you were doing plain, because a joke on the fifth “not saved” wears thin. Both are
+    drawn so the line can be moved; lane 1c draws every stop. Field errors stay plain either way.</p>
+  <div class="grid">
+    ${shot('A full-page stop', 'One line in the game’s voice, then the plain fact and the way out (IS-393).', patternsSheet('stopThemed'))}
+    ${shot('The same banner as above, plain', 'Recommended for banners: what happened, what was kept, what to do.', patternsSheet('errAfter'))}
+    ${shot('The banner, themed — for comparison', 'Not recommended, and drawn so the owner can choose.', patternsSheet('errThemed'))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">How Quest Board talks (D66)</h3>
+  <p class="screen__cap">Plain, semi-professional, a little dry humour, never corporate, and never a machine’s voice: the
+    fact first, short sentences, ordinary words, no “seamless”, no exclamation marks, no apologising for inconvenience.
+    A small business talking to people it knows. A rule for the brief and the build; these are the before-and-afters.</p>
+  <div class="grid grid--pair">
+    ${shot('Before, and after', 'The struck-through lines are the kind of thing to avoid.', patternsSheet('voice'))}
   </div>
   <h3 style="margin-top: var(--sp-6)">Waiting, emptiness, leaving</h3>
   <div class="grid">

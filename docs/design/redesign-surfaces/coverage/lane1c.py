@@ -1,4 +1,4 @@
-"""Lane 1c: every placement on the public pages (PUB-1 to PUB-10), classified.
+"""Lane 1c: every placement on the public pages (PUB-1 to PUB-12), classified.
 
 #659 scoped these to lane 1 ("shell, Home, public pages"); lane 1 drew only the shell, and #696's sweep of
 unowned surfaces did not list them. Found while drawing lane 7, and drawn as their own lane.
@@ -30,11 +30,13 @@ A = {
     'SH-032': (C, 'proposed: a session that ran out says so, where today it is silent'),
     'SH-073': (B, 'already signed in: it goes to Home before it paints'),
     'SH-074': (D, 'Checking'), 'SH-075': (D, 'Quest Board, and what it is for'), 'SH-076': (D, 'Sign in'),
-    'SH-077': (D, 'New here? the two guides'), 'SH-087': joinIn, 'SH-152': (D, 'After deleting your account'),
+    'SH-077': (D, 'New here? the front door, and joining a campaign'), 'SH-087': joinIn, 'SH-152': (D, 'After deleting your account'),
+    'IS-386': (D, 'From the front door; Your session ran out; After deleting your account (D62)'),
   },
   'PUB-2': {
     'SH-002': route, 'SH-078': (D, 'With a reason; Without one'),
-    'SH-079': (D, 'the warning, and “Sign-in failed”'), 'SH-080': (D, 'Back to sign in'),
+    'SH-079': (D, 'The gate stayed shut, in the world’s voice (D65)'), 'SH-080': (D, 'Back to sign in'),
+    'IS-393': (D, 'The gate stayed shut, then the provider’s words'),
   },
   'PUB-3': {
     'SH-004': (B, 'outside the app’s chrome, as it is drawn'),
@@ -45,6 +47,7 @@ A = {
     'SH-090': (B, 'joining goes straight into the campaign'), 'SH-091': (D, 'New to Quest Board?'),
     'IS-196': (D, 'proposed: the invitation says the table records its sessions'),
     'IS-357': (D, 'a pasted link reads the same both ways (D46)'),
+    'IS-393': (D, 'This invitation has run its course, then the plain line (D65)'),
   },
   'PUB-4': {
     'CA-242': (D, 'Shared'), 'SH-003': route, 'SH-120': (D, 'Loading'),
@@ -62,12 +65,14 @@ A = {
     'SH-096': (D, 'Quest Board › Help'), 'SH-097': (D, 'the cross-link at the foot'),
     'SH-098': guide, 'SH-109': guide, 'SH-072': (E, 'HOME-1, lane 1b: the footer link'),
     'SH-077': (D, 'the link from sign in'), 'SH-091': (D, 'the link from an invitation'),
+    'IS-390': (D, 'Running a server? the administrator’s guide lives in the project’s wiki (D63)'),
   }, **{k: (D, 'listed in the guide it belongs to') for k in
         ['SH-%03d' % n for n in list(range(99, 109)) + list(range(110, 120))]}),
   'PUB-6': {
     'AD-151': (C, 'ADMIN-13 (lane 7) now holds the notices; this is where a reader lands'),
-    'API-016': (D, 'where to write, published from Admin'), 'IS-186': (D, 'Licences & notices'),
-    'AD-108': (D, 'each pack’s licence line'), 'AD-149': (D, 'its terms'), 'AD-150': (D, 'its required notice'),
+    'API-016': (D, 'where to write, published from Admin; No address for notices'), 'IS-186': (D, 'Licences & notices'),
+    'IS-391': (D, 'nothing this server loaded is listed; a general statement and where to write (D64)'),
+    'IS-388': (D, 'No address for notices: it falls back to whoever runs the server'),
     'AD-111': (E, 'ADMIN-11, lane 7: turning a pack off'), 'API-017': (E, 'ADMIN-13, lane 7: publishing the address'),
   },
   'PUB-7': {
@@ -75,15 +80,26 @@ A = {
     'SH-010': (D, 'A page that crashed'), 'SH-011': (D, 'Waiting for a page'),
     'SH-012': (D, 'Quest Board could not start'), 'SH-013': (D, 'A new version landed mid-visit'),
     'SH-030': (D, 'Checking your session'),
+    'IS-393': (D, 'There is no such place on the map; The page tripped over its own feet; Quest Board did not make it through the door (D65)'),
     'EX-053': (E, 'EXT-7, lane 8: offline'), 'EX-055': (E, 'EXT-7, lane 8: nothing of yours is kept on the device'),
   },
   'PUB-8': {
     'IS-251': (D, 'Who you are'), 'IS-252': (D, 'Backups, with a restore checked'), 'IS-253': (D, 'The key'),
     'IS-254': (D, 'What is kept'), 'IS-255': (D, 'The models, tested here'), 'IS-256': (D, 'Discord'),
     'IS-257': (D, 'Ready, with what was skipped'), 'IS-258': (D, 'and afterwards, in Admin'),
+    'IS-397': (E, 'ADMIN-1, lane 7: the first administrator becomes the owner (proposed)'),
   },
   'PUB-9': {'EX-047': (D, 'The link ran out'), 'EX-048': (D, 'Already linked to another account')},
   'PUB-10': {'IS-293': (D, 'Accessibility')},
+  'PUB-11': {
+    'IS-384': (D, 'The front door: Play the game. Keep the story.; How a night runs; What you get; This server; On a phone'),
+    'IS-385': (D, 'On this server: 2 campaigns running, 45 sessions played, running since; The numbers turned off; A new server'),
+    'IS-386': (D, 'Sign in, from the bar and the hero'), 'IS-388': (D, 'run by Dana, write to; not said how to reach them yet'),
+  },
+  'PUB-12': {
+    'IS-387': (D, 'What is kept; For how long, following the settings; Who can see it; Having it removed; the administrator’s own words; the standard text alone'),
+    'IS-388': (D, 'Who runs this server: Dana; No contact set'),
+  },
 }
 n = collections.Counter(); unc = []; extra = []
 for sid, cls in A.items():

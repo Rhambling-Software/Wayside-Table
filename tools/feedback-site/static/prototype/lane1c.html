@@ -160,6 +160,27 @@
 .atbl { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
 .atbl th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 0 var(--sp-3) var(--sp-2) 0; border-bottom: 1px solid var(--rule); }
 .atbl td { padding: var(--sp-2) var(--sp-3) var(--sp-2) 0; border-top: 1px solid var(--rule); }
+.pnav { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
+.pnav__links { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--step--1); }
+.front .pub__body { gap: var(--sp-5); }
+.front__hero h1 { font-size: var(--step-3); max-width: 18ch; }
+.front__hero .pub__lead { max-width: 58ch; }
+.front__hero .row-wrap { margin-top: var(--sp-3); }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-3); margin-top: var(--sp-2); }
+.step { padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); display: grid; gap: .3rem; align-content: start; }
+.step b { font-size: var(--step-0); }
+.step p { font-size: var(--step--1); color: var(--ink-soft); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); margin-top: var(--sp-2); }
+.stat { padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); display: grid; gap: .15rem; }
+.stat b { font: 700 var(--step-2)/1.1 var(--serif); }
+.stat span { font-size: var(--step--1); color: var(--ink-soft); }
+.gets { margin: var(--sp-2) 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); }
+.gets li { display: flex; gap: var(--sp-2); align-items: start; }
+.gets li b { display: block; font-size: var(--step-0); }
+.stop { display: grid; gap: var(--sp-2); }
+.stop__voice { margin: 0; font: 700 var(--step-2)/1.15 var(--serif); }
+.stop__plain { margin: 0; }
+.stop__said { font-size: var(--step--1); color: var(--ink-soft); }
 </style>
 <link rel="stylesheet" href="shared/looks.css">
 </head>
@@ -178,15 +199,16 @@
     </div>
   </header>
 
-  <p class="intro">The ten pages anyone can reach without an account: <b>sign in</b> and <b>sign-in failed</b>, an
+  <p class="intro">The twelve pages anyone can reach without an account: <b>the front door</b>, <b>sign in</b> and <b>sign-in failed</b>, an
     <b>invitation</b>, a <b>shared analytics page</b>, <b>Help</b>, <b>licences and notices</b>, <b>not found and the
     crash screens</b>, <b>setting up a new server</b>, the <b>Discord link result pages</b>, and the <b>accessibility
-    statement</b>. Ninety-eight placements.</p>
+    statement</b>. A hundred and nine placements.</p>
   <p class="intro"><b>Why this lane exists.</b> #659 scoped these to lane 1 &mdash; &ldquo;shell, Home, public
     pages&rdquo; &mdash; and lane 1 drew only the shell. #696&rsquo;s sweep of surfaces nobody owned listed Home, the
     campaign pages and the shared patterns, and missed these. Found while drawing lane 7.</p>
 
   <nav class="jump" aria-label="Sections">
+    <a href="#pub11">PUB-11 The front door</a>
     <a href="#pub1">PUB-1 Sign in</a>
     <a href="#pub2">PUB-2 Sign-in failed</a>
     <a href="#pub3">PUB-3 An invitation</a>
@@ -197,7 +219,8 @@
     <a href="#pub8">PUB-8 Setting up a server</a>
     <a href="#pub9">PUB-9 Discord link pages</a>
     <a href="#pub10">PUB-10 Accessibility</a>
-    <a href="#open">Proposed, and settled</a>
+    <a href="#pub12">PUB-12 Privacy</a>
+    <a href="#open">Reviewed, settled, and still open</a>
   </nav>
 
   <div class="bar">
@@ -215,36 +238,53 @@
   <main data-lane></main>
 
   <section class="screen" id="open">
-    <div class="screen__head"><h2>Proposed, and settled</h2></div>
+    <div class="screen__head"><h2>Reviewed, settled, and still open</h2></div>
 
-    <h3>Settled before drawing</h3>
+    <h3>The owner&rsquo;s review, 20 September</h3>
+    <ul class="prose">
+      <li><b>D62 &mdash; the front door.</b> Signed out, <code>/</code> is a public site about Quest Board, with a few live
+        numbers from this server and the way in. Sign in is a page behind it. Drawn as PUB-11.</li>
+      <li><b>D63 &mdash; what is public.</b> Help, Accessibility, a privacy policy and how to reach whoever runs the server,
+        from the front door and every footer (D15 gains Privacy). The administrator&rsquo;s guide lives in the
+        project&rsquo;s wiki, not in the app. Drawn as PUB-12 here and About this server in lane 7.</li>
+      <li><b>D64 &mdash; Licences &amp; notices names nothing.</b> The list of loaded packs this lane proposed is gone: what a
+        table plays with could give its campaign away. A general notice and where to write; each pack&rsquo;s attribution
+        stays with the members who read the content.</li>
+      <li><b>D65 &mdash; errors wear the world&rsquo;s colours.</b> Sign-in failed, a dead invitation, not found and the crash
+        screens open in the game&rsquo;s voice, then say plainly what happened and the way out. Lane 2c&rsquo;s patterns
+        sheet draws the rule both ways.</li>
+      <li><b>D66 &mdash; how it talks.</b> Human, semi-professional, a little humour, never corporate. Applied to what changed
+        here; the rule goes into the brief.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Settled before drawing</h3>
     <ul class="prose">
       <li><b>D4</b>: there is an accessibility statement, with the target, the known gaps, and how to report one.</li>
-      <li><b>D15</b>: the footer is five things &mdash; version, the project, Help, Accessibility, Licences &amp; notices.</li>
+      <li><b>D15</b>, amended by D63: the footer is six things &mdash; version, the project, Help, Accessibility, Privacy,
+        Licences &amp; notices.</li>
       <li><b>D46</b> (lane 1b): a pasted invite link takes the invitation&rsquo;s own path, so both read the same.</li>
       <li><b>D13</b> (lane 8): a version that is ready waits quietly; a version that is <i>needed</i> mid-visit reloads
         once, which is <code>SH-013</code> here.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Proposed while drawing, for the owner&rsquo;s review</h3>
+    <h3 style="margin-top: var(--sp-5)">Still proposed, for the owner&rsquo;s review</h3>
     <ul class="prose">
       <li><b>An address that does not exist says so</b>, instead of bouncing through Home to the sign-in page, where a
         mistyped link and being signed out look identical (<code>SH-009</code>).</li>
       <li><b>A session that ran out says so</b> on the sign-in page (<code>SH-032</code>), rather than looking like a
         first visit.</li>
-      <li><b>The shared analytics page&rsquo;s Quest Board link goes somewhere that exists.</b> Today it points at
-        <code>/</code>, which sends a stranger to a sign-in page they have no account for.</li>
+      <li><b>The shared analytics page&rsquo;s Quest Board link goes to the front door.</b> Today it points at
+        <code>/</code>, which sends a stranger to a sign-in page they have no account for; with D62, <code>/</code> is a
+        page they can use.</li>
       <li><b>An invitation says if the table records its sessions</b>, before anyone joins (<code>IS-196</code>). The
         dead-invite message stays one line for all five reasons, and now says why.</li>
       <li><b>Setting up a server lets every step be skipped, and remembers what was skipped</b> &mdash; drawn as a list
         in Admin rather than a banner that nags (<code>IS-258</code>, still open).</li>
-      <li><b>Licences &amp; notices lists what this server actually loaded</b>, with each pack&rsquo;s required notice
-        and one address to write to, which the server already knows and has never shown.</li>
     </ul>
 
-    <p class="prose"><b>The coverage check: 98 placements, none missing.</b> 79 drawn, 4 replaced by a proposal here,
-      5 belonging to another surface, and 10 behaviour with nothing to see &mdash; mostly routes and redirects. The
-      check is <code>coverage/lane1c.py</code> beside the catalogue.</p>
+    <p class="prose"><b>The coverage check: 109 placements, none missing.</b> 89 drawn, 4 replaced by a proposal or a decision,
+      6 belonging to another surface, and 10 behaviour with nothing to see. The check is
+      <code>coverage/lane1c.py</code> beside the catalogue.</p>
   </section>
 
   <p class="intro" style="margin-top: var(--sp-6)">
@@ -1207,18 +1247,69 @@ function discordDoc(o) {
 
 /* ══ Moving between the nine (D21, D22) ══════════════════════════════════ */
 /* ══ Lane 1c · The public pages ══════════════════════════════════════════
-   The ten pages a visitor can reach without an account. #659 scoped them to
+   The twelve pages a visitor can reach without an account. #659 scoped them to
    lane 1, which drew only the shell, and #696's sweep did not list them, so
    nothing has drawn them until now. They sit outside the app's chrome: a
    wordmark, the page, and the five-part footer D15 settled. */
 const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
 const brand = `<div class="pbrand">Quest <b>Board</b></div>`;
-const pfoot = `<div class="pfoot">Quest Board 4.4.0 &middot; <a href="#">The project</a> &middot; <a href="#">Help</a> &middot; <a href="#">Accessibility</a> &middot; <a href="#">Licences &amp; notices</a></div>`;
+const pfoot = `<div class="pfoot">Quest Board 4.4.0 &middot; <a href="#">The project</a> &middot; <a href="#">Help</a> &middot; <a href="#">Accessibility</a> &middot; <a href="#">Privacy</a> &middot; <a href="#">Licences &amp; notices</a></div>`;
 function pub(inner, o) {
   o = o || {};
   return `<div class="pub${o.wide ? ' pub--wide' : ''}">${o.head || brand}<div class="pub__body">${inner}</div>${o.foot === false ? '' : pfoot}</div>`;
 }
+/* D65: a full-page stop opens in the world's voice, then says plainly what happened and the way out. */
+const stop = (voice, plain, acts, said) => `<div class="stop"><h1 class="stop__voice">${voice}</h1><p class="stop__plain">${plain}</p>${acts ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${acts}</div>` : ''}${said ? `<details class="pdet"><summary>What it said</summary><pre>${said}</pre></details>` : ''}</div>`;
 const pbtn = (t, o) => `<button type="button" class="btn${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}"${o && o.disabled ? ' disabled' : ''}>${t}</button>`;
+
+/* ══ PUB-11 · The front door ═════════════════════════════════════════════ */
+function front(o) {
+  o = o || {};
+  const nav = `<div class="pnav"><div class="pbrand">Quest <b>Board</b></div><div class="pnav__links"><a href="#">Help</a>${pbtn('Sign in', { primary: true })}</div></div>`;
+  const nums = o.numsOff ? '' : `<section><span class="label">On this server</span>${o.fresh
+    ? `<p class="pub__small" style="margin-top: var(--sp-2)">The first campaign has not started yet.</p>`
+    : `<div class="stats"><div class="stat"><b>2</b><span>campaigns running</span></div><div class="stat"><b>45</b><span>sessions played</span></div><div class="stat"><b>Jan 2026</b><span>running since</span></div></div>`}</section>`;
+  const who = o.noContact
+    ? 'Run privately. Whoever runs it has not said how to reach them yet.'
+    : '<b>Amberwake</b> is run by Dana, for a few groups of friends. Something to ask? Write to <a href="#">dana@amberwake.example</a>.';
+  return `<div class="pub pub--wide front">${nav}<div class="pub__body">
+    <div class="front__hero"><h1>Play the game. Keep the story.</h1>
+      <p class="pub__lead">Quest Board is for tabletop groups that play over Discord. It finds a night everyone can make,
+        records the session, and turns it into a summary, a transcript and a wiki the whole table can read.</p>
+      <div class="row-wrap">${pbtn('Sign in', { primary: true })}${pbtn('Read the guides', { ghost: true })}</div></div>
+    <section><span class="label">How a night runs</span><div class="steps">
+      <div class="step"><b>Plan</b><p>Say when you can play. The bot asks in Discord, counts the answers, and books the night.</p></div>
+      <div class="step"><b>Play</b><p>Press record when you start. Everyone&rsquo;s voice is kept on its own track, so the transcript knows who said what.</p></div>
+      <div class="step"><b>Keep</b><p>The next morning there is a summary, the full transcript for the GM, and a wiki that fills itself in: names, places, loose ends.</p></div></div></section>
+    <section><span class="label">What you get</span><ul class="gets">
+      <li>${ic('vote')}<span><b>A night everyone can make</b>Votes by reaction in Discord, reminders, a calendar that updates itself.</span></li>
+      <li>${ic('record')}<span><b>A recording that knows who spoke</b>One track per person, transcribed on your own server or one you choose.</span></li>
+      <li>${ic('lore')}<span><b>A wiki that writes its first draft</b>People, places and quests, suggested from the session for the GM to approve.</span></li>
+      <li>${ic('settings')}<span><b>Prep without the paperwork</b>Where you left off, what you meant to do, and a shelf of cards for the table.</span></li>
+      <li>${ic('lock')}<span><b>Yours, on your server</b>Free software. What is kept and for how long is set by whoever runs it, and written down on the privacy page.</span></li>
+      <li>${ic('members')}<span><b>Works on a phone</b>Players mostly check it on one; the GM runs the table from a laptop.</span></li></ul></section>
+    ${nums}
+    <section><span class="label">This server</span><p style="margin-top: var(--sp-2)">${who} Quest Board itself is <a href="#">free software</a>.</p></section>
+  </div>${pfoot}</div>`;
+}
+SECTIONS.push(`<section class="screen" id="pub11">
+  <div class="screen__head"><span class="sid">PUB-11</span><h2>The front door</h2></div>
+  <p class="screen__cap">New with D62. Today <code>/</code> is not even a route: a stranger with a link is bounced to a
+    sign-in button. Now it is a page about Quest Board &mdash; what it is, how a night runs, what you get &mdash; with a
+    few live numbers from this server and who runs it. The numbers are the server&rsquo;s, never a campaign&rsquo;s or a
+    person&rsquo;s, and About this server (lane 7) can turn them off. On the hosted service this page would also carry
+    the plans (D49); a self-hosted server says who runs it and no more. Sign in is a page behind it (PUB-1).</p>
+  <div class="grid grid--full">
+    ${shot('The front door', 'IS-384, IS-385, IS-388: Amberwake, run by Dana.', front(), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('On a phone', 'The steps stack; the numbers stay three across while they fit.', front(), 'shot--phone shot--page')}
+    <div class="grid" style="align-content: start">
+      ${shot('The numbers turned off', 'IS-385: About this server decides.', docBed(front({ numsOff: true }).replace(/[\s\S]*?<section><span class="label">What you get/, '<div class="pub pub--wide front" style="padding: 0; border: 0"><div class="pub__body"><section><span class="label">What you get').replace(/<\/div>\${pfoot}[\s\S]*$/, '').replace(new RegExp('<section><span class="label">What you get[\\s\\S]*?</section>'), '')))}
+      ${shot('A new server', 'Nothing to count yet, and no contact set: it says so rather than showing zeros.', docBed(front({ fresh: true, noContact: true }).replace(/[\s\S]*?<section><span class="label">On this server/, '<div><section><span class="label">On this server').replace(/\${pfoot}[\s\S]*$/, '').replace(/<\/div><\/div>$/, '</div>')))}
+    </div>
+  </div>
+</section>`);
 
 /* ══ PUB-1 · Sign in ═════════════════════════════════════════════════════ */
 function signIn(o) {
@@ -1227,20 +1318,20 @@ function signIn(o) {
   const note = o.expired ? quiet('You were signed out', 'Your session ran out. Sign in again and you will come back to where you were.', null, 'clock')
     : o.deleted ? quiet('Your account is gone', 'Everything of yours has been deleted. Nothing is kept.', null, 'good') : '';
   return pub(`${note}
-    <h1>Quest Board</h1>
-    <p class="pub__lead">Find a night everyone can play, record the session, and keep what happened &mdash; the summary,
-      the wiki, and who was there.</p>
+    <h1>Sign in</h1>
+    <p class="pub__lead">Signing in happens with the account you use for Discord or your provider; Quest Board never
+      sees your password.</p>
     <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Sign in', { primary: true })}</div>
-    <p class="pub__small">New here? Read <a href="#">joining a campaign</a> or <a href="#">running your first
-      campaign</a> before you do.</p>`, { head: '' });
+    <p class="pub__small">New here? Start at <a href="#">the front door</a>, or read <a href="#">joining a
+      campaign</a>.</p>`, { head: `<div class="pcrumb"><a href="#"><b>Quest Board</b></a><span>&rsaquo;</span><span>Sign in</span></div>` });
 }
 SECTIONS.push(`<section class="screen" id="pub1">
   <div class="screen__head"><span class="sid">PUB-1</span><h2>Sign in</h2></div>
-  <p class="screen__cap">One button, because signing in happens somewhere else (OIDC). What it adds is the reason you
-    are here: today a session that ran out lands on the same page as a first visit, with nothing said
-    (<code>SH-032</code>). <b>Proposed:</b> say so.</p>
+  <p class="screen__cap">A page behind the front door (D62), with one button, because signing in happens somewhere
+    else (OIDC). What it adds is the reason you are here: today a session that ran out lands on the same page as a first
+    visit, with nothing said (<code>SH-032</code>). <b>Proposed:</b> say so.</p>
   <div class="grid">
-    ${shot('Signed out', 'SH-075, SH-076, SH-077', signIn())}
+    ${shot('From the front door', 'SH-075, SH-076, SH-077, IS-386: the tagline now lives on the front door.', signIn())}
     ${shot('Your session ran out', 'SH-032: today this is silent and looks like a fresh visit.', signIn({ expired: true }))}
     ${shot('Checking', 'SH-074', signIn({ loading: true }))}
   </div>
@@ -1251,12 +1342,13 @@ SECTIONS.push(`<section class="screen" id="pub1">
 </section>`);
 
 /* ══ PUB-2 · Sign-in failed ══════════════════════════════════════════════ */
-const failed = (o) => pub(`${warn('Sign-in failed', o && o.msg ? o.msg : 'Something went wrong and we were not told what. Try again; if it keeps happening, tell whoever runs this server.')}
-  <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Back to sign in', { primary: true })}</div>`);
+const failed = (o) => pub(stop('The gate stayed shut.', o && o.msg ? o.msg : 'Something went wrong on the way in, and we were not told what. Try again; if it keeps happening, tell whoever runs this server.',
+  pbtn('Back to sign in', { primary: true })));
 SECTIONS.push(`<section class="screen" id="pub2">
   <div class="screen__head"><span class="sid">PUB-2</span><h2>Sign-in failed</h2></div>
   <p class="screen__cap">Whatever the provider said, in its own words where there is one, and one way back
-    (<code>SH-078</code> to <code>SH-080</code>).</p>
+    (<code>SH-078</code> to <code>SH-080</code>). It opens in the world&rsquo;s voice (D65) and then says the plain
+    thing.</p>
   <div class="grid grid--pair">
     ${shot('With a reason', '', failed({ msg: 'The sign-in provider said: <b>access_denied</b>. That usually means the sign-in was cancelled, or this account is not allowed on this server.' }))}
     ${shot('Without one', '', failed())}
@@ -1269,7 +1361,7 @@ function invite(k) {
   const meta = `<p class="pub__lead">Pathfinder 2e &middot; 6 members &middot; invited by <b>Dana</b></p>`;
   const rec = `<p class="pub__small">${ic('record')} This table records its sessions and keeps the summaries. Everyone who plays here has said yes to that (<code>IS-196</code>).</p>`;
   if (k === 'loading') return pub(busyLine('Looking up the invitation&hellip;'));
-  if (k === 'dead') return pub(`${warn('This invitation does not work', 'It may have been used up, withdrawn, run out, or the campaign may be gone. Ask whoever sent it for another.')}
+  if (k === 'dead') return pub(`${stop('This invitation has run its course.', 'It may have been used up, withdrawn, run out, or the campaign may be gone. Ask whoever sent it for another.')}
     <p class="pub__small">It says no more than that on purpose: otherwise anyone could try codes and learn which ones are real.</p>`);
   if (k === 'member') return pub(`${head}${meta}<p style="margin: 0">You are already in this campaign.</p>
     <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Open The Amberwake Accord', { primary: true })}</div>`);
@@ -1371,15 +1463,18 @@ function help(k) {
     <ul class="glist">
       <li><a href="#"><b>Joining a campaign</b><span>${GUIDE.slice(0, 4).join(' &middot; ')} &hellip;</span></a></li>
       <li><a href="#"><b>Running your first campaign</b><span>${GMGUIDE.slice(0, 4).join(' &middot; ')} &hellip;</span></a></li>
-    </ul>`, { head: crumb, wide: true });
+    </ul>
+    <p class="pub__small">Running a server? The administrator&rsquo;s guide is not in here: it lives in
+      <a href="#">the project&rsquo;s wiki</a>, with the rest of the documentation.</p>`, { head: crumb, wide: true });
 }
 SECTIONS.push(`<section class="screen" id="pub5">
   <div class="screen__head"><span class="sid">PUB-5</span><h2>Help</h2></div>
-  <p class="screen__cap">Two guides, twenty sections between them, public so the sign-in and invitation pages can link
-    to them. They are also the most detailed account of how Quest Board is meant to work that exists: where they and the
-    app disagree, the guide is usually right, and the redesign should follow whichever is.</p>
+  <p class="screen__cap">Two guides, twenty sections between them, public so the front door, sign-in and invitation
+    pages can link to them (D63). They are also the most detailed account of how Quest Board is meant to work that
+    exists: where they and the app disagree, the guide is usually right, and the redesign should follow whichever is.
+    There is no administrator&rsquo;s guide here: the index says where it lives.</p>
   <div class="grid grid--pair">
-    ${shot('The index', 'SH-092', help(), 'shot--page')}
+    ${shot('The index', 'SH-092; the last line is IS-390.', help(), 'shot--page')}
     ${shot('A guide', 'SH-094, SH-095, SH-097', help('guide'), 'shot--page')}
   </div>
   <div class="grid grid--pair">
@@ -1389,41 +1484,47 @@ SECTIONS.push(`<section class="screen" id="pub5">
 </section>`);
 
 /* ══ PUB-6 · Licences and notices ════════════════════════════════════════ */
-const licPage = () => pub(`<span class="label">Licences &amp; notices</span><h1>What this server&rsquo;s rules content is, and whose</h1>
-  <p class="pub__lead">Quest Board itself carries no game rules. Each server loads its own content packs; these are the
-    ones this server has, and what their licences require.</p>
-  <ul class="licl">
-    <li><b>Pathfinder 2e Core</b> <span class="chip">ORC</span><span>This product uses material from the Pathfinder Second Edition Remaster Core, under the ORC License, available at the Library of Congress.</span><a href="#">The licence</a></li>
-    <li><b>SRD 5.2.1</b> <span class="chip">CC BY 4.0</span><span>This work includes material from the System Reference Document 5.2.1 by Wizards of the Coast LLC, licensed under CC BY 4.0.</span><a href="#">The licence</a></li>
-    <li><b>Amberwake house rules</b> <span class="chip">Written here</span><span>Written by the table that uses it, and not shared beyond this server.</span></li>
-  </ul>
+const licPage = (o) => { o = o || {}; return pub(`<span class="label">Licences &amp; notices</span><h1>Licences and notices</h1>
+  <p class="pub__lead">Quest Board itself carries no game rules. Each server loads its own content packs &mdash; rules and
+    bestiaries &mdash; under the licences their publishers set, and shows each pack&rsquo;s notice to the members who use
+    it.</p>
+  <p>This page does not list what this server has loaded. What a table plays with is its own business, and could give a
+    campaign away.</p>
   <h2>If something here is yours</h2>
-  <p style="margin: 0">Write to <a href="#">notices@amberwake.example</a> saying what it is and where it is. An
-    administrator can turn a pack off, remove what is named, or remove the pack, and records what was done
-    (ADMIN-13).</p>`, { wide: true });
+  <p style="margin: 0">${o.noAddr
+    ? 'This server has not set a separate address for notices, so write to whoever runs it: Dana, <a href="#">dana@amberwake.example</a>. Say what it is and where you saw it.'
+    : 'Write to <a href="#">notices@amberwake.example</a>, saying what it is and where you saw it.'} An administrator can
+    turn a pack off, remove what you name, or remove the whole pack, and a record is kept of what was done.</p>
+  <h2>Quest Board</h2>
+  <p style="margin: 0">Free software, from <a href="#">the project</a>, where its own licence is.</p>`, { wide: true }); };
 SECTIONS.push(`<section class="screen" id="pub6">
   <div class="screen__head"><span class="sid">PUB-6</span><h2>Licences and notices</h2></div>
   <p class="screen__cap">Proposed by #553 (<code>IS-186</code>) and never built: the page every pack&rsquo;s licence
-    line points at. It also gives a rightsholder somewhere to write, which the server already knows
-    (<code>API-016</code>) and nothing has ever shown. What it lists is what lane 7&rsquo;s Content packs hold.</p>
-  <div class="grid grid--full">
-    ${shot('Licences &amp; notices', 'IS-186, AD-149, AD-150, API-016', licPage(), 'shot--page')}
+    line points at. Lane 1c first drew it listing every pack this server loaded; the owner reversed that (D64) &mdash;
+    what a table plays with could give its campaign away. Now it says what Quest Board is and is not, and gives a
+    rightsholder somewhere to write, which the server already knows (<code>API-016</code>) and nothing has ever shown.
+    Each pack&rsquo;s required notice appears where members read the content: lane 6d&rsquo;s rules chapter and lane
+    2b&rsquo;s Content packs.</p>
+  <div class="grid grid--pair">
+    ${shot('Licences &amp; notices', 'IS-186, IS-391, API-016', licPage(), 'shot--page')}
+    ${shot('No address for notices', 'IS-388: it falls back to whoever runs the server.', docBed(licPage({ noAddr: true }).replace(/[\s\S]*?<h2>If something/, '<div><h2 style="margin-top: 0">If something').replace(/<h2>Quest Board<\/h2>[\s\S]*$/, '</div>')))}
   </div>
 </section>`);
 
 /* ══ PUB-7 · Not found, crashes, loading ═════════════════════════════════ */
-const lost = () => pub(`<span class="label">Not found</span><h1>There is nothing at this address</h1>
-  <p class="pub__lead">The link may be old, or mistyped. Nothing has gone wrong.</p>
-  <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn('Go to Home', { primary: true })}${pbtn('Help', { ghost: true })}</div>`);
-const crash = (boot) => pub(`${warn('Something went wrong', boot ? 'Quest Board could not start. Nothing you were doing has been lost; it is still on the server.' : 'This page could not be shown. Nothing you were doing has been lost; it is still on the server.')}
-  <div class="row-wrap" style="margin-top: var(--sp-4)">${pbtn(boot ? 'Try again' : 'Reload the page', { primary: true })}${pbtn('Go to Home', { ghost: true })}</div>
-  ${boot ? '' : `<details class="pdet"><summary>What it said</summary><pre>TypeError: Cannot read properties of undefined (reading 'title')
-  at SessionDetail (SessionDetail.jsx:214)</pre></details>`}`);
+const lost = () => pub(stop('There is no such place on the map.', 'The link may be old, or mistyped. Nothing has gone wrong.',
+  pbtn('Go to Home', { primary: true }) + pbtn('Help', { ghost: true })));
+const crash = (boot) => pub(stop(boot ? 'Quest Board did not make it through the door.' : 'The page tripped over its own feet.',
+  boot ? 'It could not start. Nothing you were doing is lost; it is still on the server.' : 'It could not be shown. Nothing you were doing is lost; it is still on the server.',
+  pbtn(boot ? 'Try again' : 'Reload the page', { primary: true }) + pbtn('Go to Home', { ghost: true }),
+  boot ? '' : `TypeError: Cannot read properties of undefined (reading 'title')
+  at SessionDetail (SessionDetail.jsx:214)`));
 SECTIONS.push(`<section class="screen" id="pub7">
   <div class="screen__head"><span class="sid">PUB-7</span><h2>Not found, crashes and waiting</h2></div>
   <p class="screen__cap">Today an address that does not exist bounces through Home to the sign-in page, so a mistyped
     link and being signed out look the same (<code>SH-009</code>). <b>Proposed:</b> a page that says which it is. The
-    crash screens keep their detail behind a fold, because the first line matters and the stack does not.</p>
+    crash screens keep their detail behind a fold, because the first line matters and the stack does not. Each stop
+    opens in the world&rsquo;s voice and then says the plain thing (D65); the waiting screens stay plain.</p>
   <div class="grid">
     ${shot('Not found', 'SH-009: proposed, where today there is a double redirect.', lost())}
     ${shot('A page that crashed', 'SH-010', crash(false))}
@@ -1565,6 +1666,48 @@ SECTIONS.push(`<section class="screen" id="pub10">
     is wrong is worth nothing.</p>
   <div class="grid grid--full">
     ${shot('Accessibility', 'IS-293, D4', a11y(), 'shot--page')}
+  </div>
+</section>`);
+
+/* ══ PUB-12 · Privacy, and who runs this server ══════════════════════════ */
+function privacy(o) {
+  o = o || {};
+  return pub(`<span class="label">Privacy</span><h1>What this server keeps, and who can see it</h1>
+  <p class="pub__lead">Quest Board records people. That is the point of it, so this page says exactly what is kept on
+    this server, for how long, and who can see it.</p>
+  ${o.own ? `<blockquote>Amberwake is a private server for a few groups of friends. Nothing here is sold, shared or used to train anything; it is kept so we can remember our own games. &mdash; Dana</blockquote>` : ''}
+  <h2>What is kept</h2>
+  <ul><li><b>Your account</b>: the name and email your sign-in provider gives us, and which campaigns you are in.</li>
+    <li><b>Recordings</b>: the audio of everyone at the table, one track per person, while the GM is recording. Joining a campaign is agreeing to that, and the bot says in the channel when it starts.</li>
+    <li><b>Transcripts and summaries</b>: the words, and what was made from them.</li>
+    <li><b>What you write</b>: the wiki, your notes, your messages.</li></ul>
+  <h2>For how long</h2>
+  <p>These follow this server&rsquo;s settings, so they are always current:</p>
+  <ul><li><b>Recordings</b> &mdash; binned once the session&rsquo;s summary is approved.</li>
+    <li><b>Transcripts</b> &mdash; kept while the campaign exists.</li></ul>
+  <p class="pub__small">A GM can keep less than this. Nobody can keep more.</p>
+  <h2>Who can see it</h2>
+  <ul><li>The members of a campaign see its summaries, its wiki, and what is shared with them.</li>
+    <li>The GM sees the full transcript.</li>
+    <li>The people who run this server see accounts and settings, and nothing inside a campaign they are not in.</li></ul>
+  <h2>Having it removed</h2>
+  <p>Delete your account from your profile and everything of yours goes with it. To have a recording removed, ask your
+    GM, or write to whoever runs this server.</p>
+  <h2>Who runs this server</h2>
+  <p style="margin: 0">${o.noContact ? '<span class="faint">Not said yet: this server&rsquo;s administrator has not set a contact.</span>' : 'Dana &middot; <a href="#">dana@amberwake.example</a>'}</p>`, { wide: true });
+}
+SECTIONS.push(`<section class="screen" id="pub12">
+  <div class="screen__head"><span class="sid">PUB-12</span><h2>Privacy, and who runs this server</h2></div>
+  <p class="screen__cap">New with D63. Every server starts from the same text; the retention lines are read from
+    Recording &amp; retention rather than typed, so the page cannot drift from the settings; and the administrator can put
+    their own words above it, from About this server (lane 7). Recording is standing consent by joining a campaign, as
+    the repo&rsquo;s rules say, so the page states that and adds no gate.</p>
+  <div class="grid grid--pair">
+    ${shot('With the administrator&rsquo;s own words', 'IS-387, IS-388', privacy({ own: true }), 'shot--page')}
+    <div class="grid" style="align-content: start">
+      ${shot('The standard text alone', 'What a server says before its administrator writes anything.', docBed(privacy().replace(/<h2>For how long<\/h2>[\s\S]*$/, '').replace(/[\s\S]*?<div class="pub__body">/, '<div>').replace('<h1>', '<h2 style="margin-top: 0">').replace('</h1>', '</h2>') + '</div>'))}
+      ${shot('No contact set', 'IS-388: the page says so, rather than an empty link.', docBed(privacy({ noContact: true }).replace(/[\s\S]*?<h2>Who runs this server<\/h2>/, '<div><h2 style="margin-top: 0">Who runs this server</h2>').replace(/<\/div>\${pfoot}[\s\S]*$/, '').replace(/<div class="pfoot">[\s\S]*$/, '')))}
+    </div>
   </div>
 </section>`);
 

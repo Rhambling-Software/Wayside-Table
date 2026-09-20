@@ -684,7 +684,7 @@ function rulesDoc(s, o) {
     <div class="wsearch" style="margin-top: var(--sp-4)"><label class="label" for="rq${s.idp}">${ic('search')} Search the rules</label><input class="field" id="rq${s.idp}" value="${esc(q)}"></div>
     <div class="wsearch__out" style="margin-top: var(--sp-3)">${res}</div>
     ${o.empty ? '' : `<section class="sec"><h2>House rules</h2><ul class="qbw qbw-rows"><li class="qbw-row"><span class="qbw-row__main"><a href="#">Hero points carry over</a> <span class="faint">Lore</span><span class="qbw-row__sum">An ordinary page, written by Dana (IS-069).</span></span></li></ul></section>`}
-    ${o.empty ? '' : `<p class="faint" style="font-size: var(--step--1); margin-top: var(--sp-4)">${esc((QB.rules[0] || {}).source || '')} · used under the ORC licence. <button type="button" class="linkish">Licences &amp; notices</button></p>`}</div>`;
+    ${o.empty ? '' : `<p class="faint" style="font-size: var(--step--1); margin-top: var(--sp-4)">${esc((QB.rules[0] || {}).source || '')} · used under the ORC licence: &ldquo;This product uses material from the Pathfinder Second Edition Remaster Core, under the ORC License.&rdquo; Shown here, to members, and on no public page (D64). <button type="button" class="linkish">Licences &amp; notices</button></p>`}</div>`;
 }
 const RULE = (QB.rules || []).find(r => r.title === 'Slowed') || QB.rules[0];
 

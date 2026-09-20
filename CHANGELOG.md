@@ -12,6 +12,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] The redesign mockups take the owner's first review of lanes 1c, 7 and 8**
+  (#659). Six decisions are recorded, D62 to D67: signed out, `/` is a public
+  **front door** about Quest Board with a few live numbers from the server; Help,
+  Accessibility, a **privacy policy** and how to reach whoever runs the server are
+  public, with the administrator's guide kept in the project's wiki and a new
+  **About this server** section in Admin; Licences & notices names nothing a server
+  has loaded; full-page **errors open in the world's voice** and then say the plain
+  thing; a written rule for how Quest Board talks; and **instance-wide Discord never
+  posts** — the fallback webhook and the test message go. Also: Users' padding,
+  IS-081 answered (uploaded images are not in the scheduled backup, and Backup now
+  says so), a proposed server owner for the owner to judge, and a **review tracker**
+  on the prototype index with one clear question per open point.
 - **[webapp] Every campaign now has an owner, and GMs can be appointed and can
   step down** (#644). "GM" used to mean both *runs the game* and *is
   responsible for the campaign*, which left nobody able to make someone a GM, a

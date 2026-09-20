@@ -212,5 +212,47 @@
                                  ],
                    "primary":  "SESS-2",
                    "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
-               }
+               },
+    "AD-108":  {
+                    "primary":  "ADMIN-11",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Decided (D64, 2026-09-20): nothing about the packs a server loaded appears on a public page. The licence and its notice stay with the pack, for members."
+                },
+    "AD-149":  {
+                    "primary":  "ADMIN-11",
+                    "secondary":  [
+                                      "CAMP-15"
+                                  ],
+                    "note":  "Decided (D64, 2026-09-20): nothing about the packs a server loaded appears on a public page. The licence and its notice stay with the pack, for members."
+                },
+    "AD-150":  {
+                    "primary":  "ADMIN-11",
+                    "secondary":  [
+                                      "CAMP-15"
+                                  ],
+                    "note":  "Decided (D64, 2026-09-20): nothing about the packs a server loaded appears on a public page. The licence and its notice stay with the pack, for members."
+                },
+    "AD-020":  {
+                    "primary":  "ADMIN-3",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Decided (D67, 2026-09-20): gone. An instance-wide setting never posts to any channel; a campaign with no channel of its own gets nothing on Discord (IS-395)."
+                },
+    "AD-054":  {
+                    "primary":  "ADMIN-4",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Decided (D67, 2026-09-20): replaced by a check that reads the bot's identity from Discord without posting (IS-394); a campaign tests its own channel (CA-055)."
+                },
+    "AD-055":  {
+                    "primary":  "ADMIN-4",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Decided (D67, 2026-09-20): replaced with AD-054 by the identity check (IS-394)."
+                }
 }

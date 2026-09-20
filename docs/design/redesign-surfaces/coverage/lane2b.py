@@ -52,6 +52,7 @@ A = {
   'CAMP-12': {
     'CA-054': (D, 'Webhook'), 'CA-055': (D, 'Testing the webhook; The webhook worked; deleted in Discord'),
     'CA-056': (D, 'Leave it blank to post by webhook only; Webhook only'), 'CA-057': (D, 'ends in a letter'),
+    'IS-395': (D, 'Webhook only: without a webhook either, nothing is posted anywhere — no server-wide fallback (D67)'),
     'CA-058': (D, 'Testing the channel; The bot cannot see the channel'), 'CA-061': (D, 'Post when someone votes'),
     'EX-038': (B, 'the delivery status behind the SH-8 banner'),
     'CA-008': (E, 'SH-8, lane 2'), 'CA-013': (E, 'CAMP-1, lane 2'), 'CA-060': (E, 'CAMP-9'), 'CA-068': (E, 'CAMP-13'),
@@ -76,7 +77,7 @@ A = {
   'CAMP-15': {
     **{k: was for k in ['AD-142', 'AD-143', 'AD-145', 'AD-148', 'CA-102', 'CA-104', 'CA-105', 'CA-106', 'CA-107',
                         'CA-108', 'CA-110', 'CA-112', 'CA-113', 'CA-115', 'CA-116', 'IS-179', 'IS-181', 'IS-182',
-                        'IS-184', 'AD-149', 'AD-150', 'IS-185']},
+                        'IS-184', 'AD-149', 'AD-150', 'IS-185', 'IS-392']},
     'AD-144': (D, 'Nothing loaded yet; Loading the list; The list would not load'),
     'AD-146': (D, 'Export and Remove; Removing a pack'), 'AD-147': (D, 'the load form, in each of its states'),
     'CA-103': (D, 'the pack rows; Nothing loaded yet'), 'CA-109': (D, 'Removing a pack'),
