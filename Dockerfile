@@ -89,12 +89,14 @@ USER appuser
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
 
 
-# ── Frontend (Node 22 → Nginx) ────────────────────────────────────────────────
+# ── Frontend (Node 24 → Nginx) ────────────────────────────────────────────────
 #
-# Node 22, not 20: Node 20 reached end-of-life on 2026-04-30 and no longer gets
-# security patches. Keep this in step with `node-version` in the CI workflows —
-# building on one major and testing on another is how a runtime-only break
-# reaches production green. See #284.
+# Node 24 is the current LTS line; Node 22 is in maintenance. Node 24 also ships
+# npm 11, the npm that wrote package-lock.json — node 22's npm 10 drops the
+# lockfile's `libc` entries on every regen, which is why lock diffs used to come
+# out noisier than the change deserved. Keep this in step with `node-version` in
+# the CI workflows — building on one major and testing on another is how a
+# runtime-only break reaches production green. See #284.
 
 FROM node:24-alpine AS frontend-dev
 

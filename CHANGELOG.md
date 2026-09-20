@@ -85,6 +85,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] The frontend is now built and tested on Node 24 instead of Node 22.**
+  Node 24 is the current LTS line and Node 22 is in maintenance. As before, CI
+  and both Dockerfile frontend stages move together, deliberately — testing on
+  one major while building the image with another is how a runtime-only break
+  ships green (#284). Node 24 also carries npm 11, the npm that wrote the
+  lockfile, so regenerating it no longer drops its `libc` entries. Self-hosters
+  who build their own images pick this up automatically.
+
 - **[webapp] Only a campaign's owner can now archive, delete, un-archive or
   restore it, or change anyone's role** (#644). Any GM could archive or delete
   a campaign before, and only an instance administrator could un-archive one;
