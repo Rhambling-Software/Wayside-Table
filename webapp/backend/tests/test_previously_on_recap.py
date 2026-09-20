@@ -4,9 +4,11 @@ Covers the _build_reminder_recap helper directly (excerpt selection,
 truncation, open-threads filtering, player_visible leak prevention) and its
 wiring into _poll_session_reminders_async (final-offset-only attachment,
 recap_in_reminder opt-out).
+
+`same_task_session` (patches `app.database.task_session`) is shared via
+conftest.py — see #457.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -256,7 +258,7 @@ async def test_recap_omits_open_threads_key_when_none_match(
 
 
 async def test_recap_attaches_only_on_final_offset(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     from app.tasks.reminder_tasks import _poll_session_reminders_async
 
@@ -285,18 +287,12 @@ async def test_recap_attaches_only_on_final_offset(
     db.add(upcoming)
     await db.flush()
 
-    @asynccontextmanager
-    async def _same_task_session():
-        yield db
-
     published = []
 
     def _capture(payload):
         published.append(payload)
 
-    with patch("app.database.task_session", _same_task_session), patch(
-        "app.tasks.reminder_tasks.publish_bot_event", side_effect=_capture
-    ):
+    with patch("app.tasks.reminder_tasks.publish_bot_event", side_effect=_capture):
         await _poll_session_reminders_async()
 
     assert len(published) == 1
@@ -307,7 +303,7 @@ async def test_recap_attaches_only_on_final_offset(
 
 
 async def test_recap_absent_on_non_final_offset(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     from app.tasks.reminder_tasks import _poll_session_reminders_async
 
@@ -336,18 +332,12 @@ async def test_recap_absent_on_non_final_offset(
     db.add(upcoming)
     await db.flush()
 
-    @asynccontextmanager
-    async def _same_task_session():
-        yield db
-
     published = []
 
     def _capture(payload):
         published.append(payload)
 
-    with patch("app.database.task_session", _same_task_session), patch(
-        "app.tasks.reminder_tasks.publish_bot_event", side_effect=_capture
-    ):
+    with patch("app.tasks.reminder_tasks.publish_bot_event", side_effect=_capture):
         await _poll_session_reminders_async()
 
     assert len(published) == 1
@@ -358,7 +348,7 @@ async def test_recap_absent_on_non_final_offset(
 
 
 async def test_recap_disabled_via_campaign_setting(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
     from app.tasks.reminder_tasks import _poll_session_reminders_async
 
@@ -387,18 +377,12 @@ async def test_recap_disabled_via_campaign_setting(
     db.add(upcoming)
     await db.flush()
 
-    @asynccontextmanager
-    async def _same_task_session():
-        yield db
-
     published = []
 
     def _capture(payload):
         published.append(payload)
 
-    with patch("app.database.task_session", _same_task_session), patch(
-        "app.tasks.reminder_tasks.publish_bot_event", side_effect=_capture
-    ):
+    with patch("app.tasks.reminder_tasks.publish_bot_event", side_effect=_capture):
         await _poll_session_reminders_async()
 
     assert len(published) == 1

@@ -46,13 +46,14 @@ They are deliberately **not** in `render_report`, which is documented as
 deterministic: two stub runs over the same fixtures must print identical text.
 
 Any `--fail-under-coverage`, `--fail-under-attribution`,
-`--fail-under-chronology`, or `--fail-under-beat-validation` flag makes the
-run exit non-zero if the **mean** of that metric across every *scored*
-fixture (skipped fixtures, see below, don't count) falls below the given
-0-1 value. Chronology's threshold is checked on its **normalised** (0-1)
-scale, not raw tau, so all four thresholds share the same range.
+`--fail-under-chronology`, `--fail-under-beat-validation` or
+`--fail-under-precision` flag makes the run exit non-zero if the **mean** of
+that metric across every *scored* fixture (skipped fixtures, see below, don't
+count) falls below the given 0-1 value. Chronology's threshold is checked on
+its **normalised** (0-1) scale, not raw tau, so all the thresholds share the
+same range.
 
-## The four metrics
+## The metrics
 
 Every scorer returns a small dataclass carrying the score **and** the
 evidence for it (which events matched, which sentence was checked, the
@@ -99,6 +100,26 @@ drops. See `scoring.py` for the exact implementation; this is the summary.
   beat was emitted at all — a provider that produced nothing is a different
   failure than one whose every beat failed validation, and collapsing both
   to 0.0 would erase that distinction.
+
+- **precision** (#586) — of the fixture's `forbidden` claims, the fraction the
+  summary did **not** make. The only metric here that can fall when a summary
+  gets *longer*, and the only one that can fail a summary for something it
+  added rather than something it missed.
+
+  The other four are all recall or correctness measures over what the summary
+  *does* contain, so a summary that invents an extra, false claim scores 1.000
+  on every one of them. That is not hypothetical: #584 was a verified beat
+  that put the party in a town they had only discussed from the road, it
+  survived every model tried, and it was found by a person reading the prose.
+  `fixtures/synthetic/fabricated_location.json` is that failure made
+  reproducible — it scores 1.000 on coverage, attribution, chronology and beat
+  validation, and 0.5 on precision.
+
+  A claim fires on exactly the same rule as coverage: every group must have at
+  least one alternative present. `None` (not 1.0) when a fixture pins no
+  forbidden claims — "not measured" — and such fixtures are excluded from the
+  mean rather than averaged in as clean passes, or the aggregate would rise as
+  fixtures *without* the check were added.
 
 ## What the stub provider actually scores
 
@@ -169,6 +190,13 @@ A fixture is one JSON file. See a synthetic one (e.g.
 - `events[]` — `{id, description, actors[], window: [start, end], evidence[],
   mentions[][]}` — the hand-verified ground truth. `mentions` is a list of
   groups of alternative phrases, as described above.
+- `forbidden[]` (optional) — `{id, description, mentions[][]}`: claims a
+  summary of this session must **not** make, matched exactly like `mentions`
+  and scored as `precision` above. Write the groups as *alternatives* ("is in
+  Ironroot Hold", "arrived at Ironroot Hold", "reached Ironroot Hold") or the
+  claim measures wording rather than meaning. Use a second group when a phrase
+  is only false *in combination* — "Ironroot Hold" alone is fine, since the
+  session discusses it.
 
 A **synthetic** fixture additionally carries:
 
@@ -179,10 +207,13 @@ A **synthetic** fixture additionally carries:
   a fixture's intended behaviour is pinned and any drift (in the fixture, or
   in a scorer) is caught by the test suite, not discovered later. It may also
   carry `absent[]`: phrases the scored summary must *not* contain
-  (case-insensitive). The four metrics cannot penalise a summary for saying
-  something it should not, so this is how a fixture pins that —
+  (case-insensitive), asserted directly by the test rather than scored.
   `table_admin_labelled.json` uses it to prove table-admin beats (#596) never
-  reach compose.
+  reach compose. Prefer `forbidden[]` for anything that is a *claim about the
+  session* — it produces a reported, thresholdable number, where `absent[]`
+  only fails a test. A fixture carrying `forbidden[]` must also pin
+  `expected.precision`, or the test fails: a forbidden claim nothing asserts a
+  number about is a check that cannot fail.
 
 When adding a new synthetic fixture, make it **adversarial**: construct it
 so the stub's beats are deliberately wrong in some specific way and assert

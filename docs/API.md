@@ -92,8 +92,8 @@ Initiates the OIDC PKCE authorization flow. Redirects the browser to the identit
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `invite_code` | string | No | Required for first-time registration if `INVITE_CODE` is set in config |
-| `next` | string | No | Path to redirect to after login. Allowlisted, not merely same-origin checked: either a path starting with `/auth/` (the Discord linking flow, returning to `/auth/link?token=…`) or exactly `/join/<code>` (the invite link, returning to the acceptance page). Anything else is dropped and login falls back to `/dashboard`. |
+| `invite_code` | string | No | The instance `INVITE_CODE`, if set. Admits a first-time user by itself. Not needed when `next` is a campaign invite link that can still be redeemed (#643). |
+| `next` | string | No | Path to redirect to after login. Allowlisted, not merely same-origin checked: either a path starting with `/auth/` (the Discord linking flow, returning to `/auth/link?token=…`) or exactly `/join/<code>` (the invite link, returning to the acceptance page). Anything else is dropped and login falls back to `/dashboard`. For a `/join/<code>` next, the code is also kept in the OIDC state, because with `INVITE_CODE` set it is what admits a new user. A code anywhere else — a query string, a refused `next` — is ignored. |
 
 **Response:** `302 Redirect` to the provider's authorization endpoint.
 
@@ -112,12 +112,14 @@ Handles the redirect from the OIDC provider after successful authentication.
 | `code` | string | Authorization code from the provider |
 | `state` | string | CSRF state token |
 
-**Response:** `302 Redirect` to `next` (if provided and valid) or `/dashboard`, with `qb_session` cookie set.
+**Response:** `302 Redirect` with the `qb_session` cookie set, to:
+- `/campaigns/<id>` for a new user admitted by a campaign invite, which the callback redeems in the same transaction that creates the account;
+- `/join/<code>?requested=1` for the same, when the campaign needs the GM's approval (the account exists; the membership does not yet);
+- otherwise `next` (if provided and valid) or `/dashboard`.
 
-**Error responses:**
-- `400` — Invalid or expired state parameter (CSRF protection)
-- `403` — Invalid invite code (registration gate)
-- `502` — Failed to communicate with OIDC provider
+**Registration gate (#643).** When `INVITE_CODE` is set, a first-time user is created only if the `invite_code` passed to login matches it, or the `/join/<code>` they followed is a campaign invite that can be redeemed right now. A refused sign-up creates no `users` row. Existing users are never gated.
+
+**Errors.** Handled failures are a `302 Redirect` to `{APP_URL}/auth-error?message=…`, not a 4xx status — the browser is mid-redirect from the identity provider and has nowhere to show a JSON body. That includes an invalid or expired `state`, a failed token exchange, an invalid ID token or failed profile fetch, and the registration gate: "Signing up to this Quest Board needs an invite…" when nothing admits a new user, and "That invite link is no longer valid…" when the invite they followed is revoked, expired, used up, or its campaign is archived or deleted.
 
 ---
 
@@ -207,6 +209,31 @@ Updates the current user's profile. Only provided fields are changed.
 ```
 
 **Response `200`:** Updated `UserResponse`.
+
+---
+
+### `DELETE /api/me` and `DELETE /api/admin/users/{user_id}`
+
+Deletes an account (#117): personal data is removed and authored history is
+reassigned to the reserved "Deleted user". The admin route runs the same
+cascade on someone else's account.
+
+Refused while the user **owns** any campaign, trashed ones included (#644) —
+ownership has to move first, by transfer or by
+`PUT /api/admin/campaigns/{id}/owner`. Before #644 the block was being a
+campaign's *only GM*; that no longer blocks, and the campaign is simply left
+with no GM.
+
+**Response `204 No Content`**
+
+**Error responses:**
+- `409` — The user owns campaigns. Body:
+  ```json
+  {
+    "detail": "You own one or more campaigns. Transfer ownership of each to another member first.",
+    "campaigns": [{ "id": "uuid", "name": "string" }]
+  }
+  ```
 
 ---
 
@@ -331,7 +358,7 @@ Lists all campaigns the authenticated user belongs to.
 
 ### `POST /api/campaigns`
 
-Creates a new campaign. The creator is automatically assigned the GM role.
+Creates a new campaign. The creator becomes its owner and is assigned the GM role (#644).
 
 **Request body:**
 ```json
@@ -366,6 +393,9 @@ Returns full details for a campaign. Requires campaign membership.
 {
   "id": "uuid",
   "name": "string",
+  "owner": { "id": "uuid", "display_name": "string" },
+  "is_owner": "boolean",
+  "has_gm": "boolean",
   "game_system": "string | null",
   "description": "string | null",
   "discord_webhook_url": "string | null",
@@ -375,11 +405,16 @@ Returns full details for a campaign. Requires campaign membership.
   "vote_auto_close_hours": "number | null",
   "guild_id": "string | null",
   "notification_channel_id": "string | null",
-  "invite_code": "string | null",
+  "join_requires_approval": "boolean",
   "quorum_min_players": "integer | null",
   "created_at": "datetime"
 }
 ```
+
+`owner` is the campaign's owner (#644), visible to every member. `is_owner` is
+relative to the caller. `has_gm` is `false` when nobody holds the GM role, which
+is allowed: GM-only routes then answer `403` to everyone until the owner
+appoints a GM.
 
 `quorum_min_players` is the minimum number of confirmed attendees the GM
 expects for a session to go ahead; it drives the `at_risk` flag on
@@ -401,11 +436,75 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 
 ---
 
-### `DELETE /api/campaigns/{campaign_id}`
+### `DELETE /api/campaigns/{campaign_id}?confirm_name=…`
 
-Deletes the campaign and all associated data. Requires GM role.
+Moves the campaign to the trash (#405); it is purged once the grace period
+ends. **Owner only** (#644) — any GM could before. `confirm_name` must match the
+campaign's name exactly (`400` otherwise).
 
-**Response `204 No Content`**
+**Response `204 No Content`** · `403` for anyone but the owner.
+
+---
+
+### Archive, un-archive and the trash
+
+| Route | Who |
+|---|---|
+| `POST /api/campaigns/{campaign_id}/archive` | **Owner** (was any GM). Returns `CampaignArchiveResponse`, a `CampaignResponse` plus `silenced_future_sessions`. |
+| `POST /api/campaigns/{campaign_id}/restore` | **Owner or instance admin** (was admin only). Un-archives. |
+| `GET /api/campaigns/trash/mine` | Trashed campaigns the caller **owns** (was: is a GM of). |
+| `POST /api/campaigns/{campaign_id}/undelete` | **Owner or instance admin** (was any GM). Takes a campaign out of the trash. |
+
+---
+
+### Ownership — `/api/campaigns/{campaign_id}/ownership` (#644)
+
+The owner is a property of the campaign, not a role: always a member, as a GM
+or a player, and owning grants no content access. Ownership moves only when the
+recipient accepts an offer. At most one offer is open per campaign; an offer
+expires 7 days after it is made, and an expired offer is resolved as `expired`
+the moment it is read or acted on. Every offer, cancellation, decline and
+transfer is written to the audit log.
+
+**Offer object:**
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "from_user": { "id": "uuid", "display_name": "string" },
+  "to_user": { "id": "uuid", "display_name": "string" },
+  "created_at": "datetime",
+  "expires_at": "datetime"
+}
+```
+
+#### `GET /api/campaigns/{campaign_id}/ownership/offer`
+
+The pending offer, for the owner and the recipient. **Response `200`:** the
+offer, or `null` — also `null` for any other member, so the page can ask on
+every load.
+
+#### `POST /api/campaigns/{campaign_id}/ownership/offer`
+
+**Owner only.** `{ "user_id": "uuid" }`. **Response `201`:** the offer.
+`400` if the recipient is not a member or is the owner; `409` if an offer is
+already open (cancel it first).
+
+#### `DELETE /api/campaigns/{campaign_id}/ownership/offer`
+
+**Owner only.** Cancels the open offer. **Response `204`.** `404` if none.
+
+#### `POST /api/campaigns/{campaign_id}/ownership/accept`
+
+**The recipient only.** Sets the owner in the same transaction, under a row
+lock, so a double accept transfers once. Roles are not changed.
+**Response `200`:** the updated `CampaignResponse`. `404` if there is no open
+offer to the caller; `409` if it has expired, if the caller is no longer a
+member, or if the offer was made by someone who no longer owns the campaign.
+
+#### `POST /api/campaigns/{campaign_id}/ownership/decline`
+
+**The recipient only.** **Response `204`.** Same `404`/`409` as accept.
 
 ---
 
@@ -424,46 +523,146 @@ requests/minute per IP so the code space cannot be walked.
   "campaign_id": "uuid",
   "campaign_name": "string",
   "gm_display_name": "string | null",
-  "member_count": 0,
-  "archived": false
+  "member_count": 0
 }
 ```
 
 Nothing else is exposed: no member list, no session history, no Discord IDs.
 `gm_display_name` is the founding GM, not any co-GM added later.
 
-An archived campaign resolves with `archived: true` rather than 404 — the link
-is real, and the join that follows will refuse it for a reason worth stating.
+**Only a redeemable invite resolves (#643).** An invite that is revoked,
+expired or used up, or whose campaign is archived or soft-deleted, answers
+exactly as an unknown code does. The `archived` flag this used to return is
+gone for the same reason: telling the holder of a dead link *why* it is dead
+confirms it once opened something, and names the campaign.
 
 **Error responses:**
-- `404` — no such code, **or** the campaign has been soft-deleted. The two are
-  deliberately indistinguishable, so an old link cannot confirm that a campaign
-  once existed.
+- `404` — `{"detail": "This invite link is no longer valid. Ask your GM for a new one."}`
+  for every code that does not open anything, whatever the reason.
 
 ---
 
 ### `POST /api/campaigns/join`
 
-Joins a campaign using its invite code. The joining user becomes a player.
-This is the authenticated half of the `/join/<code>` flow above.
+Redeems an invite code (#643). The dashboard Join box and the `/join/<code>`
+page both call this; so, internally, does the OIDC callback when an invite
+admits a new user. All three share `invite_service.redeem_invite`, which locks
+the invite row so two people cannot both take its last use.
 
 **Request body:**
 ```json
-{ "invite_code": "string" }
+{ "invite_code": "string (1–64 chars; surrounding whitespace ignored)" }
 ```
 
-**Response `200`:** `CampaignResponse` for the joined campaign.
+**Response `200`:**
+```json
+{
+  "outcome": "joined | requested | already_member",
+  "campaign_id": "uuid",
+  "campaign_name": "string"
+}
+```
+
+- `joined` — now a player. One use of the invite is consumed and a redemption recorded.
+- `requested` — the campaign's GM approves new members. A join request is queued
+  and one use consumed; the caller is **not** a member and gets no campaign details.
+  Redeeming again while still waiting consumes nothing.
+- `already_member` — nothing happened and no use was consumed.
+
+An invite never makes anyone a GM.
 
 **Error responses:**
-- `400` — Invalid invite code or user is already a member
+- `400` — the same generic dead-invite `detail` as the preview, for unknown,
+  revoked, expired and used-up invites and for archived or deleted campaigns.
 
 ---
 
-### `POST /api/campaigns/{campaign_id}/invite/regenerate`
+### Invite links (GM) — `/api/campaigns/{campaign_id}/invites`
 
-Generates a new invite code, invalidating the previous one. Requires GM role.
+Issued, listed and revoked by whoever may manage the campaign's membership —
+its GMs and its owner, even when the owner is a player (#644). Every route
+below, the join-request routes after them, and `POST /members` and
+`GET /members/search`, are authorised by the one helper
+`invite_service.can_manage_membership`, and answer `403` otherwise.
 
-**Response `200`:** Updated `CampaignResponse`.
+#### `GET /api/campaigns/{campaign_id}/invites`
+
+Every invite not revoked, newest first — dead ones included, so a GM can see
+that a link has stopped working.
+
+**Response `200`:** a list of
+```json
+{
+  "id": "uuid",
+  "code": "string",
+  "label": "string | null",
+  "created_at": "datetime",
+  "expires_at": "datetime | null",
+  "max_uses": "integer | null (null = unlimited)",
+  "use_count": 0,
+  "is_live": true
+}
+```
+
+#### `POST /api/campaigns/{campaign_id}/invites`
+
+**Request body** (all optional):
+```json
+{ "label": "string ≤ 100 | null", "expires_in_days": "1–30, default 7", "max_uses": "1–100 | null (default null = unlimited)" }
+```
+
+The UI offers 1, 7 or 30 days and 1, 5, 10 or unlimited uses. Rate limited to 60/hour.
+
+**Response `201`:** the new invite, as above.
+
+#### `DELETE /api/campaigns/{campaign_id}/invites/{invite_id}`
+
+Revokes the invite: it stops working at once and leaves the list. The row is
+kept, because redemptions point at it. **Response `204`.** `404` if the invite
+belongs to another campaign.
+
+---
+
+### Join approval — `/api/campaigns/{campaign_id}/join-approval` and `/join-requests`
+
+#### `PUT /api/campaigns/{campaign_id}/join-approval`
+
+```json
+{ "join_requires_approval": true }
+```
+
+The "New members need my approval" setting. Its own route, not a `PATCH` field,
+because it is authorised as membership management rather than GM-only.
+Requests already waiting stay waiting when it is turned off.
+**Response `200`:** updated `CampaignResponse`.
+
+#### `GET /api/campaigns/{campaign_id}/join-requests`
+
+People waiting for approval, oldest first.
+
+**Response `200`:** a list of
+```json
+{
+  "id": "uuid",
+  "user_id": "uuid",
+  "display_name": "string",
+  "avatar_url": "string | null",
+  "requested_at": "datetime",
+  "invite_label": "string | null"
+}
+```
+
+#### `POST /api/campaigns/{campaign_id}/join-requests/{request_id}/approve`
+
+Adds the requester as a player and clears the request. **Response `204`.**
+
+#### `POST /api/campaigns/{campaign_id}/join-requests/{request_id}/decline`
+
+Clears the request without adding anyone. The use it consumed stays consumed.
+**Response `204`.** Both return `404` for a request belonging to another campaign.
+
+A requester is not in `campaign_members`, so every campaign, session, transcript
+and wiki read refuses them with `403` until they are approved.
 
 ---
 
@@ -623,29 +822,48 @@ rewrite every mention of the other character.
 
 ---
 
+### `PUT /api/campaigns/{campaign_id}/members/{user_id}/role`
+
+Makes a member a GM or a player (#644). **Owner only**, including on
+themselves. Removing the last GM is allowed; the campaign then has no GM. A
+change is written to the audit log (`campaign.member.role_changed`, with
+`from` and `to`); setting the role a member already has is a no-op.
+
+**Request body:** `{ "role": "gm | player" }`
+
+**Response `200`:** the updated `MemberResponse`. `403` for anyone but the
+owner; `404` if the user is not a member.
+
+---
+
 ### `DELETE /api/campaigns/{campaign_id}/members/me`
 
-Leave a campaign voluntarily. The last GM cannot leave.
+Leave a campaign voluntarily. Anyone but the owner may leave — the last GM
+included, since #644. An open ownership offer to the leaver is cancelled.
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Caller is the last GM of the campaign
+- `400` — Caller owns the campaign (transfer ownership first)
 
 ---
 
 ### `DELETE /api/campaigns/{campaign_id}/members/{user_id}`
 
-Removes a member from the campaign. Requires GM role.
+Removes a member from the campaign (#644):
 
-**Constraints:**
-- A GM cannot remove themselves.
-- The last GM cannot be removed.
+- **The owner** may remove any other member, GMs included.
+- **A GM** may remove players only.
+- **Nobody** removes the owner, or themselves (use `members/me`).
+
+There is no last-GM rule. An open ownership offer to the removed member is
+cancelled.
 
 **Response `204 No Content`**
 
 **Error responses:**
-- `400` — Attempted to remove self, or last GM
+- `400` — Removing yourself, removing the owner, or not a member
+- `403` — Caller is neither a GM nor the owner, or a GM removing another GM
 
 ---
 
@@ -2418,6 +2636,7 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
     "id": "uuid",
     "name": "string",
     "game_system": "string | null",
+    "owner": { "id": "uuid", "display_name": "string" },
     "gms": [{ "id": "uuid", "display_name": "string" }],
     "gm_count": 1,
     "member_count": 5,
@@ -2435,7 +2654,8 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
 | Field | Notes |
 |-------|-------|
-| `gms` | Members holding the `gm` role, in join order. `gm_count > 1` is the co-GM shape worth spotting |
+| `owner` | The campaign's owner (#644) — the account accountable for it, who may be a player rather than a GM |
+| `gms` | Members holding the `gm` role, in join order. `gm_count > 1` is the co-GM shape worth spotting; `0` is allowed since #644 |
 | `session_count` | Every session in the campaign, cancelled ones included |
 | `has_guild` / `has_notification_channel` | Booleans, not IDs — this answers "is it wired up", not "to what" |
 | `discord_delivery_failing` | `true` only when the bot's last delivery report was `state: "failing"`. A campaign nothing has been tried against yet reads `false` — untested is not the same as failing |
@@ -2444,6 +2664,30 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
 **Error responses:**
 - `403` — Caller is not an admin
+
+---
+
+### `PUT /api/admin/campaigns/{campaign_id}/owner`
+
+Recovery for a campaign whose owner has disappeared (#644): hands ownership to
+another member without an offer. The target must already be a member, so this
+never gives a campaign to someone outside its group. Any open ownership offer is
+cancelled, and the change is written to the audit log
+(`campaign.owner.reassigned`). Reaches trashed campaigns too.
+
+**Request body:** `{ "user_id": "uuid" }`
+
+**Response `200`:**
+```json
+{ "campaign_id": "uuid", "owner_id": "uuid", "previous_owner_id": "uuid" }
+```
+
+**Error responses:**
+- `400` — The target is not a member of the campaign
+- `403` — Caller is not an admin
+- `404` — No such campaign
+
+API only; there is no admin UI control for it yet.
 
 ---
 

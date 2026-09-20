@@ -13,7 +13,10 @@ It is intentionally selective.
 
 ### Core Scheduling and Campaign Management
 
-- OIDC authentication (invite-code gate removed — access controlled via provider)
+- OIDC authentication, with an optional `INVITE_CODE` registration gate that a
+  working campaign invite link also satisfies (#643)
+- Campaign invite links that expire, can be limited to a number of uses and
+  revoked, with optional GM approval of new members (#643)
 - Campaign CRUD, membership, GM/player roles, and leave-campaign flow
 - Vote, direct, and tentative scheduling modes
 - Voting grid, score calculation, best-slot highlighting, and vote auto-close

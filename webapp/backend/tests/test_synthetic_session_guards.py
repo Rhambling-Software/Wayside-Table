@@ -40,6 +40,28 @@ from tests.synthetic_session_support import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _no_retry_backoff(monkeypatch):
+    """Drop the span-retry backoff to zero for the duration of these tests.
+
+    The backoff is kindness to a struggling ASR server, and everything here
+    talks to an in-process shim that is not struggling and has no rate limit.
+    Sleeping through it proves nothing and costs more than the rest of the file
+    put together: ``test_a_server_error_on_every_span_of_one_track_fails_loudly``
+    makes all 38 spans of one track return 500, and at ``_SPAN_ATTEMPTS = 3``
+    with a 1s-then-2s backoff that is 114 seconds of ``asyncio.sleep`` in a test
+    measured at 127 (#684).
+
+    The attempt *count* is deliberately left alone, so what the guard actually
+    asserts is unchanged: every attempt is still made and still fails, the span
+    is still skipped, the failure share still passes
+    ``_SPAN_MAX_FAILURE_SHARE``, and the run still raises.
+    """
+    from app.services import audio_service
+
+    monkeypatch.setattr(audio_service, "_SPAN_RETRY_BACKOFF_SECONDS", 0)
+
+
 @pytest.fixture(scope="module")
 def manifest() -> dict:
     return load_manifest()

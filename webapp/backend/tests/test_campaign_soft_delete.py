@@ -18,37 +18,21 @@ That makes the interesting tests the ones that prove each *door* is shut, not
 one test for the flag — so there is a test per door here.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_invite import CampaignInvite
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session
 from app.models.user import User
 from app.services import campaign_service
 from app.tasks.reminder_tasks import _purge_trashed_campaigns_async
 
-
-@asynccontextmanager
-async def _same_task_session(db):
-    """The purge runs in a Celery task, which opens its own session.
-
-    That session is a different connection and cannot see rows the test fixture
-    has not committed — so without this the sweep looks at an empty table and
-    every assertion about what it deleted passes for the wrong reason (#457).
-    """
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db):
-    with patch("app.database.task_session", lambda: _same_task_session(db)):
-        yield
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 async def _trash(db, campaign: Campaign, *, days_ago: float = 0.0) -> Campaign:
@@ -217,7 +201,7 @@ async def test_a_trashed_campaign_leaves_the_dashboard(
     gm_client: AsyncClient, db, campaign: Campaign, gm_user: User
 ):
     """Seeds a live campaign too, so dropping the filter actually changes something."""
-    live = Campaign(name="Still Running")
+    live = Campaign(name="Still Running", owner_id=gm_user.id)
     db.add(live)
     await db.flush()
     db.add(CampaignMember(campaign_id=live.id, user_id=gm_user.id, role=MemberRole.gm))
@@ -237,17 +221,20 @@ async def test_a_trashed_campaign_leaves_the_dashboard(
 async def test_a_trashed_campaigns_invite_code_stops_working(
     player_client: AsyncClient, db, campaign: Campaign
 ):
-    campaign.invite_code = "trashed-invite"
+    db.add(CampaignInvite(campaign_id=campaign.id, code="trashed-invite"))
     await _trash(db, campaign)
     await db.commit()
 
     resp = await player_client.post(
         "/api/campaigns/join", json={"invite_code": "trashed-invite"}
     )
+    unknown = await player_client.post(
+        "/api/campaigns/join", json={"invite_code": "never-issued"}
+    )
     assert resp.status_code == 400
     # Says the same thing an unknown code says — "this campaign was deleted"
     # would tell a stranger holding an old link that it once existed.
-    assert "Invalid invite code" in resp.json()["detail"]
+    assert resp.json() == unknown.json()
 
 
 # ── Door 3: the unauthenticated public analytics link ─────────────────────────
@@ -310,7 +297,7 @@ async def test_the_trash_lists_the_campaign_with_a_purge_date(
     with a single trashed row, dropping the filter changes nothing and the test
     passes for the wrong reason.
     """
-    live = Campaign(name="Not Deleted")
+    live = Campaign(name="Not Deleted", owner_id=gm_user.id)
     db.add(live)
     await db.flush()
     db.add(CampaignMember(campaign_id=live.id, user_id=gm_user.id, role=MemberRole.gm))

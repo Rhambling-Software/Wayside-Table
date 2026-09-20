@@ -18,22 +18,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchLoreEntries } from "../api/campaigns.js";
-
-const ENTRY_TYPE_LABELS = {
-  player_character: "Player Characters",
-  npc: "NPCs",
-  settlement: "Settlements",
-  country: "Countries",
-  geography: "Geography",
-  organization: "Organizations",
-  deity: "Deities",
-  business: "Businesses",
-  historical_event: "Historical Events",
-  artifact: "Artifacts",
-  creature: "Creatures",
-  concept: "Concepts",
-  document: "Documents",
-};
+import { ENTRY_TYPE_PLURAL_LABELS as ENTRY_TYPE_LABELS } from "../entryTypes.js";
 
 function typeLabel(t) {
   return ENTRY_TYPE_LABELS[t] || (t ? t.replace(/_/g, " ") : "Other");

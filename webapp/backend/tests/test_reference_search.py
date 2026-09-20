@@ -420,7 +420,7 @@ async def test_search_requires_a_session(anon_client: AsyncClient):
 async def test_a_second_campaigns_pack_is_not_visible_to_the_first(
     gm_client: AsyncClient, db, campaign, gm_user
 ):
-    other = Campaign(name="Second Table", game_system="D&D 5e")
+    other = Campaign(name="Second Table", game_system="D&D 5e", owner_id=gm_user.id)
     db.add(other)
     await db.flush()
     db.add(CampaignMember(campaign_id=other.id, user_id=gm_user.id, role=MemberRole.gm))

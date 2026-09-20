@@ -173,6 +173,9 @@ class SessionResponse(BaseModel):
     # Audio pipeline status (null = no recording ever submitted)
     audio_processing_status: str | None = None
     audio_processing_error: str | None = None
+    # When the latest processing run was handed off (#534) — the elapsed
+    # timer's anchor. Only meaningful while the status is "processing".
+    audio_processing_started_at: datetime | None = None
     # Why "processing" has not finished yet, when the answer is "it is queued"
     # (#356). Null whenever nothing is waiting, which is almost always. Shaped
     # {kind, position, estimated_seconds, since} — additive, and read from Redis

@@ -1,0 +1,39 @@
+# Coverage checks
+
+Whether each redesign lane's prototype page draws every feature the [catalogue](../CATALOGUE.md)
+places on its surfaces (#696).
+
+## `2026-09-18/` — the audit of lanes 1 to 4
+
+The check that found lanes 1 to 4 had dropped 208 features and half-drawn 146. Five groups ran in
+parallel from the brief in [`SPEC.md`](2026-09-18/SPEC.md); each has a `.result.json` (one verdict,
+with a quote from the page, for every placement) and a `.summary.md` (counts, and the gaps grouped
+by theme). They are a snapshot of the pages as they stood that day. Line numbers and quotes will
+drift as the backfills land.
+
+Five findings turned out to be wrong and are corrected on #696: SH-3 `IS-310` and SH-6 `IS-309`
+were drawn in lanes 2b and 4; TABLE `SE-004`/`SE-005` belong to the session pages; the SESS-7 "GM
+Notes" flag misread D30; and the SESS phone app bar is the shell decision of 15 September.
+
+## Per-lane assertions
+
+From lane 5 on, every lane (and every backfill) classifies each of its placements before its PR and
+asserts that none is left over. The script reads the current catalogue, so rerunning it after a
+catalogue change shows at once whether a new row landed on the lane's surfaces unclassified.
+
+| Script | Surfaces | Result when committed |
+|---|---|---|
+| [`lane1.py`](lane1.py) | SH-1 to SH-6, SH-8, SH-9 (the shell; SH-7 is lane 2c's) | 59 placements: 40 drawn, 8 replaced, 9 behaviour, 1 elsewhere, 1 deferred |
+| [`lane2.py`](lane2.py) | CAMP-1, CAMP-2, CAMP-3, CAMP-8 | 117 placements: 99 drawn, 7 replaced, 10 elsewhere, 1 deferred |
+| [`lane2b.py`](lane2b.py) | CAMP-9 to CAMP-17 (Settings) | 147 placements: 124 drawn, 2 replaced, 18 elsewhere, 2 deferred, 1 behaviour |
+| [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 238 placements: 185 drawn, 29 replaced, 5 behaviour, 15 elsewhere, 4 deferred |
+| [`lane4.py`](lane4.py) | TABLE-1 to TABLE-5 | 203 placements: 144 drawn, 12 replaced, 15 behaviour, 23 elsewhere, 9 deferred |
+| [`lane6.py`](lane6.py) | CAMP-18 to CAMP-20, WIKI-4, SESS-6 (lane 6a, talking) | 40 placements: 38 drawn, 2 replaced |
+| [`lane6b.py`](lane6b.py) | WIKI-1 to WIKI-3, WIKI-5, WIKI-6, WIKI-17, WIKI-18 (lane 6b, reading the wiki) | 184 placements: 138 drawn, 32 replaced, 12 elsewhere, 2 behaviour |
+| [`lane6c.py`](lane6c.py) | WIKI-7 to WIKI-10, WIKI-16 (lane 6c, writing the wiki) | 186 placements: 144 drawn, 18 replaced, 23 elsewhere, 1 behaviour |
+| [`lane6d.py`](lane6d.py) | WIKI-11 to WIKI-15 (lane 6d, the party and its world) | 112 placements: 85 drawn, 15 replaced, 10 elsewhere, 1 behaviour, 1 deferred |
+| [`lane7.py`](lane7.py) | ADMIN-1 to ADMIN-14 (lane 7, Admin) | 179 placements: 154 drawn, 17 replaced, 8 elsewhere |
+| [`lane8.py`](lane8.py) | EXT-1 to EXT-8 (lane 8, outside the app) | 71 placements: 55 drawn, 3 replaced, 7 elsewhere, 1 behaviour, 5 deferred |
+| [`lane1c.py`](lane1c.py) | PUB-1 to PUB-10 (lane 1c, the public pages) | 98 placements: 79 drawn, 4 replaced, 5 elsewhere, 10 behaviour |
+
+Run with `python coverage/lane3.py` (and so on) from this folder's parent.

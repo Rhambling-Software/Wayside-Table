@@ -66,14 +66,14 @@ export const listCampaignTrash = () => request(`${BASE}/trash/mine`);
 export const undeleteCampaign = (id) =>
   request(`${BASE}/${id}/undelete`, { method: "POST" });
 
+// Redeems an invite (#643). Resolves to `{ outcome, campaign_id,
+// campaign_name }`, where outcome is "joined", "requested" (waiting for the
+// GM's approval — not a member yet) or "already_member".
 export const joinCampaign = (inviteCode) =>
   request(`${BASE}/join`, {
     method: "POST",
     body: JSON.stringify({ invite_code: inviteCode }),
   });
-
-export const regenerateInviteCode = (id) =>
-  request(`${BASE}/${id}/invite/regenerate`, { method: "POST" });
 
 export const fetchMembers = (id, options = {}) => request(`${BASE}/${id}/members`, options);
 export const fetchUnlinkedMembers = (id, options = {}) =>
@@ -110,6 +110,41 @@ export const removeMember = (campaignId, userId) =>
 
 export const leaveCampaign = (campaignId) =>
   request(`${BASE}/${campaignId}/members/me`, { method: "DELETE" });
+
+// ── Ownership (#644) ───────────────────────────────────────────────────────────
+// The owner is a property of the campaign (`campaign.owner`, `campaign.is_owner`),
+// not a role. Only the owner sets roles or offers ownership; only the person an
+// offer names can accept or decline it.
+
+/** Make a member a GM or a player. Resolves to the updated member row. */
+export const setMemberRole = (campaignId, userId, role) =>
+  request(`${BASE}/${campaignId}/members/${userId}/role`, {
+    method: "PUT",
+    body: JSON.stringify({ role }),
+  });
+
+/**
+ * The pending ownership offer, or null. Null for any member who is neither the
+ * owner nor the recipient, so the page can ask on every load.
+ */
+export const fetchOwnershipOffer = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/ownership/offer`, options);
+
+export const offerOwnership = (campaignId, userId) =>
+  request(`${BASE}/${campaignId}/ownership/offer`, {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId }),
+  });
+
+export const cancelOwnershipOffer = (campaignId) =>
+  request(`${BASE}/${campaignId}/ownership/offer`, { method: "DELETE" });
+
+/** Resolves to the campaign, now owned by the caller. */
+export const acceptOwnershipOffer = (campaignId) =>
+  request(`${BASE}/${campaignId}/ownership/accept`, { method: "POST" });
+
+export const declineOwnershipOffer = (campaignId) =>
+  request(`${BASE}/${campaignId}/ownership/decline`, { method: "POST" });
 
 // ── Characters (#330) ──────────────────────────────────────────────────────────
 // A member can run more than one character. `fetchMembers` already embeds each

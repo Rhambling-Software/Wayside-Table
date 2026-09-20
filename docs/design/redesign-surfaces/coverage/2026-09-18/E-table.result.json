@@ -1,0 +1,1602 @@
+{
+ "TABLE-1|PR-157": {
+  "surface": "TABLE-1",
+  "id": "PR-157",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "",
+  "note": "Data-shape mapping function feeding card body text; no tool-shape variant is visually distinguishable in a static mock."
+ },
+ "TABLE-1|PR-158": {
+  "surface": "TABLE-1",
+  "id": "PR-158",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "NPC card ('Odile Marsh') shows only a flat description line, not the structured lead/3-facts/voice-cue glance face."
+ },
+ "TABLE-1|SE-004": {
+  "surface": "TABLE-1",
+  "id": "SE-004",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No session-detail page is drawn; the 'Shelf →' entry link itself is never rendered."
+ },
+ "TABLE-1|TB-001": {
+  "surface": "TABLE-1",
+  "id": "TB-001",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "tmBar() has no back/breadcrumb control; only 'Leave the table' is present."
+ },
+ "TABLE-1|TB-002": {
+  "surface": "TABLE-1",
+  "id": "TB-002",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No literal 'Session Shelf' page title is rendered; tmBar shows only 'Session N'."
+ },
+ "TABLE-1|TB-003": {
+  "surface": "TABLE-1",
+  "id": "TB-003",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "tmBar() has no session-switcher dropdown."
+ },
+ "TABLE-1|TB-004": {
+  "surface": "TABLE-1",
+  "id": "TB-004",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Copy from…' select is drawn in the header."
+ },
+ "TABLE-1|TB-005": {
+  "surface": "TABLE-1",
+  "id": "TB-005",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No empty-shelf state is drawn (CARDS always has 5 entries), so the Copy-from fallback inside it can't appear."
+ },
+ "TABLE-1|TB-006": {
+  "surface": "TABLE-1",
+  "id": "TB-006",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Find <kbd class=\"kbd\">Ctrl K</kbd>",
+  "note": ""
+ },
+ "TABLE-1|TB-007": {
+  "surface": "TABLE-1",
+  "id": "TB-007",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "tmBar() has no 'Table view' link; only Find, Stop/Start recording, End of session, Leave the table."
+ },
+ "TABLE-1|TB-008": {
+  "surface": "TABLE-1",
+  "id": "TB-008",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "D35 — tmBar() draws \"Stop recording\"/\"Start recording\" inline instead of a link out",
+  "note": ""
+ },
+ "TABLE-1|TB-010": {
+  "surface": "TABLE-1",
+  "id": "TB-010",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Previously on\" label + recap paragraph",
+  "note": "'read the full recap' link (shown when truncated) is never rendered."
+ },
+ "TABLE-1|TB-011": {
+  "surface": "TABLE-1",
+  "id": "TB-011",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "coldopen panel has no Open-quests list, only the recap paragraph."
+ },
+ "TABLE-1|TB-012": {
+  "surface": "TABLE-1",
+  "id": "TB-012",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'N card(s) carried forward' cold-open note is drawn."
+ },
+ "TABLE-1|TB-013": {
+  "surface": "TABLE-1",
+  "id": "TB-013",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "aria-label=\"Hide for this session\"",
+  "note": ""
+ },
+ "TABLE-1|TB-014": {
+  "surface": "TABLE-1",
+  "id": "TB-014",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No cold-open load-error state is drawn."
+ },
+ "TABLE-1|TB-015": {
+  "surface": "TABLE-1",
+  "id": "TB-015",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "sceneBar(): 'Everything', per-scene chips with counts",
+  "note": "No 'Unfiled' chip is ever rendered (sceneBar() only maps SCENES, no untagged path); hidden-until-tagged state untested."
+ },
+ "TABLE-1|TB-016": {
+  "surface": "TABLE-1",
+  "id": "TB-016",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "hidden = sid && c.s !== sid; caption \"Filtered to one scene\"",
+  "note": ""
+ },
+ "TABLE-1|TB-017": {
+  "surface": "TABLE-1",
+  "id": "TB-017",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Board cards (board()) render only grip/title/line/footer — no per-card scene-picker control."
+ },
+ "TABLE-1|TB-018": {
+  "surface": "TABLE-1",
+  "id": "TB-018",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "D33 — scenesPanel() gives scenes rename/delete/'New scene' controls",
+  "note": ""
+ },
+ "TABLE-1|TB-019": {
+  "surface": "TABLE-1",
+  "id": "TB-019",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "style=\"left: ${c.x}%; top: ${c.y}%\"",
+  "note": "Freeform positioning shown; the never-placed-card default-grid-spot case isn't demonstrated (all cards have explicit x/y)."
+ },
+ "TABLE-1|TB-020": {
+  "surface": "TABLE-1",
+  "id": "TB-020",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"fb__grip\" aria-hidden=\"true\"></span>",
+  "note": "Drag-handle affordance drawn; no mid-drag state is shown."
+ },
+ "TABLE-1|TB-021": {
+  "surface": "TABLE-1",
+  "id": "TB-021",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Only one .fb__grip per card is rendered; no distinct resize-corner control or resize state is shown."
+ },
+ "TABLE-1|TB-022": {
+  "surface": "TABLE-1",
+  "id": "TB-022",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Server-save timing semantics ('saves live position at save time') has no visual state.",
+  "note": ""
+ },
+ "TABLE-1|TB-023": {
+  "surface": "TABLE-1",
+  "id": "TB-023",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No failed position/size-save banner is drawn anywhere on the board."
+ },
+ "TABLE-1|TB-024": {
+  "surface": "TABLE-1",
+  "id": "TB-024",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Card tags show fiction type (NPC/Place/Handout/Creature) — the Generated/Wiki/Note source badge isn't shown at all."
+ },
+ "TABLE-1|TB-025": {
+  "surface": "TABLE-1",
+  "id": "TB-025",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "c.carried ? '<span class=\"tag\">Carried</span>'",
+  "note": ""
+ },
+ "TABLE-1|TB-026": {
+  "surface": "TABLE-1",
+  "id": "TB-026",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Odile Marsh (NPC) shows one flat line, not the lead/3-facts/voice-cue glance structure."
+ },
+ "TABLE-1|TB-027": {
+  "surface": "TABLE-1",
+  "id": "TB-027",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"tc__line\">${esc(c.l)}</span>",
+  "note": "Body text is shown; the 3-line-clamp behaviour itself isn't verifiable from a single short line."
+ },
+ "TABLE-1|TB-028": {
+  "surface": "TABLE-1",
+  "id": "TB-028",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Show more/Show less control on board cards."
+ },
+ "TABLE-1|TB-029": {
+  "surface": "TABLE-1",
+  "id": "TB-029",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No expanded-card-body state is drawn."
+ },
+ "TABLE-1|TB-030": {
+  "surface": "TABLE-1",
+  "id": "TB-030",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No pin/unpin header icon on board cards (only the resulting 'Carried' tag, TB-025)."
+ },
+ "TABLE-1|TB-031": {
+  "surface": "TABLE-1",
+  "id": "TB-031",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No reveal icon on card headers; the modal is reached from the spotlight stage instead."
+ },
+ "TABLE-1|TB-032": {
+  "surface": "TABLE-1",
+  "id": "TB-032",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No spotlight icon on card headers; only the resulting tc--spot ring (TB-034)."
+ },
+ "TABLE-1|TB-033": {
+  "surface": "TABLE-1",
+  "id": "TB-033",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No remove/× control on board cards."
+ },
+ "TABLE-1|TB-034": {
+  "surface": "TABLE-1",
+  "id": "TB-034",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "i === SPOT ? 'tc--spot' : ''",
+  "note": ""
+ },
+ "TABLE-1|TB-035": {
+  "surface": "TABLE-1",
+  "id": "TB-035",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No per-card notes field on board cards; only a single session-wide 'Quick note' in the aside."
+ },
+ "TABLE-1|TB-036": {
+  "surface": "TABLE-1",
+  "id": "TB-036",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Sync-without-clobber logic for a per-card field that itself isn't drawn (TB-035).",
+  "note": ""
+ },
+ "TABLE-1|TB-037": {
+  "surface": "TABLE-1",
+  "id": "TB-037",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<span class=\"label\">${ic('spotlight')} Spotlight ...</span>",
+  "note": ""
+ },
+ "TABLE-1|TB-038": {
+  "surface": "TABLE-1",
+  "id": "TB-038",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "· 1 of ${CARDS.length}",
+  "note": ""
+ },
+ "TABLE-1|TB-039": {
+  "surface": "TABLE-1",
+  "id": "TB-039",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Next card\" button",
+  "note": "No Prev/‹ control is ever rendered, only Next."
+ },
+ "TABLE-1|TB-040": {
+  "surface": "TABLE-1",
+  "id": "TB-040",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No clear-stage (×) control on the spotlight panel."
+ },
+ "TABLE-1|TB-041": {
+  "surface": "TABLE-1",
+  "id": "TB-041",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<span class=\"tag\">${c.k} · Hidden from players</span>",
+  "note": ""
+ },
+ "TABLE-1|TB-042": {
+  "surface": "TABLE-1",
+  "id": "TB-042",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "spotlight() has no Tonight's-notes textarea; the stage has no notes field at all."
+ },
+ "TABLE-1|TB-043": {
+  "surface": "TABLE-1",
+  "id": "TB-043",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Number-key shortcut has no on-page cue beyond incidental card numbering (fb__n).",
+  "note": ""
+ },
+ "TABLE-1|TB-044": {
+  "surface": "TABLE-1",
+  "id": "TB-044",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Arrow/bracket-key cycling has no visible cue.",
+  "note": ""
+ },
+ "TABLE-1|TB-045": {
+  "surface": "TABLE-1",
+  "id": "TB-045",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Escape-clears-spotlight has no visible cue.",
+  "note": ""
+ },
+ "TABLE-1|TB-046": {
+  "surface": "TABLE-1",
+  "id": "TB-046",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<kbd class=\"kbd\">Ctrl K</kbd>",
+  "note": ""
+ },
+ "TABLE-1|TB-047": {
+  "surface": "TABLE-1",
+  "id": "TB-047",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<label class=\"form__lab\" for=\"rv\">What they see</label>",
+  "note": ""
+ },
+ "TABLE-1|TB-048": {
+  "surface": "TABLE-1",
+  "id": "TB-048",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "D36 — o.discord ? Discord checkbox : '' makes the target list conditional, not a hardcoded pair",
+  "note": ""
+ },
+ "TABLE-1|TB-049": {
+  "surface": "TABLE-1",
+  "id": "TB-049",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Cancel / \"Show it\" buttons",
+  "note": "Busy label 'Revealing…' state isn't shown."
+ },
+ "TABLE-1|TB-050": {
+  "surface": "TABLE-1",
+  "id": "TB-050",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 422-stays-in-modal / other-error-closes-modal state is drawn for the reveal modal."
+ },
+ "TABLE-1|TB-051": {
+  "surface": "TABLE-1",
+  "id": "TB-051",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Backdrop-click-to-close is an interaction, not a visible state.",
+  "note": ""
+ },
+ "TABLE-1|TB-052": {
+  "surface": "TABLE-1",
+  "id": "TB-052",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Persisting the shown text back onto the card is server-side state, not visible.",
+  "note": ""
+ },
+ "TABLE-1|TB-053": {
+  "surface": "TABLE-1",
+  "id": "TB-053",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Shown to the table\" label + <ul class=\"shown__list\">",
+  "note": "Zero-reveals hidden state and an orphan reveal aren't shown (CARDS always has 'on' entries)."
+ },
+ "TABLE-1|TB-054": {
+  "surface": "TABLE-1",
+  "id": "TB-054",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Players${o.discord === false ? '' : ' · Discord'}",
+  "note": ""
+ },
+ "TABLE-1|TB-055": {
+  "surface": "TABLE-1",
+  "id": "TB-055",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Take it back\" button",
+  "note": "Busy label 'Taking down…' isn't shown."
+ },
+ "TABLE-1|TB-056": {
+  "surface": "TABLE-1",
+  "id": "TB-056",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No load-error state for the Shown-to-the-table strip."
+ },
+ "TABLE-1|TB-064": {
+  "surface": "TABLE-1",
+  "id": "TB-064",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Loading…' state is drawn anywhere on TABLE-1."
+ },
+ "TABLE-1|TB-065": {
+  "surface": "TABLE-1",
+  "id": "TB-065",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No top-level shelf fetch-error banner is drawn."
+ },
+ "TABLE-1|TB-066": {
+  "surface": "TABLE-1",
+  "id": "TB-066",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No empty-shelf explanatory state is drawn."
+ },
+ "TABLE-1|TB-067": {
+  "surface": "TABLE-1",
+  "id": "TB-067",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "sceneBar shows Kettlebridge's chip as 'empty', but no filtered board view for it (with an explicit no-cards message) is rendered."
+ },
+ "TABLE-1|TB-068": {
+  "surface": "TABLE-1",
+  "id": "TB-068",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Auto-refresh-on-focus/poll is a network timer, not a visible state.",
+  "note": ""
+ },
+ "TABLE-1|TB-069": {
+  "surface": "TABLE-1",
+  "id": "TB-069",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Reconciliation-without-reload is a data-sync mechanism, not visible.",
+  "note": ""
+ },
+ "TABLE-1|TB-070": {
+  "surface": "TABLE-1",
+  "id": "TB-070",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "D34 — tableGMPhone() draws the designed reduced phone surface",
+  "note": ""
+ },
+ "TABLE-1|TB-071": {
+  "surface": "TABLE-1",
+  "id": "TB-071",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The Ctrl-K palette UI itself is never rendered, only the Find button that would open it."
+ },
+ "TABLE-1|TB-072": {
+  "surface": "TABLE-1",
+  "id": "TB-072",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-073": {
+  "surface": "TABLE-1",
+  "id": "TB-073",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-074": {
+  "surface": "TABLE-1",
+  "id": "TB-074",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-075": {
+  "surface": "TABLE-1",
+  "id": "TB-075",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-076": {
+  "surface": "TABLE-1",
+  "id": "TB-076",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-077": {
+  "surface": "TABLE-1",
+  "id": "TB-077",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-078": {
+  "surface": "TABLE-1",
+  "id": "TB-078",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-079": {
+  "surface": "TABLE-1",
+  "id": "TB-079",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-080": {
+  "surface": "TABLE-1",
+  "id": "TB-080",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette not drawn."
+ },
+ "TABLE-1|TB-087": {
+  "surface": "TABLE-1",
+  "id": "TB-087",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "All cards have titles; no 'Untitled' fallback state is drawn."
+ },
+ "TABLE-1|TB-088": {
+  "surface": "TABLE-1",
+  "id": "TB-088",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No wiki-summary vs. generation-preview distinction is drawn; all cards use one flat text field."
+ },
+ "TABLE-1|TB-089": {
+  "surface": "TABLE-1",
+  "id": "TB-089",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No description/read-aloud-specific preview format is drawn."
+ },
+ "TABLE-1|TB-090": {
+  "surface": "TABLE-1",
+  "id": "TB-090",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No rumor-mill bulleted preview is drawn."
+ },
+ "TABLE-1|TB-091": {
+  "surface": "TABLE-1",
+  "id": "TB-091",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No random-table roll→result preview is drawn."
+ },
+ "TABLE-1|TB-092": {
+  "surface": "TABLE-1",
+  "id": "TB-092",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No loot-parcel itemised preview is drawn."
+ },
+ "TABLE-1|TB-093": {
+  "surface": "TABLE-1",
+  "id": "TB-093",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No NPC voice-cues bullet preview is drawn."
+ },
+ "TABLE-1|TB-094": {
+  "surface": "TABLE-1",
+  "id": "TB-094",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No session-prep-sheet structured preview is drawn."
+ },
+ "TABLE-1|TB-095": {
+  "surface": "TABLE-1",
+  "id": "TB-095",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No Instant-NPC full-text (incl. secret) preview is drawn."
+ },
+ "TABLE-1|TB-096": {
+  "surface": "TABLE-1",
+  "id": "TB-096",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No flavour-only preview is drawn."
+ },
+ "TABLE-1|TB-097": {
+  "surface": "TABLE-1",
+  "id": "TB-097",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Fallback formatting is visually identical to a normal card preview; no distinguishable still is possible.",
+  "note": ""
+ },
+ "TABLE-1|IS-007": {
+  "surface": "TABLE-1",
+  "id": "IS-007",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "revealModal(): \"What they see\" textarea authored by the GM",
+  "note": ""
+ },
+ "TABLE-1|IS-008": {
+  "surface": "TABLE-1",
+  "id": "IS-008",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<div class=\"spot\">… Spotlight",
+  "note": ""
+ },
+ "TABLE-1|IS-009": {
+  "surface": "TABLE-1",
+  "id": "IS-009",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<kbd class=\"kbd\">Ctrl K</kbd>",
+  "note": "Desktop shortcut hint shown; no explicit touch-equivalent mapping is documented on the phone view."
+ },
+ "TABLE-1|IS-023": {
+  "surface": "TABLE-1",
+  "id": "IS-023",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No wiki-search UI is drawn inside Table mode (palette absent)."
+ },
+ "TABLE-1|IS-031": {
+  "surface": "TABLE-1",
+  "id": "IS-031",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "revealModal() — the generic reveal mechanism this feature reuses",
+  "note": "No wiki-specific 'GM block' content is shown, but the row's own text says it rides on the existing generic reveal feature, which is drawn."
+ },
+ "TABLE-1|IS-173": {
+  "surface": "TABLE-1",
+  "id": "IS-173",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Palette (and any rules-search section within it) is never drawn."
+ },
+ "TABLE-1|IS-174": {
+  "surface": "TABLE-1",
+  "id": "IS-174",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No rules-search UI is drawn inside Table mode's live surface."
+ },
+ "TABLE-1|IS-177": {
+  "surface": "TABLE-1",
+  "id": "IS-177",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'put a rules hit onto the Shelf' flow is drawn."
+ },
+ "TABLE-1|IS-205": {
+  "surface": "TABLE-1",
+  "id": "IS-205",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"Flag something quietly\"",
+  "note": "Rendered in the aside stack rather than literally in the top bar D2 names, but the control itself is present."
+ },
+ "TABLE-1|IS-261": {
+  "surface": "TABLE-1",
+  "id": "IS-261",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative)",
+  "note": ""
+ },
+ "TABLE-1|IS-262": {
+  "surface": "TABLE-1",
+  "id": "IS-262",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative)",
+  "note": ""
+ },
+ "TABLE-1|IS-263": {
+  "surface": "TABLE-1",
+  "id": "IS-263",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative)",
+  "note": ""
+ },
+ "TABLE-1|IS-265": {
+  "surface": "TABLE-1",
+  "id": "IS-265",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative)",
+  "note": ""
+ },
+ "TABLE-1|IS-266": {
+  "surface": "TABLE-1",
+  "id": "IS-266",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative)",
+  "note": ""
+ },
+ "TABLE-1|IS-267": {
+  "surface": "TABLE-1",
+  "id": "IS-267",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative)",
+  "note": ""
+ },
+ "TABLE-1|IS-318": {
+  "surface": "TABLE-1",
+  "id": "IS-318",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "scenesPanel(): rename field, Delete, \"+ New scene\"; sceneBar Kettlebridge 'empty'",
+  "note": "With-cards and empty states shown; the post-delete 'cards survive without a scene' state is only described in hint copy, not drawn."
+ },
+ "TABLE-1|IS-320": {
+  "surface": "TABLE-1",
+  "id": "IS-320",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"switch back and every card is exactly where it was (IS-320)\"",
+  "note": ""
+ },
+ "TABLE-1|IS-322": {
+  "surface": "TABLE-1",
+  "id": "IS-322",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "tableGMPhone() + sweep({ phone: true }) in \"The GM on a phone\" section",
+  "note": ""
+ },
+ "TABLE-1|IS-323": {
+  "surface": "TABLE-1",
+  "id": "IS-323",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "tmBar(): \"Stop recording\"/\"Start recording\"",
+  "note": ""
+ },
+ "TABLE-1|IS-324": {
+  "surface": "TABLE-1",
+  "id": "IS-324",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "revealModal({discord:true}) / revealModal({discord:false})",
+  "note": "Players-only and players+Discord states shown; the third state (also a paired shared screen) is never rendered on TABLE-1 (screen param never true here)."
+ },
+ "TABLE-1|IS-325": {
+  "surface": "TABLE-1",
+  "id": "IS-325",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "canvasBoard(): cv__scroll wide board, caption \"board scrolls within itself\"",
+  "note": "The wide static board is shown; drag-past-edge-grows-the-board isn't demonstrated as a distinct state."
+ },
+ "TABLE-1|IS-326": {
+  "surface": "TABLE-1",
+  "id": "IS-326",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "aria-label=\"2 cards further right\">2 cards",
+  "note": "Only the right-edge case is shown; the 'cards off both sides' variant isn't drawn."
+ },
+ "TABLE-1|IS-327": {
+  "surface": "TABLE-1",
+  "id": "IS-327",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'See the whole board' overview control/toggle is drawn anywhere."
+ },
+ "TABLE-1|EX-032": {
+  "surface": "TABLE-1",
+  "id": "EX-032",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "EXT-2",
+  "note": ""
+ },
+ "TABLE-1|IS-096": {
+  "surface": "TABLE-1",
+  "id": "IS-096",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "revealModal() choices + \"Take it back\"",
+  "note": "Generic choose-targets/withdraw mechanism (the piece that appears on TABLE-1) is shown; handout-specific framing is WIKI-14's."
+ },
+ "TABLE-1|IS-171": {
+  "surface": "TABLE-1",
+  "id": "IS-171",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No rules/creature search is reachable or shown anywhere on TABLE-1."
+ },
+ "TABLE-1|IS-235": {
+  "surface": "TABLE-1",
+  "id": "IS-235",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No pronoun indicator is shown next to a name on any card or reveal."
+ },
+ "TABLE-1|IS-309": {
+  "surface": "TABLE-1",
+  "id": "IS-309",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "no live bar (IS-309 -- the bar points here, so it has no business being here)",
+  "note": ""
+ },
+ "TABLE-1|IS-319": {
+  "surface": "TABLE-1",
+  "id": "IS-319",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "{ id: 'kettle', ..., n: 0, prep: true } — 'Empty — made in prep'",
+  "note": ""
+ },
+ "TABLE-1|IS-321": {
+  "surface": "TABLE-1",
+  "id": "IS-321",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "s.map ? Paired with <b>${esc(s.map)}</b> : \"Pair a Foundry map\"",
+  "note": "Paired/unpaired shown; 'map missing from Foundry' and 'Foundry not connected' states aren't drawn here."
+ },
+ "TABLE-1|IS-330": {
+  "surface": "TABLE-1",
+  "id": "IS-330",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-1",
+  "note": ""
+ },
+ "TABLE-1|IS-333": {
+  "surface": "TABLE-1",
+  "id": "IS-333",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "c.carried ? '<span class=\"tag\">Carried</span>'",
+  "note": "Represents the shared-pin's shelf-card side; the prep-sheet side is PREP-1's."
+ },
+ "TABLE-1|IS-339": {
+  "surface": "TABLE-1",
+  "id": "IS-339",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-1",
+  "note": ""
+ },
+ "TABLE-1|IS-341": {
+  "surface": "TABLE-1",
+  "id": "IS-341",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|IS-349": {
+  "surface": "TABLE-1",
+  "id": "IS-349",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-4",
+  "note": ""
+ },
+ "TABLE-1|PR-004": {
+  "surface": "TABLE-1",
+  "id": "PR-004",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-1",
+  "note": ""
+ },
+ "TABLE-1|PR-032": {
+  "surface": "TABLE-1",
+  "id": "PR-032",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-1",
+  "note": ""
+ },
+ "TABLE-1|PR-059": {
+  "surface": "TABLE-1",
+  "id": "PR-059",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|PR-087": {
+  "surface": "TABLE-1",
+  "id": "PR-087",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|PR-096": {
+  "surface": "TABLE-1",
+  "id": "PR-096",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|PR-122": {
+  "surface": "TABLE-1",
+  "id": "PR-122",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|PR-129": {
+  "surface": "TABLE-1",
+  "id": "PR-129",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|PR-136": {
+  "surface": "TABLE-1",
+  "id": "PR-136",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|PR-143": {
+  "surface": "TABLE-1",
+  "id": "PR-143",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|SE-008": {
+  "surface": "TABLE-1",
+  "id": "SE-008",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "coldopen panel omits the carried-forward count note; same gap as TB-012."
+ },
+ "TABLE-1|SH-041": {
+  "surface": "TABLE-1",
+  "id": "SH-041",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "HOME-1",
+  "note": ""
+ },
+ "TABLE-1|TB-081": {
+  "surface": "TABLE-1",
+  "id": "TB-081",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "WIKI-6 / PREP-2",
+  "note": ""
+ },
+ "TABLE-1|TB-082": {
+  "surface": "TABLE-1",
+  "id": "TB-082",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "WIKI-6 / PREP-2",
+  "note": ""
+ },
+ "TABLE-1|TB-083": {
+  "surface": "TABLE-1",
+  "id": "TB-083",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "WIKI-6 / PREP-2",
+  "note": ""
+ },
+ "TABLE-1|TB-084": {
+  "surface": "TABLE-1",
+  "id": "TB-084",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "WIKI-6 / PREP-2",
+  "note": ""
+ },
+ "TABLE-1|TB-085": {
+  "surface": "TABLE-1",
+  "id": "TB-085",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-2",
+  "note": ""
+ },
+ "TABLE-1|TB-086": {
+  "surface": "TABLE-1",
+  "id": "TB-086",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "PREP-1",
+  "note": ""
+ },
+ "TABLE-2|SE-005": {
+  "surface": "TABLE-2",
+  "id": "SE-005",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No session-page stub is drawn showing the 'At the table →' entry link."
+ },
+ "TABLE-2|TB-098": {
+  "surface": "TABLE-2",
+  "id": "TB-098",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "tablePlayer() has no cold-open panel at all."
+ },
+ "TABLE-2|TB-099": {
+  "surface": "TABLE-2",
+  "id": "TB-099",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No cold-open on TABLE-2, so no folded 'show' link either."
+ },
+ "TABLE-2|TB-100": {
+  "surface": "TABLE-2",
+  "id": "TB-100",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No cold-open on TABLE-2, so no 'Hide' button either."
+ },
+ "TABLE-2|TB-101": {
+  "surface": "TABLE-2",
+  "id": "TB-101",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No cold-open load-error state on TABLE-2."
+ },
+ "TABLE-2|TB-102": {
+  "surface": "TABLE-2",
+  "id": "TB-102",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<h2>On the table</h2>",
+  "note": ""
+ },
+ "TABLE-2|TB-103": {
+  "surface": "TABLE-2",
+  "id": "TB-103",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "tm__bar has only a 'Leave' button, no '← Session' breadcrumb."
+ },
+ "TABLE-2|TB-104": {
+  "surface": "TABLE-2",
+  "id": "TB-104",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Connection lost — retrying. What you see is from 40 seconds ago.",
+  "note": ""
+ },
+ "TABLE-2|TB-105": {
+  "surface": "TABLE-2",
+  "id": "TB-105",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "8s polling + focus refresh is a network timer, not visible.",
+  "note": ""
+ },
+ "TABLE-2|TB-106": {
+  "surface": "TABLE-2",
+  "id": "TB-106",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Loading…' state is drawn for TABLE-2."
+ },
+ "TABLE-2|TB-107": {
+  "surface": "TABLE-2",
+  "id": "TB-107",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Only the stale banner is shown; no distinct never-loaded initial error state."
+ },
+ "TABLE-2|TB-108": {
+  "surface": "TABLE-2",
+  "id": "TB-108",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Nothing has been shown to the table yet.",
+  "note": ""
+ },
+ "TABLE-2|TB-109": {
+  "surface": "TABLE-2",
+  "id": "TB-109",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${i === 0 ? 'just now' : '14 min ago'}",
+  "note": ""
+ },
+ "TABLE-2|TB-110": {
+  "surface": "TABLE-2",
+  "id": "TB-110",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "articles are read-only; only Flag/Leave controls exist",
+  "note": ""
+ },
+ "TABLE-2|TB-111": {
+  "surface": "TABLE-2",
+  "id": "TB-111",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "single flat <div class=\"stack\"> list, no scene chips",
+  "note": ""
+ },
+ "TABLE-2|TB-112": {
+  "surface": "TABLE-2",
+  "id": "TB-112",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Silent campaign-id fetch failure has no visible effect.",
+  "note": ""
+ },
+ "TABLE-2|IS-013": {
+  "surface": "TABLE-2",
+  "id": "IS-013",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "tablePlayer() single-column tm__body layout",
+  "note": ""
+ },
+ "TABLE-2|IS-007": {
+  "surface": "TABLE-2",
+  "id": "IS-007",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "shown.map(...) player-safe card list",
+  "note": ""
+ },
+ "TABLE-2|IS-174": {
+  "surface": "TABLE-2",
+  "id": "IS-174",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "TABLE-1",
+  "note": "GM-only feature; not applicable to the read-only player view, and not shown there either."
+ },
+ "TABLE-2|IS-297": {
+  "surface": "TABLE-2",
+  "id": "IS-297",
+  "kind": "also",
+  "status": "deferred",
+  "evidence": "speculative, research-only: the issue's deliverable is a written go/no-go report, no code",
+  "note": ""
+ },
+ "TABLE-2|TB-007": {
+  "surface": "TABLE-2",
+  "id": "TB-007",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "TABLE-1",
+  "note": "The link itself belongs to TABLE-1's bar (already MISSING there); nothing further to draw on the destination page."
+ },
+ "TABLE-3|IS-016": {
+  "surface": "TABLE-3",
+  "id": "IS-016",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "sharedScreen('pairing'/'paired'/'lost') — K7Q–4MX / handout / \"Lost contact…\"",
+  "note": ""
+ },
+ "TABLE-3|IS-297": {
+  "surface": "TABLE-3",
+  "id": "IS-297",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "speculative, research-only: the issue's deliverable is a written go/no-go report, no code",
+  "note": ""
+ },
+ "TABLE-3|IS-324": {
+  "surface": "TABLE-3",
+  "id": "IS-324",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "Once paired it becomes a reveal target (D36); until then it is absent from the modal.",
+  "note": ""
+ },
+ "TABLE-4|EX-016": {
+  "surface": "TABLE-4",
+  "id": "EX-016",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Row itself: 'NO FIT → this is TABLE-4's data source' — backend computation, not a UI element.",
+  "note": ""
+ },
+ "TABLE-4|SE-029": {
+  "surface": "TABLE-4",
+  "id": "SE-029",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Recording\"/clock or \"Not recording\" chip",
+  "note": "Live/not-live shown; the 'Unknown' (never-answered) state isn't drawn."
+ },
+ "TABLE-4|SE-030": {
+  "surface": "TABLE-4",
+  "id": "SE-030",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No distinct pulsing/grey indicator dot exists in source; .rec is a static icon+label with no colour-state CSS found."
+ },
+ "TABLE-4|SE-031": {
+  "surface": "TABLE-4",
+  "id": "SE-031",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Recording\"/\"Not recording\"",
+  "note": "Literal 3-state text incl. 'status unknown' isn't shown; only a live/not-live binary with different wording."
+ },
+ "TABLE-4|SE-032": {
+  "surface": "TABLE-4",
+  "id": "SE-032",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "recPanel() draws no connection-lost/stale banner."
+ },
+ "TABLE-4|SE-033": {
+  "surface": "TABLE-4",
+  "id": "SE-033",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Already recording Hollow & Ash",
+  "note": ""
+ },
+ "TABLE-4|SE-034": {
+  "surface": "TABLE-4",
+  "id": "SE-034",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<span class=\"clock\" ...>1:42:17</span>",
+  "note": ""
+ },
+ "TABLE-4|SE-035": {
+  "surface": "TABLE-4",
+  "id": "SE-035",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Marcus's track is falling behind",
+  "note": ""
+ },
+ "TABLE-4|SE-036": {
+  "surface": "TABLE-4",
+  "id": "SE-036",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${dot('yes')}${esc(w.t)} per-speaker captured list",
+  "note": ""
+ },
+ "TABLE-4|SE-037": {
+  "surface": "TABLE-4",
+  "id": "SE-037",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "in the channel, nothing heard yet",
+  "note": ""
+ },
+ "TABLE-4|SE-038": {
+  "surface": "TABLE-4",
+  "id": "SE-038",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "The 'who' list always has captured members with time; no live-but-nobody-heard empty state is drawn."
+ },
+ "TABLE-4|SE-039": {
+  "surface": "TABLE-4",
+  "id": "SE-039",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No start/stop action-error banner is drawn."
+ },
+ "TABLE-4|SE-040": {
+  "surface": "TABLE-4",
+  "id": "SE-040",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "End the session when I stop",
+  "note": ""
+ },
+ "TABLE-4|SE-041": {
+  "surface": "TABLE-4",
+  "id": "SE-041",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "\"Start recording\" button (disabled for the no-voice-channel case)",
+  "note": "Only o.blocked disables the button; the 'other session live' case leaves Start enabled, so that disabled-reason state isn't shown."
+ },
+ "TABLE-4|SE-042": {
+  "surface": "TABLE-4",
+  "id": "SE-042",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${ic('record')} Stop</button>",
+  "note": ""
+ },
+ "TABLE-4|SE-043": {
+  "surface": "TABLE-4",
+  "id": "SE-043",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "The bot is not in a voice channel. Join one in Discord and it will follow you.",
+  "note": ""
+ },
+ "TABLE-4|SE-044": {
+  "surface": "TABLE-4",
+  "id": "SE-044",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No idle-and-startable state with 'Join a voice channel in Discord first…' hint is drawn."
+ },
+ "TABLE-4|SE-045": {
+  "surface": "TABLE-4",
+  "id": "SE-045",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Session status is always Confirmed/In progress; the proposed-session hint is never shown."
+ },
+ "TABLE-4|SE-046": {
+  "surface": "TABLE-4",
+  "id": "SE-046",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "SSE stream + reconnect backoff is a network mechanism, not visible.",
+  "note": ""
+ },
+ "TABLE-4|SE-047": {
+  "surface": "TABLE-4",
+  "id": "SE-047",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "Scroll-into-view on deep link is a navigation action; only the target id=\"recording\" anchor exists in source.",
+  "note": ""
+ },
+ "TABLE-4|SE-157": {
+  "surface": "TABLE-4",
+  "id": "SE-157",
+  "kind": "placed",
+  "status": "replaced",
+  "evidence": "D10 — \"D10 gates both to a confirmed or in-progress session — which also fixes SE-157\"",
+  "note": ""
+ },
+ "TABLE-4|IS-001": {
+  "surface": "TABLE-4",
+  "id": "IS-001",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No stale/connection-lost state is drawn for the Recording panel (same gap as SE-032)."
+ },
+ "TABLE-4|IS-015": {
+  "surface": "TABLE-4",
+  "id": "IS-015",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No recording-source selector (Discord/mic/file) is drawn."
+ },
+ "TABLE-4|IS-260": {
+  "surface": "TABLE-4",
+  "id": "IS-260",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "SSE-always-open is an implementation detail flagged 'negligible… revisit', not visible.",
+  "note": ""
+ },
+ "TABLE-4|IS-306": {
+  "surface": "TABLE-4",
+  "id": "IS-306",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "chip \"In progress\" alongside the separate Recording/\"Not recording\" section",
+  "note": ""
+ },
+ "TABLE-4|IS-323": {
+  "surface": "TABLE-4",
+  "id": "IS-323",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "TABLE-1",
+  "note": "The inline start/stop-from-table-mode control belongs to TABLE-1's bar (already drawn there)."
+ },
+ "TABLE-4|SH-007": {
+  "surface": "TABLE-4",
+  "id": "SH-007",
+  "kind": "also",
+  "status": "behaviour",
+  "evidence": "Row itself: 'invisible redirect'.",
+  "note": ""
+ },
+ "TABLE-4|TB-008": {
+  "surface": "TABLE-4",
+  "id": "TB-008",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<section class=\"sec sec--first\" id=\"recording\">",
+  "note": "The #recording anchor this link targets is present on the page."
+ },
+ "TABLE-5|TB-009": {
+  "surface": "TABLE-5",
+  "id": "TB-009",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${ic('prep')} End of session…",
+  "note": ""
+ },
+ "TABLE-5|TB-057": {
+  "surface": "TABLE-5",
+  "id": "TB-057",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "What to keep from tonight",
+  "note": ""
+ },
+ "TABLE-5|TB-058": {
+  "surface": "TABLE-5",
+  "id": "TB-058",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Keep in the wiki\" button / \"Draft made — <button>review it</button>",
+  "note": "Promote action + success state shown; the 422-inline / other-error-bubbling states aren't drawn."
+ },
+ "TABLE-5|TB-059": {
+  "surface": "TABLE-5",
+  "id": "TB-059",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Carried to Session 15",
+  "note": ""
+ },
+ "TABLE-5|TB-060": {
+  "surface": "TABLE-5",
+  "id": "TB-060",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Let go",
+  "note": ""
+ },
+ "TABLE-5|TB-061": {
+  "surface": "TABLE-5",
+  "id": "TB-061",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Writing the draft… (with .spin element)",
+  "note": ""
+ },
+ "TABLE-5|TB-062": {
+  "surface": "TABLE-5",
+  "id": "TB-062",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "rows is always 5 items; no 'Nothing on the shelf.' empty state is drawn."
+ },
+ "TABLE-5|TB-063": {
+  "surface": "TABLE-5",
+  "id": "TB-063",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button ...>Done</button>",
+  "note": ""
+ },
+ "TABLE-5|IS-264": {
+  "surface": "TABLE-5",
+  "id": "IS-264",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative)",
+  "note": ""
+ },
+ "TABLE-5|IS-322": {
+  "surface": "TABLE-5",
+  "id": "IS-322",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "sweep({ phone: true }) in \"The sweep, from the same phone\"",
+  "note": ""
+ }
+}

@@ -28,9 +28,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
     get_current_user,
-    require_admin,
+    is_campaign_owner,
     require_campaign_member,
     require_gm,
+    require_membership_manager,
+    require_owner,
+    require_owner_or_admin,
 )
 from app.concurrency import require_unmodified_since
 from app.database import get_db
@@ -52,9 +55,17 @@ from app.schemas.campaign import (
     CharacterResponse,
     CharacterUpdate,
     EraseRecordingsRequest,
+    InviteCreate,
+    InviteResponse,
+    JoinApprovalUpdate,
     JoinRequest,
+    JoinRequestResponse,
+    JoinResponse,
     MemberResponse,
+    MemberRoleUpdate,
     MemberUpdate,
+    OwnershipOfferCreate,
+    OwnershipOfferResponse,
 )
 from datetime import datetime, timezone
 
@@ -68,10 +79,12 @@ from app.services import (
     campaign_service,
     discord_delivery_service,
     game_system_service,
+    invite_service,
     lore_service,
     loot_service,
     milestone_service,
     npc_service,
+    ownership_service,
     relationship_service,
     session_note_service,
     session_service,
@@ -835,12 +848,12 @@ async def create_campaign(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
-    """Create a new campaign.  The creator is automatically assigned the GM role."""
+    """Create a new campaign. The creator becomes its owner and its GM (#644)."""
     try:
         campaign = await campaign_service.create_campaign(db, current_user, data)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return campaign_service.to_campaign_response(campaign)
+    return await campaign_service.to_campaign_response(db, campaign, current_user)
 
 
 # ── Import (literal path — must precede /{campaign_id}) ───────────────────────
@@ -865,7 +878,7 @@ async def import_campaign_endpoint(
     """Import a campaign from a Quest Board export zip (any authenticated user or admin).
 
     Always creates a brand-new campaign; never overwrites existing data.
-    The importing user becomes the GM.  Existing campaign members are
+    The importing user becomes the owner and the GM (#644).  Existing campaign members are
     imported as unlinked stubs pending GM assignment.
     """
     from app.services.import_service import ImportError as ImportErr, import_campaign
@@ -913,22 +926,34 @@ async def import_campaign_endpoint(
 # ── Join (literal path — must precede /{campaign_id}) ─────────────────────────
 
 
-@router.post("/join", response_model=CampaignResponse)
+@router.post("/join", response_model=JoinResponse)
 @limiter.limit("20/minute")
 async def join_campaign(
     request: Request,
     body: JoinRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> CampaignResponse:
-    """Join a campaign using its invite code.  Joining user becomes a player."""
+) -> JoinResponse:
+    """Redeem an invite code (#643).
+
+    Used by the dashboard Join box and the `/join/<code>` landing page alike.
+    ``outcome`` is ``joined`` (now a player), ``requested`` (waiting for the
+    GM's approval — not a member, so no campaign details are returned) or
+    ``already_member`` (nothing happened and no use was consumed). Every dead
+    invite is the same 400 with the same message.
+    """
     try:
-        campaign = await campaign_service.join_campaign(
-            db, current_user, body.invite_code
+        redemption = await invite_service.redeem_invite(
+            db, body.invite_code.strip(), current_user
         )
-    except ValueError as exc:
+    except invite_service.InviteRefused as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return campaign_service.to_campaign_response(campaign)
+    await db.commit()
+    return JoinResponse(
+        outcome=redemption.outcome,
+        campaign_id=redemption.campaign.id,
+        campaign_name=redemption.campaign.name,
+    )
 
 
 # ── Single-campaign endpoints ──────────────────────────────────────────────────
@@ -937,7 +962,7 @@ async def join_campaign(
 @router.get("/{campaign_id}", response_model=CampaignResponse)
 async def get_campaign(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
@@ -945,14 +970,14 @@ async def get_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return campaign_service.to_campaign_response(campaign)
+    return await campaign_service.to_campaign_response(db, campaign, current_user)
 
 
 @router.patch("/{campaign_id}", response_model=CampaignResponse)
 async def update_campaign(
     campaign_id: uuid.UUID,
     data: CampaignUpdate,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
@@ -964,7 +989,7 @@ async def update_campaign(
         campaign = await campaign_service.update_campaign(db, campaign, data)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return campaign_service.to_campaign_response(campaign)
+    return await campaign_service.to_campaign_response(db, campaign, current_user)
 
 
 class DiscordTestRequest(BaseModel):
@@ -1141,12 +1166,16 @@ async def delete_campaign(
     campaign_id: uuid.UUID,
     confirm_name: str = Query(
         ...,
-        description="The campaign's exact name, typed by the GM to confirm.",
+        description="The campaign's exact name, typed by the owner to confirm.",
     ),
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Move a campaign to the trash (#405).
+    """Move a campaign to the trash (#405). Owner only (#644).
+
+    Any GM could do this until #644, which made the most destructive action in
+    the app available to everyone who runs the game rather than to the one
+    person accountable for the campaign.
 
     Two deliberate pieces of friction, because this is the most destructive
     action in the app and used to be one reflexive `confirm()` click:
@@ -1233,9 +1262,13 @@ async def undelete_campaign(
     """Take a campaign back out of the trash (#405).
 
     `/undelete` rather than `/restore` because `/restore` already means
-    un-archive, and it cannot use `require_gm` because that dependency 404s
-    trashed campaigns — so GM membership is checked here, directly, against
-    the trashed row.
+    un-archive, and it cannot use `require_owner` because every campaign
+    dependency 404s trashed campaigns — so the check is made here, directly,
+    against the trashed row.
+
+    The owner or an instance admin (#644). It was any GM before; since only the
+    owner can trash a campaign, only the owner takes it back out, and an admin
+    can for a campaign whose owner has disappeared.
     """
     campaign = await campaign_service.get_campaign(
         db, campaign_id, include_deleted=True
@@ -1244,17 +1277,10 @@ async def undelete_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    membership = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-            CampaignMember.role == MemberRole.gm,
-        )
-    )
-    if membership is None:
+    if not (current_user.is_admin or is_campaign_owner(campaign, current_user)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="GM role required for this campaign",
+            detail="Only the campaign's owner or an instance admin can do this",
         )
     if campaign.deleted_at is None:
         raise HTTPException(
@@ -1274,16 +1300,19 @@ async def undelete_campaign(
         context={"campaign_name": restored.name},
     )
     await db.commit()
-    return campaign_service.to_campaign_response(restored)
+    return await campaign_service.to_campaign_response(db, restored, current_user)
 
 
 @router.post("/{campaign_id}/archive", response_model=CampaignArchiveResponse)
 async def archive_campaign(
     campaign_id: uuid.UUID,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignArchiveResponse:
     """Archive a campaign, and say how many future sessions just went quiet.
+
+    Owner only (#644): archiving decides the campaign's lifecycle, which is the
+    owner's call, not every GM's.
 
     Archiving warns rather than refuses (#479): future sessions already
     materialised by a recurring series are kept and simply stop being announced,
@@ -1311,7 +1340,9 @@ async def archive_campaign(
     )
     await db.commit()
     return CampaignArchiveResponse(
-        **campaign_service.to_campaign_response(archived).model_dump(),
+        **(
+            await campaign_service.to_campaign_response(db, archived, current_user)
+        ).model_dump(),
         silenced_future_sessions=silenced,
     )
 
@@ -1319,9 +1350,15 @@ async def archive_campaign(
 @router.post("/{campaign_id}/restore", response_model=CampaignResponse)
 async def restore_campaign(
     campaign_id: uuid.UUID,
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_owner_or_admin),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
+    """Un-archive. The owner, or an instance admin (#644).
+
+    Admin-only before #644, which left a GM who archived by mistake asking
+    whoever runs the instance (#382). The owner now archives and un-archives
+    their own campaign; admins keep this for a campaign with no reachable owner.
+    """
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
@@ -1342,26 +1379,412 @@ async def restore_campaign(
         context={"campaign_id": str(campaign_id)},
     )
     await db.commit()
-    return campaign_service.to_campaign_response(restored)
+    return await campaign_service.to_campaign_response(db, restored, current_user)
 
 
-# ── Invite code ────────────────────────────────────────────────────────────────
+# ── Invites and join approval (#643) ───────────────────────────────────────────
+#
+# Every route here authorises through `require_membership_manager`, i.e.
+# `invite_service.can_manage_membership` — "GM or owner", with the owner half
+# arriving in #644. Do not swap one of them to `require_gm`.
 
 
-@router.post("/{campaign_id}/invite/regenerate", response_model=CampaignResponse)
-async def regenerate_invite_code(
+def _invite_response(invite) -> InviteResponse:
+    return InviteResponse(
+        id=invite.id,
+        code=invite.code,
+        label=invite.label,
+        created_at=invite.created_at,
+        expires_at=invite.expires_at,
+        max_uses=invite.max_uses,
+        use_count=invite.use_count,
+        is_live=invite_service.invite_is_live(invite),
+    )
+
+
+@router.get("/{campaign_id}/invites", response_model=list[InviteResponse])
+async def list_invites(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    campaign: Campaign = Depends(require_membership_manager),
+    db: AsyncSession = Depends(get_db),
+) -> list[InviteResponse]:
+    """Every invite not revoked, newest first, with whether each still works."""
+    invites = await invite_service.list_invites(db, campaign.id)
+    return [_invite_response(invite) for invite in invites]
+
+
+@router.post(
+    "/{campaign_id}/invites",
+    response_model=InviteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit("60/hour")
+async def create_invite(
+    request: Request,
+    campaign_id: uuid.UUID,
+    body: InviteCreate,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> InviteResponse:
+    """Issue a new invite link that expires and, optionally, runs out."""
+    invite = await invite_service.create_invite(
+        db,
+        campaign,
+        current_user,
+        expires_in_days=body.expires_in_days,
+        max_uses=body.max_uses,
+        label=body.label,
+    )
+    await audit_service.log_event(
+        db,
+        event="campaign.invite.created",
+        description=f"Invite link created for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="invite",
+        target_id=str(invite.id),
+        context={
+            "expires_in_days": body.expires_in_days,
+            "max_uses": body.max_uses,
+        },
+    )
+    await db.commit()
+    return _invite_response(invite)
+
+
+@router.delete(
+    "/{campaign_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def revoke_invite(
+    campaign_id: uuid.UUID,
+    invite_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Revoke an invite. It stops working at once and leaves the GM's list."""
+    invite = await invite_service.get_invite(db, campaign.id, invite_id)
+    if invite is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Invite not found"
+        )
+    await invite_service.revoke_invite(db, invite)
+    await audit_service.log_event(
+        db,
+        event="campaign.invite.revoked",
+        description=f"Invite link revoked for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="invite",
+        target_id=str(invite.id),
+    )
+    await db.commit()
+
+
+@router.put("/{campaign_id}/join-approval", response_model=CampaignResponse)
+async def set_join_approval(
+    campaign_id: uuid.UUID,
+    body: JoinApprovalUpdate,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
-    """Generate a new invite code, invalidating the previous one."""
-    campaign = await campaign_service.get_campaign(db, campaign_id)
-    if campaign is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+    """The "New members need my approval" toggle.
+
+    Its own endpoint rather than a field on the campaign PATCH, because that
+    PATCH is GM-only and this setting is "GM or owner" (#644). Turning it off
+    leaves requests already waiting where they are: they were made under the
+    rule the GM had then, and approving them is still one click.
+    """
+    campaign.join_requires_approval = body.join_requires_approval
+    await audit_service.log_event(
+        db,
+        event="campaign.join_approval.updated",
+        description=(
+            f"Join approval {'required' if body.join_requires_approval else 'not required'}"
+            f" for campaign {campaign.id}"
+        ),
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="campaign",
+        target_id=str(campaign.id),
+        context={"join_requires_approval": body.join_requires_approval},
+    )
+    await db.commit()
+    refreshed = await campaign_service.get_campaign(db, campaign.id)
+    return await campaign_service.to_campaign_response(db, refreshed, current_user)
+
+
+@router.get("/{campaign_id}/join-requests", response_model=list[JoinRequestResponse])
+async def list_join_requests(
+    campaign_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    db: AsyncSession = Depends(get_db),
+) -> list[JoinRequestResponse]:
+    """People waiting for approval, oldest first."""
+    rows = await invite_service.list_join_requests(db, campaign.id)
+    return [
+        JoinRequestResponse(
+            id=join_request.id,
+            user_id=user.id,
+            display_name=user.effective_display_name,
+            avatar_url=user.avatar_url,
+            requested_at=join_request.created_at,
+            invite_label=invite.label if invite is not None else None,
         )
-    campaign = await campaign_service.regenerate_invite_code(db, campaign)
-    return campaign_service.to_campaign_response(campaign)
+        for join_request, user, invite in rows
+    ]
+
+
+async def _get_join_request_or_404(db, campaign_id, request_id):
+    join_request = await invite_service.get_join_request(db, campaign_id, request_id)
+    if join_request is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Join request not found"
+        )
+    return join_request
+
+
+@router.post(
+    "/{campaign_id}/join-requests/{request_id}/approve",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def approve_join_request(
+    campaign_id: uuid.UUID,
+    request_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Let a waiting person in as a player."""
+    join_request = await _get_join_request_or_404(db, campaign.id, request_id)
+    user_id = join_request.user_id
+    await invite_service.approve_join_request(db, join_request)
+    await audit_service.log_event(
+        db,
+        event="campaign.join_request.approved",
+        description=f"Join request from {user_id} approved for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="member",
+        target_id=str(user_id),
+    )
+    await db.commit()
+
+
+@router.post(
+    "/{campaign_id}/join-requests/{request_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def decline_join_request(
+    campaign_id: uuid.UUID,
+    request_id: uuid.UUID,
+    campaign: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Turn a waiting person away. They are not told; they simply never get in."""
+    join_request = await _get_join_request_or_404(db, campaign.id, request_id)
+    user_id = join_request.user_id
+    await invite_service.decline_join_request(db, join_request)
+    await audit_service.log_event(
+        db,
+        event="campaign.join_request.declined",
+        description=f"Join request from {user_id} declined for campaign {campaign.id}",
+        actor_id=current_user.id,
+        campaign_id=campaign.id,
+        target_type="user",
+        target_id=str(user_id),
+    )
+    await db.commit()
+
+
+# ── Ownership (#644) ───────────────────────────────────────────────────────────
+#
+# The owner is a property of the campaign, not a role. Offers go through
+# `ownership_service`, which never commits: each route commits once after its
+# audit entry. A refusal that resolved an offer on the way (an expired or stale
+# one) is committed before the error is raised, so the resolution sticks.
+
+
+async def _ownership_refusal(db: AsyncSession, exc: ownership_service.OwnershipError):
+    await db.commit()
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+async def _offer_response(db: AsyncSession, offer) -> OwnershipOfferResponse:
+    from app.schemas.campaign import CampaignOwnerRef
+
+    people = {
+        user.id: user
+        for user in (
+            await db.execute(
+                sel(User).where(User.id.in_([offer.from_user_id, offer.to_user_id]))
+            )
+        ).scalars()
+    }
+
+    def ref(user_id):
+        user = people.get(user_id)
+        return CampaignOwnerRef(
+            id=user_id,
+            display_name=user.effective_display_name if user else "Unknown",
+        )
+
+    return OwnershipOfferResponse(
+        id=offer.id,
+        campaign_id=offer.campaign_id,
+        from_user=ref(offer.from_user_id),
+        to_user=ref(offer.to_user_id),
+        created_at=offer.created_at,
+        expires_at=offer.expires_at,
+    )
+
+
+@router.get(
+    "/{campaign_id}/ownership/offer", response_model=OwnershipOfferResponse | None
+)
+async def get_ownership_offer(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> OwnershipOfferResponse | None:
+    """The pending ownership offer, for its two parties; null for everyone else.
+
+    Null rather than 403 for other members, so the campaign page can ask on
+    every load without special-casing who is looking. An offer past its expiry
+    is resolved as expired by this read and comes back null.
+    """
+    campaign = await db.get(Campaign, campaign_id)
+    offer = await ownership_service.get_open_offer(db, campaign_id)
+    await db.commit()
+    if offer is None or current_user.id not in (campaign.owner_id, offer.to_user_id):
+        return None
+    return await _offer_response(db, offer)
+
+
+@router.post(
+    "/{campaign_id}/ownership/offer",
+    response_model=OwnershipOfferResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def offer_ownership(
+    campaign_id: uuid.UUID,
+    body: OwnershipOfferCreate,
+    current_user: User = Depends(require_owner),
+    db: AsyncSession = Depends(get_db),
+) -> OwnershipOfferResponse:
+    """Offer ownership to another member. Nothing changes until they accept."""
+    campaign = await db.get(Campaign, campaign_id)
+    try:
+        offer = await ownership_service.create_offer(
+            db, campaign, current_user, body.user_id
+        )
+    except ownership_service.OwnershipError as exc:
+        raise await _ownership_refusal(db, exc)
+    await audit_service.log_event(
+        db,
+        event="campaign.ownership.offered",
+        description=f"Ownership of campaign {campaign_id} offered to {body.user_id}",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="user",
+        target_id=str(body.user_id),
+        context={"offer_id": str(offer.id), "expires_at": offer.expires_at.isoformat()},
+    )
+    await db.commit()
+    return await _offer_response(db, offer)
+
+
+@router.delete("/{campaign_id}/ownership/offer", status_code=status.HTTP_204_NO_CONTENT)
+async def cancel_ownership_offer(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_owner),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """The owner withdraws a pending offer."""
+    campaign = await db.get(Campaign, campaign_id)
+    try:
+        offer = await ownership_service.cancel_offer(db, campaign)
+    except ownership_service.OwnershipError as exc:
+        raise await _ownership_refusal(db, exc)
+    await audit_service.log_event(
+        db,
+        event="campaign.ownership.offer_cancelled",
+        description=f"Ownership offer for campaign {campaign_id} cancelled",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="user",
+        target_id=str(offer.to_user_id),
+        context={"offer_id": str(offer.id)},
+    )
+    await db.commit()
+
+
+@router.post("/{campaign_id}/ownership/accept", response_model=CampaignResponse)
+async def accept_ownership_offer(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    """The recipient accepts, and becomes the owner in the same transaction.
+
+    Membership is the only dependency: who may accept is "the person the offer
+    names", which only the offer row can say. Returns the campaign, so the page
+    can redraw the owner-only controls at once.
+    """
+    campaign = await db.get(Campaign, campaign_id)
+    previous_owner = campaign.owner_id
+    try:
+        offer = await ownership_service.accept_offer(db, campaign, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _ownership_refusal(db, exc)
+    await audit_service.log_event(
+        db,
+        event="campaign.ownership.transferred",
+        description=(
+            f"Ownership of campaign {campaign_id} transferred from "
+            f"{previous_owner} to {current_user.id}"
+        ),
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
+        context={
+            "offer_id": str(offer.id),
+            "from_user_id": str(previous_owner),
+            "to_user_id": str(current_user.id),
+        },
+    )
+    await db.commit()
+    refreshed = await campaign_service.get_campaign(db, campaign_id)
+    return await campaign_service.to_campaign_response(db, refreshed, current_user)
+
+
+@router.post("/{campaign_id}/ownership/decline", status_code=status.HTTP_204_NO_CONTENT)
+async def decline_ownership_offer(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """The recipient declines. The owner stays the owner."""
+    campaign = await db.get(Campaign, campaign_id)
+    try:
+        offer = await ownership_service.decline_offer(db, campaign, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _ownership_refusal(db, exc)
+    await audit_service.log_event(
+        db,
+        event="campaign.ownership.offer_declined",
+        description=f"Ownership offer for campaign {campaign_id} declined",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="user",
+        target_id=str(current_user.id),
+        context={"offer_id": str(offer.id)},
+    )
+    await db.commit()
 
 
 # ── Members ────────────────────────────────────────────────────────────────────
@@ -1373,21 +1796,55 @@ async def leave_campaign(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Leave a campaign voluntarily. The last GM cannot leave."""
+    """Leave a campaign voluntarily.
+
+    The owner cannot leave while they own it (#644); anyone else can, including
+    the last GM.
+    """
     try:
         await campaign_service.leave_campaign(db, campaign_id, current_user.id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
+@router.put("/{campaign_id}/members/{user_id}/role", response_model=MemberResponse)
+async def set_member_role(
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    body: MemberRoleUpdate,
+    current_user: User = Depends(require_owner),
+    db: AsyncSession = Depends(get_db),
+) -> MemberResponse:
+    """Make a member a GM, or remove the GM role. Owner only (#644).
+
+    Before #644 nothing could make anyone a GM: only creating or importing a
+    campaign did. The owner may change their own role too, and may remove the
+    last GM — the campaign then has no GM until they assign one.
+    """
+    campaign = await db.get(Campaign, campaign_id)
+    try:
+        await ownership_service.set_member_role(
+            db, campaign, user_id, body.role, actor=current_user
+        )
+    except ownership_service.OwnershipError as exc:
+        raise await _ownership_refusal(db, exc)
+    await db.commit()
+    for member in await campaign_service.list_members(db, campaign_id):
+        if member.user_id == user_id:
+            return member
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
+    )
+
+
 @router.get("/{campaign_id}/members/search", response_model=list[dict])
 async def search_non_members(
     campaign_id: uuid.UUID,
     q: str = Query(default="", min_length=1),
-    _: User = Depends(require_gm),
+    _: Campaign = Depends(require_membership_manager),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    """Search for users not yet in this campaign (GM only). Used by the add-member UI."""
+    """Search for users not yet in this campaign (GM or owner). Used by the add-member UI."""
     users = await campaign_service.search_non_members(db, campaign_id, q)
     return [
         {
@@ -1507,10 +1964,15 @@ async def search_session_memory(
 async def add_member(
     campaign_id: uuid.UUID,
     body: AddMemberRequest,
-    current_user: User = Depends(require_gm),
+    _: Campaign = Depends(require_membership_manager),
     db: AsyncSession = Depends(get_db),
 ) -> MemberResponse:
-    """Add a user directly to this campaign as a player (GM only)."""
+    """Add a user directly to this campaign as a player (GM or owner).
+
+    "GM or owner" since #644, like invites and join requests: adding someone by
+    name is the same decision as approving their request, and an owner who can
+    do one but not the other would only be sent round to the invite link.
+    """
     try:
         await campaign_service.add_member(db, campaign_id, body.user_id)
     except ValueError as exc:
@@ -1707,12 +2169,20 @@ async def update_member(
 async def remove_member(
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Remove a member from a campaign.  GMs cannot remove themselves."""
+    """Remove a member from a campaign.
+
+    A GM removes players; the owner removes anyone but themselves; nobody
+    removes the owner (#644). See `campaign_service.remove_member` for why a GM
+    may not remove another GM. Membership is the dependency because the rule
+    depends on who the target is, which a dependency cannot see.
+    """
     try:
         await campaign_service.remove_member(db, campaign_id, user_id, current_user.id)
+    except campaign_service.MemberRemovalForbidden as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     await audit_service.log_event(
@@ -3445,6 +3915,14 @@ async def approve_lore_entry(
     from sqlalchemy import select as sel
     from sqlalchemy.orm import selectinload
 
+    # `deleted_at IS NULL` because this is one of the few proposal paths that
+    # does not funnel through `lore_service.get_lore_entry`, which applies it
+    # for everyone else (#630). Approving a trashed proposal used to flip
+    # `proposed_by_bot` to False while leaving `deleted_at` set, producing an
+    # entry that is neither a proposal nor visible anywhere — sitting in the
+    # trash, counting down to the purge, with the GM shown a success response.
+    # A stale tab or a replayed request is all it takes; the listing itself
+    # filters correctly, so the id simply has to be a little out of date.
     entry = await db.scalar(
         sel(LoreEntry)
         .options(selectinload(LoreEntry.session_appearances))
@@ -3452,6 +3930,7 @@ async def approve_lore_entry(
             LoreEntry.id == entry_id,
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
+            LoreEntry.deleted_at.is_(None),
         )
     )
     if entry is None:
@@ -4254,7 +4733,7 @@ async def regenerate_session_title_suggestions(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "9"
+EXPORT_SCHEMA_VERSION = "10"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -4584,6 +5063,11 @@ async def export_campaign(
                         else None,
                         "sheet_url": c.sheet_url,
                         "sheet_notes": c.sheet_notes,
+                        # What the transcriber actually writes for this name
+                        # (#579). New in v10 — without it an imported campaign
+                        # spells the character the way the ASR mishears it,
+                        # with nothing to say why (#580).
+                        "heard_as": list(c.heard_as or []),
                         "is_active": c.is_active,
                         "position": c.position,
                     }

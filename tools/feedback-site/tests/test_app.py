@@ -232,6 +232,118 @@ def test_every_shared_file_a_mockup_loads_has_a_route(client, app_module):
         assert res.status_code == 200, f"/mockups/{ref} -> {res.status_code}"
 
 
+# ── the redesign prototype area (#661): no key required, GET and HEAD ──────
+
+@pytest.mark.parametrize("path, media_type", [
+    ("/prototype", "text/html; charset=utf-8"),
+    ("/prototype/look", "text/html; charset=utf-8"),
+    ("/prototype/icons", "text/html; charset=utf-8"),
+    ("/prototype/lane1", "text/html; charset=utf-8"),
+    ("/prototype/lane2", "text/html; charset=utf-8"),
+    ("/prototype/lane2b", "text/html; charset=utf-8"),
+    ("/prototype/lane3", "text/html; charset=utf-8"),
+    ("/prototype/lane4", "text/html; charset=utf-8"),
+    ("/prototype/lane5", "text/html; charset=utf-8"),
+    ("/prototype/lane1b", "text/html; charset=utf-8"),
+    ("/prototype/lane2c", "text/html; charset=utf-8"),
+    ("/prototype/lane6", "text/html; charset=utf-8"),
+    ("/prototype/lane6b", "text/html; charset=utf-8"),
+    ("/prototype/lane6c", "text/html; charset=utf-8"),
+    ("/prototype/lane6d", "text/html; charset=utf-8"),
+    ("/prototype/lane7", "text/html; charset=utf-8"),
+    ("/prototype/lane8", "text/html; charset=utf-8"),
+    ("/prototype/lane1c", "text/html; charset=utf-8"),
+    ("/prototype/shared/kit.css", "text/css; charset=utf-8"),
+    ("/prototype/shared/looks.css", "text/css; charset=utf-8"),
+    ("/prototype/shared/shell.css", "text/css; charset=utf-8"),
+    ("/prototype/shared/data.js", "application/javascript; charset=utf-8"),
+    ("/prototype/shared/wiki.js", "application/javascript; charset=utf-8"),
+    ("/prototype/shared/shell.js", "application/javascript; charset=utf-8"),
+    ("/prototype/shared/talk.js", "application/javascript; charset=utf-8"),
+])
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_prototype_routes_answer_with_no_key(client, path, method, media_type):
+    res = client.request(method, path)
+    assert res.status_code == 200, f"{method} {path} -> {res.status_code}"
+    assert res.headers["content-type"] == media_type
+
+
+def test_prototype_files_are_clean_utf8(app_module):
+    # A page edited through a tool that reads UTF-8 as the Windows ANSI
+    # codepage and writes it back as UTF-8 comes out double-encoded: every
+    # "·" becomes "Â·" and every "—" becomes "â€”". It is valid UTF-8, so
+    # nothing errors -- it just renders as mojibake in front of a reviewer.
+    # Cheap to assert, and invisible until someone reads the page.
+    folder = app_module.STATIC_DIR / "prototype"
+    suspects = ("Â", "â€", "Ã¢", "Ã©", "ï»¿")
+    files = [p for p in folder.rglob("*") if p.suffix in {".html", ".css", ".js"}]
+    assert files, "the prototype folder should hold at least one page"
+    for path in files:
+        raw = path.read_bytes()
+        assert not raw.startswith(b"\xef\xbb\xbf"), f"{path.name} starts with a UTF-8 BOM"
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:  # pragma: no cover - only on a broken file
+            pytest.fail(f"{path.name} is not valid UTF-8: {exc}")
+        for bad in suspects:
+            assert bad not in text, (
+                f"{path.name} contains {bad!r} — it looks double-encoded. "
+                f"Re-save it as UTF-8 read as UTF-8."
+            )
+
+
+def _prototype_route_for(stem: str) -> str:
+    """Where a static/prototype/<stem>.html is expected to be served."""
+    return "/prototype" if stem == "index" else f"/prototype/{stem}"
+
+
+def test_every_prototype_page_has_a_route(client, app_module):
+    # The list above is hand-maintained, and the failure it exists to catch is
+    # "page added, route forgotten" -- the same forgetting that would leave the
+    # list stale (#673, #675). So derive the expectation from the folder:
+    # every page in it must answer, whether or not anyone remembered the list.
+    pages = sorted((app_module.STATIC_DIR / "prototype").glob("*.html"))
+    assert pages, "the prototype folder should hold at least one page"
+    for page in pages:
+        path = _prototype_route_for(page.stem)
+        res = client.get(path)
+        assert res.status_code == 200, (
+            f"{page.name} has no route: {path} -> {res.status_code}. "
+            f"Add it to app.py."
+        )
+        assert res.headers["content-type"] == "text/html; charset=utf-8"
+
+
+def test_every_prototype_shared_file_is_reachable(client, app_module):
+    # /prototype/shared/{name} whitelists by extension, so a shared file added
+    # with an extension nobody thought about is a silent 404 on a page that
+    # needs it.
+    shared = sorted(
+        p for p in (app_module.STATIC_DIR / "prototype" / "shared").iterdir() if p.is_file()
+    )
+    assert shared, "the shared folder should hold at least one file"
+    for path in shared:
+        res = client.get(f"/prototype/shared/{path.name}")
+        assert res.status_code == 200, (
+            f"{path.name} is in static/prototype/shared/ but /prototype/shared/"
+            f"{path.name} -> {res.status_code}. Its extension is probably not on "
+            f"_PROTOTYPE_SHARED_MEDIA_TYPES."
+        )
+
+
+@pytest.mark.parametrize("path", [
+    "/prototype/shared/../app.py",  # path traversal out of the shared folder
+    "/prototype/shared/kit.CSS",  # extension not on the whitelist (case-sensitive)
+    "/prototype/shared/kit.txt",  # extension not on the whitelist at all
+    "/prototype/shared/Kit.css",  # uppercase name
+    "/prototype/shared/.hidden.css",  # doesn't start with a lowercase alnum
+    "/prototype/shared/nope.css",  # extension allowed, file missing
+])
+def test_prototype_shared_rejects_bad_names(client, path):
+    res = client.get(path)
+    assert res.status_code == 404, f"{path} -> {res.status_code}"
+
+
 # ── labelled share keys: telling the group from outside reviewers ──────────
 
 

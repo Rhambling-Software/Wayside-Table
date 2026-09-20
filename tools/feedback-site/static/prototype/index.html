@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — redesign prototype</title>
+<style>
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
+  --accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;
+  --display:"Bricolage Grotesque",system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+    --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--body)}
+a{color:var(--accent-ink)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font-family:var(--display);font-size:clamp(26px,4.5vw,36px);font-weight:700;line-height:1.15;margin:0 0 .5em}
+p{margin:0 0 1em;max-width:64ch;color:var(--ink-2)}
+.wrap{max-width:760px;margin:0 auto;padding:36px 22px 90px}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin-bottom:8px}
+a.card{display:inline-block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 20px;text-decoration:none;color:var(--ink);font-weight:700}
+a.card:hover{border-color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Quest Board · redesign</div>
+  <h1>The prototype area</h1>
+  <p>This is where the redesign gets built up screen by screen, ahead of it becoming the real app. It shares nothing with Quest Board itself and holds no real session data.</p>
+
+  <p><a class="card" href="prototype/lane1c">Lane 1c — the public pages</a></p>
+  <p>The ten pages anyone can reach without an account: sign in, an invitation, a shared analytics page, Help, licences and notices, not found and the crash screens, setting up a new server, the Discord link pages, and the accessibility statement. <b>This is the one to review now.</b></p>
+
+  <p><a class="card" href="prototype/lane8">Lane 8 — outside the app</a></p>
+  <p>Everything Quest Board says where it doesn't own the screen: the campaign's Discord channel, slash commands, reactions and direct messages, email, calendars, and the installed app.</p>
+
+  <p><a class="card" href="prototype/lane7">Lane 7 — Admin</a></p>
+  <p>The server itself: accounts, every campaign, retention and recordings, backups, content packs and rightsholder notices, the AI models, Discord and email, the instance's health, and the audit log.</p>
+
+  <p><a class="card" href="prototype/lane6d">Lane 6d — the party and its world</a></p>
+  <p>The map and its trail, the party page with today's Loot &amp; XP editing moved onto it, a quest and the quest log, handouts, and the rules as a chapter of the wiki at last.</p>
+
+  <p><a class="card" href="prototype/lane6c">Lane 6c — writing the wiki</a></p>
+  <p>The side-by-side editor, a new page, the drafts the LLM writes, Suggested wiki updates and Wiki health — and a block for some people, not only the GM.</p>
+
+  <p><a class="card" href="prototype/lane6b">Lane 6b — reading the wiki</a></p>
+  <p>The wiki's front page and search, a group of pages, an article and its History, the GM's More menu, Recent changes, and the deleted articles nobody could see before.</p>
+
+  <p><a class="card" href="prototype/lane6">Lane 6a — talking</a></p>
+  <p>Discussions and a thread, the Talk tab on an article and on a session, and the table's lines and veils — plus the one "who can see this" picker the rest of the wiki will use.</p>
+
+  <p><a class="card" href="prototype/lane5">Lane 5 — prep</a></p>
+  <p>The GM's prep sheet and its tools, from the first idea for a session to the cards that go on the shelf.</p>
+
+  <p><a class="card" href="prototype/lane4">Lane 4 — at the table</a></p>
+  <p>Table mode: the GM's shelf of cards during play, what the players see, a screen the whole table can read, the recording, and the sweep at the end that decides what was worth keeping. Scenes drawn as real, reusable things for the first time.</p>
+
+  <p><a class="card" href="prototype/lane3">Lane 3 — the session, start to finish</a></p>
+  <p>One page through five lives: proposed while people vote on a time, confirmed, cancelled, and afterwards the transcript, summary and record of what happened — plus the notes three different audiences keep on it. Reviewed and settled on 17 September.</p>
+
+  <p><a class="card" href="prototype/lane2b">Lane 2b — the rest of Settings</a></p>
+  <p>The seven settings sections lane 2 did not draw — invites, ownership, recording and AI, the wiki's permissions, content packs, Foundry, and archiving or deleting the campaign — plus how you move between all nine, and the parts of General lane 2 left out. Reviewed and settled on 17 September.</p>
+
+  <p><a class="card" href="prototype/lane2c">Lane 2c — the rest of a campaign</a></p>
+  <p>The series, the storyline, the highlights and the analytics, and the patterns every page shares when something goes wrong.</p>
+
+  <p><a class="card" href="prototype/lane2">Lane 2 — the campaign core</a></p>
+  <p>The four screens a campaign is used through — This week, the sessions list, making a session, and members &amp; characters — plus the live-session bar, the banners, and the frame Settings needs. Reviewed and settled on 16 September.</p>
+
+  <p><a class="card" href="prototype/lane1b">Lane 1b — home and you</a></p>
+  <p>Home, starting or joining a campaign, your profile and notification settings, and plan &amp; billing.</p>
+
+  <p><a class="card" href="prototype/lane1">Lane 1 — the shell</a></p>
+  <p>The furniture every other screen sits inside: the bar along the top, the Contents, and the three things the bar opens — your account, your notifications, and search. Drawn in Lapis Table. Reviewed and settled on 15 September.</p>
+
+  <p><a class="card" href="prototype/look">The six looks</a></p>
+  <p>The same Design A screens rendered six ways. The look is settled — <b>Lapis Table</b>, which every page now opens on — but the others stay up for comparison.</p>
+
+  <p><a class="card" href="prototype/icons">The icon set</a></p>
+  <p>All sixty-seven icons, each at the sizes it is used at and on the dark table background, with what it means and where it appears.</p>
+</div>
+</body>
+</html>

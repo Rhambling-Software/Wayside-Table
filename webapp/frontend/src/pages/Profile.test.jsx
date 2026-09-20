@@ -535,8 +535,8 @@ describe("Profile", () => {
     window.location = originalLocation;
   });
 
-  it("shows the sole-GM blocking message on a 409 and keeps the account", async () => {
-    const err = new Error("You are the only GM of one or more campaigns.");
+  it("lists the campaigns the user owns on a 409 and keeps the account", async () => {
+    const err = new Error("You own one or more campaigns.");
     err.status = 409;
     err.body = { campaigns: [{ id: "camp-1", name: "Lost Mines" }] };
     authApi.deleteMe.mockRejectedValue(err);
@@ -551,7 +551,12 @@ describe("Profile", () => {
     );
     await user.click(screen.getByRole("button", { name: "Delete permanently" }));
 
-    expect(await screen.findByText(/sole GM of: Lost Mines/)).toBeInTheDocument();
+    expect(await screen.findByText(/Transfer ownership of each/)).toBeInTheDocument();
+    // Each owned campaign links to its page, where the transfer control is (#644).
+    expect(screen.getByRole("link", { name: "Lost Mines" })).toHaveAttribute(
+      "href",
+      "/campaigns/camp-1"
+    );
     expect(screen.getByRole("button", { name: "Delete permanently" })).toBeInTheDocument();
   });
 });

@@ -75,6 +75,7 @@ async def admin_campaign(db: AsyncSession, admin_user) -> Campaign:
     await game_system_service.ensure_builtin_systems(db)
     campaign = Campaign(
         name="Nights at Hollowmere",
+        owner_id=admin_user.id,
         game_system="D&D 5e",
         game_system_id=game_system_service.DND5E_SYSTEM_ID,
     )

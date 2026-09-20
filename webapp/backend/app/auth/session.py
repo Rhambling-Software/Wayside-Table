@@ -79,13 +79,22 @@ async def store_pkce_state(
     code_verifier: str,
     invite_code: str = "",
     next_url: str = "",
+    campaign_invite_code: str = "",
 ) -> None:
-    """Store PKCE (state → code_verifier + invite_code + next_url) with a 10-minute TTL."""
+    """Store PKCE state with a 10-minute TTL.
+
+    ``invite_code`` is the instance-wide ``INVITE_CODE`` a caller may pass to
+    ``/auth/login``. ``campaign_invite_code`` is the code from a ``/join/<code>``
+    return path (#643): with ``INVITE_CODE`` set, a redeemable campaign invite
+    is what lets a new player through the registration gate, and the callback
+    has no other way to learn which invite they followed.
+    """
     payload = json.dumps(
         {
             "code_verifier": code_verifier,
             "invite_code": invite_code,
             "next_url": next_url,
+            "campaign_invite_code": campaign_invite_code,
         }
     )
     async with _redis() as r:

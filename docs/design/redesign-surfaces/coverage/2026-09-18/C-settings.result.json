@@ -1,0 +1,1162 @@
+{
+ "CAMP-9|CA-016": {
+  "surface": "CAMP-9",
+  "id": "CA-016",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<input class=\"field\" id=\"gn\" value=\"${esc(QB.campaign.name)}\">",
+  "note": "Only the GM's editable view is drawn; no member/read-only view of General is shown, and the Contents hides Settings from players entirely."
+ },
+ "CAMP-9|CA-017": {
+  "surface": "CAMP-9",
+  "id": "CA-017",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${ic('good')} Linked to the rules registry, so stat blocks and conditions can be looked up at the table.",
+  "note": "Role variant: only GM's view drawn, no member view. Also no still shows game_system truly blank (hidden entirely)."
+ },
+ "CAMP-9|CA-018": {
+  "surface": "CAMP-9",
+  "id": "CA-018",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<b>This looks like Pathfinder 2e.</b> ... Link it / No thanks",
+  "note": "Nudge shown only in the unlinked state, matching 'only shown while unlinked/non-blank/matching'."
+ },
+ "CAMP-9|CA-019": {
+  "surface": "CAMP-9",
+  "id": "CA-019",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<textarea class=\"field\" id=\"gd\">${esc(QB.campaign.blurb)}</textarea>",
+  "note": "Role variant: only GM's view drawn, no member/read-only view. 'Hidden when blank' state also not shown."
+ },
+ "CAMP-9|CA-021": {
+  "surface": "CAMP-9",
+  "id": "CA-021",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Every member can read these. You are the only one who can change them.",
+  "note": "No separate 'Edit' button exists; the page opens directly into the always-editable form, so the destination the button would open is fully drawn even though the button control itself is not."
+ },
+ "CAMP-9|CA-051": {
+  "surface": "CAMP-9",
+  "id": "CA-051",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<label class=\"form__lab\" for=\"gn\">Name</label><input class=\"field\" id=\"gn\" ...>",
+  "note": ""
+ },
+ "CAMP-9|CA-052": {
+  "surface": "CAMP-9",
+  "id": "CA-052",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<select class=\"field\" id=\"gs\">...Linked to the rules registry...",
+  "note": "Loading state and 'No registry systems available — use free text.' message never shown."
+ },
+ "CAMP-9|CA-053": {
+  "surface": "CAMP-9",
+  "id": "CA-053",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<label class=\"form__lab\" for=\"gd\">What it is about</label><textarea ...>",
+  "note": ""
+ },
+ "CAMP-9|CA-059": {
+  "surface": "CAMP-9",
+  "id": "CA-059",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Nothing has a time until this is set. Sessions cannot be scheduled and reminders cannot go out.",
+  "note": "Wording differs from the catalogued 'No campaign timezone set…' but is the same blank-timezone warning state."
+ },
+ "CAMP-9|CA-060": {
+  "surface": "CAMP-9",
+  "id": "CA-060",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "+ Add a third reminder",
+  "note": "Only 2 reminders shown; label never switches to '+ Optional fourth reminder' at 3 already set."
+ },
+ "CAMP-9|CA-075": {
+  "surface": "CAMP-9",
+  "id": "CA-075",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button class=\"btn btn--primary\">Save</button><button class=\"btn\">Cancel</button>",
+  "note": "Busy 'Saving…' state and inline error are never shown."
+ },
+ "CAMP-9|CA-099": {
+  "surface": "CAMP-9",
+  "id": "CA-099",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Converting one writes a draft for you to read before anything changes.",
+  "note": ""
+ },
+ "CAMP-9|CA-100": {
+  "surface": "CAMP-9",
+  "id": "CA-100",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<li class=\"conv__row\"><span class=\"chip\">Person</span><span class=\"conv__n\">Odile Marsh</span>...Convert",
+  "note": "Loading 'Loading…', empty 'No entries need conversion.', error message, and per-row busy 'Starting…' states never shown; only the populated list is drawn."
+ },
+ "CAMP-9|CA-101": {
+  "surface": "CAMP-9",
+  "id": "CA-101",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button type=\"button\" class=\"btn btn--ghost btn--sm\">Convert</button>",
+  "note": ""
+ },
+ "CAMP-9|CA-216": {
+  "surface": "CAMP-9",
+  "id": "CA-216",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<select class=\"field\" id=\"gs\"><option selected>Pathfinder 2e</option><option>Free text / other</option></select>",
+  "note": "Loading and 'No registry systems available' states never shown (same gap as CA-052)."
+ },
+ "CAMP-9|CA-217": {
+  "surface": "CAMP-9",
+  "id": "CA-217",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<input class=\"field\" id=\"gs\" value=\"Pathfinder 2nd ed.\">",
+  "note": "Free-text fallback input shown in the 'unlinked' state."
+ },
+ "CAMP-9|IS-199": {
+  "surface": "CAMP-9",
+  "id": "IS-199",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<span class=\"setnav__who\">${who...}</span> rendering e.g. \"Everyone reads · GM edits\"",
+  "note": ""
+ },
+ "CAMP-9|IS-215": {
+  "surface": "CAMP-9",
+  "id": "IS-215",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "Campaign setting: feedback attribution, attributed vs anonymous (speculative)",
+  "note": "Marked speculative in the catalogue row itself; nothing resembling it is drawn anywhere in either file."
+ },
+ "CAMP-9|IS-310": {
+  "surface": "CAMP-9",
+  "id": "IS-310",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "the Contents opens into the nine",
+  "note": "Fully drawn as its own dedicated #nav section in lane2b.html (sub-list, back bar, phone sheet, unsaved-changes prompt)."
+ },
+ "CAMP-9|CA-011": {
+  "surface": "CAMP-9",
+  "id": "CA-011",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-1 (checklist row drawn there); nothing on CAMP-9 shows the scroll/focus arrival from it."
+ },
+ "CAMP-9|CA-062": {
+  "surface": "CAMP-9",
+  "id": "CA-062",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<label class=\"form__lab\" for=\"gv\">Close a time vote after</label><input class=\"field\" id=\"gv\" placeholder=\"never\">",
+  "note": ""
+ },
+ "CAMP-9|CA-063": {
+  "surface": "CAMP-9",
+  "id": "CA-063",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<label class=\"form__lab\" for=\"gq\">Fewest players for a session to be worth it</label><input ... value=\"4\">",
+  "note": ""
+ },
+ "CAMP-10|CA-218": {
+  "surface": "CAMP-10",
+  "id": "CA-218",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<b>New members need my approval</b>",
+  "note": ""
+ },
+ "CAMP-10|CA-219": {
+  "surface": "CAMP-10",
+  "id": "CA-219",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<em>${esc(o.expires)}</em> / <span class=\"chip\">${esc(o.dead)}</span> (\"Expired\", \"Used up\")",
+  "note": "Third dead reason 'No longer works' never shown (only Expired and Used up demonstrated)."
+ },
+ "CAMP-10|CA-220": {
+  "surface": "CAMP-10",
+  "id": "CA-220",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "\"2 of 10 used\" / \"1 used · no limit\"",
+  "note": ""
+ },
+ "CAMP-10|CA-221": {
+  "surface": "CAMP-10",
+  "id": "CA-221",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${o.copied ? \"Copied\" : \"Copy\"} beside <code>${esc(o.url)}</code>",
+  "note": "Dedicated 'Copied' shot drawn; URL is always visible as selectable text regardless of clipboard state."
+ },
+ "CAMP-10|CA-222": {
+  "surface": "CAMP-10",
+  "id": "CA-222",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Stop &ldquo;Autumn table&rdquo; working? ... / Removed &ldquo;Summer one-shot&rdquo; ... Undo",
+  "note": "Revoke's confirm() and Remove's no-confirm+undo are both drawn as separate stills."
+ },
+ "CAMP-10|CA-223": {
+  "surface": "CAMP-10",
+  "id": "CA-223",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${o.busy ? \"Creating…\" : \"Make the link\"}",
+  "note": "Busy 'Creating…' state never invoked (o.busy never passed true in any CAMP-10 shot)."
+ },
+ "CAMP-10|CA-224": {
+  "surface": "CAMP-10",
+  "id": "CA-224",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "No invite links yet. Make one and send it to whoever you want at the table…",
+  "note": ""
+ },
+ "CAMP-10|CA-226": {
+  "surface": "CAMP-10",
+  "id": "CA-226",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No loading state or error message is ever drawn anywhere for the Invites panel."
+ },
+ "CAMP-10|CA-012": {
+  "surface": "CAMP-10",
+  "id": "CA-012",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-1 (checklist item drawn there)."
+ },
+ "CAMP-10|CA-026": {
+  "surface": "CAMP-10",
+  "id": "CA-026",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-8; the Invite players/Hide invite toggle lives on the Members page, not drawn here."
+ },
+ "CAMP-10|CA-031": {
+  "surface": "CAMP-10",
+  "id": "CA-031",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-8; the embedded invite panel on Members isn't drawn here."
+ },
+ "CAMP-10|CA-032": {
+  "surface": "CAMP-10",
+  "id": "CA-032",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<a class=\"tog__link\" href=\"#\">${ic('needs-you')} 2 people are waiting now</a>",
+  "note": "The pending-count link beside the approval toggle is the 'way into it' this surface promises in its header note."
+ },
+ "CAMP-10|CA-225": {
+  "surface": "CAMP-10",
+  "id": "CA-225",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-8; the compact invite mode used in the add-member fallback isn't drawn here."
+ },
+ "CAMP-11|CA-030": {
+  "surface": "CAMP-11",
+  "id": "CA-030",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${o.busy ? \"Offering…\" : \"Offer ownership\"}",
+  "note": "Busy 'Offering…' state never invoked (o.busy never passed true in any CAMP-11 shot)."
+ },
+ "CAMP-11|IS-195": {
+  "surface": "CAMP-11",
+  "id": "IS-195",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No still mentions or shows a hosted-instance free-slot requirement/messaging for accepting an ownership offer."
+ },
+ "CAMP-11|API-015": {
+  "surface": "CAMP-11",
+  "id": "API-015",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Admin-only recovery action; owned by ADMIN-2. Nothing on CAMP-11 shows it."
+ },
+ "CAMP-11|CA-005": {
+  "surface": "CAMP-11",
+  "id": "CA-005",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by SH-8 ('no GM' banner drawn there); CAMP-11 doesn't reference it."
+ },
+ "CAMP-11|CA-006": {
+  "surface": "CAMP-11",
+  "id": "CA-006",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Offer-received banner is SH-8's 'offer' case; CAMP-11 only shows the owner's/offering perspective."
+ },
+ "CAMP-11|CA-007": {
+  "surface": "CAMP-11",
+  "id": "CA-007",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "You have offered the campaign to Tomás ... Cancel the offer",
+  "note": "Drawn directly on CAMP-11, replacing the transfer form while an offer is pending."
+ },
+ "CAMP-11|CA-029": {
+  "surface": "CAMP-11",
+  "id": "CA-029",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "Add someone to the campaign first. There is nobody to offer it to.",
+  "note": "Disabled-with-hint state (no other member) and hidden-while-pending state are both drawn on CAMP-11's own form."
+ },
+ "CAMP-11|CA-035": {
+  "surface": "CAMP-11",
+  "id": "CA-035",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "The actual owner-badge chip is drawn on CAMP-8's member rows; CAMP-11 states ownership as plain text (<dt>Owned by</dt>), not the badge component."
+ },
+ "CAMP-11|CA-040": {
+  "surface": "CAMP-11",
+  "id": "CA-040",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "Who runs the table is set beside each person on <a href=\"#\">Members &amp; characters</a>",
+  "note": "The 'way into it' pointing at CAMP-8's Make/Remove GM control is drawn."
+ },
+ "CAMP-12|CA-054": {
+  "surface": "CAMP-12",
+  "id": "CA-054",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "A webhook is a key: anyone holding it can post to your channel as Quest Board.",
+  "note": ""
+ },
+ "CAMP-12|CA-055": {
+  "surface": "CAMP-12",
+  "id": "CA-055",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button type=\"button\" class=\"btn btn--sm\">Test it</button>",
+  "note": "No sent/failed verdict or busy 'Sending…' state is ever shown for the webhook test (only the channel test shows a verdict)."
+ },
+ "CAMP-12|CA-056": {
+  "surface": "CAMP-12",
+  "id": "CA-056",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<input class=\"field\" id=\"dg\" value=\"Amberwake &amp; Friends\">",
+  "note": "Helper text shown is 'The bot is in this server.', not the catalogued 'leave blank to use webhook only' guidance, which never appears."
+ },
+ "CAMP-12|CA-057": {
+  "surface": "CAMP-12",
+  "id": "CA-057",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Turn on Developer Mode in Discord, right-click the channel, and Copy Channel ID.",
+  "note": "Inline error state 'A channel ID is 17–20 digits and nothing else.' is never shown; only the valid state is drawn."
+ },
+ "CAMP-12|CA-058": {
+  "surface": "CAMP-12",
+  "id": "CA-058",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${ic('good')} Sent — check #amberwake.",
+  "note": "No failure verdict or busy 'Sending…' state is ever shown."
+ },
+ "CAMP-12|CA-061": {
+  "surface": "CAMP-12",
+  "id": "CA-061",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Never / Every vote / Once everyone has",
+  "note": ""
+ },
+ "CAMP-12|EX-038": {
+  "surface": "CAMP-12",
+  "id": "EX-038",
+  "kind": "placed",
+  "status": "behaviour",
+  "evidence": "",
+  "note": "Silent backend recording of the failure reason; its visible manifestation is the separate CA-008 banner, drawn only on SH-8, not embedded in the Discord settings page."
+ },
+ "CAMP-12|CA-008": {
+  "surface": "CAMP-12",
+  "id": "CA-008",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by SH-8 ('discord' banner case, drawn there); nothing on CAMP-12's own page shows this banner."
+ },
+ "CAMP-12|CA-013": {
+  "surface": "CAMP-12",
+  "id": "CA-013",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by CAMP-1 (checklist item drawn there)."
+ },
+ "CAMP-12|CA-060": {
+  "surface": "CAMP-12",
+  "id": "CA-060",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Reminders list lives entirely on CAMP-9's General page; nothing on CAMP-12 shows it."
+ },
+ "CAMP-12|CA-068": {
+  "surface": "CAMP-12",
+  "id": "CA-068",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "'Include a quote in the Discord recap' toggle is drawn on CAMP-13's Recording page, not on CAMP-12."
+ },
+ "CAMP-13|CA-064": {
+  "surface": "CAMP-13",
+  "id": "CA-064",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Reaches only the people who have also asked for recap emails in their own settings.",
+  "note": ""
+ },
+ "CAMP-13|CA-065": {
+  "surface": "CAMP-13",
+  "id": "CA-065",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Needs the bot and a summariser.",
+  "note": ""
+ },
+ "CAMP-13|CA-066": {
+  "surface": "CAMP-13",
+  "id": "CA-066",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Each of them can only change their own entries. Yours stay yours.",
+  "note": ""
+ },
+ "CAMP-13|CA-067": {
+  "surface": "CAMP-13",
+  "id": "CA-067",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<input class=\"field\" id=\"mq\" value=\"8\" ...> Up to 20. Zero turns quotes off.",
+  "note": ""
+ },
+ "CAMP-13|CA-068": {
+  "surface": "CAMP-13",
+  "id": "CA-068",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Put one in the Discord recap",
+  "note": ""
+ },
+ "CAMP-13|CA-069": {
+  "surface": "CAMP-13",
+  "id": "CA-069",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Skipped until a session has been approved, so the first one never opens with a blank.",
+  "note": ""
+ },
+ "CAMP-13|CA-070": {
+  "surface": "CAMP-13",
+  "id": "CA-070",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Suggest it to me / Fill it in / Leave it alone",
+  "note": "'Fill it in' never overwrites attendance you set yourself."
+ },
+ "CAMP-13|CA-071": {
+  "surface": "CAMP-13",
+  "id": "CA-071",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Working it out goes wrong on short sessions. Say so if you know.",
+  "note": ""
+ },
+ "CAMP-13|CA-073": {
+  "surface": "CAMP-13",
+  "id": "CA-073",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "The instance’s / Bin it once transcribed / Keep for [90] days",
+  "note": "Fourth catalogued mode 'retain indefinitely' for audio is never shown as an option."
+ },
+ "CAMP-13|CA-074": {
+  "surface": "CAMP-13",
+  "id": "CA-074",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "The instance’s / Keep them / Keep for [ ] months",
+  "note": "All three catalogued modes present."
+ },
+ "CAMP-13|CA-076": {
+  "surface": "CAMP-13",
+  "id": "CA-076",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "What you set is still stored ... Nothing has been lost.",
+  "note": "D25 supersedes CA-076's 'absent entirely' behaviour with this shown inert panel; but the 'Loading AI settings…' loading state is never drawn."
+ },
+ "CAMP-13|CA-077": {
+  "surface": "CAMP-13",
+  "id": "CA-077",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"chip chip--on\">This campaign’s own</span>",
+  "note": "Only 'This campaign's own' pill state is shown for the LLM section; 'Using instance default' pill variant for LLM never drawn."
+ },
+ "CAMP-13|CA-078": {
+  "surface": "CAMP-13",
+  "id": "CA-078",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<input class=\"field\" id=\"lu\" value=\"http://10.3.0.28:8090/v1\"> Clear it to go back to the instance’s.",
+  "note": ""
+ },
+ "CAMP-13|CA-079": {
+  "surface": "CAMP-13",
+  "id": "CA-079",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "A key is set. It is never shown again... / Remove the key",
+  "note": ""
+ },
+ "CAMP-13|CA-080": {
+  "surface": "CAMP-13",
+  "id": "CA-080",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Work it out from the address / llama.cpp / Ollama / OpenAI-compatible",
+  "note": ""
+ },
+ "CAMP-13|CA-081": {
+  "surface": "CAMP-13",
+  "id": "CA-081",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<input class=\"field\" id=\"lm\" value=\"qwen3.5-32b\">",
+  "note": ""
+ },
+ "CAMP-13|CA-082": {
+  "surface": "CAMP-13",
+  "id": "CA-082",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "On llama.cpp this is --ctx-size divided by --parallel, not --ctx-size itself",
+  "note": ""
+ },
+ "CAMP-13|CA-083": {
+  "surface": "CAMP-13",
+  "id": "CA-083",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Answered in 240 ms · llama.cpp · does everything this campaign asks of it",
+  "note": "Error verdict, capability-gap-count verdict, and the 'hidden while using instance default' state are never shown."
+ },
+ "CAMP-13|CA-084": {
+  "surface": "CAMP-13",
+  "id": "CA-084",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<span class=\"chip\">The instance’s</span>",
+  "note": "Only 'The instance's' pill state shown for ASR; 'This campaign's own' variant for ASR never drawn."
+ },
+ "CAMP-13|CA-085": {
+  "surface": "CAMP-13",
+  "id": "CA-085",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Every recording this campaign makes is uploaded to this address. Your players’ voices go wherever you point it.",
+  "note": ""
+ },
+ "CAMP-13|CA-086": {
+  "surface": "CAMP-13",
+  "id": "CA-086",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<input class=\"field\" id=\"ak\" type=\"password\" placeholder=\"No key set\">",
+  "note": "'Remove the stored transcription key' action never shown (only the no-key-set state is drawn)."
+ },
+ "CAMP-13|CA-087": {
+  "surface": "CAMP-13",
+  "id": "CA-087",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<option>Whisper</option><option>OpenAI-compatible</option>",
+  "note": ""
+ },
+ "CAMP-13|CA-088": {
+  "surface": "CAMP-13",
+  "id": "CA-088",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<input class=\"field\" id=\"am\" placeholder=\"Using the instance’s\">",
+  "note": ""
+ },
+ "CAMP-13|CA-089": {
+  "surface": "CAMP-13",
+  "id": "CA-089",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No 'Test transcription connection' button or verdict exists anywhere in the ASR section of aiPanel()."
+ },
+ "CAMP-13|CA-090": {
+  "surface": "CAMP-13",
+  "id": "CA-090",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Clear both and use the instance’s",
+  "note": ""
+ },
+ "CAMP-13|CA-091": {
+  "surface": "CAMP-13",
+  "id": "CA-091",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button type=\"button\" class=\"btn btn--primary\">Save</button>",
+  "note": "Busy 'Saving…' state and success/error banners never shown for the AI-settings save."
+ },
+ "CAMP-13|IS-312": {
+  "surface": "CAMP-13",
+  "id": "IS-312",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "This instance keeps recordings 30 days, and lets a campaign go up to 180.",
+  "note": "Only the 'own value within range' state (90 days) is shown; 'using the default' and 'at the cap' states never drawn."
+ },
+ "CAMP-13|IS-313": {
+  "surface": "CAMP-13",
+  "id": "IS-313",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Eight sessions have transcripts older than that — Sessions 1 to 8",
+  "note": "Only the 'transcripts only' case is drawn; 'audio only', 'both', and 'nothing old enough (no prompt)' states are missing."
+ },
+ "CAMP-13|IS-314": {
+  "surface": "CAMP-13",
+  "id": "IS-314",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "An administrator has turned per-campaign AI providers off, so this campaign is using the instance’s models.",
+  "note": "Only the 'configured then switched off' state is drawn; 'never configured (no panel)' state is missing."
+ },
+ "CAMP-13|AD-075": {
+  "surface": "CAMP-13",
+  "id": "AD-075",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "An administrator has turned per-campaign AI providers off, so this campaign is using the instance’s models.",
+  "note": "The consequence of the admin-side toggle is drawn here, from the campaign GM's perspective."
+ },
+ "CAMP-13|CA-072": {
+  "surface": "CAMP-13",
+  "id": "CA-072",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Narrative-style field belongs to CAMP-6; nothing about it appears in recordingDoc()."
+ },
+ "CAMP-13|IS-311": {
+  "surface": "CAMP-13",
+  "id": "IS-311",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "This instance keeps recordings 30 days, and lets a campaign go up to 180.",
+  "note": "The campaign-facing manifestation of the admin's two-number retention scheme (default + cap)."
+ },
+ "CAMP-14|IS-053": {
+  "surface": "CAMP-14",
+  "id": "IS-053",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Only me / Players write their own pages / Players write anything / Players suggest, I decide",
+  "note": ""
+ },
+ "CAMP-14|IS-227": {
+  "surface": "CAMP-14",
+  "id": "IS-227",
+  "kind": "placed",
+  "status": "deferred",
+  "evidence": "(speculative — most of #126 is already covered by #593's world_date)",
+  "note": "Marked speculative directly in the catalogue row; wikiDoc() draws only the 4-option permission setting, nothing about a calendar."
+ },
+ "CAMP-14|IS-046": {
+  "surface": "CAMP-14",
+  "id": "IS-046",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by WIKI-7; no starter-template editing UI appears anywhere on CAMP-14."
+ },
+ "CAMP-14|IS-088": {
+  "surface": "CAMP-14",
+  "id": "IS-088",
+  "kind": "also",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No reputation-level configuration is drawn anywhere on CAMP-14's Wiki settings page, though this placement specifically calls for the 'levels setting' piece here."
+ },
+ "CAMP-15|AD-142": {
+  "surface": "CAMP-15",
+  "id": "AD-142",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Rules and bestiary content for this campaign alone. Only you can see it, unless you say otherwise.",
+  "note": ""
+ },
+ "CAMP-15|AD-143": {
+  "surface": "CAMP-15",
+  "id": "AD-143",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Rules and bestiary content for this campaign alone. Only you can see it, unless you say otherwise.",
+  "note": ""
+ },
+ "CAMP-15|AD-144": {
+  "surface": "CAMP-15",
+  "id": "AD-144",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "packRow() rendering name/ver/badge/licence/by-date",
+  "note": "Overall list empty-state and list-level fetch-error/loading states (AD-103–109 parity) never shown; only individual per-pack states appear."
+ },
+ "CAMP-15|AD-145": {
+  "surface": "CAMP-15",
+  "id": "AD-145",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "${p.admin && settled ? ...'Turn off'...}",
+  "note": "Shown only in the admin=true shot, absent in the admin=false shot."
+ },
+ "CAMP-15|AD-146": {
+  "surface": "CAMP-15",
+  "id": "AD-146",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Export / Remove buttons on every pack row",
+  "note": "Confirm() dialog naming the record count, promised under CAMP-15's header 'Opens', is never drawn."
+ },
+ "CAMP-15|AD-147": {
+  "surface": "CAMP-15",
+  "id": "AD-147",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "full \"Load one\" form (file/URL toggle, game system, format, visibility, affirmation)",
+  "note": "Affirmation-changed (422 re-arm) state and post-import outcome/warnings states never shown."
+ },
+ "CAMP-15|AD-148": {
+  "surface": "CAMP-15",
+  "id": "AD-148",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "",
+  "note": "No 'Starter Packs' section appears anywhere in packsDoc(), consistent with the row's description of an absence."
+ },
+ "CAMP-15|CA-102": {
+  "surface": "CAMP-15",
+  "id": "CA-102",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Rules and bestiary content for this campaign alone. Only you can see it, unless you say otherwise.",
+  "note": ""
+ },
+ "CAMP-15|CA-103": {
+  "surface": "CAMP-15",
+  "id": "CA-103",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "packRow() name/ver/badge (Loading badge state shown for Sallow Reach gazetteer)",
+  "note": "'No content packs yet.' empty-state text exists in code but is never invoked (no still passes o.empty)."
+ },
+ "CAMP-15|CA-104": {
+  "surface": "CAMP-15",
+  "id": "CA-104",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "pk__detail--bad class on the failed pack’s detail line",
+  "note": "Distinguishes red (failed) from amber (other) detail text."
+ },
+ "CAMP-15|CA-105": {
+  "surface": "CAMP-15",
+  "id": "CA-105",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Running for 1 min 40 s. You can leave this page; it carries on.",
+  "note": ""
+ },
+ "CAMP-15|CA-106": {
+  "surface": "CAMP-15",
+  "id": "CA-106",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "No licence given — nothing in this pack can be exported.",
+  "note": "Also shows the CC BY 4.0 name+terms+‘what that means’ state."
+ },
+ "CAMP-15|CA-107": {
+  "surface": "CAMP-15",
+  "id": "CA-107",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Loaded by Dana, 2 August",
+  "note": ""
+ },
+ "CAMP-15|CA-108": {
+  "surface": "CAMP-15",
+  "id": "CA-108",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button type=\"button\" class=\"btn btn--ghost btn--sm\">Export</button>",
+  "note": ""
+ },
+ "CAMP-15|CA-109": {
+  "surface": "CAMP-15",
+  "id": "CA-109",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button type=\"button\" class=\"btn btn--ghost btn--sm\">Remove</button>",
+  "note": "No confirm() dialog naming the record count is ever drawn."
+ },
+ "CAMP-15|CA-110": {
+  "surface": "CAMP-15",
+  "id": "CA-110",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Turn on / Turn off shown only when p.admin",
+  "note": ""
+ },
+ "CAMP-15|CA-111": {
+  "surface": "CAMP-15",
+  "id": "CA-111",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No disable-pack inline reason form ('Recorded in the audit log') appears anywhere in the source."
+ },
+ "CAMP-15|CA-112": {
+  "surface": "CAMP-15",
+  "id": "CA-112",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button aria-pressed=\"true\">A file</button><button aria-pressed=\"false\">A web address</button>",
+  "note": ""
+ },
+ "CAMP-15|CA-113": {
+  "surface": "CAMP-15",
+  "id": "CA-113",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Choose a file / tidewater-bestiary-2.1.qbpack · 1.8 MB",
+  "note": ""
+ },
+ "CAMP-15|CA-114": {
+  "surface": "CAMP-15",
+  "id": "CA-114",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "Source radio is always pinned to 'A file'; no still ever renders the URL input field or its fetch constraints."
+ },
+ "CAMP-15|CA-115": {
+  "surface": "CAMP-15",
+  "id": "CA-115",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<option selected>Pathfinder 2e</option>",
+  "note": ""
+ },
+ "CAMP-15|CA-116": {
+  "surface": "CAMP-15",
+  "id": "CA-116",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<option selected>Work it out</option><option>Quest Board pack</option>",
+  "note": ""
+ },
+ "CAMP-15|CA-117": {
+  "surface": "CAMP-15",
+  "id": "CA-117",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button aria-pressed=\"true\">Just me</button><button aria-pressed=\"false\">Everyone here</button>",
+  "note": "Catalogued as a 3-way choice (Default (GM only) / Everyone / GM only); mockup collapses it to a 2-option toggle, losing the default-vs-pinned distinction."
+ },
+ "CAMP-15|CA-118": {
+  "surface": "CAMP-15",
+  "id": "CA-118",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "I have the right to load this ... Quest Board records that I said so, with today’s wording",
+  "note": "'Loading the affirmation…' state and the 422 wording-changed re-arm state never shown."
+ },
+ "CAMP-15|CA-119": {
+  "surface": "CAMP-15",
+  "id": "CA-119",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${o.busy ? \"Loading…\" : \"Load the pack\"}",
+  "note": "Busy state never invoked (o.busy always false); no outcome banner (imported immediately / importing in background) or warnings list ever drawn."
+ },
+ "CAMP-15|CA-120": {
+  "surface": "CAMP-15",
+  "id": "CA-120",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No import error message is ever shown anywhere near the import form."
+ },
+ "CAMP-15|IS-179": {
+  "surface": "CAMP-15",
+  "id": "IS-179",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "",
+  "note": "The whole 'Load one' import section demonstrates campaign-scope import."
+ },
+ "CAMP-15|IS-181": {
+  "surface": "CAMP-15",
+  "id": "IS-181",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "I have the right to load this ... an administrator can see it.",
+  "note": ""
+ },
+ "CAMP-15|IS-182": {
+  "surface": "CAMP-15",
+  "id": "IS-182",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "A Quest Board pack, a Foundry export, 5etools JSON, an .orcbrew, Open5e JSON, or a plain JSON array or CSV.",
+  "note": ""
+ },
+ "CAMP-15|IS-184": {
+  "surface": "CAMP-15",
+  "id": "IS-184",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "A campaign pack is yours alone unless you change this. It also wins over an instance-wide pack when both have something by the same name.",
+  "note": ""
+ },
+ "CAMP-15|IS-315": {
+  "surface": "CAMP-15",
+  "id": "IS-315",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "This pack did not say, so nothing in it can leave Quest Board. If you wrote it, say so and it exports like anything else.",
+  "note": "Only the 'no licence + way out' state is drawn; a pack row showing the 'after' state (a licence the GM set, marked as theirs) is never shown."
+ },
+ "CAMP-15|AD-149": {
+  "surface": "CAMP-15",
+  "id": "AD-149",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<a href=\"#\">terms</a> links in packRow()’s licence line",
+  "note": ""
+ },
+ "CAMP-15|AD-150": {
+  "surface": "CAMP-15",
+  "id": "AD-150",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "<button type=\"button\" class=\"linkish\">what that means</button>",
+  "note": "Collapsible notice disclosure, functionally the 'Notice' the row describes."
+ },
+ "CAMP-15|IS-185": {
+  "surface": "CAMP-15",
+  "id": "IS-185",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "",
+  "note": "The whole packsDoc() campaign-scope panel is the campaign GM panel listing."
+ },
+ "CAMP-16|IS-268": {
+  "surface": "CAMP-16",
+  "id": "IS-268",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Your Foundry / Key / System over there",
+  "note": ""
+ },
+ "CAMP-16|IS-269": {
+  "surface": "CAMP-16",
+  "id": "IS-269",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "A key is set. It is never shown again — replace it or remove it, but you cannot read it back.",
+  "note": "Blank/unset state also drawn (foundryDoc({blank:true}))."
+ },
+ "CAMP-16|IS-270": {
+  "surface": "CAMP-16",
+  "id": "IS-270",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<button type=\"button\" class=\"btn btn--sm\">Test it</button>",
+  "note": ""
+ },
+ "CAMP-16|IS-271": {
+  "surface": "CAMP-16",
+  "id": "IS-271",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Reached the server, but the key was refused... / Answered · Foundry v12 · world “Amberwake” · pf2e",
+  "note": "Both pass and fail verdicts drawn."
+ },
+ "CAMP-16|IS-321": {
+  "surface": "CAMP-16",
+  "id": "IS-321",
+  "kind": "placed",
+  "status": "MISSING",
+  "evidence": "",
+  "note": "No still shows scene–Foundry map pairing in any of its four states; only mentioned in the header's D33 decision prose, never drawn in foundryDoc()."
+ },
+ "CAMP-17|CA-022": {
+  "surface": "CAMP-17",
+  "id": "CA-022",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "${o.busy ? \"Making it…\" : \"Export the campaign\"}",
+  "note": "Busy state never invoked (o.busy always false in the drawn shot)."
+ },
+ "CAMP-17|CA-023": {
+  "surface": "CAMP-17",
+  "id": "CA-023",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "<button type=\"button\" class=\"btn\">Archive it</button>",
+  "note": "The confirm() dialog, busy 'Archiving...' state, and the hidden-once-archived state are all never drawn."
+ },
+ "CAMP-17|CA-024": {
+  "surface": "CAMP-17",
+  "id": "CA-024",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Delete the campaign…",
+  "note": "Both the button and the deleteModal() it opens are drawn."
+ },
+ "CAMP-17|CA-198": {
+  "surface": "CAMP-17",
+  "id": "CA-198",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "This takes all fourteen sessions with it, and their recordings, transcripts and summaries; every wiki article...",
+  "note": ""
+ },
+ "CAMP-17|CA-199": {
+  "surface": "CAMP-17",
+  "id": "CA-199",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "You have 30 days to change your mind. Until then it sits in your deleted campaigns...",
+  "note": ""
+ },
+ "CAMP-17|CA-200": {
+  "surface": "CAMP-17",
+  "id": "CA-200",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Take a copy first? / Export the campaign",
+  "note": "Busy 'Exporting…' state is never shown."
+ },
+ "CAMP-17|CA-201": {
+  "surface": "CAMP-17",
+  "id": "CA-201",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "<input class=\"field\" id=\"dn\" placeholder=\"${esc(QB.campaign.name)}\">",
+  "note": "Submit disabled state (before an exact match) is drawn."
+ },
+ "CAMP-17|CA-202": {
+  "surface": "CAMP-17",
+  "id": "CA-202",
+  "kind": "placed",
+  "status": "partial",
+  "evidence": "Cancel / Delete it (disabled)",
+  "note": "Inline error and busy 'Deleting…' states never shown."
+ },
+ "CAMP-17|IS-188": {
+  "surface": "CAMP-17",
+  "id": "IS-188",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Rules content you loaded without a licence is not included — 18 rules and 6 conditions from Amberwake house rules.",
+  "note": ""
+ },
+ "CAMP-17|IS-224": {
+  "surface": "CAMP-17",
+  "id": "IS-224",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "Make a copy…",
+  "note": "Drawn in full (cloneModal()) despite being marked speculative in the catalogue."
+ },
+ "CAMP-17|IS-225": {
+  "surface": "CAMP-17",
+  "id": "IS-225",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "No sessions, no transcripts, no votes, no attendance.",
+  "note": "Drawn despite being marked speculative in the catalogue."
+ },
+ "CAMP-17|IS-226": {
+  "surface": "CAMP-17",
+  "id": "IS-226",
+  "kind": "placed",
+  "status": "drawn",
+  "evidence": "tree checkbox list: People/Places/Groups/Things/Quests/Events/Handouts",
+  "note": "Drawn despite being marked speculative in the catalogue."
+ },
+ "CAMP-17|CA-009": {
+  "surface": "CAMP-17",
+  "id": "CA-009",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by SH-8 (archived-campaign banner drawn there); nothing on CAMP-17 shows it."
+ },
+ "CAMP-17|IS-199": {
+  "surface": "CAMP-17",
+  "id": "IS-199",
+  "kind": "also",
+  "status": "drawn",
+  "evidence": "GM exports · owner archives and deletes",
+  "note": "SET_SECTIONS who-text for the Archive section."
+ },
+ "CAMP-17|SH-144": {
+  "surface": "CAMP-17",
+  "id": "SH-144",
+  "kind": "also",
+  "status": "elsewhere",
+  "evidence": "",
+  "note": "Owned by HOME-5 (Profile page's 'download your data first' block); not drawn on CAMP-17."
+ }
+}

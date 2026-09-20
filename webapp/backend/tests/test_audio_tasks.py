@@ -34,7 +34,9 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths():
         db.add(gm_user)
         await db.flush()
 
-        campaign = Campaign(name=f"Cleanup Campaign {uuid.uuid4()}")
+        campaign = Campaign(
+            name=f"Cleanup Campaign {uuid.uuid4()}", owner_id=gm_user.id
+        )
         db.add(campaign)
         await db.flush()
 

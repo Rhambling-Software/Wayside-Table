@@ -71,7 +71,21 @@ class QuestBoardApiError(httpx.HTTPStatusError):
     """
 
     def __init__(self, response, detail: str = "") -> None:
-        self.status_code: int = getattr(response, "status_code", 0)
+        # A raise of the wrong shape must fail here, loudly, rather than three
+        # layers away as misleading copy in a channel (#522). Passing a string
+        # or a detail where the response belongs used to give status_code 0 and
+        # an empty detail, which user_message_for renders as the generic "Could
+        # not reach Quest Board right now. Please try again shortly." — the bot
+        # reporting an outage because the bot got its own arguments wrong.
+        # VotingClosedError was raised that way during the #373 rebase, and the
+        # only reason it was caught is that a test happened to cover that path.
+        if not hasattr(response, "status_code"):
+            raise TypeError(
+                f"{type(self).__name__} takes the HTTP response as its first "
+                f"argument, not {type(response).__name__}; the detail is the "
+                "second."
+            )
+        self.status_code: int = response.status_code
         self.detail: str = detail or ""
         message = f"HTTP {self.status_code} from Quest Board"
         if self.detail:

@@ -151,6 +151,18 @@ def plan() -> SeedPlan:
     )
 
 
+def owner_id(seed: SeedPlan) -> uuid.UUID:
+    """The campaign's owner (#644): the first GM, as the migration would pick.
+
+    The users are inserted before the campaign, so the NOT NULL, ON DELETE
+    RESTRICT ``campaigns.owner_id`` always has a row to point at.
+    """
+    for uid, role in seed.members:
+        if role == "gm":
+            return uid
+    return seed.members[0][0]
+
+
 def render_sql(seed: SeedPlan) -> str:
     """A readable, non-executable rendering of what seeding does.
 
@@ -179,8 +191,9 @@ def render_sql(seed: SeedPlan) -> str:
             "-- verified: attendance resolves through verified links only"
         )
     lines.append(
-        f"INSERT INTO campaigns (id, name, guild_id) VALUES "
-        f"('{seed.campaign_id}', '{CAMPAIGN_NAME}', '{GUILD_ID}');"
+        f"INSERT INTO campaigns (id, name, guild_id, owner_id) VALUES "
+        f"('{seed.campaign_id}', '{CAMPAIGN_NAME}', '{GUILD_ID}', "
+        f"'{owner_id(seed)}');"
     )
     for uid, role in seed.members:
         lines.append(
@@ -257,7 +270,14 @@ async def seed(database_url: str | None = None) -> SeedPlan:
                         verified_at=LINK_VERIFIED_AT,
                     )
                 )
-            db.add(Campaign(id=CAMPAIGN_ID, name=CAMPAIGN_NAME, guild_id=GUILD_ID))
+            db.add(
+                Campaign(
+                    id=CAMPAIGN_ID,
+                    name=CAMPAIGN_NAME,
+                    guild_id=GUILD_ID,
+                    owner_id=owner_id(seed_plan),
+                )
+            )
             await db.flush()
 
             for uid, role in seed_plan.members:

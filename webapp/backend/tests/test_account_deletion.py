@@ -1,7 +1,7 @@
 """Tests for self-service and admin account deletion (#117).
 
 Covers the deletion cascade (``account_deletion_service.delete_user_account``),
-the sole-GM 409 gate, tombstone anonymization, the DELETE endpoints and their
+the campaign-owner 409 gate (#644), tombstone anonymization, the DELETE endpoints and their
 authz, audit logging, and local-only OIDC re-login behaviour.
 
 All operations run in the per-test transactional ``db`` session (``commit`` is
@@ -52,6 +52,14 @@ async def _add_second_gm(db, campaign):
     db.add(
         CampaignMember(campaign_id=campaign.id, user_id=other.id, role=MemberRole.gm)
     )
+    await db.flush()
+    return other
+
+
+async def _transfer_to_second_gm(db, campaign):
+    """What unblocks a deletion since #644: someone else owning the campaign."""
+    other = await _add_second_gm(db, campaign)
+    campaign.owner_id = other.id
     await db.flush()
     return other
 
@@ -171,12 +179,12 @@ async def _seed_member_contributions(db, campaign, gm_user, member):
     }
 
 
-# ── 1. Sole-GM gate ─────────────────────────────────────────────────────────────
+# ── 1. Campaign-owner gate (#644) ───────────────────────────────────────────────
 
 
-async def test_sole_gm_block_service_no_mutation(db, campaign, gm_user):
-    """gm_user is the only GM of `campaign` → SoleGMError, and nothing mutates."""
-    with pytest.raises(account_deletion_service.SoleGMError) as exc_info:
+async def test_owner_block_service_no_mutation(db, campaign, gm_user):
+    """gm_user owns `campaign` → CampaignOwnerError, and nothing mutates (#644)."""
+    with pytest.raises(account_deletion_service.CampaignOwnerError) as exc_info:
         await account_deletion_service.delete_user_account(
             db, gm_user, actor_id=gm_user.id
         )
@@ -193,9 +201,23 @@ async def test_sole_gm_block_service_no_mutation(db, campaign, gm_user):
     assert await db.get(User, TOMBSTONE_USER_ID) is None
 
 
-async def test_deletion_proceeds_after_second_gm_added(db, campaign, gm_user):
-    """Once a co-GM exists, gm_user is no longer sole → deletion succeeds."""
-    await _add_second_gm(db, campaign)
+async def test_a_co_gm_does_not_unblock_an_owner_but_a_transfer_does(
+    db, campaign, gm_user
+):
+    """Ownership is what blocks since #644, not being the only GM.
+
+    Before #644 adding a second GM was the way through; now the owner still
+    owns the campaign however many GMs it has, and only transferring ownership
+    lets the account go.
+    """
+    other = await _add_second_gm(db, campaign)
+    with pytest.raises(account_deletion_service.CampaignOwnerError):
+        await account_deletion_service.delete_user_account(
+            db, gm_user, actor_id=gm_user.id
+        )
+
+    campaign.owner_id = other.id
+    await db.flush()
     counts = await account_deletion_service.delete_user_account(
         db, gm_user, actor_id=gm_user.id
     )
@@ -203,11 +225,49 @@ async def test_deletion_proceeds_after_second_gm_added(db, campaign, gm_user):
     assert await db.get(User, gm_user.id) is None
 
 
-async def test_sole_gm_block_endpoint_409(gm_client, db, campaign, gm_user):
+async def test_a_sole_gm_who_is_not_the_owner_can_delete_their_account(
+    db, campaign_with_player, gm_user, player_user
+):
+    """The dead end #644 removed: the last GM leaves, the campaign keeps its owner."""
+    campaign_with_player.owner_id = player_user.id
+    await db.flush()
+
+    await account_deletion_service.delete_user_account(db, gm_user, actor_id=gm_user.id)
+
+    assert await db.get(User, gm_user.id) is None
+    gms = await db.scalar(
+        select(func.count())
+        .select_from(CampaignMember)
+        .where(
+            CampaignMember.campaign_id == campaign_with_player.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+    )
+    assert gms == 0
+
+
+async def test_a_trashed_campaign_still_blocks_its_owner(db, campaign, gm_user):
+    """The row is still there and owner_id is RESTRICT, so the trash counts too.
+
+    Leaving trashed campaigns out would trade a 409 naming the campaign for an
+    IntegrityError halfway through the deletion.
+    """
+    campaign.deleted_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    with pytest.raises(account_deletion_service.CampaignOwnerError) as exc_info:
+        await account_deletion_service.delete_user_account(
+            db, gm_user, actor_id=gm_user.id
+        )
+    assert [cid for cid, _ in exc_info.value.campaigns] == [campaign.id]
+
+
+async def test_owner_block_endpoint_409(gm_client, db, campaign, gm_user):
     resp = await gm_client.delete("/api/me")
     assert resp.status_code == 409
     body = resp.json()
-    assert "detail" in body
+    # Same shape as the sole-GM 409 it replaced, so the frontend's list renders.
+    assert "Transfer ownership" in body["detail"]
     assert body["campaigns"] == [{"id": str(campaign.id), "name": campaign.name}]
     # Still there.
     assert await db.get(User, gm_user.id) is not None
@@ -352,7 +412,7 @@ async def test_tombstone_resolves_to_deleted_user(
 
 async def test_oidc_relogin_creates_new_empty_user(db, campaign, gm_user):
     """Deleting is local only: re-login with the same (sub, issuer) is a new user."""
-    await _add_second_gm(db, campaign)  # unblock sole-GM
+    await _transfer_to_second_gm(db, campaign)  # unblock the owner gate (#644)
     sub, issuer = gm_user.oidc_sub, gm_user.oidc_issuer
     old_id = gm_user.id
 
@@ -381,7 +441,7 @@ async def test_oidc_relogin_creates_new_empty_user(db, campaign, gm_user):
 
 
 async def test_audit_self_service(db, campaign, gm_user):
-    await _add_second_gm(db, campaign)
+    await _transfer_to_second_gm(db, campaign)
     await account_deletion_service.delete_user_account(db, gm_user, actor_id=gm_user.id)
     entries = (
         (
@@ -461,7 +521,7 @@ async def test_admin_delete_system_user_400(admin_client, db):
     assert await db.get(User, TOMBSTONE_USER_ID) is not None
 
 
-async def test_admin_delete_sole_gm_409(admin_client, db, campaign, gm_user):
+async def test_admin_delete_owner_409(admin_client, db, campaign, gm_user):
     resp = await admin_client.delete(f"/api/admin/users/{gm_user.id}")
     assert resp.status_code == 409
     assert resp.json()["campaigns"] == [{"id": str(campaign.id), "name": campaign.name}]

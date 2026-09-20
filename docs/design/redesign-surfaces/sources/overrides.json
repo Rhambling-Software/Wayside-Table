@@ -1,0 +1,216 @@
+﻿{
+    "API-001":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+                                      "CAMP-6"
+                                  ],
+                    "note":  "Decided (D1): fold the NPC tracker into People articles and retire it. It is live on the server today (campaign export, automatic \u0027X reappeared\u0027 milestones) with no screen."
+                },
+    "API-002":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Decided (D1): folded into People articles."
+                },
+    "API-003":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Decided (D1): folded into People articles."
+                },
+    "API-004":  {
+                    "primary":  "WIKI-2",
+                    "secondary":  [
+
+                                  ],
+                    "note":  "Decided (D1): folded into People articles."
+                },
+    "API-005":  {
+                    "primary":  "WIKI-18",
+                    "secondary":  [
+                                      "WIKI-5"
+                                  ],
+                    "note":  "New surface: the wiki has a trash on the server and no way to see it."
+                },
+    "API-006":  {
+                    "primary":  "WIKI-18",
+                    "secondary":  [
+                                      "WIKI-5"
+                                  ],
+                    "note":  "New surface: restore a deleted article before it is purged."
+                },
+    "API-010":  {
+                    "primary":  "ADMIN-14",
+                    "secondary":  [
+                                      "ADMIN-4"
+                                  ],
+                    "note":  "New surface: instance health."
+                },
+    "API-011":  {
+                    "primary":  "ADMIN-14",
+                    "secondary":  [
+                                      "ADMIN-4"
+                                  ],
+                    "note":  "New surface: instance health."
+                },
+    "API-016":  {
+                    "primary":  "PUB-6",
+                    "secondary":  [
+                                      "ADMIN-13"
+                                  ]
+                },
+    "API-017":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+                                      "PUB-6"
+                                  ],
+                    "note":  "New surface: content notices and takedowns."
+                },
+    "API-018":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-019":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-020":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-021":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+
+                                  ]
+                },
+    "API-022":  {
+                    "primary":  "ADMIN-13",
+                    "secondary":  [
+                                      "ADMIN-11"
+                                  ]
+                },
+    "EX-016":  {
+                   "primary":  "TABLE-4",
+                   "secondary":  [
+                                     "EXT-1"
+                                 ],
+                   "note":  "The bot computes the live recording status; it is shown on TABLE-4."
+               },
+    "EX-047":  {
+                   "primary":  "PUB-9",
+                   "secondary":  [
+                                     "EXT-4"
+                                 ],
+                   "note":  "New surface: pages the backend serves outside the React app."
+               },
+    "EX-048":  {
+                   "primary":  "PUB-9",
+                   "secondary":  [
+                                     "EXT-4"
+                                 ]
+               },
+    "IS-293":  {
+                   "secondary":  [
+                                     "SH-4"
+                                 ],
+                   "primary":  "PUB-10",
+                   "note":  "Decided (D4): add the page. Inferred from #367\u0027s WCAG 2.2 AA target."
+               },
+    "IS-291":  {
+                   "secondary":  [
+
+                                 ],
+                   "primary":  "DEV-1",
+                   "note":  "New surface: the design system documentation #364 asks for."
+               },
+    "IS-290":  {
+                   "secondary":  [
+                                     "EXT-4"
+                                 ],
+                   "primary":  "EXT-1",
+                   "note":  "Research only (#17): no screen unless Matrix support goes ahead."
+               },
+    "IS-297":  {
+                   "secondary":  [
+                                     "TABLE-2"
+                                 ],
+                   "primary":  "TABLE-3",
+                   "note":  "Decided (D7): speculative (#127 is research only); no surface unless the research says go."
+               },
+    "SE-025":  {
+                   "secondary":  [
+                                     "SESS-1",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-026":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-027":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-147":  {
+                   "secondary":  [
+                                     "SESS-3",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-148":  {
+                   "secondary":  [
+                                     "SESS-3",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-149":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "SE-150":  {
+                   "secondary":  [
+                                     "SESS-5",
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "IS-011":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               },
+    "IS-231":  {
+                   "secondary":  [
+                                     "CAMP-1"
+                                 ],
+                   "primary":  "SESS-2",
+                   "note":  "Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659)."
+               }
+}

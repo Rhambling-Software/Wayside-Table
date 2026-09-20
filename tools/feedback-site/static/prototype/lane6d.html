@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — the party and its world</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Unbounded:wght@400;500;600&family=Young+Serif&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.ask {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.ask p { margin: 0; color: var(--accent-ink); font-size: var(--step-0); }
+.ask p + p { margin-top: var(--sp-2); }
+.found {
+  margin: var(--sp-4) 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); max-width: 84ch;
+  border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 var(--r-2) var(--r-2) 0;
+}
+.found p { margin: 0; font-size: var(--step-0); }
+.found p + p { margin-top: var(--sp-2); }
+
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.grid--four { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.shot--page.shot--short .app { height: 780px; overflow: hidden; }
+.artimg { margin: 0; display: grid; gap: var(--sp-1); }
+.artimg__pic { aspect-ratio: 4 / 3; border-radius: var(--r-3); border: 1px solid var(--rule); display: grid; place-items: center;
+  background: linear-gradient(160deg, var(--accent-soft), var(--paper-sunk)); font: 600 3.5rem/1 var(--serif); color: var(--accent-ink); }
+.artimg figcaption { font-size: var(--step--1); }
+.wfig { margin: var(--sp-4) 0; max-width: 22rem; }
+.wfig .artimg__pic { aspect-ratio: 16 / 9; font-size: 2.5rem; }
+.wfig figcaption { margin-top: var(--sp-1); font-size: var(--step--1); color: var(--ink-soft); font-style: italic; }
+.pstack .artimg__pic { aspect-ratio: 16 / 7; font-size: 2.5rem; }
+.artimg--add { width: 100%; min-height: 6rem; display: flex; align-items: center; justify-content: center; gap: .35rem; cursor: pointer;
+  border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); background: none; color: var(--ink-soft); font: 600 var(--step--1)/1 var(--sans); }
+.refs { list-style: none; counter-reset: ref; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.refs li { counter-increment: ref; display: grid; grid-template-columns: 1.6rem 1.1rem minmax(0, 1fr); gap: var(--sp-2); align-items: baseline; }
+.refs li::before { content: counter(ref) "."; font: 600 var(--step--1)/1 var(--mono); color: var(--ink-faint); }
+.refs__ext { text-align: center; color: var(--ink-soft); }
+.fnref { font: 600 .7em/1 var(--mono); color: var(--accent); margin-left: .1em; }
+.privblock .qbw-gm__label { text-transform: none; letter-spacing: 0; }
+.mirror__row { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--step--1); margin-top: var(--sp-2); }
+.custody { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.custody li { display: flex; gap: var(--sp-3); align-items: baseline; }
+.sg { display: grid; gap: var(--sp-3); justify-items: center; font-size: var(--step--1); }
+.sg__row { display: flex; flex-wrap: wrap; gap: var(--sp-3); justify-content: center; position: relative; padding-top: var(--sp-3); border-top: 1px solid var(--rule-strong); }
+.sg__box { display: grid; gap: .15rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule-strong); border-radius: var(--r-2); background: var(--paper-raised); text-align: center; }
+.sg__box--me { border-color: var(--accent); background: var(--accent-soft); }
+.sg__box--rival { border-color: var(--warn); }
+.sg__box--ally { border-color: var(--good); }
+.sg__rel { font: 600 .65rem/1 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-faint); }
+.hcstill { position: static; animation: none; max-width: 22rem; margin: 0 auto; }
+.owners { list-style: none; margin: 0 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-2); }
+.owner { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+.owner__who { flex: 1 1 12rem; display: grid; gap: .1rem; }
+.owner__who .faint { font-size: var(--step--1); }
+.field--sm { width: auto; padding: .3rem .5rem; font-size: var(--step--1); }
+.drop { display: grid; justify-items: center; gap: var(--sp-2); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.drop .artimg__pic { width: 9rem; font-size: 2.5rem; }
+.vers { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; }
+.ver { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.ver + .ver { border-top: 1px solid var(--rule); }
+.ver__pick { padding-top: .2rem; }
+.ver__main { flex: 1; min-width: 0; display: grid; gap: .2rem; }
+.ver__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; font-size: var(--step--1); }
+.ver__prev { font-size: var(--step--1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp__h { font-size: var(--step--1); margin-bottom: var(--sp-2); }
+.cmp__l { margin: 0; padding: .2rem .4rem; border-radius: var(--r-1); font-size: var(--step--1); }
+.cmp__l--del { background: var(--warn-soft); text-decoration: line-through; }
+.cmp__l--ins { background: var(--good-soft, var(--accent-soft)); }
+.bedlabel { display: block; padding: var(--sp-3) var(--sp-5) 0; font: 600 var(--step--1)/1 var(--sans); color: var(--ink-soft); }
+.grid + .grid, .ask + .grid, .found + .grid { margin-top: var(--sp-6); }
+.grid + .screen__cap, .grid + .ask, .grid + .found { margin-top: var(--sp-5); }
+.screen > h3 { margin-top: var(--sp-6); }
+.screen > h3 + .grid, .screen > h3 + .screen__cap, .screen__cap + .grid { margin-top: var(--sp-3); }
+.shot { display: grid; gap: var(--sp-2); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.shot__cap { font: 600 var(--step--1)/1.3 var(--sans); }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.shot__box {
+  position: relative; background: var(--paper); border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3); overflow: hidden; container-type: inline-size; container-name: app;
+}
+.shot__box .appbar { position: static; }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.shot--page .shot__box { container-type: normal; }
+.shot--page .app { height: auto; }
+.shot--page .book__main, .shot--page .rail { overflow: visible; }
+.shot--page .doc { padding-bottom: var(--sp-5); }
+.shot--page .book__main { display: flex; flex-direction: column; }
+.shot--page .book__main > .foot { margin-top: auto; }
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+.panelbed .menu { position: static; width: 100%; max-width: 22rem; margin: 0 auto; box-shadow: none; }
+.panelbed--full .menu { max-height: none; }
+.panelbed--full .menu__scroll { overflow: visible; }
+.typemap { border-collapse: collapse; font-size: var(--step--1); margin: var(--sp-2) 0 0; }
+.typemap th, .typemap td { text-align: left; padding: .35rem var(--sp-3) .35rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.typemap th { font-weight: 600; white-space: nowrap; }
+.edfields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0 var(--sp-4); align-items: start; }
+.edfields .form__row { margin: 0; }
+.edfields__wide { grid-column: 1 / -1; }
+.chiprow { gap: var(--sp-2); align-items: center; }
+.chip__x { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 0 0 .2rem; font: inherit; }
+.edtbl { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.edtbl th { text-align: left; font-weight: 600; color: var(--ink-soft); padding: 0 var(--sp-2) var(--sp-1) 0; }
+.edtbl td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; vertical-align: middle; }
+.edtbl .field { width: 100%; }
+.edtbl tr.qbw-gmrow td { background: var(--gm-soft); }
+.statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-3) var(--sp-4); }
+.statgrp { border: 1px solid var(--rule); border-radius: var(--r-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); margin: 0; min-width: 0; }
+.statgrp legend { font: 600 var(--step--1)/1 var(--sans); padding: 0 .3rem; }
+.statgrp .form__row { margin: var(--sp-2) 0 0; }
+.rows { display: grid; gap: var(--sp-1); }
+.lsug { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--step--1); }
+.lsug li { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; justify-content: space-between; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.srcsnip { margin: 0 0 var(--sp-3); padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-sunk); font: var(--step--1)/1.6 var(--mono); white-space: pre-wrap; }
+.drop { display: grid; justify-items: center; gap: var(--sp-1); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.cmp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+.cmp__side { min-width: 0; }
+.cmp2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+.cmp2__side { min-width: 0; border: 1px solid var(--rule); border-radius: var(--r-3); padding: var(--sp-3) var(--sp-4); background: var(--paper-raised); }
+.cmp2__h { margin: 0 0 var(--sp-2); font-size: var(--step-0); }
+.cmp2__read { max-height: 24rem; overflow: hidden; font-size: var(--step--1); -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+@container app (max-width: 760px) { .cmp, .cmp2 { grid-template-columns: minmax(0, 1fr); } }
+.props, .relrows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-3); }
+.prop { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--rule); border-radius: var(--r-3); background: var(--paper-raised); display: grid; gap: var(--sp-1); }
+.prop--busy { opacity: .85; }
+.prop__top { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.prop__note, .prop__src { margin: 0; font-size: var(--step--1); }
+.prop__body { margin: 0; }
+.prop__acts { margin-top: var(--sp-2); }
+.propedit { margin-top: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--rule); }
+.relrow { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); }
+.stages { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: var(--sp-3) 0; font-size: var(--step--1); }
+.plate { border: 1px solid var(--rule); border-radius: var(--r-3); overflow: hidden; background: var(--paper-sunk); }
+.plate--empty { display: grid; place-items: center; min-height: 12rem; padding: var(--sp-5); }
+.inlineform { gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; }
+.inlineform--block { display: block; padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); margin-bottom: var(--sp-3); }
+.lootled td { padding: var(--sp-2) var(--sp-2) var(--sp-2) 0; border-top: 1px solid var(--rule); }
+.rowacts { white-space: nowrap; text-align: right; }
+.lootled th { white-space: nowrap; }
+@container app (max-width: 640px) {
+  .lootled thead { display: none; }
+  .lootled, .lootled tbody { display: block; }
+  .lootled tr { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--rule); }
+  .lootled td { border: 0; padding: 0; }
+  .lootled td:first-child { flex-basis: 100%; font-weight: 600; }
+  .lootled td:empty { display: none; }
+  .lootled td:nth-child(n+3):not(.rowacts):not(:empty)::before { content: '· '; color: var(--ink-faint); }
+  .lootled td.rowacts { flex-basis: 100%; text-align: left; }
+  .lootled td[colspan] { flex-basis: 100%; }
+}
+.rowacts .linkish + .linkish { margin-left: var(--sp-2); }
+.ledgerlist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--step--1); }
+.ledgerlist li { display: flex; gap: var(--sp-2); align-items: baseline; flex-wrap: wrap; }
+.ledgerlist .linkish { margin-left: auto; }
+.good { color: var(--good); } .bad { color: var(--warn); }
+.dts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.dt { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); font-size: var(--step--1); }
+.dt--wait { border-color: var(--accent); }
+.dt__who { display: grid; }
+.dt__state { display: flex; gap: var(--sp-2); }
+@container app (max-width: 640px) { .dt { grid-template-columns: minmax(0, 1fr); } }
+.objed { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; gap: var(--sp-2); }
+.objed li { display: flex; gap: var(--sp-2); align-items: center; }
+.objed .field { flex: 1; }
+.pdfprev { border: 1px solid var(--rule); border-radius: var(--r-2); overflow: hidden; }
+.pdfprev__page { aspect-ratio: 3 / 2; display: grid; place-items: center; text-align: center; font: 600 var(--step-1)/1.3 var(--serif); letter-spacing: .08em; background: #f4efe3; color: #2b2418; padding: var(--sp-4); }
+.pdfprev__page span { display: block; font: italic 400 var(--step--1)/1.4 var(--serif); letter-spacing: 0; }
+.pdfprev__bar { display: flex; justify-content: space-between; align-items: center; padding: var(--sp-2) var(--sp-3); background: var(--paper-raised); font-size: var(--step--1); }
+.pieces { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.pieces li { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2); }
+.pieces li .faint { flex: 1; font-size: var(--step--1); }
+</style>
+<link rel="stylesheet" href="shared/looks.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <span class="label">Quest Board · the redesign · lane 6d of 8</span>
+      <h1>The party and its world</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Page theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">The last of the wiki: <b>the map</b>, <b>the party</b>, <b>quests</b>, <b>handouts</b> and <b>the
+    rules</b>. Design A drew the map, the party and a quest (its screens 9 to 11); here they are in the shell with every
+    state, and with today&rsquo;s Loot &amp; XP and Quest Tracker editing moved onto them (D6). Handouts follow D61, and
+    the rules get a chapter of their own for the first time.</p>
+  <p class="intro">Same campaign: Dana runs <i>The Amberwake Accord</i>; Priya plays Ossian Vale.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#map">WIKI-11 The map</a>
+    <a href="#party">WIKI-12 The party</a>
+    <a href="#quests">WIKI-13 Quests</a>
+    <a href="#handouts">WIKI-14 Handouts</a>
+    <a href="#rules">WIKI-15 Rules &amp; bestiary</a>
+    <a href="#open">Settled, and still open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Settled, and still open</h2></div>
+
+    <h3>Settled before drawing</h3>
+    <ul class="prose">
+      <li><b>D3 &mdash; downtime</b> is a section on the party page, beside &ldquo;What we carry&rdquo;.</li>
+      <li><b>D6 &mdash; loot, XP and quests</b>: all of their editing moves to the party page and to quest pages, not only
+        their display; players keep adding loot where the campaign allows it.</li>
+      <li><b>D61 &mdash; handouts</b> post to Discord when shown, switchable per handout, and a PDF previews with a download
+        beside it.</li>
+      <li><b>D12</b>: a loot line and a quest come back as they were, so removing either is undone, not confirmed.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Decided while drawing, and would undo if you disagree</h3>
+    <ul class="prose">
+      <li><b>A player&rsquo;s map marker uses lane 6a&rsquo;s picker</b>, cut to the three choices #593 gives a player:
+        just them and the GM, the party, or everyone.</li>
+      <li><b>Where the party ended a session is recorded from the map</b>, with the days the road took, which is what gives
+        the trail its &ldquo;12 days on the road&rdquo;.</li>
+      <li><b>Quest visibility is the picker</b>, replacing the Quest Tracker&rsquo;s &ldquo;Visible to players&rdquo;
+        box, and an objective can be hidden until revealed.</li>
+      <li><b>Revealing a GM-only marker uses the picker too</b>, so a marker can be revealed to some players, and a
+        reveal is undone rather than confirmed.</li>
+      <li><b>A quest page lists what is being said about it</b> &mdash; lane 6a&rsquo;s threads, rumours among them
+        &mdash; and a rumour is started from there.</li>
+      <li><b>XP and gold show each character&rsquo;s total</b> above the entries, as today&rsquo;s panel does, and every
+        entry names its session.</li>
+      <li><b>Downtime is logged by the player and approved by the GM</b>, who can edit it first (<code>IS-220</code>).</li>
+      <li><b>&ldquo;Ask the rules&rdquo; is not drawn</b> (<code>IS-189</code>): the catalogue marks it speculative, for a
+        later phase.</li>
+    </ul>
+
+    <p class="prose"><b>The coverage check: 112 placements, none missing.</b> 85 drawn, 15 replaced by a decision, 10
+      belonging to another surface, 1 behaviour with nothing to see, and 1 deferred: &ldquo;Ask the rules&rdquo;. The check is
+      <code>coverage/lane6d.py</code> beside the catalogue.</p>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane6c">lane 6c, writing the wiki</a> · <a href="lane6b">lane 6b, reading the wiki</a> ·
+    <a href="lane4">lane 4, at the table</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
+<script src="shared/shell.js"></script>
+<script src="shared/talk.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB, W = window.QBW;
+
+/* The Contents, as lanes 1, 2 and 6a left it. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', viewer === 'player' ? 2 : 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', viewer === 'player' ? null : 2, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 3]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* ── Stills ─────────────────────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}">
+    <div class="shot__cap">${cap}</div>
+    ${note ? `<div class="shot__note">${note}</div>` : ''}
+    <div class="shot__box">${inner}</div>
+  </div>`;
+}
+const wikiCrumb = (...parts) => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Wiki</span>${parts.filter(Boolean).map(p => `<span>›</span><span>${esc(p)}</span>`).join('')}`;
+function appPage(o, doc) {
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? (o.where || 'Wiki') : (o.crumb || wikiCrumb(...(o.parts || []))));
+  window.QBS.config.sections = sectionsFor(o.viewer === 'player' ? 'player' : 'gm');
+  if (o.phone) {
+    const sh = o.sheet ? sheet(o.active || 'wiki', o).replace(' hidden>', '>') : '';
+    return `<div class="app" style="position: relative">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div>${sh}</div>`;
+  }
+  const r = rail(o.active || 'wiki', o);
+  return `<div class="app">${bar}<div class="book book--rail">${r}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}${o && o.pressed != null ? ` aria-pressed="${o.pressed}"` : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const menuBed = inner => `<div class="panelbed panelbed--full">${inner}</div>`;
+const spin = t => `<p class="save"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+const DANA = QB.gm.name;
+const SECTIONS = [];
+
+/* ── The wiki's furniture (Design A's, as look.html ported it) ─────────── */
+const WIKI_GROUPS = ['People', 'Places', 'Groups', 'Things', 'Events', 'Lore', 'Quests'];
+const KIND_GROUPS = new Set(['people', 'places', 'groups', 'things', 'events', 'lore']);
+const GROUP_ICON = { People: 'people', Places: 'places', Groups: 'groups', Things: 'things', Events: 'events', Lore: 'lore', Quests: 'quests' };
+const GROUP_LEAD = {
+  People: 'Everyone the party has met, travelled with, or only heard of.', Places: 'Towns and roads, and the places under them.',
+  Groups: 'Companies, offices and families, and how the party stands with each.', Things: 'What the party carries, has found, or is looking for.',
+  Events: 'What happened, by both clocks: when it happened, and when you learned it.', Lore: 'Handouts, creatures, and what the party has read.',
+};
+const ONE = { People: 'person', Places: 'place', Groups: 'group', Things: 'thing', Events: 'event', Lore: 'page' };
+/* The thirteen built types (WK-119 to WK-131), and the group each sorts into. */
+const TYPE_GROUP = [['People', 'Player character, NPC, Deity'], ['Places', 'Settlement, Country, Geography'],
+  ['Groups', 'Organization, Business'], ['Things', 'Artifact'], ['Events', 'Historical event'], ['Lore', 'Creature, Concept, Document']];
+const artVis = a => a.handout ? (a.handout.reveal ? (a.handout.reveal.to === 'everyone' ? 'all' : { only: a.handout.reveal.to }) : 'gm') : (a.vis || 'all');
+const isGM = st => st.viewer !== 'player';
+const wo = (st, extra) => Object.assign({ view: isGM(st) ? 'gm' : 'player', viewer: st.wviewer || 'Ossian Vale', compact: !!st.phone, idPrefix: st.idp }, extra || {});
+const sees = (a, st) => !!a && W.can(artVis(a), wo(st));
+const wsec = (label, html, head) => `<section class="sec"><div class="sec__head"><h2>${label}</h2>${head || ''}</div>${html}</section>`;
+const GM = { viewer: 'gm', idp: 'g' }, PRIYA = { viewer: 'player', wviewer: 'Ossian Vale', idp: 'p' };
+const st = (base, extra) => Object.assign({}, base, extra || {});
+
+/* ══ The party's world: pieces the sections share ══════════════════════ */
+const artById = id => QB.wiki.articles.find(a => a.id === id) || null;
+const T = window.QBT;
+const PARTY = 'lowmoor-irregulars';
+const first = html => html.replace('<section class="sec">', '<section class="sec sec--first">');
+const pageHead = (label, h, lead, extra) => `<span class="label">${label}</span><div class="spread" style="align-items: flex-start; flex-wrap: wrap"><h1>${h}</h1>${extra || ''}</div><p class="doc__lead">${lead}</p>`;
+const err = t => `<p class="form__err" style="margin: var(--sp-2) 0 0">${ic('warning')} <span>${t}</span></p>`;
+
+/* ══ WIKI-11 · the map ════════════════════════════════════════════════════ */
+function mapDoc(s, o) {
+  o = o || {};
+  const gm = isGM(s);
+  const lead = gm ? 'Everything on it, including what the players can’t see. A place marked + opens its own map.' : 'The coast as the party knows it, with the notes you’ve shared. A place marked + opens its own map.';
+  const acts = gm ? `<span class="row-wrap">${b(`${ic('add')} Add a map`, { ghost: true })}${b('Where the party ended…', { ghost: true })}</span>` : b(`${ic('add')} Add a marker`, { ghost: true });
+  return `<div class="doc">${pageHead('The wiki', 'The map', lead, acts)}
+    <div class="plate" style="margin-top: var(--sp-4)">${W.map(wo(s, { start: o.start || 'coast', sel: o.sel || null, off: o.off || [], height: o.height || (s.phone ? null : 560) }))}</div></div>`;
+}
+function markerForm(o) {
+  o = o || {};
+  const opts = [['mine', 'Just you and Dana', 'Nobody else, until you share it.'], ['party', 'The party', 'Everyone who plays in it.'], ['table', 'Everyone at the table', 'All six of you.']];
+  return modal('Add a marker', `<div class="form__row"><label class="form__lab" for="mk${o.id}">What is here</label><input class="field" id="mk${o.id}" value="The drowned stair"></div>
+    <div class="form__row"><label class="form__lab" for="mkk${o.id}">Kind</label><select class="field" id="mkk${o.id}"><option>A note</option><option>A place</option><option>Danger</option></select></div>
+    <fieldset class="choices"><legend class="form__lab">Who sees it</legend>${opts.map(([k, t, d]) => `<label class="choice${(o.vis || 'mine') === k ? ' choice--on' : ''}"><input type="radio" name="mkv${o.id}"${(o.vis || 'mine') === k ? ' checked' : ''}><span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span></label>`).join('')}</fieldset>
+    <p class="faint" style="font-size: var(--step--1); margin: 0">Dana sees every marker, marked as whose it is (IS-076).</p>`, b('Cancel') + b('Add it', { primary: true }));
+}
+function uploadMap(k) {
+  const body = k === 'tiling' ? spin('Cutting the Drowned Halls into tiles, so it pans smoothly on a phone · 3 of 8')
+    : k === 'failed' ? warn('The map did not upload', 'halls-lower.png is 64 MB; a map can be up to 40 MB.', b('Choose a smaller one'))
+    : `<div class="drop"><span>halls-lower.png · 18 MB</span><button type="button" class="linkish">Choose another</button></div>`;
+  return modal('Add a map', `<div class="form__row"><label class="form__lab" for="mp${k}">Name</label><input class="field" id="mp${k}" value="The lower gallery"></div>
+    <div class="form__row"><label class="form__lab" for="mpi${k}">Inside</label><select class="field" id="mpi${k}"><option>The Drowned Halls · a marker opens it</option><option>Its own atlas (underground)</option></select></div>
+    ${body}<p class="faint" style="font-size: var(--step--1); margin: 0">An image: there is no drawing tool (IS-074). Big ones are cut into tiles (IS-080).</p>`,
+    b('Cancel') + b(k === 'tiling' ? 'Adding…' : 'Add the map', { primary: true, disabled: k === 'tiling' || k === 'failed' }));
+}
+const withActs = (html, extra) => !extra ? html : html.indexOf('qbw-pop__actions') >= 0 ? html.replace('<div class="qbw-pop__actions">', `<div class="qbw-pop__actions">${extra}`)
+  : html.replace(/(<p class="qbw-pop__body">[\s\S]*?<\/p>)/, `$1<div class="qbw-pop__actions">${extra}</div>`);
+const mapAt = (s, sel, extra) => docBed(`<div class="plate">${withActs(W.map(wo(s, { start: 'coast', sel, height: 420 })), extra)}</div>`);
+const endedForm = () => modal('Where did the party end Session 13?', `<div class="form__row"><label class="form__lab" for="pe">A place on the map</label><select class="field" id="pe"><option>Fogshore</option><option>Sallow Reach</option></select></div>
+  <div class="form__row"><label class="form__lab" for="pd">Days on the road since Session 12</label><input class="field field--sm" id="pd" type="number" value="3"></div>
+  <p class="faint" style="font-size: var(--step--1); margin: 0">The trail gets a stop for Session 13, and the map says how long the road took (IS-077, IS-093).</p>`, b('Cancel') + b('Save the stop', { primary: true }));
+const travelForm = () => modal('Link the stair to another map', `<div class="form__row"><label class="form__lab" for="tl">Goes to</label><select class="field" id="tl"><option>The Glass Archipelago · the shore at Cinderwell</option></select></div>
+  <label class="row-wrap"><input type="checkbox" checked> Works both ways: a marker at each end</label>
+  <p class="faint" style="font-size: var(--step--1); margin: 0">Portals, teleport circles and ship routes all work like this (IS-071). The party’s trail follows them.</p>`, b('Cancel') + b('Link them', { primary: true }));
+
+SECTIONS.push(`<section class="screen" id="map">
+  <div class="screen__head"><span class="sid">WIKI-11</span><h2>The map</h2></div>
+  <p class="screen__cap">Design A&rsquo;s screen 9, in the shell. An atlas is a chain of maps, each place marked + opening
+    its own (<code>IS-070</code>), with a trail back up. The party&rsquo;s trail is one stop per place, listing its sessions
+    (<code>IS-078</code>), and says how long the road took (<code>IS-093</code>). Nothing here is built today.</p>
+  <div class="grid grid--full">
+    ${shot('The GM', 'Dana. GM-only markers wear the GM colour; the filters pick what shows (IS-079); the party marker in Fogshore sits in the town’s label rather than on top of it (IS-082).',
+      appPage({ viewer: 'gm', active: 'w-map', parts: ['The map'] }, mapDoc(GM)), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Priya, on a phone', 'Her copy: no GM markers, and her own note, “Buried the spare rope here”, just her and Dana’s (IS-076).',
+      appPage({ viewer: 'player', phone: true, wviewer: 'Ossian Vale', active: 'w-map', where: 'The map' }, mapDoc(st(PRIYA, { phone: true }))), 'shot--phone shot--page')}
+    <div>
+      ${shot('A deeper map', 'IS-073: the Drowned Halls are their own atlas, reached through their entrance marker.', docBed(mapDoc(GM, { start: 'halls', height: 380 }).replace('<div class="doc">', '<div>')))}
+    </div>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A place with no map of its own', 'IS-072: its marker says so, and opens its page.', mapAt(GM, 'm-kettlebridge'))}
+    ${shot('A GM-only marker', 'IS-075: hidden from the players until Dana reveals it, to everyone or to some (lane 6a’s picker).', mapAt(GM, 'm-landing-7', '<button type="button" class="btn btn--sm btn--primary">Reveal it…</button>'))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A stop on the trail', 'IS-077, IS-093: the session it links to, and how long the road took.', mapAt(GM, 'trail:0:8'))}
+    ${shot('Priya’s own note', 'IS-076: who sees it, and that she added it.', mapAt(st(PRIYA), 'n-ossian-rope'))}
+  </div>
+  <div class="grid">
+    ${shot('Adding a marker', 'A player’s three choices (IS-076). The GM’s picker has GMs only as well.', markerForm({ id: 'a' }))}
+    ${shot('Where the party ended', 'IS-077: a stop on the trail, linked to its session.', endedForm())}
+    ${shot('A travel link', '', travelForm())}
+  </div>
+  <div class="grid">
+    ${shot('Adding a map', 'IS-074', uploadMap('pick'))}
+    ${shot('Cutting it into tiles', 'IS-080', uploadMap('tiling'))}
+    ${shot('Too big', '', uploadMap('failed'))}
+  </div>
+  <div class="grid">
+    ${shot('No markers yet', 'A new map, the GM’s view.', docBed(`<div class="plate plate--empty"><p class="muted" style="margin: 0">The Amber Coast has no markers yet. ${b(`${ic('add')} Add the first`)}</p></div>`))}
+    ${shot('Revealed, with an undo', 'D12: a reveal can be taken back, so it is undone rather than confirmed.', docBed(quiet('Bellrock is on the players’ map', 'Everyone at the table can see it now.', b('Undo'))))}
+    ${shot('Only quest markers', 'A filter on: everything else steps back.', docBed(`<div class="plate">${W.map(wo(GM, { start: 'coast', height: 300, off: ['holding', 'note', 'event', 'place'], compact: false }))}</div>`))}
+  </div>
+</section>`);
+
+/* ══ WIKI-12 · the party ══════════════════════════════════════════════════ */
+/* The party's own ledger (the same lines W.items lists), with what each is worth. */
+const WORTH = { 'Blackfen antidote': '10 gp', 'Arrows': '5 sp', 'Rope (50 ft)': '1 sp', 'Minor healing potion': '4 gp', 'Alchemist’s chalk': '6 cp', 'Survey lantern': '12 gp' };
+const LOOT = (QB.items[PARTY] || { ledger: [] }).ledger.map(l => [l.name, typeof l.qty === 'number' ? l.qty : l.qty, WORTH[l.name] || '—', l.holder, l.note || '']);
+const withoutLedger = html => html.replace(/<div class="label">Everything else[\s\S]*?<\/table><\/div>/, '');
+function lootLedger(o) {
+  o = o || {};
+  const gm = o.gm !== false;
+  const holders = ['Everyone', 'Party pool'].concat(QB.party.map(p => p.char.split(' ')[0])).concat(['Tamsin Reed']);
+  const rows = (o.empty ? [] : LOOT).map(([n, q, v, h, note], i) => o.editing === i
+    ? `<tr><td colspan="6"><div class="row-wrap inlineform"><input class="field field--sm" value="${esc(n)}"><input class="field field--sm" type="number" value="${q}" style="width: 4rem"><input class="field field--sm" value="${esc(v)}" style="width: 6rem"><select class="field field--sm"><option>${esc(h)}</option></select>${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div></td></tr>`
+    : o.transfer === i ? `<tr><td colspan="6"><div class="row-wrap inlineform"><span>Give <b>${esc(n)}</b> to</span><select class="field field--sm"><option>Wren Halloway</option><option>Party pool</option><option>Tamsin Reed (an NPC)</option><option>The Drowned Halls (left there)</option></select>${b('Give it', { primary: true })}${b('Cancel', { ghost: true })}</div></td></tr>`
+    : `<tr><td>${esc(n)}</td><td class="tnum">${q}</td><td class="tnum">${esc(v)}</td><td>${esc(h)}</td><td class="faint">${esc(note)}</td>
+      <td class="rowacts">${gm || h === 'Ossian Vale' ? `<button type="button" class="linkish">Give</button><button type="button" class="linkish">Edit</button><button type="button" class="linkish">Remove</button>` : ''}${gm && n === 'Survey lantern' ? `<button type="button" class="linkish">Make it a page</button>` : ''}</td></tr>`).join('');
+  return `<div class="row-wrap" style="margin-bottom: var(--sp-3)">${holders.map((h, i) => `<button type="button" class="chip chip--btn" aria-pressed="${i === 0}">${esc(h)}</button>`).join('')}</div>
+    ${o.adding ? `<div class="inlineform inlineform--block"><div class="row-wrap"><input class="field field--sm" placeholder="What" value="A tide-gate key"><input class="field field--sm" type="number" value="1" style="width: 4rem"><input class="field field--sm" placeholder="Worth" style="width: 6rem"><select class="field field--sm"><option>Party pool</option></select></div><input class="field field--sm" placeholder="Notes" style="margin-top: var(--sp-2)"><div class="row-wrap" style="margin-top: var(--sp-2)">${b('Add it', { primary: true })}${b('Cancel', { ghost: true })}</div></div>` : ''}
+    ${rows ? `<div class="label" style="margin-bottom: var(--sp-2)">Everything else · ${LOOT.length} lines</div><table class="edtbl lootled"><thead><tr><th>What</th><th>How many</th><th>Worth</th><th>Held by</th><th>Notes</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="muted" style="margin: 0">Nothing carried yet.</p>`}
+    ${o.removed ? `<div style="margin-top: var(--sp-3)">${quiet('Removed “Trail rations” from what the party carries', '', b('Undo'))}</div>` : ''}
+    ${o.failed ? err('That did not save. What is listed is still right; try again.') : ''}
+    ${o.adding ? '' : `<div style="margin-top: var(--sp-3)">${b(`${ic('add')} Add something`, { ghost: true })}</div>`}`;
+}
+function xpGold(o) {
+  o = o || {};
+  const pcs = QB.party.map(p => p.char);
+  /* Matches the party card: level 6, 480 of 1,000 XP, all from Session 13; a fund of 1,250 sp. */
+  const xpForm = `<div class="inlineform inlineform--block"><div class="row-wrap"><input class="field field--sm" type="number" value="40" style="width: 5rem" aria-label="XP">
+    <select class="field field--sm" aria-label="To"><option>Ossian Vale</option><option>The party</option>${pcs.slice(1).map(n => `<option>${esc(n)}</option>`).join('')}</select>
+    <select class="field field--sm" aria-label="Session"><option>Session 13</option></select></div>
+    <input class="field field--sm" value="Roped himself to Wren" aria-label="What for" style="margin-top: var(--sp-2)">
+    <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Award it', { primary: true })}${b('Cancel', { ghost: true })}</div></div>`;
+  const goldForm = `<div class="inlineform inlineform--block"><div class="row-wrap"><select class="field field--sm" aria-label="In or out"><option>Paid out</option><option>Came in</option></select>
+    <input class="field field--sm" type="number" value="12" style="width: 5rem" aria-label="Amount"><select class="field field--sm" aria-label="Coin"><option>gp</option><option>sp</option><option>cp</option></select>
+    <select class="field field--sm" aria-label="Whose"><option>Wren Halloway</option><option>The party fund</option></select></div>
+    <input class="field field--sm" value="Ferry, both ways" aria-label="What for" style="margin-top: var(--sp-2)">
+    <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Add it', { primary: true })}${b('Cancel', { ghost: true })}</div></div>`;
+  const xp = o.empty ? '<p class="muted" style="margin: 0">No XP awarded yet.</p>' : `<p style="margin: 0 0 var(--sp-1)"><b class="tnum">480 XP</b> in the party’s pool · splitting it is Dana’s call.</p>
+    <p class="faint" style="font-size: var(--step--1); margin: 0 0 var(--sp-2)">Each: Ossian Vale 520 · everyone else 480</p>
+    ${o.award ? xpForm : ''}
+    <ul class="ledgerlist"><li><span class="tnum">+250</span> The party · the Drowned Halls · Session 13 <button type="button" class="linkish">Remove</button></li><li><span class="tnum">+230</span> The party · the ledger, found · Session 13 <button type="button" class="linkish">Remove</button></li><li><span class="tnum">+40</span> Ossian Vale · roped himself to Wren · Session 13 <button type="button" class="linkish">Remove</button></li></ul>`;
+  const each = [['Ossian Vale', 96], ['Wren Halloway', -12], ['Bastian Crowe', 41], ['Nix Tallow', 38], ['Sister Quill', 24]];
+  const gold = o.empty ? '<p class="muted" style="margin: 0">No gold recorded yet.</p>' : `<p style="margin: 0 0 var(--sp-1)"><b class="tnum">312 gp</b> in all · <b class="tnum">1,250 sp</b> in the party fund</p>
+    <p class="faint" style="font-size: var(--step--1); margin: 0 0 var(--sp-2)">Each: ${each.map(([n, v]) => `${esc(n.split(' ')[0])} <span class="tnum ${v < 0 ? 'bad' : 'good'}">${v < 0 ? '−' : '+'}${Math.abs(v)} gp</span>`).join(' · ')}</p>
+    ${o.addGold ? goldForm : ''}
+    <ul class="ledgerlist"><li><span class="tnum good">+60 gp</span> Paid by Tamsin Reed for the crate · party fund <button type="button" class="linkish">Remove</button></li><li><span class="tnum bad">−12 gp</span> Ferry, both ways · Wren <button type="button" class="linkish">Remove</button></li></ul>`;
+  const xpAct = o.award ? '' : b(`${ic('add')} Award XP`, { ghost: true });
+  const goldAct = o.addGold ? '' : b(`${ic('add')} Add gold`, { ghost: true });
+  return `<div class="grid grid--pair" style="gap: var(--sp-4)"><div>${wsec('XP', xp, xpAct).replace('<section class="sec">', '<section class="sec sec--first">')}</div><div>${wsec('Gold', gold, goldAct).replace('<section class="sec">', '<section class="sec sec--first">')}</div></div>`;
+}
+const DOWNTIME = [['Ossian Vale', 'Earn Income', 4, 'Worked the Lowmoor ferries; 6 sp a day', 'approved'], ['Nix Tallow', 'Craft', 3, 'Two blackfen antidotes', 'waiting'], ['Wren Halloway', 'Research', 2, 'Tide tables at the Amberwake archive', 'approved']];
+function downtime(o) {
+  o = o || {};
+  const gm = o.gm !== false;
+  const rows = DOWNTIME.map(([who, act, d, note, state]) => `<li class="dt${state === 'waiting' ? ' dt--wait' : ''}"><span class="dt__who"><b>${esc(who)}</b> <span class="faint">${esc(act)} · ${d} days</span></span><span class="dt__note">${esc(note)}</span>
+    <span class="dt__state">${state === 'waiting' ? (gm ? `${b('Approve', { primary: true })}${b('Edit first', { ghost: true })}` : '<span class="chip">Waiting for Dana</span>') : '<span class="faint">Approved</span>'}</span></li>`).join('');
+  return `<p class="faint" style="font-size: var(--step--1); margin: 0 0 var(--sp-2)">Between Session 13 and Session 14 · 7 days. Days spent: Ossian 4, Wren 2, Nix 3 (IS-221).</p>
+    <ul class="dts">${rows}</ul>
+    ${o.form ? `<div class="inlineform inlineform--block" style="margin-top: var(--sp-3)"><div class="row-wrap">${['Craft', 'Earn Income', 'Train', 'Research', 'Retrain', 'Buy or sell', 'Recover'].map((a, i) => `<button type="button" class="chip chip--btn" aria-pressed="${i === 1}">${a}</button>`).join('')}</div>
+      <div class="row-wrap" style="margin-top: var(--sp-2)"><input class="field field--sm" type="number" value="4" style="width: 4rem" aria-label="Days"><input class="field field--sm" value="Worked the Lowmoor ferries" aria-label="What happened"></div>
+      <div class="row-wrap" style="margin-top: var(--sp-2)">${b('Send it to Dana', { primary: true })}${b('Cancel', { ghost: true })}</div></div>` : `<div style="margin-top: var(--sp-3)">${b(`${ic('add')} Log downtime`, { ghost: true })}</div>`}`;
+}
+function partyDoc(s, o) {
+  o = o || {};
+  const ow = wo(s), gm = isGM(s);
+  const top = pageHead('The wiki', 'The party', gm ? 'The party’s own page: what it shares, what it carries, who has been in it, and what it did between sessions.' : 'Your party’s page: what you share, what you carry, and what you did between sessions.',
+    `<div class="row-wrap"><button type="button" class="chip chip--btn" aria-pressed="true">The Lowmoor Irregulars</button><button type="button" class="chip chip--btn" aria-pressed="false">The Tuesday Watch</button>${gm ? b(`${ic('add')} A new party`, { ghost: true }) : ''}</div>`);
+  const party = `<section class="sec sec--first">${W.party(PARTY, ow)}</section>`;
+  const carry = wsec('What we carry', withoutLedger(W.items(PARTY, ow)) + `<div style="margin-top: var(--sp-4)">${lootLedger({ gm })}</div>`);
+  const pay = wsec('XP and gold', xpGold());
+  const dt = wsec('Downtime', downtime({ gm }));
+  const members = wsec('Who has been in it', W.members(PARTY, ow));
+  const rep = wsec('Where we stand', W.reputation('all', ow));
+  if (s.phone) return `<div class="doc leafdoc">${top}${party}${carry}${dt}${rep}${members}</div>`;
+  return `<div class="doc leafdoc">${top}<div class="leaf leaf--wide"><div class="leaf__main">${party}${carry}${pay}${dt}${members}</div><aside class="leaf__side">${wsec('Handouts', W.handouts(ow)).replace('<section class="sec">', '<section class="sec sec--first">')}${rep}</aside></div></div>`;
+}
+
+SECTIONS.push(`<section class="screen" id="party">
+  <div class="screen__head"><span class="sid">WIKI-12</span><h2>The party</h2></div>
+  <p class="screen__cap">Design A&rsquo;s screen 10. D6 moves all of today&rsquo;s Loot &amp; XP editing here, and D3 puts
+    downtime beside &ldquo;What we carry&rdquo;. A campaign can have more than one party (<code>IS-107</code>).</p>
+  <div class="grid grid--full">
+    ${shot('The GM', 'Dana. Members with their pronouns and companions, where the party is and its home, the fund, active quests, allies and enemies; then what it carries, XP and gold, downtime and who has been in it.',
+      appPage({ viewer: 'gm', active: 'w-party', parts: ['The party'] }, partyDoc(GM)), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Priya, on a phone', 'She can add what she carries where the campaign allows it, and change only her own lines (D6).',
+      appPage({ viewer: 'player', phone: true, wviewer: 'Ossian Vale', active: 'w-party', where: 'The party' }, partyDoc(st(PRIYA, { phone: true }))), 'shot--phone shot--page')}
+    <div>
+      ${shot('Adding something', 'CA-164: what, how many, worth, and who holds it — a character, the pool, an NPC or a place (IS-120).', docBed(lootLedger({ adding: true })))}
+    </div>
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Giving it to someone', 'CA-166', docBed(lootLedger({ transfer: 1 })))}
+    ${shot('Changing a line', 'CA-167', docBed(lootLedger({ editing: 4 })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Awarding XP', 'CA-172: to the party or one character, for a session, with what it was for.', docBed(xpGold({ award: true })))}
+    ${shot('Adding gold', 'CA-177: in or out, the coin, whose it is, and what for.', docBed(xpGold({ addGold: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Removed, with an undo', 'Today each removal is a browser confirm; a line comes back as it was, so it is undone instead (D12).', docBed(lootLedger({ removed: true })))}
+    ${shot('It did not save', 'CA-179: said where it happened.', docBed(lootLedger({ failed: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Nothing yet', 'A new party.', docBed(lootLedger({ empty: true }) + '<div style="height: var(--sp-4)"></div>' + xpGold({ empty: true })))}
+    ${shot('Logging downtime', 'IS-218, IS-219: Pathfinder’s activities to pick from; other systems write their own.', docBed(first(wsec('Downtime', downtime({ gm: false, form: true })))))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A character moves party', 'IS-110: from the Irregulars to the Tuesday Watch, at a session, with why.',
+      modal('Move Hesper Doyle to another party', `<div class="form__row"><label class="form__lab" for="mvp">To</label><select class="field" id="mvp"><option>The Tuesday Watch</option></select></div>
+        <div class="form__row"><label class="form__lab" for="mvs">From</label><select class="field" id="mvs"><option>Session 7</option></select></div>
+        <div class="form__row"><label class="form__lab" for="mvw">Why</label><select class="field" id="mvw"><option>Swapped characters</option><option>Left</option><option>Retired</option><option>Died</option><option>Captured</option></select></div>`, b('Cancel') + b('Move her', { primary: true })))}
+    ${shot('On a session’s page', 'SE-134, SE-135: when the loot will not load it says so; when nothing was given, there is no panel at all.', docBed(warn('Session 13’s loot did not load', 'It is all still on the party page.', b('Try again'))))}
+  </div>
+</section>`);
+
+/* ══ WIKI-13 · a quest, and the quest log ═══════════════════════════════ */
+function questDoc(s, id, o) {
+  o = o || {};
+  const ow = wo(s), gm = isGM(s);
+  const talk = `<section class="sec"><div class="spread"><h2>Talk about this quest</h2>${b(`${ic('add')} A rumour`, { ghost: true })}</div>${T.board({ viewer: gm ? 'Dana' : 'Priya', on: artById(id).title, hideOn: true })}</section>`;
+  const page = `${W.articleHead(id, ow)}<div class="row-wrap" style="margin-top: var(--sp-3)">${gm ? b(`${ic('edit')} Edit`) + b(`${ic('more')} More`, { ghost: true }) : b(`${ic('note')} Your notes`, { ghost: true })}</div><div style="margin-top: var(--sp-4)">${W.quest(id, ow)}</div>${talk}`;
+  const log = `<section class="sec sec--first"><h2>The quest log</h2><p class="faint" style="font-size: var(--step--1); margin-bottom: var(--sp-3)">One arc to a chapter, main quests first.</p>${W.questLog(wo(s, { compact: true }))}</section>`;
+  if (s.phone) return `<div class="doc leafdoc">${page}${log.replace('sec--first', '')}</div>`;
+  return `<div class="doc leafdoc"><div class="leaf leaf--wide"><div class="leaf__main">${page}</div><aside class="leaf__side">${log}</aside></div></div>`;
+}
+function questEdit(o) {
+  o = o || {};
+  const q = artById('tidewatch-ledger').quest;
+  const STATUS = ['rumoured', 'active', 'completed', 'failed', 'abandoned'];
+  const cap = t => t[0].toUpperCase() + t.slice(1);
+  return `<div class="doc" style="padding: var(--sp-5)"><span class="label">Editing a quest</span><h2 style="margin-top: 0">The Tidewatch Ledger</h2>
+    <div class="edfields"><div class="form__row"><label class="form__lab">Status</label><select class="field">${STATUS.map(x => `<option${x === q.status ? ' selected' : ''}>${cap(x)}</option>`).join('')}</select></div>
+      <div class="form__row"><label class="form__lab">Part of</label><select class="field"><option>Chapter 3 · The Drowned Road</option><option>Chapter 2 · The Long Manifest</option><option>Chapter 1 · Five Strangers</option></select></div>
+      <div class="form__row"><label class="form__lab">Main or side</label><select class="field"><option>A main quest</option><option>A side quest</option></select></div>
+      <div class="form__row"><label class="form__lab">Started in</label><select class="field"><option>Session ${q.started}</option></select></div>
+      <div class="form__row edfields__wide"><label class="form__lab">Given by</label><input class="field" value="${esc(q.giverNote || '')}"></div></div>
+    <div class="form__row"><span class="form__lab">Objectives</span><ul class="objed">${q.objectives.map(ob => `<li${ob.vis === 'gm' ? ' class="qbw-gmrow"' : ''}><input type="checkbox"${ob.done ? ' checked' : ''} aria-label="Done"><input class="field field--sm" value="${esc(ob.text)}">${T.audPill(ob.vis === 'gm' ? { k: 'gm' } : { k: 'table' }, { control: true })}</li>`).join('')}</ul><button type="button" class="linkish">+ Add an objective</button>
+      <span class="form__hint">A hidden objective shows up for players when it is revealed, not before (IS-101).</span></div>
+    <div class="form__row"><span class="form__lab">Reward</span><input class="field" value="${esc(q.reward)}"><span class="form__hint">What the players see. What the Company would really pay is in a GM block in the text.</span></div>
+    <div class="form__row"><span class="form__lab">Who sees the quest</span>${T.audPill({ k: 'table' }, { control: true })}<span class="form__hint">Today’s “Visible to players” box, as lane 6a’s picker (PR-073).</span></div>
+    <div class="form__acts">${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div></div>`;
+}
+
+SECTIONS.push(`<section class="screen" id="quests">
+  <div class="screen__head"><span class="sid">WIKI-13</span><h2>A quest, and the quest log</h2></div>
+  <p class="screen__cap">Design A&rsquo;s screen 11: each quest is a page, and the log is its chapter, one arc at a time.
+    D6 moves quest editing here from Prep&rsquo;s Quest Tracker. Rumours on a quest are lane 6a&rsquo;s threads.</p>
+  <div class="grid grid--full">
+    ${shot('The GM', 'Dana. Status, who gave it, the reward, objectives (one only she can see), where it is on the map, its open rumours and its timeline (IS-100 to IS-104, IS-153).',
+      appPage({ viewer: 'gm', active: 'w-quests', parts: ['Quests', 'The Tidewatch Ledger'] }, questDoc(GM, 'tidewatch-ledger')), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Priya, on a phone', 'IS-105: only what Ossian knows, with her own notes.', appPage({ viewer: 'player', phone: true, wviewer: 'Ossian Vale', active: 'w-quests', where: 'The Tidewatch Ledger' }, questDoc(st(PRIYA, { phone: true }), 'tidewatch-ledger')), 'shot--phone shot--page')}
+    ${shot('Editing it', 'D6: what Prep’s Quest Tracker does today, on the quest itself.', questEdit())}
+  </div>
+  <div class="grid">
+    ${shot('No quests yet', 'CA-156', docBed(`<h2 style="margin-top: 0">Quests</h2><p class="muted" style="margin: 0">No quests yet. ${b(`${ic('add')} A new quest`)}</p>`))}
+    ${shot('The log did not load', 'Today it silently shows nothing; now it says so.', docBed(warn('The quest log did not load', 'The quests are all still there.', b('Try again'))))}
+    ${shot('Deleted, with an undo', 'A quest is a page, so it waits in Deleted articles (D12, lane 6b).', docBed(quiet('The Rigged Scale is in Deleted articles', 'It is gone for good on 19 October, unless you put it back.', b('Undo'))))}
+  </div>
+</section>`);
+
+/* ══ WIKI-14 · handouts ══════════════════════════════════════════════════ */
+function revealForm(o) {
+  o = o || {};
+  return modal(o.withdraw ? 'Take back the ledger’s map?' : 'Show the ledger’s map', o.withdraw ? `<p style="margin: 0">Bastian stops seeing it. Anything he wrote about it stays his.</p>`
+    : `<div class="form__row"><span class="form__lab">To</span>${T.audPill({ k: 'chosen', who: ['Bastian Crowe'], by: 'characters' }, { control: true })}</div>
+      <label class="row-wrap"><input type="checkbox" ${o.noDiscord ? '' : 'checked'}> Post it in the campaign’s Discord channel</label>
+      <p class="faint" style="font-size: var(--step--1); margin: 0">D61: on by default, off for any one handout. A handout for one player is posted to them, not the channel.</p>`,
+    b('Cancel') + b(o.withdraw ? 'Take it back' : 'Show it', { primary: true }));
+}
+function handoutPage(k) {
+  const pdf = k === 'pdf';
+  return `<div class="doc" style="padding: var(--sp-5)"><span class="label">Handout · Lore</span><h2 style="margin-top: 0">${pdf ? 'The Amberwake Accord' : 'The ledger’s map'}</h2>
+    <p class="faint" style="margin: 0 0 var(--sp-3)">${pdf ? 'Shown to everyone in Session 6 · a PDF, 4 pages' : 'Shown to Bastian alone in Session 13 · an image'}</p>
+    ${pdf ? `<div class="pdfprev"><div class="pdfprev__page">THE AMBERWAKE ACCORD<br><span>between the Tidewatch Company and the free towns of the coast</span></div><div class="pdfprev__bar"><span>Page 1 of 4</span>${b('Download the PDF')}</div></div>`
+      : `<svg viewBox="0 0 320 240" role="img" aria-label="A coastal map with twelve unmarked landings" style="width: 100%; display: block; border-radius: var(--r-2); background: #efe6cf"><path d="M0 60 C60 70 70 120 120 118 S190 70 230 96 S290 170 320 160 L320 240 L0 240 Z" fill="#b9cbd1"/><path d="M0 60 C60 70 70 120 120 118 S190 70 230 96 S290 170 320 160" fill="none" stroke="#5b4a2e" stroke-width="2"/><g stroke="#8a2f22" stroke-width="2"><path d="M15 63 l6 6 M21 63 l-6 6"/><path d="M41 75 l6 6 M47 75 l-6 6"/><path d="M63 93 l6 6 M69 93 l-6 6"/><path d="M89 113 l6 6 M95 113 l-6 6"/><path d="M119 111 l6 6 M125 111 l-6 6"/><path d="M147 97 l6 6 M153 97 l-6 6"/><path d="M173 83 l6 6 M179 83 l-6 6"/><path d="M201 81 l6 6 M207 81 l-6 6"/><path d="M229 97 l6 6 M235 97 l-6 6"/><path d="M253 121 l6 6 M259 121 l-6 6"/><path d="M277 145 l6 6 M283 145 l-6 6"/><path d="M301 155 l6 6 M307 155 l-6 6"/></g><text x="160" y="36" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="14" fill="#5b4a2e">twelve landings, none named</text></svg>`}</div>`;
+}
+
+SECTIONS.push(`<section class="screen" id="handouts">
+  <div class="screen__head"><span class="sid">WIKI-14</span><h2>Handouts</h2></div>
+  <p class="screen__cap">A handout is a document page with a file attached, shown through the same reveal Table mode
+    uses (<code>IS-095</code>, <code>IS-096</code>). D61: showing one posts it to Discord unless switched off, and a PDF
+    previews on the page with a download beside it.</p>
+  <div class="grid grid--pair">
+    ${shot('The GM', 'Every handout by session, who each went to, and the ones still waiting to be shown.', appPage({ viewer: 'gm', active: 'w-handouts', parts: ['Handouts'] }, `<div class="doc">${pageHead('The wiki', 'Handouts', 'Everything you have shown the table, by session, and who each one went to.', b(`${ic('add')} A new handout`, { ghost: true }))}<div class="shelfpage">${W.handouts(wo(GM))}</div></div>`), 'shot--page')}
+    ${shot('Priya', 'IS-097: hers, by session, with the ones for her alone marked. She can add her own where the campaign allows it (IS-099).', appPage({ viewer: 'player', phone: true, wviewer: 'Ossian Vale', active: 'w-handouts', where: 'Handouts' }, `<div class="doc">${pageHead('The wiki', 'Handouts', 'Everything Dana has shown you, by session. Some were for you alone.', b(`${ic('add')} Add one`, { ghost: true }))}<div class="shelfpage">${W.handouts(wo(st(PRIYA, { phone: true })))}</div></div>`), 'shot--phone shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('Showing one', 'IS-096, D61', revealForm())}
+    ${shot('Not posted to Discord', 'Switched off for this one.', revealForm({ noDiscord: true }))}
+    ${shot('Taking one back', 'IS-096: withdraw a reveal.', revealForm({ withdraw: true }))}
+  </div>
+  <div class="grid">
+    ${shot('A PDF, previewed', 'D61: read on the page, or downloaded.', handoutPage('pdf'))}
+    ${shot('An image', '', handoutPage('image'))}
+    ${shot('A torn letter, in pieces', 'IS-098: three reveals of one letter, as the party finds them.', docBed(`<ul class="pieces">${[['The first third', 'Session 11 · everyone'], ['The middle', 'Session 12 · Wren alone'], ['The last third', 'Not shown yet']].map(([t, w], i) => `<li class="${i === 2 ? 'qbw-gmrow' : ''}"><b>${t}</b><span class="faint">${w}</span>${i === 2 ? b('Show it') : ''}</li>`).join('')}</ul>`))}
+  </div>
+</section>`);
+
+/* ══ WIKI-15 · the rules ═════════════════════════════════════════════════ */
+function rulesDoc(s, o) {
+  o = o || {};
+  const q = o.q != null ? o.q : 'water';
+  const res = o.empty ? `<p class="muted" style="margin: 0">No rules loaded yet. A GM loads a game system’s content pack in Settings → Content packs.</p>`
+    : o.none ? `<p class="qbw-empty">Nothing in the rules for “${esc(q)}”.</p>`
+    : W.search(q, wo(s)).replace(/<div class="qbw-sr__h"><span class="label">Wiki[\s\S]*?(?=<div class="qbw-sr__h"><span class="label">Rules)/, '');
+  return `<div class="doc">${pageHead('The wiki · Rules & bestiary', 'Rules & bestiary', 'The game system’s rules and creatures, from its content pack, and this table’s house rules.', isGM(s) ? b(`${ic('add')} A house rule`, { ghost: true }) : '')}
+    <div class="wsearch" style="margin-top: var(--sp-4)"><label class="label" for="rq${s.idp}">${ic('search')} Search the rules</label><input class="field" id="rq${s.idp}" value="${esc(q)}"></div>
+    <div class="wsearch__out" style="margin-top: var(--sp-3)">${res}</div>
+    ${o.empty ? '' : `<section class="sec"><h2>House rules</h2><ul class="qbw qbw-rows"><li class="qbw-row"><span class="qbw-row__main"><a href="#">Hero points carry over</a> <span class="faint">Lore</span><span class="qbw-row__sum">An ordinary page, written by Dana (IS-069).</span></span></li></ul></section>`}
+    ${o.empty ? '' : `<p class="faint" style="font-size: var(--step--1); margin-top: var(--sp-4)">${esc((QB.rules[0] || {}).source || '')} · used under the ORC licence. <button type="button" class="linkish">Licences &amp; notices</button></p>`}</div>`;
+}
+const RULE = (QB.rules || []).find(r => r.title === 'Slowed') || QB.rules[0];
+
+SECTIONS.push(`<section class="screen" id="rules">
+  <div class="screen__head"><span class="sid">WIKI-15</span><h2>Rules &amp; bestiary</h2></div>
+  <p class="screen__cap">The largest &ldquo;pipe with no tap&rdquo; in the catalogue: a GM can load a whole rulebook today and
+    cannot search inside it anywhere. Now it is a chapter of the wiki (<code>IS-067</code>), searched from here, from the
+    one search box, and from Prep.</p>
+  <div class="grid grid--full">
+    ${shot('Searching', 'IS-171: rules and creatures of the campaign’s game system, each tagged as rules so it never passes for the story.',
+      appPage({ viewer: 'gm', active: 'w-rules', parts: ['Rules & bestiary'] }, rulesDoc(GM)), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('A rule, with its source', 'IS-176, IS-178', `<div class="panelbed"><div class="qbw qbw-hc hcstill">${W.card('rule:' + RULE.id, wo(GM))}</div></div>`)}
+    ${shot('A creature, as a stat block', 'IS-175', docBed(W.statBlock('blackfen-adder', wo(GM, { compact: true }))))}
+    ${shot('Making it ours', 'IS-068: a copy the campaign can change, which remembers where it came from.',
+      modal('Make “Marsh viper” ours', `<div class="form__row"><label class="form__lab" for="mim">Its name here</label><input class="field" id="mim" value="Blackfen adder"></div><p style="margin: 0">A new page in Lore, with the viper’s stats to start from. It keeps a link back to the rules entry.</p>`, b('Cancel') + b('Make it ours', { primary: true })))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Nothing found', '', docBed(rulesDoc(GM, { q: 'harpoon', none: true }).replace('<div class="doc">', '<div>')))}
+    ${shot('No rules loaded', '', docBed(rulesDoc(GM, { q: '', empty: true }).replace('<div class="doc">', '<div>')))}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.lookBtn === look)));
+  document.querySelectorAll('.themebar [data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.theme === theme)));
+}
+document.addEventListener('click', e => {
+  const l = e.target.closest('[data-look-btn]');
+  if (l) {
+    document.documentElement.setAttribute('data-look', l.dataset.lookBtn);
+    try { localStorage.setItem('qb-look', l.dataset.lookBtn); } catch (err) {}
+    sync(); return;
+  }
+  const t = e.target.closest('.themebar [data-theme]');
+  if (t) {
+    document.documentElement.setAttribute('data-theme', t.dataset.theme);
+    try { localStorage.setItem('qb-theme', t.dataset.theme); } catch (err) {}
+    window.__qbMode(); sync();
+  }
+});
+sync();
+W.mount(document.querySelector('[data-lane]'));
+})();
+</script>
+</body>
+</html>

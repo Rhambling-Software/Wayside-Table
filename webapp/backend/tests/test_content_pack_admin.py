@@ -209,7 +209,7 @@ async def test_a_gm_cannot_reach_another_campaigns_pack(
 ):
     from app.models.campaign import Campaign, CampaignMember, MemberRole
 
-    other = Campaign(name="Second Table", game_system="D&D 5e")
+    other = Campaign(name="Second Table", game_system="D&D 5e", owner_id=gm_user.id)
     db.add(other)
     await db.flush()
     db.add(CampaignMember(campaign_id=other.id, user_id=gm_user.id, role=MemberRole.gm))

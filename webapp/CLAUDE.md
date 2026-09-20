@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `a0f1a2b3c4d5`** (relabel and emphasise events).
+> **Current head: `e4f5a6b7c8da`** (campaign ownership).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
@@ -233,7 +233,11 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 101. `7c8d9e0f1a2b` — which extraction windows the summariser never answered for (#572): a window whose every call failed was logged and skipped, so a summary could be missing a stretch of the session with nothing on the run to say so.
 102. `8d9e0f1a2b3c` — an empty closing hook, and exact duplicate beats, recorded per run (#595, #588).
 103. `9e0f1a2b3c4d` — a GM's corrections to the events behind a summary, and the job that recomposes it (#424): strike, rewrite, and a new run composed from the corrected set, with the originals kept.
-104. `a0f1a2b3c4d5` — **(head)** relabel an event, or mark it essential, before recomposing (#607): story ↔ table note, plus emphasis that is added on top of the compose cap rather than competing for a slot.
+104. `a0f1a2b3c4d5` — relabel an event, or mark it essential, before recomposing (#607): story ↔ table note, plus emphasis that is added on top of the compose cap rather than competing for a slot.
+105. `b1c2d3e4f5a6` — a character's "heard as" aliases on an import stub (#580), so moving a campaign between instances keeps how its names are transcribed.
+106. `c2d3e4f5a6b7` — `sessions.audio_processing_started_at` (#534): the "Processing…" timer counts from the hand-off instead of the session's last edit.
+107. `d3e4f5a6b7c8` — campaign invites (#643): `campaign_invites`, `invite_redemptions`, `campaign_join_requests`, `campaigns.join_requires_approval`; every old `campaigns.invite_code` becomes an invite expiring 7 days after upgrade, and the column is dropped.
+108. `e4f5a6b7c8da` — **(head)** campaign ownership (#644): `campaigns.owner_id` (NOT NULL, FK users ON DELETE RESTRICT) and `campaign_ownership_offers` (TEXT + CHECK `outcome`, partial unique index allowing one open offer per campaign). Backfilled from each campaign's earliest-joined GM (`joined_at`, then `user_id`); **the upgrade raises, naming the campaigns, if any has no GM** rather than leaving a NULL or inventing an owner. Not `e4f5a6b7c8d9`, which the naming pattern suggests: that id is already #21 in this chain, and a duplicate revision id gives Alembic two heads.
 
 Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
 `j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)
@@ -247,7 +251,8 @@ is the merge point. Single linear head thereafter.
 |---|---|---|
 | `User` | `users` | Unique on `(oidc_sub, oidc_issuer)`. Has `display_name_override`, `timezone`, `is_admin`, `recap_email_opt_in`. |
 | `Campaign` | `campaigns` | Has `guild_id`, `notification_channel_id` for bot routing; `reminder_offsets_minutes` JSONB. |
-| `CampaignMember` | `campaign_members` | PK is `(campaign_id, user_id)`. Roles: `gm`, `player`. Has `character_sheet_url`. |
+| `CampaignMember` | `campaign_members` | PK is `(campaign_id, user_id)`. Roles: `gm`, `player`. Has `character_sheet_url`. A campaign may have no GM (#644). |
+| `CampaignOwnershipOffer` | `campaign_ownership_offers` | An offer to transfer `campaigns.owner_id` (#644). One open per campaign (partial unique index); expiry is lazy, resolved on read by `ownership_service`. The owner is a campaign property, not a role, and always a member. |
 | `Session` | `sessions` | `SchedulingMode`: vote/direct/tentative. `SessionStatus`: proposed/confirmed/completed/cancelled. Has `summary`, `transcript`, `recording_url`. |
 | `TimeSlot` | `time_slots` | Proposed times for vote-mode sessions. |
 | `Vote` | `votes` | `Availability`: yes/maybe/no. Unique on `(time_slot_id, user_id)`. |
@@ -291,6 +296,9 @@ v3.6.0 also added columns: `sessions.series_id`/`series_occurrence_date`/`update
 get_current_user         # Returns User or raises 401
 require_campaign_member  # Returns User or raises 403 (needs campaign_id path param)
 require_gm               # Returns User or raises 403 (needs campaign_id path param)
+require_owner            # Returns User or raises 403 — the campaign's owner (#644); NOT implied by GM, and grants no content
+require_owner_or_admin   # As require_owner, but an instance admin passes too (un-archive only)
+require_membership_manager  # Returns Campaign; "GM or owner" via invite_service.can_manage_membership (#643, #644)
 get_session_for_member   # Returns Session or raises 403/404 (needs session_id path param)
 get_session_for_gm       # Returns Session or raises 403/404 (needs session_id path param)
 require_admin            # Returns User or raises 403

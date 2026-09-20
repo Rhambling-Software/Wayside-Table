@@ -40,8 +40,8 @@ async def _session(
     return s
 
 
-async def _campaign(db: AsyncSession, guild_id: str = GUILD) -> Campaign:
-    c = Campaign(name="Recordable Campaign", guild_id=guild_id)
+async def _campaign(db: AsyncSession, owner: User, guild_id: str = GUILD) -> Campaign:
+    c = Campaign(name="Recordable Campaign", guild_id=guild_id, owner_id=owner.id)
     db.add(c)
     await db.flush()
     return c
@@ -50,7 +50,7 @@ async def _campaign(db: AsyncSession, guild_id: str = GUILD) -> Campaign:
 async def test_it_offers_an_upcoming_confirmed_session(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):
-    c = await _campaign(db)
+    c = await _campaign(db, gm_user)
     s = await _session(
         db, c, gm_user, title="Tonight", status=SessionStatus.confirmed, offset_hours=3
     )
@@ -68,7 +68,7 @@ async def test_it_offers_a_session_already_in_progress(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):
     """The one being played is the one most likely to be recorded."""
-    c = await _campaign(db)
+    c = await _campaign(db, gm_user)
     s = await _session(
         db,
         c,
@@ -87,7 +87,7 @@ async def test_it_still_offers_a_session_that_started_an_hour_ago(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):
     """A GM reaches for /record start *after* the start time, not before it."""
-    c = await _campaign(db)
+    c = await _campaign(db, gm_user)
     s = await _session(
         db,
         c,
@@ -105,7 +105,7 @@ async def test_it_still_offers_a_session_that_started_an_hour_ago(
 async def test_it_excludes_finished_and_unscheduled_sessions(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):
-    c = await _campaign(db)
+    c = await _campaign(db, gm_user)
     await _session(
         db, c, gm_user, title="Done", status=SessionStatus.completed, offset_hours=-48
     )
@@ -127,7 +127,7 @@ async def test_it_excludes_finished_and_unscheduled_sessions(
 async def test_it_ignores_another_guilds_sessions(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):
-    other = await _campaign(db, guild_id="guild-somebody-else")
+    other = await _campaign(db, gm_user, guild_id="guild-somebody-else")
     await _session(
         db,
         other,
@@ -145,7 +145,7 @@ async def test_it_ignores_another_guilds_sessions(
 async def test_the_limit_is_capped_at_discords_autocomplete_maximum(
     bot_client: AsyncClient, db: AsyncSession, gm_user: User
 ):
-    c = await _campaign(db)
+    c = await _campaign(db, gm_user)
     for i in range(30):
         await _session(
             db,

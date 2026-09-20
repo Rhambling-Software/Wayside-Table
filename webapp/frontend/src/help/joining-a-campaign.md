@@ -21,8 +21,17 @@ to click the link once.
 Signing in uses your group's identity provider — the same account you use for
 whatever else your host runs. There is no separate Quest Board password.
 
-If the link will not open, your GM can give you the **invite code** instead:
-choose **Join** on your dashboard and paste it in.
+If your GM approves new members, joining sends them a request instead. The page
+says **Request sent**, and the campaign appears on your dashboard once they let
+you in. Until then you cannot see anything in it.
+
+Invite links do not last for ever. Your GM chooses how long each one works and
+how many people can use it, and can withdraw one at any time. If yours says
+**This invite link doesn't work**, it has expired, been used up or been
+withdrawn — ask your GM for a new one.
+
+If a link will not open on your device, choose **Join** on your dashboard and
+paste the whole link, or just the code at the end of it.
 
 ## Connect your Discord account
 
@@ -143,7 +152,9 @@ campaign's encyclopedia that you can edit yourself.
 ## Leaving
 
 **Leave** on the campaign page removes you from a campaign. You will need a
-fresh invite to come back.
+working invite link to come back. The campaign's **owner** is the one person who
+cannot leave: they transfer ownership to another member first.
 
 Deleting your Quest Board account entirely is under **Profile**. It will refuse
-if you are the only GM of a campaign — hand that over first.
+while you own a campaign — transfer ownership of it first. Being a campaign's
+only GM does not block it.

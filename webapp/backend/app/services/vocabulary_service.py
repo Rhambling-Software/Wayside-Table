@@ -102,6 +102,25 @@ _MAX_TERM_WORDS = 6
 # "d'Artagnan" and "Ka-Tet" are the names themselves.
 _EDGE_PUNCTUATION = " \t\r\n\"'`‘’“”.,;:!?…()[]{}<>«»*_-–—/\\|"
 
+# The two edge characters that belong to the term rather than to a typo (#574).
+#
+# Shaving both ends unconditionally sent the campaign's own names to Whisper
+# malformed: "Viquilonto (Viq)" went as "Viquilonto (Viq" and "Whispering
+# Lantern Supply Co." as "…Supply Co". An unbalanced bracket in an
+# `initial_prompt` is one more shape for the decoder to echo back out (#569),
+# and a truncated abbreviation is simply the wrong name — the list exists to
+# tell the model what this table calls things.
+_CLOSING_BRACKETS = {")": "(", "]": "[", "}": "{", ">": "<", "»": "«"}
+
+# Trailing periods that end a word rather than a sentence. Deliberately short:
+# missing one costs a term sent without its full stop, which is what happened to
+# every such term before this existed — not a reason to guess at a longer list.
+_ABBREVIATIONS = frozenset(
+    """
+    co inc ltd corp mt st jr sr dr mr mrs ms prof rev gen capt sgt
+    """.split()
+)
+
 # How many database rows to consider per source before ranking. Cleaning drops
 # some candidates, so the fetch has to exceed the limit or a wiki full of junk
 # titles could starve the list; four times over is generous without letting a
@@ -125,6 +144,44 @@ class VocabularyCandidate:
     recency: datetime | None = None
 
 
+def _ends_a_bracket_pair(text: str) -> bool:
+    """True when *text*'s last character closes a bracket opened inside it.
+
+    "Viquilonto (Viq)" keeps its ")" because the "(" is part of the name; a
+    stray "Aramore)" loses it, because nothing in the term opened it.
+    """
+    closer = text[-1:]
+    opener = _CLOSING_BRACKETS.get(closer)
+    if opener is None:
+        return False
+    body = text[:-1]
+    return body.count(opener) > body.count(closer)
+
+
+def _ends_an_abbreviation(text: str) -> bool:
+    """True when *text* ends in a full stop belonging to the word before it."""
+    if not text.endswith("."):
+        return False
+    word = text[:-1].split()[-1] if text[:-1].split() else ""
+    return word.casefold() in _ABBREVIATIONS
+
+
+def _strip_term_edges(text: str) -> str:
+    """Shave edge punctuation, keeping the two kinds that are part of the name.
+
+    Leading punctuation goes unconditionally — nothing a GM types in front of a
+    name belongs to it. The trailing end is walked one character at a time so
+    that "Aramore,\"" still loses both, while the two cases in #574 stop the
+    walk.
+    """
+    text = text.lstrip(_EDGE_PUNCTUATION)
+    while text and text[-1] in _EDGE_PUNCTUATION:
+        if _ends_a_bracket_pair(text) or _ends_an_abbreviation(text):
+            break
+        text = text[:-1]
+    return text.strip()
+
+
 def clean_term(raw: str | None) -> str | None:
     """Normalise one candidate, or return None if it should not be sent.
 
@@ -142,9 +199,11 @@ def clean_term(raw: str | None) -> str | None:
 
     Multi-word names survive intact — "Kira Ashvale" and "The Ashen Covenant"
     are how they are said, and splitting them would produce exactly the
-    single-lowercase-word noise the rule above rejects.
+    single-lowercase-word noise the rule above rejects. So do a closing bracket
+    whose opener is inside the term, and a full stop that ends an abbreviation
+    (#574) — see :func:`_strip_term_edges`.
     """
-    text = " ".join((raw or "").split()).strip(_EDGE_PUNCTUATION).strip()
+    text = _strip_term_edges(" ".join((raw or "").split()))
     if len(text) < 2:
         return None
 

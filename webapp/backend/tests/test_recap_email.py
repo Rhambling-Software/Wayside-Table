@@ -85,6 +85,7 @@ async def _seed_recap(
         await db.flush()
         campaign = Campaign(
             name=campaign_name,
+            owner_id=user.id,
             recap_email_enabled=True,
             is_archived=is_archived,
         )

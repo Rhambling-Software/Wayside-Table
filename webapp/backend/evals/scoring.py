@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Sequence
 if TYPE_CHECKING:
     from app.services.beat_service import BeatValidation
 
-    from evals.fixtures import FixtureEvent
+    from evals.fixtures import FixtureEvent, ForbiddenClaim
 
 
 # ── Locating mentions ─────────────────────────────────────────────────────────
@@ -105,6 +105,58 @@ def score_coverage(events: Sequence["FixtureEvent"], summary: str) -> CoverageRe
         matched_event_ids=tuple(matched),
         missed_event_ids=tuple(missed),
         total_events=total,
+    )
+
+
+# ── Precision: what the summary should not say ─────────────────────────────
+#
+# The other four scorers are all recall or correctness measures over what the
+# summary *does* contain, so none of them can mark it down for an extra claim
+# that is false. #584 was exactly that shape — a verified-but-wrong beat that
+# put the party in a town they had only discussed — and it scored 1.000 on all
+# four while a person reading the prose spotted it immediately (#586).
+#
+# A forbidden claim fires on the same matching rule as coverage: every group
+# must have at least one alternative present. That symmetry is the point — the
+# thing that proves an event was described is the thing that proves an invented
+# one was asserted, so there is one matching rule in this module and not two.
+
+
+@dataclass(frozen=True)
+class PrecisionResult:
+    score: float | None
+    """``clean / total``. 1.0 means no forbidden claim appeared. ``None`` when
+    the fixture pins none — "not measured", which is not the same as a clean
+    pass and must not be averaged as one."""
+    fired_claim_ids: tuple[str, ...]
+    """Claims the summary made anyway. These are the finding; the score is the
+    headline."""
+    clean_claim_ids: tuple[str, ...]
+    total_claims: int
+
+
+def score_precision(
+    forbidden: Sequence["ForbiddenClaim"], summary: str
+) -> PrecisionResult:
+    text_lower = summary.lower()
+    fired: list[str] = []
+    clean: list[str] = []
+    for claim in forbidden:
+        groups = [group for group in claim.mentions if any(a.strip() for a in group)]
+        # A claim with no usable groups can never fire. Treating it as clean
+        # would quietly reward an unfinished fixture, so it is counted as clean
+        # but is exactly what the "every group" rule below would say anyway.
+        asserted = bool(groups) and all(
+            _group_offsets(text_lower, group) for group in groups
+        )
+        (fired if asserted else clean).append(claim.id)
+    total = len(forbidden)
+    score = (len(clean) / total) if total else None
+    return PrecisionResult(
+        score=score,
+        fired_claim_ids=tuple(fired),
+        clean_claim_ids=tuple(clean),
+        total_claims=total,
     )
 
 
@@ -324,7 +376,7 @@ def score_beat_validation(
     )
 
 
-# ── Bundling all four ──────────────────────────────────────────────────────
+# ── Bundling them ──────────────────────────────────────────────────────────
 
 
 @dataclass(frozen=True)
@@ -333,16 +385,25 @@ class FixtureScore:
     attribution: AttributionResult
     chronology: ChronologyResult
     beat_validation: BeatValidationResult
+    precision: PrecisionResult
 
 
 def score_summary(
     events: Sequence["FixtureEvent"],
     summary: str,
     validations: Sequence["BeatValidation"],
+    forbidden: Sequence["ForbiddenClaim"] = (),
 ) -> FixtureScore:
+    """Every scorer over one summary.
+
+    *forbidden* defaults to empty so a caller that predates #586 still works
+    and gets ``precision.score is None`` — "not measured" — rather than a
+    fabricated 1.0.
+    """
     return FixtureScore(
         coverage=score_coverage(events, summary),
         attribution=score_attribution(events, summary),
         chronology=score_chronology(events, summary),
         beat_validation=score_beat_validation(validations),
+        precision=score_precision(forbidden, summary),
     )

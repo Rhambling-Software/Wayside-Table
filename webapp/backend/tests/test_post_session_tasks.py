@@ -10,7 +10,6 @@ is `failed` rather than `queued`, that each task marks itself running and then
 lands on a terminal state, and that skipping is distinguishable from failing.
 """
 
-from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -27,18 +26,9 @@ from app.services import post_session_tasks as pst
 
 
 # ── Harness ───────────────────────────────────────────────────────────────────
-
-
-@asynccontextmanager
-async def _yield_db(db: AsyncSession):
-    """The task's own session would not see this test's rows — see #457."""
-    yield db
-
-
-@pytest.fixture
-def same_task_session(db: AsyncSession):
-    with patch("app.database.task_session", lambda: _yield_db(db)):
-        yield
+#
+# `same_task_session` (patches `app.database.task_session`) is shared via
+# conftest.py — see #457.
 
 
 @pytest.fixture

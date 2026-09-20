@@ -347,6 +347,143 @@ async def mockup_wiki_js() -> FileResponse:
     return _asset("mockups", "shared", "wiki.js", media_type="application/javascript; charset=utf-8")
 
 
+# The redesign prototype area (#661): a landing page and, for now, one look
+# direction switcher built on Design A. Served the same way as /mockups --
+# no key needed, GET and HEAD only -- because these are review pages, not
+# the product.
+@app.api_route("/prototype", **PAGE)
+async def prototype_landing() -> FileResponse:
+    return _asset("prototype", "index.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/look", **ASSET, response_class=HTMLResponse)
+async def prototype_look() -> FileResponse:
+    return _asset("prototype", "look.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/icons", **ASSET, response_class=HTMLResponse)
+async def prototype_icons() -> FileResponse:
+    """The icon set, one row per icon, for the owner to review (#661)."""
+    return _asset("prototype", "icons.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane1", **ASSET, response_class=HTMLResponse)
+async def prototype_lane1() -> FileResponse:
+    """Lane 1 of the surface mockups (#659): the shell around every screen."""
+    return _asset("prototype", "lane1.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane1b", **ASSET, response_class=HTMLResponse)
+async def prototype_lane1b() -> FileResponse:
+    """Lane 1b (#659, #696): Home and you, HOME-1 to HOME-7."""
+    return _asset("prototype", "lane1b.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane2", **ASSET, response_class=HTMLResponse)
+async def prototype_lane2() -> FileResponse:
+    """Lane 2 of the surface mockups (#659): the campaign core."""
+    return _asset("prototype", "lane2.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane2b", **ASSET, response_class=HTMLResponse)
+async def prototype_lane2b() -> FileResponse:
+    """Lane 2b (#659): the seven settings sections lane 2 did not draw."""
+    return _asset("prototype", "lane2b.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane2c", **ASSET, response_class=HTMLResponse)
+async def prototype_lane2c() -> FileResponse:
+    """Lane 2c (#659, #696): the rest of a campaign, CAMP-4 to CAMP-7 and SH-7."""
+    return _asset("prototype", "lane2c.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane3", **ASSET, response_class=HTMLResponse)
+async def prototype_lane3() -> FileResponse:
+    """Lane 3 (#659): the session lifecycle, SESS-1 to SESS-7."""
+    return _asset("prototype", "lane3.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane4", **ASSET, response_class=HTMLResponse)
+async def prototype_lane4() -> FileResponse:
+    """Lane 4 (#659): Table mode and recording, TABLE-1 to TABLE-5."""
+    return _asset("prototype", "lane4.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane5", **ASSET, response_class=HTMLResponse)
+async def prototype_lane5() -> FileResponse:
+    """Lane 5 (#659): Prep, PREP-1 to PREP-3."""
+    return _asset("prototype", "lane5.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane6", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6() -> FileResponse:
+    """Lane 6a (#659, #696): talking -- CAMP-18 to CAMP-20, WIKI-4, SESS-6."""
+    return _asset("prototype", "lane6.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane6b", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6b() -> FileResponse:
+    """Lane 6b (#659, #696): reading the wiki -- WIKI-1 to WIKI-3, WIKI-5, WIKI-6, WIKI-17, WIKI-18."""
+    return _asset("prototype", "lane6b.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane6c", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6c() -> FileResponse:
+    """Lane 6c (#659, #696): writing the wiki -- WIKI-7 to WIKI-10, WIKI-16."""
+    return _asset("prototype", "lane6c.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane6d", **ASSET, response_class=HTMLResponse)
+async def prototype_lane6d() -> FileResponse:
+    """Lane 6d (#659, #696): the party and its world -- WIKI-11 to WIKI-15."""
+    return _asset("prototype", "lane6d.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane7", **ASSET, response_class=HTMLResponse)
+async def prototype_lane7() -> FileResponse:
+    """Lane 7 (#659): Admin -- ADMIN-1 to ADMIN-14."""
+    return _asset("prototype", "lane7.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane8", **ASSET, response_class=HTMLResponse)
+async def prototype_lane8() -> FileResponse:
+    """Lane 8 (#659): outside the app -- EXT-1 to EXT-8."""
+    return _asset("prototype", "lane8.html", media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/prototype/lane1c", **ASSET, response_class=HTMLResponse)
+async def prototype_lane1c() -> FileResponse:
+    """Lane 1c (#659): the public pages -- PUB-1 to PUB-10."""
+    return _asset("prototype", "lane1c.html", media_type="text/html; charset=utf-8")
+
+
+# static/prototype/shared/ grows on its own (three look directions' tokens,
+# the custom icon set) independently of the round-two mockups, so it gets one
+# route rather than one per file. ``name`` must be a bare lowercase filename
+# -- no path separators, so no way out of the folder -- with an extension on
+# the whitelist below; the resolved path is also checked to stay inside the
+# folder, as a second line of defence against whatever the name regex misses.
+_PROTOTYPE_SHARED_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
+_PROTOTYPE_SHARED_MEDIA_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+@app.api_route("/prototype/shared/{name}", **ASSET)
+async def prototype_shared(name: str) -> FileResponse:
+    media_type = _PROTOTYPE_SHARED_MEDIA_TYPES.get(Path(name).suffix)
+    if not media_type or not _PROTOTYPE_SHARED_NAME_RE.match(name):
+        raise HTTPException(404, "not found")
+    folder = (STATIC_DIR / "prototype" / "shared").resolve()
+    path = (folder / name).resolve()
+    if path.parent != folder or not path.is_file():
+        raise HTTPException(404, "not found")
+    return FileResponse(path, media_type=media_type)
+
+
 @app.api_route("/health", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 async def health() -> str:
     DATA_DIR.mkdir(parents=True, exist_ok=True)

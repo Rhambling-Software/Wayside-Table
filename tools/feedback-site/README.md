@@ -112,6 +112,25 @@ pointing a hostname at `<docker host>:18090`. The app sends a strict
 Content-Security-Policy (self plus Google Fonts) and `X-Forwarded-*` headers
 are honoured for the rate limit.
 
+## The prototype area
+
+The redesign proper lives under `/prototype`, alongside round two, sharing
+nothing with it. Like `/mockups`, none of it needs a key — these are static
+review pages, and only the reaction form's write endpoint is gated.
+
+- `/prototype` — a short landing page explaining the area, linking to the
+  look switcher below.
+- `/prototype/look` — the three look directions for Design A (colour, icons,
+  type, shape), side by side with a switcher for look, theme and a contrast
+  panel that computes WCAG ratios live from the CSS. See
+  `docs/design/redesign-surfaces/look/DIRECTIONS.md` for what the three
+  directions are and why.
+- `/prototype/shared/{name}` — static assets for the pages above (`.css`,
+  `.js`, `.svg`, `.json` only; the file must exist directly inside
+  `static/prototype/shared/`). One route rather than one per file, because
+  this folder grows as the redesign does — unlike `/mockups/shared/`, which
+  is frozen at round two's two files.
+
 ## Rebuilding the pages
 
 `static/players.html` and `static/gms.html` are generated from the design
@@ -129,11 +148,19 @@ shared between them via relative links — which is why they are served at
 
 ## Tests
 
+CI runs these on every push and pull request (the "Feedback site tests" job).
+To run them yourself:
+
 ```sh
 cd tools/feedback-site
 docker run --rm -v "$PWD:/app" -w /app python:3.12-slim \
-  sh -c "pip install -q fastapi 'uvicorn[standard]' pydantic pytest httpx && python -m pytest -q"
+  sh -c "pip install -q -r requirements-dev.txt && python -m pytest -q"
 ```
+
+`requirements.txt` holds the pinned runtime versions and is what the image
+installs; `requirements-dev.txt` adds pytest and httpx on top. Installing
+unpinned here would mean CI, the image and a local run were three different
+environments — which is how #673 shipped a lane page with no route.
 
 Covers: a round-one document (as already on disk in production) still loads
 and exports; a round-one write still succeeds; a round-two write with a valid
@@ -142,3 +169,9 @@ a round-two write missing the required `choice` is refused; a rating key from
 the wrong audience (a round-one concept key sent as `round2`, or vice versa)
 is rejected; and `/mockups`, `/mockups/a`, `/mockups/b`, and the two shared
 assets answer GET and HEAD with no key.
+
+Also, for the prototype area: every `static/prototype/*.html` answers at its
+route and every file in `static/prototype/shared/` is reachable — both derived
+from the folder rather than a list, so adding a page without its route fails
+here instead of 404ing in front of a reviewer. Plus the path-traversal and
+name-whitelist cases on `/prototype/shared/{name}`.
