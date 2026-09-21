@@ -104,6 +104,7 @@ A = {
     'IS-217': (C, 'D61: #593’s handout page, keeping #123’s Discord post and PDF preview'),
   },
   'WIKI-15': {
+    'IS-433': (E, 'WIKI-19, lane 9'),
     'API-008': (D, 'Searching'), 'API-009': (D, 'A rule, with its source; A creature, as a stat block'),
     'IS-067': (D, 'Rules & bestiary, a chapter of the wiki'), 'IS-068': (D, 'Making it ours'),
     'IS-069': (D, 'House rules'), 'IS-171': (D, 'Searching; Nothing found; No rules loaded'),

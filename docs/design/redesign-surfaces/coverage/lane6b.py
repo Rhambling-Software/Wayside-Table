@@ -57,6 +57,7 @@ A = {
     'WK-003': contents, 'WK-029': (D, 'the search box, on the front page'),
   },
   'WIKI-3': {
+    'IS-419': (E, 'WIKI-19, lane 9'), 'IS-420': (E, 'WIKI-19, lane 9'),
     'IS-399': (E, 'WIKI-7, lane 6c: the disambiguation page is drawn beside the naming (D72)'),
     'WK-040': (D, 'the app bar: Wiki › People › Odile Marsh'),
     'WK-053': (D, 'A draft being written; ready; did not finish'),

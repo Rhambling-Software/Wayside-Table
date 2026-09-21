@@ -73,7 +73,7 @@ The sweeps found these choices that the mockups could not make on their own. **T
 | D2 | **Safety tools (#121)** have no home in Design A. | A "Table rules & safety" Contents entry for the lines and veils registry, plus a flag button in Table mode and on This week. | CAMP-18, TABLE-1, TABLE-2, CAMP-1 |
 | D3 | **Downtime (#124)** has no between-sessions area. | A section on the party page beside "What we carry". | WIKI-12 |
 | D4 | **An accessibility statement page** is implied by #367's WCAG 2.2 AA target, but no issue names it. | Add it: the target, known gaps, how to report a barrier. | PUB-10 |
-| D5 | **Stat conversion** is split across three places today: link a system in the campaign's info, a convert queue panel, and approval in draft review. | Link the system in Settings → General; convert from an article's More menu, or in bulk from a Prep tool; approve in draft review. | CAMP-9, WIKI-6, PREP-2, WIKI-9 |
+| D5 | **Stat conversion** is split across three places today: link a system in the campaign's info, a convert queue panel, and approval in draft review. | Link the system in Settings → General; convert from an article's More menu, or in bulk from a Prep tool; approve in draft review. **Amended by lane 9 (2026-09-21):** conversion becomes a sheet-to-sheet draft between definitions, offered on a sheet saved for another system (`IS-424`). | CAMP-9, WIKI-6, PREP-2, WIKI-9 |
 | D6 | **Loot & XP and the quest log** are full editing panels on today's campaign page; Design A moves them to the party page and quest articles. | Move all of their editing, not just the display, and keep a player's right to add loot where the campaign allows it. | WIKI-12, WIKI-13 |
 | D7 | **Native voice, video and text chat (#127)** is research only. | No surface unless the research says go; if it does, it needs its own. | TABLE-3 |
 | D8 | **Recording retention is set in two admin tabs** with different settings: a policy on Data retention, and trash days on Recordings. | One "Recording & retention" section. | ADMIN-5, ADMIN-6 |
@@ -147,7 +147,19 @@ All twelve are recorded here with the rest.
 | D70 | **Does an unfinished first-run setup remind, or block?** `IS-258` left it open. | **Reminds, never blocks.** Every step can be skipped, and what was skipped waits as a list in Admin rather than a banner that nags. **Owner, 2026-09-21.** | PUB-8, SH-8, ADMIN-15 |
 | D71 | **Where the hosted service's prices live.** D49 drew them as placeholders in Plan & billing; nothing set them. | **D49 stands, and every price is an instance setting** — the slot price per month, the credit price, and the credit cost of each AI feature — set in Admin → Plans & entitlements on the hosted service and read by Plan & billing, never typed twice (`IS-398`). A self-hosted server has no section. **Owner, 2026-09-21.** | ADMIN-12, HOME-7 |
 | D72 | **Two pages with one name.** Lane 6c refused the second name and pointed at the first page. | **Wikipedia's way.** Each page carries its kind after the name — *Kettlebridge (town)*, *Kettlebridge (boat)*; the editor offers the name and renames the existing page; and the bare name becomes a disambiguation page listing both, so a saved link still lands somewhere useful (`IS-399`). **Owner, 2026-09-21.** | WIKI-7, WIKI-3 |
-| D73 | **What a stat block is.** Lane 6c drew the per-system form the app has today, tidied. | **A full, system-specific character sheet, and its own lane.** "Edit stat block" opens an editor with every field of the standard and extended sheet, for NPCs and player characters; items, weapons and spells come from the loaded content with their full descriptions and stats, onto the sheet and the page; a backstory lives on the page and is pulled into the sheet; stats can be rolled at creation. Lane 6c's editor is a start, not the answer. **Lane 9** researches the real sheets first, then designs WIKI-19 (`IS-400` to `IS-403`). **Owner, 2026-09-21.** | WIKI-19, WIKI-7, WIKI-3, TABLE-1, PREP-2 |
+| D73 | **What a stat block is.** Lane 6c drew the per-system form the app has today, tidied. | **A full, system-specific character sheet, and its own lane.** "Edit stat block" opens an editor with every field of the standard and extended sheet, for NPCs and player characters; items, weapons and spells come from the loaded content with their full descriptions and stats, onto the sheet and the page; a backstory lives on the page and is pulled into the sheet; stats can be rolled at creation. Lane 6c's editor is a start, not the answer. **Lane 9** researches the real sheets first, then designs WIKI-19 (`IS-400` to `IS-403`). **Owner, 2026-09-21.** Lane 9 delivered D74 to D85. | WIKI-19, WIKI-7, WIKI-3, TABLE-1, PREP-2 |
+| D74 | **What a sheet is, in the data.** Today `LoreEntry.stats` holds a flat envelope of values under the page. | **A sheet is its own document.** Source values, entries with provenance and hot resources are stored; every derived value is computed from the definition on read, on the server and in the browser alike, and never stored as truth; the page keeps the prose and shows a projection. The sheet autosaves like Prep and every save is a version (`IS-404` to `IS-406`, `IS-435`). Lane 6c's one Save covers the page's own parts. **Lane 9, 2026-09-21; the owner's review is open.** | WIKI-19, WIKI-7 |
+| D75 | **Characters and creatures.** Lane 6c drew one form per system. | **Two definitions per system**, a character sheet and a creature block, sharing one vocabulary. A block lives on the page in the system's canonical order; a character projects to a block, one way (`IS-419`, `IS-421`, `IS-432`). **Lane 9, 2026-09-21.** | WIKI-19, WIKI-3, PREP-2 |
+| D76 | **Where a system's sheet comes from.** Rules and bestiary packs are data; sheets had no such thing. | **Definitions are data, in packs**: fields, tables, entry schemas, modifiers, generators, views, imports, migrations, reminders and fixtures in one JSON file per definition, validated on upload, no code. First-party: Pathfinder 2e Remaster and D&D 5e (SRD 5.2.1); then Blades in the Dark, Dungeon World, Fate and Cypher; Call of Cthulhu and Savage Worlds as definitions with no content. A system with no definition gets the generic sheet (`IS-425`, `IS-430`, `IS-431`, `IS-434`). **Lane 9, 2026-09-21.** | WIKI-19, ADMIN-11 |
+| D77 | **Who sees and edits a sheet.** Today a stat block is GM-only, whole. | **Visibility per field, with the one audience picker.** A creature block is GMs only until shown, whole or by field; a character sheet is the party's to read except fields its player keeps for the GM, which wear the GM colour. The player edits their own sheet, the GM edits any and can lock a field; other members read what the party sees (`IS-407`, `IS-408`, `IS-420`, `IS-426`). **Lane 9, 2026-09-21.** | WIKI-19, WIKI-3, TABLE-1 |
+| D78 | **Creating a character.** The owner asked for rolling at creation. | **Creation is the system's own.** Each field creation fills carries its generator — an array, point buy, boosts, a roll with its dice, a fixed value — and the sheet walks the system's steps in order, from Members & characters or an empty sheet. Every roll is shown and kept; re-rolling only where the method allows (`IS-416` to `IS-418`). **Lane 9, 2026-09-21.** | WIKI-19, CAMP-8 |
+| D79 | **Items, spells and feats on a sheet.** The owner asked for them from the loaded content. | **Entries come from the loaded content with provenance.** A row points at its pack entry and keeps the sheet's own quantity, place and state; a removed or disabled pack degrades the row to its name and last numbers and never breaks the sheet; a rules result can be added to a sheet from the rules (`IS-409` to `IS-411`, `IS-433`). **Lane 9, 2026-09-21.** | WIKI-19, WIKI-15 |
+| D80 | **Bonuses, penalties and conditions.** | **Modifiers are declarative and every computed value shows its derivation.** A condition or item carries modifiers in the definition's vocabulary, with the system's stacking rule, and the sum shows each while it lasts (`IS-405`, `IS-413`). **Lane 9, 2026-09-21.** | WIKI-19 |
+| D81 | **Backstory and the like.** The owner asked for it written once, on the page. | **Prose stays on the page**, shown on the sheet with Edit on the page; never a second copy (`IS-415`). **Lane 9, 2026-09-21.** | WIKI-19, WIKI-7 |
+| D82 | **Other tools' sheets.** Foundry export exists today, one way (`IS-062`). | **Foundry both ways and Pathbuilder in**, through the pack's maps, with a report of what was read and what was not, and an update rather than a duplicate on re-import; Quest Board JSON with provenance and Print as exports (`IS-427` to `IS-429`). **Lane 9, 2026-09-21.** | WIKI-19 |
+| D83 | **A definition changes.** | **Versioned per definition; migrations offered, never forced.** Definitions are deprecated, never deleted, so a sheet on an old version always reads; Update to version n shows what changes (`IS-423`, `IS-430`). **Lane 9, 2026-09-21.** | WIKI-19, ADMIN-11 |
+| D84 | **The sheet at the table.** D53 put a peek card in Find. | **The block is the card's face at the table.** Find's preview and a shelf card show it; HP and conditions change from the card as hot writes with no version; the player side carries what was shown (`IS-414`, `IS-422`). **Lane 9, 2026-09-21.** | WIKI-19, TABLE-1 |
+| D85 | **Rolling from the sheet during play.** | **Phase 2.** Attack, check and save buttons are drawn dimmed as a seam and come with the table lane; nothing in phase 1 promises them (`IS-422`). **Lane 9, 2026-09-21.** | WIKI-19, TABLE-1 |
 
 ## Surface index
 
@@ -188,7 +200,7 @@ All twelve are recorded here with the rest.
 | [CAMP-5](#camp-5) | Highlights (campaign quotes) | 6 | 0 | 0 | 4 |
 | [CAMP-6](#camp-6) | Storyline: the campaign story, milestones, campaign timeline | 21 | 0 | 4 | 10 |
 | [CAMP-7](#camp-7) | Analytics | 11 | 0 | 0 | 0 |
-| [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 9 | 2 |
+| [CAMP-8](#camp-8) | Members & characters | 31 | 0 | 9 | 3 |
 | [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 4 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
 | [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 8 |
@@ -208,22 +220,22 @@ All twelve are recorded here with the rest.
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
 | [SESS-6](#sess-6) | Session: Talk tab | 0 | 0 | 1 | 5 |
 | [SESS-7](#sess-7) | Notes: session notes, my notes, GM notes | 9 | 0 | 1 | 7 |
-| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 25 | 29 |
+| [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 25 | 32 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
 | [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 5 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
 | [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 14 | 5 |
-| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 30 |
+| [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 31 |
 | [PREP-3](#prep-3) | Generation history | 9 | 0 | 2 | 5 |
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
-| [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 13 |
+| [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 15 |
 | [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 5 |
 | [WIKI-5](#wiki-5) | Article: History tab | 7 | 1 | 1 | 3 |
 | [WIKI-6](#wiki-6) | Article: More menu | 18 | 0 | 9 | 4 |
-| [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 21 | 20 |
+| [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 21 | 21 |
 | [WIKI-8](#wiki-8) | New article | 24 | 0 | 0 | 21 |
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
@@ -231,11 +243,11 @@ All twelve are recorded here with the rest.
 | [WIKI-12](#wiki-12) | The party | 22 | 0 | 20 | 3 |
 | [WIKI-13](#wiki-13) | A quest and the quest log | 17 | 0 | 10 | 5 |
 | [WIKI-14](#wiki-14) | Handouts | 0 | 0 | 6 | 0 |
-| [WIKI-15](#wiki-15) | Rules | 0 | 2 | 9 | 4 |
+| [WIKI-15](#wiki-15) | Rules | 0 | 2 | 9 | 5 |
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
-| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 4 | 0 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 37 | 0 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 1 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
@@ -246,7 +258,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-8](#admin-8) | Wiki pipeline | 3 | 0 | 0 | 0 |
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 0 |
 | [ADMIN-10](#admin-10) | Audit log | 8 | 0 | 0 | 0 |
-| [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 6 |
+| [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 7 |
 | [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 1 | 0 |
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
@@ -1461,6 +1473,7 @@ _Today:_ CampaignDetail member list, characters, InvitePanel's member side, Camp
 - **Watch for:** heard-as aliases and pronouns sit on the character form today; the owner badge is separate from GM.
 - **Decided (D56, 2026-09-18):** who **Add someone** and **Attach to an account** can find is the **instance’s** choice — anyone on the server, or only people the GM has played with — and the line under the box says which. `IS-382`.
 - **Decided (D57, 2026-09-18):** the owner can **step down as GM** and keep the campaign, but only while another member is GM; with no other GM the control is absent. `IS-383`.
+- **Decided (D78, 2026-09-21):** Start a character runs from here in the system's own steps (`IS-416`); Sheet ↗ opens WIKI-19.
 
 **Built today** (31)
 
@@ -1512,7 +1525,7 @@ _Today:_ CampaignDetail member list, characters, InvitePanel's member side, Camp
 | IS-382 | Who “Add someone” and “Attach to an account” can find is an instance setting — anyone on this server, or only people the GM has played with — and the line under the search box says which is in force | admin | #659 lane 2 backfill (D56); #702 | anyone on this server; people you have played with · also: ADMIN-1 |
 | IS-383 | The owner can step down as GM and keep ownership, but only while another member is GM | owner | #659 lane 2 backfill (D57) | another GM exists (offered); sole GM (absent) · also: CAMP-11 |
 
-**Also shown or reached here** (2): CA-003 (SH-7), CA-012 (CAMP-1)
+**Also shown or reached here** (3): CA-003 (SH-7), CA-012 (CAMP-1), IS-416 (WIKI-19)
 
 <a id="camp-9"></a>
 ### CAMP-9 · Settings: General
@@ -2326,6 +2339,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 - **Decided (D54, 2026-09-18):** **both kinds of note** — per-card “Tonight’s notes” on the card and the stage, and a **quick note** stamped with the recording time that saves into the GM’s “just me” notes for the session. `IS-381`.
 - **Decided (D55, 2026-09-18):** the **session switcher goes** from Table mode; **Copy from another session…** stays, in the shelf’s menu and the empty-shelf state.
 - **Also settled (2026-09-18, lane 4 backfill):** a card’s controls — spotlight, show the table, **Pin** (a word: the icon set has no pin) and a menu — are **always visible, on a row of their own**, because a tablet has no hover; the menu holds the card’s scene and **Take it off the shelf**, which is immediate **with an undo** (D12) rather than today’s unconfirmed ×. **“Leave” is the way back** to the session page (no separate ← Session link, no “Session Shelf” title), and the bar gains **Players’ view** and a **?** for the keys, whose sheet names each key’s phone equivalent.
+- **Decided (D84, D85, 2026-09-21):** the block is the card's face; HP and conditions change from the card as hot writes, and the player side carries what Show the table ticked (`IS-414`, `IS-420`, `IS-422`). Rolls from the card are phase 2.
 
 **Built today** (86)
 
@@ -2448,7 +2462,7 @@ _Today:_ `/sessions/:id/shelf` (SessionShelf), RecordingPanel
 | IS-380 | Find at the table searches tonight’s cards, the wiki and the game’s rules in one box; a result opens as a preview card in the side panel — an article or a stat block — with Spotlight, Show the table and Add to the shelf | GM | #659 lane 4 backfill (D53) | nothing typed; results in three sections; no matches; a preview open |
 | IS-381 | A quick note at the table, each line stamped with the recording time, saved into the GM’s “just me” notes for the session | GM | #659 lane 4 backfill (D54) | recording; not recording (no stamp) · also: SESS-7 |
 
-**Also shown or reached here** (29): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), IS-330 (PREP-1), IS-333 (PREP-1), IS-339 (PREP-1), IS-341 (PREP-2), IS-349 (PREP-4), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
+**Also shown or reached here** (32): EX-032 (EXT-2), IS-096 (WIKI-14), IS-171 (WIKI-15), IS-235 (WIKI-3), IS-309 (SH-6), IS-319 (PREP-1), IS-321 (CAMP-16), IS-330 (PREP-1), IS-333 (PREP-1), IS-339 (PREP-1), IS-341 (PREP-2), IS-349 (PREP-4), IS-414 (WIKI-19), IS-420 (WIKI-19), IS-422 (WIKI-19), PR-004 (PREP-1), PR-032 (PREP-1), PR-059 (PREP-2), PR-087 (PREP-2), PR-096 (PREP-2), PR-122 (PREP-2), PR-129 (PREP-2), PR-136 (PREP-2), PR-143 (PREP-2), SE-008 (SESS-2), SH-041 (HOME-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6), TB-085 (PREP-2), TB-086 (PREP-1)
 
 <a id="table-2"></a>
 ### TABLE-2 · Table mode: player face
@@ -2722,6 +2736,7 @@ _Today:_ GeneratorPanel, workbenchTools
 - **Decided (D42, 2026-09-18):** on a phone the tools open as a sheet over the page, from a Tools button. `IS-338`.
 - **Decided (D44, 2026-09-18):** “At the table” is renamed **“Improv”**, and the rumour mill moves into it, keeping Add as plot thread. `IS-340`.
 - **Also settled in lane 5 (2026-09-18):** every result can be inserted into the sheet; Add to shelf targets this sheet’s session, with no picker (`IS-341`); Names joins the shared pipeline (`IS-343`, #693); the arc and quest drawers show what is open, and full editing lives with the arcs and the quest log (`IS-345`).
+- **Decided (D75, 2026-09-21):** Instant NPC can save its result as a page with a drafted block for the campaign's system (`IS-432`).
 
 **Built today** (73)
 
@@ -2815,7 +2830,7 @@ _Today:_ GeneratorPanel, workbenchTools
 | IS-343 | Names works like every other tool: its runs are in history and Re-open restores them, it can insert into the sheet and go to the shelf (#693) | GM | #659 lane 5; #693 | — · also: PREP-3 |
 | IS-345 | The Story arcs and Quests drawers show what is open, suggest, and quick-add. Full editing lives with the arcs and the quest log, not in Prep | GM | #659 lane 5 | — · also: CAMP-6, WIKI-13 |
 
-**Also shown or reached here** (30): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), IS-353 (PREP-4), PR-014 (PREP-1), PR-021 (PREP-1), PR-047 (PREP-4), PR-055 (PREP-4), PR-056 (PREP-4), PR-057 (PREP-4), PR-058 (PREP-4), PR-070 (WIKI-13), PR-074 (WIKI-13), PR-075 (WIKI-13), PR-079 (WIKI-13), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
+**Also shown or reached here** (31): API-008 (WIKI-15), API-009 (WIKI-15), IS-171 (WIKI-15), IS-189 (WIKI-15), IS-283 (WIKI-6), IS-284 (WIKI-6), IS-285 (WIKI-6), IS-286 (WIKI-6), IS-288 (WIKI-6), IS-338 (PREP-1), IS-353 (PREP-4), IS-432 (WIKI-19), PR-014 (PREP-1), PR-021 (PREP-1), PR-047 (PREP-4), PR-055 (PREP-4), PR-056 (PREP-4), PR-057 (PREP-4), PR-058 (PREP-4), PR-070 (WIKI-13), PR-074 (WIKI-13), PR-075 (WIKI-13), PR-079 (WIKI-13), PR-137 (PREP-1), PR-145 (PREP-1), PR-146 (PREP-1), PR-147 (PREP-1), TB-081 (WIKI-6), TB-082 (WIKI-6), TB-083 (WIKI-6), TB-084 (WIKI-6)
 
 <a id="prep-3"></a>
 ### PREP-3 · Generation history
@@ -3014,6 +3029,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 - **Also settled (lane 6b, 2026-09-19):** no notes boxes, as #593 plans — today's GM notes move into a GM block at the top of the text (`IS-028`), and a player character's private notes become a visibility block for its player and the GM (`IS-127`), picked with lane 6a's picker.
 - **Also settled (lane 6b, 2026-09-19):** who plays a character is one link, shown on the page as who plays it and who also edits it, changed from More or from Members & characters (today's Owner Manager). A page that is not the reader's to see and a page that failed to load are two screens, not one. Removing a relationship or someone from a character is undone rather than confirmed (D12); removing a picture still asks.
 - **Decided (D72, 2026-09-21):** a bare name that two pages once shared is a **disambiguation page** listing them with their kinds, so old links land somewhere useful (`IS-399`). The stat block on a page opens into lane 9's editor (D73, WIKI-19).
+- **Decided (D75, D77, D84, 2026-09-21):** the block on the page is a projection of the stored sheet in the system's canonical order, GMs only until Show the table reveals it by field (`IS-419`, `IS-420`); Open the sheet leads to WIKI-19.
 
 **Built today** (47)
 
@@ -3109,7 +3125,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-228 | Timeline dates rendered per the calendar definition, once one exists | member | #126 | — · also: CAMP-6 |
 | IS-235 | PC/NPC pronoun shown next to the name in article headers, hover previews, and cards/reveals at the table | member | #653 | — · also: TABLE-1 |
 
-**Also shown or reached here** (13): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), IS-399 (WIKI-7), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
+**Also shown or reached here** (15): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), IS-399 (WIKI-7), IS-419 (WIKI-19), IS-420 (WIKI-19), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
 
 <a id="wiki-4"></a>
 ### WIKI-4 · Article: Talk tab
@@ -3243,6 +3259,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 - **Also settled (lane 6c, 2026-09-19):** one Save for the whole page — its fields, text, facts, timeline and stat block together; the stat block has no Save of its own. Facts and a timeline on every kind of page, each row with who sees it. A block for some people is written `:::for Ossian Vale`, naming characters, so it follows a character to whoever plays them; the toolbar opens lane 6a's picker for it. The toolbar keeps a numbered list, a web link and a picture, and loses underline, which Markdown does not have.
 - **Decided (D72, 2026-09-21):** two pages that would share a name go **Wikipedia's way** — each carries its kind after it, *Kettlebridge (town)*, *Kettlebridge (boat)*, the editor offers the name and renames the existing page, and the bare name becomes a disambiguation page listing both (`IS-399`).
 - **Decided (D73, 2026-09-21):** the stat block editor drawn here is a start, not the answer. A stat block is a **full, system-specific character sheet** — every field of the standard and extended sheet, items and spells from the loaded content, a backstory pulled from the page, rolling at creation — and gets its own lane, 9, with research before design (WIKI-19, `IS-400` to `IS-403`).
+- **Decided (D74, D81, 2026-09-21):** the sheet is its own document with its own autosave (WIKI-19), so the page's one Save covers its fields, text, facts and timeline and no longer a stat block; the sheet shows the page's prose with Edit on the page (`IS-415`).
 
 **Built today** (27)
 
@@ -3302,7 +3319,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 | IS-129 | Editor shows each block's audience at a glance | editor | #593 comment | — |
 | IS-399 | Two pages that would share a name each carry their kind after it — "Kettlebridge (town)", "Kettlebridge (boat)" — and the bare name becomes a disambiguation page listing them, so a saved link still lands somewhere useful | GM, member | #659 owner review 2026-09-21 (D72) | making the second page (the first is renamed, and says so); the disambiguation page; a link to the bare name · also: WIKI-3 |
 
-**Also shown or reached here** (20): IS-026 (WIKI-3), IS-042 (WIKI-3), IS-148 (CAMP-20), WK-019 (CAMP-6), WK-020 (CAMP-6), WK-040 (WIKI-3), WK-042 (WIKI-6), WK-119 (WIKI-3), WK-120 (WIKI-3), WK-121 (WIKI-3), WK-122 (WIKI-3), WK-123 (WIKI-3), WK-124 (WIKI-3), WK-125 (WIKI-3), WK-126 (WIKI-3), WK-127 (WIKI-3), WK-128 (WIKI-3), WK-129 (WIKI-3), WK-130 (WIKI-3), WK-131 (WIKI-3)
+**Also shown or reached here** (21): IS-026 (WIKI-3), IS-042 (WIKI-3), IS-148 (CAMP-20), IS-415 (WIKI-19), WK-019 (CAMP-6), WK-020 (CAMP-6), WK-040 (WIKI-3), WK-042 (WIKI-6), WK-119 (WIKI-3), WK-120 (WIKI-3), WK-121 (WIKI-3), WK-122 (WIKI-3), WK-123 (WIKI-3), WK-124 (WIKI-3), WK-125 (WIKI-3), WK-126 (WIKI-3), WK-127 (WIKI-3), WK-128 (WIKI-3), WK-129 (WIKI-3), WK-130 (WIKI-3), WK-131 (WIKI-3)
 
 <a id="wiki-8"></a>
 ### WIKI-8 · New article
@@ -3649,6 +3666,7 @@ _Today:_ rules and reference entries (#553)
 - **Watch for:** this is flagged as the single largest "built the pipe, not the tap" gap in the whole sweep — a GM can already import and manage whole rulebook packs but can't search or browse inside one anywhere in the app; "Ask the rules" (IS-189) is an explicitly later, unscoped phase — don't design it alongside the search/browse work.
 - **Also settled (lane 6d, 2026-09-19):** the rules are a chapter of the wiki with their own search, and every hit is tagged as rules so it never passes for the story. With no content pack loaded, the page says where a GM loads one. "Ask the rules" (`IS-189`) stays out.
 - **Decided (D64, 2026-09-20):** the licence line at the foot of the chapter (`IS-178`) is where a pack's required attribution is shown to the people who read the content, and the only place outside Settings (`IS-392`).
+- **Decided (D79, 2026-09-21):** a rules result offers Add to a sheet, listing the characters and blocks the reader may edit (`IS-433`).
 
 **Built on the server, no screen yet** (2)
 
@@ -3671,7 +3689,7 @@ _Today:_ rules and reference entries (#553)
 | IS-189 | "Ask the rules" box answering with citations from retrieved text (speculative — later phase, not yet scoped) | GM | #553 (phase 3/4) | — · also: PREP-2 |
 | IS-392 | Each pack's required attribution appears where the content is read, to members only: at the foot of the rules chapter and in the campaign's Content packs settings — never on a public page | member, GM | #659 owner review 2026-09-20 (D64) | — · also: CAMP-15 |
 
-**Also shown or reached here** (4): IS-035 (WIKI-3), IS-065 (WIKI-1), IS-123 (WIKI-3), IS-134 (WIKI-3)
+**Also shown or reached here** (5): IS-035 (WIKI-3), IS-065 (WIKI-1), IS-123 (WIKI-3), IS-134 (WIKI-3), IS-433 (WIKI-19)
 
 <a id="wiki-16"></a>
 ### WIKI-16 · Wiki health
@@ -3742,16 +3760,17 @@ _Today:_ backend only: `GET /lore-trash`, `POST /lore/{id}/restore`
 
 _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110 to WK-118)
 
-- **Who:** the GM; a character's own player for their character.
-- **Devices:** desktop first — a sheet is wide — with a phone reading view.
-- **Reached from:** "Edit stat block" on a page (WIKI-3, WIKI-7); the look-up card at the table (TABLE-1); Prep's NPC tool (PREP-2).
+- **Who:** the GM for any sheet or block; a character's own player for their character; other members read what the party sees.
+- **Devices:** desktop first — a sheet is wide — and one column on a phone with the derivation on tap; resources change from a phone at the table.
+- **Reached from:** Open the sheet on a page (WIKI-3, WIKI-7); Members & characters (CAMP-8); Find and a card at the table (TABLE-1); Prep's Instant NPC (PREP-2); a rules result (WIKI-15); Content packs for the definitions (ADMIN-11).
 - **In Design A:** not drawn; today a per-system stat block form inside the editor (`WK-110` to `WK-118`), which lane 6c drew and the owner judged a start.
-- **States to mock:** lane 9 decides, after research: per game system (Pathfinder 2e, the 5e SRD); an NPC and a player character; the standard sheet and the extended one; adding an item, a weapon or a spell from the loaded content, and nothing loaded; rolling at creation; a page's backstory pulled in; saving with the page (one Save, lane 6c).
-- **Opens:** the loaded content's search, from the sheet; the dice.
-- **Watch for:** this is the owner's largest single ask of the redesign ("I want to go even bigger"), and it touches four lanes (6c, 6d, 4, 5). Research the real sheets before drawing anything; do not extend lane 6c's form.
+- **States to mock:** the sheet's pages, read and edited, GM and player, desktop and phone; Saving, Saved, Not saved, Changed elsewhere; a locked field; not yours to edit; the audience picker on a field; Add to the sheet and a row whose pack is gone; spells by rank; conditions with their penalty in the sum; Start a character with each generator (array, point buy, boosts, 4d6, fixed) and HP at a new level; the block on the page, Show the table by field, project to a block; the card at the table, GM and player sides; an older definition; another system's stats; the generic sheet; a kind with no sheet; Foundry import and export, Pathbuilder import; a pack's definitions and the validator's report; loading; would not load.
+- **Opens:** Add to the sheet; the audience picker; Show the table…; Project to a block; Import from Foundry; Import from Pathbuilder; Export; Versions; Update to version n.
+- **Watch for:** derived values are computed, never stored as truth, so the sheet cannot drift from its definition; a removed pack must degrade a row, never break a sheet; migrations are offered, never forced; rolls during play are phase 2 and must be drawn as a seam, not promised.
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
+- **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`.
 
-**Planned** (4)
+**Planned** (37)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3759,6 +3778,39 @@ _Today:_ new (D73); today a per-system stat block form inside the editor (WK-110
 | IS-401 | Items, weapons, spells and the like are added to a sheet from the loaded content, with their full descriptions and stats, and appear on the page too | GM, char-owner | #659 owner review 2026-09-21 (D73) | lane 9: searching the loaded content from the sheet; an item added; nothing loaded |
 | IS-402 | Prose such as a backstory lives as a field on the wiki page and is pulled into the sheet on the fly, so it is written once | GM, char-owner | #659 owner review 2026-09-21 (D73) | lane 9 |
 | IS-403 | Rolling for stats, and the other rolls of character creation, on the sheet itself | GM, char-owner | #659 owner review 2026-09-21 (D73) | lane 9: per game system |
+| IS-404 | The sheet is a document of its own, at reading width, its pages in the Contents (Statistics; Abilities & inventory; Notes & actions; Spells, for a caster); reached from Open the sheet on the page and from Members & characters | GM, char-owner; member reads | #659 lane 9 (D74), `docs/design/character-sheets-spec.md` §6.1 | desktop; phone one column; loading; would not load |
+| IS-405 | Every computed value shows its derivation from the definition — AC "10 + Dex 4 + Prof 8 + Item 1 = 23" — computed on the server and in the browser from one definition; source values are the only truth stored | member | #659 lane 9 (D74, D80), `docs/design/character-sheets-spec.md` §4, §5 | on tap on a phone; a status penalty in the sum while a condition lasts |
+| IS-406 | The sheet saves itself, like Prep: Saving; Saved at; Not saved (your changes are still here, and on this device; Try again); Changed elsewhere with See what changed | GM, char-owner | #659 lane 9 (D74, D40), `docs/design/character-sheets-spec.md` §6.2 | no overwrite: both sets of changes shown before merging |
+| IS-407 | Visibility per field with the one audience picker: a character sheet is the party's to read unless a field says otherwise; a creature block is GMs only until shown; a field a player keeps for themselves and the GM wears the GM colour; the GM can lock a field (Level & XP) so its player reads and cannot change it | GM, char-owner | #659 lane 9 (D77), `docs/design/character-sheets-spec.md` §4.4, §6.2 | locked by the GM; the five audiences |
+| IS-408 | Who edits: a character's own player edits their sheet (source values, entries, resources); the GM edits any sheet or block; other members read what the party sees ("Not yours to edit") | GM, char-owner, member | #659 lane 9 (D77), `docs/design/character-sheets-spec.md` §4.4 | fields are inputs where the reader may edit and text where they may not |
+| IS-409 | Add to the sheet: search the loaded content by name and kind, the entry's card beside the results (numbers, traits, source and licence), quantity and where, then Add | GM, char-owner | #659 lane 9 (D79), `docs/design/character-sheets-spec.md` §6.2 | nothing loaded; nothing found; a kind the sheet does not take |
+| IS-410 | An entry row keeps its provenance — pack, entry, kind — with the pack's numbers beside the sheet's own quantity, where it is (held, worn, stowed, invested), prepared or expended, and notes; each row opens the pack entry | member | #659 lane 9 (D79), `docs/design/character-sheets-spec.md` §4.2 | a weapon becomes a strike with the sheet's arithmetic; bulk and wealth totals |
+| IS-411 | A row whose pack is disabled or removed under a notice degrades to its name and last numbers, marked "no longer in the loaded content", and the sheet says why; nothing on a sheet depends on a pack staying loaded | member | #659 lane 9 (D79), `docs/design/character-sheets-spec.md` §4.2 | removed under a rightsholder notice; turned off by the admin |
+| IS-412 | Spells by rank: slots are resources ("2 of 3 slots left", expended, Cast), cantrips, focus points with Refocus; the page appears only for a caster and resets on a daily rest | GM, char-owner | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 | prepared and spontaneous casters; no spells |
+| IS-413 | Conditions are entries with modifiers: Frightened 1 lowers every check by a status penalty and every derivation shows it while it lasts; Off-guard lowers AC; add and remove a condition, with its duration | GM, char-owner | #659 lane 9 (D80), `docs/design/character-sheets-spec.md` §5 | a stacking rule per bonus type (the highest of a type applies) |
+| IS-414 | Resources change hot, with no version snapshot: HP with − and + and quick −5 and −1, temporary HP, hero points, dying and wounded tracks, from the sheet or from a card at the table; a player changes their own from their phone and the GM sees it at once | GM, char-owner | #659 lane 9 (D84), `docs/design/character-sheets-spec.md` §4.1, §6.5 | at the table on a phone; the GM's card and the player's sheet agree · also: TABLE-1 |
+| IS-415 | Prose from the page (Appearance, Backstory) is shown on the sheet with Edit on the page; it is written once and never copied into the sheet | member | #659 lane 9 (D81), `docs/design/character-sheets-spec.md` §5 richtext | a page whose sections are still empty · also: WIKI-7 |
+| IS-416 | Start a character: the system's own steps in its order (Pathfinder 2e: Concept, Ancestry, Background, Class, Attributes, Skills, Equipment, Details; 5e: Class, Origin, Ability scores, Alignment, Details), from Members & characters or an empty sheet; finishing makes the page with its prose sections named and empty | GM, player | #659 lane 9 (D78), `docs/design/character-sheets-spec.md` §6.3 | a step that cannot continue until a choice is placed; Back at every step · also: CAMP-8 |
+| IS-417 | Generators per field, each drawn: a standard array to assign; point buy with a budget and the cost table; boosts by source with the cap; 4d6 drop the lowest with the dice shown and the dropped die struck through; a fixed value; re-rolling only where the method allows | GM, player | #659 lane 9 (D78), `docs/design/character-sheets-spec.md` §5 generators | the dice are kept with the sheet |
+| IS-418 | Hit points at a new level: roll the class die or take the fixed value, per the system; every roll is kept with the sheet | GM, char-owner | #659 lane 9 (D78), `docs/design/character-sheets-spec.md` §5 generators | a system with no roll (Pathfinder 2e) |
+| IS-419 | The creature block on the page in the system's canonical order (Monster Core: name and level, traits, Perception, languages, skills, attributes, items, defensive abilities, AC and saves, HP, speed, strikes, spells, offensive abilities), a projection computed from the stored values; a legend marks GM-only and what the party may see | GM; member sees what was shown | #659 lane 9 (D75), `docs/design/character-sheets-spec.md` §4, §6.4 | the projection the page, the search index and the bot read · also: WIKI-3 |
+| IS-420 | Show the table…: reveal a block by field (names only or attack and damage; GM notes never) to the players' table view and to Discord where a target can work | GM | #659 lane 9 (D77, D36), `docs/design/character-sheets-spec.md` §6.4 | no Discord channel: no Discord target · also: WIKI-3, TABLE-1 |
+| IS-421 | Project a character to a block: one way, a copy in the creature definition's order, for a former player character or a statted ally | GM | #659 lane 9 (D75), `docs/design/character-sheets-spec.md` §4.3 | the copy does not follow the sheet |
+| IS-422 | The block is the card's face at the table: Find's preview and a shelf card show it with HP, conditions, Spotlight, Show the table and Add to the shelf; the player side of the card carries what Show the table ticked and nothing else; roll buttons drawn as the phase-2 seam | GM, player | #659 lane 9 (D84, D85), `docs/design/character-sheets-spec.md` §6.5 | GM side; player side; rolls dimmed until phase 2 · also: TABLE-1 |
+| IS-423 | Saved against an older definition: "Update to version 2", with What changes; migrations are offered and never forced; definitions are deprecated, never deleted, so an old sheet always reads | GM, char-owner | #659 lane 9 (D83), `docs/design/character-sheets-spec.md` §4.5 | a migration that cannot map a field asks |
+| IS-424 | Stats for another system than the campaign's: Convert them into the campaign's system as a draft to check (the summariser, with a confidence per field, landing in Suggested wiki updates), or keep them as they are, read-only | GM | #659 lane 9 (D5 amended), `docs/design/character-sheets-spec.md` §6.6 | no definition for the campaign's system: the generic sheet |
+| IS-425 | The generic sheet for a system with no definition loaded: rows for attributes, resources, tracks, saves and skills as tags, inventory, rolls as free formulas; no computed fields; promoted through the pack's map when a pack for the system is loaded | GM, char-owner | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 generic | Add a row |
+| IS-426 | A page kind with no sheet (a place, a thing, a group) says so and offers none; a reader who may not edit reads what the party sees | member | #659 lane 9 (D77), `docs/design/character-sheets-spec.md` §6.6 | the numbers a place has are facts in the margin (WIKI-3) |
+| IS-427 | Import from Foundry: the actor through the pack's map, a report of what was read and what was not mapped and why, and an update rather than a duplicate when the actor was imported before | GM, char-owner | #659 lane 9 (D82; today `IS-062`), `docs/design/character-sheets-spec.md` §5 imports | a feat not in the loaded content kept by name; private notes kept on the page |
+| IS-428 | Export: Quest Board JSON with provenance; a Foundry actor through the pack's map; Print the sheet | GM, char-owner | #659 lane 9 (D82), `docs/design/character-sheets-spec.md` §5 exports | a generic sheet exports JSON only |
+| IS-429 | Import from Pathbuilder 2e: paste the export; an importer only — the sheet is Quest Board's afterwards | GM, char-owner | #659 lane 9 (D82, phase 2), `docs/design/character-sheets-spec.md` §7 | feats, lores and equipment become entries where the loaded content has them |
+| IS-430 | Content packs lists a pack's sheet definitions with their versions, which sheets are still on an old version, and its fixture results; the upload report shows the validator's result before anything is activated — an error stops the definition and the content can still go in | admin | #659 lane 9 (D76, D83), `docs/design/character-sheets-spec.md` §4.6 | first-party; community; a definition with warnings · also: ADMIN-11 |
+| IS-431 | The definition is data, one JSON file per definition and no code: fields with types, tables, entry schemas, modifiers, generators, views (sheet and block), imports, migrations, reminders, fixtures; validated on upload (every path and ref resolves, no cycles, no dice in computed fields) | admin, pack author | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 | first-party Pathfinder 2e and 5e; the generic definition |
+| IS-432 | Instant NPC: Save as a page, with a block — a drafted block for the campaign's system from the summariser, landing as a draft to check | GM | #659 lane 9 (D75), `docs/design/character-sheets-spec.md` §6.7 | no definition for the system: a page without a block · also: PREP-2 |
+| IS-433 | A rules result: Add to a sheet ▾ lists the characters and blocks the reader may edit and adds the entry with provenance | GM, char-owner | #659 lane 9 (D79), `docs/design/character-sheets-spec.md` §6.7 | a reader with nothing to edit: no menu · also: WIKI-15 |
+| IS-434 | Reminders: the printed rules a sheet shows once, from the definition, never per character (the proficiency table, the action icons, hero points) | member | #659 lane 9 (D76), `docs/design/character-sheets-spec.md` §5 reminders | at the foot of the sheet |
+| IS-435 | Versions: every save is a version of the sheet and any version can be put back, as a page's can; resource changes are not versions | GM, char-owner | #659 lane 9 (D74, D69), `docs/design/character-sheets-spec.md` §4.1 | an import as a version |
+| IS-436 | A group or party sheet (a Blades crew, a Fate ship, a Cypher band) as a third definition kind | GM | #659 lane 9, `docs/design/character-sheets-spec.md` §7 phase 3 | deferred: the vocabulary allows it; nothing drawn |
 
 ## ADMIN — the instance (via the account menu)
 
@@ -4136,6 +4188,7 @@ _Today:_ Admin tab (#553)
 - **Opens:** an inline "Disable" reason form; the import form itself (inline, not modal); `confirm()` on Remove.
 - **Watch for:** Enable/Disable stays admin-only even at campaign scope, deliberately, because disabling is the host's response to a rightsholder notice; there is no notices inbox, history view, or public licences page anywhere — this free-text Disable reason is the entire mechanism (see PUB-6, ADMIN-13); a large import runs in the background and self-polls, easy to lose if a mockup only shows the synchronous case.
 - **Decided (D64, 2026-09-20):** what a server has loaded is never listed publicly. Each pack's licence and required notice stay here and in the campaign's Content packs (CAMP-15), and the notice appears at the foot of the rules chapter (WIKI-15), to members only (`IS-392`).
+- **Decided (D76, D83, 2026-09-21):** a pack ships its system's sheet definitions as data; Content packs lists them with versions and which sheets are on which, and the upload report shows the validator's result before anything is activated (`IS-430`, `IS-431`).
 
 **Built today** (30)
 
@@ -4181,7 +4234,7 @@ _Today:_ Admin tab (#553)
 | IS-185 | Content Packs screen listing imported packs (Admin tab; campaign GM panel) | admin/GM | #553 (PR #563) | — · also: CAMP-15 |
 | IS-187 | Rightsholder notice / takedown handling surface | admin | #553 (#555) | follow-up noted: notices screen still pending |
 
-**Also shown or reached here** (6): AD-151 (PUB-6), API-022 (ADMIN-13), CA-110 (CAMP-15), IS-181 (CAMP-15), IS-182 (CAMP-15), IS-315 (CAMP-15)
+**Also shown or reached here** (7): AD-151 (PUB-6), API-022 (ADMIN-13), CA-110 (CAMP-15), IS-181 (CAMP-15), IS-182 (CAMP-15), IS-315 (CAMP-15), IS-430 (WIKI-19)
 
 <a id="admin-12"></a>
 ### ADMIN-12 · Plans & entitlements
@@ -4710,12 +4763,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 403 | 403 |
+| IS | 436 | 436 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1672** | **1672** |
+| **Total** | **1705** | **1705** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

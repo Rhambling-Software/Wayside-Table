@@ -21,6 +21,7 @@ spec = (X, 'speculative')
 prep = (E, 'PREP, lane 5: where a card is added from')
 A = {
   'TABLE-1': {
+    'IS-414': (E, 'WIKI-19, lane 9'), 'IS-420': (E, 'WIKI-19, lane 9'), 'IS-422': (E, 'WIKI-19, lane 9'),
     'PR-157': (B, 'the preview formatter'), 'PR-158': (D, 'An NPC, at a glance'), 'SE-004': (D, 'lane 3: Open the table, Sweep the shelf'),
     'TB-001': leave, 'TB-002': (C, 'the bar names the session; no separate “Session Shelf” title'), 'TB-003': (C, 'D55: the switcher goes'),
     'TB-004': (D, 'the shelf’s menu: Copy from another session'), 'TB-005': (D, 'Nothing on it yet: Copy from'), 'TB-006': (D, 'Find'),

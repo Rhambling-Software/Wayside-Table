@@ -24,6 +24,7 @@ kinds = {k: (D, 'Kind: the thirteen types, grouped by the six groups') for k in 
 prep = (E, 'PREP-2, lane 5')
 A = {
   'WIKI-7': dict(kinds, **{
+    'IS-415': (E, 'WIKI-19, lane 9'),
     'IS-399': (D, 'A name already taken: Kettlebridge (town), the boat renamed; The bare name, afterwards (D72)'),
     'WK-092': (D, 'Can’t edit this one'), 'WK-093': (D, 'the page’s fields, above the text'),
     'WK-094': (D, 'Kind, grouped'), 'WK-095': (D, 'Name'), 'WK-096': (D, 'Pronouns'),

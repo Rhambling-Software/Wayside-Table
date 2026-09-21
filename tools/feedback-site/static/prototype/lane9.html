@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="en" data-look="lapistable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board — stat blocks and character sheets</title>
+<script>
+/* Set the look and theme before first paint, as the other pages do. */
+(function () {
+  var LOOKS = ['board', 'dice', 'ink', 'lapisbook', 'lapistable', 'lapisbright'];
+  var el = document.documentElement;
+  function stored(key, fallback, allowed) {
+    try {
+      var q = new URLSearchParams(location.search).get(key);
+      if (q && allowed.indexOf(q) !== -1) { localStorage.setItem('qb-' + key, q); return q; }
+      var s = localStorage.getItem('qb-' + key);
+      if (s && allowed.indexOf(s) !== -1) return s;
+    } catch (e) {}
+    return fallback;
+  }
+  el.setAttribute('data-look', stored('look', 'lapistable', LOOKS));
+  el.setAttribute('data-theme', stored('theme', 'auto', ['auto', 'light', 'dark']));
+  function mode() {
+    var t = el.getAttribute('data-theme');
+    var dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    el.setAttribute('data-mode', dark ? 'dark' : 'light');
+  }
+  mode();
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mode); } catch (e) {}
+  window.__qbMode = mode;
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,500;0,700;1,400&family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400;1,500&family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Bricolage+Grotesque:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="shared/kit.css">
+<link rel="stylesheet" href="shared/shell.css">
+<link rel="stylesheet" href="shared/looks.css">
+<style>
+/* Page-local: the reviewer's furniture, not the product. */
+.themebar { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.themebar .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.bar {
+  position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6);
+  align-items: center; margin: var(--sp-5) 0; padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised); border: 1px solid var(--rule); border-radius: var(--r-3); box-shadow: var(--shadow);
+}
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); font-size: var(--step--1); margin-bottom: var(--sp-5); }
+.sid { font: 600 var(--step--1)/1 var(--mono); color: var(--accent); letter-spacing: .04em; }
+.grid { display: grid; gap: var(--sp-5) var(--sp-6); grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); align-items: start; }
+.grid--wide { grid-template-columns: minmax(0, 1fr); max-width: 1180px; }
+.grid--pair { grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+.grid--full { grid-template-columns: minmax(0, 1fr); }
+.grid + .grid, .grid + .screen__cap { margin-top: var(--sp-6); }
+.shot--phone .shot__box { width: 390px; max-width: 100%; }
+.screen__cap { max-width: 84ch; }
+.shot__note { font-size: var(--step--1); color: var(--ink-soft); }
+.panelbed { position: relative; min-height: 1px; padding: var(--sp-4); background: var(--paper-sunk); }
+.panelbed--pad { padding: var(--sp-5) var(--sp-4); }
+.panelbed .menu { position: static; width: 100%; max-width: 22rem; margin: 0 auto; box-shadow: none; }
+.field--sm { width: auto; padding: .3rem .5rem; font-size: var(--step--1); }
+.drop { display: grid; justify-items: center; gap: var(--sp-1); padding: var(--sp-4); border: 1.5px dashed var(--rule-strong); border-radius: var(--r-3); font-size: var(--step--1); }
+.menu { position: static; box-shadow: none; }
+.code { font: var(--step--1)/1.55 var(--mono); background: var(--paper-sunk); padding: var(--sp-3); border-radius: var(--r-2); overflow-x: auto; white-space: pre; margin: 0; }
+
+/* ── The sheet (WIKI-19) ─────────────────────────────────────────────── */
+.cs { display: grid; gap: var(--sp-4); }
+.cs__head { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); align-items: baseline; }
+.cs__head .muted { margin: 0; }
+.cs__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: var(--sp-3); }
+.cs__grid--3 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.csg { border: 1px solid var(--rule); border-radius: var(--r-2); padding: var(--sp-3); background: var(--paper-raised); display: grid; gap: var(--sp-2); align-content: start; }
+.csg--gm { border-color: var(--gm); background: var(--gm-soft); }
+.csg h3 { margin: 0; font-size: var(--step-0); display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); }
+.csg h3 .chip { font-weight: 400; }
+.rem { font-size: var(--step--1); color: var(--ink-faint); }
+.stat { display: grid; gap: .1rem; }
+.stat b { font: 700 var(--step-2)/1 var(--serif); }
+.stat span { font-size: var(--step--1); color: var(--ink-soft); }
+.der { font: var(--step--1)/1.4 var(--mono); color: var(--ink-faint); }
+.der b { color: var(--ink-soft); font-weight: 600; }
+.abil { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-2); text-align: center; }
+.abil--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.abil div { border: 1px solid var(--rule); border-radius: var(--r-2); padding: var(--sp-2) 0; background: var(--paper); }
+.abil b { display: block; font: 700 var(--step-1)/1.1 var(--serif); }
+.abil small { color: var(--ink-soft); display: block; }
+.abil .sc { color: var(--ink-faint); font-size: var(--step--1); }
+.rank { display: inline-flex; gap: 2px; vertical-align: middle; margin-left: .35rem; }
+.rank i { width: .55rem; height: .55rem; border: 1px solid var(--ink-faint); border-radius: 2px; }
+.rank i.on { background: var(--accent); border-color: var(--accent); }
+.res { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.res b { font: 700 var(--step-1)/1 var(--serif); }
+.res .btn--sm { padding: .05rem .5rem; min-width: 1.8rem; }
+.track { display: inline-flex; gap: 3px; vertical-align: middle; }
+.track i { width: .8rem; height: .8rem; border: 1px solid var(--ink-soft); border-radius: 50%; }
+.track i.on { background: var(--live); border-color: var(--live); }
+.skl { list-style: none; margin: 0; padding: 0; display: grid; gap: .15rem var(--sp-5); font-size: var(--step--1); }
+.skl li { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: center; }
+.skl li .n { color: var(--ink-soft); }
+.skl li.gm { border-left: 3px solid var(--gm); padding-left: var(--sp-2); }
+.rows { width: 100%; border-collapse: collapse; font-size: var(--step--1); }
+.rows th, .rows td { text-align: left; padding: .3rem .4rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.rows th { font-weight: 600; color: var(--ink-soft); }
+.rows td.from { color: var(--ink-faint); }
+.rows tr.gone td { color: var(--ink-faint); }
+.rows .field--sm { max-width: 4rem; }
+.dice { display: inline-flex; gap: 3px; vertical-align: middle; flex-wrap: nowrap; }
+.rows td:has(> .dice) { white-space: nowrap; }
+.dice i { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--ink-soft); border-radius: 4px; font: 600 var(--step--1)/1 var(--mono); font-style: normal; background: var(--paper); }
+.dice i.is-drop { opacity: .4; text-decoration: line-through; }
+.wiz { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--step--1); }
+.wiz li { padding: .2rem .6rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--ink-faint); }
+.wiz li.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.wiz li.is-done { color: var(--ink-soft); }
+.wiz li.is-done::before { content: "\2713 "; color: var(--good); }
+.slots { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.slot { border: 1px dashed var(--rule); border-radius: var(--r-2); min-width: 4.5rem; padding: var(--sp-2); text-align: center; background: var(--paper); }
+.slot b { display: block; font: 700 var(--step-1)/1 var(--serif); }
+.slot small { color: var(--ink-soft); }
+.slot.is-set { border-style: solid; }
+.pool { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+.pool .chip { cursor: grab; }
+.pbuy td, .pbuy th { text-align: center; }
+.pbuy td:first-child, .pbuy th:first-child { text-align: left; }
+.boost { display: grid; grid-template-columns: 8rem repeat(6, 1fr); gap: .2rem var(--sp-2); font-size: var(--step--1); align-items: center; }
+.boost .h { color: var(--ink-soft); text-align: center; }
+.boost .src { color: var(--ink-soft); }
+.boost .b { text-align: center; }
+.boost .b i { display: inline-block; width: .9rem; height: .9rem; border: 1px solid var(--ink-soft); border-radius: 3px; vertical-align: middle; font-style: normal; }
+.boost .b i.on { background: var(--accent); border-color: var(--accent); }
+.boost .b i.part { background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); border-color: var(--accent); }
+.boost .tot { text-align: center; font: 700 var(--step-0)/1 var(--serif); }
+.picker { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--sp-3); }
+.picker .list { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; font-size: var(--step--1); align-content: start; }
+.picker .list li { display: flex; justify-content: space-between; gap: var(--sp-2); padding: .35rem .5rem; border: 1px solid var(--rule); border-radius: var(--r-2); }
+.picker .list li.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.picker .list .k { color: var(--ink-faint); }
+.card { border: 1px solid var(--rule); border-radius: var(--r-2); padding: var(--sp-3); background: var(--paper-raised); display: grid; gap: var(--sp-2); }
+.card h4 { margin: 0; font-size: var(--step-0); }
+.card .kv { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: .1rem var(--sp-3); font-size: var(--step--1); }
+.card .kv dt { color: var(--ink-soft); }
+.card .kv dd { margin: 0; }
+.reveal { display: grid; gap: .3rem; font-size: var(--step--1); }
+.reveal label { display: flex; gap: var(--sp-2); align-items: center; }
+.reveal label.gm { color: var(--gm); }
+.tcard { border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); padding: var(--sp-3); display: grid; gap: var(--sp-2); max-width: 30rem; }
+.tcard .qbw-sb { border: 0; padding: 0; background: transparent; }
+.seam { opacity: .45; }
+.seam .btn { cursor: not-allowed; }
+.vr { display: grid; gap: .2rem; font-size: var(--step--1); }
+.vr li { list-style: none; }
+.vr .ok { color: var(--good); } .vr .bad { color: var(--live); } .vr .warn { color: var(--warn); }
+.def { display: grid; gap: var(--sp-2); }
+.def dt { font-weight: 600; font-size: var(--step--1); color: var(--ink-soft); }
+.def dd { margin: 0; }
+.legend { display: flex; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--step--1); color: var(--ink-faint); align-items: center; }
+.legend i { display: inline-block; width: .9rem; height: .9rem; border-radius: 2px; vertical-align: middle; margin-right: .3rem; }
+.gmline { border-left: 3px solid var(--gm); padding-left: var(--sp-2); }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="pagehead">
+    <div>
+      <div class="label">Quest Board · the redesign · lane 9 of 9</div>
+      <h1>Stat blocks and character sheets</h1>
+    </div>
+    <div class="themebar" role="group" aria-label="Theme">
+      <span class="label">Theme</span>
+      <button type="button" class="btn btn--sm" data-theme="auto">Auto</button>
+      <button type="button" class="btn btn--sm" data-theme="light">Light</button>
+      <button type="button" class="btn btn--sm" data-theme="dark">Dark</button>
+    </div>
+  </header>
+
+  <p class="intro">D73, the owner&rsquo;s largest single ask: a stat block is a <b>full, system-specific character sheet</b>
+    &mdash; every field of the standard and extended sheet, for NPCs and player characters; items, weapons and spells
+    from the loaded content; a backstory kept on the page; rolling at creation &mdash; and it must work for <b>any game
+    system</b>, the way rules and bestiary packs already do. The shape is in
+    <code>docs/design/character-sheets-spec.md</code>; this page draws it inside Quest Board. One surface, WIKI-19, and
+    the seams into the article, the table, Prep, the rules and Content packs.</p>
+  <p class="intro">Ossian Vale is Priya&rsquo;s rogue, level 6; The Amberwake Accord plays Pathfinder 2e. Odile Marsh is
+    an NPC with a block. Hollow &amp; Ash plays D&amp;D 5e, for the second definition.</p>
+
+  <nav class="jump" aria-label="Sections">
+    <a href="#sheet">The sheet</a>
+    <a href="#edit">Editing, and who sees what</a>
+    <a href="#entries">From the loaded content</a>
+    <a href="#create">Start a character</a>
+    <a href="#block">The block</a>
+    <a href="#table">At the table</a>
+    <a href="#states">The states</a>
+    <a href="#packs">Packs, and the definition</a>
+    <a href="#seams">Prep and the rules</a>
+    <a href="#open">Settled, and still open</a>
+  </nav>
+
+  <div class="bar">
+    <div class="themebar" role="group" aria-label="Look">
+      <span class="label">Look</span>
+      <button type="button" class="btn btn--sm" data-look-btn="board">Notice Board</button>
+      <button type="button" class="btn btn--sm" data-look-btn="dice">Game Night</button>
+      <button type="button" class="btn btn--sm" data-look-btn="ink">Illuminated</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbook">Lapis Book</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapistable">Lapis Table</button>
+      <button type="button" class="btn btn--sm" data-look-btn="lapisbright">Lapis Bright</button>
+    </div>
+  </div>
+
+  <main data-lane></main>
+
+  <section class="screen" id="open">
+    <div class="screen__head"><h2>Settled, and still open</h2></div>
+
+    <h3>Decided with this lane (D74 to D85), for the owner&rsquo;s review</h3>
+    <ul class="prose">
+      <li><b>D74 &mdash; a sheet is its own document.</b> Source values, entries with provenance, hot resources; derived
+        values computed from the definition on read, never stored as truth; the page keeps the prose and shows a
+        projection. The sheet autosaves like Prep. Lane 6c&rsquo;s one Save covers the page&rsquo;s own parts.</li>
+      <li><b>D75 &mdash; two definitions per system</b>, the character sheet and the creature block, sharing one vocabulary;
+        a character projects to a block, one way.</li>
+      <li><b>D76 &mdash; definitions are data, in packs</b>: fields, tables, entries, modifiers, generators, views, imports,
+        migrations; validated on upload; no code. First-party: Pathfinder 2e Remaster and D&amp;D 5e (SRD 5.2.1); then
+        Blades, Dungeon World, Fate, Cypher; Call of Cthulhu and Savage Worlds as definitions only. A system with no
+        definition gets the generic sheet.</li>
+      <li><b>D77 &mdash; visibility per field with the audience picker.</b> A block is GMs only until shown; a
+        character&rsquo;s sheet is the party&rsquo;s except &ldquo;just you and the GM&rdquo; fields; the player edits
+        their own, the GM edits any and can lock a field.</li>
+      <li><b>D78 &mdash; creation is the system&rsquo;s own</b>: each field carries its generator &mdash; dice, an array,
+        point buy, boosts, a fixed value &mdash; and the sheet walks the steps in order. Every roll is shown and kept.</li>
+      <li><b>D79 &mdash; entries come from the loaded content with provenance</b>; a removed pack degrades a row to its
+        name. <b>D80 &mdash; modifiers are declarative</b> and every computed value can show its derivation.</li>
+      <li><b>D81 &mdash; prose stays on the page</b>, shown on the sheet with Edit on the page.</li>
+      <li><b>D82 &mdash; Foundry both ways, Pathbuilder in</b>, through the pack&rsquo;s maps, with provenance.</li>
+      <li><b>D83 &mdash; versioning per definition; migrations offered, never forced</b>; nothing becomes unreadable.</li>
+      <li><b>D84 &mdash; at the table the block is the card&rsquo;s face</b>; HP and conditions change from the card; the
+        GM shows it whole or by field. <b>D85 &mdash; rolls from the sheet during play are phase 2</b>, drawn as a seam.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Questions for the owner</h3>
+    <ul class="prose">
+      <li><b>Q11</b> First-party packs: Pathfinder 2e and 5e first, the four CC BY systems and Cypher after &mdash; agreed?</li>
+      <li><b>Q12</b> A player edits their own sheet (source values, entries, HP) and the GM can lock a field &mdash; yes?</li>
+      <li><b>Q13</b> Defaults: a character sheet is the party&rsquo;s to read, a creature block is GMs only until shown &mdash; yes?</li>
+      <li><b>Q14</b> The sheet editor is its own document, so lane 6c&rsquo;s one Save no longer includes the stat block &mdash; yes?</li>
+      <li><b>Q15</b> Rolls at the table (attacks, checks) in phase 2 rather than phase 1 &mdash; agreed, or do you want them first?</li>
+    </ul>
+
+    <p class="prose"><b>The coverage check: 37 placements, none missing.</b> 36 drawn on this page and 1 deferred (a group or party sheet, phase 3); the seven seams on other lanes’ surfaces are classified in their scripts. The check is
+      <code>coverage/lane9.py</code> beside the catalogue.</p>
+  </section>
+
+  <p class="intro" style="margin-top: var(--sp-6)">
+    Also here: <a href="lane6c">lane 6c, writing the wiki</a> · <a href="lane6b">lane 6b, reading the wiki</a> ·
+    <a href="lane4">lane 4, at the table</a> · <a href="lane7">lane 7, Admin</a> · <a href=".">the prototype index</a>.
+  </p>
+</div>
+
+<script src="shared/icons.js"></script>
+<script src="shared/data.js"></script>
+<script src="shared/wiki.js"></script>
+<script src="shared/shell.js"></script>
+<script src="shared/talk.js"></script>
+<script>
+(function () {
+'use strict';
+const { esc, ic, appbar2, rail, footer, sheet } = window.QBS;
+const QB = window.QB, W = window.QBW, T = window.QBT;
+
+/* The Contents, as lanes 1, 2 and 6 left it. */
+const sectionsFor = viewer => [
+  ['thisweek', 'This week'], ['sessions', 'Sessions', QB.sessions.length],
+  ['discussions', 'Discussions', viewer === 'player' ? 2 : 4, null, 'discussions'],
+  ['highlights', 'Highlights', QB.quotes.length], ['storyline', 'Storyline'],
+  ['members', 'Members & characters', null, null, 'members'],
+  ['safety', 'Table rules & safety', viewer === 'player' ? null : 2, null, 'safety'],
+  ['analytics', 'Analytics'],
+  ...(viewer === 'player' ? [] : [['settings', 'Settings']]),
+];
+window.QBS.config.gmSections = [['prep', `Prep · Session ${QB.next.n}`], ['suggestions', 'Suggested wiki updates', 7]];
+window.QBS.config.wikiToc = function (active, o) {
+  const items = [['wiki', 'Front page & search'], ['w-People', 'People'], ['w-Places', 'Places'],
+    ['w-Groups', 'Groups'], ['w-Things', 'Things'], ['w-quests', 'Quests'], ['w-map', 'The map'],
+    ['w-party', 'The party'], ['w-handouts', 'Handouts'], ['w-rules', 'Rules & bestiary']];
+  if (o.viewer !== 'player') items.push(['w-health', 'Wiki health']);
+  return `<div class="rail__group"><span class="label">The wiki</span>${window.QBS.tocList(items, active, o)}</div>`;
+};
+
+/* ── Stills and small pieces ────────────────────────────────────────────── */
+function shot(cap, note, inner, cls) {
+  return `<div class="shot ${cls || ''}"><div class="shot__cap">${cap}</div>${note ? `<div class="shot__note">${note}</div>` : ''}<div class="shot__box">${inner}</div></div>`;
+}
+const wikiCrumb = (...parts) => `<b>${esc(QB.campaign.name)}</b><span>›</span><span>Wiki</span>${parts.filter(Boolean).map(p => `<span>›</span><span>${esc(p)}</span>`).join('')}`;
+function appPage(o, doc) {
+  const bar = appbar2(Object.assign({ pane: 'campaign' }, o), o.phone ? (o.where || 'Wiki') : (o.crumb || wikiCrumb(...(o.parts || []))));
+  window.QBS.config.sections = sectionsFor(o.viewer === 'player' ? 'player' : 'gm');
+  if (o.phone) return `<div class="app" style="position: relative">${bar}<div class="book"><div class="book__main">${doc}${footer()}</div></div></div>`;
+  return `<div class="app">${bar}<div class="book book--rail">${rail(o.active || 'w-People', o)}<div class="book__main">${doc}${footer()}</div></div></div>`;
+}
+const b = (t, o) => `<button type="button" class="btn btn--sm${o && o.primary ? ' btn--primary' : ''}${o && o.ghost ? ' btn--ghost' : ''}${o && o.danger ? ' btn--danger' : ''}"${o && o.disabled ? ' disabled' : ''}>${t}</button>`;
+const banner = (cls, icon, t, d, acts) => `<div class="banner ${cls}">${ic(icon)}<span class="banner__body"><span class="banner__t">${t}</span>${d ? `<span class="banner__d">${d}</span>` : ''}</span>${acts ? `<span class="banner__acts">${acts}</span>` : ''}</div>`;
+const quiet = (t, d, acts, icon) => banner('banner--quiet', icon || 'good', t, d, acts);
+const warn = (t, d, acts) => banner('banner--warn', 'warning', t, d, acts);
+const modal = (title, body, acts) => `<div class="panelbed panelbed--pad"><div class="modal">${title ? `<h3>${title}</h3>` : ''}${body}<div class="modal__acts">${acts}</div></div></div>`;
+const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
+const spin = t => `<p class="save"><span class="spin" aria-hidden="true"></span>${t}</p>`;
+const GM = { viewer: 'gm', idp: 'g' }, PRIYA = { viewer: 'player', wviewer: 'Ossian Vale', idp: 'p' };
+const isGM = st => st.viewer !== 'player';
+const wo = (st, extra) => Object.assign({ view: isGM(st) ? 'gm' : 'player', viewer: st.wviewer || 'Ossian Vale', compact: !!st.phone, idPrefix: st.idp }, extra || {});
+const SECTIONS = [];
+const rank = (n, max) => `<span class="rank" aria-label="${['untrained', 'trained', 'expert', 'master', 'legendary'][n]}">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
+const track = (n, of) => `<span class="track" aria-label="${n} of ${of}">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+const dice = (arr, drop) => `<span class="dice">${arr.map((d, i) => `<i class="${drop != null && i === drop ? 'is-drop' : ''}">${d}</i>`).join('')}</span>`;
+const der = (parts, total) => `<span class="der">${parts.join(' + ')} = <b>${total}</b></span>`;
+const sign = n => (n >= 0 ? '+' : '') + n;
+const gmPill = () => T.audPill({ k: 'gm' });
+const minePill = () => T.audPill({ k: 'mine', with: PRIYA }, { viewer: PRIYA });
+const saveLine = k => k === 'saving' ? spin('Saving…') : k === 'failed' ? `<p class="form__err" style="margin: 0">${ic('warning')} <span>Not saved. Your changes are still here, and on this device. <button type="button" class="linkish">Try again</button></span></p>`
+  : k === 'elsewhere' ? `<p class="form__err" style="margin: 0">${ic('warning')} <span>Dana changed this sheet a minute ago. <button type="button" class="linkish">See what changed</button></span></p>` : `<p class="save">${ic('good')} Saved at 21:14</p>`;
+
+/* ── Ossian Vale, Rogue 6 (Pathfinder 2e Remaster) ──────────────────────
+   Source values are what the sheet stores; everything else here is what the
+   definition computes from them, written out so the drawing can show the
+   derivation the way the PF2e sheet prints it. */
+const OSS = {
+  name: 'Ossian Vale', player: 'Priya', ancestry: 'Human', heritage: 'Versatile', background: 'Sailor', cls: 'Rogue (Thief)', level: 6, xp: 340, size: 'Medium',
+  hero: 2, mods: { str: 0, dex: 4, con: 2, int: 1, wis: 2, cha: 1 },
+  hp: { max: 68, cur: 51, temp: 0 }, dying: 0, wounded: 0,
+  prof: { armor: 1, perception: 2, fort: 2, ref: 3, will: 2, classdc: 1, martial: 1 },
+};
+const P = { 0: 0, 1: 8, 2: 10, 3: 12, 4: 14 };   /* rank bonus + level 6 */
+const SKILLS = [['Acrobatics', 'dex', 3, 'armor'], ['Arcana', 'int', 0], ['Athletics', 'str', 1, 'armor'], ['Crafting', 'int', 0], ['Deception', 'cha', 2], ['Diplomacy', 'cha', 1],
+  ['Intimidation', 'cha', 0], ['Lore: Sailing', 'int', 1], ['Lore: Tidewatch', 'int', 1], ['Medicine', 'wis', 1], ['Nature', 'wis', 0], ['Occultism', 'int', 0],
+  ['Performance', 'cha', 0], ['Religion', 'wis', 0], ['Society', 'int', 1], ['Stealth', 'dex', 3, 'armor'], ['Survival', 'wis', 1], ['Thievery', 'dex', 3, 'armor']];
+const skillTotal = ([n, a, r]) => OSS.mods[a] + P[r];
+const ABIL = [['Str', 'str'], ['Dex', 'dex'], ['Con', 'con'], ['Int', 'int'], ['Wis', 'wis'], ['Cha', 'cha']];
+
+function csHead(o) {
+  o = o || {};
+  return `<div class="cs__head"><span class="label">The wiki &middot; People &middot; ${esc(OSS.name)} &middot; Sheet</span></div>
+    <div class="cs__head"><h1 style="margin: 0">${esc(OSS.name)}</h1><p class="muted">${OSS.cls} &middot; ${OSS.ancestry} (${OSS.heritage}) &middot; ${OSS.background} &middot; Level ${OSS.level}, ${OSS.xp}/1,000 XP &middot; ${OSS.size} &middot; played by ${OSS.player}</p></div>
+    <div class="row-wrap" style="justify-content: space-between">${saveLine(o.save)}<span class="row-wrap">${o.edit ? b('Done editing', { primary: true }) : (o.mayEdit === false ? '' : b('Edit', { primary: true }))}${b('Open the page', { ghost: true })}${b('Export…', { ghost: true })}${isGM(o) ? b('Project to a block', { ghost: true }) : ''}</span></div>`;
+}
+function csStats(o) {
+  o = o || {};
+  const inp = (v, w) => o.edit ? `<input class="field field--sm" value="${v}" style="max-width: ${w || 4}rem">` : `<b>${v}</b>`;
+  const ac = 10 + OSS.mods.dex + P[OSS.prof.armor] + 1;
+  return `<div class="cs__grid">
+    <div class="csg" style="grid-column: 1 / -1"><h3>Attributes <span class="rem">a modifier each; boosts above +4 are partial</span></h3>
+      <div class="abil">${ABIL.map(([l, k]) => `<div><small>${l}</small>${o.edit ? `<input class="field field--sm" value="${sign(OSS.mods[k])}" style="max-width: 3.5rem; text-align: center">` : `<b>${sign(OSS.mods[k])}</b>`}</div>`).join('')}</div></div>
+    <div class="csg"><h3>Defenses</h3>
+      <div class="stat"><span>Armor Class</span><b>${ac}</b>${der(['10', 'Dex 4', 'Prof 8 (Trained, light)', 'Item 1'], ac)}</div>
+      <div class="stat"><span>Fortitude ${rank(OSS.prof.fort)}</span><b>${sign(OSS.mods.con + P[OSS.prof.fort])}</b>${der(['Con 2', 'Prof 10 (Expert)'], sign(12))}</div>
+      <div class="stat"><span>Reflex ${rank(OSS.prof.ref)}</span><b>${sign(OSS.mods.dex + P[OSS.prof.ref])}</b>${der(['Dex 4', 'Prof 12 (Master)'], sign(16))}</div>
+      <div class="stat"><span>Will ${rank(OSS.prof.will)}</span><b>${sign(OSS.mods.wis + P[OSS.prof.will])}</b>${der(['Wis 2', 'Prof 10 (Expert)'], sign(12))}</div>
+      <p class="rem" style="margin: 0">Armor: leather +1, Dex cap +4. Evasion: a Reflex success is a critical success.</p></div>
+    <div class="csg"><h3>Hit points</h3>
+      <div class="res"><b>${o.edit ? inp(OSS.hp.cur) : OSS.hp.cur}</b><span class="muted">/ ${OSS.hp.max}</span>${b('−', { ghost: true })}${b('+', { ghost: true })}<span class="rem">temp ${OSS.hp.temp}</span></div>
+      ${der(['Ancestry 8', '(Class 8 + Con 2) × 6'], 68)}
+      <div class="row-wrap"><span class="rem">Dying</span>${track(OSS.dying, 4)}<span class="rem">Wounded</span>${track(OSS.wounded, 3)}</div>
+      <div class="row-wrap"><span class="rem">Hero points</span>${track(OSS.hero, 3)}<span class="rem">1 at the start of each session; spend all to avoid death</span></div></div>
+    <div class="csg"><h3>Perception &amp; senses</h3>
+      <div class="stat"><span>Perception ${rank(OSS.prof.perception)}</span><b>+12</b>${der(['Wis 2', 'Prof 10 (Expert)'], '+12')}</div>
+      <p class="rem" style="margin: 0">Speed 25 feet &middot; Languages: Common, Littoral cant</p>
+      <div class="stat"><span>Class DC ${rank(OSS.prof.classdc)}</span><b>22</b>${der(['10', 'Dex 4', 'Prof 8'], 22)}</div></div>
+    <div class="csg" style="grid-column: 1 / -1"><h3>Skills <span class="rem">attribute + proficiency + item; armor penalty on the four marked</span></h3>
+      <ul class="skl" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr))">${SKILLS.map(s => `<li><span class="n">${esc(s[0])}${rank(s[2])}</span><span>${sign(skillTotal(s))}${s[3] ? ' <span class="rem">a</span>' : ''}</span></li>`).join('')}</ul></div>
+    <div class="csg" style="grid-column: 1 / -1"><h3>Strikes <span class="rem">from the inventory; the sheet does the arithmetic</span></h3>
+      <table class="rows"><thead><tr><th>Weapon</th><th>Attack</th><th>Damage</th><th>Traits</th><th>From</th></tr></thead><tbody>
+        <tr><td><b>+1 striking rapier</b></td><td>+13 <span class="der">Dex 4 + Prof 8 + Item 1</span></td><td>2d6+4 P <span class="rem">deadly d8; Thief: Dex to damage</span></td><td>deadly d8, disarm, finesse</td><td class="from">Player Core &middot; runes added S11</td></tr>
+        <tr><td>Dagger</td><td>+12</td><td>1d4+4 P/S</td><td>agile, finesse, thrown 10 ft, versatile S</td><td class="from">Player Core</td></tr>
+        <tr><td>Shortbow</td><td>+12 <span class="der">Dex 4 + Prof 8</span></td><td>1d6 P <span class="rem">deadly d10, range 60</span></td><td>deadly d10</td><td class="from">Player Core</td></tr></tbody></table>
+      <p class="rem" style="margin: 0">Sneak Attack 2d6 when the target is off-guard. Rolling from here is phase 2 (D85).</p></div>
+  </div>`;
+}
+function csAbilities(o) {
+  o = o || {};
+  return `<div class="cs__grid">
+    <div class="csg"><h3>Feats <span class="rem">by level</span></h3>
+      <table class="rows"><tbody>
+        <tr><td>1</td><td>Natural Ambition <span class="rem">ancestry</span> &middot; Nimble Dodge <span class="rem">class</span> &middot; Underwater Marauder <span class="rem">background skill</span></td></tr>
+        <tr><td>2</td><td>Quick Draw <span class="rem">class</span> &middot; Cat Fall <span class="rem">skill</span></td></tr>
+        <tr><td>3</td><td>Toughness <span class="rem">general</span></td></tr>
+        <tr><td>4</td><td>Gang Up <span class="rem">class</span> &middot; Quick Jump <span class="rem">skill</span></td></tr>
+        <tr><td>5</td><td>Cooperative Nature <span class="rem">ancestry</span> &middot; <span class="rem">boosts: Dex, Con, Wis, Cha</span></td></tr>
+        <tr><td>6</td><td>Skirmish Strike <span class="rem">class</span> &middot; Wall Jump <span class="rem">skill</span></td></tr></tbody></table>
+      <p class="rem" style="margin: 0">Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks, Evasion. Each opens its pack entry.</p></div>
+    <div class="csg"><h3>Inventory <span class="rem">Bulk 4.6 &middot; encumbered at 5, max 10</span></h3>
+      <table class="rows"><thead><tr><th>Item</th><th>Qty</th><th>Where</th><th>Bulk</th></tr></thead><tbody>
+        <tr><td><b>+1 striking rapier</b></td><td>1</td><td>held</td><td>1</td></tr>
+        <tr><td>Shortbow</td><td>1</td><td>held</td><td>1</td></tr>
+        <tr><td>Dagger</td><td>1</td><td>held</td><td>L</td></tr>
+        <tr><td>Leather armor +1</td><td>1</td><td>worn &middot; invested</td><td>1</td></tr>
+        <tr><td>Thieves&rsquo; toolkit</td><td>1</td><td>worn</td><td>L</td></tr>
+        <tr><td>Healing potion (minor)</td><td>2</td><td>consumable</td><td>L</td></tr>
+        <tr><td>Arrows</td><td>50</td><td>consumable</td><td>L</td></tr>
+        <tr><td>Rope (50 ft)</td><td>1</td><td>stowed</td><td>1</td></tr></tbody></table>
+      <div class="row-wrap"><span class="rem">Wealth 34 gp, 12 sp &middot; invested 1 of 10</span>${o.edit ? b(`${ic('add')} Add from the loaded content`, { ghost: true }) : ''}</div></div>
+  </div>`;
+}
+function csNotes(o) {
+  o = o || {};
+  return `<div class="cs__grid">
+    <div class="csg"><h3>From the page <span class="rem">written once, on the page</span></h3>
+      <p style="margin: 0"><b>Appearance.</b> Salt-cracked hands, a rope burn across one palm he will not explain, a coat two sizes too big.</p>
+      <p style="margin: 0"><b>Backstory.</b> Signed onto the <i>Amberwake</i> at fourteen; jumped ship at Kettlebridge with the ledger that started all this&hellip;</p>
+      <div class="row-wrap"><span class="rem">These are the page&rsquo;s own sections.</span>${b('Edit on the page', { ghost: true })}</div></div>
+    <div class="csg"><h3>Personality</h3>
+      <p style="margin: 0"><b>Edicts.</b> Pay debts in kind. <b>Anathema.</b> Leave a shipmate behind.</p>
+      <p style="margin: 0"><b>Likes.</b> High places. <b>Dislikes.</b> Company paper.</p></div>
+    <div class="csg"><h3>Campaign notes <span class="row-wrap">${T.audPill({ k: 'party' })}</span></h3>
+      <p style="margin: 0">Allies: Wren, the Tidewatch clerk. Organizations: none, on paper.</p></div>
+    <div class="csg csg--gm"><h3>Just Priya and the GM <span class="row-wrap">${minePill()}</span></h3>
+      <p style="margin: 0">Owes the Survey Office 30 gp from the Kettlebridge job. Bastian does not know.</p>
+      <p class="rem" style="margin: 0">A field a player keeps to themselves and the GM: it wears the GM colour everywhere, as lane 6a decided.</p></div>
+  </div>`;
+}
+const csPages = active => `<ul class="wiz">${[['stats', 'Statistics'], ['abilities', 'Abilities & inventory'], ['notes', 'Notes & actions'], ['spells', 'Spells']].map(([k, l]) => `<li class="${k === active ? 'is-on' : ''}">${l}</li>`).join('')}</ul>`;
+function sheetDoc(o) {
+  o = o || {};
+  const page = o.page || 'stats';
+  const body = page === 'abilities' ? csAbilities(o) : page === 'notes' ? csNotes(o) : csStats(o);
+  return `<div class="doc cs">${csHead(o)}${o.banner || ''}${csPages(page)}${body}
+    <p class="rem" style="margin: 0">Reminders: Untrained +0 &middot; Trained 2 + level &middot; Expert 4 + level &middot; Master 6 + level &middot; Legendary 8 + level. Pathfinder Player Core, under the ORC licence.</p></div>`;
+}
+const sheetFrame = (st, o) => appPage(Object.assign({ active: 'w-People', parts: ['People', OSS.name, 'Sheet'], where: `${OSS.name} · Sheet`,
+  sub: [['stats', 'Statistics'], ['abilities', 'Abilities & inventory'], ['notes', 'Notes & actions'], ['spells', 'Spells']], subActive: (o && o.page) || 'stats', subHead: `${OSS.name} · Sheet` }, st), sheetDoc(Object.assign({}, st, o)));
+
+/* ── A second definition: D&D 5e, scores and modifiers ─────────────────── */
+function fiveE() {
+  const sc = [['Str', 16, 3, true], ['Dex', 13, 1], ['Con', 14, 2, true], ['Int', 10, 0], ['Wis', 12, 1], ['Cha', 8, -1]];
+  return `<div class="doc cs"><div class="cs__head"><span class="label">Hollow &amp; Ash &middot; The wiki &middot; People &middot; Tam Ridley &middot; Sheet</span></div>
+    <div class="cs__head"><h1 style="margin: 0">Tam Ridley</h1><p class="muted">Fighter 3 (Champion) &middot; Human &middot; Soldier &middot; Level 3, 900/2,700 XP</p></div>
+    <div class="cs__grid">
+      <div class="csg" style="grid-column: 1 / -1"><h3>Abilities <span class="rem">a score each; the modifier is ⌊(score − 10) / 2⌋</span></h3>
+        <div class="abil">${sc.map(([l, s, m, p]) => `<div><small>${l}</small><b>${sign(m)}</b><span class="sc">${s}</span><small>save ${sign(p ? m + 2 : m)}${p ? ' ●' : ''}</small></div>`).join('')}</div></div>
+      <div class="csg"><h3>Combat</h3><div class="stat"><span>Armor Class</span><b>18</b>${der(['Chain mail 16', 'Shield 2'], 18)}</div>
+        <div class="stat"><span>Hit points</span><div class="res"><b>24</b><span class="muted">/ 31</span>${b('−', { ghost: true })}${b('+', { ghost: true })}</div>${der(['10', '2 × (d10 → 6, 5)', 'Con 2 × 3'], 31)}</div>
+        <div class="row-wrap"><span class="rem">Hit dice</span><span>2 of 3 left (d10)</span><span class="rem">Death saves</span>${track(0, 3)}</div>
+        <div class="row-wrap"><span class="rem">Proficiency bonus</span><b>+2</b><span class="der">2 + ⌊(3 − 1) / 4⌋</span></div></div>
+      <div class="csg"><h3>Skills</h3><ul class="skl"><li><span class="n">Athletics ●</span><span>+5</span></li><li><span class="n">Intimidation ●</span><span>+1</span></li><li><span class="n">Perception</span><span>+1 <span class="rem">passive 11</span></span></li><li><span class="n">Survival ●</span><span>+3</span></li></ul></div>
+    </div></div>`;
+}
+
+/* ── The picker: from the loaded content (D79) ─────────────────────────── */
+function picker(o) {
+  o = o || {};
+  const res = [['Longsword', 'Weapon · Player Core', true], ['Longspear', 'Weapon · Player Core'], ['Longbow', 'Weapon · Player Core'], ['Long-Range Shot', 'Feat · Player Core'], ['Longstrider', 'Spell · Player Core']];
+  return modal('Add to the sheet', `<div class="form__row"><label class="form__lab" for="pk">Search the loaded content</label><input class="field" id="pk" value="long"></div>
+    <div class="picker"><ul class="list">${res.map(([n, k, on]) => `<li class="${on ? 'is-on' : ''}"><span>${n}</span><span class="k">${k}</span></li>`).join('')}</ul>
+      <div class="card"><h4>Longsword <span class="chip">Weapon</span></h4><dl class="kv"><dt>Damage</dt><dd>1d8 slashing</dd><dt>Traits</dt><dd>versatile P</dd><dt>Category</dt><dd>martial · sword</dd><dt>Bulk</dt><dd>1</dd><dt>Price</dt><dd>1 gp</dd><dt>From</dt><dd>Pathfinder Player Core, ORC</dd></dl>
+        <p class="rem" style="margin: 0">A common one-handed blade. Its traits and damage come with it onto the sheet; the sheet adds the attack and damage arithmetic.</p></div></div>
+    <div class="form__two" style="margin-top: var(--sp-3)"><div class="form__row"><label class="form__lab" for="pq">Quantity</label><input class="field" id="pq" value="1" style="max-width: 5rem"></div>
+      <div class="form__row"><label class="form__lab" for="pw">Where</label><select class="field" id="pw"><option>Held</option><option>Worn</option><option>Stowed</option></select></div></div>`,
+    b('Cancel') + b('Add the longsword', { primary: true }));
+}
+const rowGone = () => docBed(`<h2 style="margin-top: 0">Inventory</h2><table class="rows"><thead><tr><th>Item</th><th>Qty</th><th>Where</th><th>Bulk</th><th>From</th></tr></thead><tbody>
+  <tr><td><b>+1 striking rapier</b></td><td>1</td><td>held</td><td>1</td><td class="from">Player Core</td></tr>
+  <tr class="gone"><td><b>Sword of the Company</b> <span class="chip chip--warn">${ic('warning')} no longer in the loaded content</span></td><td>1</td><td>stowed</td><td>1</td><td class="from">Tidal Press pack, removed 14 Sep</td></tr></tbody></table>
+  <p class="rem" style="margin: 0">The pack was removed under a rightsholder notice. The row keeps its name and its last numbers, and the sheet says so; nothing on the sheet depends on a pack staying loaded (D79).</p>`);
+const spellsDoc = () => docBed(`<span class="label">Wren Halloway &middot; Sheet &middot; Spells</span><h2 style="margin-top: 0">Spells <span class="rem">Primal &middot; prepared &middot; DC 22 &middot; attack +12</span></h2>
+  <div class="cs__grid cs__grid--3">
+    ${[[3, 2, [['Lightning Bolt', true], ['Heal', false]]], [2, 3, [['Water Breathing', false], ['Entangling Flora', false], ['Heal', true]]], [1, 3, [['Heal', false], ['Pest Form', false], ['Runic Weapon', false]]]].map(([r, n, sp]) => `<div class="csg"><h3>Rank ${r} <span class="rem">${sp.filter(s => !s[1]).length} of ${n} slots left</span></h3>
+      <ul class="skl">${sp.map(([s, x]) => `<li><span class="n">${s}</span><span>${x ? '<span class="rem">expended</span>' : b('Cast', { ghost: true })}</span></li>`).join('')}</ul></div>`).join('')}
+    <div class="csg"><h3>Cantrips <span class="rem">rank 3</span></h3><ul class="skl"><li><span class="n">Electric Arc</span></li><li><span class="n">Guidance</span></li><li><span class="n">Stabilize</span></li></ul></div>
+    <div class="csg"><h3>Focus <span class="rem">Refocus: 10 minutes for 1</span></h3><div class="res"><b>1</b><span class="muted">/ 2</span>${b('−', { ghost: true })}${b('+', { ghost: true })}</div><ul class="skl"><li><span class="n">Tempest Surge</span><span class="rem">rank 3</span></li></ul></div>
+  </div>
+  <p class="rem" style="margin: 0">The page appears only for a caster (<code>when: has(class.spellcasting)</code>); slots are resources that reset on a daily rest; each spell is a pack entry with its own card.</p>`);
+const conditionsDoc = () => docBed(`<h2 style="margin-top: 0">Conditions</h2>
+  <div class="row-wrap"><span class="chip chip--warn">Frightened 1 <button type="button" class="linkish">−</button></span><span class="chip">Off-guard <span class="rem">until the start of your turn</span></span>${b(`${ic('add')} Add a condition`, { ghost: true })}</div>
+  <p class="rem" style="margin: var(--sp-2) 0 0">A condition is a pack entry with modifiers. Frightened 1 is <code>checks.* −1 status</code>, so every check now shows it:</p>
+  <div class="stat" style="margin-top: var(--sp-2)"><span>Reflex</span><b>+15</b>${der(['Dex 4', 'Prof 12', '<span class="bad">Frightened −1 status</span>'], '+15')}</div>
+  <p class="rem" style="margin: 0">Off-guard has no number of its own: it lowers AC by 2 as a circumstance penalty, and the AC line shows that too.</p>`);
+
+/* ── Start a character (D78) ───────────────────────────────────────────── */
+const STEPS = ['Concept', 'Ancestry', 'Background', 'Class', 'Attributes', 'Skills', 'Equipment', 'Details'];
+const steps = on => `<ol class="wiz">${STEPS.map((s, i) => `<li class="${i === on ? 'is-on' : i < on ? 'is-done' : ''}">${s}</li>`).join('')}</ol>`;
+function boostsStep() {
+  const rows = [['Ancestry: Human', [1, 0, 0, 1, 0, 0]], ['Background: Sailor', [1, 0, 0, 0, 0, 1]], ['Class: Rogue', [0, 1, 0, 0, 0, 0]], ['Four free', [0, 1, 1, 0, 1, 0]]];
+  const tot = [0, 0, 0, 0, 0, 0]; rows.forEach(r => r[1].forEach((v, i) => tot[i] += v));
+  return docBed(`<span class="label">Members &amp; characters &middot; New character</span><h2 style="margin-top: 0">Attributes</h2>${steps(4)}
+    <p class="muted" style="margin-top: var(--sp-3)">Every attribute starts at +0. Each source gives boosts; a boost is +1, and none may pass +4 at level 1. One free boost is left to place.</p>
+    <div class="boost"><span></span>${ABIL.map(([l]) => `<span class="h">${l}</span>`).join('')}
+      ${rows.map(([src, bs]) => `<span class="src">${src}</span>${bs.map(v => `<span class="b"><i class="${v ? 'on' : ''}"></i></span>`).join('')}`).join('')}
+      <span class="src"><b>Modifier</b></span>${tot.map(v => `<span class="tot">${sign(v)}</span>`).join('')}</div>
+    <p class="form__hint">Sailor gives Strength or Dexterity, then a free boost. The Rogue&rsquo;s key attribute is Dexterity. Nothing is rolled in Pathfinder 2e.</p>
+    <div class="row-wrap">${b('Back')}${b('Next: skills', { primary: true, disabled: true })}<span class="rem">Place the last free boost first.</span></div>`);
+}
+function abilities5e(k) {
+  const head = `<span class="label">Hollow &amp; Ash &middot; New character</span><h2 style="margin-top: 0">Ability scores</h2>
+    <ol class="wiz">${['Class', 'Origin', 'Ability scores', 'Alignment', 'Details'].map((s, i) => `<li class="${i === 2 ? 'is-on' : i < 2 ? 'is-done' : ''}">${s}</li>`).join('')}</ol>
+    <div class="row-wrap pick" style="margin: var(--sp-3) 0"><button type="button" class="btn btn--sm" aria-pressed="${k === 'array'}">Standard array</button><button type="button" class="btn btn--sm" aria-pressed="${k === 'buy'}">Point buy</button><button type="button" class="btn btn--sm" aria-pressed="${k === 'roll'}">Roll 4d6, drop the lowest</button></div>`;
+  if (k === 'buy') return docBed(`${head}<p class="muted" style="margin-top: 0">27 points. A score costs its row; none below 8 or above 15 before the background&rsquo;s +2/+1.</p>
+    <table class="rows pbuy"><thead><tr><th></th>${ABIL.map(([l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>
+      <tr><td>Score</td>${[15, 14, 13, 8, 12, 10].map(v => `<td><input class="field field--sm" value="${v}" style="max-width: 3.5rem; text-align: center"></td>`).join('')}</tr>
+      <tr><td>Cost</td>${[9, 7, 5, 0, 4, 2].map(v => `<td>${v}</td>`).join('')}</tr></tbody></table>
+    <p class="form__hint"><b>27 of 27 spent.</b> Background: Soldier adds +2 Str, +1 Con.</p>
+    <div class="row-wrap">${b('Back')}${b('Next: alignment', { primary: true })}</div>`);
+  if (k === 'roll') return docBed(`${head}<p class="muted" style="margin-top: 0">Six rolls, each four d6 keeping the best three. The dice are kept with the sheet. One roll each: the method allows no re-roll.</p>
+    <table class="rows"><thead><tr><th>Roll</th><th>Dice</th><th>Total</th><th>Assign to</th></tr></thead><tbody>
+      ${[[[6, 4, 4, 1], 14, 'Str'], [[5, 3, 3, 2], 11, 'Dex'], [[6, 6, 2, 2], 14, 'Con'], [[4, 3, 2, 1], 9, 'Int'], [[5, 5, 4, 3], 14, 'Wis'], [[3, 3, 3, 1], 9, '—']].map(([d, t, a], i) => `<tr><td>${i + 1}</td><td>${dice(d, 3)}</td><td><b>${t}</b></td><td>${a === '—' ? `<select class="field field--sm"><option>Choose…</option><option>Cha</option></select>` : a}</td></tr>`).join('')}</tbody></table>
+    <div class="row-wrap">${b('Back')}${b('Next: alignment', { primary: true, disabled: true })}<span class="rem">Assign the last roll first.</span></div>`);
+  return docBed(`${head}<p class="muted" style="margin-top: 0">Drag a number to an ability, or tap both.</p>
+    <div class="pool">${[15, 14, 13].map(v => `<span class="chip">${v}</span>`).join('')}<span class="rem">left to place</span></div>
+    <div class="slots" style="margin-top: var(--sp-3)">${[['Str', 12], ['Dex', 10], ['Con', 8], ['Int', null], ['Wis', null], ['Cha', null]].map(([l, v]) => `<div class="slot ${v ? 'is-set' : ''}"><b>${v || '·'}</b><small>${l}</small></div>`).join('')}</div>
+    <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back')}${b('Next: alignment', { primary: true, disabled: true })}</div>`);
+}
+const hpRoll = () => docBed(`<h2 style="margin-top: 0">Level 4 <span class="rem">Tam reached it after Session 8</span></h2>
+  <p class="muted" style="margin-top: 0">Hit points for the new level: roll the Fighter&rsquo;s d10, or take the fixed 6. Constitution adds 2 either way.</p>
+  <div class="row-wrap"><span class="slot is-set"><b>${dice([7])} 7</b><small>rolled</small></span><span class="rem">or</span>${b('Take 6', { ghost: true })}</div>
+  <p class="form__hint">Rolled: +9 HP. Max HP 31 &rarr; 40. The die is kept with the sheet, as every roll is.</p>
+  <div class="row-wrap">${b('Keep the roll', { primary: true })}</div>`);
+
+/* ── The block (D75): Odile Marsh, in the system's own order ───────────── */
+function blockDoc(o) {
+  o = o || {};
+  const legend = `<div class="legend"><span><i style="background: var(--gm)"></i>GM only until shown</span><span>${ic('good')} the party may see</span></div>`;
+  return `<div class="doc"><span class="label">The wiki &middot; People &middot; Odile Marsh</span><h1 style="margin: 0">Odile Marsh</h1>
+    <p class="doc__lead">Tidewatch surveyor, third grade. Not to be crossed twice.</p>
+    <div class="row-wrap" style="margin: var(--sp-2) 0 var(--sp-3)">${b('Show the table…', { primary: true })}${b('Edit the block', { ghost: true })}${b('Put on the shelf', { ghost: true })}${b('Export…', { ghost: true })}<span class="rem">Block: Pathfinder 2e creature, definition v1</span></div>
+    ${legend}
+    <div style="margin-top: var(--sp-2)">${W.statBlock('odile-marsh', wo(GM))}</div>
+    <p class="rem" style="margin: var(--sp-2) 0 0">Drawn in Monster Core&rsquo;s order: name and level, traits, Perception, languages, skills, attributes, items, defensive abilities, AC and saves, HP, speed, strikes, spells, offensive abilities. The projection the page, the search index and the bot read is this block, computed from the stored values.</p></div>`;
+}
+const revealModal = () => modal('Show Odile Marsh to the table', `<p style="margin: 0 0 var(--sp-2)">What the party will see on their side of the card. Everything else stays yours.</p>
+  <div class="reveal">${[['Name, level and traits', true], ['Perception and senses', true], ['Languages', true], ['Skills', false], ['Attributes', false], ['AC, saves and HP', false], ['Strikes: names only', true], ['Strikes: attack and damage', false], ['Abilities: Take Your Name', false], ['GM notes', false, true]].map(([l, on, gm]) => `<label class="${gm ? 'gm' : ''}"><input type="checkbox"${on ? ' checked' : ''}${gm ? ' disabled' : ''}> ${l}${gm ? ' <span class="rem">never</span>' : ''}</label>`).join('')}</div>
+  <p class="form__hint" style="margin-top: var(--sp-3)">Where: the players&rsquo; table view, and Discord (the campaign has a channel). A target appears only when it can work (D36).</p>`,
+  b('Cancel') + b('Show it', { primary: true }));
+const projectModal = () => modal('Make a block from Ossian Vale', `<p style="margin: 0">A creature block in Monster Core&rsquo;s order, computed from his sheet as it is now: level 6, AC 23, HP 68, the strikes with their numbers, Sneak Attack and Nimble Dodge as abilities. It is a copy: changing the sheet later does not change the block.</p>
+  <p class="form__hint" style="margin-top: var(--sp-2)">Useful for a former player character who becomes the GM&rsquo;s, or for a statted-out ally.</p>`, b('Cancel') + b('Make the block', { primary: true }));
+
+/* ── At the table (D84) ────────────────────────────────────────────────── */
+const tableCard = () => `<div class="tcard"><div class="spread"><b>Odile Marsh</b><span class="chip qbw-chip--gm">GM side</span></div>
+  ${W.statBlock('odile-marsh', wo(GM, { compact: true }))}
+  <div class="row-wrap"><span class="rem">HP</span><div class="res"><b>44</b><span class="muted">/ 58</span>${b('−5', { ghost: true })}${b('−1', { ghost: true })}${b('+', { ghost: true })}</div></div>
+  <div class="row-wrap"><span class="chip chip--warn">Frightened 1</span>${b(`${ic('add')} Condition`, { ghost: true })}</div>
+  <div class="row-wrap seam"><span class="rem">Rolls</span>${b('Survey rod +12')}${b('Fort +9')}${b('Will +13')}<span class="rem">phase 2: the buttons come with the table lane</span></div>
+  <div class="row-wrap">${b('Spotlight', { primary: true })}${b('Show the table…')}${b('Add to the shelf', { ghost: true })}</div></div>`;
+const findPreview = () => docBed(`<div class="pal" role="dialog" aria-label="Find" style="max-width: 100%"><div class="form__row"><input class="field" value="odile" aria-label="Find"></div>
+  <p class="rem" style="margin: 0 0 var(--sp-2)">Tonight&rsquo;s cards &middot; <b>The wiki</b> &middot; The rules</p>
+  <div class="picker"><ul class="list"><li class="is-on"><span>Odile Marsh</span><span class="k">NPC · has a block</span></li><li><span>The Survey Office</span><span class="k">Group</span></li><li><span>Odile&rsquo;s warrant</span><span class="k">Handout</span></li></ul>${tableCard()}</div></div>`);
+const playerSide = () => `<div class="tcard"><div class="spread"><b>Odile Marsh</b><span class="chip">Player side</span></div>
+  <p class="rem" style="margin: 0">Unique &middot; Medium &middot; Human, Humanoid &middot; Creature 4</p>
+  <p style="margin: 0"><b>Perception</b> +11 &middot; <b>Languages</b> Common, Littoral cant</p>
+  <p style="margin: 0"><b>Strikes</b> Survey rod, Hand crossbow</p>
+  <p class="rem" style="margin: 0">What Dana ticked in Show the table. Nothing else is here.</p></div>`;
+
+/* ── The states (D83, D76, D77) ────────────────────────────────────────── */
+const olderVersion = () => docBed(warn('Saved against version 1 of the Pathfinder 2e sheet', 'The Player Core pack is on version 2, which adds Resistances and renames Class DC to Class DC (Rogue). Nothing is lost: the sheet reads as it is until you update it.', b('Update to version 2', { primary: true }) + b('What changes', { ghost: true })) + `<p class="rem" style="margin: var(--sp-2) 0 0">Migrations are offered, never forced (D83). Definitions are deprecated, never deleted, so a sheet on version 1 always reads.</p>`);
+const otherSystem = () => docBed(warn('These stats are for D&amp;D 5e', 'The campaign plays Pathfinder 2e. Convert them into a Pathfinder 2e sheet — a draft for you to check, made by the summariser from what is here — or keep them as they are, read-only.', b('Convert them', { primary: true }) + b('Keep as they are', { ghost: true })) + `<p class="rem" style="margin: var(--sp-2) 0 0">Conversion between systems is real now (D5, amended): it lands as a draft in Suggested wiki updates, with each field&rsquo;s confidence.</p>`);
+const genericSheet = () => `<div class="doc cs"><div class="cs__head"><span class="label">The Salt Crown &middot; The wiki &middot; People &middot; Vasko &middot; Sheet</span></div>
+  <div class="cs__head"><h1 style="margin: 0">Vasko</h1><p class="muted">Mothership (1e) &middot; no sheet definition loaded &middot; the generic sheet</p></div>
+  <div class="cs__grid">
+    <div class="csg"><h3>Attributes <span class="rem">any rows you like</span></h3><table class="rows"><tbody>${[['Strength', 41], ['Speed', 38], ['Intellect', 55], ['Combat', 30]].map(([l, v]) => `<tr><td>${l}</td><td><input class="field field--sm" value="${v}"></td></tr>`).join('')}<tr><td colspan="2">${b(`${ic('add')} Add a row`, { ghost: true })}</td></tr></tbody></table></div>
+    <div class="csg"><h3>Resources</h3><table class="rows"><tbody>${[['Health', 18, 20], ['Stress', 4, 20], ['Wounds', 0, 2]].map(([l, c, m]) => `<tr><td>${l}</td><td><input class="field field--sm" value="${c}"> / <input class="field field--sm" value="${m}"></td></tr>`).join('')}</tbody></table></div>
+    <div class="csg"><h3>Saves &amp; skills <span class="rem">as tags and rows</span></h3><p style="margin: 0">Sanity 30 &middot; Fear 45 &middot; Body 40</p><p class="rem" style="margin: 0">Skills: Zero-G, Mechanical Repair, Military Training</p></div>
+    <div class="csg"><h3>Inventory</h3><table class="rows"><tbody><tr><td>Vaccsuit</td><td>1</td></tr><tr><td>Rigging gun</td><td>1</td></tr></tbody></table></div>
+    <div class="csg"><h3>Rolls <span class="rem">free formulas</span></h3><p style="margin: 0"><code>d100 ≤ Intellect</code> &middot; <code>1d10 + Combat/10</code></p></div>
+  </div>
+  <p class="rem" style="margin: 0">No computed fields, no modifiers: a place to keep the numbers. When a pack for the system is loaded, its <code>imports.generic</code> map promotes this sheet.</p></div>`;
+const noSheetKind = () => docBed(`<span class="label">The wiki &middot; Places &middot; Kettlebridge (town)</span><h2 style="margin-top: 0">Kettlebridge (town)</h2><p class="muted" style="margin: 0">A settlement has no sheet: a person or a creature does. The numbers a place has &mdash; population, the sea wall&rsquo;s Hardness &mdash; are facts in the margin.</p>`);
+const mayNotEdit = () => docBed(quiet('Tomás&rsquo;s sheet', 'You can read what the party sees. Bastian&rsquo;s player and the GM change it.', null, 'lock') + `<div class="cs__grid" style="margin-top: var(--sp-3)"><div class="csg"><h3>Defenses</h3><div class="stat"><span>Armor Class</span><b>25</b></div><div class="stat"><span>Fortitude</span><b>+15</b></div></div><div class="csg"><h3>Hit points</h3><div class="res"><b>72</b><span class="muted">/ 96</span></div></div></div>`);
+const lockedField = () => docBed(`<div class="csg"><h3>Level &amp; XP <span class="chip">${ic('lock')} locked by the GM</span></h3><div class="stat"><span>Level</span><b>6</b></div><div class="stat"><span>XP</span><b>340 / 1,000</b></div><p class="rem" style="margin: 0">Dana awards XP after each session; Priya sees it and cannot change it. Anything else on the sheet is hers.</p></div>`);
+const foundryImport = () => modal('Import from Foundry', `<div class="drop"><span>ossian-vale.json</span><span class="faint">Ossian Vale &middot; character &middot; pf2e 6.9</span></div>
+  <p style="margin: var(--sp-2) 0 0"><b>Read:</b> 61 fields and 14 items through the Player Core pack&rsquo;s map. <b>Not mapped, and why:</b></p>
+  <ul class="vr"><li class="warn">${ic('warning')} <code>details.privateNotes</code> &mdash; kept on the page as GM notes, not on the sheet.</li><li class="warn">${ic('warning')} <code>flags.pf2e</code> &mdash; Foundry&rsquo;s own; ignored.</li><li class="ok">${ic('good')} <code>items[]</code>: 3 weapons, 1 armor, 9 gear, 1 feat not in the loaded content (kept by name).</li></ul>
+  <p class="form__hint">This actor was imported before (14 Sep): importing again updates the sheet rather than making a second one.</p>`, b('Cancel') + b('Import, updating the sheet', { primary: true }));
+const exportMenu = () => docBed(`<div class="menu" role="menu" style="max-width: 22rem"><ul class="menu__list"><li><button type="button" role="menuitem">Quest Board JSON&nbsp;<span class="rem">everything, with provenance</span></button></li><li><button type="button" role="menuitem">Foundry actor&nbsp;<span class="rem">pf2e, through the pack&rsquo;s map</span></button></li><li><button type="button" role="menuitem">Print the sheet</button></li></ul></div>`);
+const pathbuilder = () => modal('Import from Pathbuilder', `<div class="form__row"><label class="form__lab" for="pb">Paste the export</label><textarea class="field" id="pb" rows="3">{"success":true,"build":{"name":"Ossian Vale","class":"Rogue","level":6,…</textarea></div>
+  <p style="margin: 0"><b>Pathbuilder 2e: Ossian Vale, Rogue 6.</b> 23 fields matched; feats, lores and equipment come as entries where the loaded content has them. Pathbuilder&rsquo;s format is undocumented, so this is an importer only: the sheet is Quest Board&rsquo;s afterwards.</p>`, b('Cancel') + b('Import', { primary: true }));
+
+/* ── Packs and the definition (D76) ────────────────────────────────────── */
+const packCard = () => docBed(`<span class="label">Admin &middot; Content packs</span><h2 style="margin-top: 0">Pathfinder Player Core <span class="chip">first-party</span><span class="chip chip--on">ORC</span></h2>
+  <dl class="def"><dt>Sheet definitions</dt><dd>character v2 (active; v1 deprecated, 2 sheets still on it) &middot; creature v1 (active, 14 blocks)</dd><dt>Content</dt><dd>1,204 entries: spells, items, feats, conditions, actions, classes, backgrounds</dd><dt>Fixtures</dt><dd>${ic('good')} 6 sample characters evaluate to their expected values</dd></dl>
+  <div class="row-wrap">${b('The definitions', { ghost: true })}${b('Sheets on version 1', { ghost: true })}${b('Disable', { ghost: true })}</div>`);
+const validator = () => docBed(`<span class="label">Admin &middot; Content packs &middot; Upload</span><h2 style="margin-top: 0">mothership-1e.qbpack</h2>
+  <p class="muted" style="margin-top: 0">A community pack for Mothership, with a character definition. Checked before anything is activated:</p>
+  <ul class="vr"><li class="ok">${ic('good')} manifest, licence (CC BY 4.0), 312 entries</li><li class="ok">${ic('good')} <code>sheets/character.json</code> is well-formed; 41 fields, 6 computed, 2 generators, 1 block view</li><li class="ok">${ic('good')} every <code>@path</code> and <code>ref</code> resolves; no cycles; no dice in computed fields</li>
+    <li class="bad">${ic('warning')} <b>1 error:</b> <code>stress.max_expr</code> refers to <code>@saves.fear</code>, which does not exist (did you mean <code>@saves.fear.value</code>?)</li>
+    <li class="warn">${ic('warning')} 3 warnings: <code>reminders</code> is empty; no <code>imports.generic</code> map, so generic sheets will not promote; the block view has no <code>heading</code></li>
+    <li class="warn">${ic('warning')} fixtures: 2 of 3 pass; <code>fixtures/android.json</code> expects <code>wounds.max</code> 3, got 2</li></ul>
+  <div class="row-wrap">${b('Fix and upload again', { primary: true })}${b('Activate anyway (content only)', { ghost: true })}</div>`);
+const defExcerpt = () => `<pre class="code">"fields": {
+  "abilities.dex.mod": { "type": "modifier", "min": -5, "max": 7, "label": "Dexterity",
+                         "generator": "boosts" },
+  "ac": { "type": "computed", "label": "Armor Class",
+          "expr": "10 + min(@abilities.dex.mod, @armor.dex_cap) + rank(@prof.armor) + @armor.item",
+          "derivation": ["10", "Dex", "Prof", "Item"], "stack": "bonus", "overridable": true },
+  "hp": { "type": "resource", "max_expr": "@ancestry.hp + (@class.hp + @abilities.con.mod) * @level",
+          "reset": "never" },
+  "dying": { "type": "track", "size": 4 },
+  "inventory": { "type": "entries", "kinds": ["item"], "group": "Inventory" },
+  "backstory": { "type": "richtext", "wiki_section": "Backstory" }
+},
+"generators": { "abilities.*.mod": { "methods": [ { "kind": "boosts",
+                  "steps": ["ancestry", "background", "class", "free"], "free": 4, "cap": 4 } ] } },
+"modifiers": [ { "target": "checks.*", "mode": "add", "value": "-@conditions.frightened.value",
+                 "when": "@conditions.frightened.value > 0", "stack": "status" } ],
+"views": { "block": [ { "type": "heading", "field": "name", "level": "@level" },
+                      { "type": "traits", "fields": ["rarity", "size", "traits"] },
+                      { "type": "inline", "blocks": [ { "property": "perception" }, { "property": "senses" } ] },
+                      { "type": "inline", "blocks": [ { "property": "ac" }, { "saves": true }, { "property": "hp" } ] } ] }</pre>`;
+
+/* ── Seams: Prep and the rules ─────────────────────────────────────────── */
+const instantNpc = () => docBed(`<span class="label">Prep &middot; Improv &middot; Instant NPC</span><div class="card"><h4>Merrow Tallis <span class="rem">she/her</span></h4><p style="margin: 0"><b>Occupation</b> harbour pilot. <b>Wants</b> the Company off her dock. <b>Secret</b> she sank the last inspector&rsquo;s skiff. <b>Voice</b> clipped, drops articles.</p>
+  <div class="row-wrap">${b('Save as a page, with a block', { primary: true })}${b('Save as a page', { ghost: true })}${b('Add to the shelf', { ghost: true })}${b('Conjure another', { ghost: true })}</div>
+  <p class="rem" style="margin: 0">&ldquo;With a block&rdquo; drafts a Pathfinder 2e creature block for her, level 3, from the summariser, and lands it as a draft to check.</p></div>`);
+const ruleResult = () => docBed(`<span class="label">The wiki &middot; Rules &amp; bestiary</span><div class="card"><h4>Longsword <span class="chip">Weapon</span></h4><dl class="kv"><dt>Damage</dt><dd>1d8 slashing</dd><dt>Traits</dt><dd>versatile P</dd><dt>From</dt><dd>Player Core &middot; ORC</dd></dl>
+  <div class="row-wrap">${b('Add to a sheet ▾', { primary: true })}${b('Make it ours', { ghost: true })}${b('Add to the shelf', { ghost: true })}</div>
+  <div class="menu" role="menu" style="max-width: 18rem; margin: 0"><ul class="menu__list"><li><button type="button" role="menuitem">Ossian Vale</button></li><li><button type="button" role="menuitem">Bastian Crowe</button></li><li><button type="button" role="menuitem">Odile Marsh&nbsp;<span class="rem">block</span></button></li></ul></div></div>`);
+
+/* ══ Sections ═══════════════════════════════════════════════════════════ */
+SECTIONS.push(`<section class="screen" id="sheet">
+  <div class="screen__head"><span class="sid">WIKI-19</span><h2>The sheet</h2></div>
+  <p class="screen__cap">A document at reading width, its four pages in the Contents. Every number a person typed is a
+    field; every number the system works out shows its working underneath, the way the Pathfinder sheet prints
+    <code>10 + Dex + Prof + Item</code> (D80). The sheet stores the source values and computes the rest from the pack&rsquo;s
+    definition, on the server and in the browser alike, from one definition (D74). It saves itself like Prep. Reached
+    from the article&rsquo;s Open the sheet, and from Members &amp; characters.</p>
+  <div class="grid grid--full">
+    ${shot('Ossian Vale, Statistics', 'IS-400, IS-404, IS-405: the first page. Dana&rsquo;s view; Priya&rsquo;s is the same page with Edit.', sheetFrame(GM, {}), 'shot--page')}
+  </div>
+  <div class="grid grid--full">
+    ${shot('Abilities &amp; inventory', 'Feats by level, class features, the inventory with bulk and where each thing is, wealth. Each feat and item opens its pack entry.', sheetFrame(GM, { page: 'abilities' }), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Notes &amp; actions', 'IS-402, IS-415: the appearance and backstory are the page&rsquo;s own sections, shown here and edited there (D81). One group is Priya&rsquo;s and the GM&rsquo;s alone (D77).', docBed(csNotes({ viewer: 'player' })))}
+    ${shot('On a phone', 'One column; the pages in the Contents sheet; the derivation on tap.', sheetFrame(Object.assign({}, PRIYA, { phone: true }), { page: 'stats' }), 'shot--phone shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A second definition: D&amp;D 5e', 'Hollow &amp; Ash plays 5e. Scores and modifiers, proficiency by level, hit dice, death saves: a different definition, the same sheet page, no code (D76).', docBed(fiveE().replace('<div class="doc cs">', '<div class="cs">')))}
+    ${shot('Reminders', 'IS-434: the printed rules a sheet shows once, from the definition, never per character.', docBed(`<p class="rem" style="margin: 0">Untrained +0 &middot; Trained 2 + level &middot; Expert 4 + level &middot; Master 6 + level &middot; Legendary 8 + level</p><p class="rem" style="margin: var(--sp-2) 0 0">Actions: ◆ one &middot; ◆◆ two &middot; ◆◆◆ three &middot; ◇ free &middot; ↺ reaction</p><p class="rem" style="margin: var(--sp-2) 0 0">Hero points: 1 at the start of each session and when the GM grants one; spend 1 to reroll; spend all to avoid death.</p>`))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="edit">
+  <div class="screen__head"><span class="sid">WIKI-19</span><h2>Editing, and who sees what</h2></div>
+  <p class="screen__cap">The same page: fields are inputs where the reader may edit and text where they may not. A
+    character&rsquo;s own player edits their sheet; the GM edits any and can lock a field (IS-408). Visibility is per
+    field, with the one audience picker: a character sheet is the party&rsquo;s to read unless a field says otherwise,
+    and a field the player keeps for the GM wears the GM colour (IS-407, D77). The sheet saves itself; its state is in
+    the header (IS-406, D40).</p>
+  <div class="grid grid--full">
+    ${shot('Priya, editing', 'Attributes, HP and the strikes as inputs; the computed values stay text and recompute as she types.', sheetFrame(PRIYA, { edit: true, save: 'saving' }), 'shot--page')}
+  </div>
+  <div class="grid">
+    ${shot('A field locked by the GM', 'IS-407: level and XP are Dana&rsquo;s to award.', lockedField())}
+    ${shot('Not yours to edit', 'IS-426: Priya on Bastian&rsquo;s sheet reads what the party sees.', mayNotEdit())}
+    ${shot('Changed elsewhere', 'Dana and Priya both had it open. The same conflict protection as Prep (D40).', docBed(saveLine('elsewhere') + `<p class="rem" style="margin: var(--sp-2) 0 0">Nothing is overwritten: her changes are here, Dana&rsquo;s are on the server, and the sheet shows both before merging.</p>`))}
+  </div>
+  <div class="grid">
+    ${shot('Choosing who sees a field', 'The picker from lane 6a, on any field. A creature block&rsquo;s fields start as GMs only; a character&rsquo;s as the party&rsquo;s.', docBed(`<div class="csg"><h3>Campaign notes</h3><div class="row-wrap">${T.audPill({ k: 'table' }, { control: true })}${T.audPill({ k: 'party' }, { control: true })}${T.audPill({ k: 'mine', with: PRIYA }, { viewer: PRIYA, control: true })}${T.audPill({ k: 'gm' }, { control: true })}</div><p class="rem" style="margin: var(--sp-2) 0 0">Five choices, one control, the GM colour on anything narrower than the table.</p></div>`))}
+    ${shot('Not saved', 'The text stays, on this device too; it retries.', docBed(saveLine('failed')))}
+    ${shot('Versions', 'Every save is a version of the sheet; HP changes are not (D74). Any version can be put back, as a page&rsquo;s can (D69).', docBed(`<h2 style="margin-top: 0">Versions</h2><ul class="skl"><li><span class="n">Today 21:14 &middot; Priya &middot; inventory: added a longsword</span>${b('Put back', { ghost: true })}</li><li><span class="n">Sun &middot; Dana &middot; XP 340</span>${b('Put back', { ghost: true })}</li><li><span class="n">14 Sep &middot; imported from Foundry</span>${b('Put back', { ghost: true })}</li></ul>`))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="entries">
+  <div class="screen__head"><span class="sid">WIKI-19</span><h2>From the loaded content</h2></div>
+  <p class="screen__cap">A weapon, spell, feat or condition on a sheet is a row that points at the pack entry it came
+    from, with the entry&rsquo;s numbers beside the sheet&rsquo;s own quantity, where it is and whether it is prepared
+    (IS-409, IS-410, D79). The picker searches the loaded content by name and kind and shows the entry&rsquo;s card
+    before it is added. A pack that is disabled or removed under a notice leaves the row readable (IS-411).</p>
+  <div class="grid grid--pair">
+    ${shot('Add to the sheet', 'IS-409: the search, the results with their kind, the card beside them, quantity and where.', picker())}
+    ${shot('A row whose pack is gone', 'IS-411, D79: the name and the last numbers stay; the sheet says why.', rowGone())}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Spells by rank', 'IS-412: slots are resources; each spell is an entry; the page appears only for a caster. Wren&rsquo;s, since Ossian has none.', spellsDoc())}
+    ${shot('Conditions', 'IS-413, D80: a condition is an entry with modifiers, and every derivation shows the penalty while it lasts.', conditionsDoc())}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="create">
+  <div class="screen__head"><span class="sid">WIKI-19</span><h2>Start a character</h2></div>
+  <p class="screen__cap">The system&rsquo;s own steps, in its order, from Members &amp; characters or an empty sheet
+    (IS-416). Each field that creation fills carries its generator: an array to assign, point buy with a budget and a
+    cost table, boosts by source with the cap, a roll with its dice shown and kept, or a fixed value (IS-417, D78).
+    Pathfinder 2e rolls nothing; 5e may. Every roll is kept with the sheet, and re-rolling is allowed only where the
+    method allows it.</p>
+  <div class="grid grid--full">
+    ${shot('Pathfinder 2e: attributes by boosts', 'Ancestry, background, class, four free. Nothing above +4 at level 1; a later boost on +4 is partial.', boostsStep())}
+  </div>
+  <div class="grid">
+    ${shot('5e: the standard array', 'Drag a number to an ability.', abilities5e('array'))}
+    ${shot('5e: point buy', '27 points, the cost table from the SRD.', abilities5e('buy'))}
+    ${shot('5e: roll 4d6, drop the lowest', 'Six rolls, the dropped die struck through, kept with the sheet.', abilities5e('roll'))}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Hit points at a new level', 'IS-418: roll the class die or take the fixed value, per the system.', hpRoll())}
+    ${shot('Finished', 'The sheet opens; the page is made with the prose sections empty and named.', docBed(quiet('Ossian Vale is on the sheet', 'His page is made too, with Appearance and Backstory waiting to be written. He is level 1 with 15 gp to spend.', b('Open the sheet', { primary: true }) + b('Write the page', { ghost: true }))))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="block">
+  <div class="screen__head"><span class="sid">WIKI-19 &middot; WIKI-3</span><h2>The block</h2></div>
+  <p class="screen__cap">A creature or NPC is not a lighter character: in Pathfinder 2e and 5e alike it is a stored
+    block in a fixed canonical order (D75). It lives on the page in the system&rsquo;s order, GM-only until the GM shows
+    it, whole or by field, through the reveal (IS-419, IS-420, D77). A character can be projected to a block, one way
+    (IS-421). The summariser&rsquo;s draft of a block, and converting a page&rsquo;s loose stats into one, work as lane
+    6c drew them, over the definition&rsquo;s fields rather than twelve.</p>
+  <div class="grid grid--full">
+    ${shot('Odile Marsh, the block on her page', 'IS-419: Monster Core&rsquo;s order, from the stored values; the GM&rsquo;s view.', appPage(Object.assign({ active: 'w-People', parts: ['People', 'Odile Marsh'] }, GM), blockDoc()), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Show the table', 'IS-420, D36: what the party sees, by field; the targets that can work.', revealModal())}
+    ${shot('Project a character to a block', 'IS-421: one way, a copy.', projectModal())}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="table">
+  <div class="screen__head"><span class="sid">TABLE-1 &middot; WIKI-19</span><h2>At the table</h2></div>
+  <p class="screen__cap">Find&rsquo;s preview and a shelf card show the block (D53, D84). HP and conditions change from
+    the card &mdash; hot writes, no version snapshot (IS-414, IS-422). The player side of the card carries what Show the
+    table ticked. The roll buttons are drawn as the seam they are: they come with the table lane (D85).</p>
+  <div class="grid grid--full">
+    ${shot('Find, with the block in the preview', 'IS-422: one search, the card beside it, the GM side.', findPreview())}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('The player side', 'What was shown, and nothing else.', docBed(playerSide()))}
+    ${shot('Ossian&rsquo;s HP, from his own phone', 'IS-414: a player changes their own resources at the table; the GM sees it at once.', docBed(`<div class="csg"><h3>Ossian Vale</h3><div class="res"><b>44</b><span class="muted">/ 68</span>${b('−5', { ghost: true })}${b('−1', { ghost: true })}${b('+', { ghost: true })}</div><div class="row-wrap"><span class="rem">Hero points</span>${track(1, 3)}<span class="rem">Dying</span>${track(0, 4)}</div><div class="row-wrap"><span class="chip chip--warn">Frightened 1</span></div></div>`))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="states">
+  <div class="screen__head"><span class="sid">WIKI-19</span><h2>The states</h2></div>
+  <p class="screen__cap">A sheet on an older definition is offered its update and never forced (IS-423, D83). A sheet
+    from another system can be converted into the campaign&rsquo;s as a draft (IS-424). A system with no definition gets
+    the generic sheet (IS-425, D76). A page kind with no sheet says so (IS-426). Foundry actors come in through the
+    pack&rsquo;s map and go out the same way; Pathbuilder comes in (IS-427 to IS-429, D82).</p>
+  <div class="grid grid--pair">
+    ${shot('Saved against an older version', 'IS-423: Update to version 2, with what changes.', olderVersion())}
+    ${shot('Stats for another system', 'IS-424: convert as a draft, or keep as they are.', otherSystem())}
+  </div>
+  <div class="grid grid--full">
+    ${shot('The generic sheet', 'IS-425: The Salt Crown plays Mothership with no pack loaded. Rows for attributes, resources, tracks and inventory; rolls as free formulas.', docBed(genericSheet().replace('<div class="doc cs">', '<div class="cs">')))}
+  </div>
+  <div class="grid">
+    ${shot('A kind with no sheet', 'IS-426', noSheetKind())}
+    ${shot('Import from Foundry', 'IS-062, IS-427: the pack&rsquo;s map, a report of what was read and what was not, and an update rather than a duplicate.', foundryImport())}
+    ${shot('Export', 'IS-428', exportMenu())}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Import from Pathbuilder', 'IS-429: an importer only.', pathbuilder())}
+    ${shot('Loading, and would not load', '', docBed(spin('Loading the sheet…') + `<div style="margin-top: var(--sp-3)">${warn('The sheet would not load', 'The page is still here. Try again in a moment.', b('Try again'))}</div>`))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="packs">
+  <div class="screen__head"><span class="sid">ADMIN-11 &middot; WIKI-19</span><h2>Packs, and the definition</h2></div>
+  <p class="screen__cap">A pack ships its system&rsquo;s sheet and block definitions as data: fields, tables, entries,
+    modifiers, generators, views, imports, migrations (IS-431, D76). Content packs lists them with their versions and
+    which sheets are on which; the upload report shows the validator&rsquo;s result and the pack&rsquo;s own fixtures
+    before anything is activated (IS-430). Two first-party packs ship with Quest Board; a community can add a system
+    with one JSON file and no code.</p>
+  <div class="grid grid--pair">
+    ${shot('A pack with definitions', 'IS-430: Pathfinder Player Core, first-party.', packCard())}
+    ${shot('The upload report', 'IS-430, IS-431: a community pack, checked; one error stops the definition, the content can still go in.', validator())}
+  </div>
+  <div class="grid grid--full">
+    ${shot('The definition, an excerpt', 'IS-431: a field, a computed value with its derivation, a resource, a track, entries, a page-backed prose field, a generator, a modifier, and the block view. Data, not code.', docBed(defExcerpt()))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="seams">
+  <div class="screen__head"><span class="sid">PREP-2 &middot; WIKI-15</span><h2>Prep and the rules</h2></div>
+  <p class="screen__cap">Two seams into lanes already drawn. Instant NPC can save its result as a page with a drafted
+    block (IS-432). A rules result can go straight onto a sheet (IS-433).</p>
+  <div class="grid grid--pair">
+    ${shot('Instant NPC, with a block', 'IS-432', instantNpc())}
+    ${shot('A rules result: Add to a sheet', 'IS-433', ruleResult())}
+  </div>
+</section>`);
+
+document.querySelector('[data-lane]').innerHTML = SECTIONS.join('');
+W.mount(document.querySelector('[data-lane]'));
+
+/* ── Reviewer's controls ─────────────────────────────────────────────── */
+(function only() {
+  let want;
+  try { want = new URLSearchParams(location.search).get('only'); } catch (e) { return; }
+  if (!want) return;
+  const keep = want.split(',').map(s => s.trim()).filter(Boolean);
+  document.querySelectorAll('.screen').forEach(s => { if (keep.indexOf(s.id) === -1) s.hidden = true; });
+  document.querySelector('.jump').hidden = true;
+})();
+function sync() {
+  const look = document.documentElement.getAttribute('data-look');
+  const theme = document.documentElement.getAttribute('data-theme');
+  document.querySelectorAll('[data-look-btn]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lookBtn === look)));
+  document.querySelectorAll('[data-theme]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.theme === theme)));
+}
+document.querySelectorAll('[data-look-btn]').forEach(b => b.addEventListener('click', () => {
+  document.documentElement.setAttribute('data-look', b.dataset.lookBtn);
+  try { localStorage.setItem('qb-look', b.dataset.lookBtn); } catch (e) {}
+  sync();
+}));
+document.querySelectorAll('[data-theme]').forEach(b => b.addEventListener('click', () => {
+  document.documentElement.setAttribute('data-theme', b.dataset.theme);
+  try { localStorage.setItem('qb-theme', b.dataset.theme); } catch (e) {}
+  if (window.__qbMode) window.__qbMode();
+  sync();
+}));
+sync();
+})();
+</script>
+</body>
+</html>

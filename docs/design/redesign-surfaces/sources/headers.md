@@ -403,6 +403,7 @@
 - **Opens:** an inline "Disable" reason form; the import form itself (inline, not modal); `confirm()` on Remove.
 - **Watch for:** Enable/Disable stays admin-only even at campaign scope, deliberately, because disabling is the host's response to a rightsholder notice; there is no notices inbox, history view, or public licences page anywhere — this free-text Disable reason is the entire mechanism (see PUB-6, ADMIN-13); a large import runs in the background and self-polls, easy to lose if a mockup only shows the synchronous case.
 - **Decided (D64, 2026-09-20):** what a server has loaded is never listed publicly. Each pack's licence and required notice stay here and in the campaign's Content packs (CAMP-15), and the notice appears at the foot of the rules chapter (WIKI-15), to members only (`IS-392`).
+- **Decided (D76, D83, 2026-09-21):** a pack ships its system's sheet definitions as data; Content packs lists them with versions and which sheets are on which, and the upload report shows the validator's result before anything is activated (`IS-430`, `IS-431`).
 
 ### ADMIN-12
 - **Who:** instance admins, for managing hosted-billing entitlements; nothing is built yet.
@@ -615,6 +616,7 @@
 - **Watch for:** heard-as aliases and pronouns sit on the character form today; the owner badge is separate from GM.
 - **Decided (D56, 2026-09-18):** who **Add someone** and **Attach to an account** can find is the **instance’s** choice — anyone on the server, or only people the GM has played with — and the line under the box says which. `IS-382`.
 - **Decided (D57, 2026-09-18):** the owner can **step down as GM** and keep the campaign, but only while another member is GM; with no other GM the control is absent. `IS-383`.
+- **Decided (D78, 2026-09-21):** Start a character runs from here in the system's own steps (`IS-416`); Sheet ↗ opens WIKI-19.
 
 ### CAMP-9
 - **Who:** every member reads the campaign name/system/description; the GM edits everything here, including the stat-conversion queue.
@@ -856,6 +858,7 @@
 - **Decided (D54, 2026-09-18):** **both kinds of note** — per-card “Tonight’s notes” on the card and the stage, and a **quick note** stamped with the recording time that saves into the GM’s “just me” notes for the session. `IS-381`.
 - **Decided (D55, 2026-09-18):** the **session switcher goes** from Table mode; **Copy from another session…** stays, in the shelf’s menu and the empty-shelf state.
 - **Also settled (2026-09-18, lane 4 backfill):** a card’s controls — spotlight, show the table, **Pin** (a word: the icon set has no pin) and a menu — are **always visible, on a row of their own**, because a tablet has no hover; the menu holds the card’s scene and **Take it off the shelf**, which is immediate **with an undo** (D12) rather than today’s unconfirmed ×. **“Leave” is the way back** to the session page (no separate ← Session link, no “Session Shelf” title), and the bar gains **Players’ view** and a **?** for the keys, whose sheet names each key’s phone equivalent.
+- **Decided (D84, D85, 2026-09-21):** the block is the card's face; HP and conditions change from the card as hot writes, and the player side carries what Show the table ticked (`IS-414`, `IS-420`, `IS-422`). Rolls from the card are phase 2.
 
 ### TABLE-2
 - **Who:** any campaign member — the backend enforces membership, not a "player" role.
@@ -929,6 +932,7 @@
 - **Decided (D42, 2026-09-18):** on a phone the tools open as a sheet over the page, from a Tools button. `IS-338`.
 - **Decided (D44, 2026-09-18):** “At the table” is renamed **“Improv”**, and the rumour mill moves into it, keeping Add as plot thread. `IS-340`.
 - **Also settled in lane 5 (2026-09-18):** every result can be inserted into the sheet; Add to shelf targets this sheet’s session, with no picker (`IS-341`); Names joins the shared pipeline (`IS-343`, #693); the arc and quest drawers show what is open, and full editing lives with the arcs and the quest log (`IS-345`).
+- **Decided (D75, 2026-09-21):** Instant NPC can save its result as a page with a drafted block for the campaign's system (`IS-432`).
 
 ### PREP-3
 - **Who:** GM only.
@@ -985,6 +989,7 @@
 - **Also settled (lane 6b, 2026-09-19):** no notes boxes, as #593 plans — today's GM notes move into a GM block at the top of the text (`IS-028`), and a player character's private notes become a visibility block for its player and the GM (`IS-127`), picked with lane 6a's picker.
 - **Also settled (lane 6b, 2026-09-19):** who plays a character is one link, shown on the page as who plays it and who also edits it, changed from More or from Members & characters (today's Owner Manager). A page that is not the reader's to see and a page that failed to load are two screens, not one. Removing a relationship or someone from a character is undone rather than confirmed (D12); removing a picture still asks.
 - **Decided (D72, 2026-09-21):** a bare name that two pages once shared is a **disambiguation page** listing them with their kinds, so old links land somewhere useful (`IS-399`). The stat block on a page opens into lane 9's editor (D73, WIKI-19).
+- **Decided (D75, D77, D84, 2026-09-21):** the block on the page is a projection of the stored sheet in the system's canonical order, GMs only until Show the table reveals it by field (`IS-419`, `IS-420`); Open the sheet leads to WIKI-19.
 
 ### WIKI-4
 - **Who:** not yet designed — presumably inherits the article's own visibility, but this isn't stated anywhere in the one planned row.
@@ -1029,6 +1034,7 @@
 - **Also settled (lane 6c, 2026-09-19):** one Save for the whole page — its fields, text, facts, timeline and stat block together; the stat block has no Save of its own. Facts and a timeline on every kind of page, each row with who sees it. A block for some people is written `:::for Ossian Vale`, naming characters, so it follows a character to whoever plays them; the toolbar opens lane 6a's picker for it. The toolbar keeps a numbered list, a web link and a picture, and loses underline, which Markdown does not have.
 - **Decided (D72, 2026-09-21):** two pages that would share a name go **Wikipedia's way** — each carries its kind after it, *Kettlebridge (town)*, *Kettlebridge (boat)*, the editor offers the name and renames the existing page, and the bare name becomes a disambiguation page listing both (`IS-399`).
 - **Decided (D73, 2026-09-21):** the stat block editor drawn here is a start, not the answer. A stat block is a **full, system-specific character sheet** — every field of the standard and extended sheet, items and spells from the loaded content, a backstory pulled from the page, rolling at creation — and gets its own lane, 9, with research before design (WIKI-19, `IS-400` to `IS-403`).
+- **Decided (D74, D81, 2026-09-21):** the sheet is its own document with its own autosave (WIKI-19), so the page's one Save covers its fields, text, facts and timeline and no longer a stat block; the sheet shows the page's prose with Edit on the page (`IS-415`).
 
 ### WIKI-8
 - **Who:** GM only.
@@ -1115,6 +1121,7 @@
 - **Watch for:** this is flagged as the single largest "built the pipe, not the tap" gap in the whole sweep — a GM can already import and manage whole rulebook packs but can't search or browse inside one anywhere in the app; "Ask the rules" (IS-189) is an explicitly later, unscoped phase — don't design it alongside the search/browse work.
 - **Also settled (lane 6d, 2026-09-19):** the rules are a chapter of the wiki with their own search, and every hit is tagged as rules so it never passes for the story. With no content pack loaded, the page says where a GM loads one. "Ask the rules" (`IS-189`) stays out.
 - **Decided (D64, 2026-09-20):** the licence line at the foot of the chapter (`IS-178`) is where a pack's required attribution is shown to the people who read the content, and the only place outside Settings (`IS-392`).
+- **Decided (D79, 2026-09-21):** a rules result offers Add to a sheet, listing the characters and blocks the reader may edit (`IS-433`).
 
 ### WIKI-16
 - **Who:** GM only.
@@ -1145,12 +1152,12 @@
 - **Also settled (lane 6b, 2026-09-19):** GM only, reached from where deleting happens — the Undo line after deleting, the deletion in Recent changes, and the foot of Wiki health — not from the Contents. Each page says when it goes for good; one put back returns whole.
 
 ### WIKI-19
-- **Who:** the GM; a character's own player for their character.
-- **Devices:** desktop first — a sheet is wide — with a phone reading view.
-- **Reached from:** "Edit stat block" on a page (WIKI-3, WIKI-7); the look-up card at the table (TABLE-1); Prep's NPC tool (PREP-2).
+- **Who:** the GM for any sheet or block; a character's own player for their character; other members read what the party sees.
+- **Devices:** desktop first — a sheet is wide — and one column on a phone with the derivation on tap; resources change from a phone at the table.
+- **Reached from:** Open the sheet on a page (WIKI-3, WIKI-7); Members & characters (CAMP-8); Find and a card at the table (TABLE-1); Prep's Instant NPC (PREP-2); a rules result (WIKI-15); Content packs for the definitions (ADMIN-11).
 - **In Design A:** not drawn; today a per-system stat block form inside the editor (`WK-110` to `WK-118`), which lane 6c drew and the owner judged a start.
-- **States to mock:** lane 9 decides, after research: per game system (Pathfinder 2e, the 5e SRD); an NPC and a player character; the standard sheet and the extended one; adding an item, a weapon or a spell from the loaded content, and nothing loaded; rolling at creation; a page's backstory pulled in; saving with the page (one Save, lane 6c).
-- **Opens:** the loaded content's search, from the sheet; the dice.
-- **Watch for:** this is the owner's largest single ask of the redesign ("I want to go even bigger"), and it touches four lanes (6c, 6d, 4, 5). Research the real sheets before drawing anything; do not extend lane 6c's form.
+- **States to mock:** the sheet's pages, read and edited, GM and player, desktop and phone; Saving, Saved, Not saved, Changed elsewhere; a locked field; not yours to edit; the audience picker on a field; Add to the sheet and a row whose pack is gone; spells by rank; conditions with their penalty in the sum; Start a character with each generator (array, point buy, boosts, 4d6, fixed) and HP at a new level; the block on the page, Show the table by field, project to a block; the card at the table, GM and player sides; an older definition; another system's stats; the generic sheet; a kind with no sheet; Foundry import and export, Pathbuilder import; a pack's definitions and the validator's report; loading; would not load.
+- **Opens:** Add to the sheet; the audience picker; Show the table…; Project to a block; Import from Foundry; Import from Pathbuilder; Export; Versions; Update to version n.
+- **Watch for:** derived values are computed, never stored as truth, so the sheet cannot drift from its definition; a removed pack must degrade a row, never break a sheet; migrations are offered, never forced; rolls during play are phase 2 and must be drawn as a seam, not promised.
 - **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
-
+- **Decided (D74 to D85, 2026-09-21):** lane 9 drawn from the research: a sheet is its own document with source values, entries with provenance and hot resources, computed from a **definition that is data in a pack** — two per system, character and creature — with per-field visibility, the system's own creation steps and generators, declarative modifiers, prose left on the page, Foundry both ways and Pathbuilder in, versioned definitions and the block as the card's face at the table (`IS-404` to `IS-436`). The shape is `docs/design/character-sheets-spec.md`.
