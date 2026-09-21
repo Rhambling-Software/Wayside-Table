@@ -121,7 +121,7 @@
     <a href="#camp20">CAMP-20 A thread</a>
     <a href="#talk">WIKI-4, SESS-6 Talk tabs</a>
     <a href="#camp18">CAMP-18 Table rules &amp; safety</a>
-    <a href="#open">Settled, and still open</a>
+    <a href="#open">Reviewed, and settled</a>
   </nav>
 
   <div class="bar">
@@ -139,7 +139,7 @@
   <main data-lane></main>
 
   <section class="screen" id="open">
-    <div class="screen__head"><h2>Settled, and still open</h2></div>
+    <div class="screen__head"><h2>Reviewed, and settled</h2></div>
 
     <h3>Settled before drawing</h3>
     <ul class="prose">
@@ -152,7 +152,7 @@
         drawn in lanes 6b to 6d.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Decided while drawing, and would undo if you disagree</h3>
+    <h3 style="margin-top: var(--sp-5)">Decided while drawing, accepted on review (21 September)</h3>
     <ul class="prose">
       <li><b>The audience picker has five choices, not two.</b> #654 names &ldquo;just me and the GM&rdquo; and
         &ldquo;the whole group&rdquo;; #593&rsquo;s model, which is meant to cover every visibility control in the
@@ -169,10 +169,12 @@
         reads which reply settled it.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Still open</h3>
-    <p class="prose">Nothing that blocks drawing the wiki. One thing to confirm when you review: a GM <b>sees every
-      thread</b>, including a player&rsquo;s &ldquo;just me and the GM&rdquo; &mdash; that is what #593&rsquo;s model says,
-      and it is why the picker&rsquo;s foot says so on every choice.</p>
+    <h3 style="margin-top: var(--sp-5)">The owner&rsquo;s review, 21 September</h3>
+    <ul class="prose">
+      <li><b>Confirmed: a GM sees every thread</b>, including a player&rsquo;s &ldquo;just you and the GM&rdquo; &mdash; #593&rsquo;s model, as drawn.</li>
+      <li><b>The new-thread form&rsquo;s free-text field is labelled &ldquo;Message&rdquo;</b>, not &ldquo;More, if it helps&rdquo;. D66 gains the rule: a label is a word
+        or two, and explanation goes in a hint only where it is needed.</li>
+    </ul>
 
     <p class="prose"><b>The coverage check: 40 placements, none missing.</b> 38 drawn, and 2 replaced: #593&rsquo;s
       older &ldquo;post a rumour for the GM to confirm&rdquo; (<code>IS-106</code>), which #654&rsquo;s Rumour thread
@@ -315,7 +317,7 @@ function newThreadDoc(o) {
         <select class="field" id="rq${o.id}"><option>Where Sister Quill has been</option><option>The Tidewatch ledger</option></select></div>` : ''}
       <div class="form__row"><label class="form__lab" for="tt${o.id}">${type === 'question' ? 'The question' : 'Title'}</label>
         <input class="field" id="tt${o.id}" value="${esc(o.title || '')}" placeholder="${type === 'question' ? 'Did anyone keep the brass split-key?' : ''}"></div>
-      <div class="form__row"><label class="form__lab" for="tb${o.id}">More, if it helps</label>
+      <div class="form__row"><label class="form__lab" for="tb${o.id}">Message</label>
         <textarea class="field" id="tb${o.id}" rows="3">${esc(o.body || '')}</textarea></div>
       <div class="form__row"><span class="form__lab">Who can see it</span>
         <div>${T.audPill(aud, { viewer, control: true })}</div>

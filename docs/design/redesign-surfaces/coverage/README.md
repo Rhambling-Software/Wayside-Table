@@ -29,10 +29,10 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 | [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 238 placements: 185 drawn, 29 replaced, 5 behaviour, 15 elsewhere, 4 deferred |
 | [`lane4.py`](lane4.py) | TABLE-1 to TABLE-5 | 203 placements: 144 drawn, 12 replaced, 15 behaviour, 23 elsewhere, 9 deferred |
 | [`lane6.py`](lane6.py) | CAMP-18 to CAMP-20, WIKI-4, SESS-6 (lane 6a, talking) | 40 placements: 38 drawn, 2 replaced |
-| [`lane6b.py`](lane6b.py) | WIKI-1 to WIKI-3, WIKI-5, WIKI-6, WIKI-17, WIKI-18 (lane 6b, reading the wiki) | 184 placements: 138 drawn, 32 replaced, 12 elsewhere, 2 behaviour |
-| [`lane6c.py`](lane6c.py) | WIKI-7 to WIKI-10, WIKI-16 (lane 6c, writing the wiki) | 186 placements: 144 drawn, 18 replaced, 23 elsewhere, 1 behaviour |
+| [`lane6b.py`](lane6b.py) | WIKI-1 to WIKI-3, WIKI-5, WIKI-6, WIKI-17, WIKI-18 (lane 6b, reading the wiki) | 185 placements: 138 drawn, 32 replaced, 13 elsewhere, 2 behaviour |
+| [`lane6c.py`](lane6c.py) | WIKI-7 to WIKI-10, WIKI-16 (lane 6c, writing the wiki) | 187 placements: 145 drawn, 18 replaced, 23 elsewhere, 1 behaviour |
 | [`lane6d.py`](lane6d.py) | WIKI-11 to WIKI-15 (lane 6d, the party and its world) | 113 placements: 86 drawn, 15 replaced, 10 elsewhere, 1 behaviour, 1 deferred |
-| [`lane7.py`](lane7.py) | ADMIN-1 to ADMIN-15 (lane 7, Admin) | 189 placements: 162 drawn, 19 replaced, 8 elsewhere |
+| [`lane7.py`](lane7.py) | ADMIN-1 to ADMIN-15 (lane 7, Admin) | 190 placements: 163 drawn, 19 replaced, 8 elsewhere |
 | [`lane8.py`](lane8.py) | EXT-1 to EXT-8 (lane 8, outside the app) | 71 placements: 55 drawn, 3 replaced, 7 elsewhere, 1 behaviour, 5 deferred |
 | [`lane1c.py`](lane1c.py) | PUB-1 to PUB-12 (lane 1c, the public pages) | 109 placements: 89 drawn, 4 replaced, 6 elsewhere, 10 behaviour |
 

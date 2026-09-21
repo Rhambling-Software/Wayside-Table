@@ -240,7 +240,16 @@
   <section class="screen" id="open">
     <div class="screen__head"><h2>Reviewed, settled, and still open</h2></div>
 
-    <h3>The owner&rsquo;s review, 20 September</h3>
+    <h3>The owner&rsquo;s second look, 21 September</h3>
+    <ul class="prose">
+      <li><b>Licences &amp; notices reworded.</b> The first draft after D64 sounded like it was getting away with
+        something. Now it says the simple thing: Quest Board does not package rules; groups may add properly licensed
+        content; a rightsholder who finds content used without a proper licence can ask for it to be removed.</li>
+      <li><b>The front door&rsquo;s three numbers</b> stay (Q3). <b>Themed lines on full-page stops only</b> (Q2).
+        <b>An unfinished setup reminds, never blocks</b> (Q10, D70). <b>Every proposal below accepted</b> (Q9).</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">The owner&rsquo;s review, 20 September</h3>
     <ul class="prose">
       <li><b>D62 &mdash; the front door.</b> Signed out, <code>/</code> is a public site about Quest Board, with a few live
         numbers from this server and the way in. Sign in is a page behind it. Drawn as PUB-11.</li>
@@ -267,7 +276,7 @@
         once, which is <code>SH-013</code> here.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Still proposed, for the owner&rsquo;s review</h3>
+    <h3 style="margin-top: var(--sp-5)">Proposed while drawing, accepted on review (21 September)</h3>
     <ul class="prose">
       <li><b>An address that does not exist says so</b>, instead of bouncing through Home to the sign-in page, where a
         mistyped link and being signed out look identical (<code>SH-009</code>).</li>
@@ -279,7 +288,7 @@
       <li><b>An invitation says if the table records its sessions</b>, before anyone joins (<code>IS-196</code>). The
         dead-invite message stays one line for all five reasons, and now says why.</li>
       <li><b>Setting up a server lets every step be skipped, and remembers what was skipped</b> &mdash; drawn as a list
-        in Admin rather than a banner that nags (<code>IS-258</code>, still open).</li>
+        in Admin rather than a banner that nags (<code>IS-258</code>; D70, 21 September: reminds, never blocks).</li>
     </ul>
 
     <p class="prose"><b>The coverage check: 109 placements, none missing.</b> 89 drawn, 4 replaced by a proposal or a decision,
@@ -1485,24 +1494,22 @@ SECTIONS.push(`<section class="screen" id="pub5">
 
 /* ══ PUB-6 · Licences and notices ════════════════════════════════════════ */
 const licPage = (o) => { o = o || {}; return pub(`<span class="label">Licences &amp; notices</span><h1>Licences and notices</h1>
-  <p class="pub__lead">Quest Board itself carries no game rules. Each server loads its own content packs &mdash; rules and
-    bestiaries &mdash; under the licences their publishers set, and shows each pack&rsquo;s notice to the members who use
-    it.</p>
-  <p>This page does not list what this server has loaded. What a table plays with is its own business, and could give a
-    campaign away.</p>
+  <p class="pub__lead">Quest Board does not come with game rules. The people running each game add the content they are
+    licensed to use, and the notice each licence asks for is shown to the players who use it.</p>
   <h2>If something here is yours</h2>
   <p style="margin: 0">${o.noAddr
-    ? 'This server has not set a separate address for notices, so write to whoever runs it: Dana, <a href="#">dana@amberwake.example</a>. Say what it is and where you saw it.'
-    : 'Write to <a href="#">notices@amberwake.example</a>, saying what it is and where you saw it.'} An administrator can
-    turn a pack off, remove what you name, or remove the whole pack, and a record is kept of what was done.</p>
-  <h2>Quest Board</h2>
-  <p style="margin: 0">Free software, from <a href="#">the project</a>, where its own licence is.</p>`, { wide: true }); };
+    ? 'If you hold the rights to something and believe it is being used here without a proper licence, ask for it to be removed: write to whoever runs this server, Dana, at <a href="#">dana@amberwake.example</a>, saying what it is and where you saw it.'
+    : 'If you hold the rights to something and believe it is being used here without a proper licence, ask for it to be removed: write to <a href="#">notices@amberwake.example</a>, saying what it is and where you saw it.'}
+    An administrator will take it down and let you know.</p>
+  <h2>Quest Board itself</h2>
+  <p style="margin: 0">Free software, from <a href="#">the project</a>, under its own licence.</p>`, { wide: true }); };
 SECTIONS.push(`<section class="screen" id="pub6">
   <div class="screen__head"><span class="sid">PUB-6</span><h2>Licences and notices</h2></div>
   <p class="screen__cap">Proposed by #553 (<code>IS-186</code>) and never built: the page every pack&rsquo;s licence
     line points at. Lane 1c first drew it listing every pack this server loaded; the owner reversed that (D64) &mdash;
-    what a table plays with could give its campaign away. Now it says what Quest Board is and is not, and gives a
-    rightsholder somewhere to write, which the server already knows (<code>API-016</code>) and nothing has ever shown.
+    what a table plays with could give its campaign away &mdash; and on his second look asked for it to sound simple
+    rather than defensive. So it says three things: Quest Board does not package rules; groups may add properly licensed
+    content; and a rightsholder can ask for removal, at an address the server already knows (<code>API-016</code>).
     Each pack&rsquo;s required notice appears where members read the content: lane 6d&rsquo;s rules chapter and lane
     2b&rsquo;s Content packs.</p>
   <div class="grid grid--pair">
