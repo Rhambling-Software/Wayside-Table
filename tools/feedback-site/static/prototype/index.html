@@ -60,11 +60,11 @@ span.card{color:var(--ink-2);border-style:dashed}
   <p>This is where the redesign gets built up screen by screen, ahead of it becoming the real app. It shares nothing with Quest Board itself and holds no real session data. Every catalogued surface is drawn: 107 surfaces across seventeen pages, lane 9 the last of them.</p>
 
   <h2 id="standing">Where the review stands</h2>
-  <p>As of 21 September. <span class="chip chip--ok">Reviewed</span> means you have looked and any changes you asked for are in. <span class="chip chip--wait">Not started</span> means there is nothing to look at yet. <span class="chip chip--open">Question open</span> means there is something below with your name on it — right now, lane 9.</p>
+  <p>As of 21 September. <span class="chip chip--ok">Reviewed</span> means you have looked and any changes you asked for are in. <span class="chip chip--wait">Not started</span> means there is nothing to look at yet. <span class="chip chip--open">Question open</span> means there is something below with your name on it — right now, nothing.</p>
   <div class="tscroll"><table class="tbl">
     <thead><tr><th>Lane</th><th>Standing</th><th>Waiting on you</th></tr></thead>
     <tbody>
-      <tr><td><a href="prototype/lane9">9 · Stat blocks and character sheets</a></td><td><span class="chip chip--open">Drawn 21 Sep, awaiting you</span> Researched (the real sheets, the sheet engines, the codebase) and drawn: the sheet, editing and visibility, the loaded content, Start a character, the block, the table, the states, packs and the definition, the seams. D74 to D85 proposed.</td><td>Your review, and Q11 to Q15 below. The shape is written up in <code>docs/design/character-sheets-spec.md</code> on the branch.</td></tr>
+      <tr><td><a href="prototype/lane9">9 · Stat blocks and character sheets</a></td><td><span class="chip chip--ok">Reviewed 21 Sep</span> "Looks great." Levelling up added to the sheet; every derivation shown once; rolling during play left to Foundry (D85). Q11 to Q14 yes.</td><td class="soft">Nothing. Levelling up is new since your last look.</td></tr>
       <tr><td><a href="prototype/lane1c">1c · The public pages</a></td><td><span class="chip chip--ok">Reviewed 20–21 Sep</span> Second look applied: Licences &amp; notices reworded; the numbers, the themed stops and the setup reminder confirmed; every proposal accepted.</td><td class="soft">Nothing. The reworded licences page is worth a glance.</td></tr>
       <tr><td><a href="prototype/lane8">8 · Outside the app</a></td><td><span class="chip chip--ok">Reviewed 20 Sep</span> No changes; its proposals accepted.</td><td class="soft">Nothing.</td></tr>
       <tr><td><a href="prototype/lane7">7 · Admin</a></td><td><span class="chip chip--ok">Reviewed 20–21 Sep</span> A server owner (D68) and prices in Plans &amp; entitlements (D71) are in; every proposal accepted.</td><td class="soft">Nothing. Prices are new since your last look.</td></tr>
@@ -86,22 +86,15 @@ span.card{color:var(--ink-2);border-style:dashed}
 
   <h2 id="questions">Questions for you</h2>
   <div class="note">
-    <p><b>Five open, all lane 9.</b> Your ten answers of 21 September are recorded as D68 to D73, and every earlier proposal is accepted. Lane 9 proposes D74 to D85; the questions where your answer changes the drawing:</p>
-    <ol>
-      <li><b>Q11</b> First-party sheet packs: Pathfinder 2e and D&amp;D 5e first, then Blades, Dungeon World, Fate and Cypher, with Call of Cthulhu and Savage Worlds as definitions only — agreed?</li>
-      <li><b>Q12</b> A player edits their own sheet (values, items, HP) and the GM can lock any field — yes?</li>
-      <li><b>Q13</b> Defaults: a character sheet is the party's to read; a creature block is GMs only until shown — yes?</li>
-      <li><b>Q14</b> The sheet is its own document with its own autosave, so lane 6c's one page Save no longer includes the stat block — yes?</li>
-      <li><b>Q15</b> Rolling from the sheet during play (attacks, checks, saves) waits for phase 2 — agreed, or do you want it in phase 1?</li>
-    </ol>
-    <p><b>New since your last look, if you want to glance:</b> the whole of lane 9.</p>
-    <p><b>What comes next is your call:</b> once lane 9 is reviewed, every surface is drawn and the brief (#361) is the handoff to the build.</p>
+    <p><b>None open.</b> Your answers of 21 September are all recorded: Q1 to Q10 as D68 to D73, Q11 to Q14 as the confirmation of D74, D76 and D77, and Q15 as D85 amended (rolling during play is Foundry's, not Quest Board's). Every proposal made while drawing is accepted, and every lane is reviewed.</p>
+    <p><b>New since your last look, if you want to glance:</b> Levelling up, and the derivations shown once (lane 9).</p>
+    <p><b>What comes next:</b> every surface is drawn and reviewed. The brief (#361) is the handoff to the build, once you say &ldquo;agreed&rdquo; on it.</p>
   </div>
 
   <h2 id="lanes">The lanes</h2>
 
-  <p class="lane"><a class="card" href="prototype/lane9">Lane 9 — stat blocks and character sheets</a><span class="chip chip--open">Drawn 21 Sep, awaiting you</span></p>
-  <p>A full, system-specific character sheet, for NPCs and player characters, that works for any game system because the sheet's definition is data in a pack, like the rules and bestiary: the sheet with every derivation shown, who edits and who sees, items and spells from the loaded content, the system's own creation steps with its dice, the block on the page and at the table, the states, packs and the definition, and the seams into Prep and the rules (D74 to D85).</p>
+  <p class="lane"><a class="card" href="prototype/lane9">Lane 9 — stat blocks and character sheets</a><span class="chip chip--ok">Reviewed 21 Sep</span></p>
+  <p>A full, system-specific character sheet, for NPCs and player characters, that works for any game system because the sheet's definition is data in a pack, like the rules and bestiary: the sheet with every derivation shown, who edits and who sees, items and spells from the loaded content, the system's own creation steps with its dice, the block on the page and at the table, the states, packs and the definition, and the seams into Prep and the rules (D74 to D85). Levelling up on the sheet came with your review.</p>
 
   <p class="lane"><a class="card" href="prototype/lane1c">Lane 1c — the public pages</a><span class="chip chip--ok">Reviewed 20–21 Sep</span></p>
   <p>The twelve pages anyone can reach without an account: the front door, sign in, an invitation, a shared analytics page, Help, licences and notices, not found and the crash screens, setting up a new server, the Discord link pages, the accessibility statement, and privacy.</p>
