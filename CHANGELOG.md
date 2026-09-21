@@ -20,6 +20,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the card's face at the table — and `tools/feedback-site/static/prototype/lane9.html` draws it
   inside Quest Board. D74 to D85 proposed; `IS-404` to `IS-436` placed on WIKI-19 with seams on
   WIKI-3, WIKI-7, TABLE-1, PREP-2, WIKI-15, ADMIN-11 and CAMP-8; `coverage/lane9.py` added.
+  Reviewed by the owner the same day: levelling up added to the sheet (`IS-437`), every
+  derivation shown once with its components beneath, rolling during play left to Foundry
+  (D85 amended); Q11 to Q14 yes, so D74 to D85 are decided.
 - **[repo] The redesign brief** (#361, #659): `docs/design/v4.5.0-brief.md` — the lifecycle,
   the six journeys as the acceptance bar, the constraints, what must survive, the settled
   vocabulary, Book & Table in Lapis Table, every decision D1 to D73 by area, what the

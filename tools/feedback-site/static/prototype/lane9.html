@@ -78,7 +78,7 @@
 .stat { display: grid; gap: .1rem; }
 .stat b { font: 700 var(--step-2)/1 var(--serif); }
 .stat span { font-size: var(--step--1); color: var(--ink-soft); }
-.der { font: var(--step--1)/1.4 var(--mono); color: var(--ink-faint); }
+.der { display: block; font: var(--step--2, .8rem)/1.4 var(--mono); color: var(--ink-faint); }
 .der b { color: var(--ink-soft); font-weight: 600; }
 .abil { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-2); text-align: center; }
 .abil--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -147,7 +147,6 @@
 .tcard { border: 1px solid var(--rule); border-radius: var(--r-2); background: var(--paper-raised); padding: var(--sp-3); display: grid; gap: var(--sp-2); max-width: 30rem; }
 .tcard .qbw-sb { border: 0; padding: 0; background: transparent; }
 .seam { opacity: .45; }
-.seam .btn { cursor: not-allowed; }
 .vr { display: grid; gap: .2rem; font-size: var(--step--1); }
 .vr li { list-style: none; }
 .vr .ok { color: var(--good); } .vr .bad { color: var(--live); } .vr .warn { color: var(--warn); }
@@ -188,6 +187,7 @@
     <a href="#edit">Editing, and who sees what</a>
     <a href="#entries">From the loaded content</a>
     <a href="#create">Start a character</a>
+    <a href="#level">Levelling up</a>
     <a href="#block">The block</a>
     <a href="#table">At the table</a>
     <a href="#states">The states</a>
@@ -213,7 +213,10 @@
   <section class="screen" id="open">
     <div class="screen__head"><h2>Settled, and still open</h2></div>
 
-    <h3>Decided with this lane (D74 to D85), for the owner&rsquo;s review</h3>
+    <h3>Reviewed, and settled (D74 to D85)</h3>
+    <p class="prose">The owner reviewed the lane on 21 September: &ldquo;Looks great.&rdquo; Two asks, both in: a character levels
+      up on the sheet (the Levelling up section), and every computed number is shown once with its components beneath.
+      Q11 to Q14 were yes; Q15 changed D85.</p>
     <ul class="prose">
       <li><b>D74 &mdash; a sheet is its own document.</b> Source values, entries with provenance, hot resources; derived
         values computed from the definition on read, never stored as truth; the page keeps the prose and shows a
@@ -228,26 +231,30 @@
         character&rsquo;s sheet is the party&rsquo;s except &ldquo;just you and the GM&rdquo; fields; the player edits
         their own, the GM edits any and can lock a field.</li>
       <li><b>D78 &mdash; creation is the system&rsquo;s own</b>: each field carries its generator &mdash; dice, an array,
-        point buy, boosts, a fixed value &mdash; and the sheet walks the steps in order. Every roll is shown and kept.</li>
+        point buy, boosts, a fixed value &mdash; and the sheet walks the steps in order. Every roll is shown and kept.
+        <b>Levelling up is the same machinery</b>: the definition&rsquo;s levels table, walked in order, with What changes
+        before it applies and a version kept first (added on review, IS-437).</li>
       <li><b>D79 &mdash; entries come from the loaded content with provenance</b>; a removed pack degrades a row to its
         name. <b>D80 &mdash; modifiers are declarative</b> and every computed value can show its derivation.</li>
       <li><b>D81 &mdash; prose stays on the page</b>, shown on the sheet with Edit on the page.</li>
       <li><b>D82 &mdash; Foundry both ways, Pathbuilder in</b>, through the pack&rsquo;s maps, with provenance.</li>
       <li><b>D83 &mdash; versioning per definition; migrations offered, never forced</b>; nothing becomes unreadable.</li>
       <li><b>D84 &mdash; at the table the block is the card&rsquo;s face</b>; HP and conditions change from the card; the
-        GM shows it whole or by field. <b>D85 &mdash; rolls from the sheet during play are phase 2</b>, drawn as a seam.</li>
+        GM shows it whole or by field. <b>D85 &mdash; rolling during play is not Quest Board&rsquo;s</b>: attacks, checks and
+        saves are rolled at the table or in Foundry; the sheet rolls only where creation and levelling roll, and has no
+        roll buttons (amended on review).</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Questions for the owner</h3>
+    <h3 style="margin-top: var(--sp-5)">Answered</h3>
     <ul class="prose">
-      <li><b>Q11</b> First-party packs: Pathfinder 2e and 5e first, the four CC BY systems and Cypher after &mdash; agreed?</li>
-      <li><b>Q12</b> A player edits their own sheet (source values, entries, HP) and the GM can lock a field &mdash; yes?</li>
-      <li><b>Q13</b> Defaults: a character sheet is the party&rsquo;s to read, a creature block is GMs only until shown &mdash; yes?</li>
-      <li><b>Q14</b> The sheet editor is its own document, so lane 6c&rsquo;s one Save no longer includes the stat block &mdash; yes?</li>
-      <li><b>Q15</b> Rolls at the table (attacks, checks) in phase 2 rather than phase 1 &mdash; agreed, or do you want them first?</li>
+      <li><b>Q11</b> Pathfinder 2e and 5e first, the four CC BY systems and Cypher after &mdash; <b>yes</b> (D76).</li>
+      <li><b>Q12</b> A player edits their own sheet; the GM can lock a field &mdash; <b>yes</b> (D77).</li>
+      <li><b>Q13</b> A character sheet is the party&rsquo;s to read; a creature block is GMs only until shown &mdash; <b>yes</b> (D77).</li>
+      <li><b>Q14</b> The sheet is its own document with its own autosave, outside lane 6c&rsquo;s one Save &mdash; <b>yes</b> (D74).</li>
+      <li><b>Q15</b> Rolling at the table &mdash; <b>Foundry&rsquo;s, not Quest Board&rsquo;s</b>; D85 amended and the roll buttons gone.</li>
     </ul>
 
-    <p class="prose"><b>The coverage check: 37 placements, none missing.</b> 36 drawn on this page and 1 deferred (a group or party sheet, phase 3); the seven seams on other lanes’ surfaces are classified in their scripts. The check is
+    <p class="prose"><b>The coverage check: 38 placements, none missing.</b> 37 drawn on this page and 1 deferred (a group or party sheet, phase 3); the seven seams on other lanes’ surfaces are classified in their scripts. The check is
       <code>coverage/lane9.py</code> beside the catalogue.</p>
   </section>
 
@@ -312,7 +319,7 @@ const SECTIONS = [];
 const rank = (n, max) => `<span class="rank" aria-label="${['untrained', 'trained', 'expert', 'master', 'legendary'][n]}">${[1, 2, 3, 4].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>`;
 const track = (n, of) => `<span class="track" aria-label="${n} of ${of}">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
 const dice = (arr, drop) => `<span class="dice">${arr.map((d, i) => `<i class="${drop != null && i === drop ? 'is-drop' : ''}">${d}</i>`).join('')}</span>`;
-const der = (parts, total) => `<span class="der">${parts.join(' + ')} = <b>${total}</b></span>`;
+const der = parts => `<span class="der">${parts.join(' + ')}</span>`;
 const sign = n => (n >= 0 ? '+' : '') + n;
 const gmPill = () => T.audPill({ k: 'gm' });
 const minePill = () => T.audPill({ k: 'mine', with: PRIYA }, { viewer: PRIYA });
@@ -340,7 +347,7 @@ function csHead(o) {
   o = o || {};
   return `<div class="cs__head"><span class="label">The wiki &middot; People &middot; ${esc(OSS.name)} &middot; Sheet</span></div>
     <div class="cs__head"><h1 style="margin: 0">${esc(OSS.name)}</h1><p class="muted">${OSS.cls} &middot; ${OSS.ancestry} (${OSS.heritage}) &middot; ${OSS.background} &middot; Level ${OSS.level}, ${OSS.xp}/1,000 XP &middot; ${OSS.size} &middot; played by ${OSS.player}</p></div>
-    <div class="row-wrap" style="justify-content: space-between">${saveLine(o.save)}<span class="row-wrap">${o.edit ? b('Done editing', { primary: true }) : (o.mayEdit === false ? '' : b('Edit', { primary: true }))}${b('Open the page', { ghost: true })}${b('Export…', { ghost: true })}${isGM(o) ? b('Project to a block', { ghost: true }) : ''}</span></div>`;
+    <div class="row-wrap" style="justify-content: space-between">${saveLine(o.save)}<span class="row-wrap">${o.level ? `<span class="chip chip--on">${ic('xp')} Level 7 is waiting</span>${b('Level up', { primary: true })}` : ''}${o.edit ? b('Done editing', { primary: true }) : (o.mayEdit === false ? '' : b('Edit', { primary: !o.level }))}${b('Open the page', { ghost: true })}${b('Export…', { ghost: true })}${isGM(o) ? b('Project to a block', { ghost: true }) : ''}</span></div>`;
 }
 function csStats(o) {
   o = o || {};
@@ -354,7 +361,7 @@ function csStats(o) {
       <div class="stat"><span>Fortitude ${rank(OSS.prof.fort)}</span><b>${sign(OSS.mods.con + P[OSS.prof.fort])}</b>${der(['Con 2', 'Prof 10 (Expert)'], sign(12))}</div>
       <div class="stat"><span>Reflex ${rank(OSS.prof.ref)}</span><b>${sign(OSS.mods.dex + P[OSS.prof.ref])}</b>${der(['Dex 4', 'Prof 12 (Master)'], sign(16))}</div>
       <div class="stat"><span>Will ${rank(OSS.prof.will)}</span><b>${sign(OSS.mods.wis + P[OSS.prof.will])}</b>${der(['Wis 2', 'Prof 10 (Expert)'], sign(12))}</div>
-      <p class="rem" style="margin: 0">Armor: leather +1, Dex cap +4. Evasion: a Reflex success is a critical success.</p></div>
+      <p class="rem" style="margin: 0">Armor: leather +1, Dex cap +4.</p></div>
     <div class="csg"><h3>Hit points</h3>
       <div class="res"><b>${o.edit ? inp(OSS.hp.cur) : OSS.hp.cur}</b><span class="muted">/ ${OSS.hp.max}</span>${b('−', { ghost: true })}${b('+', { ghost: true })}<span class="rem">temp ${OSS.hp.temp}</span></div>
       ${der(['Ancestry 8', '(Class 8 + Con 2) × 6'], 68)}
@@ -371,7 +378,7 @@ function csStats(o) {
         <tr><td><b>+1 striking rapier</b></td><td>+13 <span class="der">Dex 4 + Prof 8 + Item 1</span></td><td>2d6+4 P <span class="rem">deadly d8; Thief: Dex to damage</span></td><td>deadly d8, disarm, finesse</td><td class="from">Player Core &middot; runes added S11</td></tr>
         <tr><td>Dagger</td><td>+12</td><td>1d4+4 P/S</td><td>agile, finesse, thrown 10 ft, versatile S</td><td class="from">Player Core</td></tr>
         <tr><td>Shortbow</td><td>+12 <span class="der">Dex 4 + Prof 8</span></td><td>1d6 P <span class="rem">deadly d10, range 60</span></td><td>deadly d10</td><td class="from">Player Core</td></tr></tbody></table>
-      <p class="rem" style="margin: 0">Sneak Attack 2d6 when the target is off-guard. Rolling from here is phase 2 (D85).</p></div>
+      <p class="rem" style="margin: 0">Sneak Attack 2d6 when the target is off-guard. Quest Board does not roll these: the table rolls its own dice, or Foundry does (D85).</p></div>
   </div>`;
 }
 function csAbilities(o) {
@@ -385,7 +392,7 @@ function csAbilities(o) {
         <tr><td>4</td><td>Gang Up <span class="rem">class</span> &middot; Quick Jump <span class="rem">skill</span></td></tr>
         <tr><td>5</td><td>Cooperative Nature <span class="rem">ancestry</span> &middot; <span class="rem">boosts: Dex, Con, Wis, Cha</span></td></tr>
         <tr><td>6</td><td>Skirmish Strike <span class="rem">class</span> &middot; Wall Jump <span class="rem">skill</span></td></tr></tbody></table>
-      <p class="rem" style="margin: 0">Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks, Evasion. Each opens its pack entry.</p></div>
+      <p class="rem" style="margin: 0">Class features: Sneak Attack 2d6, Surprise Attack, Deny Advantage, Weapon Tricks. Each opens its pack entry.</p></div>
     <div class="csg"><h3>Inventory <span class="rem">Bulk 4.6 &middot; encumbered at 5, max 10</span></h3>
       <table class="rows"><thead><tr><th>Item</th><th>Qty</th><th>Where</th><th>Bulk</th></tr></thead><tbody>
         <tr><td><b>+1 striking rapier</b></td><td>1</td><td>held</td><td>1</td></tr>
@@ -512,6 +519,32 @@ const hpRoll = () => docBed(`<h2 style="margin-top: 0">Level 4 <span class="rem"
   <p class="form__hint">Rolled: +9 HP. Max HP 31 &rarr; 40. The die is kept with the sheet, as every roll is.</p>
   <div class="row-wrap">${b('Keep the roll', { primary: true })}</div>`);
 
+/* ── Levelling up (D78, from the owner's review) ───────────────────── */
+const LSTEPS = ['Hit points', 'Class features', 'General feat', 'Skill feat', 'Skill increase', 'What changes'];
+const lsteps = on => `<ol class="wiz">${LSTEPS.map((s, i) => `<li class="${i === on ? 'is-on' : i < on ? 'is-done' : ''}">${s}</li>`).join('')}</ol>`;
+const levelWaiting = () => docBed(`${csHead({ viewer: 'player', level: true })}${quiet('Ossian can reach level 7', 'Dana&rsquo;s award after Session 14 took him to 1,000 XP. Levelling walks the Rogue&rsquo;s level 7 in order, and a version of the sheet is kept first, so it can be put back.', b('Level up', { primary: true }) + b('Not yet', { ghost: true }), 'xp')}
+  <p class="rem" style="margin: var(--sp-2) 0 0">Dana can level any character from her side. A campaign that plays by milestones has no XP: the GM says when.</p>`);
+const levelFeat = () => docBed(`<span class="label">Ossian Vale &middot; Level 7</span><h2 style="margin-top: 0">General feat</h2>${lsteps(2)}
+  <p class="muted" style="margin-top: var(--sp-3)">Level 7 brought the Rogue&rsquo;s own first, with nothing to choose: <b>Evasion</b>, <b>Vigilant Senses</b> (Perception to master) and <b>Weapon Specialization</b>. Now a general feat, from the loaded content:</p>
+  <div class="picker"><ul class="list">${[['Fleet', 'Speed +5 feet', true], ['Incredible Initiative', '+2 to initiative'], ['Feather Step', 'Step into difficult terrain'], ['Toughness', 'taken at 3']].map(([n, k, on]) => `<li class="${on ? 'is-on' : ''}"><span>${n}</span><span class="k">${k}</span></li>`).join('')}</ul>
+    <div class="card"><h4>Fleet <span class="chip">General feat</span></h4><p style="margin: 0">Your Speed increases by 5 feet.</p><dl class="kv"><dt>Level</dt><dd>1</dd><dt>From</dt><dd>Player Core, ORC</dd></dl></div></div>
+  <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back')}${b('Next: skill feat', { primary: true })}</div>`);
+const levelStep = () => docBed(`<span class="label">Ossian Vale &middot; Level 7</span><h2 style="margin-top: 0">Skill increase</h2>${lsteps(4)}
+  <p class="muted" style="margin-top: var(--sp-3)">One skill goes up a rank. From level 7 a skill can reach master; legendary waits for 15.</p>
+  <div class="reveal">${[['Deception', 'expert to master', true], ['Diplomacy', 'trained to expert'], ['Society', 'trained to expert'], ['Medicine', 'trained to expert'], ['Stealth', 'master to legendary', false, 'at level 15']].map(([s, r, on, no]) => `<label class="${no ? 'seam' : ''}"><input type="radio" name="si"${on ? ' checked' : ''}${no ? ' disabled' : ''}> ${s} <span class="rem">${r}${no ? ' &middot; ' + no : ''}</span></label>`).join('')}</div>
+  <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Back')}${b('Next: what changes', { primary: true })}</div>`);
+const levelReview = () => docBed(`<span class="label">Ossian Vale &middot; Level 7</span><h2 style="margin-top: 0">What changes</h2>${lsteps(5)}
+  <table class="rows" style="margin-top: var(--sp-3)"><thead><tr><th></th><th>Level 6</th><th>Level 7</th><th>Why</th></tr></thead><tbody>
+  ${[['Hit points', '68', '78', 'Class 8 + Con 2'], ['Perception', '+12', '+15', 'Vigilant Senses: master'], ['Armor Class', '23', '24', 'the level'], ['Fortitude &middot; Reflex &middot; Will', '+12 &middot; +16 &middot; +12', '+13 &middot; +17 &middot; +13', 'the level'], ['Deception', '+11', '+14', 'skill increase: master'], ['Every other skill', '', '+1', 'the level'], ['+1 striking rapier', '+13, 2d6+4', '+14, 2d6+6', 'the level; Weapon Specialization'], ['Speed', '25 feet', '30 feet', 'Fleet'], ['New', '', 'Evasion &middot; Vigilant Senses &middot; Weapon Specialization &middot; Fleet &middot; Quiet Allies', 'level 7']].map(r => `<tr><td>${r[0]}</td><td class="from">${r[1]}</td><td><b>${r[2]}</b></td><td class="from">${r[3]}</td></tr>`).join('')}</tbody></table>
+  <p class="form__hint">The sheet at level 6 is kept as a version first. Session 15&rsquo;s recap will say he reached level 7.</p>
+  <div class="row-wrap">${b('Back')}${b('Reach level 7', { primary: true })}</div>`);
+const asi5e = () => docBed(`<span class="label">Hollow &amp; Ash &middot; Tam Ridley &middot; Level 4</span><h2 style="margin-top: 0">An improvement, or a feat</h2>
+  <ol class="wiz">${['Hit points', 'Improvement or feat', 'What changes'].map((s, i) => `<li class="${i === 1 ? 'is-on' : i < 1 ? 'is-done' : ''}">${s}</li>`).join('')}</ol>
+  <div class="row-wrap" style="margin: var(--sp-3) 0"><button type="button" class="btn btn--sm" aria-pressed="true">+2 to one, or +1 to two</button><button type="button" class="btn btn--sm" aria-pressed="false">A feat from the loaded content</button></div>
+  <div class="abil">${[['Str', 16, 18, true], ['Dex', 13, 13], ['Con', 14, 14], ['Int', 10, 10], ['Wis', 12, 12], ['Cha', 8, 8]].map(([l, was, now, on]) => `<div${on ? ' style="border-color: var(--accent); background: var(--accent-soft)"' : ''}><small>${l}</small><b>${now}</b><span class="sc">${on ? was + ' &rarr; ' + now : '&nbsp;'}</span></div>`).join('')}</div>
+  <p class="form__hint">Strength 16 to 18: the modifier becomes +4, so Athletics, and the longsword&rsquo;s attack and damage, each rise by 1 on the next page. No score may pass 20.</p>
+  <div class="row-wrap">${b('Back')}${b('Next: what changes', { primary: true })}</div>`);
+
 /* ── The block (D75): Odile Marsh, in the system's own order ───────────── */
 function blockDoc(o) {
   o = o || {};
@@ -535,7 +568,6 @@ const tableCard = () => `<div class="tcard"><div class="spread"><b>Odile Marsh</
   ${W.statBlock('odile-marsh', wo(GM, { compact: true }))}
   <div class="row-wrap"><span class="rem">HP</span><div class="res"><b>44</b><span class="muted">/ 58</span>${b('−5', { ghost: true })}${b('−1', { ghost: true })}${b('+', { ghost: true })}</div></div>
   <div class="row-wrap"><span class="chip chip--warn">Frightened 1</span>${b(`${ic('add')} Condition`, { ghost: true })}</div>
-  <div class="row-wrap seam"><span class="rem">Rolls</span>${b('Survey rod +12')}${b('Fort +9')}${b('Will +13')}<span class="rem">phase 2: the buttons come with the table lane</span></div>
   <div class="row-wrap">${b('Spotlight', { primary: true })}${b('Show the table…')}${b('Add to the shelf', { ghost: true })}</div></div>`;
 const findPreview = () => docBed(`<div class="pal" role="dialog" aria-label="Find" style="max-width: 100%"><div class="form__row"><input class="field" value="odile" aria-label="Find"></div>
   <p class="rem" style="margin: 0 0 var(--sp-2)">Tonight&rsquo;s cards &middot; <b>The wiki</b> &middot; The rules</p>
@@ -556,7 +588,7 @@ const genericSheet = () => `<div class="doc cs"><div class="cs__head"><span clas
     <div class="csg"><h3>Resources</h3><table class="rows"><tbody>${[['Health', 18, 20], ['Stress', 4, 20], ['Wounds', 0, 2]].map(([l, c, m]) => `<tr><td>${l}</td><td><input class="field field--sm" value="${c}"> / <input class="field field--sm" value="${m}"></td></tr>`).join('')}</tbody></table></div>
     <div class="csg"><h3>Saves &amp; skills <span class="rem">as tags and rows</span></h3><p style="margin: 0">Sanity 30 &middot; Fear 45 &middot; Body 40</p><p class="rem" style="margin: 0">Skills: Zero-G, Mechanical Repair, Military Training</p></div>
     <div class="csg"><h3>Inventory</h3><table class="rows"><tbody><tr><td>Vaccsuit</td><td>1</td></tr><tr><td>Rigging gun</td><td>1</td></tr></tbody></table></div>
-    <div class="csg"><h3>Rolls <span class="rem">free formulas</span></h3><p style="margin: 0"><code>d100 ≤ Intellect</code> &middot; <code>1d10 + Combat/10</code></p></div>
+    <div class="csg"><h3>Formulas <span class="rem">kept as text</span></h3><p style="margin: 0"><code>d100 ≤ Intellect</code> &middot; <code>1d10 + Combat/10</code></p></div>
   </div>
   <p class="rem" style="margin: 0">No computed fields, no modifiers: a place to keep the numbers. When a pack for the system is loaded, its <code>imports.generic</code> map promotes this sheet.</p></div>`;
 const noSheetKind = () => docBed(`<span class="label">The wiki &middot; Places &middot; Kettlebridge (town)</span><h2 style="margin-top: 0">Kettlebridge (town)</h2><p class="muted" style="margin: 0">A settlement has no sheet: a person or a creature does. The numbers a place has &mdash; population, the sea wall&rsquo;s Hardness &mdash; are facts in the margin.</p>`);
@@ -614,8 +646,8 @@ const ruleResult = () => docBed(`<span class="label">The wiki &middot; Rules &am
 SECTIONS.push(`<section class="screen" id="sheet">
   <div class="screen__head"><span class="sid">WIKI-19</span><h2>The sheet</h2></div>
   <p class="screen__cap">A document at reading width, its four pages in the Contents. Every number a person typed is a
-    field; every number the system works out shows its working underneath, the way the Pathfinder sheet prints
-    <code>10 + Dex + Prof + Item</code> (D80). The sheet stores the source values and computes the rest from the pack&rsquo;s
+    field; every number the system works out is shown once, with its components smaller beneath it, the way the Pathfinder
+    sheet prints <code>10 + Dex + Prof + Item</code> (D80). The sheet stores the source values and computes the rest from the pack&rsquo;s
     definition, on the server and in the browser alike, from one definition (D74). It saves itself like Prep. Reached
     from the article&rsquo;s Open the sheet, and from Members &amp; characters.</p>
   <div class="grid grid--full">
@@ -675,7 +707,7 @@ SECTIONS.push(`<section class="screen" id="entries">
 SECTIONS.push(`<section class="screen" id="create">
   <div class="screen__head"><span class="sid">WIKI-19</span><h2>Start a character</h2></div>
   <p class="screen__cap">The system&rsquo;s own steps, in its order, from Members &amp; characters or an empty sheet
-    (IS-416). Each field that creation fills carries its generator: an array to assign, point buy with a budget and a
+    (IS-416); levelling up, the same machinery, is the next section. Each field that creation fills carries its generator: an array to assign, point buy with a budget and a
     cost table, boosts by source with the cap, a roll with its dice shown and kept, or a fixed value (IS-417, D78).
     Pathfinder 2e rolls nothing; 5e may. Every roll is kept with the sheet, and re-rolling is allowed only where the
     method allows it.</p>
@@ -688,8 +720,29 @@ SECTIONS.push(`<section class="screen" id="create">
     ${shot('5e: roll 4d6, drop the lowest', 'Six rolls, the dropped die struck through, kept with the sheet.', abilities5e('roll'))}
   </div>
   <div class="grid grid--pair">
-    ${shot('Hit points at a new level', 'IS-418: roll the class die or take the fixed value, per the system.', hpRoll())}
     ${shot('Finished', 'The sheet opens; the page is made with the prose sections empty and named.', docBed(quiet('Ossian Vale is on the sheet', 'His page is made too, with Appearance and Backstory waiting to be written. He is level 1 with 15 gp to spend.', b('Open the sheet', { primary: true }) + b('Write the page', { ghost: true }))))}
+  </div>
+</section>`);
+
+SECTIONS.push(`<section class="screen" id="level">
+  <div class="screen__head"><span class="sid">WIKI-19</span><h2>Levelling up</h2></div>
+  <p class="screen__cap">Asked for on review: a character levels up on the sheet too (IS-437). It is creation&rsquo;s own
+    machinery: the definition&rsquo;s levels table says what each level brings, and the sheet walks it in order &mdash;
+    hit points, the class&rsquo;s own features, the feats and choices from the loaded content, the skill increase, boosts
+    at the levels that have them &mdash; then shows what changes before anything is applied. A version of the sheet is
+    kept first, so a level taken early can be put back. The sheet offers it when XP reaches the threshold; the GM can
+    level any character; a campaign that plays by milestones has no XP, and the GM says when.</p>
+  <div class="grid grid--pair">
+    ${shot('Level 7 is waiting', 'Priya&rsquo;s view of the header once Dana&rsquo;s XP award reaches 1,000.', levelWaiting())}
+    ${shot('The class&rsquo;s own, then a general feat', 'Nothing to choose for Evasion, Vigilant Senses and Weapon Specialization; then the picker over the loaded content.', levelFeat())}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('Skill increase', 'One rank, within what the level allows.', levelStep())}
+    ${shot('What changes', 'Every number that moves, and why, before Reach level 7.', levelReview())}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('5e: hit points at a new level', 'IS-418: roll the class die or take the fixed value, per the system.', hpRoll())}
+    ${shot('5e: an improvement or a feat', 'Tam at level 4: +2 to one score or +1 to two, or a feat from the loaded content.', asi5e())}
   </div>
 </section>`);
 
@@ -713,7 +766,8 @@ SECTIONS.push(`<section class="screen" id="table">
   <div class="screen__head"><span class="sid">TABLE-1 &middot; WIKI-19</span><h2>At the table</h2></div>
   <p class="screen__cap">Find&rsquo;s preview and a shelf card show the block (D53, D84). HP and conditions change from
     the card &mdash; hot writes, no version snapshot (IS-414, IS-422). The player side of the card carries what Show the
-    table ticked. The roll buttons are drawn as the seam they are: they come with the table lane (D85).</p>
+    table ticked. There are no roll buttons: rolling attacks and checks during play is Foundry&rsquo;s, not Quest
+    Board&rsquo;s (D85).</p>
   <div class="grid grid--full">
     ${shot('Find, with the block in the preview', 'IS-422: one search, the card beside it, the GM side.', findPreview())}
   </div>
@@ -734,7 +788,7 @@ SECTIONS.push(`<section class="screen" id="states">
     ${shot('Stats for another system', 'IS-424: convert as a draft, or keep as they are.', otherSystem())}
   </div>
   <div class="grid grid--full">
-    ${shot('The generic sheet', 'IS-425: The Salt Crown plays Mothership with no pack loaded. Rows for attributes, resources, tracks and inventory; rolls as free formulas.', docBed(genericSheet().replace('<div class="doc cs">', '<div class="cs">')))}
+    ${shot('The generic sheet', 'IS-425: The Salt Crown plays Mothership with no pack loaded. Rows for attributes, resources, tracks and inventory; formulas kept as text.', docBed(genericSheet().replace('<div class="doc cs">', '<div class="cs">')))}
   </div>
   <div class="grid">
     ${shot('A kind with no sheet', 'IS-426', noSheetKind())}

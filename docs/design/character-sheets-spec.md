@@ -29,7 +29,7 @@ notes are on #720.
 6. **Any game system.** A system's sheet is a definition shipped in a content pack; adding a system means writing data, never code. A system with no definition still gets a usable sheet.
 7. Nothing on a sheet leaks: per-field visibility uses the one audience picker (#593), and a creature's block is the GM's until shown.
 
-**Out, for now.** Rolling attacks and checks from the sheet during play (phase 2, drawn as a seam); a party or crew sheet as a third kind (allowed by the model, not drawn); character advancement wizards beyond level-up prompts; anything that reproduces a system's rules text the licence does not allow (§8).
+**Out.** Rolling attacks, checks and saves during play — that is the table's own dice, or Foundry's, not Quest Board's (D85, the owner's call on review); a party or crew sheet as a third kind (allowed by the model, not drawn); anything that reproduces a system's rules text the licence does not allow (§8).
 
 ## 2. What the research settled
 
@@ -52,14 +52,14 @@ notes are on #720.
 | **D75** | **Two definitions per system**: the character sheet and the creature block, sharing one vocabulary of field types, traits, action costs and dice. A character can be projected to a block, one way. Today's `npc` and `creature` schemas become the block definition. |
 | **D76** | **Definitions are data, in packs.** A content pack ships a system's sheet and block definitions — fields, tables, entry schemas, modifiers, generators, views, imports, migrations — validated on upload, with no code. First-party packs for Pathfinder 2e Remaster and D&D 5e (SRD 5.2.1) ship with Quest Board; Blades in the Dark, Dungeon World, Fate and Cypher follow; Call of Cthulhu and Savage Worlds ship as definitions only. A system with no definition gets the **generic sheet**. |
 | **D77** | **Visibility per field, with the audience picker.** A creature's block is GMs only until the GM shows it to the table, whole or by field; a character's sheet is the party's to read except fields its player marks "just you and the GM"; the GM sees everything. A character's own player edits their sheet; the GM edits any. |
-| **D78** | **Creation is the system's own.** Each field that the system fills at creation carries a generator — dice, an array to assign, point buy with a cost table, boosts, or a fixed value — and the sheet walks the steps in the system's order. Every roll is shown and kept with the sheet; re-rolling is allowed only where the method allows it. |
+| **D78** | **Creation is the system's own.** Each field that the system fills at creation carries a generator — dice, an array to assign, point buy with a cost table, boosts, or a fixed value — and the sheet walks the steps in the system's order. Every roll is shown and kept with the sheet; re-rolling is allowed only where the method allows it. **Levelling up is the same machinery** (added on the owner's review): the definition's `levels` table says what each level brings — hit points, features, feats and choices, skill increases, boosts — and Level up walks it in order, shows What changes, keeps a version first, then applies (`IS-437`). |
 | **D79** | **Entries come from the loaded content with provenance.** A weapon, spell, feat or condition on a sheet is a row pointing at the pack entry (pack, entry, slug) with the entry's name and kind copied beside it, so a disabled or removed pack degrades the row to its name rather than breaking the sheet. "Make it mine" copies an entry's data into the campaign's own page (`IS-068`, `IS-123`). |
 | **D80** | **Modifiers are declarative** — target, mode (add, multiply, override, upgrade, downgrade, cap), value, when, stack — and ride on entries and conditions. Every computed value can show its derivation. |
 | **D81** | **Prose stays on the page.** Backstory, appearance, personality and the like are named sections of the wiki page, written once; the sheet shows them read-only with "Edit on the page". |
 | **D82** | **Foundry both ways, Pathbuilder in.** A pack's `imports` map turns an actor's Export Data into a sheet (`IS-062`) and a sheet back into an actor where the pack ships the reverse map; provenance is kept so a re-import updates rather than duplicates. Pathbuilder JSON is an importer for PF2e. |
 | **D83** | **Versioning per definition, migrations offered and never forced.** A sheet carries the version it was made under; a pack update ships migrations, the GM applies them when ready, and a sheet on an old version stays readable because definitions are deprecated, never deleted. |
 | **D84** | **At the table, the block is the card's face.** Find's preview and a shelf card show the block; the GM shows it to the table whole or by field through the reveal (D36's targets); HP, conditions and other resources change from the card, and those are hot writes with no version snapshot. |
-| **D85** | **Rolls from the sheet during play are phase 2.** The definition names its rolls (attacks, saves, checks) now, the sheet shows their results as numbers, and the roll buttons are drawn as a seam, wired when the table lane is built. |
+| **D85** | **Rolling during play is not Quest Board's.** Attacks, checks and saves during play are rolled at the table or in Foundry (the owner, on review, 2026-09-21). The sheet rolls only where creation and levelling roll (D78), shows every static number, and has no roll buttons; nor does the card at the table. |
 
 ## 4. The model
 
@@ -183,7 +183,7 @@ Total, side-effect free, and identical on server and client. It has numbers, str
 
 and on the sheet, `"inventory": { "type": "entries", "kinds": ["item"], "group": "Inventory" }`, `"spells.prepared": { "type": "entries", "kinds": ["spell"], "filter": "entry.rank <= @spellcasting.max_rank" }`. The pack's own item, spell and feat records carry the structured fields the definition names under `entries` (§4.5).
 
-### 5.5 Generators: creation
+### 5.5 Generators: creation and levelling
 
 ```json
 "generators": {
@@ -198,14 +198,22 @@ and on the sheet, `"inventory": { "type": "entries", "kinds": ["item"], "group":
 
 plus `"steps"`: the system's creation order (concept, ancestry, background, class, abilities, skills, equipment, details), each naming the fields and the `choose N from` choices it involves (`{ "choose": 2, "from": "@class.skill_choices" }`, the 5e SRD shape). The sheet walks the steps; every roll's dice are kept in `rolls_log` and shown; `reroll` says whether a method allows another go.
 
-### 5.6 Rolls (phase 2 on the sheet; named now)
+Levelling uses the same pieces. A `levels` table says what each level brings; `advancement` says when the sheet offers it:
 
 ```json
-"rolls": { "strike": { "scope": "entries.strikes", "expr": "1d20 + @abilities[row.attribute].mod + rank(row.prof) + row.item" },
-           "save":   { "scope": "saves.*",         "expr": "1d20 + @this.total" } }
+"advancement": { "kind": "xp", "thresholds": "@tables.xp_per_level", "or_gm": true },
+"levels": {
+  "5": { "boosts": 4, "choose": [ { "kind": "feat", "category": "ancestry" }, { "kind": "feat", "category": "skill" }, { "kind": "skill_increase" } ] },
+  "7": { "hp": "@class.hp + @abilities.con.mod", "grants": ["evasion", "vigilant_senses", "weapon_specialization"],
+         "choose": [ { "kind": "feat", "category": "general" }, { "kind": "feat", "category": "skill" }, { "kind": "skill_increase", "max_rank": "master" } ] }
+}
 ```
 
-The sheet shows each roll's static part now ("+7"); the table lane wires the button.
+Level up keeps a version of the sheet, walks `levels[n]` in order (HP by its generator, `grants` with nothing to choose, each `choose` as a picker over the loaded content or a list within the rank rules), shows What changes — every derived value before and after, with why — and applies on Reach level n. `advancement.kind` is `xp` (offered at the threshold; the GM may always) or `milestone` (the GM says when). 5e's `levels` carry the ability score improvement or feat at 4, 8, 12, 16 and 19 the same way.
+
+### 5.6 Rolls: creation and levelling only
+
+The only dice the sheet rolls are the generators' (§5.5), at creation and at a new level, kept in `rolls_log`. Rolling during play — attacks, checks, saves — is the table's own dice or Foundry's, not Quest Board's (D85). The sheet shows every static number (a strike's +7, a save's total) and offers no button for it; nor does the card at the table.
 
 ### 5.7 Views
 
@@ -225,9 +233,9 @@ Drawn on lane 9 (`lane9.html`, WIKI-19) and, where they change, on the surfaces 
 
 - **The sheet page** (WIKI-19): reached from the article's "Open the sheet" and from Members & characters. A document at reading width with the sheet's pages as its Contents sub-list; on desktop the groups sit in two or three columns, on a phone one. Computed values show their derivation on tap. The sheet autosaves with its state in the header (D40). GM-only and "just you and the GM" fields wear the GM colour (lane 6a's rule).
 - **Editing**: the same page; fields are inputs where the reader may edit, text where they may not. Entries open a picker over the loaded content (search, kind, level; the entry's own card beside the results), and a row shows the entry's numbers with the sheet's own qty/equipped/prepared beside them. A removed pack's row reads as a name with "no longer in the loaded content".
-- **Start a character**: from Members & characters or an empty sheet; the system's steps one at a time; each generator as the method's control (an array to drag into slots, a point-buy grid with the budget, boosts as ticks, a Roll button that shows the dice); Finish writes the sheet and opens it.
+- **Start a character**: from Members & characters or an empty sheet; the system's steps one at a time; each generator as the method's control (an array to drag into slots, a point-buy grid with the budget, boosts as ticks, a Roll button that shows the dice); Finish writes the sheet and opens it. **Level up** from the sheet header when XP reaches the threshold or the GM says so: the level's steps in order, What changes, Reach level n; a version kept first.
 - **The block** (creature): on the article, in the system's canonical order, with GM-only lines marked; "Show the table" opens the reveal with fields to tick; **Project to a block** on a character; the LLM's draft as today, over more fields.
-- **At the table** (TABLE-1): Find's preview and a card show the block; HP and conditions change from the card (hot writes); the roll buttons are drawn dim, as the seam.
+- **At the table** (TABLE-1): Find's preview and a card show the block; HP and conditions change from the card (hot writes); no roll buttons — rolling during play is Foundry's (D85).
 - **Prep** (PREP-2): Instant NPC gains **Save with a block**; the NPC tool drafts into the block definition.
 - **Rules & bestiary** (WIKI-15): a result gains **Add to a sheet**.
 - **Content packs** (ADMIN-11): a pack lists its sheet definitions; the upload report shows the validator's result and the fixtures' verdicts; a system's definitions and versions are listed with which sheets are on which.
@@ -237,8 +245,8 @@ Drawn on lane 9 (`lane9.html`, WIKI-19) and, where they change, on the surfaces 
 
 | Phase | Builds | Server changes |
 |---|---|---|
-| **1 · The sheet** | the model (§4), the evaluator in both languages with shared fixtures, the definition validator, the PF2e and 5e first-party definitions, the sheet page and editor, creation, entries from the loaded content, the block and its reveal, per-field visibility, the projection, the generic definition | `sheet_definitions`, `character_sheets`, `character_sheet_versions`; the evaluator; pack format v2 with `sheets/`; entry `fields` per kind; adapters filling them |
-| **2 · The edges** | Foundry import and export, Pathbuilder import, conversion between systems as a draft, rolls at the table, migrations UI, Save with a block from Prep, Add to a sheet from the rules | `imports`/`exports` maps; the dice service; `rolls_log`; draft modes |
+| **1 · The sheet** | the model (§4), the evaluator in both languages with shared fixtures, the definition validator, the PF2e and 5e first-party definitions, the sheet page and editor, creation and levelling, entries from the loaded content, the block and its reveal, per-field visibility, the projection, the generic definition | `sheet_definitions`, `character_sheets`, `character_sheet_versions`, `rolls_log`; the evaluator; pack format v2 with `sheets/`; entry `fields` per kind; adapters filling them |
+| **2 · The edges** | Foundry import and export, Pathbuilder import, conversion between systems as a draft, migrations UI, Save with a block from Prep, Add to a sheet from the rules | `imports`/`exports` maps; draft modes |
 | **3 · The community** | the CLI validator with fixtures, Admin's dry-run report, the four CC BY packs and Cypher, the definition author's guide in the project wiki, `amend` overlays on official packs | pack ownership and update rules; the guide |
 
 ## 8. Licensing rules for packs
