@@ -116,6 +116,7 @@ A = {
     'AD-141': (D, '1–50 of 1,204; Earlier, Later'),
   },
   'ADMIN-11': {
+    'IS-430': (E, 'WIKI-19, lane 9'),
     'AD-102': (D, 'On this server, and what it is for'), 'AD-103': (D, 'The list, loading; would not load; No packs yet'),
     'AD-104': (D, 'name, version, system, counts'), 'AD-105': (D, 'In use, Loading, Turned off, Would not load'),
     'AD-106': (D, 'the detail line'), 'AD-107': (D, 'Importing for 2 min, in the background'),

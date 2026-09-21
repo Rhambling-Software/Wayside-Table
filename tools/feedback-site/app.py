@@ -450,6 +450,11 @@ async def prototype_lane8() -> FileResponse:
     """Lane 8 (#659): outside the app -- EXT-1 to EXT-8."""
     return _asset("prototype", "lane8.html", media_type="text/html; charset=utf-8")
 
+@app.api_route("/prototype/lane9", **ASSET, response_class=HTMLResponse)
+async def prototype_lane9() -> FileResponse:
+    """Lane 9: stat blocks and character sheets (#659, D73 to D85)."""
+    return _asset("prototype", "lane9.html", media_type="text/html; charset=utf-8")
+
 
 @app.api_route("/prototype/lane1c", **ASSET, response_class=HTMLResponse)
 async def prototype_lane1c() -> FileResponse:

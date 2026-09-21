@@ -12,6 +12,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] Lane 9, stat blocks and character sheets, researched and drawn** (#659, D73):
+  `docs/design/character-sheets-spec.md` pins the shape — a sheet is its own document computed
+  from a definition that is data in a pack, two per system, with per-field visibility, the
+  system's own creation steps, entries from the loaded content with provenance, declarative
+  modifiers, prose left on the page, Foundry both ways, versioned definitions and the block as
+  the card's face at the table — and `tools/feedback-site/static/prototype/lane9.html` draws it
+  inside Quest Board. D74 to D85 proposed; `IS-404` to `IS-436` placed on WIKI-19 with seams on
+  WIKI-3, WIKI-7, TABLE-1, PREP-2, WIKI-15, ADMIN-11 and CAMP-8; `coverage/lane9.py` added.
 - **[repo] The redesign brief** (#361, #659): `docs/design/v4.5.0-brief.md` — the lifecycle,
   the six journeys as the acceptance bar, the constraints, what must survive, the settled
   vocabulary, Book & Table in Lapis Table, every decision D1 to D73 by area, what the

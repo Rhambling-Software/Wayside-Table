@@ -65,6 +65,7 @@ A = {
     'SE-100': (E, 'SESS-3, lane 3: the checklist'),
   },
   'CAMP-8': {
+    'IS-416': (E, 'WIKI-19, lane 9'),
     'CA-004': (D, 'Queued'), 'CA-025': (D, 'At this table · 6'), 'CA-026': (D, 'Invite players, opened: Hide invite'),
     'CA-027': (D, 'Add someone'), 'CA-028': (D, 'Leaving'), 'CA-029': (D, 'Hand over ownership…; Handing it over; Just Dana; An offer already out'),
     'CA-031': (D, 'Invite players, opened'), 'CA-032': (D, 'Waiting for you to approve; Approving'),
