@@ -196,9 +196,11 @@
     </ul>
 
     <h3 style="margin-top: var(--sp-6)">What rendering and the coverage check caught</h3>
-    <p class="prose"><b>The coverage check: 106 placements, none missing</b> (one added by your review). 62 drawn, 8 replaced by a decision (mostly
-      D47&rsquo;s journal and wiki pieces), 5 behaviour, 30 belonging to other surfaces &mdash; SH-7 is a pattern many
-      rows point at &mdash; and 1 deferred. The first draw had missed three, drawn now: the confirmation after making a
+    <p class="prose"><b>The coverage check: 107 placements, none missing.</b> 65 drawn, 10 replaced by a decision (mostly D47&rsquo;s
+      journal and wiki pieces), 5 behaviour, 27 belonging to other surfaces &mdash; SH-7 is a pattern many rows point at.
+      The check is <code>coverage/lane2c.py</code>, committed on 21 September, when a strict second pass found three states
+      the first tally had counted without a still &mdash; the story and a milestone mid-save, the milestone edit with all its
+      fields, and sessions played in the last 30 days &mdash; all drawn now. The first draw had missed three, drawn now: the confirmation after making a
       series; the fields lane 2&rsquo;s session form never drew for one (how long, and when it ends); and what the
       storyline says while a chapter is being written, when it fails, and when there is nothing new to add.</p>
     <p class="prose" style="margin-top: var(--sp-3)"><b>Rendering caught five:</b></p>
@@ -390,7 +392,7 @@ function timelinePart(o) {
       : `<ul class="list">${rows.map(([k, n, when, t, d, mark], i) => {
         const [icon, label] = kinds[k];
         const editing = o.edit && i === 1;
-        return `<li>${ic(k === 'milestone' ? mark : icon)}<div class="list__main">${editing ? `<input class="field" value="${esc(t)}" aria-label="Milestone"><div class="row-wrap" style="margin-top: var(--sp-2)">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div>`
+        return `<li>${ic(k === 'milestone' ? mark : icon)}<div class="list__main">${editing ? `<input class="field" value="${esc(t)}" aria-label="Milestone"><div class="form__two" style="margin-top: var(--sp-2)"><div class="form__row"><label class="form__lab">Session</label><select class="field"><option>Session ${n}</option></select></div><div class="form__row"><label class="form__lab">Date</label><input class="field" value="${when}"></div></div><div class="form__row" style="margin-top: var(--sp-2)"><label class="form__lab">Mark</label><div class="row-wrap">${['xp', 'good', 'map', 'quests', 'people', 'places', 'loot', 'lore'].map(i => `<button type="button" class="chip chip--btn" aria-pressed="${i === mark}" aria-label="${i}">${ic(i)}</button>`).join('')}</div></div><div class="form__row" style="margin-top: var(--sp-2)"><label class="form__lab">A line about it <span class="faint" style="font-weight: 400">&middot; optional</span></label><input class="field" value="${esc(d)}"></div><div class="row-wrap" style="margin-top: var(--sp-2)">${o.saving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save', { primary: true })}${b('Cancel', { ghost: true })}</div>`
           : `<div class="list__title">${esc(t)}</div><div class="list__sub">${label} &middot; S${n} &middot; ${when} &middot; ${esc(d)}</div>`}</div>
           ${gm && k === 'milestone' && !editing ? `<span class="hist__acts">${b('Edit', { ghost: true })}${b('Remove', { ghost: true })}</span>` : ''}</li>`;
       }).join('')}</ul>`}
@@ -412,7 +414,7 @@ function analyticsDoc(o) {
   o = o || {};
   const gm = !o.player;
   const stats = `<div class="stat-row" style="margin-top: var(--sp-3)">${(o.few ? [[2, 'sessions'], [1, 'played'], [1, 'coming up'], [0, 'cancelled']] : [[14, 'sessions'], [11, 'played'], [1, 'coming up'], [2, 'cancelled']]).map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
-    <div class="stat-row" style="margin-top: var(--sp-4)"><div><b>${o.few ? '—' : '14 days'}</b><span>between sessions${o.few ? '' : ', on average'}</span></div><div><b>${o.few ? '3 h 10 m' : '3 h 38 m'}</b><span>a session, on average</span></div></div>
+    <div class="stat-row" style="margin-top: var(--sp-4)"><div><b>${o.few ? '—' : '14 days'}</b><span>between sessions${o.few ? '' : ', on average'}</span></div><div><b>${o.few ? '3 h 10 m' : '3 h 38 m'}</b><span>a session, on average</span></div><div><b>${o.few ? '1' : '2'}</b><span>played in the last 30 days</span></div></div>
     ${o.few ? `<p class="form__hint">The gap between sessions needs at least two played.</p>` : ''}`;
   const rows = (gm ? MEM : MEM.filter(m => m[0] === 'Priya')).map(([n, c, a, ap, v, vp]) => `<tr><th>${esc(n)}${n === 'Dana' ? ' <span class="chip">GM</span>' : ''}<span class="sub">${esc(c)}</span></th><td>${rate(a, ap)}</td><td>${rate(v, vp)}</td></tr>`).join('');
   const share = !gm ? '' : o.share === 'none'
@@ -512,6 +514,7 @@ SECTIONS.push(`<section class="screen" id="storyline">
   <div class="grid">
     ${shot('A player', 'The same story and timeline, and no controls.', appPage({ viewer: 'player', phone: true, where: 'Storyline' }, storylineDoc({ player: true, short: true, id: 'b' })), 'shot--phone shot--screen')}
     ${shot('Editing the story', 'The voice is a free choice with five offered (CA-072).', docBed(storyPart({ editing: true, id: 'c' })))}
+    ${shot('Saving the story', '', docBed(storyPart({ editing: true, saving: true, id: 'e' })))}
     ${shot('Saving failed', '', docBed(storyPart({ editing: true, saveErr: true, id: 'd' })))}
   </div>
   <h3 style="margin-top: var(--sp-6)">No story yet, three ways</h3>
@@ -524,7 +527,8 @@ SECTIONS.push(`<section class="screen" id="storyline">
   <div class="grid grid--pair">
     ${shot('Milestones only', '', docBed(timelinePart({ only: 'milestone', first: true })))}
     ${shot('Adding a milestone', 'A session, a date, and a mark from eight.', docBed(timelinePart({ adding: true, first: true })))}
-    ${shot('Editing one', '', docBed(timelinePart({ edit: true, first: true })))}
+    ${shot('Editing one', 'The same fields as adding: session, date, mark, the line (CA-192).', docBed(timelinePart({ edit: true, first: true })))}
+    ${shot('Saving it', '', docBed(timelinePart({ edit: true, saving: true, first: true })))}
     ${shot('Removed, with an undo', 'D12’s lightest tier.', docBed(timelinePart({ removed: true, first: true })))}
     ${shot('Empty, for the GM', '', docBed(timelinePart({ empty: true, first: true })))}
     ${shot('Empty, for a player', '', docBed(timelinePart({ empty: true, player: true, first: true })))}

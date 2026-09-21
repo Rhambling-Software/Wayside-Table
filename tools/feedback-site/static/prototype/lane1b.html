@@ -211,8 +211,11 @@
 
     <h3 style="margin-top: var(--sp-6)">What rendering and the coverage check caught</h3>
     <p class="screen__cap">This lane ran the coverage check before review rather than after it, which is the point of #696.</p>
-    <p class="prose"><b>The coverage check: 113 placements, none missing</b> (six added by your review). 101 drawn, 5 replaced by a decision, 3 behaviour
-      with nothing to see, 2 belonging to other surfaces, 2 deferred as speculative. The first draw had missed nine, all
+    <p class="prose"><b>The coverage check: 114 placements, none missing.</b> 102 drawn, 7 replaced by a decision, 2 behaviour with
+      nothing to see, 3 belonging to other surfaces; the check is <code>coverage/lane1b.py</code>, committed on 21 September, when
+      a strict second pass found seven states the first tally had counted without a still &mdash; the star-and-wish prompt on
+      Home, the fold with an empty bin, Save times and Add an absence in flight and failed, calendar invites as a row of the
+      grid, a plan with no slots, and the first slot going to Stripe &mdash; all drawn now. The first draw had missed nine, all
       drawn now: Needs you failing to load; the GM&rsquo;s rumours and a player&rsquo;s question in Needs you (IS-152);
       an ownership offer that needs a free slot (IS-195); what you land on after creating a campaign; importing while it
       works; Profile loading and saving; a link that is not a Matrix ID; a calendar link that could not be remade; and the
@@ -337,10 +340,20 @@ function homeDoc(o) {
   else camps = `<div class="campgrid">${campCard({ live: o.needs && o.needs[0] === 'live', player: o.player })}${o.player ? '' : campCard({ other: true })}</div>`;
   const join = o.join ? joinForm(o.join) : '';
   const fold = o.fold === false ? '' : awayFold(o.foldOpen ? 'open' : 'closed');
-  return `<div class="doc">${needsHtml}
+  return `<div class="doc">${needsHtml}${o.starWish ? starWish(o.starWish) : ''}
     <section class="sec ${needs.length ? '' : 'sec--first'}">${o.camps === 'none' ? `<h2>Your campaigns</h2>` : campHead(o)}${join}${camps}
       ${o.camps === 'none' ? `<div class="row-wrap" style="margin-top: var(--sp-3)">${bLg(`${ic('add')} Start a campaign`, { primary: true })}${bLg('Join a campaign')}</div>` : ''}</section>
     ${fold}</div>`;
+}
+
+/* IS-213: the star-and-wish prompt, on Home the day after a session; the
+   Discord DM is the campaign's opt-in (EXT-4). */
+function starWish(st) {
+  if (st === 'sent') return `<div style="margin: var(--sp-4) 0">${quiet('Thank you', 'Dana sees every star and wish with Session 13’s recap — without names, unless you put yours in.')}</div>`;
+  return `<div class="card" style="display: grid; gap: var(--sp-3); margin: var(--sp-4) 0"><div><b>Session 13, last night: one star, one wish?</b><p class="form__hint" style="margin: .2rem 0 0">A line each, for Dana. Not required, and gone from here tomorrow either way.</p></div>
+    <div class="form__row"><label class="form__lab">A star: what shone</label><input class="field" placeholder="The bit where…"></div>
+    <div class="form__row"><label class="form__lab">A wish: what you’d change</label><input class="field" placeholder="Next time…"></div>
+    <div class="form__acts">${b('Send', { primary: true })}${b('Not this time', { ghost: true })}</div></div>`;
 }
 
 /* ══ HOME-3 · joining, in place on Home ══════════════════════════════════ */
@@ -360,12 +373,13 @@ function joinForm(st) {
 /* ══ HOME-4 · put away, folded at the foot of Home ═══════════════════════ */
 function awayFold(st) {
   if (st === 'closed') return `<details class="fold"><summary>${ic('more')}1 archived &middot; 1 in the bin</summary></details>`;
+  const archived = `<h3 style="font-size: var(--step-1); margin-bottom: var(--sp-2)">Archived</h3>
+    <div class="campgrid"><article class="card camp camp--dim"><h3 class="camp__name">Summer one-shot <span class="chip">Archived</span></h3>
+      <div class="camp__meta">Pathfinder 2e &middot; 4 members &middot; you ran it</div><div class="row-wrap">${b('Open')}${b('Un-archive', { ghost: true })}</div></article></div>`;
+  if (st === 'archived-only') return `<details class="fold" open><summary>${ic('more')}1 archived</summary>${archived}</details>`;
   const bin = (name, when, owner, restoring) => `<li><div class="list__main"><div class="list__title">${esc(name)}</div>
     <div class="list__sub">${when}</div></div>${owner ? (restoring ? b('<span class="spin" aria-hidden="true"></span> Restoring…', { disabled: true }) : b('Restore')) : `<span class="list__end">Only ${esc(owner === false ? 'Tomás' : '')}, the owner, can restore it</span>`}</li>`;
-  return `<details class="fold" open><summary>${ic('more')}1 archived &middot; 1 in the bin</summary>
-    <h3 style="font-size: var(--step-1); margin-bottom: var(--sp-2)">Archived</h3>
-    <div class="campgrid"><article class="card camp camp--dim"><h3 class="camp__name">Summer one-shot <span class="chip">Archived</span></h3>
-      <div class="camp__meta">Pathfinder 2e &middot; 4 members &middot; you ran it</div><div class="row-wrap">${b('Open')}${b('Un-archive', { ghost: true })}</div></article></div>
+  return `<details class="fold" open><summary>${ic('more')}1 archived &middot; 1 in the bin</summary>${archived}
     <h3 style="font-size: var(--step-1); margin: var(--sp-4) 0 var(--sp-2)">In the bin</h3>
     <ul class="list">${bin('The Lantern Road', 'Deleted Sunday &middot; gone for good in 5 days, 3 hours', true, st === 'restoring')}
       ${st === 'lapsed' ? bin('Old test campaign', 'Deleted a month ago &middot; waiting for the next clear-out', true) : ''}
@@ -444,11 +458,11 @@ function profileSections(o) {
     <section class="sec" id="p-when"><h2>When you can play</h2>
       <p class="form__hint" style="margin-top: 0">In your time zone (America/Chicago). Used when a GM picks times for a vote.</p>
       ${o.empty ? `<p class="muted">No weekly times set.</p>` : `<ul class="list" style="max-width: 36rem">${[['Monday', '18:00', '23:00'], ['Thursday', '19:00', '22:30']].map(([d, s, e]) => `<li><select class="field" aria-label="Day" style="max-width: 9rem"><option>${d}</option></select><input class="field" value="${s}" aria-label="From" style="max-width: 6rem"><span>to</span><input class="field" value="${e}" aria-label="Until" style="max-width: 6rem"><span class="grow"></span>${b('Remove', { ghost: true })}</li>`).join('')}</ul>`}
-      <div class="form__acts">${b(`${ic('add')} Add a time`)}${b('Save times', { primary: true })}</div>
+      <div class="form__acts">${b(`${ic('add')} Add a time`)}${o.timesSaving ? b('<span class="spin" aria-hidden="true"></span> Saving…', { disabled: true }) : b('Save times', { primary: true })}${o.timesSaved ? `<span class="save">${ic('good')}Saved</span>` : o.timesErr ? `<span class="save save--warn">${ic('warning')}Not saved: the server did not answer. Your times are still here.</span>` : ''}</div>
       <h3 style="margin-top: var(--sp-4)">Away</h3>
       ${o.empty ? `<p class="muted">No time away recorded.</p>` : `<ul class="list" style="max-width: 36rem"><li><div class="list__main"><div class="list__title">Sat 11 &ndash; Sun 19 Oct</div><div class="list__sub">Lisbon</div></div>${b('Delete', { ghost: true })}</li></ul>`}
       <div class="form__two" style="max-width: 36rem; margin-top: var(--sp-3)"><div class="form__row"><label class="form__lab">From</label><input class="field" placeholder="Start date"></div><div class="form__row"><label class="form__lab">Until</label><input class="field" placeholder="End date"></div></div>
-      <div class="form__acts">${b('Add', { primary: true })}</div></section>
+      <div class="form__acts">${o.awayAdding ? b('<span class="spin" aria-hidden="true"></span> Adding…', { disabled: true }) : b('Add', { primary: true })}${o.awayErr ? `<span class="save save--warn">${ic('warning')}Until is before From.</span>` : ''}</div></section>
 
     <section class="sec" id="p-notify"><h2>Notifications</h2>${notifyGrid({})}</section>
 
@@ -464,8 +478,7 @@ function profileSections(o) {
       <p class="form__hint" style="margin-top: 0">Every confirmed session, in every campaign, in your calendar app.</p>
       ${calFeed(o.cal || 'on')}
       ${o.calErr ? `<p class="form__hint">${ic('warning')} <b>A new link could not be made.</b> The old one still works.</p>` : ''}
-      ${o.nomail ? '' : `<div class="tog" style="max-width: 40rem"><div class="tog__body"><b>Email me calendar invites</b><span class="form__hint">They update themselves when a session moves, and cancel themselves when it is called off.</span></div>
-        <button type="button" class="tog__sw" aria-pressed="true" aria-label="Email me calendar invites"></button></div>`}</section>
+      <p class="form__hint">${o.nomail ? 'This server sends no email, so there are no emailed invites; the link above is the way.' : 'Emailed invites, which update themselves when a session moves, are a row under Notifications.'}</p></section>
 
     <section class="sec" id="p-data"><h2>Your data and leaving</h2>
       <h3>Download your data first</h3>
@@ -511,12 +524,13 @@ function notifyGrid(o) {
   const sw = on => `<span class="ngrid__l" aria-hidden="true">Discord DM</span><button type="button" class="tog__sw" aria-pressed="${on}" aria-label="Discord DM"></button>`;
   const rows = [['Sessions', 'times, votes, reminders, changes', 'Each one', true], ['Session recaps', 'after each session is summarised', 'Each one', false],
     ['Discussions', 'replies to you, and questions for you', 'Weekly digest', true], ['Wiki', 'suggestions, and pages you follow', 'Off', false],
-    ['GM tasks', 'transcripts to review, joins to approve', 'Each one', true]];
+    ['GM tasks', 'transcripts to review, joins to approve', 'Each one', true],
+    ['Calendar invites', 'a calendar file that updates itself when a session moves', 'Each one', null, true]].filter(r => mail || !r[4]);
   /* On a phone the table becomes a row per kind with its controls beneath,
      and the in-app column, the same on every row, is said once above. */
   return `<div class="nbox"><p class="ngrid__note">${ic('bell')} Everything also comes to the bell in Quest Board, always.</p>
     <table class="ngrid"><thead><tr><th></th><th>In Quest Board</th>${mail ? '<th>Email</th>' : ''}${dm ? '<th>Discord DM</th>' : ''}</tr></thead>
-    <tbody>${rows.map(([t, d, e, x]) => `<tr><th>${t}<span class="sub">${d}</span></th><td class="ngrid__app"><span class="always">${ic('good')} Always</span></td>${mail ? `<td>${email(e)}</td>` : ''}${dm ? `<td>${sw(x)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+    <tbody>${rows.map(([t, d, e, x, mailOnly]) => `<tr><th>${t}<span class="sub">${d}</span></th><td class="ngrid__app">${mailOnly ? '<span class="faint">—</span>' : `<span class="always">${ic('good')} Always</span>`}</td>${mail ? `<td>${email(e)}</td>` : ''}${dm ? `<td>${mailOnly ? '<span class="faint">—</span>' : sw(x)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
     ${!dm ? `<p class="form__hint" style="margin-top: var(--sp-2)">Discord DMs become a choice here once your Discord is linked, under Connected accounts.</p>` : ''}
     <h3 style="margin-top: var(--sp-4)">Per campaign</h3>
     <ul class="list" style="max-width: 46rem"><li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">As above</div></div>${b('Mute')}</li>
@@ -542,11 +556,13 @@ function planDoc(o) {
   return `<div class="doc"><span class="label">You</span><h1>Plan &amp; billing</h1>
     ${pay ? `<div style="margin: var(--sp-3) 0">${pay}</div>` : ''}
     ${creditsOnly ? '' : `<section class="sec sec--first"><div class="sec__head"><h2>Campaign slots</h2><span class="faint">$4 a month each</span></div>
-      <p style="margin: 0"><span class="price">2 slots</span> <span class="muted">&middot; $8 a month &middot; ${o.failed ? 'the payment due Thu 18 Sep did not go through' : 'next payment Wed 1 Oct'}</span></p>
+      ${o.noSlots ? `<p style="margin: 0"><span class="price">No slots yet</span> <span class="muted">&middot; nothing to pay</span></p>
+      <p class="muted" style="margin-top: var(--sp-3)">A campaign needs a slot. Add one to start your first, or accept an offer to own one.</p>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b(`${ic('add')} Add a slot`, { primary: true })}</div>` : `<p style="margin: 0"><span class="price">2 slots</span> <span class="muted">&middot; $8 a month &middot; ${o.failed ? 'the payment due Thu 18 Sep did not go through' : 'next payment Wed 1 Oct'}</span></p>
       <ul class="list" style="max-width: 44rem; margin-top: var(--sp-3)">
         <li><div class="list__main"><div class="list__title">${esc(QB.campaign.name)}</div><div class="list__sub">You own it and run it</div></div><span class="chip">In use</span></li>
         <li><div class="list__main"><div class="list__title faint">A free slot</div><div class="list__sub">Ready for a new campaign</div></div></li></ul>
-      <div class="row-wrap" style="margin-top: var(--sp-3)">${b(`${ic('add')} Add a slot`)}${b('Remove a slot', { ghost: true })}${b('Payment details and invoices ↗', { ghost: true })}</div>
+      <div class="row-wrap" style="margin-top: var(--sp-3)">${b(`${ic('add')} Add a slot`)}${b('Remove a slot', { ghost: true })}${b('Payment details and invoices ↗', { ghost: true })}</div>`}
       <p class="form__hint">Payments are handled by Stripe. Quest Board never sees or keeps your card.</p></section>`}
     ${slotsOnly ? '' : `<section class="sec${creditsOnly ? ' sec--first' : ''}"><div class="sec__head"><h2>AI credits</h2><span class="faint">$1 for 60</span></div>
       <p style="margin: 0"><span class="price">${credits} credits</span> <span class="muted">&middot; ${credits ? `about ${credits >= 60 ? (Math.round(credits / 60 * 2) / 2) + ' hours' : Math.round(credits) + ' minutes'} of recording` : 'none left'}</span></p>
@@ -563,6 +579,8 @@ const BILLING = {
   buy: modal('Buy AI credits', `<fieldset class="choices">${[['300 credits', '$5 · about 5 hours of recording'], ['600 credits', '$10 · about 10 hours'], ['1,200 credits', '$20 · about 20 hours']]
     .map(([t, d], i) => `<label class="choice ${i === 1 ? 'choice--on' : ''}"><input type="radio" name="buy" ${i === 1 ? 'checked' : ''}><span class="choice__body"><span class="choice__t">${t}</span><span class="choice__d">${d}</span></span></label>`).join('')}</fieldset>
     <p class="form__hint" style="margin: 0">You pay on Stripe’s page, then come back here. Quest Board never sees your card.</p>`, b('Cancel') + b('Continue to payment ↗', { primary: true })),
+  first: modal('Add your first slot', `<p style="margin: 0">$4 a month. There is nothing at Stripe for you yet, so this goes to its page to pay; the slot is ready as soon as the payment is confirmed, and you come back here.</p>
+    <p class="form__hint" style="margin: var(--sp-2) 0 0">Quest Board never sees or keeps your card.</p>`, b('Cancel') + b('Continue to payment ↗', { primary: true })),
   add: modal('Add a slot?', `<p style="margin: 0">$4 a month more, from today: $12 a month in all. Stripe charges the payment details it holds for you, and
     this month only for the days left in it.</p>`, b('Cancel') + b('Add the slot', { primary: true })),
   down: modal('Remove a slot', `<p style="margin: 0">Both your slots are in use, so one campaign has to stop being active. It becomes read-only: nothing is deleted,
@@ -597,6 +615,11 @@ SECTIONS.push(`<section class="screen" id="home">
     ${shot('Everything put away', 'No campaign on the go: the fold is open, since it holds all there is (SH-066).', docBed(homeDoc({ needs: [], camps: 'archived', foldOpen: true })))}
     ${shot('Needs you would not load', 'It says so, and the campaigns carry on regardless — today it vanishes without a word (SH-049).', docBed(homeDoc({ needsErr: true, fold: false })))}
     ${shot('An ownership offer, hosted', 'Accepting takes a free slot on a hosted instance (IS-195). Self-hosted, it is simply Accept.', docBed(homeDoc({ needs: ['offer', 'transcript'], fold: false })))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">The day after a session</h3>
+  <div class="grid grid--pair">
+    ${shot('One star, one wish', 'Asked once, on Home, the day after (IS-213); a campaign can send it as a Discord DM instead (EXT-4). Neither is required.', frame({ viewer: 'player', phone: true }, homeDoc({ needs: [], player: true, fold: false, starWish: 'ask' })), 'shot--phone shot--page')}
+    ${shot('Sent', 'Where it goes, and that it is not signed unless you sign it.', docBed(starWish('sent')))}
   </div>
 </section>`);
 
@@ -653,6 +676,7 @@ SECTIONS.push(`<section class="screen" id="away">
   <div class="grid grid--pair">
     ${shot('Folded', 'What is there, in one line.', docBed(awayFold('closed')))}
     ${shot('Open', 'An archived card, dimmed and labelled; a binned one counting down to being cleared.', docBed(awayFold('open')))}
+    ${shot('Nothing in the bin', 'The bin section is there only when something is in it (SH-068).', docBed(awayFold('archived-only')))}
     ${shot('Restoring', '', docBed(awayFold('restoring')))}
     ${shot('Past its time', 'Due to be cleared, and waiting for the next clear-out (SH-069).', docBed(awayFold('lapsed')))}
     ${shot('Not the owner', 'A player sees a binned campaign they were in, and who can bring it back.', docBed(awayFold('player')))}
@@ -690,9 +714,12 @@ SECTIONS.push(`<section class="screen" id="profile">
     ${shot('It failed', '', DELETE.error)}
     ${shot('A save failed', 'The rest of the page is untouched; this section says so.', docBed(pick(profileSections({ saveErr: true }), ['p-you'])))}
     ${shot('Saving', '', docBed(pick(profileSections({ saving: true }), ['p-you'])))}
+    ${shot('Saving your times, adding time away', 'Each of the three saves says so where it is (SH-139, SH-142).', docBed(pick(profileSections({ timesSaving: true, awayAdding: true }), ['p-when'])))}
+    ${shot('Times saved', '', docBed(pick(profileSections({ timesSaved: true }), ['p-when'])))}
+    ${shot('Two that did not save', 'The times, and an absence whose end is before its start.', docBed(pick(profileSections({ timesErr: true, awayErr: true }), ['p-when'])))}
     ${shot('Loading', 'Each section arrives by itself.', docBed(profileSections({ loading: true })))}
     ${shot('Two things that did not work', 'A link that is not a Matrix ID, and a calendar link that could not be remade.', docBed(pick(profileSections({ linkErr: true, calErr: true }), ['p-accounts', 'p-cal'])))}
-    ${shot('No mail on this instance', 'The calendar still works; emailed invites are not offered (SH-133).', docBed(pick(profileSections({ nomail: true }), ['p-cal'])))}
+    ${shot('No mail on this instance', 'The calendar still works; emailed invites are not offered (SH-133), and the grid has no email column.', docBed(pick(profileSections({ nomail: true }), ['p-cal'])))}
   </div>
 </section>`);
 
@@ -701,7 +728,7 @@ SECTIONS.push(`<section class="screen" id="notify">
   <p class="screen__cap"><b>D48: a grid.</b> A row per kind, a column per way of hearing. A column appears only when it can
     work, in-app is always on because the bell is the record, and the weekly digest is simply one of email&rsquo;s
     settings. The two old toggles on Profile become rows here: session recaps keeps its own row so the opt-in carries
-    over unchanged (IS-166).</p>
+    over unchanged (IS-166), and calendar invites is email&rsquo;s alone, so its other cells are blank (SH-133).</p>
   <div class="grid grid--pair">
     ${shot('Everything available', 'Mail is set up on this instance and Discord is linked.', docBed(notifyGrid({})))}
     ${shot('Discord not linked', 'No DM column, rather than a column of switches that do nothing.', docBed(notifyGrid({ dm: false })))}
@@ -723,7 +750,9 @@ SECTIONS.push(`<section class="screen" id="billing">
     ${shot('The account menu, hosted', 'Plan & billing sits under Profile.', `<div class="panelbed panelbed--full">${accountMenu({ viewer: 'gm', open: 'account', billing: true })}</div>`)}
     ${shot('The same menu, self-hosted', 'No billing entry at all.', `<div class="panelbed panelbed--full">${accountMenu({ viewer: 'gm', open: 'account' })}</div>`)}
     ${shot('Buying credits', 'In blocks. Paying happens on the provider’s own page, so Quest Board never holds card details. Stripe stands in for whichever provider is chosen (#642).', BILLING.buy)}
-    ${shot('Adding a slot', 'The plan already has a payment method at Stripe, so this only asks. A first slot, with nothing at Stripe yet, goes to its page like buying credits.', BILLING.add)}
+    ${shot('No slots yet', 'A new account on a hosted instance: nothing to pay until the first slot (IS-362).', docBed(planDoc({ noSlots: true, part: 'slots' })))}
+    ${shot('The first slot', 'Nothing at Stripe yet, so it goes to the provider’s page like buying credits (IS-376).', BILLING.first)}
+    ${shot('Adding a later slot', 'The plan already has a payment method at Stripe, so this only asks.', BILLING.add)}
     ${shot('Later: removing a slot that is in use', 'Once Tidewater Nights fills the second slot. The owner chooses what stays active; the rest goes read-only, never deleted (#642).', BILLING.down)}
   </div>
   <h3 style="margin-top: var(--sp-6)">Back from paying</h3>

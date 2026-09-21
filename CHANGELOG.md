@@ -12,6 +12,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] Every lane has a coverage script, and the brief carries lane 9** (#361, #659):
+  `coverage/lane1b.py`, `lane2c.py` and `lane5.py` written and run for the three lanes that
+  never had one — 26 placements found counted without a still (7, 3 and 16) and drawn, mostly
+  empty, busy and failed states, plus the star-and-wish prompt on Home, calendar invites as a
+  row of the grid, a plan with no slots, the milestone edit in full, sessions in the last 30
+  days, an article picker inside a tool, and Planning for a campaign just started. The brief
+  gains a seventh journey, the sheet's words, §7.11 with D74 to D85, and the sheet's
+  components in §8; lane 9 leaves its open list.
 - **[repo] Lane 9, stat blocks and character sheets, researched and drawn** (#659, D73):
   `docs/design/character-sheets-spec.md` pins the shape — a sheet is its own document computed
   from a definition that is data in a pack, two per system, with per-field visibility, the

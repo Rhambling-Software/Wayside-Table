@@ -193,6 +193,12 @@
     </ul>
 
     <p class="prose"><b>Reviewed by the owner on 21 September: no changes.</b> D41, the planning page, is kept as drawn.</p>
+    <p class="prose"><b>A strict second pass the same evening</b> (<code>coverage/lane5.py</code>, committed): 223 placements now, and 16 of
+      them had been counted without a still &mdash; a sheet before it is written; Planning for a campaign just started; the three
+      Improv tools asking for their one required field; the article picker inside a tool; an arc change that failed; the
+      names being warmed; a title used, and one that did not save; a one-off session; renaming a scene, and a card with no
+      scene; the NPCs drawer with no Foundry to send to; and leaving with text unsaved. All drawn now: 156 drawn, 40
+      replaced by a decision, 9 behaviour, 16 on other surfaces, 2 deferred.</p>
 
     <h3 style="margin-top: var(--sp-6)">Settled before drawing</h3>
     <ul class="prose">
@@ -352,8 +358,8 @@ function saveState(s) {
 function sheetHead(o) {
   o = o || {};
   const n = o.n || N;
-  return `<span class="label">Sessions &middot; Session ${n} &middot; Prep sheet</span>
-  <div class="titlerow"><h1>Prep &mdash; Session ${n}</h1>${b('Suggest a title', { ghost: true })}</div>
+  return `<span class="label">Sessions &middot; Session ${n} &middot; ${o.oneOff ? 'a one-off' : 'Prep sheet'}</span>
+  <div class="titlerow"><h1>Prep &mdash; Session ${n}</h1>${o.oneOff ? '' : b('Suggest a title', { ghost: true })}</div>
   <div class="doc__meta"><span class="chip">${ic('lock')} Only you can see this</span><span>${esc(o.when || QB.next.when)}</span><span>&middot;</span><span>${esc(o.tally || TALLY)}</span>
     <span class="grow"></span>${saveState(o.save)}
     ${o.phone ? `<button type="button" class="btn btn--sm btn--primary">${ic('prep')} Tools</button>`
@@ -421,10 +427,12 @@ function shelfRow([t, k, shown, from]) {
     ${from ? `<div class="list__sub">Carried from Session ${from}</div>` : ''}</div>
     <span class="list__end">${shown ? 'Shows at the start' : 'Hidden until you reveal it'}</span></li>`;
 }
-function sceneGroup(s) {
+function sceneGroup(s, o) {
+  o = o || {};
   const map = s.map ? `${ic('map')} Paired with <b>${esc(s.map)}</b>` : `<button type="button" class="linkish">Pair a Foundry map</button>`;
-  return `<div class="sg"><div class="sg__head"><span class="sg__name">${esc(s.name)}</span>
-      <span class="sg__meta">${s.cards.length ? `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}` : 'Empty'} &middot; ${map}</span></div>
+  const name = o.renaming && s === SCENES[0] ? `<span class="row-wrap"><input class="field" value="${esc(s.name)}" aria-label="Scene name" style="max-width: 16rem">${b('Save', { primary: true })}${b('Cancel', { ghost: true })}</span>` : `<span class="sg__name">${esc(s.name)}</span>`;
+  return `<div class="sg"><div class="sg__head">${name}
+      <span class="sg__meta">${s.cards.length ? `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}` : 'Empty'} &middot; ${map} &middot; <button type="button" class="linkish">Rename</button></span></div>
     ${s.cards.length ? `<ul class="list">${s.cards.map(shelfRow).join('')}</ul>`
       : `<div class="sg__empty">Nothing in it yet.</div>`}</div>`;
 }
@@ -435,7 +443,7 @@ function shelfSection(o) {
       <span class="faint">${cards} cards &middot; 2 show at the start</span></div>
     <div class="row-wrap" style="margin-bottom: var(--sp-4)">${b(`${ic('table')} Open the board`)}${b(`${ic('add')} New scene`, { ghost: true })}</div>
     ${o.naming ? `<div class="sg"><div class="row-wrap"><input class="field" value="The assay yard" aria-label="Name the new scene" style="max-width: 22rem">${b('Make the scene', { primary: true })}${b('Cancel', { ghost: true })}</div></div>` : ''}
-    ${SCENES.map(sceneGroup).join('')}</section>`;
+    ${SCENES.map(x => sceneGroup(x, o)).join('')}${o.unfiled ? `<div class="sg"><div class="sg__head"><span class="sg__name">No scene yet</span><span class="sg__meta">1 card &middot; file it from its menu, or leave it</span></div><ul class="list">${shelfRow(['The Blackfen adder', 'Creature', false])}</ul></div>` : ''}</section>`;
 }
 
 /* ── The margin (PREP-2) ──────────────────────────────────────────────── */
@@ -778,6 +786,12 @@ function titleStill(first) {
   const form = `<div class="drawer__res" style="max-width: 36rem">${lab('Title')}<input class="field" value="${first ? '' : ''}" placeholder="A title for Session ${first ? N : N + 1}" aria-label="Title">
     ${lab('A line to go with it')}<input class="field" placeholder="Optional" aria-label="Description">
     <div class="drawer__acts">${b('Save the title')}</div></div>`;
+  if (first === 'used' || first === 'failed') {
+    const rows = [['The Ferryman’s Crate', 'What Halvard was carrying, and for whom.'], ['Paper Money', 'Kettlebridge, where the scrip is good.'], ['Half a Key', 'The assay office, after hours.']];
+    return `<span class="label">Sessions &middot; Session ${N + 1} &middot; every other Monday</span>
+    <div class="titlerow"><h1>Prep &mdash; Session ${N + 1}${first === 'used' ? ' &middot; The Ferryman’s Crate' : ''}</h1>${b('Suggest a title', { pressed: true })}</div>
+    <ul class="list" style="margin: var(--sp-3) 0; max-width: 72ch">${rows.map(([t, d], i) => `<li><div class="list__main"><div class="list__title">${esc(t)}</div><div class="list__sub">${esc(d)}</div></div>${i === 0 ? (first === 'used' ? `<span class="save">${ic('good')}Titled this session</span>` : `<span class="save save--warn">${ic('warning')}Not saved. <button type="button" class="linkish">Try again</button></span>`) : b('Use this title')}</li>`).join('')}</ul>`;
+  }
   if (first) return `<span class="label">Sessions &middot; Session ${N} &middot; every other Monday</span>
     <div class="titlerow"><h1>Prep &mdash; Session ${N}</h1>${b('Suggest a title', { pressed: true })}</div>
     <p class="muted" style="margin: var(--sp-3) 0">Nothing to suggest from yet: this is the first session of the series.</p>${form}`;
@@ -793,6 +807,7 @@ function arcsSection(kind) {
   const head = `<div class="sec__head"><h2>Story arcs</h2><span class="grow"></span>${b('Suggest arcs', { ghost: true })}${b(`${ic('add')} Add an arc`)}</div>`;
   const row = (t, st, note) => `<li><span class="grip" aria-label="Drag to reorder" role="img"></span><div class="list__main"><div class="list__title">${esc(t)}</div><div class="list__sub">${esc(note)}</div></div><span class="chip">${st}</span></li>`;
   if (kind === 'empty') return `<section class="sec sec--first">${head}<p class="muted" style="margin: 0">No arcs yet.</p></section>`;
+  if (kind === 'failed') return arcsSection('edit').replace('<ul class="list">', `<div class="banner banner--warn" style="margin-bottom: var(--sp-3)">${ic('warning')}<span class="banner__body"><span class="banner__t">The arc was not saved</span><span class="banner__d">Quest Board did not answer. What you changed is still here.</span></span><span class="banner__acts">${b('Try again')}</span></div><ul class="list">`);
   if (kind === 'deleted') return `<section class="sec sec--first">${head}
     <div class="banner banner--quiet" style="margin-bottom: var(--sp-3)">${ic('good')}<span class="banner__body"><span class="banner__t">Deleted &ldquo;The Drowned Halls&rdquo;</span><span class="banner__d">Its notes went with it.</span></span><span class="banner__acts">${b('Undo')}</span></div>
     <ul class="list">${row('The Tidewatch ledger', 'Active', 'Since Session 6.')}${row('The split key', 'Planned', 'Who stamps with half a key.')}</ul></section>`;
@@ -811,6 +826,54 @@ function arcsSection(kind) {
       ${row('The Tidewatch ledger', 'Active', 'Since Session 6.')}</ul></section>`;
 }
 
+/* The second pass of 2026-09-21: the states the first tally counted without a still. */
+const namesWarming = () => `<span class="label">Names</span>
+    <div class="row-wrap"><select class="field" aria-label="Kind of name" style="flex: 1; min-width: 0"><option>NPC</option></select></div>
+    <input class="field" placeholder="A feel, if you want one" aria-label="A feel for the names">
+    <p class="save" style="margin: 0"><span class="spin" aria-hidden="true"></span>Getting a ready-made set&hellip; a few seconds, once a session.</p>
+    <div class="drawer__acts">${b('Make four', { primary: true })}</div>`;
+const needsInput = kind => {
+  const err = t => `<span class="save save--warn">${ic('warning')}${t}</span>`;
+  if (kind === 'table') return `<span class="label">Improv</span>${chips(['Read-aloud', 'Random table', 'Loot', 'Rumours'], 'Random table')}
+    ${lab('A table of')}<input class="field" value="" placeholder="what the table is of" aria-label="A table of" aria-invalid="true">${err('Say what the table is of first.')}
+    <div class="row-wrap"><select class="field" aria-label="Die" style="max-width: 5rem"><option>d6</option></select></div>${genBtn('Roll it up')}`;
+  if (kind === 'loot') return `<span class="label">Improv</span>${chips(['Read-aloud', 'Random table', 'Loot', 'Rumours'], 'Loot')}
+    ${lab('Found on or in')}<input class="field" value="" placeholder="a body, a chest, a room" aria-label="Found on or in" aria-invalid="true">${err('Say where it was found first.')}
+    <input class="field" value="level 6, five of them" aria-label="Party level and size">${genBtn('Fill it')}`;
+  return `<span class="label">Improv</span>${chips(['Read-aloud', 'Random table', 'Loot', 'Rumours'], 'Read-aloud')}
+    ${lab('What to describe')}<input class="field" value="" placeholder="a place, a moment, a thing" aria-label="What to describe" aria-invalid="true">${err('Say what to describe, or pick an article.')}
+    <span class="chip">${ic('wiki')} or pick an article</span><select class="field" aria-label="Tone"><option>Ominous</option></select>${genBtn('Write it')}`;
+};
+const artPicker = st => `<span class="label">Improv</span>${chips(['Read-aloud', 'Random table', 'Loot', 'Rumours'], 'Read-aloud')}
+    ${lab('What to describe')}<div class="row-wrap"><span class="chip">${ic('wiki')} Kettlebridge assay office <button type="button" class="linkish" aria-label="Remove Kettlebridge assay office">&times;</button></span></div>
+    <input class="field" type="search" value="${st === 'none' ? 'ferry tavern' : 'kettle'}" aria-label="Find an article">
+    ${st === 'searching' ? `<p class="save" style="margin: 0"><span class="spin" aria-hidden="true"></span>Searching&hellip;</p>`
+      : st === 'none' ? `<p class="muted" style="margin: 0">No article matches. The Wiki drawer can start one.</p>`
+      : `<div class="lookup lookup--paper" style="padding: 0"><div class="lookup__group"><span class="label">Places</span>${lk('Kettlebridge', '<em>Place</em> &middot; 4 sessions')}</div>
+        <div class="lookup__group"><span class="label">Groups</span>${lk('Kettlebridge assay office', '<em>Group</em> &middot; chosen')}</div>
+        <div class="lookup__group"><span class="label">Lore</span>${lk('The split-key mark', '<em>Lore</em> &middot; 2 sessions')}</div></div>`}
+    <select class="field" aria-label="Tone"><option>Ominous</option></select>${genBtn('Write it')}`;
+const freshTop = () => docBed(`${sheetHead({ n: 1, when: 'Sat 4 Oct, 7:00 PM', tally: '2 coming', save: 'saved' })}
+    <section class="sec sec--first"><h2>Where we left it</h2><p class="muted" style="margin: 0">Nothing yet: this is the first session.</p></section>
+    <section class="sec"><div class="sec__head"><h2>Carried forward</h2><span class="faint">Pinned in earlier sessions</span></div><p class="muted" style="margin: 0">Nothing is carried forward. Pin something on a sheet and it rides along from then on.</p></section>
+    <section class="sec"><h2>What I want from this session</h2><textarea class="field" rows="2" placeholder="One line is enough. It steers the plan and the tools." aria-label="What I want from this session"></textarea></section>
+    <section class="sec"><div class="sec__head"><h2>Beats</h2>${b('Suggest the next beat')}</div><p class="muted" style="margin: 0">No beats yet.</p></section>`);
+const leaveDlg = () => `<div class="panelbed panelbed--pad"><div class="modal"><h3>Leave with changes unsaved?</h3><p style="margin: 0">Quest Board cannot be reached, so what you wrote since 09:12 is not saved yet. Stay, and it saves as soon as the connection is back.</p>
+    <div class="modal__acts">${b('Stay', { primary: true })}${b('Leave anyway', { ghost: true })}</div></div></div>`;
+function planningEmpty() {
+  const sec = (h, sub, body, acts) => `<section class="sec"><div class="sec__head"><h2>${h}</h2>${sub ? `<span class="faint">${sub}</span>` : ''}${acts ? `<span class="grow"></span>${acts}` : ''}</div><p class="muted" style="margin: 0">${body}</p></section>`;
+  return `<div class="doc"><span class="label">Tidewater Nights &middot; for the GM</span><h1>Planning</h1>
+  <div class="doc__meta"><span class="chip">${ic('lock')} Only you can see this</span><span class="grow"></span>${saveState('saved')}</div>
+  <div class="prep"><div>
+    <section class="sec sec--first"><h2>Sessions ahead</h2><p class="muted" style="margin: 0">Nothing scheduled. Propose a session and its sheet starts with it.</p>
+      <div style="margin-top: var(--sp-3)">${b(`${ic('calendar-add')} Propose the next session`, { primary: true })}</div></section>
+    ${sec('Carried forward', 'Everything pinned, in every session', 'Nothing pinned yet. Pin something on a sheet and it is listed here for as long as it rides along.')}
+    ${sec('Scenes', 'No Foundry linked', 'No scenes yet. A scene can be made before it has anything in it.', b(`${ic('add')} New scene`, { ghost: true }))}
+    ${sec('Story arcs', '', 'No arcs yet.', b('Suggest arcs', { ghost: true }) + b(`${ic('add')} Add an arc`))}
+    ${sec('For later', 'Made for no session yet', 'Nothing kept for later. What a tool makes here lands in this list until it is moved to a sheet.')}
+  </div>${margin(null)}</div></div>`;
+}
+
 /* ══ sections ════════════════════════════════════════════════════════════ */
 const docBed = inner => `<div class="doc" style="padding: var(--sp-5)">${inner}</div>`;
 
@@ -822,6 +885,9 @@ SECTIONS.push(`<section class="screen" id="sheet">
   <div class="grid grid--wide">
     ${shot('Session 14’s sheet, Wednesday morning', 'Pike has been pinned since Session 11 and rides along by himself. Halvard was pinned this morning. The NPCs drawer is open on the clerk the plan asked for.',
       prepPage({ viewer: 'gm' }, sheetDoc({ drawer: 'npcs' })), 'shot--page')}
+  </div>
+  <div class="grid grid--pair">
+    ${shot('A sheet before it is written', 'A campaign’s first session: nothing carried, what I want still to write, no beats (IS-331, IS-334).', freshTop())}
   </div>
 </section>`);
 
@@ -885,6 +951,7 @@ SECTIONS.push(`<section class="screen" id="saving">
       topOf('failed', warnBanner('Not saved yet', 'Quest Board cannot be reached. What you have written is still here, and it saves as soon as the connection is back.')))}
     ${shot('Changed in another window', 'Saving pauses rather than overwriting. It asks, once, which version wins.',
       topOf('conflict', warnBanner('This sheet changed in another window at 08:40', 'Your edits since then are still here, and not saved.', `${b('Keep mine')}${b('Use the other window’s', { ghost: true })}`)))}
+    ${shot('Leaving with text unsaved', 'The one time the sheet asks first (PR-067).', leaveDlg())}
   </div>
 </section>`);
 
@@ -895,6 +962,7 @@ SECTIONS.push(`<section class="screen" id="scenes">
     Table mode is open before the session starts, so <b>Open the board</b> goes there.</p>
   <div class="grid grid--pair">
     ${shot('Making a scene with nothing in it', 'Named now, filled later. Kettlebridge was made the same way on Tuesday.', docBed(shelfSection({ naming: true, first: true })))}
+    ${shot('Renaming a scene, and a card with no scene yet', 'Rename is in the scene’s own line; a card added with “No scene” waits in its own group (IS-339).', docBed(shelfSection({ renaming: true, unfiled: true, first: true })))}
     ${shot('Putting something into a scene', 'Add to shelf goes to this session, so the only question left is which scene.',
       `<div class="panelbed panelbed--pad"><div style="max-width: 36rem; margin: 0 auto">
         ${block('Read-aloud', 'Tue 21:22', esc(P.generated[1].out), [b('Pin'), b('Add to shelf', { pressed: true }), b('Remove', { ghost: true })])}
@@ -950,6 +1018,7 @@ SECTIONS.push(`<section class="screen" id="tools">
     ${shot('During it', 'The live scene leads (IS-283); the actors are the other way (IS-284).', drawerBed(foundry('during')))}
     ${shot('Sending, sent, not sent', 'The third says why, because “failed” would leave the GM guessing (IS-285).', drawerBed(foundry('status')))}
     ${shot('Already in Foundry', 'Changed here since it went, so the button becomes Push the update (IS-286, IS-288).', drawerBed(foundry('stale')))}
+    ${shot('No Foundry that can take an actor', 'The button is not there at all, not greyed (IS-278).', drawerBed(DRAWERS.npcs().replace(b('Send to Foundry'), '')))}
   </div>
 
   <h3 style="margin-top: var(--sp-6)">Busy, failed, or nothing to give</h3>
@@ -959,6 +1028,21 @@ SECTIONS.push(`<section class="screen" id="tools">
     ${shot('No NPC ready', 'The warm pool ran dry (PR-093).', drawerBed(toolState('pool')))}
     ${shot('Not added to the shelf', 'Success is the On the shelf mark; this is the other outcome (TB-083).', drawerBed(toolState('shelf')))}
     ${shot('Names not ready', 'Today a banner over whichever tool is open (PR-009). It belongs in Names, the one tool it affects.', drawerBed(toolState('names')))}
+    ${shot('Names being warmed', 'The ready-made set is fetched once a session (PR-003); a feel asks the model regardless.', drawerBed(namesWarming()))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Asked before they run</h3>
+  <p class="screen__cap">Each Improv tool has one field it cannot do without. Left empty, it says so beside the field, in words, and nothing is sent.</p>
+  <div class="grid">
+    ${shot('Nothing to describe', 'PR-119', drawerBed(needsInput('readaloud')))}
+    ${shot('No subject for the table', 'PR-124', drawerBed(needsInput('table')))}
+    ${shot('No source for the loot', 'PR-131', drawerBed(needsInput('loot')))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">Picking an article, from inside a tool</h3>
+  <p class="screen__cap">The same picker in every tool that takes an article (PR-138): search, results grouped by kind, the chosen ones as chips that come off again.</p>
+  <div class="grid">
+    ${shot('Results, by kind', 'One already chosen, with its ×.', drawerBed(artPicker('results')))}
+    ${shot('Searching', '', drawerBed(artPicker('searching')))}
+    ${shot('Nothing matches', 'The Wiki drawer is where a new article starts.', drawerBed(artPicker('none')))}
   </div>
 
   <h3 style="margin-top: var(--sp-6)">Suggest a title</h3>
@@ -967,6 +1051,9 @@ SECTIONS.push(`<section class="screen" id="tools">
   <div class="grid grid--pair">
     ${shot('Session 14, the first of its series', 'Nothing to suggest from, so it says so and the title form is all there is (PR-043, PR-044).', docBed(titleStill(true)))}
     ${shot('Session 15, once Session 14 is summarised', 'Suggestions from what happened, with the form still there for writing your own.', docBed(titleStill(false)))}
+    ${shot('Titled', 'The row says so, and the heading carries the title (PR-042, IS-342).', docBed(titleStill('used')))}
+    ${shot('It did not save', 'That row alone says so; the others still offer.', docBed(titleStill('failed')))}
+    ${shot('A one-off session', 'Not in a series, so there is no Suggest a title (IS-342).', docBed(sheetHead({ oneOff: true, when: 'Sat 4 Oct, 2:00 PM', tally: '4 coming', save: 'saved' })))}
   </div>
 </section>`);
 
@@ -1012,6 +1099,11 @@ SECTIONS.push(`<section class="screen" id="planning">
     ${shot('Deleted, with an undo', 'Its notes go with it, so the undo matters more than a question would.', docBed(arcsSection('deleted')))}
     ${shot('Suggestions waiting', 'From the last three sessions, the open arcs and the wiki. Accept adds one as Planned.', docBed(arcsSection('suggested')))}
     ${shot('No arcs yet', 'A new campaign.', docBed(arcsSection('empty')))}
+    ${shot('It did not save', 'Any arc change that fails says so against the arcs, and the edit stays (PR-054).', docBed(arcsSection('failed')))}
+  </div>
+  <h3 style="margin-top: var(--sp-6)">A campaign just started</h3>
+  <div class="grid grid--wide">
+    ${shot('Nothing to plan yet', 'Nothing scheduled, nothing pinned, no scenes, no arcs, nothing for later: each section says what fills it (IS-347, IS-348, IS-352).', docBed(planningEmpty()))}
   </div>
 </section>`);
 
