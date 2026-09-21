@@ -136,7 +136,7 @@ A = {
     'API-022': (E, 'ADMIN-13, this lane: acting on a notice'), 'CA-110': (D, 'Turn off; Turn on: administrators only'),
     'IS-181': (D, 'the affirmation'), 'IS-182': (D, 'the formats, under the file'), 'IS-315': (E, 'CAMP-15, lane 2b'),
   },
-  'ADMIN-12': {},
+  'ADMIN-12': {'IS-398': (D, 'Prices, on the hosted service: a slot, credits, what each AI feature costs (D71)')},
   'ADMIN-15': {
     'IS-385': (D, 'Show this server’s numbers on the front door'),
     'IS-387': (D, 'The privacy policy: in your words, above the standard text'),

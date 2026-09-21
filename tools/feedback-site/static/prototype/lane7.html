@@ -178,7 +178,7 @@
   <p class="intro">The server itself, as its administrator sees it: <b>accounts</b>, <b>campaigns</b>, <b>retention and
     recordings</b>, <b>backups</b>, <b>content packs and notices</b>, <b>the AI models</b>, <b>Discord and email</b>,
     <b>its health</b> and <b>the audit log</b> &mdash; and, since the owner&rsquo;s review, <b>what the public pages say
-    about this server</b>. Fifteen surfaces and 189 placements; Design A drew none of them. Today they are ten tabs on one
+    about this server</b>. Fifteen surfaces and 190 placements; Design A drew none of them. Today they are ten tabs on one
     page, four of them have a server behind them and no screen at all, and one is new.</p>
   <p class="intro">Dana runs this server as well as <i>The Amberwake Accord</i>, so she is its administrator. Tomás,
     who owns <i>Hollow &amp; Ash</i>, is the other.</p>
@@ -244,11 +244,18 @@
         are kept, not lost, when the switch is off. <b>D12</b>: how strongly each destructive action asks.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Still proposed, for the owner&rsquo;s review</h3>
+    <h3 style="margin-top: var(--sp-5)">The owner&rsquo;s answers, 21 September</h3>
     <ul class="prose">
-      <li><b>A server owner</b> (<code>IS-397</code>, recommended): one account owns the server &mdash; the first
-        administrator from setup &mdash; and cannot be removed as an administrator or deleted while it does. It hands the
-        server on by an offer another administrator accepts. Drawn on Users.</li>
+      <li><b>D68 &mdash; a server owner.</b> Yes: one account owns the server &mdash; the first administrator from setup
+        &mdash; and cannot be removed as an administrator or deleted while it does. It hands the server on by an offer
+        another administrator accepts (<code>IS-397</code>). Drawn on Users.</li>
+      <li><b>D71 &mdash; prices are instance settings.</b> D49 stands, and on the hosted service every price is set in
+        Plans &amp; entitlements: the slot, the credits, and what each AI feature costs. Drawn there (<code>IS-398</code>).</li>
+      <li><b>Every proposal below accepted</b> (Q9).</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Proposed while drawing, accepted on review (21 September)</h3>
+    <ul class="prose">
       <li><b>Admin opens into its sections in Home&rsquo;s Contents</b>, with an index saying how each stands. The ten
         tabs go.</li>
       <li><b>Bot Settings splits in three</b>: AI models, AI usage &amp; speed, and Discord, with the wiki pipeline&rsquo;s
@@ -268,7 +275,7 @@
         is catalogued for it yet.</li>
     </ul>
 
-    <p class="prose"><b>The coverage check: 189 placements, none missing.</b> 162 drawn, 19 replaced by a decision or
+    <p class="prose"><b>The coverage check: 190 placements, none missing.</b> 163 drawn, 19 replaced by a decision or
       a proposal here, and 8 belonging to another surface. ADMIN-12 has no rows yet.
       The check is <code>coverage/lane7.py</code> beside the catalogue.</p>
   </section>
@@ -1346,7 +1353,7 @@ function aboutDoc(o) {
         <div class="form__hint">Optional. <a href="#">Read the page as a visitor sees it</a>.</div></div></section>
     <section class="sec"><h2>${ic('rules')} Running this server</h2>
       <p style="margin: 0">The administrator&rsquo;s guide &mdash; backups, restoring, the AI models, moving servers &mdash; lives with the project, not in the app: <a href="#">the project&rsquo;s wiki</a>.</p>
-      <p style="margin: var(--sp-3) 0 0">${fresh ? '<b>You own this server.</b>' : '<b>Dana owns this server.</b>'} The owner cannot be removed as an administrator or deleted, and hands the server on from <a href="#">Users</a>. <span class="faint">Proposed, IS-397.</span></p></section>
+      <p style="margin: var(--sp-3) 0 0">${fresh ? '<b>You own this server.</b>' : '<b>Dana owns this server.</b>'} The owner cannot be removed as an administrator or deleted, and hands the server on from <a href="#">Users</a> (D68).</p></section>
     ${o.save === 'saved' ? quiet('Saved', 'The public pages say this from now.') : o.save === 'failed' ? warn('Not saved', 'The server did not answer, so the public pages are as they were. Try again.') : ''}
     <div class="form__acts"><button type="button" class="btn btn--primary"${o.save === 'busy' ? ' disabled' : ''}>${o.save === 'busy' ? 'Saving&hellip;' : 'Save'}</button><button type="button" class="btn">Cancel</button></div>`, o);
 }
@@ -1427,7 +1434,7 @@ SECTIONS.push(`<section class="screen" id="users">
   <p class="screen__cap">Every account, with a row opening to that person&rsquo;s campaigns (one open at a time). The
     signed-in administrator&rsquo;s own row has no controls. Deleting asks for the name, as D12 asks of anything that
     ends an account; an account that owns a campaign is sent to hand each one on, where today the dialog says to call
-    the API by hand. <b>Proposed, and recommended (IS-397):</b> one account <b>owns the server</b> &mdash; the first
+    the API by hand. <b>D68 (IS-397):</b> one account <b>owns the server</b> &mdash; the first
     administrator from setup. Nobody can remove it as an administrator or delete it while it owns the server, itself
     included, and only it can hand the server on, by an offer another administrator accepts. Dana&rsquo;s row wears it.
     The owner&rsquo;s review also found the table&rsquo;s padding too tight; it has room now.</p>
@@ -1454,8 +1461,8 @@ SECTIONS.push(`<section class="screen" id="users">
     ${shot('It did not go', 'AD-015', deleteUser('error'))}
   </div>
   <div class="grid grid--pair">
-    ${shot('The owner&rsquo;s row, as Tomás sees it', 'Proposed (IS-397): no Remove, no Delete. It says why instead.', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(Object.assign({}, ACCOUNTS[0], { me: false }), {}))))}
-    ${shot('Handing the server on', 'Proposed (IS-397): an offer, as a campaign is handed on. Only to another administrator.', handServer())}
+    ${shot('The owner&rsquo;s row, as Tomás sees it', 'D68: no Remove, no Delete. It says why instead.', docBed(tbl(['Name', 'Email', 'Last here', 'Joined', '', ''], userRow(Object.assign({}, ACCOUNTS[0], { me: false }), {}))))}
+    ${shot('Handing the server on', 'D68: an offer, as a campaign is handed on. Only to another administrator.', handServer())}
   </div>
   <div class="grid grid--pair">
     ${shot('Loading', '', docBed(first(usersDoc({ loading: true, noFind: true })).replace(/<div class="doc">[\s\S]*?<section/, '<div><section')))}
@@ -1876,11 +1883,21 @@ SECTIONS.push(`<section class="screen" id="notices">
    provisionally. Drawn only far enough to show where it would sit. */
 SECTIONS.push(`<section class="screen" id="plans">
   <div class="screen__head"><span class="sid">ADMIN-12</span><h2>Plans &amp; entitlements</h2></div>
-  <p class="screen__cap">Nothing is catalogued here yet (#642 is later), and a self-hosted server like Dana&rsquo;s has
-    no billing at all, so this section does not appear in her Admin. On the hosted service it would be where support
-    looks up an owner&rsquo;s slots and credits, against D49&rsquo;s provisional prices. Drawn as a placeholder only.</p>
+  <p class="screen__cap">D71 (21 September): D49&rsquo;s prices stand, and on the hosted service <b>every one of them is
+    set here</b> &mdash; the slot, the credits, and what each AI feature costs &mdash; so Plan &amp; billing (lane 1b)
+    reads them and nothing is typed twice (<code>IS-398</code>). A change applies from each owner&rsquo;s next bill. A
+    self-hosted server like Dana&rsquo;s has no billing and no section. Beyond the prices, #642 is still later: the
+    owner look-up is a placeholder.</p>
   <div class="grid grid--pair">
-    ${shot('On the hosted service, one owner', 'Provisional, like D49.', docBed(`<span class="label">Admin &middot; Plans &amp; entitlements</span><h2 style="margin-top: 0">Tomás</h2>
+    ${shot('Prices, on the hosted service', 'IS-398: the three numbers Plan & billing shows, and what each AI feature costs.', docBed(`<span class="label">Admin &middot; Plans &amp; entitlements</span><h2 style="margin-top: 0">Prices</h2>
+      <form class="form" onsubmit="return false"><div class="form__two">
+        <div class="form__row"><label class="form__lab" for="pr1">A campaign slot</label><div class="row-wrap"><span class="faint">$</span><input class="field" id="pr1" value="4.00" style="max-width: 6rem"><span class="faint">a month</span></div></div>
+        <div class="form__row"><label class="form__lab" for="pr2">AI credits</label><div class="row-wrap"><input class="field" id="pr2" value="60" style="max-width: 6rem"><span class="faint">for $1</span></div></div></div>
+      <div class="form__row"><span class="form__lab">What each AI feature costs, in credits</span>
+        ${tbl(['Feature', 'Credits'], [['An hour of transcription and summary', '60'], ['Summarising a session again', '10'], ['A wiki draft from a session', '5'], ['A prep sheet drafted', '8'], ['Converting a stat block', '3'], ['Suggesting names', '1']].map(([f, c]) => `<tr><td>${f}</td><td><input class="field" value="${c}" style="max-width: 5rem"></td></tr>`).join(''))}
+        <div class="form__hint">Plan &amp; billing shows these. A change applies from each owner&rsquo;s next bill; credits already bought keep their value.</div></div>
+      <div class="form__acts"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div></form>`))}
+    ${shot('On the hosted service, one owner', 'A placeholder until #642 has rows.', docBed(`<span class="label">Admin &middot; Plans &amp; entitlements</span><h2 style="margin-top: 0">Tomás</h2>
       <dl class="kv"><dt>Campaign slots</dt><dd>2 paid &middot; 1 in use (Hollow &amp; Ash)</dd><dt>AI credits</dt><dd>140 left &middot; 60 used this month</dd><dt>Paid through</dt><dd>The payment provider&rsquo;s page. Quest Board holds no card details.</dd></dl>
       <div class="row-wrap" style="margin-top: var(--sp-3)">${b('Add credits as a courtesy')}${b('Open in the payment provider', { ghost: true })}</div>`))}
     ${shot('On a self-hosted server', 'Nothing to show, so no section.', docBed(`<p class="muted" style="margin: 0">There is no Plans &amp; entitlements section on a self-hosted server: nobody is billed.</p>`))}

@@ -12,6 +12,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] The owner's ten answers and his review of lanes 5 and 6 are recorded and
+  drawn** (#659): D68 to D73 — a server owner; History for anyone who may edit; an
+  unfinished setup reminds, never blocks; every price an instance setting in Admin →
+  Plans & entitlements; two pages with one name go Wikipedia's way, with a
+  disambiguation page; and stat blocks become a full, system-specific character sheet
+  with a lane of their own (lane 9, research first). Licences & notices is reworded to be
+  simple rather than defensive, the new-thread form says "Message", every proposal made
+  while drawing is accepted, and the tracker on the prototype index shows nothing open.
 - **[repo] The redesign mockups take the owner's first review of lanes 1c, 7 and 8**
   (#659). Six decisions are recorded, D62 to D67: signed out, `/` is a public
   **front door** about Quest Board with a few live numbers from the server; Help,

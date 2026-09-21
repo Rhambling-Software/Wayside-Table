@@ -27,8 +27,9 @@ h2{font-family:var(--display);font-size:clamp(20px,3vw,26px);font-weight:700;lin
 p{margin:0 0 1em;max-width:64ch;color:var(--ink-2)}
 .wrap{max-width:900px;margin:0 auto;padding:36px 22px 90px}
 .eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin-bottom:8px}
-a.card{display:inline-block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 20px;text-decoration:none;color:var(--ink);font-weight:700}
+a.card,span.card{display:inline-block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 20px;text-decoration:none;color:var(--ink);font-weight:700}
 a.card:hover{border-color:var(--accent)}
+span.card{color:var(--ink-2);border-style:dashed}
 .chip{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.02em;padding:2px 9px;border-radius:999px;vertical-align:middle;white-space:nowrap}
 .chip--ok{background:var(--ok-soft);color:var(--ok)}
 .chip--wait{background:var(--wait-soft);color:var(--wait)}
@@ -42,108 +43,82 @@ a.card:hover{border-color:var(--accent)}
 .tbl td{color:var(--ink)}
 .tbl td.soft{color:var(--ink-2)}
 .tscroll{overflow-x:auto}
-.q{list-style:none;margin:0 0 1.5em;padding:0;counter-reset:q}
+.q{list-style:none;margin:0 0 1.5em;padding:0}
 .q li{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin:0 0 10px}
 .q li b.qh{display:block;color:var(--ink);margin-bottom:.25em}
 .q li .where{font-size:13px;color:var(--ink-2);letter-spacing:.02em;text-transform:uppercase;margin-right:8px}
 .q li p{margin:0 0 .4em;max-width:none}
-.q li .ans{font-size:15px;color:var(--ink)}
-.q li .ans b{color:var(--accent-ink)}
 .note{background:var(--accent-soft);border-radius:8px;padding:12px 16px;font-size:15px;color:var(--ink)}
 .note p{color:var(--ink);margin:0}
+.note p + p{margin-top:.6em}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="eyebrow">Quest Board · redesign</div>
   <h1>The prototype area</h1>
-  <p>This is where the redesign gets built up screen by screen, ahead of it becoming the real app. It shares nothing with Quest Board itself and holds no real session data. Every catalogued surface is now drawn: 106 surfaces across sixteen pages.</p>
+  <p>This is where the redesign gets built up screen by screen, ahead of it becoming the real app. It shares nothing with Quest Board itself and holds no real session data. Every catalogued surface is drawn: 107 surfaces across sixteen pages, with one more lane, stat blocks, still to research and draw.</p>
 
   <h2 id="standing">Where the review stands</h2>
-  <p>As of 20 September. <span class="chip chip--ok">Reviewed</span> means you have looked and any changes you asked for are in. <span class="chip chip--wait">Awaiting review</span> means nobody but Claude has looked yet. <span class="chip chip--open">Question open</span> means there is something below with your name on it.</p>
+  <p>As of 21 September. <span class="chip chip--ok">Reviewed</span> means you have looked and any changes you asked for are in. <span class="chip chip--wait">Not started</span> means there is nothing to look at yet. <span class="chip chip--open">Question open</span> means there is something below with your name on it — right now, nothing.</p>
   <div class="tscroll"><table class="tbl">
     <thead><tr><th>Lane</th><th>Standing</th><th>Waiting on you</th></tr></thead>
     <tbody>
-      <tr><td><a href="prototype/lane1c">1c · The public pages</a></td><td><span class="chip chip--ok">Reviewed 20 Sep</span> Review applied: the front door, privacy, licences, themed stops. <span class="chip chip--open">Question open</span></td><td>A second look at the four pages that changed; Q2, Q3, Q4, Q10; and the five proposals left on its page (Q9).</td></tr>
-      <tr><td><a href="prototype/lane8">8 · Outside the app</a></td><td><span class="chip chip--ok">Reviewed 20 Sep</span> No changes; its five proposals taken as accepted.</td><td class="soft">Nothing.</td></tr>
-      <tr><td><a href="prototype/lane7">7 · Admin</a></td><td><span class="chip chip--ok">Reviewed 20 Sep</span> Review applied: Users' padding, Discord posts nowhere, About this server, backups say what they hold. <span class="chip chip--open">Question open</span></td><td>Q1 (a server owner), and the proposals left on its page (Q9).</td></tr>
-      <tr><td><a href="prototype/lane6d">6d · The party and its world</a></td><td><span class="chip chip--wait">Awaiting review</span> Drawn 19 Sep.</td><td>Its six proposals (Q9).</td></tr>
-      <tr><td><a href="prototype/lane6c">6c · Writing the wiki</a></td><td><span class="chip chip--wait">Awaiting review</span> Drawn 19 Sep.</td><td>Its five proposals (Q9).</td></tr>
-      <tr><td><a href="prototype/lane6b">6b · Reading the wiki</a></td><td><span class="chip chip--wait">Awaiting review</span> Drawn 19 Sep. <span class="chip chip--open">Question open</span></td><td>Q7 (who sees History).</td></tr>
-      <tr><td><a href="prototype/lane6">6a · Talking</a></td><td><span class="chip chip--wait">Awaiting review</span> Drawn 19 Sep. <span class="chip chip--open">Question open</span></td><td>Q8 (a GM sees every thread).</td></tr>
-      <tr><td><a href="prototype/lane5">5 · Prep</a></td><td><span class="chip chip--wait">Awaiting review</span> Drawn 18 Sep. <span class="chip chip--open">Question open</span></td><td>Q5 (the planning page, D41).</td></tr>
-      <tr><td><a href="prototype/lane4">4 · At the table</a></td><td><span class="chip chip--ok">Reviewed 18 Sep</span> D37 came from the review and is in.</td><td class="soft">Nothing.</td></tr>
+      <tr><td>9 · Stat blocks and character sheets</td><td><span class="chip chip--wait">Not started</span> D73, from your review of lane 6c: research the real sheets first, then design.</td><td class="soft">Nothing yet. It comes to you when there is something to look at.</td></tr>
+      <tr><td><a href="prototype/lane1c">1c · The public pages</a></td><td><span class="chip chip--ok">Reviewed 20–21 Sep</span> Second look applied: Licences &amp; notices reworded; the numbers, the themed stops and the setup reminder confirmed; every proposal accepted.</td><td class="soft">Nothing. The reworded licences page is worth a glance.</td></tr>
+      <tr><td><a href="prototype/lane8">8 · Outside the app</a></td><td><span class="chip chip--ok">Reviewed 20 Sep</span> No changes; its proposals accepted.</td><td class="soft">Nothing.</td></tr>
+      <tr><td><a href="prototype/lane7">7 · Admin</a></td><td><span class="chip chip--ok">Reviewed 20–21 Sep</span> A server owner (D68) and prices in Plans &amp; entitlements (D71) are in; every proposal accepted.</td><td class="soft">Nothing. Prices are new since your last look.</td></tr>
+      <tr><td><a href="prototype/lane6d">6d · The party and its world</a></td><td><span class="chip chip--ok">Reviewed 21 Sep</span> "Looks great."</td><td class="soft">Nothing.</td></tr>
+      <tr><td><a href="prototype/lane6c">6c · Writing the wiki</a></td><td><span class="chip chip--ok">Reviewed 21 Sep</span> Two pages with one name now go Wikipedia's way (D72); stat blocks moved to lane 9 (D73).</td><td class="soft">Nothing. The naming stills are new since your last look.</td></tr>
+      <tr><td><a href="prototype/lane6b">6b · Reading the wiki</a></td><td><span class="chip chip--ok">Reviewed 21 Sep</span> History for anyone who may edit (D69).</td><td class="soft">Nothing.</td></tr>
+      <tr><td><a href="prototype/lane6">6a · Talking</a></td><td><span class="chip chip--ok">Reviewed 21 Sep</span> "Message" replaces "More, if it helps"; a GM seeing every thread confirmed.</td><td class="soft">Nothing.</td></tr>
+      <tr><td><a href="prototype/lane5">5 · Prep</a></td><td><span class="chip chip--ok">Reviewed 21 Sep</span> No changes; D41 kept.</td><td class="soft">Nothing.</td></tr>
+      <tr><td><a href="prototype/lane4">4 · At the table</a></td><td><span class="chip chip--ok">Reviewed 18 Sep</span></td><td class="soft">Nothing.</td></tr>
       <tr><td><a href="prototype/lane3">3 · The session</a></td><td><span class="chip chip--ok">Settled 17 Sep</span></td><td class="soft">Nothing.</td></tr>
-      <tr><td><a href="prototype/lane2c">2c · The rest of a campaign</a></td><td><span class="chip chip--ok">Reviewed 18 Sep</span> Review applied. Its patterns sheet now carries D65 and D66. <span class="chip chip--open">Question open</span></td><td>Q2 (where the themed line goes).</td></tr>
+      <tr><td><a href="prototype/lane2c">2c · The rest of a campaign</a></td><td><span class="chip chip--ok">Reviewed 18–21 Sep</span> Themed lines on full-page stops only; the voice rule gains "concise".</td><td class="soft">Nothing.</td></tr>
       <tr><td><a href="prototype/lane2b">2b · The rest of Settings</a></td><td><span class="chip chip--ok">Settled 17 Sep</span></td><td class="soft">Nothing.</td></tr>
       <tr><td><a href="prototype/lane2">2 · The campaign core</a></td><td><span class="chip chip--ok">Settled 16 Sep</span></td><td class="soft">Nothing.</td></tr>
-      <tr><td><a href="prototype/lane1b">1b · Home and you</a></td><td><span class="chip chip--ok">Reviewed 18 Sep</span> Review applied. <span class="chip chip--open">Question open</span></td><td>Q6 (Plan &amp; billing stands?).</td></tr>
+      <tr><td><a href="prototype/lane1b">1b · Home and you</a></td><td><span class="chip chip--ok">Reviewed 18–21 Sep</span> Plan &amp; billing stands; its prices come from Admin (D71).</td><td class="soft">Nothing.</td></tr>
       <tr><td><a href="prototype/lane1">1 · The shell</a></td><td><span class="chip chip--ok">Settled 15 Sep</span></td><td class="soft">Nothing.</td></tr>
       <tr><td><a href="prototype/look">The looks</a> · <a href="prototype/icons">the icons</a></td><td><span class="chip chip--ok">Settled</span> Lapis Table.</td><td class="soft">Nothing.</td></tr>
     </tbody>
   </table></div>
 
   <h2 id="questions">Questions for you</h2>
-  <p>One line each, with the recommendation where there is one. A word or two per question is enough: answer here, on #659, or in the session. Where it says "drawn", the page shows both ways so you can look before you answer.</p>
-  <ol class="q">
-    <li><b class="qh"><span class="where">Q1 · Lane 7 · Users</span>Should one account own the server?</b>
-      <p>The first administrator from setup would own it: nobody could remove them as an administrator or delete the account, and they hand the server on only by an offer another administrator accepts. Why: a server can never be left with no administrator, and notices, the contact address and (hosted) billing need one accountable account. Drawn on Users. <b>Recommended: yes.</b></p>
-      <p class="ans">Answer: <b>yes</b> / <b>no</b>.</p></li>
-    <li><b class="qh"><span class="where">Q2 · Lanes 1c, 2c · Errors</span>Themed line on full-page stops only, or on banners too?</b>
-      <p>A full-page stop (not found, a crash, sign-in failed, a dead invitation) opens in the game's voice and then says the plain thing. A banner beside the thing you were doing can do the same, but a joke on the fifth "not saved" wears thin. Both are drawn on lane 2c's patterns sheet. <b>Recommended: stops only.</b></p>
-      <p class="ans">Answer: <b>stops only</b> / <b>banners too</b>.</p></li>
-    <li><b class="qh"><span class="where">Q3 · Lane 1c · The front door</span>Which numbers does the front door show?</b>
-      <p>Drawn with three: campaigns running, sessions played, and how long the server has run. Never a campaign's name or a person's. About this server can turn them off. <b>Recommended: all three.</b></p>
-      <p class="ans">Answer: <b>all three</b> / <b>campaigns only</b> / <b>none</b>.</p></li>
-    <li><b class="qh"><span class="where">Q4 · Lanes 1c, 6d, 2b · Licences</span>Is the attribution's new home right?</b>
-      <p>The public page names no content now. Each pack's required notice appears instead where the content is read — the foot of the rules chapter and the campaign's Content packs — to members only. The ORC and CC BY licences want the notice shown where the material is used, and members are the ones using it. <b>Recommended: yes.</b></p>
-      <p class="ans">Answer: <b>yes</b> / <b>somewhere else</b> (say where).</p></li>
-    <li><b class="qh"><span class="where">Q5 · Lane 5 · Prep</span>Does the campaign-wide planning page stay (D41)?</b>
-      <p>Drawn to be judged: the sessions ahead, everything pinned, the scenes and their Foundry maps, the story arcs, and prep kept for no session yet.</p>
-      <p class="ans">Answer: <b>keep</b> / <b>drop</b> / <b>keep, with changes</b> (say which).</p></li>
-    <li><b class="qh"><span class="where">Q6 · Lane 1b · Plan &amp; billing</span>Does D49 stand as drawn?</b>
-      <p>$4 a month per campaign slot with no AI included; AI credits at $1 for 60; an hour of transcription and summary 60 credits; paying on the provider's own page, so no card details anywhere. Placeholder prices, marked provisional.</p>
-      <p class="ans">Answer: <b>stands</b> / <b>change</b> (say what).</p></li>
-    <li><b class="qh"><span class="where">Q7 · Lane 6b · The wiki</span>Who sees an article's History?</b>
-      <p><b>A</b> — anyone who may edit the page, with each version filtered the way the page is, so no GM block shows through an old version. <b>B</b> — today's rule: the GM, and a character's own player. <b>Recommended: A.</b></p>
-      <p class="ans">Answer: <b>A</b> / <b>B</b>.</p></li>
-    <li><b class="qh"><span class="where">Q8 · Lane 6a · Talking</span>A GM sees every thread, including a player's "just you and the GM"?</b>
-      <p>That is #593's model, and what the page draws. Worth a plain yes from you, since it is the one thing about privacy in Discussions a player would ask.</p>
-      <p class="ans">Answer: <b>yes</b> / <b>no</b>.</p></li>
-    <li><b class="qh"><span class="where">Q9 · Lanes 1c, 6b, 6c, 6d, 7 · Proposals</span>Accept the proposals made while drawing?</b>
-      <p>Each of those pages lists them under "Still proposed, for the owner's review" — small calls made without you, each a small edit to reverse. Lane 8's were taken as accepted when you asked for no changes.</p>
-      <p class="ans">Answer: <b>accept all</b> / name the ones to reverse.</p></li>
-    <li><b class="qh"><span class="where">Q10 · Lane 1c · Setting up a server</span>Does an unfinished setup remind, or block?</b>
-      <p>IS-258. Drawn as a reminder that does not nag: what was skipped waits as a list in Admin. <b>Recommended: reminds.</b></p>
-      <p class="ans">Answer: <b>reminds</b> / <b>blocks</b>.</p></li>
-  </ol>
-  <div class="note"><p><b>Settled by looking, not asking:</b> IS-081 — uploaded images are not in the scheduled backup (it is the database and the audio volume), so lane 7's Backup page now says so and proposes putting the media volume in. Every other open item is above.</p></div>
+  <div class="note">
+    <p><b>None open.</b> Your ten answers of 21 September are recorded as D68 to D73 (with D41, D49, D62, D64, D65 and D66 confirmed or amended), and every proposal made while drawing is accepted.</p>
+    <p><b>New since your last look, if you want to glance:</b> Licences &amp; notices reworded (lane 1c); Prices in Plans &amp; entitlements (lane 7); two pages with one name, and the bare name's page (lane 6c, under A new page); "Message" on the new-thread form (lane 6a).</p>
+    <p><b>What comes next is your call:</b> lane 9's research and design (stat blocks and character sheets), or writing the decisions into the brief (#361) first.</p>
+  </div>
 
   <h2 id="lanes">The lanes</h2>
 
-  <p class="lane"><a class="card" href="prototype/lane1c">Lane 1c — the public pages</a><span class="chip chip--ok">Reviewed 20 Sep</span></p>
-  <p>The twelve pages anyone can reach without an account: the front door, sign in, an invitation, a shared analytics page, Help, licences and notices, not found and the crash screens, setting up a new server, the Discord link pages, the accessibility statement, and privacy. <b>The front door, privacy, licences and the error screens are new or changed since your review — worth a second look.</b></p>
+  <p class="lane"><span class="card">Lane 9 — stat blocks and character sheets</span><span class="chip chip--wait">Not started</span></p>
+  <p>A full, system-specific character sheet behind "Edit stat block": every field of the standard and extended sheet, for NPCs and player characters; items, weapons and spells from the loaded content; a backstory kept on the page; rolling at creation. Research first, then design (D73).</p>
+
+  <p class="lane"><a class="card" href="prototype/lane1c">Lane 1c — the public pages</a><span class="chip chip--ok">Reviewed 20–21 Sep</span></p>
+  <p>The twelve pages anyone can reach without an account: the front door, sign in, an invitation, a shared analytics page, Help, licences and notices, not found and the crash screens, setting up a new server, the Discord link pages, the accessibility statement, and privacy.</p>
 
   <p class="lane"><a class="card" href="prototype/lane8">Lane 8 — outside the app</a><span class="chip chip--ok">Reviewed 20 Sep</span></p>
   <p>Everything Quest Board says where it doesn't own the screen: the campaign's Discord channel, slash commands, reactions and direct messages, email, calendars, and the installed app.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane7">Lane 7 — Admin</a><span class="chip chip--ok">Reviewed 20 Sep</span><span class="chip chip--open">Q1</span></p>
-  <p>The server itself: what the public pages say about it, accounts, every campaign, retention and recordings, backups, content packs and rightsholder notices, the AI models, Discord and email, the instance's health, and the audit log. <b>About this server, Users and Discord changed since your review.</b></p>
+  <p class="lane"><a class="card" href="prototype/lane7">Lane 7 — Admin</a><span class="chip chip--ok">Reviewed 20–21 Sep</span></p>
+  <p>The server itself: what the public pages say about it, accounts and its owner, every campaign, retention and recordings, backups, content packs and rightsholder notices, the AI models, Discord and email, the hosted service's prices, the instance's health, and the audit log.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane6d">Lane 6d — the party and its world</a><span class="chip chip--wait">Awaiting review</span></p>
+  <p class="lane"><a class="card" href="prototype/lane6d">Lane 6d — the party and its world</a><span class="chip chip--ok">Reviewed 21 Sep</span></p>
   <p>The map and its trail, the party page with today's Loot &amp; XP editing moved onto it, a quest and the quest log, handouts, and the rules as a chapter of the wiki at last.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane6c">Lane 6c — writing the wiki</a><span class="chip chip--wait">Awaiting review</span></p>
-  <p>The side-by-side editor, a new page, the drafts the LLM writes, Suggested wiki updates and Wiki health — and a block for some people, not only the GM.</p>
+  <p class="lane"><a class="card" href="prototype/lane6c">Lane 6c — writing the wiki</a><span class="chip chip--ok">Reviewed 21 Sep</span></p>
+  <p>The side-by-side editor, a new page and what happens when its name is taken, the drafts the LLM writes, Suggested wiki updates and Wiki health — and a block for some people, not only the GM.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane6b">Lane 6b — reading the wiki</a><span class="chip chip--wait">Awaiting review</span><span class="chip chip--open">Q7</span></p>
+  <p class="lane"><a class="card" href="prototype/lane6b">Lane 6b — reading the wiki</a><span class="chip chip--ok">Reviewed 21 Sep</span></p>
   <p>The wiki's front page and search, a group of pages, an article and its History, the GM's More menu, Recent changes, and the deleted articles nobody could see before.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane6">Lane 6a — talking</a><span class="chip chip--wait">Awaiting review</span><span class="chip chip--open">Q8</span></p>
+  <p class="lane"><a class="card" href="prototype/lane6">Lane 6a — talking</a><span class="chip chip--ok">Reviewed 21 Sep</span></p>
   <p>Discussions and a thread, the Talk tab on an article and on a session, and the table's lines and veils — plus the one "who can see this" picker the rest of the wiki will use.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane5">Lane 5 — prep</a><span class="chip chip--wait">Awaiting review</span><span class="chip chip--open">Q5</span></p>
-  <p>The GM's prep sheet and its tools, from the first idea for a session to the cards that go on the shelf.</p>
+  <p class="lane"><a class="card" href="prototype/lane5">Lane 5 — prep</a><span class="chip chip--ok">Reviewed 21 Sep</span></p>
+  <p>The GM's prep sheet and its tools, from the first idea for a session to the cards that go on the shelf, and the campaign-wide planning page.</p>
 
   <p class="lane"><a class="card" href="prototype/lane4">Lane 4 — at the table</a><span class="chip chip--ok">Reviewed 18 Sep</span></p>
   <p>Table mode: the GM's shelf of cards during play, what the players see, a screen the whole table can read, the recording, and the sweep at the end that decides what was worth keeping. Scenes drawn as real, reusable things for the first time.</p>
@@ -151,8 +126,8 @@ a.card:hover{border-color:var(--accent)}
   <p class="lane"><a class="card" href="prototype/lane3">Lane 3 — the session, start to finish</a><span class="chip chip--ok">Settled 17 Sep</span></p>
   <p>One page through five lives: proposed while people vote on a time, confirmed, cancelled, and afterwards the transcript, summary and record of what happened — plus the notes three different audiences keep on it.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane2c">Lane 2c — the rest of a campaign</a><span class="chip chip--ok">Reviewed 18 Sep</span><span class="chip chip--open">Q2</span></p>
-  <p>The series, the storyline, the highlights and the analytics, and the patterns every page shares when something goes wrong — now including how errors sound and how Quest Board talks.</p>
+  <p class="lane"><a class="card" href="prototype/lane2c">Lane 2c — the rest of a campaign</a><span class="chip chip--ok">Reviewed 18–21 Sep</span></p>
+  <p>The series, the storyline, the highlights and the analytics, and the patterns every page shares when something goes wrong — including how errors sound and how Quest Board talks.</p>
 
   <p class="lane"><a class="card" href="prototype/lane2b">Lane 2b — the rest of Settings</a><span class="chip chip--ok">Settled 17 Sep</span></p>
   <p>The seven settings sections lane 2 did not draw — invites, ownership, recording and AI, the wiki's permissions, content packs, Foundry, and archiving or deleting the campaign — plus how you move between all nine, and the parts of General lane 2 left out.</p>
@@ -160,7 +135,7 @@ a.card:hover{border-color:var(--accent)}
   <p class="lane"><a class="card" href="prototype/lane2">Lane 2 — the campaign core</a><span class="chip chip--ok">Settled 16 Sep</span></p>
   <p>The four screens a campaign is used through — This week, the sessions list, making a session, and members &amp; characters — plus the live-session bar, the banners, and the frame Settings needs.</p>
 
-  <p class="lane"><a class="card" href="prototype/lane1b">Lane 1b — home and you</a><span class="chip chip--ok">Reviewed 18 Sep</span><span class="chip chip--open">Q6</span></p>
+  <p class="lane"><a class="card" href="prototype/lane1b">Lane 1b — home and you</a><span class="chip chip--ok">Reviewed 18–21 Sep</span></p>
   <p>Home, starting or joining a campaign, your profile and notification settings, and plan &amp; billing.</p>
 
   <p class="lane"><a class="card" href="prototype/lane1">Lane 1 — the shell</a><span class="chip chip--ok">Settled 15 Sep</span></p>

@@ -115,7 +115,7 @@ All twelve are recorded here with the rest.
 | D38 | **The prep-sheet generator has no place in Design A’s sheet.** Today’s flagship Prep tool reads the beat notes, recent summaries, open quests and the wiki, and writes a five-part sheet — strong start, scenes, secrets & clues, NPCs, loose ends (`PR-022`–`PR-034`). Design A’s sheet runs What I want → Beats → Generated, and would have left it as one more block among the names and read-alouds. | **Its own section, “The plan”, under Beats.** It is the one tool that reads the whole sheet, so it earns a place in it. Drafted from everything above, redrafted on request and never on its own, marked when the beats have changed since, and each part can go to the shelf by itself. | PREP-1 |
 | D39 | **Two things are called “pin”, and only the sheet’s notes persist.** Generation history’s pin only stops a run being cleared after 30 days (`PR-152`); the shelf’s pin carries a card forward onto every later session (`TB-030`, `ShelfPin`, #254). Meanwhile “What I want” steers one generation and is thrown away (`PR-025`), and a generated result lasts only as long as history does. | **The sheet keeps everything in it, for good, and “pin” means carry forward.** What I want, the plan and every inserted result are kept with that session. A pinned item rides onto each later session’s sheet until it is unpinned, and the sheets it covered keep it — the owner’s case is an NPC travelling with the party for a few sessions. It is the shelf’s interval model, extended to the sheet, with one pin shared by an item and its shelf card. History’s retention-only pin is retired: a run in a sheet is kept by the sheet, and any other run clears after 30 days. | PREP-1, PREP-3, TABLE-1 |
 | D40 | **The beat notes save with a button.** With conflict protection (`PR-066`) and a leave-page guard (`PR-067`) — right for one text box, and D22 chose explicit Save for settings. A prep sheet is several sections written over several days. | **The sheet saves itself**, keeping the conflict protection, with the state in its header: saved, saving, could not save (the text stays and it retries), changed elsewhere. Settings keep their Save button; this is a document, not a form. | PREP-1 |
-| D41 | **Prep is per session, and not everything a GM prepares is.** Design A’s sheet is “Prep — Session 14”. That leaves no place for prep before a session is scheduled, for worldbuilding that is for no session in particular, or for the things that span sessions — what is carried forward, the scenes and their Foundry maps, the arcs. | **A campaign-wide planning page** (`PREP-4`), drawn in lane 5 and adopted on review, 2026-09-18. It holds the sessions ahead and their prep, everything pinned, the scene library with its Foundry pairing, the story arcs (the palette’s Arc Board moves here), and For later — tool output kept for no session yet. It answers “there is no session to prep”, too. | PREP-4, PREP-1, PREP-2 |
+| D41 | **Prep is per session, and not everything a GM prepares is.** Design A’s sheet is “Prep — Session 14”. That leaves no place for prep before a session is scheduled, for worldbuilding that is for no session in particular, or for the things that span sessions — what is carried forward, the scenes and their Foundry maps, the arcs. | **A campaign-wide planning page** (`PREP-4`), drawn in lane 5 and adopted on review, 2026-09-18. It holds the sessions ahead and their prep, everything pinned, the scene library with its Foundry pairing, the story arcs (the palette’s Arc Board moves here), and For later — tool output kept for no session yet. It answers “there is no session to prep”, too. **Owner, 2026-09-21: keep, as drawn.** | PREP-4, PREP-1, PREP-2 |
 | D42 | **Design A calls Prep desktop only; today a phone gets the tools in a dropdown** (`PR-011`) and the header links hidden. | **The same sheet in one column on a phone, with the tools behind a Tools button.** It is a document, so a phone costs little. Unlike Table mode (D34) there is no reduced surface: nothing on the sheet is a desk activity. | PREP-1, PREP-2 |
 | D43 | **D33 makes scenes things you build in prep, and does not say where.** The sheet’s Shelf section in Design A is a flat list, and the board where cards are arranged is in Table mode. | **Scenes are built in the sheet’s Shelf section**, which groups the session’s cards by scene, with New scene (empty is fine), rename and Pair a Foundry map. Arranging cards stays in Table mode, which is open before the session starts. | PREP-1, TABLE-1 |
 | D44 | **“At the table” names a Prep drawer and a mode of the app.** The drawer holds improv aids made before play; Table mode is play (`PR-114`). | **The drawer is called “Improv”.** It holds read-aloud, random tables, loot and the rumour mill, which moves in from Quests and keeps Add as plot thread. | PREP-2 |
@@ -123,7 +123,7 @@ All twelve are recorded here with the rest.
 | D46 | **Starting a campaign has outgrown three buttons.** New, Import and Join are mutually exclusive panels that open in place on Home, and two more ways to start are planned: from a template (`IS-222`) and a one-shot preset (`IS-223`). | **A New campaign page that opens on a choice** — blank, from a template, a one-shot, or import a file. Join stays a small form on Home, because joining someone else’s game is a different act; a pasted invite link in it takes the invite landing’s path, so the outcomes read the same both ways. | HOME-2, HOME-3, HOME-1 |
 | D47 | **Storyline is four things.** A generated story in chapters the GM can edit, milestones on a timeline, a “journal” of everyone’s session notes, and a Wiki tab with a suggested-updates row. A campaign timeline merging wiki events with sessions is planned (`IS-094`). The settled look drew only one line per session. | **Two parts: the story and the timeline.** The story is chapters, generated, edited by the GM. The timeline is sessions, milestones and wiki events, one line each, filterable; milestones become entries on it. The journal goes — each session’s notes live on the session (D30) — and the wiki pieces go to the wiki. | CAMP-6 |
 | D48 | **Notification settings do not exist yet** (#655): four categories, three channels, a per-campaign mute and a weekly digest are planned (`IS-163`–`IS-169`), and today there are two toggles on Profile. | **A grid: a row per category, a switch per channel.** A channel appears only when it can work — email only if the instance can send mail, Discord DM only once the account is linked (D36’s rule). In-app is always on: the bell is the record. The digest is an email option; per-campaign mutes are listed below. | HOME-6, HOME-5 |
-| D49 | **Plan & billing is catalogued as later** (#642), with the slot price only a working figure and the AI unit undecided. | **Drawn now, provisional — the owner may change it on seeing it.** Placeholder prices: **$4 a month per campaign slot**, no AI included; AI credits **$1 for 60**; an hour of transcription and summary is **60 credits**, and the other AI features cost fewer. Within #642: slots sit on the owner’s plan, there is no free tier, and a self-hosted instance shows no billing at all. **Owner’s review (2026-09-18): no card details, anywhere.** Paying happens on a hosted provider’s own page — Stripe or similar — so Quest Board never sees or stores a card and stays out of PCI scope; payment details and invoices live on the provider’s page. Patreon for extra perks is an idea, not decided. | HOME-7, SH-4 |
+| D49 | **Plan & billing is catalogued as later** (#642), with the slot price only a working figure and the AI unit undecided. | **Drawn now, provisional — the owner may change it on seeing it.** Placeholder prices: **$4 a month per campaign slot**, no AI included; AI credits **$1 for 60**; an hour of transcription and summary is **60 credits**, and the other AI features cost fewer. Within #642: slots sit on the owner’s plan, there is no free tier, and a self-hosted instance shows no billing at all. **Owner’s review (2026-09-18): no card details, anywhere.** Paying happens on a hosted provider’s own page — Stripe or similar — so Quest Board never sees or stores a card and stays out of PCI scope; payment details and invoices live on the provider’s page. Patreon for extra perks is an idea, not decided. **Owner, 2026-09-21: stands; every price is adjustable from Admin (D71).** | HOME-7, SH-4 |
 | D50 | **What a pencilled-in session asks.** Lane 2 named the tentative mode “pencil it in” and said nobody is asked to commit; today’s code still shows Yes / Maybe / No for it, and the GM has nothing to go on when deciding whether to confirm. | **A soft answer.** Players can say whether they could make it — Yes, Maybe or No — but no reminder is sent and nothing goes in anyone’s calendar. The answers carry over when the GM confirms, so nobody is asked twice. | SESS-1, SESS-2 |
 | D51 | **A session’s summary has many versions and the page shows one.** Every summarisation run is kept (`API-024`), but only the version from before the last rewrite can be put back, and hand edits made after a rewrite cannot be restored at all (`IS-245`’s known limit). | **A Versions list under the summary, and any version can be put back.** Each says when it was made and what made it — the first write, a rewrite after corrections, or the GM’s own edit, which counts as a version too. Needs a server change, so it is a new row as well as a drawing. | SESS-4 |
 | D52 | **A confirmed session’s GM actions would be seven buttons.** Move it, add to calendar, edit, mark as played, detach from series, back to voting and cancel, in one row that wraps twice on a phone. | **Two stay visible, the rest go in a Manage menu.** Move it and Add to your calendar are buttons; editing, marking as played, detaching from the series, going back to voting and cancelling are in the menu, with the destructive ones last and set apart. The same menu carries a proposed session’s rarer actions. | SESS-1, SESS-2 |
@@ -136,12 +136,18 @@ All twelve are recorded here with the rest.
 | D59 | **Are threads a chat or a forum?** #654 names Question, Discussion and Rumour threads but not how the replies read, and Discord already does chatting. | **Forum style.** An opening post, the replies beneath it oldest first, then a box to add one. A Question can have one reply marked as its answer, by whoever asked or by a GM; a Rumour gets the GM’s confirm or deny. These are the things worth keeping out of the Discord scroll. | CAMP-19, CAMP-20, WIKI-4, SESS-6 |
 | D60 | **The front page’s “recently revealed or updated” and Recent changes.** Design A’s screen 6 draws the first; #593 plans the second; WIKI-17 asks for a decision before both are mocked. | **One feed.** The front page shows the latest few entries of the same Recent changes feed, and both are filtered per reader, so nobody learns that something they cannot see has changed. | WIKI-1, WIKI-17 |
 | D61 | **What survives of #123’s handouts.** #593 made a handout a document article with a file attached; whether revealing one posts it to Discord, and whether a PDF previews or only downloads, were left open. | **Both.** Revealing a handout posts it to the campaign’s Discord channel, switchable per handout; a PDF previews on the page, with a download button beside it. | WIKI-14 |
-| D62 | **What a signed-out visitor sees at `/`.** Today `/` is not a route: it bounces to the sign-in page, which is one heading, one line and a button (`SH-075`). A stranger with an invite link learns nothing about what they are joining. | **The front door.** Signed out, the front page is a public site about Quest Board: what it is, how a night runs (plan, play, keep), who runs this server, a few live numbers from it — campaigns running, sessions played, how long it has run — and the way in. Sign in is a page behind it. The numbers are the server's, never a campaign's, and About this server can turn them off. **Owner, 2026-09-20.** | PUB-11, PUB-1, ADMIN-15 |
+| D62 | **What a signed-out visitor sees at `/`.** Today `/` is not a route: it bounces to the sign-in page, which is one heading, one line and a button (`SH-075`). A stranger with an invite link learns nothing about what they are joining. | **The front door.** Signed out, the front page is a public site about Quest Board: what it is, how a night runs (plan, play, keep), who runs this server, a few live numbers from it — campaigns running, sessions played, how long it has run — and the way in. Sign in is a page behind it. The numbers are the server's, never a campaign's, and About this server can turn them off. **Owner, 2026-09-20; all three numbers confirmed 2026-09-21.** | PUB-11, PUB-1, ADMIN-15 |
 | D63 | **What is readable without an account, and where the administrator's help lives.** The two guides are public today; the accessibility statement is D4; nothing else is, and there is no privacy policy, no way to reach whoever runs a server, and no administrator's guide anywhere. | **Help, Accessibility, a privacy policy and how to contact the server are public**, from the front door and every footer (D15 gains Privacy). The privacy policy is a standard text every server starts from, with the retention lines read from the server's settings and room for the administrator's own words. The server administrator's guide is **not in the app**: it lives in the project's docs and wiki, and Admin links to it. A new **About this server** section holds the name, the contact, the policy's words and the numbers switch. **Owner, 2026-09-20.** | PUB-5, PUB-10, PUB-12, PUB-11, ADMIN-15, SH-1 |
-| D64 | **Whether Licences & notices lists what this server loaded.** Lane 1c proposed listing every pack with its required notice, since the server knows them and a licence wants them shown. | **No.** What a table plays with could give a campaign away — a customised pack names the campaign's own monsters. The public page carries a general statement and where to write if something here is yours; each pack's required attribution appears where the content is read — the foot of the rules chapter and the campaign's Content packs — to members only. **Owner, 2026-09-20.** | PUB-6, WIKI-15, CAMP-15, ADMIN-11 |
-| D65 | **How errors sound.** The not-for-you page already speaks in the game's voice (*You have strayed from the path*, SH-7); the rest — not found, a crash, sign-in failed, a dead invitation — were plain. | **Errors wear the world's colours, and stay clear.** A full-page stop opens with one line in the game's voice, then says plainly what happened, what is kept and the way out. A banner beside the thing you were doing, and every field error, stay plain: a joke on the fifth "not saved" wears thin. Drawn both ways on SH-7 so the line can be moved. **Owner, 2026-09-20; the split between stops and banners is the recommendation, for the owner to confirm.** | SH-7, PUB-7, PUB-2, PUB-3 |
-| D66 | **How Quest Board talks.** No rule existed; some copy read like a machine wrote it, and some like a company did. | **Human, semi-professional, a little humour, never corporate.** Short sentences, ordinary words, the fact first; a small business talking to people it knows. No "seamless", no "we're excited", no exclamation marks, no "for any inconvenience". A rule for the brief (#361) and the build; applied on 2026-09-20 to the pages the review touched, with examples on SH-7. **Owner, 2026-09-20.** | every surface; SH-7 carries the examples |
+| D64 | **Whether Licences & notices lists what this server loaded.** Lane 1c proposed listing every pack with its required notice, since the server knows them and a licence wants them shown. | **No.** What a table plays with could give a campaign away — a customised pack names the campaign's own monsters. The public page carries a general statement and where to write if something here is yours; each pack's required attribution appears where the content is read — the foot of the rules chapter and the campaign's Content packs — to members only. **Owner, 2026-09-20; the home confirmed 2026-09-21, with the public page reworded to be simple rather than defensive:** Quest Board does not package rules; groups may add properly licensed content; a rightsholder who finds content used without a proper licence can ask for it to be removed. | PUB-6, WIKI-15, CAMP-15, ADMIN-11 |
+| D65 | **How errors sound.** The not-for-you page already speaks in the game's voice (*You have strayed from the path*, SH-7); the rest — not found, a crash, sign-in failed, a dead invitation — were plain. | **Errors wear the world's colours, and stay clear.** A full-page stop opens with one line in the game's voice, then says plainly what happened, what is kept and the way out. A banner beside the thing you were doing, and every field error, stay plain: a joke on the fifth "not saved" wears thin. Drawn both ways on SH-7. **Owner, 2026-09-20; stops only confirmed 2026-09-21.** | SH-7, PUB-7, PUB-2, PUB-3 |
+| D66 | **How Quest Board talks.** No rule existed; some copy read like a machine wrote it, and some like a company did. | **Human, semi-professional, a little humour, never corporate.** Short sentences, ordinary words, the fact first; a small business talking to people it knows. No "seamless", no "we're excited", no exclamation marks, no "for any inconvenience". A rule for the brief (#361) and the build; applied on 2026-09-20 to the pages the review touched, with examples on SH-7. **Owner, 2026-09-20. Amended 2026-09-21: concise** — a label is a word or two (*Message*, not *More, if it helps*), and explanation goes in a hint only where it is needed. | every surface; SH-7 carries the examples |
 | D67 | **Where instance-wide Discord settings may post.** Notification Settings has a fallback webhook for campaigns with no channel (`AD-020`), and Bot Settings sends a test message to any channel an administrator types (`AD-054`). | **Instance-wide Discord never posts.** Quest Board does not manage anyone's Discord server: each campaign configures its own channel and its own test. Admin's Discord section keeps the bot — where it runs, its token, its key — and checks it by reading who it signs in as and how many servers it is in, posting nowhere. The fallback webhook goes; a campaign with no channel of its own gets nothing on Discord, and Campaigns lists it as None. **Owner, 2026-09-20.** | ADMIN-4, ADMIN-3, ADMIN-2, CAMP-12 |
+| D68 | **Should one account own the server?** Any administrator could remove any other, so a server could be left with nobody, and rightsholder notices, the contact address and hosted billing had no one accountable account. | **Yes.** The first administrator from setup owns the server. Nobody can remove it as an administrator or delete it while it does, itself included; it hands the server on to another administrator by an offer they accept, as a campaign is handed on (`IS-397`). **Owner, 2026-09-21.** | ADMIN-1, ADMIN-15, PUB-8 |
+| D69 | **Who sees an article's History.** Today: the GM and a character's own player. Lane 6b recommended anyone who may edit the page. | **Anyone who may edit a page sees its History**, each version filtered exactly as the page is, so no GM block shows through an old version. Putting a version back stays with the GM and, on their own character, its player. **Owner, 2026-09-21.** | WIKI-5 |
+| D70 | **Does an unfinished first-run setup remind, or block?** `IS-258` left it open. | **Reminds, never blocks.** Every step can be skipped, and what was skipped waits as a list in Admin rather than a banner that nags. **Owner, 2026-09-21.** | PUB-8, SH-8, ADMIN-15 |
+| D71 | **Where the hosted service's prices live.** D49 drew them as placeholders in Plan & billing; nothing set them. | **D49 stands, and every price is an instance setting** — the slot price per month, the credit price, and the credit cost of each AI feature — set in Admin → Plans & entitlements on the hosted service and read by Plan & billing, never typed twice (`IS-398`). A self-hosted server has no section. **Owner, 2026-09-21.** | ADMIN-12, HOME-7 |
+| D72 | **Two pages with one name.** Lane 6c refused the second name and pointed at the first page. | **Wikipedia's way.** Each page carries its kind after the name — *Kettlebridge (town)*, *Kettlebridge (boat)*; the editor offers the name and renames the existing page; and the bare name becomes a disambiguation page listing both, so a saved link still lands somewhere useful (`IS-399`). **Owner, 2026-09-21.** | WIKI-7, WIKI-3 |
+| D73 | **What a stat block is.** Lane 6c drew the per-system form the app has today, tidied. | **A full, system-specific character sheet, and its own lane.** "Edit stat block" opens an editor with every field of the standard and extended sheet, for NPCs and player characters; items, weapons and spells come from the loaded content with their full descriptions and stats, onto the sheet and the page; a backstory lives on the page and is pulled into the sheet; stats can be rolled at creation. Lane 6c's editor is a start, not the answer. **Lane 9** researches the real sheets first, then designs WIKI-19 (`IS-400` to `IS-403`). **Owner, 2026-09-21.** | WIKI-19, WIKI-7, WIKI-3, TABLE-1, PREP-2 |
 
 ## Surface index
 
@@ -174,7 +180,7 @@ All twelve are recorded here with the rest.
 | [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 1 | 1 |
 | [HOME-5](#home-5) | Profile | 42 | 0 | 2 | 1 |
 | [HOME-6](#home-6) | Notification settings | 0 | 0 | 6 | 2 |
-| [HOME-7](#home-7) | Plan & billing | 0 | 0 | 12 | 1 |
+| [HOME-7](#home-7) | Plan & billing | 0 | 0 | 12 | 2 |
 | [CAMP-1](#camp-1) | This week | 7 | 0 | 2 | 14 |
 | [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 0 | 3 |
 | [CAMP-3](#camp-3) | New / edit session (schedule, propose times, title suggestions) | 19 | 0 | 0 | 9 |
@@ -213,11 +219,11 @@ All twelve are recorded here with the rest.
 | [PREP-4](#prep-4) | Planning, for the whole campaign | 13 | 0 | 8 | 1 |
 | [WIKI-1](#wiki-1) | Wiki front page & search | 14 | 0 | 5 | 5 |
 | [WIKI-2](#wiki-2) | Browse a group (People, Places, Groups, Things, Events, Lore) | 10 | 4 | 2 | 2 |
-| [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 12 |
+| [WIKI-3](#wiki-3) | Article: Read tab | 47 | 0 | 37 | 13 |
 | [WIKI-4](#wiki-4) | Article: Talk tab | 0 | 0 | 1 | 5 |
 | [WIKI-5](#wiki-5) | Article: History tab | 7 | 1 | 1 | 3 |
 | [WIKI-6](#wiki-6) | Article: More menu | 18 | 0 | 9 | 4 |
-| [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 20 | 20 |
+| [WIKI-7](#wiki-7) | Editing an article | 27 | 0 | 21 | 20 |
 | [WIKI-8](#wiki-8) | New article | 24 | 0 | 0 | 21 |
 | [WIKI-9](#wiki-9) | Draft review (compare and edit a generated draft) | 27 | 0 | 0 | 8 |
 | [WIKI-10](#wiki-10) | Suggested wiki updates | 23 | 0 | 3 | 7 |
@@ -229,6 +235,7 @@ All twelve are recorded here with the rest.
 | [WIKI-16](#wiki-16) | Wiki health | 0 | 0 | 6 | 0 |
 | [WIKI-17](#wiki-17) | Recent changes | 0 | 0 | 1 | 0 |
 | [WIKI-18](#wiki-18) | Deleted articles (wiki trash) | 0 | 2 | 0 | 0 |
+| [WIKI-19](#wiki-19) | Stat block and character sheet editor | 0 | 0 | 4 | 0 |
 | [ADMIN-1](#admin-1) | Users | 17 | 0 | 1 | 1 |
 | [ADMIN-2](#admin-2) | Campaigns | 0 | 2 | 5 | 1 |
 | [ADMIN-3](#admin-3) | Notifications & email | 12 | 0 | 0 | 0 |
@@ -240,7 +247,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-9](#admin-9) | Import campaign | 5 | 0 | 0 | 0 |
 | [ADMIN-10](#admin-10) | Audit log | 8 | 0 | 0 | 0 |
 | [ADMIN-11](#admin-11) | Content packs (instance) | 30 | 0 | 4 | 6 |
-| [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 0 | 0 |
+| [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 1 | 0 |
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
 | [ADMIN-15](#admin-15) | About this server | 0 | 0 | 2 | 4 |
@@ -268,7 +275,7 @@ _Today:_ `/login`
 - **States to mock:** loading ("Loading…") while the session check runs; normal signed-out state (heading, tagline, Sign in button); already-authenticated pass-through (no visible state, just a redirect).
 - **Opens:** "Sign in" leaves the app for the OIDC provider; footer link opens PUB-5 (help guides).
 - **Watch for:** a 401 mid-session lands here with no "your session expired" message — indistinguishable from a fresh signed-out visit (see SH-7 notes).
-- **Proposed (lane 1c, 2026-09-19), for the owner's review:** a session that ran out says so here, where today it lands on the same page as a first visit with nothing said (`SH-032`). Deleting your own account lands here too, and says it is done.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** a session that ran out says so here, where today it lands on the same page as a first visit with nothing said (`SH-032`). Deleting your own account lands here too, and says it is done.
 - **Decided (D62, 2026-09-20):** sign in is a page behind the front door (PUB-11), reached from it and from any page of your own. It keeps the two states that need a page of their own — a session that ran out, and the goodbye after deleting an account (`IS-386`).
 
 **Built today** (9)
@@ -329,7 +336,7 @@ _Today:_ `/join/:code`
 - **States to mock:** loading; dead invite (one message covers unknown/revoked/expired/used-up/archived); valid preview (name, member count, invited-by); already-a-member; join busy ("Joining…") and inline error; request-sent/pending-approval (reached two ways); signed-out "Sign in to join".
 - **Opens:** on success, navigates straight into the campaign; "Open <name>" for an existing member; sign-in link leaves to PUB-1.
 - **Watch for:** the dead-invite message deliberately collapses five different failure reasons into one line; a join can race to "already a member" if the visitor joined in another tab; a standing-consent statement at this step is still an open question (IS-196).
-- **Proposed (lane 1c, 2026-09-19), for the owner's review:** where the campaign records its sessions, the invitation says so before anyone joins, rather than after (`IS-196`). The dead-invite message stays one line for all five reasons, and says why it says no more.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** where the campaign records its sessions, the invitation says so before anyone joins, rather than after (`IS-196`). The dead-invite message stays one line for all five reasons, and says why it says no more.
 - **Decided (D65, 2026-09-20):** a dead invitation says *This invitation has run its course*, then the plain line for all five reasons (`IS-393`).
 
 **Built today** (12)
@@ -369,7 +376,7 @@ _Today:_ `/analytics/share/:token`
 - **States to mock:** loading ("Loading analytics…"); error (plain red text, no retry); populated (stat cards, frequency stats with a "need 2+ completed sessions" sub-note, members table or its "No members found" empty state); rate colour bands (≥80% green, ≥50% yellow, below red, unknown "—").
 - **Opens:** nothing.
 - **Watch for:** the header's "Quest Board" link points at `/`, which isn't a defined route — it falls through the catch-all and bounces an anonymous visitor toward `/dashboard` → `/login` instead of "home" (see SH-7 notes).
-- **Proposed (lane 1c, 2026-09-19), for the owner's review:** the header's Quest Board link goes somewhere a stranger can use. Today it points at `/`, which bounces them to a sign-in page they have no account for. Every rate carries its number and a word, not only a colour.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** the header's Quest Board link goes somewhere a stranger can use. Today it points at `/`, which bounces them to a sign-in page they have no account for. Every rate carries its number and a word, not only a colour.
 
 **Built today** (10)
 
@@ -449,6 +456,7 @@ _Today:_ new (#553)
 - **Opens:** nothing.
 - **Watch for:** the only real mechanism anywhere is the admin's free-text "Disable" reason on one content pack (ADMIN-11, AD-151) plus a backend-only notice-contact endpoint (ADMIN-13, API-016) — there is no notices inbox, history view, or public licences page to build from.
 - **Decided (D64, 2026-09-20), reversing lane 1c's proposal:** the page lists **nothing** this server has loaded — what a table plays with is its own business, and could give a campaign away. It says that Quest Board carries no rules content of its own, that each server loads packs under their publishers' licences and shows each pack's notice to the members who use it, and where to write if something here is yours (`API-016`, `IS-391`). The attribution a licence requires appears where the content is read (WIKI-15, CAMP-15), to members only (`IS-392`).
+- **Owner's second look (2026-09-21):** the wording is simpler and less defensive — Quest Board does not package game rules; groups may add properly licensed content to their games; a rightsholder who finds content used without a proper licence can ask for it to be removed. The home for each pack's attribution (members only) is confirmed.
 
 **Built today** (1)
 
@@ -484,7 +492,7 @@ _Today:_ catch-all route, ErrorBoundary, LoadingScreen, PWA
 - **Opens:** "Try again" (reload or reset) and "Go to dashboard" on the crash screens; nothing on the others.
 - **Watch for:** there is no real 404 page — an unmatched URL and a signed-out visit look identical, both bouncing through Home to Login (see SH-7 notes).
 - **Decided (D13, 2026-09-15):** a quiet "Updated — reload" notice when a new version is ready; installation stays with the browser.
-- **Proposed (lane 1c, 2026-09-19), for the owner's review:** an address that does not exist gets a page saying so, instead of bouncing through Home to the sign-in page, where a mistyped link and being signed out look identical (`SH-009`). The crash screens keep their detail behind a fold.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** an address that does not exist gets a page saying so, instead of bouncing through Home to the sign-in page, where a mistyped link and being signed out look identical (`SH-009`). The crash screens keep their detail behind a fold.
 - **Decided (D65, 2026-09-20):** the full-page stops open in the world's voice — *There is no such place on the map*, *The page tripped over its own feet*, *Quest Board did not make it through the door* — and then say plainly what happened, what is kept and the way out (`IS-393`). Loading and waiting stay plain.
 
 **Built today** (6)
@@ -512,8 +520,9 @@ _Today:_ new (#439)
 - **States to mock:** every step is speculative — confirm admin account; backups (destination, schedule, retention, off-host, verify-restore); `SECRET_KEY` custody notice; retention posture with consequences; AI endpoints with a live connectivity test; Discord setup (token, guild, channel, bot API key); completion summary listing anything skipped.
 - **Opens:** nothing confirmed — this is itself a multi-step wizard.
 - **Watch for:** whether an incomplete setup leaves a dismissible or blocking banner afterward (SH-8's IS-258) is still an open question tied to this flow.
-- **Proposed (lane 1c, 2026-09-19), for the owner's review:** seven steps, each skippable, with every skip remembered and listed in Admin afterwards rather than nagging (`IS-258`, still open). Taking a backup is not enough: the step reads it back. The connection tests are Instance health's (ADMIN-14), not a second set (#439).
-- **Proposed (2026-09-20), for the owner's review:** the first administrator becomes the server's owner, who cannot be removed or deleted while they own it and hands the server on deliberately (`IS-397`, drawn on ADMIN-1).
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** seven steps, each skippable, with every skip remembered and listed in Admin afterwards rather than nagging (`IS-258`, still open). Taking a backup is not enough: the step reads it back. The connection tests are Instance health's (ADMIN-14), not a second set (#439).
+- **Decided (D68, 2026-09-21):** the first administrator becomes the server's owner, who cannot be removed or deleted while they own it and hands the server on deliberately (`IS-397`, drawn on ADMIN-1).
+- **Decided (D70, 2026-09-21):** an unfinished setup **reminds, and never blocks** — the skipped steps wait as a list in Admin (`IS-258`).
 
 **Planned** (7)
 
@@ -562,7 +571,7 @@ _Today:_ new (decision D4; #367)
 - **Opens:** nothing.
 - **Watch for:** #367 sets the WCAG 2.2 AA target but doesn't name this page; its known-gaps list has to stay honest as the rebuild lands.
 - **Decided (D4, 2026-09-15):** add an accessibility statement page: the WCAG 2.2 AA target, known gaps, and how to report a barrier.
-- **Proposed (lane 1c, 2026-09-19), for the owner's review:** the known-gaps list names the things this prototype already knows are hard — the board at the table, the map, and long transcripts — because a statement claiming nothing is wrong is worth nothing.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** the known-gaps list names the things this prototype already knows are hard — the board at the table, the map, and long transcripts — because a statement claiming nothing is wrong is worth nothing.
 
 **Planned** (1)
 
@@ -583,6 +592,7 @@ _Today:_ new (D62); `/` is not a route today
 - **Opens:** Sign in (PUB-1); the two guides (PUB-5); Accessibility (PUB-10); Privacy (PUB-12); Licences & notices (PUB-6); the project.
 - **Watch for:** the numbers are the server's, not the visitor's — nothing here names a campaign or a person. A hosted service's front door would add its plans (D49); a self-hosted one says who runs it and no more.
 - **Decided (D62, 2026-09-20):** signed out, the front page is a public site about Quest Board — what it is, how a night runs, a few live numbers from this server, and the way in — rather than a sign-in button.
+- **Confirmed (owner, 2026-09-21):** all three numbers — campaigns running, sessions played, running since.
 
 **Planned** (2)
 
@@ -804,6 +814,7 @@ _Today:_ across the app
 - **Also settled (owner’s review, 2026-09-18):** the not-for-you page speaks in the game’s voice — **“You have strayed from the path”** — with a plain line beneath saying whose page it is. `IS-377`.
 - **Decided (D65, 2026-09-20):** *errors wear the world's colours*. A full-page stop opens with one line in the game's voice, then says plainly what happened, what is kept and the way out; a banner beside the thing you were doing stays plain, and so does every field error. Drawn on this sheet both ways so the line can be moved (`IS-393`).
 - **Decided (D66, 2026-09-20):** *how Quest Board talks*: plain, semi-professional, a little dry humour, never corporate and never a machine's voice — the fact first, short sentences, ordinary words, no "seamless", no exclamation marks. A rule for the brief (#361) and the build; the examples are on this sheet.
+- **Confirmed (owner, 2026-09-21):** D65 is **stops only** — banners stay plain. **D66 amended:** concise — a label is a word or two (*Message*, not *More, if it helps*); explanation goes in a hint, and only where it is needed.
 
 **Built today** (6)
 
@@ -1147,6 +1158,7 @@ _Today:_ new (#642, later)
 - **Watch for:** #642 is currently a design record, not a build — only these user-facing surfaces are catalogued; the entitlement/enforcement plumbing behind it has no UI of its own.
 - **Decided (D49, 2026-09-18, provisional):** drawn now with placeholder prices — **$4/month per campaign slot**, AI credits **$1 for 60**, **60 credits per hour** of transcription and summary, other AI features fewer. `IS-362`–`IS-365`.
 - **Also settled (owner’s review, 2026-09-18):** **no card details in Quest Board.** Paying happens on a hosted provider’s page (Stripe or similar), which keeps PCI out of scope: buying credits goes there and back, and the plan waits for the provider to confirm; payment details, invoices and a failed payment are all dealt with on the provider’s page; adding a slot to a plan that already pays only asks. Patreon for extra perks is an idea, not decided. `IS-372`–`IS-376`.
+- **Decided (D71, 2026-09-21):** D49 stands as drawn; the prices shown here are read from Admin → Plans & entitlements (`IS-398`), never typed twice.
 
 **Planned** (12)
 
@@ -1165,7 +1177,7 @@ _Today:_ new (#642, later)
 | IS-375 | A failed payment: the provider retries and emails; the campaigns carry on to the end of a grace period, then go read-only; it is fixed on the provider’s page | owner | #659 lane 1b review (D49); #642 | failed |
 | IS-376 | Adding a slot to a plan that already pays asks first, with the new monthly total; a first slot goes to the provider’s page. Creating a campaign waits for a free slot | owner | #659 lane 1b review (D49) | first slot; later slots; no free slot · also: HOME-2 |
 
-**Also shown or reached here** (1): IS-190 (SH-4)
+**Also shown or reached here** (2): IS-190 (SH-4), IS-398 (ADMIN-12)
 
 ## CAMP — inside a campaign, outside the wiki
 
@@ -1874,6 +1886,7 @@ _Today:_ new (#654)
 - **Opens:** the new-thread form (type + audience); a thread row opens CAMP-20.
 - **Watch for:** the default audience is narrow ("just me and the GM"), not the whole group — easy to invert by accident in a mock.
 - **Decided (D59, 2026-09-19):** threads are **forum style** — an opening post, the replies beneath it oldest first, then a box to add one. A Question can have one reply marked as its answer; a Rumour gets the GM’s confirm or deny.
+- **Confirmed (owner, 2026-09-21):** a GM sees every thread, including a player's "just you and the GM" (#593's model). The new-thread form's free-text field is labelled **Message** (D66: a label is a word or two).
 
 **Planned** (5)
 
@@ -2855,6 +2868,7 @@ _Today:_ new (D41); the Arc Board from CampaignPlanning
 - **Opens:** a session’s sheet (PREP-1); the tools (PREP-2), whose output lands in For later; nothing else — arcs are edited in place.
 - **Watch for:** the arcs used to be the palette’s Arc Board, which could only move an arc up (`PR-053`); the Arc Suggester lives both here and in a sheet’s Story arcs drawer, where Suggest the next beat writes into Beats.
 - **Decided (D41, 2026-09-18):** adopted on review. The five parts stay — sessions ahead, everything pinned, the scene library with Foundry pairing, the story arcs, and For later — and it has its own place in the Contents. `IS-346`–`IS-354`.
+- **Confirmed (owner, 2026-09-21):** keep, as drawn.
 
 **Built today** (13)
 
@@ -2999,6 +3013,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 - **Decided (D1, 2026-09-15):** fold the NPC tracker into People articles, which already record appearances, and retire the separate tracker.
 - **Also settled (lane 6b, 2026-09-19):** no notes boxes, as #593 plans — today's GM notes move into a GM block at the top of the text (`IS-028`), and a player character's private notes become a visibility block for its player and the GM (`IS-127`), picked with lane 6a's picker.
 - **Also settled (lane 6b, 2026-09-19):** who plays a character is one link, shown on the page as who plays it and who also edits it, changed from More or from Members & characters (today's Owner Manager). A page that is not the reader's to see and a page that failed to load are two screens, not one. Removing a relationship or someone from a character is undone rather than confirmed (D12); removing a picture still asks.
+- **Decided (D72, 2026-09-21):** a bare name that two pages once shared is a **disambiguation page** listing them with their kinds, so old links land somewhere useful (`IS-399`). The stat block on a page opens into lane 9's editor (D73, WIKI-19).
 
 **Built today** (47)
 
@@ -3094,7 +3109,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId` (WikiArticle)
 | IS-228 | Timeline dates rendered per the calendar definition, once one exists | member | #126 | — · also: CAMP-6 |
 | IS-235 | PC/NPC pronoun shown next to the name in article headers, hover previews, and cards/reveals at the table | member | #653 | — · also: TABLE-1 |
 
-**Also shown or reached here** (12): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
+**Also shown or reached here** (13): CA-037 (CAMP-8), CA-045 (CAMP-8), CA-049 (CAMP-8), IS-043 (WIKI-7), IS-087 (WIKI-11), IS-119 (WIKI-12), IS-399 (WIKI-7), PR-029 (PREP-1), TB-078 (TABLE-1), WK-007 (WIKI-2), WK-033 (WIKI-1), WK-035 (WIKI-2), WK-132 (WIKI-2)
 
 <a id="wiki-4"></a>
 ### WIKI-4 · Article: Talk tab
@@ -3130,7 +3145,7 @@ _Today:_ WikiArticle version history
 - **States to mock:** toggled open/closed; loading; load failure ("Couldn't load the edit history: {msg}"); empty (suppressed instead of shown alongside an error, so the two never contradict each other); a populated version list with timestamp, truncated body preview, and a private-notes preview when visible.
 - **Opens:** a confirm dialog before restoring a version ("Restore to version from {date}?").
 - **Watch for:** the visible "Restore" button doesn't call the server's dedicated restore endpoint (API-007) — it rebuilds the old fields and does a plain save instead, so the backend's "restoring is itself an undoable version" guarantee isn't actually exercised; side-by-side comparison (IS-050) doesn't exist yet, only a flat list.
-- **Proposed (lane 6b, 2026-09-19, for the owner's review):** **anyone who can edit a page sees its History**, each version filtered exactly as the page is; putting a version back stays with the GM and, on their own character, its player. The alternative is today's rule. Putting a version back uses the server's restore (`API-007`) and is undone, not confirmed (D12).
+- **Decided (D69, 2026-09-21; proposed 2026-09-19):** **anyone who can edit a page sees its History**, each version filtered exactly as the page is; putting a version back stays with the GM and, on their own character, its player. The alternative is today's rule. Putting a version back uses the server's restore (`API-007`) and is undone, not confirmed (D12).
 
 **Built today** (7)
 
@@ -3226,6 +3241,8 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 - **Watch for:** today's editor is a single textarea with a manual "Check for link suggestions" button — Design A's live-preview split view, autocomplete, autosave, and section-only editing (IS-038–IS-048) are all still planned, not incremental polish on something existing; one unresolved audience model (#593 comment) is meant to eventually cover every visibility control at once, including this screen's — don't design a bespoke visibility picker just here.
 - **Decided (D58, 2026-09-19):** **side by side** — write on the left, the preview on the right, with `[[link]]` autocomplete and autosave; on a phone, Write and Preview tabs. The visibility picker is lane 6a’s, characters first (`IS-126`).
 - **Also settled (lane 6c, 2026-09-19):** one Save for the whole page — its fields, text, facts, timeline and stat block together; the stat block has no Save of its own. Facts and a timeline on every kind of page, each row with who sees it. A block for some people is written `:::for Ossian Vale`, naming characters, so it follows a character to whoever plays them; the toolbar opens lane 6a's picker for it. The toolbar keeps a numbered list, a web link and a picture, and loses underline, which Markdown does not have.
+- **Decided (D72, 2026-09-21):** two pages that would share a name go **Wikipedia's way** — each carries its kind after it, *Kettlebridge (town)*, *Kettlebridge (boat)*, the editor offers the name and renames the existing page, and the bare name becomes a disambiguation page listing both (`IS-399`).
+- **Decided (D73, 2026-09-21):** the stat block editor drawn here is a start, not the answer. A stat block is a **full, system-specific character sheet** — every field of the standard and extended sheet, items and spells from the loaded content, a backstory pulled from the page, rolling at creation — and gets its own lane, 9, with research before design (WIKI-19, `IS-400` to `IS-403`).
 
 **Built today** (27)
 
@@ -3259,7 +3276,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 | WK-117 | Stat block: version-mismatch state (schema has moved on since these stats were saved) | GM | `components/StatBlockEditor.jsx:250-253,320-342` | read-only with "Update to v{n}" to re-open the editor prefilled against the current schema |
 | WK-118 | Stat block: schema has no section for this entry type but stats exist anyway | GM | `components/StatBlockEditor.jsx:344-366` | read-only projection + Delete, rather than a blank/broken form |
 
-**Planned** (20)
+**Planned** (21)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -3283,6 +3300,7 @@ _Today:_ `/campaigns/:id/wiki/:entryId/edit`
 | IS-126 | Audience picker suggests characters first when editing an article, players first on a thread note | editor | #593 comment | — · also: CAMP-20 |
 | IS-127 | GM block generalises into a visibility block: any block can target any chosen audience, picked from a menu | editor | #593 comment | — |
 | IS-129 | Editor shows each block's audience at a glance | editor | #593 comment | — |
+| IS-399 | Two pages that would share a name each carry their kind after it — "Kettlebridge (town)", "Kettlebridge (boat)" — and the bare name becomes a disambiguation page listing them, so a saved link still lands somewhere useful | GM, member | #659 owner review 2026-09-21 (D72) | making the second page (the first is renamed, and says so); the disambiguation page; a link to the bare name · also: WIKI-3 |
 
 **Also shown or reached here** (20): IS-026 (WIKI-3), IS-042 (WIKI-3), IS-148 (CAMP-20), WK-019 (CAMP-6), WK-020 (CAMP-6), WK-040 (WIKI-3), WK-042 (WIKI-6), WK-119 (WIKI-3), WK-120 (WIKI-3), WK-121 (WIKI-3), WK-122 (WIKI-3), WK-123 (WIKI-3), WK-124 (WIKI-3), WK-125 (WIKI-3), WK-126 (WIKI-3), WK-127 (WIKI-3), WK-128 (WIKI-3), WK-129 (WIKI-3), WK-130 (WIKI-3), WK-131 (WIKI-3)
 
@@ -3719,6 +3737,29 @@ _Today:_ backend only: `GET /lore-trash`, `POST /lore/{id}/restore`
 | API-005 | List trashed wiki entries and when each is permanently purged (`GET /api/campaigns/{id}/lore-trash`) | GM | `campaigns.py:3721` | also: WIKI-5 · **placement:** New surface: the wiki has a trash on the server and no way to see it. |
 | API-006 | Recover a trashed wiki entry before it purges (`POST /api/campaigns/{id}/lore/{entry_id}/restore`) | GM | `campaigns.py:3756` | also: WIKI-5 · **placement:** New surface: restore a deleted article before it is purged. |
 
+<a id="wiki-19"></a>
+### WIKI-19 · Stat block and character sheet editor
+
+_Today:_ new (D73); today a per-system stat block form inside the editor (WK-110 to WK-118)
+
+- **Who:** the GM; a character's own player for their character.
+- **Devices:** desktop first — a sheet is wide — with a phone reading view.
+- **Reached from:** "Edit stat block" on a page (WIKI-3, WIKI-7); the look-up card at the table (TABLE-1); Prep's NPC tool (PREP-2).
+- **In Design A:** not drawn; today a per-system stat block form inside the editor (`WK-110` to `WK-118`), which lane 6c drew and the owner judged a start.
+- **States to mock:** lane 9 decides, after research: per game system (Pathfinder 2e, the 5e SRD); an NPC and a player character; the standard sheet and the extended one; adding an item, a weapon or a spell from the loaded content, and nothing loaded; rolling at creation; a page's backstory pulled in; saving with the page (one Save, lane 6c).
+- **Opens:** the loaded content's search, from the sheet; the dice.
+- **Watch for:** this is the owner's largest single ask of the redesign ("I want to go even bigger"), and it touches four lanes (6c, 6d, 4, 5). Research the real sheets before drawing anything; do not extend lane 6c's form.
+- **Decided (D73, 2026-09-21):** stat blocks are their own lane, 9, with research and design work of their own before anything is built (`IS-400` to `IS-403`).
+
+**Planned** (4)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-400 | A stat block is a full, system-specific character sheet, opened from the page by "Edit stat block": every field of the standard and extended sheet, for an NPC or a player character | GM, char-owner | #659 owner review 2026-09-21 (D73) | lane 9, research first: per game system; NPC and player character; the standard sheet and the extended one |
+| IS-401 | Items, weapons, spells and the like are added to a sheet from the loaded content, with their full descriptions and stats, and appear on the page too | GM, char-owner | #659 owner review 2026-09-21 (D73) | lane 9: searching the loaded content from the sheet; an item added; nothing loaded |
+| IS-402 | Prose such as a backstory lives as a field on the wiki page and is pulled into the sheet on the fly, so it is written once | GM, char-owner | #659 owner review 2026-09-21 (D73) | lane 9 |
+| IS-403 | Rolling for stats, and the other rolls of character creation, on the sheet itself | GM, char-owner | #659 owner review 2026-09-21 (D73) | lane 9: per game system |
+
 ## ADMIN — the instance (via the account menu)
 
 <a id="admin-1"></a>
@@ -3734,9 +3775,9 @@ _Today:_ Admin Users tab
 - **Opens:** the delete-user modal.
 - **Watch for:** deleting a user who owns a campaign is blocked outright — the modal just tells the admin to run `PUT /api/admin/campaigns/{id}/owner` by hand; there's no button for it here (see ledger-AD notes).
 - **Decided (D56, 2026-09-18):** this surface gains the instance setting for **who a GM’s name search can find** — anyone on this server, or only people they have played with. `IS-382`.
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** Admin is a place in Home's Contents that opens into its sections (D21's shape), with an index saying how each stands; the ten tabs go. A non-administrator who opens it is told so (`IS-377`) rather than sent away. Making someone an administrator asks and says what they will be able to do; taking it away is undone (D12). Deleting an account that owns a campaign sends the administrator to hand each campaign on, from Campaigns, instead of to the API.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** Admin is a place in Home's Contents that opens into its sections (D21's shape), with an index saying how each stands; the ten tabs go. A non-administrator who opens it is told so (`IS-377`) rather than sent away. Making someone an administrator asks and says what they will be able to do; taking it away is undone (D12). Deleting an account that owns a campaign sends the administrator to hand each campaign on, from Campaigns, instead of to the API.
 - **Reviewed (2026-09-20):** the table's padding was too tight — cells had no left padding, rows too little height, and the narrow stills wrapped the expander away from the name; fixed.
-- **Proposed (2026-09-20), for the owner's review — recommended yes:** one account **owns the server**: the first administrator from setup. Nobody can remove it as an administrator or delete it while it owns the server, itself included, and only it can hand the server on, to another administrator, by an offer they accept (`IS-397`). Why: a server can never be left with no administrator, and rightsholder notices, the contact address and, on the hosted service, billing need one accountable account.
+- **Decided (D68, 2026-09-21):** one account **owns the server**: the first administrator from setup. Nobody can remove it as an administrator or delete it while it owns the server, itself included, and only it can hand the server on, to another administrator, by an offer they accept (`IS-397`). Why: a server can never be left with no administrator, and rightsholder notices, the contact address and, on the hosted service, billing need one accountable account.
 
 **Built today** (17)
 
@@ -3780,7 +3821,7 @@ _Today:_ new UI (#437; backend shipped)
 - **States to mock:** none exist as a real screen yet; planned: every campaign's owner, GMs, member/session counts, Discord wiring, retention overrides, archived/deleted state; campaigns with more than one GM visibly distinguished; a Discord delivery-failing indicator per campaign (currently untested, so it always reads false).
 - **Opens:** nothing today; presumably an owner-reassignment action once built.
 - **Watch for:** this is the sweep's own worked example of a fully-shipped backend (`GET /api/admin/campaigns`) with zero UI — reassigning a disappeared owner today means an admin manually calling `PUT /api/admin/campaigns/{id}/owner`.
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** a Campaigns section: every campaign's owner, GMs, size, Discord and anything it keeps longer than the instance, metadata only. An owner who has gone is replaced from here without an offer (`API-015`), by choosing another member.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** a Campaigns section: every campaign's owner, GMs, size, Discord and anything it keeps longer than the instance, metadata only. An owner who has gone is replaced from here without an offer (`API-015`), by choosing another member.
 - **Decided (D67, 2026-09-20):** a campaign with no channel of its own is listed as **None**, and nothing is posted for it anywhere — there is no instance-wide fallback (`IS-395`).
 
 **Built on the server, no screen yet** (2)
@@ -3927,7 +3968,7 @@ _Today:_ Admin tab
 - **Opens:** nothing — a single settings form.
 - **Watch for:** this tab's audio-retention mode is a separate setting from the similarly-named "Audio Trash Retention (days)" field on the Recordings tab (ADMIN-6), which controls something different (how long already-trashed audio survives) — the two are easy to conflate and flagged as worth consolidating (see ledger-AD notes).
 - **Decided (D8, 2026-09-15):** one "Recording & retention" admin section replaces the two retention settings.
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** the default audio mode is **bin it once the summary is approved**, which is when audio stops being needed today, not once transcribed.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** the default audio mode is **bin it once the summary is approved**, which is when audio stops being needed today, not once transcribed.
 
 **Built today** (7)
 
@@ -3985,7 +4026,7 @@ _Today:_ Admin tab
 - **States to mock:** loading; scheduled backups enabled/disabled; an off-host remote set without rclone installed (warning); "include audio" checked/unchecked (off by default); "Run backup now" confirm, busy "Queuing…", success (auto-refreshes the log after 3s); save busy; Recent Backup Runs populated (Pending/Success/Failed + error, size, destination) vs. empty ("No backup runs recorded yet.").
 - **Opens:** a `confirm()` dialog on "Run backup now."
 - **Watch for:** whether map images are actually included in backups is an open, unverified item (#593/IS-081) — don't let a mockup imply it's already covered.
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** Back up now does not ask: a backup loses nothing (D12).
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** Back up now does not ask: a backup loses nothing (D12).
 - **Checked (2026-09-20):** `IS-081` is answered. The scheduled backup is the database and, when switched on, the audio volume; uploaded images (`media_root` — maps, portraits, handouts) are not in it, and OPERATIONS.md documents a manual tar of the media volume. The page says so plainly; including the media volume in the backup is proposed (`IS-396`).
 
 **Built today** (10)
@@ -4022,7 +4063,7 @@ _Today:_ Admin tab
 - **States to mock:** loading; the two mode cards (Multi-pass recommended / Single-pass fallback) with the current mode highlighted; disabled while saving; error/success banners.
 - **Opens:** nothing.
 - **Watch for:** don't confuse this wiki-suggestion pipeline mode with the summarisation mode (verified events vs. legacy prose), which is the rollback lever for summaries and has server support but no screen (API-012/013, placed on ADMIN-4).
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** the wiki pipeline's mode moves into AI models, under "How the work is done", beside the summary mode.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** the wiki pipeline's mode moves into AI models, under "How the work is done", beside the summary mode.
 
 **Built today** (3)
 
@@ -4067,7 +4108,7 @@ _Today:_ Admin tab
 - **States to mock:** filter form (event prefix, actor id, campaign id, since/until); loading; empty ("No audit log entries match these filters."); error banner; populated table with rows that do vs. don't expand to a pretty-printed JSON context panel; pager disabled at each end (50 rows/page).
 - **Opens:** an inline pretty-printed JSON panel beneath a row — not a separate dialog.
 - **Watch for:** the expand chevron only appears when a row carries structured context, so "no chevron" is a visual state in its own right, not a bug.
-- **Proposed (lane 7, 2026-09-19), for the owner's review:** filters take names and dates rather than ids, and a row's detail reads as labelled lines with the stored record one click further.
+- **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** filters take names and dates rather than ids, and a row's detail reads as labelled lines with the stored record one click further.
 
 **Built today** (8)
 
@@ -4155,8 +4196,13 @@ _Today:_ new (#642, later)
 - **Opens:** nothing.
 - **Watch for:** #642 is currently a design record, not a build; the entitlement-service/enforcement plumbing this admin screen would manage has no UI of its own anywhere yet (see ledger-IS notes).
 - **Drawn as a placeholder (lane 7, 2026-09-19):** it appears only on the hosted service; a self-hosted server has no billing and no section. Nothing is catalogued for it yet.
+- **Decided (D71, 2026-09-21):** D49's prices stand, and on the hosted service **every price is set here** — the slot price per month, the credit price, and the credit cost of each AI feature — with Plan & billing (HOME-7) reading them (`IS-398`). Drawn in lane 7. A self-hosted server still has no section.
 
-_No features are placed here yet._
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-398 | Every price is an instance setting on the hosted service — the slot price per month, the credit price, and the credit cost of each AI feature — set in Admin → Plans & entitlements and read by Plan & billing, never typed twice | admin | #659 owner review 2026-09-21 (D71) | hosted: the prices form, saved, not saved; self-hosted: no section · also: HOME-7 |
 
 <a id="admin-13"></a>
 ### ADMIN-13 · Content notices & takedowns
@@ -4664,12 +4710,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 397 | 397 |
+| IS | 403 | 403 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1666** | **1666** |
+| **Total** | **1672** | **1672** |
 
-Surfaces with nothing placed on them yet: ADMIN-12, EXT-8. Each says why in its summary.
+Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

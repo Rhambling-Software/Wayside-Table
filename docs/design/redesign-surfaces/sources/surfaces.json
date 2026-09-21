@@ -574,6 +574,13 @@
         "notes":  "GM; restore before purge"
     },
     {
+        "id":  "WIKI-19",
+        "group":  "WIKI",
+        "name":  "Stat block and character sheet editor",
+        "today":  "new (D73); today a per-system stat block form inside the editor (WK-110 to WK-118)",
+        "notes":  "lane 9, research first: a full system-specific sheet for NPCs and player characters, items and spells from the loaded content, backstory from the page, rolling at creation"
+    },
+    {
         "id":  "ADMIN-1",
         "group":  "ADMIN",
         "name":  "Users",

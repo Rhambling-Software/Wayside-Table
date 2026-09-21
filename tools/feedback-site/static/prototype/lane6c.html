@@ -210,7 +210,7 @@
     <a href="#draft">WIKI-9 A draft</a>
     <a href="#suggest">WIKI-10 Suggested wiki updates</a>
     <a href="#health">WIKI-16 Wiki health</a>
-    <a href="#open">Settled, and still open</a>
+    <a href="#open">Reviewed, and settled</a>
   </nav>
 
   <div class="bar">
@@ -228,7 +228,7 @@
   <main data-lane></main>
 
   <section class="screen" id="open">
-    <div class="screen__head"><h2>Settled, and still open</h2></div>
+    <div class="screen__head"><h2>Reviewed, and settled</h2></div>
 
     <h3>Settled before drawing</h3>
     <ul class="prose">
@@ -241,7 +241,19 @@
       <li><b>D12</b>: a stat block, a draft and a suggestion are gone for good when deleted, so each asks first.</li>
     </ul>
 
-    <h3 style="margin-top: var(--sp-5)">Decided while drawing, and would undo if you disagree</h3>
+    <h3 style="margin-top: var(--sp-5)">The owner&rsquo;s review, 21 September</h3>
+    <ul class="prose">
+      <li><b>D73 &mdash; stat blocks get their own lane.</b> The editor drawn here is a start, not the answer. A stat block is
+        a full, system-specific character sheet &mdash; every field of the standard and extended sheet, for NPCs and player
+        characters; items, weapons and spells from the loaded content with their full descriptions and stats, onto the
+        sheet and the page; a backstory kept on the page and pulled into the sheet; rolling at creation. <b>Lane 9</b>
+        researches the real sheets first, then designs WIKI-19.</li>
+      <li><b>D72 &mdash; two pages with one name</b> go Wikipedia&rsquo;s way: each carries its kind after the name, the
+        editor offers it and renames the existing page, and the bare name becomes a page that lists both. Drawn below,
+        under A new page.</li>
+    </ul>
+
+    <h3 style="margin-top: var(--sp-5)">Decided while drawing, accepted on review (21 September)</h3>
     <ul class="prose">
       <li><b>One Save for the whole page.</b> The fields, the text, the facts, the timeline and the stat block are saved
         together; today the stat block has its own Save.</li>
@@ -255,7 +267,7 @@
         in-place edit.</li>
     </ul>
 
-    <p class="prose"><b>The coverage check: 186 placements, none missing.</b> 144 drawn, 18 replaced by a decision, 23
+    <p class="prose"><b>The coverage check: 187 placements, none missing.</b> 145 drawn, 18 replaced by a decision, 23
       belonging to another surface, and 1 behaviour with nothing to see. The check is <code>coverage/lane6c.py</code>
       beside the catalogue.</p>
   </section>
@@ -366,7 +378,7 @@ function fields(o) {
   return `<div class="edfields">
     <div class="form__row"><label class="form__lab" for="${id}k">Kind</label>${kindSelect(o.kind || 'NPC', id + 'k')}</div>
     <div class="form__row"><label class="form__lab" for="${id}n">Name</label><input class="field" id="${id}n" value="${esc(o.name != null ? o.name : 'Odile Marsh')}" placeholder="What it is called">
-      ${o.taken ? `<span class="form__err">${ic('warning')} <span>There is already a page called ${esc(o.name)}. <button type="button" class="linkish">Open it</button>, or choose another name.</span></span>` : ''}</div>
+      ${o.taken ? `<span class="form__hint">${ic('warning')} <span>There is already a page called <b>${esc(o.name)}</b>: a boat. This one will be <b>${esc(o.name)} (town)</b>, the boat&rsquo;s page becomes <b>${esc(o.name)} (boat)</b>, and <b>${esc(o.name)}</b> itself will list both. <button type="button" class="linkish">Open the boat&rsquo;s page</button></span></span>` : ''}</div>
     ${o.noPron ? '' : `<div class="form__row"><label class="form__lab" for="${id}p">Pronouns</label><input class="field" id="${id}p" value="${esc(o.pron != null ? o.pron : 'she/her')}"></div>`}
     <div class="form__row"><span class="form__lab">Also called</span><div class="row-wrap chiprow">${(o.aka || ['Odile', 'Surveyor Odile']).map(x => `<span class="chip">${esc(x)} <button type="button" class="chip__x" aria-label="Remove ${esc(x)}">×</button></span>`).join('')}<button type="button" class="linkish">+ Another name</button></div></div>
     <div class="form__row edfields__wide"><label class="form__lab" for="${id}s">One line, for lists and previews</label><input class="field" id="${id}s" value="${esc(o.sum != null ? o.sum : 'Tidewatch surveyor. Polite, thorough, and writes down more than she is asked to.')}"></div>
@@ -470,7 +482,7 @@ SECTIONS.push(`<section class="screen" id="edit">
     </div>
   </div>
   <div class="grid grid--pair">
-    ${shot('The stat block', 'WK-111, WK-112: grouped as the game system groups it, each field the kind it is.', docBed(first(statEd())))}
+    ${shot('The stat block', 'WK-111, WK-112: grouped as the game system groups it, each field the kind it is. A start only: the full character sheet — every field, items and spells from the loaded content, rolling at creation — is lane 9 (D73).', docBed(first(statEd())))}
     ${shot('A field out of range', 'WK-114: the server checks it; the field says what is wrong.', docBed(first(statEd('invalid'))))}
   </div>
   <div class="grid">
@@ -564,7 +576,11 @@ SECTIONS.push(`<section class="screen" id="new">
     ${shot('A player, where only Dana writes', 'IS-377’s not-for-you page, saying what she can write instead.', docBed(newDoc(PRIYA, { blocked: true }).replace('<div class="doc">', '<div>')))}
   </div>
   <div class="grid">
-    ${shot('A name already taken', 'Said on the name, with a way to the page that has it.', docBed(fields({ id: 'tk', kind: 'Settlement', name: 'Kettlebridge', aka: [], sum: '', taken: true, noPron: true })))}
+    ${shot('A name already taken', 'D72, IS-399: each page carries its kind after the name, and the editor says what will happen before it does.', docBed(fields({ id: 'tk', kind: 'Settlement', name: 'Kettlebridge', aka: [], sum: '', taken: true, noPron: true })))}
+    ${shot('The bare name, afterwards', 'D72: “Kettlebridge” lists both pages, so a saved link still lands somewhere useful. A GM can point the bare name at either page instead.', docBed(`<span class="label">The wiki</span><h2 style="margin-top: 0">Kettlebridge</h2><p class="muted" style="margin-top: 0">Two pages share this name. Which did you mean?</p>
+      <ul style="list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2)"><li style="padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2)"><a href="#"><b>Kettlebridge (town)</b></a><span class="faint" style="display: block; font-size: var(--step--1)">Settlement &middot; A river town on the coast road, where the survey began.</span></li>
+      <li style="padding: var(--sp-3); border: 1px solid var(--rule); border-radius: var(--r-2)"><a href="#"><b>Kettlebridge (boat)</b></a><span class="faint" style="display: block; font-size: var(--step--1)">Thing &middot; The barge the party bought in Session 9, named after the town.</span></li></ul>
+      <p class="faint" style="font-size: var(--step--1); margin-bottom: 0">Both pages carry a line back here. ${b('Make one of these the page “Kettlebridge” opens', { ghost: true })}</p>`))}
     ${shot('Changing the kind', 'WK-137 clears what was typed today; now it is kept.', docBed(fields({ id: 'ck', kind: 'Settlement', name: 'Halvard Crane', aka: [], sum: '', noPron: true }) + `<p class="faint" style="font-size: var(--step--1); margin: 0">Changed from NPC to Settlement: what you wrote stays; pronouns and the stat block are set aside, not lost.</p>`))}
     ${shot('The templates', 'IS-046, in Settings → Wiki: each kind’s starting text, per campaign.', docBed(templateDoc().replace('<div class="doc">', '<div>')))}
   </div>
