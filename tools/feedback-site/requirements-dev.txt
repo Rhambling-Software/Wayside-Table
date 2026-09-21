@@ -2,4 +2,4 @@
 # drives; it is deliberately not in the runtime image.
 -r requirements.txt
 pytest==9.0.3
-httpx==0.27.2
+httpx==0.28.1
