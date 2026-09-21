@@ -36,5 +36,8 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 | [`lane8.py`](lane8.py) | EXT-1 to EXT-8 (lane 8, outside the app) | 71 placements: 55 drawn, 3 replaced, 7 elsewhere, 1 behaviour, 5 deferred |
 | [`lane1c.py`](lane1c.py) | PUB-1 to PUB-12 (lane 1c, the public pages) | 109 placements: 89 drawn, 4 replaced, 6 elsewhere, 10 behaviour |
 | [`lane9.py`](lane9.py) | WIKI-19 (lane 9, stat blocks and character sheets) | 38 placements: 37 drawn, 1 deferred |
+| [`lane1b.py`](lane1b.py) | HOME-1 to HOME-7 (lane 1b, Home and you; written 2026-09-21, after the draw) | 114 placements: 102 drawn, 7 replaced, 2 behaviour, 3 elsewhere |
+| [`lane2c.py`](lane2c.py) | CAMP-4 to CAMP-7, SH-7 (lane 2c, the rest of a campaign; written 2026-09-21, after the draw) | 107 placements: 65 drawn, 10 replaced, 5 behaviour, 27 elsewhere |
+| [`lane5.py`](lane5.py) | PREP-1 to PREP-4 (lane 5, Prep; written 2026-09-21, after the draw) | 223 placements: 156 drawn, 40 replaced, 9 behaviour, 16 elsewhere, 2 deferred |
 
 Run with `python coverage/lane3.py` (and so on) from this folder's parent.
