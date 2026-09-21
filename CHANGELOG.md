@@ -12,6 +12,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] The redesign brief** (#361, #659): `docs/design/v4.5.0-brief.md` — the lifecycle,
+  the six journeys as the acceptance bar, the constraints, what must survive, the settled
+  vocabulary, Book & Table in Lapis Table, every decision D1 to D73 by area, what the
+  design system must provide (#364), and the build lanes in order with the server changes
+  each needs (#366). Written for whoever builds it; the catalogue's decisions table stays
+  the authority.
 - **[repo] The owner's ten answers and his review of lanes 5 and 6 are recorded and
   drawn** (#659): D68 to D73 — a server owner; History for anyone who may edit; an
   unfinished setup reminds, never blocks; every price an instance setting in Admin →

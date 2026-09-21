@@ -3,8 +3,8 @@
 The checklist for the redesign's mockup round (#657, #535): every page and surface anyone can
 see in Quest Board, with every current and planned feature placed on one.
 
-**Start with [`CATALOGUE.md`](CATALOGUE.md).** It opens with the design decisions the owner accepted,
-then an index of all 101 surfaces.
+**Start with [the brief](../v4.5.0-brief.md)**, then [`CATALOGUE.md`](CATALOGUE.md), which opens with the
+design decisions the owner accepted and then an index of all 107 surfaces.
 
 ## What is here
 
