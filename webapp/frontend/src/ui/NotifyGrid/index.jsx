@@ -1,0 +1,194 @@
+/**
+ * NotifyGrid — D48's grid: a row per kind of news, a column per way of
+ * hearing about it (HOME-6, the kit's `notifyGrid`).
+ *
+ *   <NotifyGrid
+ *     email                       // draw the Email column
+ *     dm                          // draw the Discord DM column
+ *     rows={[{
+ *       id: "sessions",
+ *       title: "Sessions",
+ *       sub: "times, votes, reminders, changes",
+ *       inApp: true,              // "Always"; false draws an em dash
+ *       email: "each",            // "each" | "off", or null for an em dash
+ *       dm: false,                // the switch, or null for an em dash
+ *     }]}
+ *     onEmail={(id, value) => …}
+ *     onDm={(id, on) => …}
+ *   />
+ *
+ * **A column appears only where it can work** (D36). No mail set up on the
+ * instance, no Email column; nothing able to send a Discord DM, no Discord DM
+ * column and a line underneath saying why. A column of switches that do
+ * nothing is worse than no column, because it looks like a setting somebody
+ * has made.
+ *
+ * `dmHint` is that line. It defaults to the drawing's sentence, which is the
+ * one reason the kit wrote words for — Discord not linked yet — and a caller
+ * with a different reason passes it instead.
+ *
+ * **In-app is always on**, because the bell is the record and there is no
+ * version of Quest Board where something happened and nothing wrote it down.
+ * The column says so rather than offering a switch that is stuck.
+ *
+ * Phone and desktop are one markup, as everything here is: `.nbox` is a
+ * container, and under 32rem the kit's own stylesheet turns each row into a
+ * block with its controls beneath and labels beside them, hides the `In Quest
+ * Board` column and says "always in the bell" once above. Nothing branches in
+ * JavaScript.
+ *
+ * ## Why the controls are not `Select` and `Toggle`
+ *
+ * Both of those draw a *row* — a label above or beside the control — which is
+ * right in a form and wrong in a table cell, where the column heading is
+ * already the label. So the cells carry the bare `.field` and `.tog__sw` the
+ * kit draws, and each one takes its accessible name from the two headings it
+ * sits under (`aria-labelledby="<the kind> <the column>"`), which is the table
+ * pattern and reads as "Sessions, Email" rather than five controls all called
+ * "Email". The switch is `role="switch"`, as `Toggle`'s is.
+ *
+ * ## What is not in here
+ *
+ * The per-campaign mutes and the Save below them. Both are the page's: they
+ * are a different list from a different endpoint, and the grid is the thing
+ * with a drawing.
+ */
+
+import { useId } from "react";
+import { cx } from "../cx.js";
+import { Icon } from "../Icon/index.jsx";
+// The switch draws with the toggle's own classes without being a `Toggle`
+// (above) — its stylesheet, not its component.
+import "../Toggle/Toggle.css";
+import "./NotifyGrid.css";
+
+/** Email's two settings. The weekly digest is #11 and is not listed yet. */
+export const EMAIL_CHOICES = [
+  { value: "each", label: "Each one" },
+  { value: "off", label: "Off" },
+];
+
+const DASH = (
+  <span className="faint" aria-label="not available">
+    —
+  </span>
+);
+
+export function NotifyGrid({
+  rows = [],
+  email = false,
+  dm = false,
+  note = "Everything also comes to the bell in Quest Board, always.",
+  dmHint = "Discord DMs become a choice here once your Discord is linked, under Connected accounts.",
+  onEmail,
+  onDm,
+  className,
+  ...rest
+}) {
+  const auto = useId();
+  const appId = `${auto}app`;
+  const emailId = `${auto}email`;
+  const dmId = `${auto}dm`;
+  const rowId = (id) => `${auto}r-${id}`;
+
+  return (
+    <div className={cx("nbox", className)} {...rest}>
+      {/* Drawn only on a narrow screen, where the In Quest Board column is
+          hidden: the same fact, said once instead of once a row. */}
+      <p className="ngrid__note">
+        <Icon name="bell" />
+        {note}
+      </p>
+      <table className="ngrid">
+        <thead>
+          <tr>
+            {/* Named, not empty: it is the column the rows are named in, and a
+                blank heading is a column a screen reader cannot announce. */}
+            <th scope="col">
+              <span className="sr-only">What happened</span>
+            </th>
+            <th scope="col" id={appId}>
+              In Quest Board
+            </th>
+            {email && (
+              <th scope="col" id={emailId}>
+                Email
+              </th>
+            )}
+            {dm && (
+              <th scope="col" id={dmId}>
+                Discord DM
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id}>
+              {/* The id is on the *name*, not on the whole cell: the sub-line
+                  says what the kind covers and is worth reading, but a control
+                  called "Sessions times, votes, reminders, changes Email" is a
+                  control nobody can pick out of a list of five. */}
+              <th scope="row">
+                <span id={rowId(row.id)}>{row.title}</span>
+                {row.sub && <span className="sub">{row.sub}</span>}
+              </th>
+              <td className="ngrid__app">
+                {row.inApp === false ? (
+                  DASH
+                ) : (
+                  <span className="always">
+                    <Icon name="good" /> Always
+                  </span>
+                )}
+              </td>
+              {email && (
+                <td>
+                  <span className="ngrid__l" aria-hidden="true">
+                    Email
+                  </span>
+                  {row.email == null ? (
+                    DASH
+                  ) : (
+                    <select
+                      className="field"
+                      value={row.email}
+                      aria-labelledby={`${rowId(row.id)} ${emailId}`}
+                      onChange={(e) => onEmail?.(row.id, e.target.value)}
+                    >
+                      {EMAIL_CHOICES.map((choice) => (
+                        <option key={choice.value} value={choice.value}>
+                          {choice.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </td>
+              )}
+              {dm && (
+                <td>
+                  <span className="ngrid__l" aria-hidden="true">
+                    Discord DM
+                  </span>
+                  {row.dm == null ? (
+                    DASH
+                  ) : (
+                    <button
+                      type="button"
+                      role="switch"
+                      className="tog__sw"
+                      aria-checked={Boolean(row.dm)}
+                      aria-labelledby={`${rowId(row.id)} ${dmId}`}
+                      onClick={() => onDm?.(row.id, !row.dm)}
+                    />
+                  )}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!dm && dmHint && <p className="form__hint ngrid__after">{dmHint}</p>}
+    </div>
+  );
+}

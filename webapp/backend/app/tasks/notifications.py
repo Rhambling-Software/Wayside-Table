@@ -23,10 +23,14 @@ leave the instance, and it asks four questions in this order:
 The email carries a short line and a link and nothing else — see
 ``EmailNotificationBackend.send_notification`` for why.
 
-``discord_dm`` is listed in the settings grid but is **not delivered here**.
-The channel needs the bot's DM path, which is a later PR;
-``notification_settings_service.channel_availability`` reports it unavailable
-so nobody can switch on something that does nothing.
+``discord_dm`` is **not delivered here**, and since D36 was applied to it
+properly it is not offered either: ``notification_settings_service``'s
+``CHANNELS_NOT_DELIVERED_YET`` is one switch that makes the channel
+unavailable *and* makes this task skip it, so nobody is shown a control that
+does nothing and no delivery row is claimed for a message that never goes out
+— that row is permanent, so claiming one would mark every notification written
+in the meantime as delivered. Taking the channel out of that set when lane 10
+(#736) builds the bot's DM path turns both back on together.
 """
 
 from __future__ import annotations
@@ -114,9 +118,19 @@ async def _deliver(notification_id: str) -> bool:
             return True
 
         category = notification_settings_service.category_of(notification.kind)
-        available = await notification_settings_service.available_channel_ids(db)
+        available = await notification_settings_service.available_channel_ids(
+            db, reader
+        )
 
         for channel in sorted(available):
+            # Belt and braces, and deliberately so: `channel_availability`
+            # already refuses a channel in this set, so nothing enabled can
+            # reach here today. The guard is what makes a *widening* of
+            # availability safe — without it, claiming the permanent
+            # `notification_deliveries` row for a message nothing sends would
+            # mark every notification written in the meantime as delivered.
+            if channel in notification_settings_service.CHANNELS_NOT_DELIVERED_YET:
+                continue
             if channel == NotificationChannel.email.value:
                 if notification.kind in KINDS_WITHOUT_EMAIL:
                     continue

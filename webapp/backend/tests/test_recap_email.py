@@ -282,16 +282,40 @@ async def test_the_recap_still_reaches_somebody_who_only_has_the_old_opt_in(engi
         await _cleanup(*seeded)
 
 
-async def test_turning_session_email_off_in_the_grid_stops_the_recap(engine):
-    """And the grid is what actually decides, not the column it defaults from."""
+async def test_turning_recap_email_off_in_the_grid_stops_the_recap(engine):
+    """And the grid is what actually decides, not the column it defaults from.
+
+    The cell is ``(recaps, email)`` since D48 gave session recaps their own row
+    (#727, migration ``b8c9d0e1f2a3``); it was ``(sessions, email)`` when the
+    grid had nowhere else to put the carried-over opt-in.
+    """
     session_id, campaign_id, user_id = await _seed_recap(
         title="Session 15",
         summary="They closed the door.",
         campaign_name="Quieter Now",
     )
     try:
-        await _grid_row(user_id, "sessions", "email", False)
+        await _grid_row(user_id, "recaps", "email", False)
         assert await _attempt_recap(session_id) == []
+    finally:
+        await _cleanup(session_id, campaign_id, user_id)
+
+
+async def test_session_email_is_not_what_gates_the_recap(engine):
+    """The two rows are different news and are decided separately (D48).
+
+    Somebody who has turned session mail off — times, votes, reminders — has
+    not said anything about the write-up afterwards, and before the categories
+    split they could not have: the one cell meant both.
+    """
+    session_id, campaign_id, user_id = await _seed_recap(
+        title="Session 15b",
+        summary="They oiled the hinges.",
+        campaign_name="Still Wants The Recap",
+    )
+    try:
+        await _grid_row(user_id, "sessions", "email", False)
+        assert len(await _attempt_recap(session_id)) == 1
     finally:
         await _cleanup(session_id, campaign_id, user_id)
 

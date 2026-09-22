@@ -140,6 +140,11 @@ KEY_ALLOW_CAMPAIGN_AI_OVERRIDES = "allow_campaign_ai_overrides"
 # operator has chosen to publish — never encrypted, because encrypting a
 # published address would be theatre.
 KEY_CONTENT_NOTICE_CONTACT = "content_notice_contact"
+# What a hosted instance charges (#642, D71). One key, because every price is
+# read from here and typed nowhere else: Admin → Plans & entitlements (IS-398,
+# lane 7) writes it, the plan page (HOME-7) and the entitlements provider read
+# it. A self-hosted instance never reads it at all — there is nothing to pay.
+KEY_PLAN_PRICING = "plan_pricing"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
@@ -943,6 +948,70 @@ async def get_audit_log_retention_years(db: AsyncSession) -> int:
     if value and isinstance(value.get("years"), int):
         return min(max(1, value["years"]), 2)
     return _DEFAULT_AUDIT_LOG_RETENTION_YEARS
+
+
+# ── What a hosted instance charges (#642, D49, D71) ───────────────────────────
+
+
+@dataclass
+class PlanPricing:
+    """Every price the plan page shows, in one place.
+
+    D71: the numbers are **never typed twice**. They are set in Admin → Plans
+    & entitlements (IS-398, lane 7) and read here; the page renders what it is
+    given and the provider charges the same figures. The defaults below are
+    D49's provisional ones — $4 a month a slot, $1 for 60 credits, 60 credits
+    an hour of recording — and they are only ever seen on an instance whose
+    operator has not set anything, which today is every instance, all of them
+    self-hosted and therefore never asking.
+    """
+
+    slot_price_monthly: float
+    credit_block_price: float
+    credit_block_size: int
+    credits_per_hour: int
+
+
+_DEFAULT_PLAN_PRICING = PlanPricing(
+    slot_price_monthly=4.0,
+    credit_block_price=1.0,
+    credit_block_size=60,
+    credits_per_hour=60,
+)
+
+
+async def get_plan_pricing(db: AsyncSession) -> PlanPricing:
+    """The hosted prices, with D49's provisional defaults for anything unset.
+
+    Field by field rather than all-or-nothing: an operator who has set only the
+    slot price should not silently lose the rest to a default, and a row
+    written by an older version that lacks a field should not fail a page.
+    Non-numeric or non-positive values fall back too — a price of zero is much
+    more likely to be a broken row than a decision.
+    """
+    stored = await get_setting(db, KEY_PLAN_PRICING) or {}
+
+    def _num(key: str, cast, fallback):
+        value = stored.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return fallback
+        value = cast(value)
+        return value if value > 0 else fallback
+
+    return PlanPricing(
+        slot_price_monthly=_num(
+            "slot_price_monthly", float, _DEFAULT_PLAN_PRICING.slot_price_monthly
+        ),
+        credit_block_price=_num(
+            "credit_block_price", float, _DEFAULT_PLAN_PRICING.credit_block_price
+        ),
+        credit_block_size=_num(
+            "credit_block_size", int, _DEFAULT_PLAN_PRICING.credit_block_size
+        ),
+        credits_per_hour=_num(
+            "credits_per_hour", int, _DEFAULT_PLAN_PRICING.credits_per_hour
+        ),
+    )
 
 
 # ── Data retention policy (issue #119) ─────────────────────────────────────────

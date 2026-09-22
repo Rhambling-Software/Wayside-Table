@@ -9,8 +9,8 @@ import { request } from "./client.js";
 
 // ── Platform links ─────────────────────────────────────────────────────────────
 
-export const fetchPlatformLinks = () =>
-  request("/api/me/platform-links");
+export const fetchPlatformLinks = (options = {}) =>
+  request("/api/me/platform-links", options);
 
 export const addPlatformLink = (platform, platformUserId) =>
   request("/api/me/platform-links", {

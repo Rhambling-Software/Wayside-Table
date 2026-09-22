@@ -8,7 +8,8 @@
 import { request } from "./client.js";
 
 /** Returns `{ token, feed_url }`, both null if no feed has been generated yet. */
-export const fetchMyCalendarFeed = () => request("/api/me/calendar-feed");
+export const fetchMyCalendarFeed = (options = {}) =>
+  request("/api/me/calendar-feed", options);
 
 /** Generate (or rotate) the caller's calendar feed token. Rotating revokes the old URL. */
 export const generateMyCalendarFeed = () =>

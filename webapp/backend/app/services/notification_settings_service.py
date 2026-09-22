@@ -4,23 +4,30 @@ One module owns three questions, so that nothing else has to hold an opinion
 about them:
 
 1. **Which category does a kind belong to?** ``CATEGORY_FOR_KIND``. The grid a
-   person sees has four rows, not twelve, because "sessions" is the unit people
-   actually think in.
+   person sees has a handful of rows, not twelve, because "sessions" is the
+   unit people actually think in.
 2. **Is this channel on for this person and category?** ``channel_enabled``.
    An absent settings row is the *default*, and the default is off — with one
    exception, below, that is the whole of this module's history.
-3. **Is this channel even possible on this instance?** ``channel_availability``.
-   Email needs SMTP; Discord DMs need a bot, and are not delivered at all yet.
+3. **Is this channel even possible, here and for this person?**
+   ``channel_availability``. Email needs SMTP. A Discord DM needs something
+   that can send one at all — nothing can until lane 10 (#736), which is what
+   ``CHANNELS_NOT_DELIVERED_YET`` says — and then the bot configured *and*
+   this person's Discord link verified, which is a fact about them rather than
+   about the instance, so the answer takes a user. D36 throughout: a control
+   exists only where it can work, and HOME-6's grid draws no column it cannot
+   honour.
 
-The exception: ``(sessions, email)``
-------------------------------------
+The exception: ``(recaps, email)``
+----------------------------------
 Quest Board already had exactly one per-user email opt-in —
 ``users.recap_email_opt_in``, the post-session recap. The grid must not quietly
 unsubscribe those people, and it must not become a second place where the same
 fact is stored. So:
 
 * migration ``f5a6b7c8d9eb`` writes an explicit ``(sessions, email, true)`` row
-  for everyone who had opted in, and
+  for everyone who had opted in, ``b8c9d0e1f2a3`` moves those rows into the
+  ``recaps`` category the grid draws (D48), and
 * ``channel_enabled`` falls back to the column when there is no explicit row.
 
 The fallback is not belt-and-braces for the migration; it is what makes a
@@ -30,9 +37,18 @@ systems. It also means the column keeps being a meaningful default for a row
 nobody has touched.
 
 Writes go the other way through ``set_channel``: it writes the row *and*
-mirrors the column when the cell is ``(sessions, email)``, so the old Profile
-page and the new grid can never disagree about the same person. When the old
-page goes (lane 1, PR 5) the mirror goes with it and the row stands alone.
+mirrors the column when the cell is ``(recaps, email)``, so ``PATCH /api/me
+{recap_email_opt_in}`` and the grid can never disagree about the same person.
+The mirror goes when the column does.
+
+Calendar invites are the fourth question, and the odd one out
+-------------------------------------------------------------
+``users.calendar_invite_opt_in`` is a column, not a grid cell: the thing it
+switches on is a *file* attached to an email, not a notification with a bell
+row behind it, and there is no in-app or Discord form of it to have a column
+for (SH-133). It is exposed beside the grid — ``calendar_invites`` in the
+settings payload — so HOME-6 can draw it as the mail-only row the drawing
+shows, and it is offered only when the instance can send mail at all.
 """
 
 from __future__ import annotations
@@ -52,6 +68,7 @@ from app.models.notification import (
     NotificationKind,
     NotificationSetting,
 )
+from app.models.platform_link import PlatformLink, PlatformType
 from app.models.user import User
 
 #: Which row of the grid each kind lives in. Every kind must appear here —
@@ -65,7 +82,10 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.rsvp_requested: NotificationCategory.sessions,
     NotificationKind.calendar_invite: NotificationCategory.sessions,
     NotificationKind.wiki_suggestions: NotificationCategory.wiki,
-    NotificationKind.summary_ready: NotificationCategory.wiki,
+    # The write-up afterwards, on its own row since D48 — it was in ``wiki``
+    # because summarising feeds the wiki, which is a fact about the pipeline
+    # and not about what the reader is being told.
+    NotificationKind.summary_ready: NotificationCategory.recaps,
     NotificationKind.transcript_ready: NotificationCategory.gm_tasks,
     NotificationKind.member_joined: NotificationCategory.gm_tasks,
     NotificationKind.ownership_offer: NotificationCategory.gm_tasks,
@@ -76,7 +96,24 @@ CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
 
 #: The one cell whose default is a user column rather than ``false``.
-_RECAP_CELL = (NotificationCategory.sessions.value, NotificationChannel.email.value)
+_RECAP_CELL = (NotificationCategory.recaps.value, NotificationChannel.email.value)
+
+#: Channels nothing can send yet, whatever else is true about them.
+#:
+#: **One switch, two consumers.** ``channel_availability`` reports a channel in
+#: here as unavailable, so nobody is offered a control that does nothing (D36);
+#: ``app.tasks.notifications`` skips it before claiming a delivery row, so a
+#: widening of availability can never spend a claim on a message that is not
+#: sent. Taking ``discord_dm`` out of here when lane 10 (#736) builds the bot's
+#: DM path turns both on at once, which is the point of there being one set.
+CHANNELS_NOT_DELIVERED_YET: frozenset[str] = frozenset(
+    {NotificationChannel.discord_dm.value}
+)
+
+#: What to say about a channel in that set. A reason, not a shrug: "not yet" is
+#: a different fact from "not here" and from "not linked", and the settings
+#: page has to be able to tell somebody which.
+NOT_DELIVERED_YET_WHY = "Discord DMs arrive with a later release."
 
 
 def category_of(kind: NotificationKind | str) -> str:
@@ -232,12 +269,47 @@ async def apply_grid(
 # ── What this instance can actually do ────────────────────────────────────────
 
 
-async def channel_availability(db: AsyncSession) -> list[dict]:
-    """Per channel: can this instance use it, and if not, why not.
+async def discord_dm_reachable(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    """Whether a Discord DM could reach *user_id*: a verified link, or not.
+
+    A link that exists but has not been verified is not enough. Verification is
+    the bot saying "this Discord account is that Quest Board account"; without
+    it the id is something a person typed, and messaging it would be messaging
+    a stranger.
+    """
+    return (
+        await db.scalar(
+            select(PlatformLink.id).where(
+                PlatformLink.user_id == user_id,
+                PlatformLink.platform == PlatformType.discord,
+                PlatformLink.verified_at.isnot(None),
+            )
+        )
+    ) is not None
+
+
+async def channel_availability(
+    db: AsyncSession, user: User | None = None
+) -> list[dict]:
+    """Per channel: can it be used here and for this person, and if not, why.
 
     The settings page needs a reason, not a disabled toggle with no
     explanation — "off" and "impossible here" are different states and a
     self-hoster has to be able to tell which one they are looking at.
+
+    Email is the instance's answer alone. A Discord DM is three: **nothing can
+    send one yet** (``CHANNELS_NOT_DELIVERED_YET``), and when something can,
+    the bot has to be configured *and* this person's Discord has to be linked
+    and verified — which is why *user* is a parameter. Without a *user* the
+    answer is the instance's half only, which is what a caller with no
+    particular reader in mind wants.
+
+    **The first of the three wins, and that is D36.** A control exists only
+    when it can work, and a switch nothing delivers cannot; so while the
+    channel is in that set the answer is "not yet" whatever the bot and the
+    link say, and HOME-6 draws no DM column at all. The bot and link checks
+    below are still run and still right — they are the live path the day lane
+    10 (#736) takes the channel out of the set, and they are tested that way.
     """
     from app.services import settings_service
 
@@ -246,14 +318,20 @@ async def channel_availability(db: AsyncSession) -> list[dict]:
     bot_key = await settings_service.get_bot_api_key(db)
     bot_configured = bool(bot_url and bot_key)
 
-    if bot_configured:
-        # Deliberate: the adapter exists as an interface and the channel is
-        # listed, but nothing delivers a Discord DM yet — that is a later PR.
-        # Saying "available" here would let someone switch it on and then hear
-        # nothing, which is worse than being told it is not ready.
-        discord_why = "Discord messages are not delivered yet"
-    else:
+    linked = (
+        await discord_dm_reachable(db, user.id)
+        if (bot_configured and user is not None)
+        else False
+    )
+    deliverable = NotificationChannel.discord_dm.value not in CHANNELS_NOT_DELIVERED_YET
+    if not deliverable:
+        discord_why: str | None = NOT_DELIVERED_YET_WHY
+    elif not bot_configured:
         discord_why = "The bot is not configured"
+    elif not linked:
+        discord_why = "Link your Discord under Connected accounts"
+    else:
+        discord_why = None
 
     return [
         {
@@ -263,15 +341,37 @@ async def channel_availability(db: AsyncSession) -> list[dict]:
         },
         {
             "id": NotificationChannel.discord_dm.value,
-            "available": False,
+            "available": deliverable and bot_configured and linked,
             "why": discord_why,
         },
     ]
 
 
-async def available_channel_ids(db: AsyncSession) -> set[str]:
-    """Just the ids of the channels this instance can use."""
-    return {c["id"] for c in await channel_availability(db) if c["available"]}
+async def available_channel_ids(db: AsyncSession, user: User | None = None) -> set[str]:
+    """Just the ids of the channels that can be used for *user*."""
+    return {c["id"] for c in await channel_availability(db, user) if c["available"]}
+
+
+# ── Calendar invites, the column beside the grid ──────────────────────────────
+
+
+async def mail_is_possible(db: AsyncSession) -> bool:
+    """Whether this instance can send email at all."""
+    from app.services import settings_service
+
+    return (await settings_service.get_smtp_config(db)) is not None
+
+
+async def calendar_invites(db: AsyncSession, user: User) -> dict[str, bool] | None:
+    """The calendar-invites row of the grid, or ``None`` where there is no mail.
+
+    ``None`` rather than ``{"email": False}``: on an instance that sends no
+    mail there is no such choice to make, and Profile says so in its own words
+    beside the calendar link (SH-133).
+    """
+    if not await mail_is_possible(db):
+        return None
+    return {NotificationChannel.email.value: bool(user.calendar_invite_opt_in)}
 
 
 # ── Mutes ─────────────────────────────────────────────────────────────────────
@@ -346,11 +446,18 @@ async def listed_mutes(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
 
     Trashed campaigns are left out: a mute on something the user can no longer
     see is not a setting they can act on.
+
+    ``muted_at`` rides along because the page says *since when* — "Muted since
+    Friday: only the bell" (HOME-6) — and a mute with no date reads as a state
+    somebody has always been in rather than a thing they did.
     """
     rows = await db.execute(
-        select(Campaign.id, Campaign.name)
+        select(Campaign.id, Campaign.name, CampaignMute.muted_at)
         .join(CampaignMute, CampaignMute.campaign_id == Campaign.id)
         .where(CampaignMute.user_id == user_id, Campaign.deleted_at.is_(None))
         .order_by(Campaign.name)
     )
-    return [{"campaign_id": r.id, "campaign_name": r.name} for r in rows]
+    return [
+        {"campaign_id": r.id, "campaign_name": r.name, "muted_at": r.muted_at}
+        for r in rows
+    ]

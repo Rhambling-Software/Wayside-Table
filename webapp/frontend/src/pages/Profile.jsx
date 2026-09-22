@@ -1,10 +1,56 @@
 /**
- * Profile - lets the user set their display name override, timezone,
- * and link/unlink external platform accounts.
+ * Profile — one page in sections (HOME-5, IS-366, D21, #727).
+ *
+ * The old page was four panels in two columns under a "Back to Dashboard"
+ * header of its own — the only page in the app that duplicated the app bar
+ * (SH-128). It is six sections of one document now, each with an `id` the
+ * Contents hangs its sub-list from, and the bar above says "You › Profile"
+ * like every other page's.
+ *
+ * **Each section saves on its own** (D22, as Settings does). There are three
+ * independent saves here — your details, your weekly times, and adding time
+ * away — and one failing must leave the other two alone with their typed text
+ * where it is. That is why each carries its own `SaveState` beside the button
+ * that did it rather than a banner at the top of the page, and why every
+ * section sits in a `SectionBoundary`: an error never destroys rendered
+ * content.
+ *
+ * ## The one place the kit's words are not `SaveState`'s
+ *
+ * `SaveState`'s failure reads "Not saved. Your changes are still here, **and
+ * on this device**." That second half is a promise about a local draft, which
+ * is true of a self-saving editor (D40, which is what that component is for)
+ * and is not true here: this page has Save buttons and no local store. So the
+ * two states it *is* right for are its, and the failure is an `InlineError`
+ * carrying the drawing's own sentence — "Not saved: the server did not answer.
+ * Your changes are still here." Same role (`alert`), same icon, an honest
+ * claim.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  ChipButton,
+  Doc,
+  Field,
+  FormActions,
+  FormTwo,
+  Icon,
+  InlineError,
+  List,
+  ListRow,
+  Modal,
+  SaveState,
+  Section,
+  SectionBoundary,
+  Select,
+  useAsync,
+  useLeaveGuard,
+} from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { deleteMe, updateMe } from "../api/auth.js";
 import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
@@ -22,12 +68,25 @@ import {
   replaceMyAvailability,
 } from "../api/availability.js";
 import { browserZone } from "../utils/datetime.js";
-import { HOME } from "../vocabulary.js";
+import { PROFILE, YOU } from "../vocabulary.js";
+import {
+  NotificationsSection,
+  mailWorks,
+  useNotificationSettings,
+} from "./Notifications.jsx";
+import "./You.css";
 
-// Weekday: 0=Monday .. 6=Sunday (matches the backend's `weekday()` semantics).
-const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** Weekday: 0=Monday .. 6=Sunday (the backend's `weekday()` semantics). */
+const WEEKDAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+];
 
-// Common IANA timezone list (subset of most-used zones)
 const COMMON_TIMEZONES = [
   "UTC",
   "America/New_York",
@@ -68,873 +127,852 @@ const COMMON_TIMEZONES = [
   "Pacific/Auckland",
 ];
 
+/** #653's three suggestions. Free text, because a fixed list gets people wrong. */
+const PRONOUN_CHIPS = ["she/her", "he/him", "they/them"];
+
 const PLATFORM_LABELS = { discord: "Discord", matrix: "Matrix" };
 
-export default function Profile() {
-  const { user, refreshUser } = useAuth();
-  const [searchParams] = useSearchParams();
+/** `@name:server`, which is the only shape a Matrix ID comes in. */
+const MATRIX_ID = /^@[^\s:]+:[^\s:]+$/;
 
-  const [form, setForm] = useState({
-    display_name_override: user?.display_name_override ?? "",
-    timezone: user?.timezone ?? "",
-    recap_email_opt_in: user?.recap_email_opt_in ?? false,
-    calendar_invite_opt_in: user?.calendar_invite_opt_in ?? false,
-  });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  const [saved, setSaved] = useState(false);
+/** The sections, in order — the Contents hangs its sub-list off this list. */
+export const PROFILE_SECTIONS = [
+  { id: "p-you", label: "You" },
+  { id: "p-when", label: "When you can play" },
+  { id: "p-notify", label: "Notifications" },
+  { id: "p-accounts", label: "Connected accounts" },
+  { id: "p-cal", label: "Calendar" },
+  { id: "p-data", label: "Your data and leaving" },
+];
 
-  // Platform links
-  const [links, setLinks] = useState([]);
-  const [linksLoading, setLinksLoading] = useState(true);
-  const [linkForm, setLinkForm] = useState({ platform: "matrix", platform_user_id: "" });
-  const [linkError, setLinkError] = useState(null);
-  const [linkSaving, setLinkSaving] = useState(false);
-  const [linkSuccess] = useState(
-    searchParams.get("linked") ? `${searchParams.get("linked")} account linked successfully!` : null
+/* ── What the three saves say afterwards ──────────────────────────────────── */
+
+/**
+ * Saving, saved, or not saved — beside the button that did it.
+ *
+ * `note` is what the drawing says after "Not saved:", which differs by
+ * section: "Your changes are still here." under the details, "Your times are
+ * still here." under the weekly times.
+ */
+function Saved({ save, note, onRetry }) {
+  if (save.busy) return <SaveState state="saving" />;
+  if (save.failed) {
+    return (
+      <InlineError onRetry={onRetry}>
+        Not saved: the server did not answer. {note}
+      </InlineError>
+    );
+  }
+  if (save.status === "done") return <SaveState state="saved" />;
+  return null;
+}
+
+/* ── You ──────────────────────────────────────────────────────────────────── */
+
+function YouSection({ user, refreshUser }) {
+  const signInName = user?.display_name ?? "";
+  const initial = useMemo(
+    () => ({
+      display_name_override: user?.display_name_override ?? "",
+      pronouns: user?.pronouns ?? "",
+      timezone: user?.timezone ?? "",
+    }),
+    [user?.display_name_override, user?.pronouns, user?.timezone],
   );
+  const [form, setForm] = useState(initial);
 
-  useEffect(() => {
-    fetchPlatformLinks()
-      .then(setLinks)
-      .catch(() => {})
-      .finally(() => setLinksLoading(false));
-  }, []);
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  useLeaveGuard(dirty);
 
-  const discordLink = links.find((link) => link.platform === "discord") ?? null;
-  const matrixLinks = links.filter((link) => link.platform !== "discord");
-
-  // Calendar subscription feed (issue #107 Phase A)
-  const [feedUrl, setFeedUrl] = useState(null);
-  const [feedLoading, setFeedLoading] = useState(true);
-  const [feedWorking, setFeedWorking] = useState(false);
-  const [feedError, setFeedError] = useState(null);
-  const [feedCopied, setFeedCopied] = useState(false);
-
-  useEffect(() => {
-    fetchMyCalendarFeed()
-      .then((res) => setFeedUrl(res.feed_url ?? null))
-      .catch((e) => setFeedError(e.message))
-      .finally(() => setFeedLoading(false));
-  }, []);
-
-  const handleGenerateFeed = async () => {
-    setFeedWorking(true);
-    setFeedError(null);
-    try {
-      const res = await generateMyCalendarFeed();
-      setFeedUrl(res.feed_url ?? null);
-    } catch (e) {
-      setFeedError(e.message);
-    } finally {
-      setFeedWorking(false);
-    }
-  };
-
-  const handleRegenerateFeed = async () => {
-    if (
-      !confirm(
-        "Regenerate the calendar feed URL? Any calendar app subscribed to the current URL will immediately stop receiving updates."
-      )
-    ) {
-      return;
-    }
-    await handleGenerateFeed();
-  };
-
-  const handleRevokeFeed = async () => {
-    if (
-      !confirm(
-        "Revoke the calendar feed? The subscribed URL will stop working immediately."
-      )
-    ) {
-      return;
-    }
-    setFeedWorking(true);
-    setFeedError(null);
-    try {
-      await revokeMyCalendarFeed();
-      setFeedUrl(null);
-    } catch (e) {
-      setFeedError(e.message);
-    } finally {
-      setFeedWorking(false);
-    }
-  };
-
-  const handleCopyFeedUrl = () => {
-    if (!feedUrl) return;
-    navigator.clipboard.writeText(feedUrl).then(() => {
-      setFeedCopied(true);
-      setTimeout(() => setFeedCopied(false), 2000);
+  const save = useAsync(async () => {
+    await updateMe({
+      display_name_override: form.display_name_override || null,
+      pronouns: form.pronouns || null,
+      timezone: form.timezone || null,
     });
-  };
+    await refreshUser?.();
+  });
 
-  // Standing weekly availability (#104)
+  const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
+
+  return (
+    <>
+      <p className="form__hint">
+        Signed in as <b>{signInName}</b>, the name your sign-in gives.
+      </p>
+      <FormTwo>
+        <Field
+          label="Display name"
+          placeholder={signInName}
+          hint="Blank uses your sign-in name."
+          value={form.display_name_override}
+          onChange={set("display_name_override")}
+        />
+        <div className="stack-2">
+          <Field
+            label="Pronouns"
+            value={form.pronouns}
+            onChange={set("pronouns")}
+            autoComplete="off"
+          />
+          {/* Suggestions, not a list to choose from: the field is the answer
+              and these fill it in (IS-229). */}
+          <span className="row-wrap">
+            {PRONOUN_CHIPS.map((p) => (
+              <ChipButton
+                key={p}
+                pressed={form.pronouns === p}
+                onClick={() => setForm((f) => ({ ...f, pronouns: p }))}
+              >
+                {p}
+              </ChipButton>
+            ))}
+          </span>
+        </div>
+      </FormTwo>
+      <div style={{ maxWidth: "22rem" }}>
+        <Select label="Time zone" value={form.timezone} onChange={set("timezone")}>
+          <option value="">{`My browser's — ${browserZone()}`}</option>
+          {COMMON_TIMEZONES.map((tz) => (
+            <option key={tz} value={tz}>
+              {tz}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <FormActions>
+        <Button variant="primary" busy={save.busy} onClick={() => save.run()}>
+          Save
+        </Button>
+        <Saved
+          save={save}
+          note="Your changes are still here."
+          onRetry={() => save.run()}
+        />
+      </FormActions>
+    </>
+  );
+}
+
+/* ── When you can play ────────────────────────────────────────────────────── */
+
+function WhenSection({ zone }) {
   const [windows, setWindows] = useState([]);
-  const [availabilityLoading, setAvailabilityLoading] = useState(true);
-  const [availabilitySaving, setAvailabilitySaving] = useState(false);
-  const [availabilityError, setAvailabilityError] = useState(null);
-  const [availabilitySaved, setAvailabilitySaved] = useState(false);
-
-  // Absences (#104)
   const [absences, setAbsences] = useState([]);
-  const [absencesLoading, setAbsencesLoading] = useState(true);
-  const [absenceForm, setAbsenceForm] = useState({ start_date: "", end_date: "", note: "" });
-  const [absenceError, setAbsenceError] = useState(null);
-  const [absenceSaving, setAbsenceSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [away, setAway] = useState({ start_date: "", end_date: "", note: "" });
+  const [awayError, setAwayError] = useState(null);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchMyAvailability({ signal: controller.signal })
-      .then((res) => setWindows(res.windows ?? []))
-      .catch((e) => {
-        if (e.name !== "AbortError") setAvailabilityError(e.message);
+    const ctrl = new AbortController();
+    Promise.all([
+      fetchMyAvailability({ signal: ctrl.signal }).then((r) => r?.windows ?? []),
+      fetchMyAbsences({ signal: ctrl.signal }),
+    ])
+      .then(([w, a]) => {
+        setWindows(w);
+        setAbsences(Array.isArray(a) ? a : []);
       })
-      .finally(() => setAvailabilityLoading(false));
-    return () => controller.abort();
+      .catch(() => {})
+      .finally(() => setLoading(false));
+    return () => ctrl.abort();
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchMyAbsences({ signal: controller.signal })
-      .then(setAbsences)
-      .catch((e) => {
-        if (e.name !== "AbortError") setAbsenceError(e.message);
-      })
-      .finally(() => setAbsencesLoading(false));
-    return () => controller.abort();
-  }, []);
+  const saveTimes = useAsync(async (next) => {
+    const res = await replaceMyAvailability(next);
+    setWindows(res?.windows ?? []);
+  });
+  const addAway = useAsync(async (body) => {
+    const created = await createMyAbsence(body);
+    setAbsences((prev) => [...prev, created]);
+    setAway({ start_date: "", end_date: "", note: "" });
+  });
 
-  const addWindow = () =>
-    setWindows((prev) => [...prev, { weekday: 0, start_time: "18:00", end_time: "22:00" }]);
-  const updateWindow = (idx, field, value) =>
+  const update = (idx, field, value) =>
     setWindows((prev) => {
       const next = [...prev];
       next[idx] = { ...next[idx], [field]: field === "weekday" ? Number(value) : value };
       return next;
     });
-  const removeWindow = (idx) =>
-    setWindows((prev) => prev.filter((_, i) => i !== idx));
 
-  const handleSaveAvailability = async () => {
-    setAvailabilitySaving(true);
-    setAvailabilityError(null);
-    setAvailabilitySaved(false);
+  const onAdd = () => {
+    setAwayError(null);
+    if (!away.start_date || !away.end_date) {
+      setAwayError("Both dates are needed.");
+      return;
+    }
+    // Checked here rather than sent and refused: the answer is already known,
+    // and a round trip to be told so is a round trip wasted (SH-142).
+    if (away.end_date < away.start_date) {
+      setAwayError("Until is before From.");
+      return;
+    }
+    addAway.run({
+      start_date: away.start_date,
+      end_date: away.end_date,
+      note: away.note || null,
+    });
+  };
+
+  const removeAway = async (id) => {
+    setAwayError(null);
     try {
-      const res = await replaceMyAvailability(windows);
-      setWindows(res.windows ?? []);
-      setAvailabilitySaved(true);
-      setTimeout(() => setAvailabilitySaved(false), 3000);
-    } catch (e) {
-      setAvailabilityError(e.message);
-    } finally {
-      setAvailabilitySaving(false);
+      await deleteMyAbsence(id);
+      setAbsences((prev) => prev.filter((a) => a.id !== id));
+    } catch (error) {
+      setAwayError(error.message);
     }
   };
 
-  const handleAddAbsence = async (e) => {
-    e.preventDefault();
-    if (!absenceForm.start_date || !absenceForm.end_date) return;
-    setAbsenceSaving(true);
-    setAbsenceError(null);
-    try {
-      const created = await createMyAbsence({
-        start_date: absenceForm.start_date,
-        end_date: absenceForm.end_date,
-        note: absenceForm.note || null,
-      });
-      setAbsences((prev) => [...prev, created]);
-      setAbsenceForm({ start_date: "", end_date: "", note: "" });
-    } catch (e) {
-      setAbsenceError(e.message);
-    } finally {
-      setAbsenceSaving(false);
-    }
-  };
+  if (loading) return <Busy>Loading your times…</Busy>;
 
-  const handleDeleteAbsence = async (absenceId) => {
-    setAbsenceError(null);
-    try {
-      await deleteMyAbsence(absenceId);
-      setAbsences((prev) => prev.filter((a) => a.id !== absenceId));
-    } catch (e) {
-      setAbsenceError(e.message);
-    }
-  };
+  return (
+    <>
+      <p className="form__hint">
+        In your time zone ({zone}). Used when a GM picks times for a vote.
+      </p>
+      {windows.length === 0 ? (
+        <p className="muted">No weekly times set.</p>
+      ) : (
+        <List style={{ maxWidth: "36rem" }}>
+          {windows.map((w, idx) => (
+            <li key={idx}>
+              {/* Each control names its row as well as itself: five fields all
+                  called "From" is five controls a screen-reader user cannot
+                  tell apart. */}
+              <select
+                className="field"
+                aria-label={`Day, time ${idx + 1}`}
+                style={{ maxWidth: "9rem" }}
+                value={w.weekday}
+                onChange={(e) => update(idx, "weekday", e.target.value)}
+              >
+                {WEEKDAYS.map((label, wd) => (
+                  <option key={wd} value={wd}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <input
+                className="field"
+                type="time"
+                aria-label={`From, time ${idx + 1}`}
+                style={{ maxWidth: "7.5rem" }}
+                value={w.start_time?.slice(0, 5) ?? ""}
+                onChange={(e) => update(idx, "start_time", e.target.value)}
+              />
+              <span>to</span>
+              <input
+                className="field"
+                type="time"
+                aria-label={`Until, time ${idx + 1}`}
+                style={{ maxWidth: "7.5rem" }}
+                value={w.end_time?.slice(0, 5) ?? ""}
+                onChange={(e) => update(idx, "end_time", e.target.value)}
+              />
+              <span className="grow" />
+              {/* The visible word is the start of the accessible name, or the
+                  two disagree and WCAG 2.5.3 is broken. */}
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Remove time ${idx + 1}`}
+                onClick={() => setWindows((prev) => prev.filter((_, i) => i !== idx))}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </List>
+      )}
+      <FormActions>
+        <Button
+          size="sm"
+          onClick={() =>
+            setWindows((prev) => [
+              ...prev,
+              { weekday: 0, start_time: "18:00", end_time: "22:00" },
+            ])
+          }
+        >
+          <Icon name="add" /> Add a time
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
+          busy={saveTimes.busy}
+          onClick={() => saveTimes.run(windows)}
+        >
+          Save times
+        </Button>
+        <Saved
+          save={saveTimes}
+          note="Your times are still here."
+          onRetry={() => saveTimes.run(windows)}
+        />
+      </FormActions>
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
-    setSaved(false);
-    try {
-      await updateMe({
-        display_name_override: form.display_name_override || null,
-        timezone: form.timezone || null,
-        recap_email_opt_in: form.recap_email_opt_in,
-        calendar_invite_opt_in: form.calendar_invite_opt_in,
-      });
-      if (refreshUser) await refreshUser();
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3000);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setSaving(false);
-    }
-  };
+      <h3>Away</h3>
+      {absences.length === 0 ? (
+        <p className="muted">No time away recorded.</p>
+      ) : (
+        <List style={{ maxWidth: "36rem" }}>
+          {absences.map((a) => (
+            <ListRow
+              key={a.id}
+              title={`${a.start_date} – ${a.end_date}`}
+              sub={a.note || undefined}
+              end={
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Delete ${a.start_date} to ${a.end_date}`}
+                  onClick={() => removeAway(a.id)}
+                >
+                  Delete
+                </Button>
+              }
+            />
+          ))}
+        </List>
+      )}
+      <FormTwo style={{ maxWidth: "36rem" }}>
+        <Field
+          label="From"
+          type="date"
+          value={away.start_date}
+          onChange={(e) => setAway((f) => ({ ...f, start_date: e.target.value }))}
+        />
+        <Field
+          label="Until"
+          type="date"
+          value={away.end_date}
+          onChange={(e) => setAway((f) => ({ ...f, end_date: e.target.value }))}
+        />
+      </FormTwo>
+      <div style={{ maxWidth: "36rem" }}>
+        <Field
+          label="A note"
+          hint="Optional — where you are, or why."
+          value={away.note}
+          onChange={(e) => setAway((f) => ({ ...f, note: e.target.value }))}
+        />
+      </div>
+      <FormActions>
+        <Button size="sm" variant="primary" busy={addAway.busy} onClick={onAdd}>
+          {addAway.busy ? "Adding…" : "Add"}
+        </Button>
+        {awayError && <InlineError>{awayError}</InlineError>}
+        {addAway.failed && !awayError && (
+          <InlineError onRetry={onAdd}>
+            Not added: the server did not answer. Your dates are still here.
+          </InlineError>
+        )}
+      </FormActions>
+    </>
+  );
+}
 
-  const handleAddLink = async (e) => {
-    e.preventDefault();
-    if (!linkForm.platform_user_id.trim()) return;
-    setLinkSaving(true);
-    setLinkError(null);
-    try {
-      const newLink = await addPlatformLink(linkForm.platform, linkForm.platform_user_id.trim());
-      setLinks((prev) => {
-        const filtered = prev.filter((l) => l.platform !== newLink.platform);
-        return [...filtered, newLink];
-      });
-      setLinkForm((f) => ({ ...f, platform_user_id: "" }));
-    } catch (e) {
-      setLinkError(e.message);
-    } finally {
-      setLinkSaving(false);
-    }
-  };
+/* ── Connected accounts ───────────────────────────────────────────────────── */
 
-  const handleRemoveLink = async (platform) => {
+const DISCORD_WORDS = {
+  verified: "Linked and verified through the Discord bot.",
+  unverified: "Linked. Bot features stay off until the bot has confirmed it is you.",
+};
+
+function AccountsSection() {
+  const [links, setLinks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [service, setService] = useState("matrix");
+  const [handle, setHandle] = useState("");
+  const [linkError, setLinkError] = useState(null);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchPlatformLinks({ signal: ctrl.signal })
+      .then((list) => setLinks(Array.isArray(list) ? list : []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+    return () => ctrl.abort();
+  }, []);
+
+  const link = useAsync(async (platform, id) => {
+    const added = await addPlatformLink(platform, id);
+    setLinks((prev) => [...prev.filter((l) => l.platform !== added.platform), added]);
+    setHandle("");
+  });
+
+  const unlink = async (platform) => {
     try {
       await removePlatformLink(platform);
       setLinks((prev) => prev.filter((l) => l.platform !== platform));
-    } catch (e) {
-      setLinkError(e.message);
+    } catch (error) {
+      setLinkError(error.message);
     }
   };
 
-  // Account deletion (#117)
-  const [gmCampaigns, setGmCampaigns] = useState([]);
-  const [gmCampaignsLoading, setGmCampaignsLoading] = useState(true);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState(null);
-  const [blockingCampaigns, setBlockingCampaigns] = useState(null);
+  const onLink = () => {
+    const id = handle.trim();
+    setLinkError(null);
+    if (service === "matrix" && !MATRIX_ID.test(id)) {
+      setLinkError("matrix");
+      return;
+    }
+    link.run(service, id);
+  };
+
+  if (loading) return <Busy>Loading…</Busy>;
+
+  const discord = links.find((l) => l.platform === "discord") ?? null;
+  const others = links.filter((l) => l.platform !== "discord");
+  const state = discord ? (discord.verified_at ? "verified" : "unverified") : "none";
+
+  return (
+    <>
+      <p className="form__hint">Linking Discord lets the bot know it is you.</p>
+      <List style={{ maxWidth: "40rem" }}>
+        <ListRow
+          title={
+            <>
+              Discord{" "}
+              {state === "verified" && <Chip icon="good">verified</Chip>}
+              {state === "unverified" && <Chip kind="warn">not verified yet</Chip>}
+              {state === "none" && <Chip>not linked</Chip>}
+            </>
+          }
+          sub={
+            state === "none" ? (
+              <>
+                Run <code>/link</code> in any server with the Quest Board bot; it sends
+                you a link to finish here. An ID cannot be typed in by hand.
+              </>
+            ) : (
+              <>
+                <code>{discord.platform_user_id}</code> · {DISCORD_WORDS[state]}
+              </>
+            )
+          }
+          end={
+            discord ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label="Unlink Discord"
+                onClick={() => unlink("discord")}
+              >
+                Unlink
+              </Button>
+            ) : undefined
+          }
+        />
+      </List>
+
+      <h3>Other accounts</h3>
+      {others.length === 0 ? (
+        <p className="muted">No other accounts linked.</p>
+      ) : (
+        <List style={{ maxWidth: "40rem" }}>
+          {others.map((l) => (
+            <ListRow
+              key={l.platform}
+              title={
+                <>
+                  {PLATFORM_LABELS[l.platform] ?? l.platform}{" "}
+                  {l.verified_at && <Chip icon="good">verified</Chip>}
+                </>
+              }
+              sub={<code>{l.platform_user_id}</code>}
+              end={
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Unlink ${PLATFORM_LABELS[l.platform] ?? l.platform}`}
+                  onClick={() => unlink(l.platform)}
+                >
+                  Unlink
+                </Button>
+              }
+            />
+          ))}
+        </List>
+      )}
+
+      {/* A picker with one option today, because which platform is a choice
+          the code has always supported and the old page hard-coded away
+          (SH-159). */}
+      <div className="row-wrap" style={{ maxWidth: "40rem" }}>
+        <select
+          className="field"
+          aria-label="Which service"
+          style={{ maxWidth: "9rem" }}
+          value={service}
+          onChange={(e) => setService(e.target.value)}
+        >
+          <option value="matrix">Matrix</option>
+        </select>
+        <input
+          className="field"
+          aria-label="Your user ID there"
+          placeholder="Your user ID there"
+          style={{ flex: 1, minWidth: "10rem" }}
+          value={handle}
+          onChange={(e) => setHandle(e.target.value)}
+        />
+        <Button size="sm" busy={link.busy} onClick={onLink}>
+          Link
+        </Button>
+      </div>
+      {linkError === "matrix" ? (
+        <InlineError>
+          <b>That is not a Matrix ID.</b> It looks like <code>@name:server</code>.
+        </InlineError>
+      ) : linkError ? (
+        <InlineError>{linkError}</InlineError>
+      ) : link.failed ? (
+        <InlineError onRetry={onLink}>
+          {link.error?.message || "It was not linked."}
+        </InlineError>
+      ) : (
+        <p className="form__hint">The bot will ask you to confirm it there.</p>
+      )}
+    </>
+  );
+}
+
+/* ── Calendar ─────────────────────────────────────────────────────────────── */
+
+function CalendarSection({ mail }) {
+  const [url, setUrl] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const [remakeFailed, setRemakeFailed] = useState(false);
+  const [ask, setAsk] = useState(null); // "regen" | "revoke"
 
   useEffect(() => {
-    fetchCampaigns()
-      .then((list) => setGmCampaigns((list ?? []).filter((c) => c.my_role === "gm")))
+    const ctrl = new AbortController();
+    fetchMyCalendarFeed({ signal: ctrl.signal })
+      .then((res) => setUrl(res?.feed_url ?? null))
       .catch(() => {})
-      .finally(() => setGmCampaignsLoading(false));
+      .finally(() => setLoading(false));
+    return () => ctrl.abort();
   }, []);
 
-  const displayName = user?.effective_display_name ?? user?.display_name ?? "";
-
-  const openDeleteModal = () => {
-    setShowDeleteModal(true);
-    setDeleteConfirmText("");
-    setDeleteError(null);
-    setBlockingCampaigns(null);
-  };
-
-  const closeDeleteModal = () => {
-    setShowDeleteModal(false);
-    setDeleteConfirmText("");
-    setDeleteError(null);
-    setBlockingCampaigns(null);
-  };
-
-  const handleDeleteAccount = async () => {
-    setDeleting(true);
-    setDeleteError(null);
-    setBlockingCampaigns(null);
+  const make = useAsync(async ({ replacing }) => {
+    setRemakeFailed(false);
     try {
-      await deleteMe();
-      // The session cookie is now invalid (the user no longer exists). Route
-      // through the existing logout endpoint to clear it server-side and
-      // land back on /login, same as a normal sign-out.
-      window.location.href = "/auth/logout";
-    } catch (e) {
-      if (e.status === 409 && e.body?.campaigns) {
-        setBlockingCampaigns(e.body.campaigns);
-        setDeleteError(e.message);
-      } else {
-        setDeleteError(e.message);
+      const res = await generateMyCalendarFeed();
+      setUrl(res?.feed_url ?? null);
+      setAsk(null);
+    } catch (error) {
+      // A rotation that failed changed nothing, which is exactly what the
+      // sentence has to say (SH-167). A *first* link failing says its own
+      // thing, because there is no old one to still be working.
+      if (replacing) {
+        setRemakeFailed(true);
+        setAsk(null);
       }
-      setDeleting(false);
+      throw error;
     }
+  });
+
+  const revoke = useAsync(async () => {
+    await revokeMyCalendarFeed();
+    setUrl(null);
+    setAsk(null);
+  });
+
+  const copy = () => {
+    if (!url) return;
+    navigator.clipboard?.writeText(url).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
   };
 
   return (
-    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link to="/dashboard" className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">{HOME}</Link>
-          <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">Profile</span>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="space-y-6">
-          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
-            <h2 className="text-lg font-bold mb-1">Your Profile</h2>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
-              OIDC display name: <span className="text-gray-700 dark:text-gray-300">{user?.display_name}</span>
+    <>
+      <p className="form__hint">
+        Every confirmed session, in every campaign, in your calendar app.
+      </p>
+      {loading ? (
+        <Busy>Loading…</Busy>
+      ) : url ? (
+        <div className="row-wrap" style={{ maxWidth: "40rem" }}>
+          <input
+            className="field field--mono"
+            readOnly
+            value={url}
+            aria-label="Your calendar link"
+            style={{ flex: 1, minWidth: "14rem" }}
+          />
+          {copied ? (
+            <p className="save" role="status">
+              <Icon name="good" />
+              Copied
             </p>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <div>
-                  <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">
-                    Display name override
-                  </label>
-                  <input
-                    type="text"
-                    placeholder={user?.display_name ?? ""}
-                    value={form.display_name_override}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, display_name_override: e.target.value }))
-                    }
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <p className="mt-1 text-xs text-gray-500">
-                    Leave blank to use your OIDC display name.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Timezone</label>
-                  <select
-                    value={form.timezone}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, timezone: e.target.value }))
-                    }
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">Use browser default</option>
-                    {COMMON_TIMEZONES.map((tz) => (
-                      <option key={tz} value={tz}>{tz}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <input
-                  id="recap_email_opt_in"
-                  type="checkbox"
-                  checked={form.recap_email_opt_in}
-                  onChange={(e) => setForm((f) => ({ ...f, recap_email_opt_in: e.target.checked }))}
-                  className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
-                />
-                <div>
-                  <label htmlFor="recap_email_opt_in" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                    Receive post-session recap emails
-                  </label>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    When the bot uploads a session transcript, receive an AI-generated summary
-                    to your account email. Requires SMTP to be configured by an admin.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <input
-                  id="calendar_invite_opt_in"
-                  type="checkbox"
-                  checked={form.calendar_invite_opt_in}
-                  onChange={(e) => setForm((f) => ({ ...f, calendar_invite_opt_in: e.target.checked }))}
-                  className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
-                />
-                <div>
-                  <label htmlFor="calendar_invite_opt_in" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                    Email me calendar invites
-                  </label>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    When a session is confirmed or rescheduled, receive a calendar invite
-                    (.ics) at your account email that updates or cancels itself automatically.
-                    Requires SMTP to be configured by an admin.
-                  </p>
-                </div>
-              </div>
-
-              {error && <p className="text-sm text-red-400">{error}</p>}
-              {saved && <p className="text-sm text-green-400">Saved!</p>}
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                >
-                  {saving ? "Saving..." : "Save changes"}
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
-            <h2 className="text-lg font-bold mb-1">Availability</h2>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
-              Times below are interpreted in your own timezone
-              ({user?.timezone || browserZone()}).
-            </p>
-
-            {/* Weekly availability */}
-            <section className="mb-8">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-                Weekly availability
-              </h3>
-              {availabilityLoading ? (
-                <p className="text-sm text-gray-500">Loading...</p>
-              ) : (
-                <div className="space-y-2">
-                  {windows.length === 0 && (
-                    <p className="text-sm text-gray-500 dark:text-gray-600">
-                      No recurring windows set. Add one below.
-                    </p>
-                  )}
-                  {windows.map((w, idx) => (
-                    <div key={idx} className="flex items-center gap-2 flex-wrap">
-                      <select
-                        aria-label="Weekday"
-                        value={w.weekday}
-                        onChange={(e) => updateWindow(idx, "weekday", e.target.value)}
-                        className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      >
-                        {WEEKDAYS.map((label, wd) => (
-                          <option key={wd} value={wd}>{label}</option>
-                        ))}
-                      </select>
-                      <input
-                        aria-label="Start time"
-                        type="time"
-                        value={w.start_time?.slice(0, 5) ?? ""}
-                        onChange={(e) => updateWindow(idx, "start_time", e.target.value)}
-                        className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                      <span className="text-xs text-gray-500">to</span>
-                      <input
-                        aria-label="End time"
-                        type="time"
-                        value={w.end_time?.slice(0, 5) ?? ""}
-                        onChange={(e) => updateWindow(idx, "end_time", e.target.value)}
-                        className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeWindow(idx)}
-                        className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-xs transition"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={addWindow}
-                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                  >
-                    + Add window
-                  </button>
-                </div>
-              )}
-
-              {availabilityError && <p className="mt-2 text-sm text-red-400">{availabilityError}</p>}
-              {availabilitySaved && <p className="mt-2 text-sm text-green-400">Saved!</p>}
-
-              <div className="flex justify-end mt-3">
-                <button
-                  type="button"
-                  onClick={handleSaveAvailability}
-                  disabled={availabilitySaving || availabilityLoading}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                >
-                  {availabilitySaving ? "Saving..." : "Save availability"}
-                </button>
-              </div>
-            </section>
-
-            {/* Absences */}
-            <section>
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-                Absences
-              </h3>
-              {absencesLoading ? (
-                <p className="text-sm text-gray-500">Loading...</p>
-              ) : (
-                <ul className="space-y-2 mb-3">
-                  {absences.length === 0 && (
-                    <p className="text-sm text-gray-500 dark:text-gray-600">No absences recorded.</p>
-                  )}
-                  {absences.map((a) => (
-                    <li
-                      key={a.id}
-                      className="flex items-center justify-between gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm">
-                          {a.start_date} – {a.end_date}
-                        </p>
-                        {a.note && (
-                          <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{a.note}</p>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => handleDeleteAbsence(a.id)}
-                        className="shrink-0 text-xs text-red-400 hover:text-red-300 transition"
-                      >
-                        Delete
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form onSubmit={handleAddAbsence} className="space-y-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <input
-                    aria-label="Start date"
-                    type="date"
-                    required
-                    value={absenceForm.start_date}
-                    onChange={(e) => setAbsenceForm((f) => ({ ...f, start_date: e.target.value }))}
-                    className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <span className="text-xs text-gray-500">to</span>
-                  <input
-                    aria-label="End date"
-                    type="date"
-                    required
-                    value={absenceForm.end_date}
-                    onChange={(e) => setAbsenceForm((f) => ({ ...f, end_date: e.target.value }))}
-                    className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <input
-                  type="text"
-                  placeholder="Note (optional)"
-                  value={absenceForm.note}
-                  onChange={(e) => setAbsenceForm((f) => ({ ...f, note: e.target.value }))}
-                  className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                {absenceError && <p className="text-sm text-red-400">{absenceError}</p>}
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={absenceSaving}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                  >
-                    {absenceSaving ? "Adding..." : "Add absence"}
-                  </button>
-                </div>
-              </form>
-            </section>
-          </div>
-
-          <div className="rounded-xl border border-red-800/50 bg-red-950/20 dark:bg-red-950/20 p-6">
-            <h2 className="text-lg font-bold mb-1 text-red-400">Danger zone</h2>
-            <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-              Delete account — permanently deletes your Quest Board account and removes you
-              from all campaigns. Your recorded contributions (transcript lines, notes, voice
-              recordings) are anonymized to &quot;Deleted user&quot;. This cannot be undone.
-            </p>
-
-            {!gmCampaignsLoading && gmCampaigns.length > 0 && (
-              <div className="mb-4 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-3">
-                <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Download your data first — you are GM of these campaigns:
-                </p>
-                <ul className="space-y-1">
-                  {gmCampaigns.map((c) => (
-                    <li key={c.id} className="flex items-center justify-between gap-3 text-sm">
-                      <span className="truncate">{c.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => exportCampaign(c.id, c.name)}
-                        className="shrink-0 text-xs text-indigo-400 hover:text-indigo-300 transition"
-                      >
-                        Export
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">
-              This removes your Quest Board account. It does not delete your login at your
-              identity provider — signing in again creates a new, empty account.
-            </p>
-
-            <button
-              type="button"
-              onClick={openDeleteModal}
-              className="rounded-lg border border-red-700 px-4 py-2 text-sm font-medium text-red-400 hover:bg-red-900/30 transition"
-            >
-              Delete account
-            </button>
-          </div>
-          </div>
-
-          <div className="space-y-6 lg:sticky lg:top-6">
-            <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
-              <h2 className="text-lg font-bold mb-1">Connected Accounts</h2>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                Link your platform accounts so the Discord bot can identify you.
-              </p>
-              {linkSuccess && (
-                <p className="mb-4 text-sm text-green-400">{linkSuccess}</p>
-              )}
-
-          {linksLoading ? (
-            <p className="text-sm text-gray-500">Loading...</p>
           ) : (
-            <div className="space-y-2 mb-4">
-              <div className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <span className="text-sm font-medium">Discord</span>
-                    {discordLink?.platform_user_id && (
-                      <span className="ml-2 text-sm text-gray-600 dark:text-gray-400 font-mono">
-                        {discordLink.platform_user_id}
-                      </span>
-                    )}
-                    {discordLink?.verified_at && (
-                      <span className="ml-2 text-xs text-green-500">verified</span>
-                    )}
-                  </div>
-                  {discordLink && (
-                    <button
-                      onClick={() => handleRemoveLink("discord")}
-                      className="text-xs text-red-400 hover:text-red-300 transition"
-                    >
-                      Unlink
-                    </button>
-                  )}
-                </div>
-                {/* Naming the command (#392). This said a linking flow existed
-                    without saying how to start it, so the instruction lived only
-                    in the docs and in whoever had done it before. */}
-                <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  {discordLink?.verified_at ? (
-                    <p>Linked and verified through the Discord bot.</p>
-                  ) : discordLink ? (
-                    <p>
-                      Linked but not verified yet. Bot features stay disabled until
-                      verification completes.
-                    </p>
-                  ) : (
-                    <>
-                      <p>
-                        Run <code className="font-mono">/link</code> in Discord, in a
-                        server where the Quest Board bot is present.
-                      </p>
-                      <p className="mt-1">
-                        The bot will DM you a link — open it while signed in here to
-                        finish connecting your account. Discord IDs cannot be entered
-                        by hand.
-                      </p>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {matrixLinks.length === 0 && (
-                <p className="text-sm text-gray-500">No manual account links yet.</p>
-              )}
-              {matrixLinks.map((link) => (
-                <div
-                  key={link.platform}
-                  className="flex items-center justify-between rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2"
-                >
-                  <div>
-                    <span className="text-sm font-medium">
-                      {PLATFORM_LABELS[link.platform] ?? link.platform}
-                    </span>
-                    <span className="ml-2 text-sm text-gray-600 dark:text-gray-400 font-mono">
-                      {link.platform_user_id}
-                    </span>
-                    {link.verified_at && (
-                      <span className="ml-2 text-xs text-green-500">verified</span>
-                    )}
-                  </div>
-                  <button
-                    onClick={() => handleRemoveLink(link.platform)}
-                    className="text-xs text-red-400 hover:text-red-300 transition"
-                  >
-                    Unlink
-                  </button>
-                </div>
-              ))}
-            </div>
+            <Button size="sm" onClick={copy}>
+              Copy
+            </Button>
           )}
-
-              <form onSubmit={handleAddLink} className="space-y-3">
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="Matrix user ID"
-                    value={linkForm.platform_user_id}
-                    onChange={(e) =>
-                      setLinkForm((f) => ({ ...f, platform_user_id: e.target.value }))
-                    }
-                    className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={linkSaving || !linkForm.platform_user_id.trim()}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                  >
-                    {linkSaving ? "Linking..." : "Link"}
-                  </button>
-                </div>
-                <p className="text-xs text-gray-500 dark:text-gray-500">
-                  Matrix links can still be entered manually. Discord links must be created and
-                  verified through the bot.
-                </p>
-                {linkError && <p className="text-sm text-red-400">{linkError}</p>}
-              </form>
-            </div>
-
-            <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
-              <h2 className="text-lg font-bold mb-1">Calendar subscription</h2>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                Subscribe to a read-only feed of your confirmed sessions across every campaign
-                you belong to, using "Add by URL" in Google Calendar, Apple Calendar, or any
-                other app that supports webcal subscriptions.
-              </p>
-
-              {feedLoading ? (
-                <p className="text-sm text-gray-500">Loading...</p>
-              ) : feedUrl ? (
-                <div className="space-y-3">
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      readOnly
-                      value={feedUrl}
-                      aria-label="Calendar feed URL"
-                      className="flex-1 min-w-0 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm font-mono text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleCopyFeedUrl}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition shrink-0"
-                    >
-                      {feedCopied ? "Copied!" : "Copy"}
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleRegenerateFeed}
-                      disabled={feedWorking}
-                      title="Generate a new URL (old URL stops working)"
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 transition"
-                    >
-                      Regenerate
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRevokeFeed}
-                      disabled={feedWorking}
-                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-red-400 hover:text-red-300 disabled:opacity-50 transition"
-                    >
-                      Revoke
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleGenerateFeed}
-                  disabled={feedWorking}
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                >
-                  {feedWorking ? "Generating..." : "Generate calendar feed"}
-                </button>
-              )}
-
-              {feedError && <p className="mt-2 text-sm text-red-400">{feedError}</p>}
-            </div>
-          </div>
+          <Button size="sm" variant="ghost" onClick={() => setAsk("regen")}>
+            Make a new link
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setAsk("revoke")}>
+            Turn it off
+          </Button>
         </div>
-      </main>
-
-      {/* ── Delete account modal (#117) ─────────────────────────────────────── */}
-      {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl p-6 space-y-5">
-            <div>
-              <h2 className="text-base font-semibold mb-1 text-red-400">Delete account</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-500">
-                Permanently deletes your Quest Board account and removes you from all
-                campaigns. Your recorded contributions are anonymized to "Deleted user". This
-                cannot be undone.
-              </p>
-            </div>
-
-            <div>
-              <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
-                Type <span className="font-semibold text-gray-700 dark:text-gray-300">{displayName}</span> to confirm
-              </label>
-              <input
-                autoFocus
-                type="text"
-                aria-label="Type your display name to confirm account deletion"
-                value={deleteConfirmText}
-                onChange={(e) => setDeleteConfirmText(e.target.value)}
-                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-            </div>
-
-            {/* Ownership blocks deletion since #644, not being the only GM: a
-                campaign may be left without a GM, never without an owner. Each
-                one links to its page, where "Transfer ownership…" lives. */}
-            {blockingCampaigns && blockingCampaigns.length > 0 ? (
-              <div className="text-sm text-red-400" data-testid="owned-campaigns-block">
-                <p>You own these campaigns. Transfer ownership of each to another member first:</p>
-                <ul className="mt-1 list-disc pl-5">
-                  {blockingCampaigns.map((c) => (
-                    <li key={c.id}>
-                      <Link to={`/campaigns/${c.id}`} className="underline hover:text-red-300">
-                        {c.name}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-1 text-xs text-red-300/80">
-                  The new owner has to accept. A campaign in the trash needs restoring first.
-                </p>
-              </div>
-            ) : (
-              deleteError && <p className="text-sm text-red-400">{deleteError}</p>
-            )}
-
-            <div className="flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={closeDeleteModal}
-                className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteAccount}
-                disabled={deleting || !displayName || deleteConfirmText.trim() !== displayName}
-                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium hover:bg-red-600 disabled:opacity-50 transition"
-              >
-                {deleting ? "Deleting…" : "Delete permanently"}
-              </button>
-            </div>
-          </div>
+      ) : (
+        <div className="row-wrap">
+          <Button size="sm" busy={make.busy} onClick={() => make.run({})}>
+            Make a calendar link
+          </Button>
         </div>
       )}
-    </div>
+      {remakeFailed && (
+        <InlineError>
+          <b>A new link could not be made.</b> The old one still works.
+        </InlineError>
+      )}
+      {make.failed && !remakeFailed && (
+        <InlineError onRetry={() => make.run({})}>
+          A calendar link could not be made. Nothing has changed.
+        </InlineError>
+      )}
+      <p className="form__hint">
+        {mail
+          ? "Emailed invites, which update themselves when a session moves, are a row under Notifications."
+          : "This server sends no email, so there are no emailed invites; the link above is the way."}
+      </p>
+
+      <Modal
+        open={ask === "regen"}
+        onClose={() => setAsk(null)}
+        tier="confirm"
+        title="Make a new calendar link?"
+        consequence="The old link stops working at once. Any calendar using it stops updating until you give it the new one."
+        confirmLabel="Make a new link"
+        busy={make.busy}
+        onConfirm={() => make.run({ replacing: true })}
+      />
+      <Modal
+        open={ask === "revoke"}
+        onClose={() => setAsk(null)}
+        tier="confirm"
+        title="Turn off your calendar link?"
+        consequence="Calendars using it stop updating at once, and nothing replaces it until you make another."
+        confirmLabel="Turn it off"
+        busy={revoke.busy}
+        onConfirm={() => revoke.run()}
+      />
+    </>
+  );
+}
+
+/* ── Your data and leaving ────────────────────────────────────────────────── */
+
+/** "your campaign" · "both your campaigns" · "all 3 of your campaigns". */
+export function countPhrase(n) {
+  if (n <= 0) return null;
+  if (n === 1) return "your campaign";
+  if (n === 2) return "both your campaigns";
+  return `all ${n} of your campaigns`;
+}
+
+function DataSection({ displayName, campaigns }) {
+  const [open, setOpen] = useState(false);
+  const [blocked, setBlocked] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  const run = useAsync(async () => {
+    setBlocked(null);
+    setFailed(false);
+    try {
+      await deleteMe();
+      // The session cookie is invalid from here — the account no longer
+      // exists — so this goes through the server's own sign-out, which clears
+      // it and lands on the login page (SH-152).
+      window.location.href = "/auth/logout";
+    } catch (error) {
+      if (error?.status === 409 && error.body?.campaigns?.length) {
+        setBlocked(error.body.campaigns);
+      } else {
+        setFailed(true);
+      }
+      throw error;
+    }
+  });
+
+  const gm = campaigns.filter((c) => c.my_role === "gm");
+  const phrase = countPhrase(campaigns.length);
+
+  const close = () => {
+    setOpen(false);
+    setBlocked(null);
+    setFailed(false);
+  };
+
+  return (
+    <>
+      <h3>Download your data first</h3>
+      {gm.length === 0 ? (
+        <p className="muted">You do not run a campaign, so there is nothing to export.</p>
+      ) : (
+        <List style={{ maxWidth: "40rem" }}>
+          {gm.map((c) => (
+            <ListRow
+              key={c.id}
+              title={c.name}
+              sub="You run it"
+              end={
+                <Button
+                  size="sm"
+                  aria-label={`Export ${c.name}`}
+                  onClick={() => exportCampaign(c.id, c.name)}
+                >
+                  Export
+                </Button>
+              }
+            />
+          ))}
+        </List>
+      )}
+      <p className="muted" style={{ maxWidth: "60ch" }}>
+        Deleting your account removes you from every campaign. What you said in recorded
+        sessions stays in their transcripts. Your sign-in account itself is not deleted:
+        signing in again starts a new, empty Quest Board account.
+      </p>
+      <Button size="lg" onClick={() => setOpen(true)}>
+        Delete my account…
+      </Button>
+
+      {blocked ? (
+        <Modal
+          open={open}
+          onClose={close}
+          title="You still own a campaign"
+          actions={<Button onClick={close}>Close</Button>}
+        >
+          <p>
+            An account that owns a campaign cannot be deleted, or the campaign would have
+            no owner. Hand it on first:
+          </p>
+          <List>
+            {blocked.map((c) => (
+              <ListRow
+                key={c.id}
+                title={c.name}
+                sub="Settings › Ownership"
+                end={
+                  // A real link, and routed: the frame only hands the chrome's
+                  // anchors to the router, so a page's own link is a `Link`.
+                  <Link
+                    className="btn btn--sm"
+                    to={`/campaigns/${c.id}`}
+                    aria-label={`Go there — ${c.name}`}
+                  >
+                    Go there
+                  </Link>
+                }
+              />
+            ))}
+          </List>
+          <p className="form__hint">
+            A campaign in the bin has to be restored before it can be handed on.
+          </p>
+        </Modal>
+      ) : (
+        <Modal
+          open={open}
+          onClose={close}
+          tier="typed"
+          title="Delete your account?"
+          consequence={
+            phrase
+              ? `This takes you out of ${phrase} and cannot be undone.`
+              : "This cannot be undone."
+          }
+          typedName={displayName}
+          confirmLabel="Delete permanently"
+          confirmVariant="danger"
+          busy={run.busy}
+          onConfirm={() => run.run()}
+        >
+          {failed && (
+            <Banner kind="warn" title="Your account was not deleted">
+              Something went wrong on our side. Nothing has changed.
+            </Banner>
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+function ProfileSection({ id, title, first = false, children }) {
+  return (
+    <Section id={id} title={title} first={first}>
+      <SectionBoundary name={title}>{children}</SectionBoundary>
+    </Section>
+  );
+}
+
+export default function Profile() {
+  const { user, refreshUser } = useAuth();
+  const [params] = useSearchParams();
+  const [campaigns, setCampaigns] = useState([]);
+  const notifications = useNotificationSettings();
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchCampaigns({ signal: ctrl.signal })
+      .then((list) => setCampaigns(Array.isArray(list) ? list : []))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
+
+  const linked = params.get("linked");
+  const zone = user?.timezone || browserZone();
+  const displayName = user?.effective_display_name ?? user?.display_name ?? "";
+
+  return (
+    <Doc className="qb qb-you" label={YOU} title={PROFILE}>
+      {linked === "discord" && (
+        <Banner kind="quiet" title="Discord linked">
+          The bot knows it is you now.
+        </Banner>
+      )}
+
+      <ProfileSection id="p-you" title="You" first>
+        <YouSection user={user} refreshUser={refreshUser} />
+      </ProfileSection>
+
+      <ProfileSection id="p-when" title="When you can play">
+        <WhenSection zone={zone} />
+      </ProfileSection>
+
+      <ProfileSection id="p-notify" title="Notifications">
+        {/* The bell's panel links to `/profile#notifications` and must land
+            here; the section's own id is the drawing's `p-notify`, which the
+            Contents' sub-list uses. Two names for one place, rather than a
+            link that scrolls nowhere. */}
+        <span id="notifications" />
+        <NotificationsSection state={notifications} />
+      </ProfileSection>
+
+      <ProfileSection id="p-accounts" title="Connected accounts">
+        <AccountsSection />
+      </ProfileSection>
+
+      <ProfileSection id="p-cal" title="Calendar">
+        <CalendarSection mail={mailWorks(notifications.settings)} />
+      </ProfileSection>
+
+      <ProfileSection id="p-data" title="Your data and leaving">
+        <DataSection displayName={displayName} campaigns={campaigns} />
+      </ProfileSection>
+    </Doc>
   );
 }

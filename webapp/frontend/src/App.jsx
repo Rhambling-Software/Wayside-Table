@@ -41,6 +41,14 @@ const NewCampaign = lazy(() => import("./pages/NewCampaign.jsx"));
 const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
 const SessionDetail = lazy(() => import("./pages/SessionDetail.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
+// The same section Profile carries, as a page of its own (#655 puts delivery
+// settings with the person, not the campaign).
+const Notifications = lazy(() => import("./pages/Notifications.jsx"));
+// Reachable only when `/api/me/plan` says this instance is hosted — which no
+// instance is today. The route is mounted regardless, because a page that
+// exists and says "nothing to pay here" is better than a 404 for somebody who
+// followed a link (#642).
+const Plan = lazy(() => import("./pages/Plan.jsx"));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // One of the two react-markdown consumers (HelpPage is the other); splitting
@@ -177,6 +185,8 @@ export const routes = createRoutesFromElements(
       <Route path="/sessions/:id/table" element={<SessionTable />} />
 
       <Route path="/profile" element={<Profile />} />
+      <Route path="/profile/notifications" element={<Notifications />} />
+      <Route path="/profile/plan" element={<Plan />} />
       <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
       <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />

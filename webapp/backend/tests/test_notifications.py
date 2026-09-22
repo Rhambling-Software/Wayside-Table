@@ -83,47 +83,84 @@ async def _smtp(db: AsyncSession) -> None:
     await db.flush()
 
 
+async def _bot(db: AsyncSession) -> None:
+    """A configured bot: both halves, because availability wants both."""
+    from app.services import settings_service
+
+    await settings_service.set_setting(
+        db, settings_service.KEY_BOT_URL, {"url": "http://bot:8080"}
+    )
+    await settings_service.set_setting(
+        db, settings_service.KEY_BOT_API_KEY, {"key": "bot-key-for-tests"}
+    )
+    await db.flush()
+
+
 # ── The enum is one list, in three places ─────────────────────────────────────
 
 
-_MIGRATION = (
-    Path(__file__).resolve().parent.parent
-    / "alembic"
-    / "versions"
-    / "f5a6b7c8d9eb_notifications.py"
-)
+_VERSIONS = Path(__file__).resolve().parent.parent / "alembic" / "versions"
+_MIGRATION = _VERSIONS / "f5a6b7c8d9eb_notifications.py"
+_RECAPS_MIGRATION = _VERSIONS / "b8c9d0e1f2a3_recaps_notification_category.py"
 
 
-def _migration_module():
+def _module(path: Path, name: str):
     from importlib import util
 
-    spec = util.spec_from_file_location("f5a6b7c8d9eb", _MIGRATION)
+    spec = util.spec_from_file_location(name, path)
     module = util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+def _migration_module():
+    return _module(_MIGRATION, "f5a6b7c8d9eb")
+
+
+def _recaps_migration_module():
+    return _module(_RECAPS_MIGRATION, "b8c9d0e1f2a3")
+
+
+def _values(sql: str) -> tuple[str, ...]:
+    return tuple(part.strip().strip("'") for part in sql.split(","))
+
+
 def test_the_checks_in_the_migration_are_the_lists_in_the_model():
     """The CHECK is what constrains the column, so the model's tuple has to be
-    the same list or one of the two is lying about what a kind can be."""
+    the same list or one of the two is lying about what a kind can be.
+
+    Categories are checked against ``b8c9d0e1f2a3`` rather than here, because
+    that migration widened the CHECK and its list is the one in force;
+    ``f5a6b7c8d9eb``'s is a historical fact and is asserted as such below.
+    """
     module = _migration_module()
 
-    def _values(sql: str) -> tuple[str, ...]:
-        return tuple(part.strip().strip("'") for part in sql.split(","))
-
     assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
-    assert _values(module.CATEGORIES_SQL) == NOTIFICATION_CATEGORIES
     assert _values(module.CHANNELS_SQL) == NOTIFICATION_CHANNELS
 
 
-def test_this_migration_is_still_in_the_chain():
-    """Where this revision sits. The "exactly one head" test moved on with it.
+def test_the_widened_category_check_is_the_list_in_the_model():
+    """``recaps`` exists in both places or in neither (#727, D48)."""
+    widened = _recaps_migration_module()
 
-    That test follows the newest migration by convention — it lived here while
-    ``f5a6b7c8d9eb`` was the tip and moved to ``test_campaign_templates`` when
-    ``a6b7c8d9ebfc`` landed on top. What stays here is the narrower fact this
-    file is responsible for: that the notifications migration is still where it
-    was put, on top of campaign ownership.
+    assert _values(widened.CATEGORIES_SQL) == NOTIFICATION_CATEGORIES
+    # And what it narrows back to on a downgrade is what the older migration
+    # wrote, so the two halves of the chain agree about the way out.
+    assert _values(widened.CATEGORIES_SQL_BEFORE) == _values(
+        _migration_module().CATEGORIES_SQL
+    )
+
+
+def test_this_migration_is_still_in_the_chain():
+    """Where these revisions sit, and that there is still exactly one head.
+
+    The "one head" assertion follows the newest migration by convention: it
+    lived here while ``f5a6b7c8d9eb`` was the tip, moved to
+    ``test_campaign_templates`` when ``a6b7c8d9ebfc`` landed on top, and is
+    back because ``b8c9d0e1f2a3`` — a notifications migration — is the tip
+    again. The guarantee that matters is the *one*: a second head is how a
+    deploy ends up with half a schema, and Alembic reports it as a warning
+    rather than an error.
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -133,14 +170,34 @@ def test_this_migration_is_still_in_the_chain():
     config.set_main_option("script_location", str(backend_root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
+    assert list(scripts.get_heads()) == ["b8c9d0e1f2a3"]
+    assert scripts.get_revision("b8c9d0e1f2a3").down_revision == "a6b7c8d9ebfc"
     assert scripts.get_revision("f5a6b7c8d9eb").down_revision == "e4f5a6b7c8da"
 
 
 def test_the_migration_follows_the_house_style():
-    source = _MIGRATION.read_text(encoding="utf-8")
-    assert "op.create_table(" not in source
-    assert "op.add_column(" not in source
-    assert "sa.Enum(" not in source
+    for path in (_MIGRATION, _RECAPS_MIGRATION):
+        source = path.read_text(encoding="utf-8")
+        assert "op.create_table(" not in source
+        assert "op.add_column(" not in source
+        assert "sa.Enum(" not in source
+
+
+def test_the_recaps_migration_moves_only_the_carried_over_rows():
+    """The ``WHERE`` is the whole of the safety argument, so it is read here.
+
+    Every ``(sessions, email)`` row is the recap opt-in under its old name:
+    the only writers were ``f5a6b7c8d9eb``'s backfill and ``PATCH /api/me
+    {recap_email_opt_in}``. A migration that moved more than that would be
+    changing what people had asked for.
+    """
+    source = _RECAPS_MIGRATION.read_text(encoding="utf-8")
+
+    assert "SET category = 'recaps'" in source
+    assert "WHERE category = 'sessions' AND channel = 'email'" in source
+    # Nothing else is touched: no delete, no insert, no other channel.
+    assert "DELETE FROM notification_settings" in source.split("def downgrade")[1]
+    assert "DELETE FROM" not in source.split("def downgrade")[0]
 
 
 def test_every_kind_has_a_category():
@@ -594,7 +651,19 @@ async def test_the_grid_starts_with_every_external_channel_off(
     assert body["mutes"] == []
 
 
-async def test_an_existing_recap_opt_in_arrives_as_sessions_email_on(
+async def test_the_grid_has_a_row_for_session_recaps(player_client: AsyncClient):
+    """D48's six rows, one of which is new (#727). Order is the drawing's."""
+    body = (await player_client.get(SETTINGS)).json()
+    assert body["categories"] == [
+        "sessions",
+        "recaps",
+        "discussions",
+        "wiki",
+        "gm_tasks",
+    ]
+
+
+async def test_an_existing_recap_opt_in_arrives_as_recaps_email_on(
     db: AsyncSession,
     player_client: AsyncClient,
     player_user: User,
@@ -603,14 +672,32 @@ async def test_an_existing_recap_opt_in_arrives_as_sessions_email_on(
 
     The test harness builds its schema with ``create_all`` and never runs the
     migration, so what is checked here is the fallback that makes the two agree:
-    an old column with no explicit row reads as the grid cell being on.
+    an old column with no explicit row reads as the grid cell being on. The cell
+    is ``(recaps, email)`` since D48 gave the recap its own row; nothing else
+    the column ever meant has moved with it, which is why session mail stays
+    off.
     """
     player_user.recap_email_opt_in = True
     await db.flush()
 
     body = (await player_client.get(SETTINGS)).json()
-    assert body["grid"]["sessions"]["email"] is True
+    assert body["grid"]["recaps"]["email"] is True
+    assert body["grid"]["sessions"]["email"] is False
     assert body["grid"]["wiki"]["email"] is False
+
+
+@pytest.fixture
+def dm_deliverable(monkeypatch):
+    """Pretend lane 10 (#736) has built the bot's DM path.
+
+    ``CHANNELS_NOT_DELIVERED_YET`` is what stands between the channel and
+    anybody being offered it, and it outranks every other reason — so the bot
+    and link checks behind it can only be seen with it empty. They are the live
+    path that set turns on, and this is how they stay tested until it does.
+    """
+    monkeypatch.setattr(
+        notification_settings_service, "CHANNELS_NOT_DELIVERED_YET", frozenset()
+    )
 
 
 async def test_the_channel_says_why_it_cannot_be_used(player_client: AsyncClient):
@@ -620,7 +707,125 @@ async def test_the_channel_says_why_it_cannot_be_used(player_client: AsyncClient
     assert channels["email"]["available"] is False
     assert channels["email"]["why"] == "No mail server is configured"
     assert channels["discord_dm"]["available"] is False
+    assert channels["discord_dm"]["why"] == "Discord DMs arrive with a later release."
+
+
+async def test_a_channel_nothing_can_send_yet_is_never_offered(
+    db: AsyncSession,
+    player_client: AsyncClient,
+    discord_link,
+):
+    """D36 applied to the switch as well as to the column.
+
+    Everything else about this person is right — the bot is configured and
+    their Discord link is verified — and the answer is still no, because
+    nothing delivers a Discord DM until lane 10 (#736). A control that does
+    nothing is worse than no control: it reads as a setting somebody made.
+    """
+    await _bot(db)
+    channels = {
+        c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
+    }
+    assert channels["discord_dm"]["available"] is False
+    assert channels["discord_dm"]["why"] == "Discord DMs arrive with a later release."
+
+
+async def test_it_cannot_be_switched_on_either(
+    db: AsyncSession, player_client: AsyncClient, discord_link
+):
+    """Unavailable is unavailable: the PUT refuses it with the same sentence."""
+    await _bot(db)
+    response = await player_client.put(
+        SETTINGS, json={"grid": {"sessions": {"discord_dm": True}}}
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Discord DMs arrive with a later release."
+
+
+async def test_a_discord_dm_needs_the_bot_and_a_verified_link(
+    db: AsyncSession,
+    player_client: AsyncClient,
+    unverified_discord_link,
+    dm_deliverable,
+):
+    """D36, said per person: the column appears only where it could work.
+
+    With something able to send one and the bot configured, but the link
+    unverified, the answer is still no — verification is the bot saying the two
+    accounts are the same person — and the reason names the place on Profile
+    where it is fixed (SH-157).
+    """
+    await _bot(db)
+    channels = {
+        c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
+    }
+    assert channels["discord_dm"]["available"] is False
+    assert channels["discord_dm"]["why"] == "Link your Discord under Connected accounts"
+
+
+async def test_an_unconfigured_bot_is_its_own_reason(
+    player_client: AsyncClient, discord_link, dm_deliverable
+):
+    channels = {
+        c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
+    }
+    assert channels["discord_dm"]["available"] is False
     assert channels["discord_dm"]["why"] == "The bot is not configured"
+
+
+async def test_a_verified_discord_link_is_the_path_lane_10_turns_on(
+    db: AsyncSession,
+    player_client: AsyncClient,
+    discord_link,
+    dm_deliverable,
+):
+    """What the day after #736 looks like, asserted now so it is not a surprise."""
+    await _bot(db)
+    channels = {
+        c["id"]: c for c in (await player_client.get(SETTINGS)).json()["channels"]
+    }
+    assert channels["discord_dm"]["available"] is True
+    assert channels["discord_dm"]["why"] is None
+
+
+async def test_calendar_invites_are_the_grids_mail_only_row(
+    db: AsyncSession, player_client: AsyncClient, player_user: User
+):
+    """SH-133: a row of the grid, email's alone, and only where there is mail."""
+    assert (await player_client.get(SETTINGS)).json()["calendar_invites"] is None
+
+    await _smtp(db)
+    body = (await player_client.get(SETTINGS)).json()
+    assert body["calendar_invites"] == {"email": False}
+
+    response = await player_client.put(
+        SETTINGS, json={"grid": {}, "calendar_invites": {"email": True}}
+    )
+    assert response.status_code == 200
+    assert response.json()["calendar_invites"] == {"email": True}
+    await db.refresh(player_user)
+    assert player_user.calendar_invite_opt_in is True
+
+
+async def test_calendar_invites_cannot_be_switched_on_without_mail(
+    player_client: AsyncClient,
+):
+    response = await player_client.put(
+        SETTINGS, json={"grid": {}, "calendar_invites": {"email": True}}
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "No mail server is configured"
+
+
+async def test_calendar_invites_are_email_only(
+    db: AsyncSession, player_client: AsyncClient
+):
+    await _smtp(db)
+    response = await player_client.put(
+        SETTINGS, json={"grid": {}, "calendar_invites": {"discord_dm": True}}
+    )
+    assert response.status_code == 400
+    assert "email only" in response.json()["detail"]
 
 
 async def test_the_grid_round_trips(
@@ -670,6 +875,7 @@ async def test_a_category_that_does_not_exist_is_refused(player_client: AsyncCli
 async def test_the_old_profile_toggle_writes_the_new_grid_row(
     db: AsyncSession, player_client: AsyncClient, player_user: User
 ):
+    """``recap_email_opt_in`` is the ``(recaps, email)`` cell under its old name."""
     response = await player_client.patch("/api/me", json={"recap_email_opt_in": True})
     assert response.status_code == 200
     assert response.json()["recap_email_opt_in"] is True
@@ -677,14 +883,14 @@ async def test_the_old_profile_toggle_writes_the_new_grid_row(
     row = await db.scalar(
         select(NotificationSetting.enabled).where(
             NotificationSetting.user_id == player_user.id,
-            NotificationSetting.category == "sessions",
+            NotificationSetting.category == "recaps",
             NotificationSetting.channel == "email",
         )
     )
     assert row is True
 
     await player_client.patch("/api/me", json={"recap_email_opt_in": False})
-    assert (await player_client.get(SETTINGS)).json()["grid"]["sessions"][
+    assert (await player_client.get(SETTINGS)).json()["grid"]["recaps"][
         "email"
     ] is False
 
@@ -718,12 +924,12 @@ async def test_muting_and_unmuting_a_campaign(
     assert (await player_client.put(url)).status_code == 204  # idempotent
 
     body = (await player_client.get(SETTINGS)).json()
-    assert body["mutes"] == [
-        {
-            "campaign_id": str(campaign_with_player.id),
-            "campaign_name": campaign_with_player.name,
-        }
-    ]
+    assert len(body["mutes"]) == 1
+    muted = body["mutes"][0]
+    assert muted["campaign_id"] == str(campaign_with_player.id)
+    assert muted["campaign_name"] == campaign_with_player.name
+    # Since when, because the page says so: "Muted since Friday: only the bell".
+    assert muted["muted_at"] is not None
 
     assert (await player_client.delete(url)).status_code == 204
     assert (await player_client.get(SETTINGS)).json()["mutes"] == []
@@ -813,6 +1019,93 @@ async def test_an_enabled_email_channel_sends_one_short_line_and_a_link(
         .all()
     )
     assert len(rows) == 1
+
+
+async def test_a_discord_dm_sends_nothing_and_claims_nothing(
+    db: AsyncSession,
+    same_task_session,
+    campaign_with_player: Campaign,
+    player_user: User,
+    confirmed_session: Session,
+    discord_link,
+):
+    """Nothing reaches the transport, by either of the two gates.
+
+    A row written directly is the only way to get an enabled ``discord_dm``
+    cell now that the PUT refuses one — which is the point: even a cell left
+    behind by some future migration, or by a hand in the database, is not
+    delivered and, crucially, does not *claim* a delivery. A
+    ``notification_deliveries`` row is permanent, so claiming one for a message
+    nothing sends would mean that on the day the DM path lands every
+    notification written in the meantime is already marked delivered.
+    """
+    await _bot(db)
+    await notification_settings_service.set_channel(
+        db, player_user, "sessions", "discord_dm", True
+    )
+    notification = await _row(
+        db,
+        player_user,
+        campaign=campaign_with_player,
+        subject_id=confirmed_session.id,
+    )
+
+    assert await _deliver(notification.id) == []
+    assert (
+        await db.scalar(
+            select(NotificationDelivery.channel).where(
+                NotificationDelivery.notification_id == notification.id
+            )
+        )
+        is None
+    )
+
+
+async def test_the_guard_holds_even_if_the_channel_becomes_available(
+    db: AsyncSession,
+    same_task_session,
+    campaign_with_player: Campaign,
+    player_user: User,
+    confirmed_session: Session,
+    discord_link,
+    monkeypatch,
+):
+    """The second gate is the one that survives a mistake in the first.
+
+    With the channel reported available but still not deliverable — the shape
+    a half-finished lane 10 would have — the task must still send nothing and
+    claim nothing. This is the assertion that makes the belt-and-braces guard
+    in ``app.tasks.notifications`` worth its lines.
+    """
+    await _bot(db)
+    await notification_settings_service.set_channel(
+        db, player_user, "sessions", "discord_dm", True
+    )
+    monkeypatch.setattr(
+        notification_settings_service,
+        "available_channel_ids",
+        lambda *_a, **_k: _both_channels(),
+    )
+    notification = await _row(
+        db,
+        player_user,
+        campaign=campaign_with_player,
+        subject_id=confirmed_session.id,
+    )
+
+    assert await _deliver(notification.id) == []
+    assert (
+        await db.scalar(
+            select(NotificationDelivery.channel).where(
+                NotificationDelivery.notification_id == notification.id
+            )
+        )
+        is None
+    )
+
+
+async def _both_channels() -> set[str]:
+    return {"email", "discord_dm"}
 
 
 async def test_a_muted_campaign_sends_nothing_at_all(

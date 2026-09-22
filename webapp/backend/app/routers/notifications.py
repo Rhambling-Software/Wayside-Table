@@ -177,8 +177,11 @@ async def mark_read(
 async def _settings_payload(db: AsyncSession, user: User) -> NotificationSettings:
     return NotificationSettings(
         categories=list(notification_settings_service.CATEGORIES),
-        channels=await notification_settings_service.channel_availability(db),
+        channels=await notification_settings_service.channel_availability(db, user),
         grid=await notification_settings_service.get_grid(db, user.id),
+        # Null where the instance sends no mail: there is no such choice then,
+        # and an empty row in the grid would be a control that does nothing.
+        calendar_invites=await notification_settings_service.calendar_invites(db, user),
         mutes=await notification_settings_service.listed_mutes(db, user.id),
     )
 
@@ -204,12 +207,18 @@ async def update_my_notification_settings(
     Turning on a channel this instance cannot use is refused with 400 and the
     reason. Turning one *off* is always allowed, so a client that echoes the
     whole grid back does not have to know which channels are live.
+
+    ``calendar_invites`` rides along in the same body (SH-133): it is the
+    mail-only row of the same grid, stored as ``users.calendar_invite_opt_in``
+    because it switches on a file attached to an email rather than a
+    notification. Asking for it on an instance with no mail is the same 400 as
+    any other unavailable channel.
     """
-    available = await notification_settings_service.available_channel_ids(db)
-    reasons = {
-        channel["id"]: channel["why"]
-        for channel in await notification_settings_service.channel_availability(db)
-    }
+    channels = await notification_settings_service.channel_availability(
+        db, current_user
+    )
+    available = {c["id"] for c in channels if c["available"]}
+    reasons = {channel["id"]: channel["why"] for channel in channels}
 
     for category, channels in data.grid.items():
         if category not in notification_settings_service.CATEGORIES:
@@ -228,6 +237,20 @@ async def update_my_notification_settings(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=reasons.get(channel) or "That channel is unavailable",
                 )
+
+    if data.calendar_invites is not None:
+        for channel, enabled in data.calendar_invites.items():
+            if channel != "email":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Calendar invites are sent by email only",
+                )
+            if enabled and "email" not in available:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=reasons.get("email") or "That channel is unavailable",
+                )
+            current_user.calendar_invite_opt_in = bool(enabled)
 
     await notification_settings_service.apply_grid(db, current_user, data.grid)
     await db.commit()

@@ -23,7 +23,15 @@ beforeEach(() => {
 describe("calendar feed API client", () => {
   it("fetches the caller's current calendar feed state", () => {
     fetchMyCalendarFeed();
-    expect(request).toHaveBeenCalledWith("/api/me/calendar-feed");
+    // The options object is passed through so a caller can hand it an
+    // AbortSignal, which Profile's Calendar section does (#727).
+    expect(request).toHaveBeenCalledWith("/api/me/calendar-feed", {});
+  });
+
+  it("passes an abort signal through", () => {
+    const signal = new AbortController().signal;
+    fetchMyCalendarFeed({ signal });
+    expect(request).toHaveBeenCalledWith("/api/me/calendar-feed", { signal });
   });
 
   it("generates (or rotates) the calendar feed token via POST", () => {

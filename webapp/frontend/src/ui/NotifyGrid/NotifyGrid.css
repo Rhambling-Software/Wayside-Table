@@ -1,0 +1,114 @@
+/* From shell.css's "D48: notification settings as a grid" and the narrow-screen
+   block that followed it after lane 1b's review — four columns squeezed the
+   email choice to two letters, so under 32rem each kind becomes a row with its
+   controls beneath. The container is `.nbox`, not the viewport: the grid sits
+   inside a document that is itself inside the Book, so what matters is how much
+   room the grid has, not how wide the phone is. */
+.nbox {
+  container: nbox / inline-size;
+  max-width: 46rem;
+}
+.ngrid {
+  border-collapse: collapse;
+  width: 100%;
+  max-width: 46rem;
+}
+.ngrid th,
+.ngrid td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: middle;
+}
+.ngrid thead th {
+  font: 600 var(--step--1) / 1.2 var(--sans);
+  color: var(--ink-soft);
+}
+.ngrid tbody th {
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.ngrid .sub {
+  display: block;
+  font: 400 var(--step--1) / 1.35 var(--sans);
+  color: var(--ink-soft);
+}
+.ngrid .field {
+  min-height: 36px;
+  padding-block: 0.2rem;
+}
+.always {
+  display: inline-flex;
+  gap: var(--sp-1);
+  align-items: center;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+/* The line under the table, when there is one. `.form__hint`'s own margin is
+   for a form row, not for this. */
+.ngrid__after {
+  margin: var(--sp-2) 0 0;
+}
+
+/* Both hidden on a wide screen: the per-control labels belong to the narrow
+   form, and the note repeats what the In Quest Board column already says. */
+.ngrid__l,
+.ngrid__note {
+  display: none;
+}
+@container nbox (max-width: 32rem) {
+  .ngrid thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .ngrid,
+  .ngrid tbody {
+    display: block;
+  }
+  .ngrid tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--sp-2) var(--sp-4);
+    align-items: center;
+    padding: var(--sp-3) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .ngrid th,
+  .ngrid td {
+    padding: 0;
+    border: 0;
+  }
+  .ngrid tbody th {
+    grid-column: 1 / -1;
+  }
+  .ngrid td.ngrid__app {
+    display: none;
+  }
+  .ngrid td {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-width: 0;
+  }
+  .ngrid td .field {
+    flex: 1;
+    min-width: 0;
+    max-width: 14rem;
+  }
+  .ngrid__l {
+    display: inline;
+    font-size: var(--step--1);
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .ngrid__note {
+    display: flex;
+    gap: var(--sp-2);
+    align-items: center;
+    margin: 0 0 var(--sp-1);
+    font-size: var(--step--1);
+    color: var(--ink-soft);
+  }
+}
