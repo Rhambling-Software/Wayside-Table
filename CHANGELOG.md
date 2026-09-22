@@ -32,34 +32,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Accessibility, Privacy and Licences & notices arrive with their own pages later in
   this lane.
 
-**Fixed**
-
-- **[frontend] The design system's base no longer depends on the bundler for its
-  place in the cascade** (#728). Half of what a component's stylesheet claims, it
-  claims at the *same specificity* as `src/ui/base.css`: the base scopes the type to
-  `.qb`, and the shell puts `.qb` on each chrome piece, so `.qb { background:
-  var(--paper) }` and `.appbar { background: var(--chrome-bg) }` are both `(0,1,0)`
-  **on the same element** — as are `.qb a` and each of `a.btn--primary`, `.foot a`,
-  `.appbar a`, `.toc--sub a`. Every one of those ties is meant to go to the component,
-  and did, only because base.css was emitted first; `main.jsx` orders its imports for
-  exactly that reason and says so. What that cannot survive is chunking. Adding a
-  second eager consumer of the library tipped the bundler into emitting its CSS as a
-  chunk of its own, a shared chunk's stylesheet is linked *before* the entry's, and
-  base.css landed last: the app bar and the Contents rail lost `--chrome-bg` while
-  their contents kept the near-white `--chrome-ink` that is right on navy, giving 82
-  contrast violations across the frame, and a primary link-button's label went the
-  same way. The base is in a cascade layer now (`@layer qb-base`), and an un-layered
-  rule beats a layered one whatever order they load in — so "a component wins over the
-  base" is a fact about the stylesheet rather than about the bundler's output. Caught
-  by the journeys' axe gate.
-- **[frontend] A full-page stop spoke in the wrong face** (#728): the line the app
-  says in the world's voice — *The gate stayed shut* — is the one heading in the
-  product that steps out of the display face on purpose, so that it is softer than
-  the furniture around it. The design system's port flattened it back to the display
-  face; it is the drawing's again. Lane 2 is the first lane to put a stop on a page
-  anybody reaches.
-
-**Added**
+- **[webapp] What the public pages read** (#728, lane 2): the front door, the privacy page
+  and the licences page are about the **server**, and until now nothing said anything about
+  a server without a session. Two public endpoints do. `GET /public/site` — who runs this
+  instance, how to reach them, their own line about it, and the three numbers D62 settled
+  (campaigns running, sessions played, running since), which About this server can turn off.
+  `GET /public/policies` — the administrator's own words, the notices address, and **the
+  retention settings read live rather than repeated**, so the privacy page cannot drift from
+  the thing it describes on the day that thing changes. The numbers are aggregates, counted
+  at most once a minute, and nothing public names a campaign or a person (D64). An
+  invitation now also says which game a table plays and, where it records its sessions, says
+  so **before** anyone joins rather than after (`IS-196`).
 
 - **[frontend] Home, New campaign, Join and the put-away fold** (#727, lane 1):
   `/dashboard` is **Home** now — the first page of the redesign built out of the
@@ -431,6 +414,47 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+
+- **[frontend] The design system's base no longer depends on the bundler for its
+  place in the cascade** (#728). Half of what a component's stylesheet claims, it
+  claims at the *same specificity* as `src/ui/base.css`: the base scopes the type to
+  `.qb`, and the shell puts `.qb` on each chrome piece, so `.qb { background:
+  var(--paper) }` and `.appbar { background: var(--chrome-bg) }` are both `(0,1,0)`
+  **on the same element** — as are `.qb a` and each of `a.btn--primary`, `.foot a`,
+  `.appbar a`, `.toc--sub a`. Every one of those ties is meant to go to the component,
+  and did, only because base.css was emitted first; `main.jsx` orders its imports for
+  exactly that reason and says so. What that cannot survive is chunking. Adding a
+  second eager consumer of the library tipped the bundler into emitting its CSS as a
+  chunk of its own, a shared chunk's stylesheet is linked *before* the entry's, and
+  base.css landed last: the app bar and the Contents rail lost `--chrome-bg` while
+  their contents kept the near-white `--chrome-ink` that is right on navy, giving 82
+  contrast violations across the frame, and a primary link-button's label went the
+  same way. The base is in a cascade layer now (`@layer qb-base`), and an un-layered
+  rule beats a layered one whatever order they load in — so "a component wins over the
+  base" is a fact about the stylesheet rather than about the bundler's output. Caught
+  by the journeys' axe gate.
+- **[frontend] A full-page stop spoke in the wrong face** (#728): the line the app
+  says in the world's voice — *The gate stayed shut* — is the one heading in the
+  product that steps out of the display face on purpose, so that it is softer than
+  the furniture around it. The design system's port flattened it back to the display
+  face; it is the drawing's again. Lane 2 is the first lane to put a stop on a page
+  anybody reaches.
+
+- **[webapp] Signing in comes back to where you were** (#728, lane 2): `?next=` only ever
+  honoured two shapes — the Discord linking round trip, and an invite link — so a session
+  that ran out mid-page sent you to Home afterwards, whatever you had been reading. It
+  accepts any same-origin path now, and refuses everything else by rule rather than by
+  allowlist: a protocol-relative `//` or `/\`, a backslash anywhere, any control character,
+  a scheme or an authority, and a `..` segment. That last one cannot actually leave the
+  origin — but what makes that true is dot-segment removal performed by the *browser*, not
+  by us, and a path that says `/join/…` and lands on `/admin` is lying about where it goes.
+
+- **[webapp] The two Discord link pages are in the redesign's clothes** (#728, lane 2,
+  `EX-047`/`EX-048`): the expired-link and already-linked-elsewhere pages that a bot DM
+  opens are drawn with the design system's tokens, in light and dark, and say the plain
+  thing. They stay a second, standalone implementation on purpose — the backend renders
+  them, outside the app, and sharing a component with the app would mean shipping the app
+  to draw two sentences.
 
 - **[frontend] The bell listed nothing while counting everything** (#727, found by the
   journeys). The badge is the server's own unread count, and the panel drops a

@@ -22,6 +22,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_invite import CampaignInvite
 from app.models.user import User
 from app.routers.auth import _safe_next
+from app.services import settings_service
 from app.services.invite_service import DEAD_INVITE_MESSAGE
 
 
@@ -67,6 +68,8 @@ async def test_the_preview_says_nothing_beyond_the_landing_page(
         "campaign_name",
         "gm_display_name",
         "member_count",
+        "game_system",
+        "records_sessions",
     }
 
 
@@ -78,6 +81,75 @@ async def test_member_count_follows_the_membership(
     body = (await anon_client.get("/api/invites/two-members")).json()
 
     assert body["member_count"] == 2
+
+
+async def test_game_system_passes_through(anon_client, db, campaign):
+    campaign.game_system = "Pathfinder 2e"
+    await _with_code(db, campaign, "system-code")
+
+    body = (await anon_client.get("/api/invites/system-code")).json()
+
+    assert body["game_system"] == "Pathfinder 2e"
+
+
+async def test_game_system_is_null_when_unset(anon_client, db, campaign):
+    campaign.game_system = None
+    await _with_code(db, campaign, "no-system-code")
+
+    body = (await anon_client.get("/api/invites/no-system-code")).json()
+
+    assert body["game_system"] is None
+
+
+async def test_records_sessions_false_with_neither_guild_nor_bot(
+    anon_client, db, campaign
+):
+    await _with_code(db, campaign, "neither-code")
+
+    body = (await anon_client.get("/api/invites/neither-code")).json()
+
+    assert body["records_sessions"] is False
+
+
+async def test_records_sessions_false_with_a_guild_but_no_bot_token(
+    anon_client, db, campaign
+):
+    """A connected Discord server alone is not enough: this instance also
+    needs a bot token configured, or recording cannot actually happen."""
+    campaign.guild_id = "123456789012345678"
+    await _with_code(db, campaign, "guild-only-code")
+
+    body = (await anon_client.get("/api/invites/guild-only-code")).json()
+
+    assert body["records_sessions"] is False
+
+
+async def test_records_sessions_false_with_a_bot_token_but_no_guild(
+    anon_client, db, campaign
+):
+    """A bot token means nothing for a campaign with no Discord server connected."""
+    await settings_service.set_setting(
+        db, settings_service.KEY_BOT_TOKEN, {"token": "a-bot-token"}
+    )
+    await _with_code(db, campaign, "token-only-code")
+
+    body = (await anon_client.get("/api/invites/token-only-code")).json()
+
+    assert body["records_sessions"] is False
+
+
+async def test_records_sessions_true_with_both_a_guild_and_a_bot_token(
+    anon_client, db, campaign
+):
+    campaign.guild_id = "123456789012345678"
+    await settings_service.set_setting(
+        db, settings_service.KEY_BOT_TOKEN, {"token": "a-bot-token"}
+    )
+    await _with_code(db, campaign, "both-code")
+
+    body = (await anon_client.get("/api/invites/both-code")).json()
+
+    assert body["records_sessions"] is True
 
 
 async def test_an_unknown_code_is_404(anon_client):
@@ -243,6 +315,7 @@ async def test_joining_requires_a_session(anon_client, db, campaign):
 
 
 def test_the_login_return_path_accepts_an_invite_link():
+    """The two allowlisted shapes keep their exact existing behaviour."""
     assert _safe_next("/join/AbC-123_xyz") == "/join/AbC-123_xyz"
 
 
@@ -250,17 +323,55 @@ def test_the_login_return_path_still_accepts_the_discord_link_round_trip():
     assert _safe_next("/auth/link?token=abc") == "/auth/link?token=abc"
 
 
+def test_the_login_return_path_accepts_an_ordinary_same_origin_page():
+    """The whole point (#728): "you will come back to where you were" (PUB-1,
+    SH-032) has to be true for any page, not only the two special-cased
+    shapes above. `/dashboard` used to be refused outright."""
+    assert (
+        _safe_next("/campaigns/3fa85f64-5717-4562-b3fc-2c963f66afa6/wiki/entry-1")
+        == "/campaigns/3fa85f64-5717-4562-b3fc-2c963f66afa6/wiki/entry-1"
+    )
+    assert _safe_next("/dashboard") == "/dashboard"
+
+
 @pytest.mark.parametrize(
-    "hostile",
+    "hostile,rule",
     [
-        "//evil.example/join/x",
-        "https://evil.example/join/x",
-        "/join/x?redirect=https://evil.example",
-        "/join/../../admin",
-        "/dashboard",
-        "",
-        None,
+        ("dashboard", "must begin with a leading /"),
+        ("", "empty string is not a path"),
+        (None, "None is not a path"),
+        ("#section", "a bare fragment is not a path"),
+        ("//evil.example/join/x", "// is protocol-relative"),
+        ("/\\evil.example", "/\\ is protocol-relative in a browser"),
+        ("https://evil.example/join/x", "carries a scheme and an authority"),
+        ("/join/x\nSet-Cookie: evil=1", "carries a newline (header injection)"),
+        ("/join/x\ty", "carries a tab"),
+        ("/join/x\x00y", "carries a control character"),
+        ("/join\\x", "carries a backslash anywhere, not only after the leading /"),
+        (
+            "/join/../../admin",
+            "a .. segment lies about its destination, even though it cannot "
+            "actually leave this origin",
+        ),
     ],
 )
-def test_the_login_return_path_refuses_everything_else(hostile):
-    assert _safe_next(hostile) == ""
+def test_the_login_return_path_refuses_everything_unsafe(hostile, rule):
+    assert _safe_next(hostile) == "", rule
+
+
+def test_the_login_return_path_accepts_a_same_origin_query_string_verbatim():
+    """The query string is opaque to `_safe_next` on purpose (#728): the
+    embedded "https://" is data on our own origin, not a scheme or authority
+    of the redirect target itself — `urlsplit` agrees the value's own scheme
+    and netloc are both empty. What a page does with its own query
+    parameters is that page's concern, not this function's. Flagged to the
+    coordinator rather than decided quietly — see the PR report."""
+    value = "/join/x?redirect=https://evil.example"
+    assert _safe_next(value) == value
+
+
+def test_the_login_return_path_does_not_catch_a_filename_that_merely_contains_dots():
+    """The .. rule compares whole path segments, so `..foo` and `x..y` are not
+    caught by accident — only an exact `..` segment is refused."""
+    assert _safe_next("/join/x..y") == "/join/x..y"
+    assert _safe_next("/join/..foo") == "/join/..foo"

@@ -9,8 +9,10 @@ first and explaining afterwards is the flow this replaces.
 The security model is the same as the public analytics share link
 (`app/routers/public.py`): **the code is the secret**.  So this endpoint
 
-  * answers with the three things the landing page has to render and nothing
-    else — no member list, no session history, no Discord IDs, no GM email;
+  * answers with only what the landing page has to render — no member list,
+    no session history, no Discord IDs, no GM email. `records_sessions`
+    (#728, IS-196) is a bare boolean for the same reason: it says *whether*
+    a session could be recorded, never anything about what was;
   * reveals a campaign **only for an invite that could be redeemed right now**
     (#643).  Unknown, revoked, expired and used-up invites, and invites into a
     trashed or archived campaign, all get the same 404 and the same sentence.
@@ -34,7 +36,7 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.user import User
-from app.services import invite_service
+from app.services import invite_service, settings_service
 
 router = APIRouter()
 
@@ -48,6 +50,13 @@ class InvitePreview(BaseModel):
     # that hard, not impossible) — the page then drops the "by …" clause.
     gm_display_name: str | None
     member_count: int
+    # None when the campaign has never set a system — the drawing's first meta
+    # word (PUB-3, IS-196).
+    game_system: str | None
+    # True only when this campaign *could* record: a Discord server is
+    # connected *and* this instance has a bot token configured. Anything
+    # looser would tell a stranger the table records when it has no way to.
+    records_sessions: bool
 
 
 @router.get("/{code}", response_model=InvitePreview)
@@ -87,9 +96,15 @@ async def preview_invite(
         .limit(1)
     )
 
+    records_sessions = False
+    if campaign.guild_id:
+        records_sessions = (await settings_service.get_bot_token(db)) is not None
+
     return InvitePreview(
         campaign_id=campaign.id,
         campaign_name=campaign.name,
         gm_display_name=gm.effective_display_name if gm else None,
         member_count=member_count,
+        game_system=campaign.game_system or None,
+        records_sessions=records_sessions,
     )
