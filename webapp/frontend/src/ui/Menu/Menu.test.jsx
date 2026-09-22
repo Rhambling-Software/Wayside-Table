@@ -1,0 +1,174 @@
+import { useState } from "react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Menu, MenuGroup, MenuItem } from "./index.jsx";
+import { Button } from "../Button/index.jsx";
+
+const WHY = "Only Dana, who owns this campaign, can hand it on.";
+
+function Demo({ onSelect = () => {}, startOpen = false }) {
+  const [open, setOpen] = useState(startOpen);
+  return (
+    <div>
+      <button type="button">elsewhere</button>
+      <Menu
+        open={open}
+        onOpen={() => setOpen(true)}
+        onClose={() => setOpen(false)}
+        label="Campaign actions"
+        trigger={({ ref, props }) => (
+          <Button ref={ref} {...props}>
+            More
+          </Button>
+        )}
+      >
+        <MenuGroup>
+          <MenuItem icon="edit" onSelect={onSelect}>
+            Rename…
+          </MenuItem>
+          <MenuItem icon="members" onSelect={() => {}}>
+            Members
+          </MenuItem>
+        </MenuGroup>
+        <MenuGroup last>
+          <MenuItem icon="owner" why={WHY}>
+            Hand the campaign on
+          </MenuItem>
+        </MenuGroup>
+      </Menu>
+    </div>
+  );
+}
+
+const trigger = () => screen.getByRole("button", { name: "More" });
+const open = async () => {
+  await userEvent.click(trigger());
+  return screen.getByRole("menu", { name: "Campaign actions" });
+};
+
+describe("Menu", () => {
+  it("is a menu button: closed, then a menu of menuitems", async () => {
+    render(<Demo />);
+    expect(trigger()).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+    expect(trigger()).not.toHaveAttribute("aria-controls");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    const panel = await open();
+    expect(trigger()).toHaveAttribute("aria-expanded", "true");
+    expect(trigger()).toHaveAttribute("aria-controls", panel.id);
+    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+  });
+
+  it("opens with Down on the trigger, and puts focus on the first item", async () => {
+    render(<Demo />);
+    trigger().focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Rename…" })).toHaveFocus();
+  });
+
+  it("does not take focus from a page that renders it already open", () => {
+    render(<Demo startOpen />);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("Escape closes it and gives focus back to the trigger", async () => {
+    render(<Demo />);
+    await open();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger()).toHaveFocus();
+  });
+
+  it("Down, Up, Home and End move between the items", async () => {
+    render(<Demo />);
+    await open();
+    const items = screen.getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(items[1]).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(items[0]).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(items[2]).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(items[0]).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    expect(items[2]).toHaveFocus();
+  });
+
+  it("Tab closes it and lets focus carry on out", async () => {
+    render(<Demo />);
+    await open();
+    await userEvent.tab();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("a press outside closes it", async () => {
+    render(<Demo />);
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "elsewhere" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("the trigger closes it again", async () => {
+    render(<Demo />);
+    await open();
+    await userEvent.click(trigger());
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("choosing an item fires it, closes the menu and returns focus", async () => {
+    const onSelect = vi.fn();
+    render(<Demo onSelect={onSelect} />);
+    await open();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger()).toHaveFocus();
+  });
+
+  it("an item that cannot be chosen says why, and does not fire", async () => {
+    const onSelect = vi.fn();
+    render(<Demo onSelect={onSelect} />);
+    await open();
+    const item = screen.getByRole("menuitem", { name: "Hand the campaign on" });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAccessibleDescription(WHY);
+    await userEvent.click(item);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+
+  it("says what it has when it has nothing, and still holds focus", async () => {
+    function Empty() {
+      const [on, setOn] = useState(false);
+      return (
+        <Menu
+          open={on}
+          onOpen={() => setOn(true)}
+          onClose={() => setOn(false)}
+          label="Notifications"
+          empty="Nothing waiting."
+          wide
+          trigger={({ ref, props }) => (
+            <Button ref={ref} {...props}>
+              Notifications
+            </Button>
+          )}
+        />
+      );
+    }
+    render(<Empty />);
+    await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    const panel = screen.getByRole("menu", { name: "Notifications" });
+    expect(panel).toHaveClass("menu--wide");
+    expect(screen.getByText("Nothing waiting.")).toHaveClass("menu__empty");
+    expect(screen.queryAllByRole("menuitem")).toHaveLength(0);
+    expect(panel).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});

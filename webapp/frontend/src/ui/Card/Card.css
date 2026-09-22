@@ -1,0 +1,15 @@
+/* From kit.css "Surfaces". */
+.card {
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  padding: var(--sp-4);
+}
+.card--lift {
+  box-shadow: var(--shadow);
+}
+.panel {
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+}

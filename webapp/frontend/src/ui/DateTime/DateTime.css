@@ -1,0 +1,26 @@
+/* From shell.css's CA-214 block. The widths are the kit's: the day is wide
+   enough for a written date, the three small ones for two digits and a word. */
+.dtp {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+.dtp .field {
+  width: auto;
+  min-width: 0;
+}
+.dtp__day {
+  width: 9.5rem;
+}
+.dtp__t {
+  width: 4.6rem;
+}
+/* On a narrow page the day takes its own line and the three small choices sit
+   under it (the kit does this inside the app container's query). */
+@media (max-width: 640px) {
+  .dtp__day {
+    flex: 1 1 100%;
+    width: auto;
+  }
+}

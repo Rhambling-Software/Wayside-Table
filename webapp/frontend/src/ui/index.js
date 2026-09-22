@@ -5,13 +5,44 @@
 
 export { cx } from "./cx.js";
 export { applyMode, resolveMode, currentMode, MODE_KEY } from "./theme.js";
-export { Icon, ICON_NAMES } from "./Icon/index.jsx";
-export { Button } from "./Button/index.jsx";
-export { Banner } from "./Banner/index.jsx";
-export { Stop } from "./Stop/index.jsx";
-export { Busy, useElapsed } from "./Busy/index.jsx";
-export { Modal } from "./Modal/index.jsx";
-export { SectionBoundary } from "./SectionBoundary/index.jsx";
-export { Target } from "./Target/index.jsx";
+
+// Hooks and rules as code
 export { useAsync } from "./useAsync.js";
 export { useLeaveGuard } from "./useLeaveGuard.js";
+export { useOnClickOutside } from "./useOnClickOutside.js";
+export { Target } from "./Target/index.jsx";
+export { SectionBoundary } from "./SectionBoundary/index.jsx";
+
+// Icons
+export { Icon, ICON_NAMES } from "./Icon/index.jsx";
+
+// Controls
+export { Button } from "./Button/index.jsx";
+export { Field, Select, Textarea } from "./Field/index.jsx";
+export { Toggle } from "./Toggle/index.jsx";
+export { Chip, ChipButton } from "./Chip/index.jsx";
+export { Segmented } from "./Segmented/index.jsx";
+export { Tabs, TabPanel, tabId, panelId } from "./Tabs/index.jsx";
+export { AudiencePicker, AUDIENCES, audienceLabel } from "./AudiencePicker/index.jsx";
+export { DateTime } from "./DateTime/index.jsx";
+
+// Feedback
+export { Banner } from "./Banner/index.jsx";
+export { InlineError } from "./InlineError/index.jsx";
+export { SaveState } from "./SaveState/index.jsx";
+export { Busy, useElapsed } from "./Busy/index.jsx";
+export { Stop } from "./Stop/index.jsx";
+
+// Content
+export { Card, Panel } from "./Card/index.jsx";
+export { List, ListRow } from "./List/index.jsx";
+export { Label } from "./Label/index.jsx";
+export { Meter } from "./Meter/index.jsx";
+export { Fold } from "./Fold/index.jsx";
+export { PersonDisc, Person } from "./PersonDisc/index.jsx";
+export { Doc, Section, KV, StatRow } from "./Doc/index.jsx";
+export { Table } from "./Table/index.jsx";
+
+// Overlays
+export { Modal } from "./Modal/index.jsx";
+export { Menu, MenuGroup, MenuItem } from "./Menu/index.jsx";

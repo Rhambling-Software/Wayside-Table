@@ -15,6 +15,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { cx } from "../cx.js";
 import { Button } from "../Button/index.jsx";
+import { Field } from "../Field/index.jsx";
 import "./Modal.css";
 
 export function Modal({
@@ -85,18 +86,17 @@ export function Modal({
       {consequence && <p className="modal__danger">{consequence}</p>}
       {children}
       {tier === "typed" && (
-        <div className="form__row">
-          <label className="form__lab" htmlFor={typedId}>
-            Type <b>{typedName}</b> to confirm
-          </label>
-          <input
-            className="field"
-            id={typedId}
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            autoComplete="off"
-          />
-        </div>
+        <Field
+          id={typedId}
+          label={
+            <>
+              Type <b>{typedName}</b> to confirm
+            </>
+          }
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          autoComplete="off"
+        />
       )}
       {acts && <div className="modal__acts">{acts}</div>}
     </dialog>

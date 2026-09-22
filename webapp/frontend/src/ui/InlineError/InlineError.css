@@ -1,0 +1,15 @@
+/* From shell.css's "Forms". The same rule is in Field.css, which draws this
+   line under a field: a page may import either component without the other,
+   so each stylesheet carries it. `margin: 0` because the prototype writes the
+   same override inline everywhere it uses `.form__err` on a paragraph.
+
+   The retry is `.linkish` (base.css): an action inside a sentence, which WCAG
+   2.5.8 exempts from the touch target it would otherwise want. */
+.form__err {
+  font-size: var(--step--1);
+  color: var(--warn);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+}

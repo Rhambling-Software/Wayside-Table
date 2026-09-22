@@ -1,0 +1,33 @@
+import { render, screen } from "@testing-library/react";
+import { Table } from "./index.jsx";
+
+const columns = [
+  { key: "n", label: "Session" },
+  { key: "date", label: "Date" },
+];
+const rows = [
+  { n: 14, date: "Mon 22 Sep" },
+  { n: 13, date: "Mon 15 Sep" },
+];
+
+describe("Table", () => {
+  it("is a table with column headers and row cells", () => {
+    render(<Table columns={columns} rows={rows} />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Session" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Date" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "14" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Mon 22 Sep" })).toBeInTheDocument();
+    expect(screen.getAllByRole("row")).toHaveLength(3); // header + 2 rows
+  });
+
+  it("shows a caption when given one", () => {
+    render(<Table columns={columns} rows={rows} caption="Session log" />);
+    expect(screen.getByText("Session log")).toBeInTheDocument();
+  });
+
+  it("wraps in a scroll-x container", () => {
+    const { container } = render(<Table columns={columns} rows={rows} />);
+    expect(container.querySelector(".scroll-x")).toContainElement(screen.getByRole("table"));
+  });
+});

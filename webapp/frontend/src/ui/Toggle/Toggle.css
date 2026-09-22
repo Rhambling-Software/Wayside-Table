@@ -1,0 +1,83 @@
+/* From shell.css's toggle row, with one change: the kit keys the switch's look
+   on `aria-pressed`, because its switches are pressed buttons. This one is a
+   real `role="switch"`, so every rule below keys on `aria-checked="true"`
+   instead. The drawing is the same. */
+.tog {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--rule);
+}
+.tog:first-of-type {
+  border-top: 0;
+}
+.tog__body {
+  flex: 1;
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+/* The reason a switch cannot be used, beside it, in words (as Button's). */
+.tog__why {
+  flex: none;
+  max-width: 16rem;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  text-align: right;
+}
+.tog__sw {
+  flex: none;
+  width: 2.6rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  cursor: pointer;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-sunk);
+  position: relative;
+}
+.tog__sw::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0.18rem;
+  transform: translateY(-50%);
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 999px;
+  background: var(--ink-faint);
+  transition:
+    left 0.12s ease,
+    background 0.12s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tog__sw::after {
+    transition: none;
+  }
+}
+.tog__sw[aria-checked="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.tog__sw[aria-checked="true"]::after {
+  left: 1.2rem;
+  background: var(--accent);
+}
+.tog__sw:disabled,
+.tog__sw[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* The pill is the size the kit draws it. A finger is asked for --touch, so on
+   a coarse pointer an invisible ::before grows the hit area around the pill
+   without growing the pill. */
+@media (pointer: coarse) {
+  .tog__sw::before {
+    content: "";
+    position: absolute;
+    top: calc((1.5rem - var(--touch)) / 2);
+    bottom: calc((1.5rem - var(--touch)) / 2);
+    left: calc((2.6rem - var(--touch)) / 2);
+    right: calc((2.6rem - var(--touch)) / 2);
+  }
+}

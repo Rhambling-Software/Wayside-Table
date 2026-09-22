@@ -56,6 +56,13 @@
   background: var(--paper-raised);
   padding: var(--sp-4);
 }
+/* A fold drawn first in a box has nothing above it to rule off (the kit's
+   `.doc > .fold:first-child` rule, for the reference boxes). */
+.design__box > .fold:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
 .design__icons {
   list-style: none;
   margin: 0;

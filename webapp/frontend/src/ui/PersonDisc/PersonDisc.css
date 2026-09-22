@@ -1,0 +1,55 @@
+/* From kit.css "Person" (.who, .who__disc), shell.css (.who__disc--gm,
+   .who__disc--off, .mem__pron) and looks.css's Lapis Table block: one
+   colour per member, and the hexagon clip-path. */
+.who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.who__disc {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font: 600 var(--step--1) / 1 var(--sans);
+  clip-path: polygon(25% 3%, 75% 3%, 100% 50%, 75% 97%, 25% 97%, 0 50%);
+}
+.who__disc[data-pc] {
+  background: var(--pc);
+  color: var(--on-pc);
+}
+.who__disc[data-pc="1"] {
+  --pc: var(--pc-1);
+}
+.who__disc[data-pc="2"] {
+  --pc: var(--pc-2);
+}
+.who__disc[data-pc="3"] {
+  --pc: var(--pc-3);
+}
+.who__disc[data-pc="4"] {
+  --pc: var(--pc-4);
+}
+.who__disc[data-pc="5"] {
+  --pc: var(--pc-5);
+}
+.who__disc[data-pc="6"] {
+  --pc: var(--pc-6);
+}
+.who__disc--gm {
+  background: var(--ink);
+  color: var(--paper);
+}
+.who__disc--off {
+  background: var(--paper-sunk);
+  color: var(--ink-faint);
+  border: 1px dashed var(--rule-strong);
+}
+.mem__pron {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+  font-weight: 400;
+}
