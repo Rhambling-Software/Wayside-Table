@@ -3,7 +3,7 @@
  * #656; the drawing is the kit's `accountMenu`).
  *
  *   <AccountMenu
- *     me={{ name: "Dana Okafor", pronouns: "she/her", initial: "D", gm: true }}
+ *     me={{ name: "Dana Whitlock", pronouns: "she/her", initial: "D", gm: true }}
  *     billing
  *     theme={{ value: mode, onChange: setMode }}
  *     onSignOut={signOut}

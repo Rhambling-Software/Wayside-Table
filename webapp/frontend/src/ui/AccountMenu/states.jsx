@@ -19,7 +19,7 @@ function Demo({ theme: start = "auto", ...rest }) {
   );
 }
 
-const DANA = { name: "Dana Okafor", pronouns: "she/her", initial: "D", gm: true };
+const DANA = { name: "Dana Whitlock", pronouns: "she/her", initial: "D", gm: true };
 const PRIYA = { name: "Priya Raghunathan", pronouns: "she/her", initial: "P", pc: 3 };
 
 export default {

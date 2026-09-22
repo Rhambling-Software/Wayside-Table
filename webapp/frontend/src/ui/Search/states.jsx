@@ -35,7 +35,7 @@ const CORPUS = [
   {
     id: "p-dana",
     kind: "person",
-    title: "Dana Okafor",
+    title: "Dana Whitlock",
     line: "Runs the table · she/her",
     href: "/campaigns/amberwake/members/dana",
   },

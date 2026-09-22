@@ -76,6 +76,52 @@ export async function signOut(page) {
   await page.goto(`${OIDC_ORIGIN}/forget`);
 }
 
+// ── The shell (src/shell/AppFrame.jsx) ───────────────────────────────────────
+
+/**
+ * Open whatever carries "you" on this viewport, and return the region holding
+ * it.
+ *
+ * The shell has two shapes and they are not the same control (SH-4). On a wide
+ * viewport the app bar carries the identity disc — a button named "Your
+ * account" opening a `role="menu"` named "Account". On a phone the disc is gone
+ * and the account rows ride inside the Contents sheet instead, which the bar's
+ * "Contents" button opens; the region is then the sheet's `nav` named
+ * "Contents". A journey that wants to reach Profile, Admin, the theme or Sign
+ * out should ask for it by meaning and let this find the door.
+ *
+ * Chosen by what is *visible*, not by the project's name, so this asserts the
+ * real responsive behaviour rather than a guess about it: the shell switches on
+ * a container query (`@container app (max-width: 640px)`), which a project name
+ * only approximates.
+ *
+ * Opened with Enter rather than a click, so the same helper works in the
+ * keyboard project — where `click()` throws by design.
+ */
+export async function openAccount(page) {
+  const disc = page.getByRole("button", { name: "Your account" });
+  if (await disc.isVisible()) {
+    await disc.press("Enter");
+    const menu = page.getByRole("menu", { name: "Account" });
+    await expect(menu).toBeVisible();
+    return menu;
+  }
+  const contents = page.getByRole("button", { name: "Contents" });
+  await expect(
+    contents,
+    "with no identity disc the bar must offer Contents, or there is no way to reach your account at all",
+  ).toBeVisible();
+  await contents.press("Enter");
+  const sheet = page.getByRole("navigation", { name: "Contents" });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Close whichever of the two the viewport opened. Escape shuts both. */
+export async function closeAccount(page) {
+  await page.keyboard.press("Escape");
+}
+
 // ── Accessibility ─────────────────────────────────────────────────────────────
 
 /**
@@ -134,7 +180,11 @@ export async function axe(page, options = {}) {
     console.warn(
       `[a11y] ${pathname}: ${tolerated.length} known violation(s) still tolerated —\n` +
         tolerated
-          .map((item) => `    ${item.rule} (${item.owner}): ${item.nodes.join(", ")}`)
+          .map(
+            (item) =>
+              `    ${item.kind === "bug" ? "BUG " : ""}${item.rule} ` +
+              `(${item.owner}): ${item.nodes.join(", ")}`,
+          )
           .join("\n"),
     );
   }
@@ -144,7 +194,15 @@ export async function axe(page, options = {}) {
     impact: violation.impact,
     help: violation.help,
     helpUrl: violation.helpUrl,
-    nodes: violation.nodes.map((node) => node.target.join(" ")),
+    // Each offending element with axe's own sentence about it — the measured
+    // contrast ratio, the missing child role, whatever it is. Per node rather
+    // than one for the violation: a `color-contrast` failure covering four
+    // elements is four different numbers, and reporting only the first sends
+    // the next person back to re-run the scan by hand for the other three.
+    nodes: violation.nodes.map((node) => ({
+      target: node.target.join(" "),
+      why: (node.failureSummary || "").replace(/\s*\n\s*/g, " ").trim(),
+    })),
   }));
 
   expect(
@@ -244,6 +302,16 @@ export const test = base.extend({
   /** `await axe()` — scans the page this test is holding. */
   axe: async ({ page }, use) => {
     await use((options) => axe(page, options));
+  },
+
+  /** `const you = await openAccount()` — see the helper above. */
+  openAccount: async ({ page }, use) => {
+    await use(() => openAccount(page));
+  },
+
+  /** `await closeAccount()`. */
+  closeAccount: async ({ page }, use) => {
+    await use(() => closeAccount(page));
   },
 
   /**

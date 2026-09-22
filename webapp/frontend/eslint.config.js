@@ -54,6 +54,15 @@ const vitestGlobals = {
 
 export default [
   {
+    // Global ignores. A failed journeys run (#726) leaves Playwright's HTML
+    // report and its traces under e2e/, and the report bundles a minified copy
+    // of Playwright's own trace viewer — thousands of `no-undef`s in a file
+    // nobody wrote. Both directories are gitignored, but flat config does not
+    // read .gitignore, so it has to be said here or `npm run lint` fails on the
+    // machine of whoever just had a red run.
+    ignores: ["e2e/playwright-report/**", "e2e/test-results/**"],
+  },
+  {
     files: ["src/**/*.{js,jsx}"],
     plugins: { "react-hooks": reactHooks },
     languageOptions: {

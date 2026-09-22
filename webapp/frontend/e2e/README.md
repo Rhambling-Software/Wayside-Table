@@ -162,7 +162,7 @@ somebody is:
 
 | key | who | role |
 |-----|-----|------|
-| `dana` | Dana Okafor (she/her) | GM of The Amberwake Accord, and the instance admin |
+| `dana` | Dana Whitlock (she/her) | GM of The Amberwake Accord, and the instance admin |
 | `priya` | Priya Raghunathan (she/her) | player, plays Ossian Vale |
 | `newcomer` | Wren Abiodun (they/them) | has never signed in — for journeys that need a stranger |
 
@@ -333,11 +333,36 @@ Rules, all of which have a reason:
 |---------|------|
 | `signInAs(who)` | the two-hop real sign-in, for a key from `identities.json` |
 | `axe(options?)` | scan this page, fail on a WCAG 2.2 AA violation |
+| `openAccount()` | open whatever carries "you" here, and return that region |
+| `closeAccount()` | shut it again (Escape) |
 | `botRequests(path?, since?)` | what the backend asked the bot to do |
 | `mail()` | what Mailpit has caught |
 
 Also exported: `expect`, `people`, `campaign`, `fiction`, `signOut(page)`, and
 the origins (`FAKEBOT_ORIGIN`, `FAKE_AI_ORIGIN`, `MAILPIT_ORIGIN`).
+
+### The shell has two shapes, so ask by meaning
+
+Lane 1 (#727) put `src/shell/AppFrame.jsx` around every signed-in page, and two
+of its pieces are **different controls** depending on the width:
+
+| | wide (`desktop`, `keyboard`) | phone |
+|---|---|---|
+| who you are | the identity disc — a button named **"Your account"** opening a `role="menu"` named "Account" | no disc; the account rows ride inside the Contents sheet |
+| where you can go | the Contents **rail**, a `nav` named "Contents" | a button named **"Contents"** opening that sheet |
+| what is waiting | a button named **"Notifications"** (`, N unread` when there are any) | the same |
+
+It switches on a container query at 640px, not on a media query and not on the
+project's name. `openAccount()` therefore chooses by what is *visible* and hands
+back the region, so a spec that wants Profile, Admin, the theme or Sign out asks
+for the row and lets the helper find the door. It opens with Enter, so the same
+call works in the `keyboard` project.
+
+One wrinkle worth knowing: the two shapes expose the same rows with different
+roles — the popover is a `menu`, so its rows are `menuitem`s; the sheet is a
+`nav`, so its rows are ordinary links and buttons. `j0-smoke.spec.js` has a
+three-role `accountRow()` helper for exactly this. Both spellings are
+defensible, so it is a fact to work with rather than a bug to file.
 
 ### The keyboard project is enforced, not requested
 
@@ -350,21 +375,43 @@ discipline. Use `press("Enter")`, `keyboard.press("Tab")`, and assertions on
 
 ### The accessibility baseline
 
-`a11y-baseline.js` lists what is already wrong, page by page, node by node, with
-the lane that removes it. Anything not on that list fails the run — including a
-new violation of the same rule on the same page, because a tolerated entry has
-to match its recorded nodes exactly.
+`a11y-baseline.js` lists what is already wrong, page by page, element by
+element, with who fixes it. Anything not on that list fails the run — including
+a new violation of the same rule on the same page, because a tolerated entry has
+to name every element the violation reports.
 
-It exists because the harness lands *before* the lanes that rebuild the pages it
-walks, and those pages have contrast failures in the old palette. Making the scan
-advisory would have made the gate decorative on the day it was introduced;
-re-colouring markup that lane 1 deletes would have been churn decided by eye.
+Entries come in two kinds and the difference is the point:
+
+- **`legacy`** — a page the redesign has not reached. Expected to fail; the lane
+  that rebuilds it deletes the markup.
+- **`bug`** — a defect in code already built to the bar. Printed as `BUG` on
+  every run so it cannot quietly become furniture. There are two right now, both
+  found by this harness on its first run against lane 1's shell, both in lane 0's
+  `Menu`: `aria-required-children` on the account menu's panel, and the person's
+  own name in it at **1.14:1** (`.menu` sets a paper background and no `color`,
+  so it inherits `--chrome-ink` from the app bar it hangs off). See the file for
+  the diagnosis and the one-line fix.
+
+A count-based ceiling was tried instead of the element list, because axe's
+selectors churn when an ancestor changes. It hid the 1.14:1 bug within one run —
+with the menu open the "New Campaign" button is covered and drops out of the
+scan, so the count stayed under its ceiling while a real defect took the free
+slot. The list is the gate; re-reading it when markup moves is the price.
+
+The baseline exists because the harness lands *before* the lanes that rebuild
+the pages it walks. Making the scan advisory would have made the gate decorative
+on the day it was introduced; re-colouring markup that lane 1 deletes would have
+been churn decided by eye.
 
 Removing an entry is the deliverable. To see how far a page still has to go:
 
 ```sh
 QB_E2E_STRICT_A11Y=1 make journeys ARGS="--grep J0"
 ```
+
+The failure message carries axe's own sentence for each element — the measured
+ratio, the missing child role — so a red run is diagnosable from the log without
+re-running the scan by hand.
 
 ---
 
