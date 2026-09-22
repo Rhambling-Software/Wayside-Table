@@ -67,13 +67,32 @@
   margin-bottom: var(--sp-4);
 }
 
-/* Small caps label used for section eyebrows and field names. */
+/* The eyebrow over a section or a field name — in sentence case.
+ *
+ * `kit.css` draws it as tracked capitals, and **the look retires that**:
+ * `prototype/shared/looks.css:153` says so in as many words ("Labels:
+ * sentence case everywhere; the kit's tracked capitals are retired") and
+ * `:154` sets `text-transform: none`, `letter-spacing: 0` and `--ink-soft`.
+ * `:root[data-look]` is on in every page of the prototype, so sentence case
+ * is what every drawing the owner has reviewed shows — this port took the
+ * kit's rule and the look's `--label-*` tokens but not the look's own three
+ * properties, and shipped the version the decision had retired (#728).
+ *
+ * `text-transform` and `letter-spacing` are inherited and the `font`
+ * shorthand does not reset either, so both are said here rather than left to
+ * the initial value: an ancestor that tracks its text must not reach in.
+ *
+ * `--ink-soft`, not `--ink-faint`: darker on paper in light and lighter in
+ * dark, so it is the higher contrast of the two in both (8.1:1 and 9.8:1
+ * against `--paper`, against 5.5:1 and 6.7:1 before). Inside the chrome it is
+ * neither — the rail sets `--chrome-soft` on its own labels
+ * (`Contents.css`), as `looks.css:167` does. */
 .label {
   font: var(--label-weight) var(--step--1) / 1.2 var(--sans);
   font-style: var(--label-style);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-soft);
 }
 .muted {
   color: var(--ink-soft);

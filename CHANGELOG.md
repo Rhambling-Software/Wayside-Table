@@ -56,6 +56,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[frontend] Section eyebrows are sentence case, as the look decided** (#728):
+  every small heading in the app — *On this server*, *An invitation*, *Campaign
+  analytics*, the Contents rail's groups, every field name in a definition list —
+  read as tracked capitals, AN INVITATION where the drawings read An invitation.
+  The prototype's look retires the kit's capitals in as many words, and it is on in
+  every page of it, so sentence case is what every mockup reviewed and signed off
+  actually shows; the design system's port took the kit's rule and the look's
+  tokens but not the look's own three properties. It also reads better: the colour
+  that comes with sentence case is the higher-contrast of the two, 8.1:1 in light
+  and 9.8:1 in dark against the page, where the retired one was 5.5:1 and 6.7:1.
 - **[frontend] The design system's base no longer depends on the bundler for its
   place in the cascade** (#728). Half of what a component's stylesheet claims, it
   claims at the *same specificity* as `src/ui/base.css`: the base scopes the type to
