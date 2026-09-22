@@ -12,6 +12,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] What the public pages read** (#728, lane 2): the front door, the privacy page
+  and the licences page are about the **server**, and until now nothing said anything about
+  a server without a session. Two public endpoints do. `GET /public/site` — who runs this
+  instance, how to reach them, their own line about it, and the three numbers D62 settled
+  (campaigns running, sessions played, running since), which About this server can turn off.
+  `GET /public/policies` — the administrator's own words, the notices address, and **the
+  retention settings read live rather than repeated**, so the privacy page cannot drift from
+  the thing it describes on the day that thing changes. The numbers are aggregates, counted
+  at most once a minute, and nothing public names a campaign or a person (D64). An
+  invitation now also says which game a table plays and, where it records its sessions, says
+  so **before** anyone joins rather than after (`IS-196`).
+
 - **[frontend] Home, New campaign, Join and the put-away fold** (#727, lane 1):
   `/dashboard` is **Home** now — the first page of the redesign built out of the
   component library, and the end of `Dashboard.jsx` and `NeedsYou.jsx`. The address is
@@ -382,6 +394,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+
+- **[webapp] Signing in comes back to where you were** (#728, lane 2): `?next=` only ever
+  honoured two shapes — the Discord linking round trip, and an invite link — so a session
+  that ran out mid-page sent you to Home afterwards, whatever you had been reading. It
+  accepts any same-origin path now, and refuses everything else by rule rather than by
+  allowlist: a protocol-relative `//` or `/\`, a backslash anywhere, any control character,
+  a scheme or an authority, and a `..` segment. That last one cannot actually leave the
+  origin — but what makes that true is dot-segment removal performed by the *browser*, not
+  by us, and a path that says `/join/…` and lands on `/admin` is lying about where it goes.
+
+- **[webapp] The two Discord link pages are in the redesign's clothes** (#728, lane 2,
+  `EX-047`/`EX-048`): the expired-link and already-linked-elsewhere pages that a bot DM
+  opens are drawn with the design system's tokens, in light and dark, and say the plain
+  thing. They stay a second, standalone implementation on purpose — the backend renders
+  them, outside the app, and sharing a component with the app would mean shipping the app
+  to draw two sentences.
 
 - **[frontend] The bell listed nothing while counting everything** (#727, found by the
   journeys). The badge is the server's own unread count, and the panel drops a

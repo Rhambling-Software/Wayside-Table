@@ -5,6 +5,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from sqlalchemy import delete as sa_delete
+
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.campaign import Campaign
@@ -16,6 +18,14 @@ from app.models.session import (
 )
 from app.models.user import User
 from app.tasks.reminder_tasks import _cleanup_trashed_audio_async
+
+
+async def _cleanup(session_id, campaign_id, user_id):
+    async with AsyncSessionLocal() as db:
+        await db.execute(sa_delete(Session).where(Session.id == session_id))
+        await db.execute(sa_delete(Campaign).where(Campaign.id == campaign_id))
+        await db.execute(sa_delete(User).where(User.id == user_id))
+        await db.commit()
 
 
 async def test_cleanup_trashed_audio_quarantines_invalid_paths():
@@ -53,6 +63,8 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths():
         db.add(session)
         await db.commit()
         session_id = session.id
+        campaign_id = campaign.id
+        user_id = gm_user.id
 
     try:
         await _cleanup_trashed_audio_async()
@@ -69,3 +81,11 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths():
         assert invalid_path.exists()
     finally:
         shutil.rmtree(invalid_root, ignore_errors=True)
+        # This test commits for real (the task under test opens its own
+        # task_session(), which cannot see the per-test rolled-back `db`
+        # fixture — same reasoning as test_retention.py) — so unlike the rest
+        # of the suite, cleanup here has to be explicit or the campaign and
+        # its completed session outlive the test and inflate every later
+        # test's unfiltered counts (#728 caught this: the row was silently
+        # counted by GET /public/site's campaigns_running/sessions_played).
+        await _cleanup(session_id, campaign_id, user_id)
