@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Choices } from "./index.jsx";
+import { Check, Choices } from "./index.jsx";
 
 const START = [
   { value: "blank", title: "Start from nothing", description: "A name, a game, and you are in." },
@@ -19,6 +19,11 @@ const START = [
     description: "A campaign exported from this or another Quest Board.",
   },
 ];
+
+function LiveCheck({ hint }) {
+  const [on, setOn] = useState(false);
+  return <Check label="I have kept a copy somewhere safe" hint={hint} checked={on} onChange={setOn} />;
+}
 
 function Live({ side, options, legend }) {
   const [value, setValue] = useState(options[0].value);
@@ -64,6 +69,17 @@ export default {
             },
           ]}
         />
+      ),
+    },
+    {
+      name: "Check",
+      note: "PUB-8's one acknowledgement, on its own.",
+      render: () => <LiveCheck />,
+    },
+    {
+      name: "Check, with its consequence",
+      render: () => (
+        <LiveCheck hint="Not in the backup itself: a backup restored without the key cannot be read." />
       ),
     },
   ],

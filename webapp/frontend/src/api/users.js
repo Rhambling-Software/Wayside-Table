@@ -71,6 +71,18 @@ export const regenerateBotApiKey = () =>
 export const pingBot = () =>
   request("/api/admin/settings/bot/ping");
 
+/**
+ * Which encrypted settings are readable at rest (#428, #430).
+ *
+ * `{ encrypted, plaintext, undecryptable, needs_attention }` — three lists of
+ * setting keys and a flag. Read-only: it never re-encrypts, so asking cannot
+ * change anything. It is how the setup wizard's key step confirms that the
+ * `SECRET_KEY` this server is running with can still read what was stored
+ * under it, without ever showing the key itself.
+ */
+export const fetchSecretsHealth = () =>
+  request("/api/admin/settings/secrets-health");
+
 export const sendTestNotify = (guildId, channelId) =>
   request("/api/admin/settings/bot/test-notify", {
     method: "POST",

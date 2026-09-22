@@ -1,0 +1,171 @@
+/*
+ * Setting up a new server (PUB-8), ported from the drawing's own stylesheet —
+ * lane1c.html lines 146-158 for the step strip, the skipped list and the key
+ * block, shared/shell.css 705-709 for the retention rows — with its class
+ * names, the way `PublicPage.css` ports the frame's.
+ *
+ * Only what the drawing has that the kit has not. The forms, the buttons, the
+ * banners and the segmented controls are the kit's, and nothing here restates
+ * one of them.
+ */
+
+/* ── The step strip ───────────────────────────────────────────────────────── */
+
+.wiz {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+}
+/* The drawing draws a still, so its strip is seven inert pills. In the product
+   it is also the way back to a step you have already walked, so the pill is a
+   real link — which is what the padding below moves onto, and why the height
+   is `.btn--sm`'s rather than the drawing's. The kit's small controls keep a
+   44 px target through their margin box on a touch screen; a strip that did
+   that on every screen would be seven tall buttons across the top of every
+   step, which is not what PUB-8 draws. */
+.wiz a {
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  color: var(--ink-faint);
+  /* The frame underlines every anchor in prose, because there a link is
+     distinguished from the words beside it by colour alone (`PublicPage.css`).
+     A pill is not in prose: it has a border, a background and a shape, so the
+     underline is only noise. Said at more specificity than the frame's rule,
+     which is the only reason this is written as `.pub .wiz a`. */
+  text-decoration: none;
+}
+.pub .wiz a {
+  text-decoration: none;
+}
+@media (pointer: coarse) {
+  .wiz a {
+    min-height: var(--touch);
+  }
+}
+.wiz a:hover {
+  border-color: var(--rule-strong);
+}
+.wiz .is-on a {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.wiz .is-done a {
+  color: var(--ink-soft);
+}
+/* The tick and the turned arrow are decoration: the state is in the link's
+   `aria-label` (see `Strip`), because Chromium folds generated content into
+   the accessible name and jsdom does not. */
+.wiz .is-done a::before {
+  content: "\2713\00a0";
+  color: var(--good);
+}
+.wiz .is-skip a {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.wiz .is-skip a::before {
+  content: "\21B7\00a0";
+}
+
+/* ── What is still waiting, on Ready ──────────────────────────────────────── */
+
+.skipped {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+  /* The frame gives every `ul` in prose a disc and an indent; this is
+     furniture, and turns both off at its own specificity the way the front
+     door's `.gets` does. */
+  font-size: var(--step--1);
+}
+.qb .pub ul.skipped {
+  list-style: none;
+  padding-left: 0;
+}
+.skipped li {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--warn);
+  border-radius: var(--r-2);
+  background: var(--warn-soft);
+  font-size: var(--step--1);
+}
+.skipped li > span {
+  flex: 1 1 14rem;
+}
+
+/* ── The bot's key, shown once ────────────────────────────────────────────── */
+
+.keyshow {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--warn);
+  border-radius: var(--r-2);
+  background: var(--warn-soft);
+}
+.keyshow code {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+  font: var(--step--1) / 1.5 var(--mono);
+}
+
+/* ── What is kept: one block per kind of record ───────────────────────────── */
+
+.ret {
+  padding: var(--sp-4) 0;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: var(--sp-2);
+}
+.ret:first-of-type {
+  border-top: 0;
+  padding-top: var(--sp-2);
+}
+.ret__h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.ret__h b {
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.ret__h .faint {
+  font-size: var(--step--1);
+}
+/* The span a "Keep for" number sits in, so it does not stretch to the card. */
+.ret .form__row {
+  max-width: 12rem;
+}
+
+/* ── The line a slow button answers with ──────────────────────────────────── */
+
+.said {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: flex-start;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.said .qi {
+  flex: none;
+  margin-top: 0.1rem;
+}

@@ -284,11 +284,36 @@ export const saveBackupConfig = (data) =>
     body: JSON.stringify(data),
   });
 
-export const fetchBackupLogs = () =>
-  request("/api/admin/backup/logs");
+// `options` so a caller polling for a run that has just been queued can pass
+// `{ cache: false }` — the shared client caches a GET for 15 s, which is most
+// of the window a backup takes to appear.
+export const fetchBackupLogs = (options = {}) =>
+  request("/api/admin/backup/logs", options);
 
 export const triggerBackup = () =>
   request("/api/admin/backup/run", { method: "POST" });
+
+/**
+ * Read the newest successful backup back with `pg_restore --list` (#728,
+ * `IS-252`), or a named one with `logId`.
+ *
+ * **It reads the archive; it does not restore it** — a recorded departure from
+ * PUB-8's drawing, which says "check it restores". A restore rehearsal from a
+ * web request is a much larger and riskier thing than reading a table of
+ * contents, so the wording everywhere above this call says "read it back" and
+ * claims no more.
+ *
+ * `{ verified: false }` always carries one sentence in `detail`, and a backup
+ * that has been shipped off-host is one of them: its local path is not
+ * recoverable from `backup_logs.destination` once rclone has redacted it
+ * (#414), so the answer is an honest "no local copy was found to read back"
+ * rather than a guess. That is #753, and the page says so rather than hiding it.
+ */
+export const verifyBackup = (logId = null) =>
+  request("/api/admin/backup/verify", {
+    method: "POST",
+    body: JSON.stringify(logId ? { log_id: logId } : {}),
+  });
 
 // ── Admin lore pipeline ───────────────────────────────────────────────────────
 

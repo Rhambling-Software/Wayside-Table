@@ -37,6 +37,9 @@ import {
   updateRetentionPolicy,
 } from "../api/sessions.js";
 import { fetchAiCapabilities, fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
+import { fetchSetupState } from "../api/setup.js";
+import { namesOf, setupStep } from "../firstRun.js";
+import { Banner, Button } from "../ui/index.js";
 import { CONTENT_PACKS, HOME } from "../vocabulary.js";
 
 function fmt(iso) {
@@ -1534,6 +1537,60 @@ function RecordingsSection() {
 }
 
 
+// ── What setting up this server left out (`IS-258`, D70) ──────────────────────
+//
+// The last still of PUB-8: the steps somebody skipped, where an administrator
+// would look for them. D70 settled that an unfinished setup **reminds and
+// never blocks**, so this is a banner and a way back to the step — not a gate,
+// not a modal, and nothing that has to be dismissed.
+//
+// This is deliberately the smallest honest thing. Admin is lane 9's page and
+// is not being rebuilt here, so the banner is the kit's (inside a `.qb`, which
+// this page's Tailwind markup is not) and sits above the tabs, where it is
+// read once rather than hiding inside one of ten.
+//
+// **Only after setup has been finished.** Every instance that predates the
+// wizard has an untouched setup state, and drawing "this server is not
+// finished, all six are waiting" on the Admin page of a server that has been
+// running for a year is exactly the nag D70 rules out. `completed_at` is what
+// says somebody went through it and left these out on purpose.
+
+function SetupWaiting({ onGo }) {
+  const [state, setState] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchSetupState()
+      .then((s) => alive && setState(s))
+      // An older backend without the endpoint. Nothing to report: this banner
+      // is about something that was skipped, and nothing was.
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!state?.completed_at) return null;
+  const skipped = (state.skipped ?? []).filter((id) => setupStep(id));
+  if (skipped.length === 0) return null;
+
+  return (
+    <div className="qb mb-6">
+      <Banner
+        kind="warn"
+        title="This server is not finished"
+        actions={
+          <Button size="sm" href="/setup" onClick={onGo}>
+            Finish setting up
+          </Button>
+        }
+      >
+        Skipped when this server was set up: {namesOf(skipped)}.
+      </Banner>
+    </div>
+  );
+}
+
 // ── Backup section ─────────────────────────────────────────────────────────────
 
 const BACKUP_STATUS_LABELS = {
@@ -2274,6 +2331,17 @@ export default function Admin() {
       </header>
 
       <main className="mx-auto max-w-4xl px-6 py-8">
+        {/* What setting this server up left out (`IS-258`). Above the tabs,
+            because it is about the server rather than about one of them. */}
+        <SetupWaiting
+          onGo={(e) => {
+            if (e.defaultPrevented) return;
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            navigate("/setup");
+          }}
+        />
+
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
           {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Wiki pipeline"], ["packs", CONTENT_PACKS], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (

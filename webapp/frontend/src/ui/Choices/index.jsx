@@ -16,6 +16,7 @@
  *   side     lay them out side by side where there is room (the kit's grid)
  */
 
+import { useId } from "react";
 import { cx } from "../cx.js";
 import "./Choices.css";
 
@@ -41,5 +42,41 @@ export function Choices({ legend, name, options = [], value, onChange, side = fa
         ))}
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * Check — one of the same rows on its own, for the single thing somebody has
+ * to say yes to before moving on (PUB-8's "I have kept a copy somewhere safe").
+ *
+ * A checkbox rather than a radio: it is one acknowledgement, not one of a set,
+ * and a radio that cannot be unticked is the wrong control for something a
+ * person may want to take back. It lives in this folder because it is this
+ * stylesheet's row — a second copy of `.choice` elsewhere is how a kit stops
+ * being one.
+ *
+ *   label   what is being agreed to
+ *   hint    the consequence, read when focus lands (aria-describedby)
+ */
+export function Check({ label, hint, checked = false, onChange, className, ...rest }) {
+  const auto = useId();
+  return (
+    <label className={cx("choice", checked && "choice--on", className)}>
+      <input
+        type="checkbox"
+        checked={checked}
+        aria-describedby={hint ? `${auto}h` : undefined}
+        onChange={(e) => onChange?.(e.target.checked)}
+        {...rest}
+      />
+      <span className="choice__body">
+        <span className="choice__t">{label}</span>
+        {hint && (
+          <span className="choice__d" id={`${auto}h`}>
+            {hint}
+          </span>
+        )}
+      </span>
+    </label>
   );
 }
