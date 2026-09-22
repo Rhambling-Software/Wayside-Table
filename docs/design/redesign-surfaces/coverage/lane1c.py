@@ -93,6 +93,7 @@ A = {
   'PUB-10': {'IS-293': (D, 'Accessibility')},
   'PUB-11': {
     'IS-384': (D, 'The front door: Play the game. Keep the story.; How a night runs; What you get; This server; On a phone'),
+    'IS-438': (D, 'This server: the administrator’s own line, drawn in the sentence and absent from it (#728 build)'),
     'IS-385': (D, 'On this server: 2 campaigns running, 45 sessions played, running since; The numbers turned off; A new server'),
     'IS-386': (D, 'Sign in, from the bar and the hero'), 'IS-388': (D, 'run by Dana, write to; not said how to reach them yet'),
   },
