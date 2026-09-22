@@ -507,7 +507,9 @@ jobs:
       # videos and screenshots of a browser driving the app.
       - name: Upload traces, videos and screenshots
         if: failure()
-        uses: https://data.forgejo.org/actions/upload-artifact@v4
+        # v3, not v4: upload-artifact@v4 needs GitHub's artifact service and fails on
+        # Forgejo with "not currently supported on GHES".
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
           name: journeys-test-results
           path: webapp/frontend/e2e/test-results
@@ -516,7 +518,9 @@ jobs:
 
       - name: Upload the Playwright report
         if: failure()
-        uses: https://data.forgejo.org/actions/upload-artifact@v4
+        # v3, not v4: upload-artifact@v4 needs GitHub's artifact service and fails on
+        # Forgejo with "not currently supported on GHES".
+        uses: https://data.forgejo.org/actions/upload-artifact@v3
         with:
           name: journeys-report
           path: webapp/frontend/e2e/playwright-report

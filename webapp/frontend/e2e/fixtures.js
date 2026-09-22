@@ -104,7 +104,12 @@ export async function openAccount(page) {
     await disc.press("Enter");
     const menu = page.getByRole("menu", { name: "Account" });
     await expect(menu).toBeVisible();
-    return menu;
+    // The popover is two things: the identity block (a heading, not something
+    // to choose, so it sits outside the menu role since #745) and the
+    // `role="menu"` panel of rows. "You" is the box that holds both, which is
+    // the menu's parent; the name and pronouns are in the head, the rows in
+    // the panel.
+    return menu.locator("..");
   }
   const contents = page.getByRole("button", { name: "Contents" });
   await expect(
