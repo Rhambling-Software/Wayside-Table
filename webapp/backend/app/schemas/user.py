@@ -19,8 +19,13 @@ class UserResponse(BaseModel):
     effective_display_name: str
     email: str | None = None
     avatar_url: str | None = None
+    # How this person is referred to, shown wherever they are named (#653).
+    pronouns: str | None = None
     timezone: str | None = None
     is_admin: bool = False
+    # Kept for the old Profile page. It is now the ``(sessions, email)`` cell of
+    # the notification grid seen through its old name — ``PATCH /api/me`` writes
+    # both, so the two can never disagree (#655). It goes when that page does.
     recap_email_opt_in: bool = False
     calendar_invite_opt_in: bool = False
     last_login_at: datetime | None = None
@@ -33,6 +38,9 @@ class UserUpdate(BaseModel):
     """PATCH /api/me — all fields optional."""
 
     display_name_override: str | None = Field(default=None, max_length=100)
+    # 40 is the database's CHECK, not a guess: pronouns are rendered inline
+    # beside a name, and the column refuses anything longer.
+    pronouns: str | None = Field(default=None, max_length=40)
     timezone: str | None = Field(default=None, max_length=100)
     recap_email_opt_in: bool | None = None
     calendar_invite_opt_in: bool | None = None

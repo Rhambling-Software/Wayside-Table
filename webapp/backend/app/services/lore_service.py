@@ -1017,6 +1017,29 @@ async def create_bot_lore_proposals(
     await db.commit()
     for e in entries:
         await db.refresh(e)
+
+    # One row per batch, not per proposal (#655). Twelve suggestions from one
+    # session are one thing to go and do, and the sentence counts them —
+    # ``render`` recounts the still-pending ones at read time, so a GM who has
+    # approved half sees the half that is left rather than the number that
+    # arrived. The subject is the session for that reason: it is what the
+    # count is *of*, and it is what the delete above is scoped by.
+    #
+    # Both paths into proposals come through here (the bot's own upload and
+    # ``generate_session_lore_proposals``), so this is the single hook.
+    if entries:
+        from app.models.notification import NotificationKind
+        from app.services import notification_service
+
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.wiki_suggestions,
+            campaign_id=campaign_id,
+            subject_type="session",
+            subject_id=session_id,
+            gm_only=True,
+        )
+        await db.commit()
     return entries
 
 

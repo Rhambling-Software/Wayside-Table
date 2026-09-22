@@ -102,3 +102,12 @@ from app.models.reference_entry import (
 from app.models.campaign_ownership_offer import (
     CampaignOwnershipOffer as CampaignOwnershipOffer,
 )  # noqa: F401
+from app.models.notification import (
+    CampaignMute as CampaignMute,
+    Notification as Notification,
+    NotificationCategory as NotificationCategory,
+    NotificationChannel as NotificationChannel,
+    NotificationDelivery as NotificationDelivery,
+    NotificationKind as NotificationKind,
+    NotificationSetting as NotificationSetting,
+)  # noqa: F401

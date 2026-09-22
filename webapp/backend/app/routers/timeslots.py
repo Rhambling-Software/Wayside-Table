@@ -29,13 +29,37 @@ router = APIRouter()
 
 
 async def _announce_slate_change(db: AsyncSession, session: Session) -> None:
-    """Tell the bot the slate moved, so the Discord poll can catch up (#371).
+    """Tell the table the slate moved (#371, #655).
+
+    Two announcements, and only the first of them is about Discord. The in-app
+    row goes to the members who have **not** voted yet: somebody who already
+    voted is told nothing by "a vote opened", and somebody who has not is being
+    told the options they were going to look at have changed. People who have
+    voted keep their votes; #371's whole point was not throwing them away.
 
     Best-effort and never raised: the slot change itself is committed, and a
     Redis hiccup must not turn a successful edit into a 500. A campaign with no
-    guild has no poll to update, so it is skipped rather than published into
-    nothing.
+    guild has no poll to update, so that half is skipped rather than published
+    into nothing — but the in-app row is written either way, which is the gap
+    it exists to close.
     """
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.vote_opened,
+        campaign_id=session.campaign_id,
+        subject_type="session",
+        subject_id=session.id,
+        recipients=await notification_service.members_yet_to_vote(
+            db, session.id, session.campaign_id
+        ),
+    )
+    # The slot change is already committed by the service above, so this is a
+    # transaction of its own rather than a rider on one.
+    await db.commit()
+
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign is None or not campaign.guild_id:
         return

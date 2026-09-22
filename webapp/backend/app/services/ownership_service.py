@@ -72,6 +72,37 @@ async def _resolve(
     offer.outcome = outcome
     await db.flush()
 
+    # Every ending of an offer reaches here — accepted, declined, cancelled and
+    # the lazy expiry — so this is the one place the owner has to be told
+    # (#655). The recipient is ``from_user_id``, the person who made the offer,
+    # not ``campaign.owner_id``: by the time an *accepted* offer resolves, the
+    # campaign already belongs to somebody else, and it is the previous owner
+    # who is waiting to hear.
+    #
+    # The actor is derived from the outcome rather than threaded through three
+    # call sites: accepting and declining are the recipient's doing, and
+    # cancelling is the owner's, which is what keeps an owner from being told
+    # about the withdrawal they just made. An expiry has no actor, which is
+    # exactly right — nobody did it.
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    actor_id = None
+    if outcome in ("accepted", "declined"):
+        actor_id = offer.to_user_id
+    elif outcome == "cancelled":
+        actor_id = offer.from_user_id
+
+    await notification_service.notify(
+        db,
+        kind=NotificationKind.ownership_answered,
+        subject_type="ownership_offer",
+        subject_id=offer.id,
+        recipients=[offer.from_user_id],
+        campaign_id=offer.campaign_id,
+        actor_id=actor_id,
+    )
+
 
 async def _expire_if_due(db: AsyncSession, offer: CampaignOwnershipOffer) -> bool:
     """Resolve *offer* as expired if its time is up. Returns whether it did."""
@@ -172,6 +203,22 @@ async def create_offer(
             "An ownership offer is already pending. Cancel it before making another.",
             status_code=409,
         )
+
+    # Addressed to one person, so it does not go through the campaign's
+    # audience: being offered a campaign is not news for the rest of the table
+    # until somebody accepts (#655).
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    await notification_service.notify(
+        db,
+        kind=NotificationKind.ownership_offer,
+        subject_type="ownership_offer",
+        subject_id=offer.id,
+        recipients=[to_user_id],
+        campaign_id=campaign.id,
+        actor_id=owner.id,
+    )
     return offer
 
 

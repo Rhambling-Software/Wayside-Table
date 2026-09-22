@@ -12,6 +12,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[backend] Notifications, campaign search and the live endpoint** (#727, #655, lane 1):
+  Quest Board could already tell people things, but only through Discord — every bot
+  message returns early without a guild, so a table that never connected one heard
+  nothing at all. There is now a record of what happened, per person: a `notifications`
+  store, `/api/me/notifications` with an unread count the shell can poll, mark-read and
+  mark-all-read, and a settings grid of four categories against the channels this
+  instance can actually use, with a per-campaign mute that keeps the history and stops
+  the noise. Twelve kinds are defined and ten of them fire today — a session scheduled,
+  confirmed or cancelled, a vote opened or its slate changed, a transcript to review, a
+  recap ready, wiki suggestions waiting, somebody joining, and an ownership offer made
+  or answered. **Nobody's current email changes**: the one per-user email opt-in Quest
+  Board had is carried over as the `(sessions, email)` cell of the grid, the recap email
+  reads that cell through one helper, and the migration writes an explicit row for
+  everyone who had opted in. Email is off by default everywhere else, Discord DMs are
+  listed but not delivered yet, and an email is only ever a short line and a link —
+  never a summary, a transcript or a suggestion.
+  The sentence a person reads is built **at read time with their own permissions**, so a
+  notification about a campaign they have since left reads "No longer available" rather
+  than leaking the title it had. Also: `GET /api/campaigns/{id}/search-all`, one search
+  box over sessions, the people at the table and their characters, the wiki and the
+  loaded rules, each queried through the same permissions its own page uses, with
+  transcripts opt-in and GM-only; `GET /api/campaigns/{id}/live`, what is being played
+  and whether the bot is recording — `recording`, `stale` when the bot stopped saying so
+  mid-recording, or `none` — read from cache so it is cheap to poll; `users.pronouns` on
+  `GET`/`PATCH /api/me` (#653); and `GET /api/meta` for the footer.
 - **[frontend] The new shell around every page** (#727, lane 1): `src/shell/AppFrame.jsx`
   replaces `App.jsx`'s `AppLayout`, so every signed-in route — `/dashboard`, a campaign, a
   session, `/profile`, `/admin` — now renders inside the redesign's frame: the app bar with
@@ -25,7 +50,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `.qb`, which the frame puts on each chrome piece and never on the element a page renders in
   (`AppShell` dropped the class for the same reason). Everything the frame asks the server for
   is optional — the campaign list, the attention count, `/api/me/notifications`,
-  `/api/campaigns/{id}/live`, `/api/campaigns/{id}/search` and `/api/meta`, the last four
+  `/api/campaigns/{id}/live`, `/api/campaigns/{id}/search-all` and `/api/meta`, the last four
   landing in their own PR — so a failure means that piece is not drawn rather than a banner on
   every screen. The theme is three choices now (`light`/`dark`/**`auto`**, which follows the
   OS live), and **the redesign's vocabulary lands** (brief §5): "Dashboard" is **Home**,

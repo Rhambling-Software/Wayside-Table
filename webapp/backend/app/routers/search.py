@@ -1,0 +1,431 @@
+"""One search box over a whole campaign — ``GET /api/campaigns/{id}/search`` (SH-9, #667).
+
+Four sources, one shape. Sessions, the people at the table and their
+characters, the wiki, and the rules the campaign has loaded all answer the same
+question — "where have I seen this?" — and a person asking it does not know
+which of the four holds the answer.
+
+**Permissions are the search, not a filter on it.** Every source is queried
+through the same code that serves its own page: the wiki through
+``lore_service.list_lore_entries`` with the caller's ``include_gm_private_search``,
+the rules through ``reference.search_service`` with the caller as ``user``. A
+search that reimplemented those rules would be the place they drift, and the
+direction they drift is always "a player sees a GM's note".
+
+**Matching is ``ILIKE``.** Deliberately simple for this PR: Postgres full-text
+is a later improvement, and the sessions table already carries tsvector columns
+for it. A campaign's wiki is hundreds of rows, not millions, and the honest
+version of "we match substrings" is easier to reason about than a half-tuned
+ranking.
+
+**Transcripts are opt-in and GM-only** (``transcripts=1``). A transcript is the
+one place at the table where somebody says something they did not write down on
+purpose, so it is never searched unless asked for, and never by a player.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import require_campaign_member
+from app.database import get_db
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
+from app.models.game_system import GameSystem
+from app.models.lore_entry import LoreEntryAlias
+from app.models.session import Session
+from app.models.transcript_segment import TranscriptSegment
+from app.models.user import User
+from app.services import lore_service
+
+router = APIRouter()
+
+SearchKind = Literal["session", "person", "wiki", "rule"]
+
+#: The order results are grouped in, and the order the kinds are searched.
+KIND_ORDER: tuple[str, ...] = ("session", "person", "wiki", "rule")
+
+#: Per kind, in the returned list. The counts in ``by_kind`` are the true ones —
+#: a person who searched "dragon" wants to know there are forty sessions before
+#: they decide to open the sessions page, and a truncated count would tell them
+#: there are ten.
+PER_KIND_CAP = 10
+
+MIN_QUERY = 2
+EXCERPT_RADIUS = 48
+
+
+class SearchItem(BaseModel):
+    """One hit, whatever it was found in."""
+
+    id: uuid.UUID
+    kind: SearchKind
+    title: str
+    line: str
+    # A client-side route. Null for a rules entry: the app has no page for one
+    # — the prototype opens it in place — so there is nothing honest to point
+    # at yet.
+    href: str | None = None
+    # This hit is only visible because the caller is a GM.
+    gm: bool = False
+    # This hit came out of a transcript — something somebody said, not wrote.
+    spoken: bool = False
+
+
+class SearchResponse(BaseModel):
+    q: str
+    items: list[SearchItem] = Field(default_factory=list)
+    total: int = 0
+    by_kind: dict[str, int] = Field(default_factory=dict)
+
+
+# ── Text helpers ──────────────────────────────────────────────────────────────
+
+
+def _excerpt(text: str | None, needle: str) -> str:
+    """The first matching phrase, with a little either side.
+
+    Trimmed at whitespace so a hit never starts mid-word, which reads as a
+    typo rather than an excerpt.
+    """
+    if not text:
+        return ""
+    lowered = text.casefold()
+    at = lowered.find(needle.casefold())
+    if at < 0:
+        return text[: EXCERPT_RADIUS * 2].strip()
+    start = max(0, at - EXCERPT_RADIUS)
+    end = min(len(text), at + len(needle) + EXCERPT_RADIUS)
+    fragment = text[start:end].strip()
+    if start > 0:
+        fragment = fragment.split(" ", 1)[-1] if " " in fragment else fragment
+        fragment = "…" + fragment
+    if end < len(text):
+        fragment = fragment.rsplit(" ", 1)[0] if " " in fragment else fragment
+        fragment = fragment + "…"
+    return " ".join(fragment.split())
+
+
+def _matches(needle: str, *parts: str | None) -> bool:
+    folded = needle.casefold()
+    return any(folded in (part or "").casefold() for part in parts)
+
+
+def _session_date(session: Session) -> str:
+    when = session.confirmed_time
+    if when is None:
+        return "No date yet"
+    return when.date().isoformat()
+
+
+def _timestamp(seconds: float) -> str:
+    total = int(seconds)
+    minutes, secs = divmod(total, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
+def _join(*parts: str | None) -> str:
+    return " · ".join(part for part in parts if part)
+
+
+# ── The sources ───────────────────────────────────────────────────────────────
+
+
+async def _sessions(
+    db: AsyncSession, campaign_id: uuid.UUID, q: str
+) -> list[SearchItem]:
+    like = f"%{q}%"
+    rows = await db.execute(
+        select(Session)
+        .where(
+            Session.campaign_id == campaign_id,
+            or_(Session.title.ilike(like), Session.summary.ilike(like)),
+        )
+        .order_by(Session.confirmed_time.desc().nullslast(), Session.created_at.desc())
+    )
+    items: list[SearchItem] = []
+    for session in rows.scalars().all():
+        phrase = (
+            _excerpt(session.title, q)
+            if _matches(q, session.title)
+            else _excerpt(session.summary, q)
+        )
+        items.append(
+            SearchItem(
+                id=session.id,
+                kind="session",
+                title=session.title or "Untitled session",
+                line=_join(_session_date(session), phrase),
+                href=f"/sessions/{session.id}",
+            )
+        )
+    return items
+
+
+async def _spoken(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[SearchItem]:
+    """Transcript hits. GM-only, and only when asked for."""
+    like = f"%{q}%"
+    rows = await db.execute(
+        select(TranscriptSegment, Session)
+        .join(Session, Session.id == TranscriptSegment.session_id)
+        .where(Session.campaign_id == campaign_id, TranscriptSegment.text.ilike(like))
+        .order_by(Session.confirmed_time.desc().nullslast(), TranscriptSegment.seq)
+    )
+    items: list[SearchItem] = []
+    for segment, session in rows.all():
+        items.append(
+            SearchItem(
+                id=session.id,
+                kind="session",
+                title=session.title or "Untitled session",
+                line=_join(
+                    _excerpt(segment.text, q),
+                    segment.speaker_label,
+                    _timestamp(segment.start_seconds),
+                ),
+                href=f"/sessions/{session.id}#t={int(segment.start_seconds)}",
+                gm=True,
+                spoken=True,
+            )
+        )
+    return items
+
+
+async def _people(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[SearchItem]:
+    """Members and their characters, matched on any name either goes by."""
+    rows = await db.execute(
+        select(CampaignMember, User)
+        .join(User, User.id == CampaignMember.user_id)
+        .where(CampaignMember.campaign_id == campaign_id)
+        .order_by(User.display_name)
+    )
+    members = rows.all()
+
+    entry_ids = {
+        character.lore_entry_id
+        for member, _user in members
+        for character in member.characters
+        if character.lore_entry_id
+    }
+    aliases: dict[uuid.UUID, list[str]] = {}
+    if entry_ids:
+        alias_rows = await db.execute(
+            select(LoreEntryAlias.lore_entry_id, LoreEntryAlias.alias).where(
+                LoreEntryAlias.lore_entry_id.in_(entry_ids)
+            )
+        )
+        for entry_id, alias in alias_rows:
+            aliases.setdefault(entry_id, []).append(alias)
+
+    items: list[SearchItem] = []
+    for member, user in members:
+        person_name = user.effective_display_name
+        matched_character: CampaignCharacter | None = None
+        hit = _matches(q, person_name, user.pronouns)
+        for character in member.characters:
+            heard = " ".join(character.heard_as or [])
+            known = " ".join(aliases.get(character.lore_entry_id, []))
+            if _matches(q, character.name, heard, known):
+                matched_character = character
+                hit = True
+                break
+        if not hit:
+            continue
+        character = matched_character or next(
+            (c for c in member.characters if c.is_active), None
+        )
+        if character is not None:
+            title = matched_character.name if matched_character else person_name
+            line = _join(character.name, character.pronouns, f"played by {person_name}")
+            href = (
+                f"/campaigns/{campaign_id}/wiki/{character.lore_entry_id}"
+                if character.lore_entry_id
+                else f"/campaigns/{campaign_id}"
+            )
+        else:
+            title = person_name
+            line = _join(
+                user.pronouns,
+                "GM" if member.role == MemberRole.gm else "Player",
+            )
+            href = f"/campaigns/{campaign_id}"
+        items.append(
+            SearchItem(id=user.id, kind="person", title=title, line=line, href=href)
+        )
+    return items
+
+
+async def _wiki(
+    db: AsyncSession, campaign_id: uuid.UUID, q: str, user: User, is_gm: bool
+) -> list[SearchItem]:
+    """The wiki, searched through the same helper its own page uses."""
+    entries = await lore_service.list_lore_entries(
+        db,
+        campaign_id,
+        search=q,
+        viewer_user_id=user.id,
+        include_gm_private_search=is_gm,
+    )
+    items: list[SearchItem] = []
+    for entry in entries:
+        alias_text = " ".join(alias.alias for alias in entry.aliases)
+        public_hit = _matches(q, entry.title, entry.body, alias_text)
+        phrase = (
+            _excerpt(entry.title, q)
+            if _matches(q, entry.title)
+            else _excerpt(entry.body, q)
+        )
+        items.append(
+            SearchItem(
+                id=entry.id,
+                kind="wiki",
+                title=entry.title,
+                line=_join(entry.entry_type.value.replace("_", " "), phrase),
+                href=f"/campaigns/{campaign_id}/wiki/{entry.id}",
+                # The entry is visible to everyone; this *hit* is not, because
+                # the words matched sit in material only a GM can read.
+                gm=is_gm and not public_hit,
+            )
+        )
+    return items
+
+
+async def _rules(
+    db: AsyncSession, campaign: Campaign, q: str, user: User
+) -> list[SearchItem]:
+    """Content-pack entries the campaign has loaded, if it has a game system.
+
+    Reuses the reference search (#553) rather than querying the tables: pack
+    visibility, GM-only records and the campaign-overrides-instance grouping
+    all live there, and a second implementation would get one of them wrong.
+    """
+    if campaign.game_system_id is None:
+        return []
+    system_key = await db.scalar(
+        select(GameSystem.key).where(GameSystem.id == campaign.game_system_id)
+    )
+    if not system_key:
+        return []
+
+    from app.reference import search_service
+
+    results = await search_service.search(
+        db,
+        system_key=system_key,
+        q=q,
+        campaign_id=campaign.id,
+        user=user,
+        limit=PER_KIND_CAP,
+    )
+    return [
+        SearchItem(
+            id=row["id"],
+            kind="rule",
+            title=row["name"],
+            line=_join(row.get("kind"), _excerpt(row.get("summary"), q)),
+            href=None,
+            gm=row.get("visibility") == "gm",
+        )
+        for row in results
+    ]
+
+
+# ── The endpoint ──────────────────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/search-all", response_model=SearchResponse)
+async def search_campaign(
+    campaign_id: uuid.UUID,
+    q: str = Query(default="", max_length=200),
+    kinds: str | None = Query(
+        default=None, description="Comma-separated: session,person,wiki,rule"
+    ),
+    transcripts: int = Query(default=0, ge=0, le=1),
+    limit: int = Query(default=20, ge=1, le=50),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> SearchResponse:
+    """Search one campaign. Members only; transcripts GM-only.
+
+    **Why ``search-all`` and not ``search``.** ``GET /api/campaigns/{id}/search``
+    is taken: it is the session-memory search
+    (``campaigns.search_session_memory``), a full-text search over summaries and
+    transcripts that returns a bare JSON array, and today's Campaign page is its
+    only caller. This endpoint supersedes it — its ``session`` kind plus
+    ``transcripts=1`` is everything that one does — but the two response shapes
+    cannot share a path, and taking the path in a backend-only change would
+    break that page on main.
+
+    So the name is transitional. When the Campaign page is rebuilt onto this
+    endpoint, the old handler goes and this moves to ``/search``. Until then a
+    path that is obviously the new one is better than a shape that is sometimes
+    the old one.
+    """
+    query = q.strip()
+    if len(query) < MIN_QUERY:
+        # CA-095. The shortest true thing to say, and it says what to do next.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="One more letter."
+        )
+
+    wanted = KIND_ORDER
+    if kinds:
+        asked = {k.strip() for k in kinds.split(",") if k.strip()}
+        unknown = asked - set(KIND_ORDER)
+        if unknown:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"'{sorted(unknown)[0]}' is not a kind of thing to search",
+            )
+        wanted = tuple(k for k in KIND_ORDER if k in asked)
+
+    is_gm = (
+        await db.scalar(
+            select(CampaignMember.user_id).where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == current_user.id,
+                CampaignMember.role == MemberRole.gm,
+            )
+        )
+    ) is not None
+
+    if transcripts and not is_gm:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a GM of this campaign can search transcripts",
+        )
+
+    campaign = await db.get(Campaign, campaign_id)
+
+    found: dict[str, list[SearchItem]] = {}
+    if "session" in wanted:
+        sessions = await _sessions(db, campaign_id, query)
+        if transcripts:
+            sessions = sessions + await _spoken(db, campaign_id, query)
+        found["session"] = sessions
+    if "person" in wanted:
+        found["person"] = await _people(db, campaign_id, query)
+    if "wiki" in wanted:
+        found["wiki"] = await _wiki(db, campaign_id, query, current_user, is_gm)
+    if "rule" in wanted and campaign is not None:
+        found["rule"] = await _rules(db, campaign, query, current_user)
+
+    by_kind = {kind: len(rows) for kind, rows in found.items()}
+    items: list[SearchItem] = []
+    for kind in KIND_ORDER:
+        items.extend(found.get(kind, [])[:PER_KIND_CAP])
+    return SearchResponse(
+        q=query,
+        items=items[:limit],
+        total=sum(by_kind.values()),
+        by_kind=by_kind,
+    )

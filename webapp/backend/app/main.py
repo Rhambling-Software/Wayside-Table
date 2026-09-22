@@ -39,7 +39,9 @@ from app.routers import (
     content_packs,
     game_systems,
     invites,
+    notifications,
     public,
+    search,
     series,
     sessions,
     shelf,
@@ -157,7 +159,14 @@ app.add_middleware(
 # ── Routers ────────────────────────────────────────────────────────────────────
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api", tags=["users"])
+# The bell. Its paths are all /api/me/…, like the users router's own, and it is
+# separate only because notifications are a feature rather than a field of the
+# profile (#655).
+app.include_router(notifications.router, prefix="/api", tags=["notifications"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"])
+# Campaign-scoped search (#667). Mounted at the campaigns prefix but kept in its
+# own module: it reads five different things and belongs to none of them.
+app.include_router(search.router, prefix="/api/campaigns", tags=["search"])
 # Unauthenticated by design — see app/routers/invites.py. The only /api route
 # that does not require a session.
 app.include_router(invites.router, prefix="/api/invites", tags=["invites"])
@@ -201,6 +210,19 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         status_code=500,
         content={"detail": "Internal server error"},
     )
+
+
+# ── Instance metadata ─────────────────────────────────────────────────────────
+@app.get("/api/meta", tags=["health"])
+async def instance_meta() -> dict:
+    """What the footer needs, and nothing else.
+
+    Unauthenticated on purpose: the footer renders on the login page too, and a
+    version string is already in the OpenAPI schema and every response header a
+    reverse proxy adds. Keep it to the version — this is not a place to grow an
+    "instance info" endpoint that leaks configuration to anybody who asks.
+    """
+    return {"version": APP_VERSION}
 
 
 # ── Health / readiness ────────────────────────────────────────────────────────

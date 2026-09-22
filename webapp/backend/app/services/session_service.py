@@ -52,6 +52,26 @@ async def _send_confirmation_notice(
     """
     from app.tasks.reminder_tasks import send_session_confirmed
 
+    # Beside the Discord post and the calendar invite, never instead of them:
+    # the in-app row is the one that reaches a campaign with no guild, which is
+    # every campaign whose GM never connected Discord (#655).
+    #
+    # This is also where the RSVP ask lands. The contract allows a separate
+    # ``rsvp_requested`` row here; folding it into this one is the choice made,
+    # because "Session is on: Mon 22 Sep, 8:00 PM" and "Are you in? Session,
+    # Mon 22 Sep" would be two rows about one moment, and the confirmed row
+    # already links to the page the RSVP control is on.
+    from app.models.notification import NotificationKind
+    from app.services import notification_service
+
+    await notification_service.notify_campaign(
+        db,
+        kind=NotificationKind.session_confirmed,
+        campaign_id=campaign.id,
+        subject_type="session",
+        subject_id=session.id,
+    )
+
     webhook_url = await _effective_webhook(db, campaign)
     bot_url = await settings_service.get_bot_url(db) or ""
     bot_key = await settings_service.get_bot_api_key(db) or ""
@@ -145,6 +165,24 @@ async def create_session(
             # Reminders are delivered by the poll_session_reminders beat task.
             pass
         elif data.scheduling_mode == SchedulingMode.vote:
+            # One row, not two (#655). A vote-mode session *is* an open vote
+            # from the member's point of view, so ``vote_opened`` — which names
+            # the thing to do and counts the options — says everything a
+            # separate ``session_scheduled`` row would, and says it better.
+            # ``session_scheduled`` is what a tentative session gets below,
+            # where there is nothing to vote on.
+            from app.models.notification import NotificationKind
+            from app.services import notification_service
+
+            await notification_service.notify_campaign(
+                db,
+                kind=NotificationKind.vote_opened,
+                campaign_id=campaign_id,
+                subject_type="session",
+                subject_id=session.id,
+                actor_id=creator.id,
+            )
+
             bot_url = await settings_service.get_bot_url(db)
             bot_key = await settings_service.get_bot_api_key(db) or ""
             # Vote mode: schedule auto-close if configured
@@ -174,6 +212,20 @@ async def create_session(
                     bot_url,
                     bot_key,
                 )
+        else:
+            # Tentative: a single proposed time, nobody to poll, not yet on.
+            # "A new session" is the whole of what happened (#655).
+            from app.models.notification import NotificationKind
+            from app.services import notification_service
+
+            await notification_service.notify_campaign(
+                db,
+                kind=NotificationKind.session_scheduled,
+                campaign_id=campaign_id,
+                subject_type="session",
+                subject_id=session.id,
+                actor_id=creator.id,
+            )
 
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
@@ -510,6 +562,17 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
     session.status = SessionStatus.cancelled
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign:
+        # In-app alongside the Discord post and the iTIP cancellation (#655).
+        from app.models.notification import NotificationKind
+        from app.services import notification_service
+
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.session_cancelled,
+            campaign_id=campaign.id,
+            subject_type="session",
+            subject_id=session.id,
+        )
         # Always queued (not just when bot-connected) — send_session_cancelled
         # also emails per-member calendar cancellations (issue #189), which
         # must fire regardless of Discord configuration. The task itself only
@@ -750,6 +813,19 @@ async def reopen_session_for_voting(
 
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign:
+        # A fresh slate on an existing session is a vote opening, and the old
+        # votes are gone with the old slots, so it goes to everyone (#655).
+        from app.models.notification import NotificationKind
+        from app.services import notification_service
+
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.vote_opened,
+            campaign_id=campaign.id,
+            subject_type="session",
+            subject_id=session.id,
+        )
+
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
         task_id = _schedule_vote_close(session, campaign)

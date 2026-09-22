@@ -41,7 +41,7 @@ from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.plot_thread import QuestStatus
-from app.models.session import Session
+from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignArchiveResponse,
@@ -64,10 +64,13 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberRoleUpdate,
     MemberUpdate,
+    CampaignLiveRecording,
+    CampaignLiveResponse,
+    CampaignLiveSession,
     OwnershipOfferCreate,
     OwnershipOfferResponse,
 )
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
@@ -1560,7 +1563,9 @@ async def approve_join_request(
     """Let a waiting person in as a player."""
     join_request = await _get_join_request_or_404(db, campaign.id, request_id)
     user_id = join_request.user_id
-    await invite_service.approve_join_request(db, join_request)
+    await invite_service.approve_join_request(
+        db, join_request, actor_id=current_user.id
+    )
     await audit_service.log_event(
         db,
         event="campaign.join_request.approved",
@@ -1965,6 +1970,7 @@ async def add_member(
     campaign_id: uuid.UUID,
     body: AddMemberRequest,
     _: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MemberResponse:
     """Add a user directly to this campaign as a player (GM or owner).
@@ -1974,7 +1980,9 @@ async def add_member(
     do one but not the other would only be sent round to the invite link.
     """
     try:
-        await campaign_service.add_member(db, campaign_id, body.user_id)
+        await campaign_service.add_member(
+            db, campaign_id, body.user_id, actor_id=current_user.id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     members = await campaign_service.list_members(db, campaign_id)
@@ -2481,6 +2489,147 @@ async def get_next_session(
 ) -> SessionListItem | None:
     """Return the next upcoming confirmed session for this campaign, or null."""
     return await session_service.get_next_confirmed_session(db, campaign_id)
+
+
+#: How old the bot's last word may be before the live bar stops believing it
+#: (SH-6). Generous next to the bot's two-second publish interval on purpose:
+#: the bar should not flicker because one tick was late.
+LIVE_STALE_AFTER_SECONDS = 90
+
+
+def _since(last_heard: datetime, payload: dict) -> datetime | None:
+    """When the recording started, from how long it had been running."""
+    elapsed = payload.get("elapsed_seconds")
+    if not isinstance(elapsed, (int, float)):
+        return None
+    return last_heard - timedelta(seconds=int(elapsed))
+
+
+async def _live_recording(guild_id: str) -> CampaignLiveRecording:
+    """Whether this guild is recording, as far as the backend has heard (SH-6).
+
+    Two sources, in this order:
+
+    1. **The bot's own status key**, which lives 15 seconds and is republished
+       every two. Present and active means it is recording — or, if the payload
+       is somehow older than 90 seconds, that it has gone quiet with the key
+       still alive. Present and *inactive* means it said it had stopped, which
+       is the end of the question.
+    2. **The backend's memo** (``bot:recording:last_active``), when the key is
+       gone entirely. A bot that dies mid-recording stops republishing, its key
+       expires fifteen seconds later, and without the memo the live bar would
+       say "not being recorded" — the one answer IS-001 forbids when we do not
+       know. The memo says we saw a recording within the last ten minutes and
+       never saw it end, which is exactly ``stale``.
+
+    The memo is deleted the moment an inactive payload is seen, so a clean stop
+    does not read as a crash. See ``bot_pubsub.remember_recording_status`` for
+    the residual gap and why it errs the way it does.
+    """
+    from app.services.bot_pubsub import (
+        RECORDING_LAST_ACTIVE_TTL_SECONDS,
+        get_cached_recording_status_with_age,
+        get_last_active_recording,
+    )
+
+    now = datetime.now(timezone.utc)
+    try:
+        cached, age = await get_cached_recording_status_with_age(guild_id)
+    except Exception:
+        # Redis being unreachable is not a reason to fail the page; "we do not
+        # know" and "it is not recording" look the same to a reader.
+        return CampaignLiveRecording(state="none")
+
+    if cached is not None:
+        if not cached.get("active"):
+            return CampaignLiveRecording(state="none")
+        last_heard = now - timedelta(seconds=age or 0.0)
+        return CampaignLiveRecording(
+            state="recording" if (age or 0.0) <= LIVE_STALE_AFTER_SECONDS else "stale",
+            since=_since(last_heard, cached),
+            last_heard_at=last_heard,
+        )
+
+    try:
+        payload, seen_at = await get_last_active_recording(guild_id)
+    except Exception:
+        return CampaignLiveRecording(state="none")
+    if payload is None or seen_at is None:
+        return CampaignLiveRecording(state="none")
+    if (now - seen_at).total_seconds() > RECORDING_LAST_ACTIVE_TTL_SECONDS:
+        # Belt and braces: the key expires on its own, so this only catches a
+        # memo whose TTL was raised under a running process.
+        return CampaignLiveRecording(state="none")
+    return CampaignLiveRecording(
+        state="stale",
+        since=_since(seen_at, payload),
+        last_heard_at=seen_at,
+    )
+
+
+@router.get("/{campaign_id}/live", response_model=CampaignLiveResponse)
+async def get_campaign_live(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignLiveResponse:
+    """What is happening in this campaign right now (SH-6).
+
+    Two facts the live bar needs and nothing else: the session being played, if
+    one is, and whether the bot is recording.
+
+    **Cache only.** The recording state comes from the status the bot publishes
+    into Redis, never from a call to the bot — this endpoint is polled by every
+    member's browser, and a proxied HTTP request per poll would turn the live
+    bar into a load test. The GM-only
+    ``GET /api/sessions/{id}/record/live`` is the one that may fall back to the
+    bot itself.
+
+    The three states:
+
+    * ``recording`` — the bot said it was recording, within the last 90
+      seconds.
+    * ``stale`` — it said so, but not recently enough to believe, or it stopped
+      saying anything at all while a recording was running.
+    * ``none`` — it said it is not recording, or nothing is known.
+
+    ``stale`` is the state that matters, and it is the reason for the memo in
+    ``bot_pubsub``: the bot's own status key lives 15 seconds, so a bot that
+    dies mid-recording would otherwise be indistinguishable from one that
+    stopped cleanly, and the bar would say "not being recorded" over a session
+    nobody is capturing. See ``_live_recording``.
+    """
+    session = await db.scalar(
+        sel(Session)
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.status == SessionStatus.in_progress,
+        )
+        .order_by(Session.confirmed_time.desc())
+        .limit(1)
+    )
+    live_session = (
+        CampaignLiveSession(
+            id=session.id,
+            # The app has no per-campaign session numbering — see the response
+            # model — so this is always null rather than an invented ordinal.
+            number=None,
+            title=session.title,
+            status=session.status.value,
+            # A session becomes in_progress when its confirmed time passes
+            # (``poll_session_lifecycle``), so the confirmed time *is* when it
+            # started.
+            started_at=session.confirmed_time,
+        )
+        if session is not None
+        else None
+    )
+
+    campaign = await db.get(Campaign, campaign_id)
+    recording = CampaignLiveRecording(state="none")
+    if campaign is not None and campaign.guild_id:
+        recording = await _live_recording(campaign.guild_id)
+    return CampaignLiveResponse(session=live_session, recording=recording)
 
 
 @router.get(

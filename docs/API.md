@@ -11,6 +11,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Authentication](#authentication)
 - [Pagination](#pagination)
 - [Users](#users)
+- [Notifications](#notifications)
 - [Platform Links](#platform-links)
 - [Campaigns](#campaigns)
 - [Campaign Members](#campaign-members)
@@ -179,6 +180,7 @@ Returns the currently authenticated user's profile.
   "effective_display_name": "string",
   "email": "string | null",
   "avatar_url": "string | null",
+  "pronouns": "string | null",
   "timezone": "string | null",
   "is_admin": false,
   "recap_email_opt_in": false,
@@ -188,9 +190,16 @@ Returns the currently authenticated user's profile.
 }
 ```
 
+`pronouns` is free text of at most 40 characters, or `null` for "not said"
+(#653). It is shown wherever the person is named.
+
 `calendar_invite_opt_in` controls whether the user additionally receives an
 emailed iCalendar (iTIP) invite when a session is confirmed, rescheduled, or
 cancelled (#189) — independent of the subscribable feed below.
+
+`recap_email_opt_in` is the `(sessions, email)` cell of the notification grid
+under its older name (#655). It is still read and written here for the Profile
+page; `PATCH` writes both, so the two can never disagree.
 
 ---
 
@@ -202,11 +211,15 @@ Updates the current user's profile. Only provided fields are changed.
 ```json
 {
   "display_name_override": "string | null",
+  "pronouns": "string | null",
   "timezone": "string | null",
   "recap_email_opt_in": "boolean | null",
   "calendar_invite_opt_in": "boolean | null"
 }
 ```
+
+`pronouns` longer than 40 characters is rejected with `422` — the column has a
+CHECK to match.
 
 **Response `200`:** Updated `UserResponse`.
 
@@ -279,6 +292,147 @@ client's, so that the app keeps one name per concept (#379).
 `href` is a client-side route, not an absolute URL.
 
 An empty `items` is the ordinary answer, not an error.
+
+---
+
+## Notifications
+
+The bell (#655). Not the same thing as `GET /api/me/attention`, and the two are
+not merged: *attention* is what is still waiting on you and goes away when you
+deal with it; a *notification* is the record that something happened and stays
+whether or not you act on it.
+
+Every sentence is built **at read time, for the person asking**, against their
+permissions as they are now. A notification about a session in a campaign they
+have since left reads `"No longer available"` with `unavailable: true` and a
+null `href`; nothing of the subject leaks. The store holds a reference to the
+subject, never rendered text.
+
+### `GET /api/me/notifications`
+
+A page of the caller's notifications, newest first.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `limit` | integer 1–50 | 20 | How many rows |
+| `before` | ISO datetime | — | Return rows older than this (keyset paging) |
+
+**Response `200`:**
+```json
+{
+  "items": [
+    {
+      "id": "uuid",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite",
+      "what": "A transcript to review · The Amberwake Accord",
+      "meta": "The Amberwake Accord · 2 hours ago",
+      "href": "/sessions/{id}",
+      "unread": true,
+      "unavailable": false,
+      "created_at": "datetime",
+      "campaign_id": "uuid | null"
+    }
+  ],
+  "unread": 3,
+  "next_before": "datetime | null"
+}
+```
+
+`unread` is the badge number for the whole account, not the count in `items`.
+It leaves out rows in muted campaigns and rows in campaigns the caller has left
+or that have been trashed, so the badge can always be got back to zero.
+
+`next_before` is `null` on the last page. Paging is by `created_at` rather than
+an offset, because the list grows at the head while somebody is reading it.
+
+`href` is a client-side route, not an absolute URL. Times are ISO 8601 UTC; the
+relative time in `meta` may be re-rendered by the client from `created_at`.
+
+---
+
+### `GET /api/me/notifications/unread`
+
+Just the badge number. Polled by the shell while the tab is visible.
+
+**Response `200`:** `{ "unread": 3 }`
+
+---
+
+### `POST /api/me/notifications/{id}/read`
+
+Marks one row read. Idempotent. **Response `204`.** `404` for a row belonging to
+somebody else.
+
+### `POST /api/me/notifications/read-all`
+
+**Response `200`:** `{ "marked": 7 }` — every unread row, including ones the
+badge does not count.
+
+---
+
+### `GET /api/me/notification-settings`
+
+**Response `200`:**
+```json
+{
+  "categories": ["sessions", "discussions", "wiki", "gm_tasks"],
+  "channels": [
+    { "id": "email", "available": true, "why": null },
+    { "id": "discord_dm", "available": false, "why": "The bot is not configured" }
+  ],
+  "grid": {
+    "sessions": { "email": true, "discord_dm": false },
+    "discussions": { "email": false, "discord_dm": false },
+    "wiki": { "email": false, "discord_dm": false },
+    "gm_tasks": { "email": false, "discord_dm": false }
+  },
+  "mutes": [{ "campaign_id": "uuid", "campaign_name": "string" }]
+}
+```
+
+Kind → category: **sessions** = `session_*`, `vote_opened`, `rsvp_requested`,
+`calendar_invite`; **wiki** = `wiki_suggestions`, `summary_ready`; **gm_tasks** =
+`transcript_ready`, `member_joined`, `ownership_*`; **discussions** is reserved
+for #654.
+
+In-app is not a channel and has no column: writing the row is not optional. Only
+what leaves the instance is configurable.
+
+Every cell is returned with its default resolved. The default is off, except
+`(sessions, email)`, whose default is the older `users.recap_email_opt_in` — so
+an instance upgrading to #655 keeps mailing exactly the people it mailed before.
+
+`available: false` means this instance cannot use the channel, and `why` says
+so. `discord_dm` is always unavailable for now: the channel is listed and the
+adapter exists as an interface, but nothing delivers a Discord DM yet.
+
+---
+
+### `PUT /api/me/notification-settings`
+
+**Request body:** `{ "grid": { "wiki": { "email": true } } }` — partial; only
+the cells present are changed.
+
+**Response `200`:** the same shape as `GET`.
+
+**Errors:** `400` for a category or channel that does not exist, and `400` with
+the channel's `why` for switching **on** a channel this instance cannot use.
+Switching one *off* is always allowed, so a client may echo the whole grid back.
+
+---
+
+### `PUT /api/me/notification-settings/mutes/{campaign_id}`
+
+Go quiet on one campaign. Members only; idempotent. **Response `204`.**
+
+A muted campaign still writes its in-app rows — the history is the truth — but
+sends nothing on any external channel and does not raise the bell's badge.
+Muting is not unsubscribing.
+
+### `DELETE /api/me/notification-settings/mutes/{campaign_id}`
+
+Un-mute. **Response `204`.** Deliberately not membership-gated: somebody who has
+left a campaign can still tidy up the setting they left behind.
 
 ---
 
@@ -671,6 +825,128 @@ and wiki read refuses them with `403` until they are approved.
 Returns the next upcoming confirmed session for this campaign, or `null` if none.
 
 **Response `200`:** `SessionListItem` or `null`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/live`
+
+What is happening in this campaign right now (SH-6). Members only. Cheap enough
+to poll: the recording state is read from the status the bot publishes into
+Redis and **never** by calling the bot.
+
+**Response `200`:**
+```json
+{
+  "session": {
+    "id": "uuid",
+    "number": null,
+    "title": "string | null",
+    "status": "in_progress",
+    "started_at": "datetime | null"
+  },
+  "recording": {
+    "state": "recording | stale | none",
+    "since": "datetime | null",
+    "last_heard_at": "datetime | null"
+  }
+}
+```
+
+`session` is the campaign's session with status `in_progress`, or `null`.
+`started_at` is its confirmed time — a session becomes `in_progress` when that
+time passes. `number` is always `null`: Quest Board has no per-campaign session
+numbering, and an ordinal computed here would be a second identity that changed
+whenever a session was cancelled. The field is in the shape so real numbering
+can be added without one.
+
+`recording` is:
+
+- **`recording`** — the bot said so within the last 90 seconds.
+- **`stale`** — it said so, but not recently enough to believe, *or* it stopped
+  saying anything at all while a recording was running. `last_heard_at` is when
+  it last said something; `since` is when that recording started.
+- **`none`** — it said it is not recording, or nothing is known.
+
+`stale` is the state that matters, and it is why the backend keeps its own memo
+of the last active status (`qb:bot:recording:last_active:<guild_id>`, 10-minute
+TTL, written whenever the backend sees an active payload and deleted the moment
+it sees an inactive one). The bot's own status key lives 15 seconds and is
+republished every two, so a bot that dies mid-recording would otherwise be
+indistinguishable from one that stopped cleanly, and the live bar would say
+nothing is being recorded over a session nobody is capturing — the one answer
+IS-001 forbids when the answer is not known.
+
+The memo is not part of the bot contract: the bot neither writes nor reads it,
+and it can only record what the backend actually saw. One residual gap, erring
+the safe way — if the bot publishes its stop while nobody has the app open,
+that payload expires unseen and the memo survives its ten minutes, so a clean
+stop can read as `stale` for a few minutes.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/search-all`
+
+One search box over a whole campaign (SH-9, #667). Members only.
+
+> **The name is transitional.** `GET /api/campaigns/{id}/search` is taken by the
+> older session-memory search, which returns a bare JSON array and is still what
+> today's Campaign page calls. This endpoint supersedes it — its `session` kind
+> with `transcripts=1` covers everything that one does — but two response shapes
+> cannot share a path. When the Campaign page moves onto this endpoint, the old
+> handler goes and this moves to `/search`.
+
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| `q` | string | — | At least 2 characters after trimming |
+| `kinds` | string | all | Comma-separated: `session,person,wiki,rule` |
+| `transcripts` | 0 or 1 | 0 | Also search transcripts. **GM only** |
+| `limit` | integer 1–50 | 20 | Cap on the returned list |
+
+**Response `200`:**
+```json
+{
+  "q": "amberwake",
+  "items": [
+    {
+      "id": "uuid",
+      "kind": "session | person | wiki | rule",
+      "title": "string",
+      "line": "string",
+      "href": "/sessions/{id}",
+      "gm": false,
+      "spoken": false
+    }
+  ],
+  "total": 4,
+  "by_kind": { "session": 1, "person": 1, "wiki": 2, "rule": 0 }
+}
+```
+
+Each kind is capped at **10** rows in `items`; `by_kind` reports the true counts,
+so a client can say "all 40 in Sessions".
+
+- **session** — title and summary. `line` is the date and the first matching
+  phrase.
+- **person** — members, their characters, the names a character is heard as, and
+  their wiki aliases. `line` is `"Tidecaller · he/him · played by Priya"`.
+- **wiki** — entries by title, body, aliases and the structured fields the
+  reader may see, through the same helper the wiki page uses. Pending bot
+  suggestions are in nobody's search. `gm: true` marks a hit found only in
+  material a GM can read.
+- **rule** — content-pack entries the campaign's game system has loaded, through
+  the reference search (#553), so pack visibility and GM-only records are that
+  module's rules and not a second copy of them. `href` is `null`: the app has no
+  page for a rules entry yet.
+
+`transcripts=1` adds `kind: "session"` rows with `spoken: true` and `gm: true`,
+`line` = the spoken phrase, the speaker and the timestamp, and
+`href` = `/sessions/{id}#t=<seconds>`.
+
+**Errors:**
+- `400` `{"detail": "One more letter."}` for a query under two characters
+  (CA-095).
+- `400` for an unknown value in `kinds`.
+- `403` for a player asking for `transcripts=1`.
 
 ---
 
@@ -3663,6 +3939,21 @@ Stores a one-time Discord account linking token generated by the bot. The user t
 ---
 
 ## Health
+
+### `GET /api/meta`
+
+What the footer needs, and nothing else. **No authentication required** — the
+footer renders on the login page too.
+
+**Response `200`:**
+```json
+{ "version": "4.4.1" }
+```
+
+Deliberately only the version. This is not a place to grow an "instance info"
+endpoint that tells anybody who asks how the instance is configured.
+
+---
 
 ### `GET /health`
 

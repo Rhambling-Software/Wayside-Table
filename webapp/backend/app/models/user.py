@@ -8,7 +8,14 @@ multiple providers while guaranteeing globally unique user records.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Text, UniqueConstraint, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -43,6 +50,12 @@ class User(Base):
     display_name_override: Mapped[str | None] = mapped_column(Text, nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How this person is referred to, shown wherever they are named (#653).
+    # Free text on purpose — a fixed list gets somebody wrong — but bounded at
+    # 40 characters by a CHECK, because it is rendered inline beside a name and
+    # an unbounded string there is a layout bug waiting to happen. NULL means
+    # "not said", which is not the same as "" and is rendered as nothing.
+    pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
     timezone: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_admin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
@@ -75,6 +88,10 @@ class User(Base):
 
     __table_args__ = (
         UniqueConstraint("oidc_sub", "oidc_issuer", name="uq_users_oidc_sub_issuer"),
+        CheckConstraint(
+            "pronouns IS NULL OR char_length(pronouns) <= 40",
+            name="ck_users_pronouns_length",
+        ),
     )
 
     @property

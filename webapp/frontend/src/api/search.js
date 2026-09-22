@@ -1,9 +1,14 @@
 /**
  * The app bar's search (#667, SH-9).
  *
- *   GET /api/campaigns/{id}/search?q=…[&kinds=session,wiki][&transcripts=1]
+ *   GET /api/campaigns/{id}/search-all?q=…[&kinds=session,wiki][&transcripts=1]
  *       → { q, items: [{ id, kind, title, line, href, gm, spoken }],
  *           total, by_kind }
+ *
+ * `search-all`, not `search`: `/api/campaigns/{id}/search` is the old campaign
+ * page's session-memory search, which returns a bare array and is still what
+ * that page calls. The two shapes cannot share a path, so this one is named
+ * apart until lane 3 rebuilds that page and the old handler goes.
  *
  * One campaign, never across them: the box only exists inside a campaign, and
  * the scope is the whole of the scoping (settled 15 September).
@@ -30,7 +35,7 @@ export const searchCampaign = (campaignId, q, { kinds, transcripts = false, sign
   const params = new URLSearchParams({ q });
   if (kinds?.length) params.set("kinds", kinds.join(","));
   if (transcripts) params.set("transcripts", "1");
-  return request(`/api/campaigns/${campaignId}/search?${params.toString()}`, {
+  return request(`/api/campaigns/${campaignId}/search-all?${params.toString()}`, {
     signal,
     cache: false,
   });

@@ -1121,16 +1121,23 @@ def _migration_module():
     return module
 
 
-def test_the_campaign_ownership_migration_is_the_one_head():
-    """The tip of the chain, pinned here until the next migration lands.
+def test_the_campaign_ownership_migration_sits_where_it_was_put():
+    """Its place in the chain, pinned.
 
     Not ``e4f5a6b7c8d9``, the id the chain's naming pattern suggests: that one
     already exists (lore proposal targets, #21 in the chain), and a duplicate
     revision id makes Alembic silently see two heads.
+
+    This was "…is the one head" until the notifications migration landed on top
+    of it (#655). The single-head guarantee itself did not move — it lives with
+    whichever migration is currently the tip, now
+    ``test_notifications.test_there_is_exactly_one_head``.
     """
     scripts = _alembic_scripts()
-    assert list(scripts.get_heads()) == ["e4f5a6b7c8da"]
     assert scripts.get_revision("e4f5a6b7c8da").down_revision == "d3e4f5a6b7c8"
+    assert "e4f5a6b7c8da" in {
+        revision.revision for revision in scripts.walk_revisions()
+    }
 
 
 def test_the_campaign_ownership_migration_is_raw_sql_and_fails_loudly():

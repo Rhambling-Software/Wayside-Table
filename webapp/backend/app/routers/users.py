@@ -332,8 +332,23 @@ async def update_me(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    """Update the current user's profile (display name override, timezone)."""
-    return await user_service.update_user(db, current_user, data)
+    """Update the current user's profile (display name override, pronouns, timezone).
+
+    ``recap_email_opt_in`` is the one field that is no longer only a column:
+    it is the ``(sessions, email)`` cell of the notification grid under its old
+    name (#655). Writing it here writes the grid row too, so the old Profile
+    page and the new notification settings page cannot disagree about the same
+    person. The column stays until that page goes.
+    """
+    updated = await user_service.update_user(db, current_user, data)
+    if data.recap_email_opt_in is not None:
+        from app.services import notification_settings_service
+
+        await notification_settings_service.set_channel(
+            db, updated, "sessions", "email", data.recap_email_opt_in
+        )
+        await db.commit()
+    return updated
 
 
 # ── Calendar feed (issue #107 Phase A) ──────────────────────────────────────────
