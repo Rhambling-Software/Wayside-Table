@@ -39,6 +39,12 @@ class AttentionItem(BaseModel):
     # When the thing is, where that means something: the session time, the
     # earliest proposed slot, the moment a transcript landed.
     when: datetime | None = None
+    # The campaign's IANA zone, so a client renders `when` in the zone the
+    # table agreed on rather than the reader's own — the same rule Home's
+    # campaign cards already follow (`GET /api/me/home`'s `this_week.timezone`).
+    # Unset when the campaign has none; the client falls back the same way the
+    # card does.
+    timezone: str | None = None
 
 
 class AttentionResponse(BaseModel):

@@ -163,7 +163,7 @@ function needWhen(item, now) {
   if (item.kind === "in_progress") {
     return `started ${new Date(item.when).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
   }
-  const when = whenText(item.when);
+  const when = whenText(item.when, item.timezone);
   if (item.kind === "vote") return `first option ${when}`;
   if (item.kind === "approve_transcript") return `transcribed ${dayText(item.when, now)}`;
   return when;

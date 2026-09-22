@@ -278,6 +278,46 @@ async def test_a_session_already_past_does_not_appear(
     assert _of_kind(body, "rsvp") == []
 
 
+# ── Time zone (#727) ──────────────────────────────────────────────────────────
+
+
+async def test_a_row_carries_its_campaigns_timezone(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    """So a client can render the same instant the campaign card does — the
+    zone the table agreed on, not the reader's own."""
+    campaign_with_player.timezone = "America/Chicago"
+    await _session(db, campaign_with_player, gm_user, title="Friday game")
+    await db.flush()
+
+    body = (await player_client.get(ENDPOINT)).json()
+
+    rsvps = _of_kind(body, "rsvp")
+    assert len(rsvps) == 1
+    assert rsvps[0]["timezone"] == "America/Chicago"
+
+
+async def test_a_campaign_with_no_timezone_still_appears(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    """A campaign that has never set a zone is not dropped from the list; the
+    field is simply absent, and the client falls back the way the card does."""
+    assert campaign_with_player.timezone is None
+    await _session(db, campaign_with_player, gm_user, title="Friday game")
+
+    body = (await player_client.get(ENDPOINT)).json()
+
+    rsvps = _of_kind(body, "rsvp")
+    assert len(rsvps) == 1
+    assert rsvps[0]["timezone"] is None
+
+
 # ── In progress ───────────────────────────────────────────────────────────────
 
 

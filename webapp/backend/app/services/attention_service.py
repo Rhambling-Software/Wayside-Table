@@ -74,10 +74,10 @@ def _sort_key(item: AttentionItem) -> tuple:
 
 async def _memberships(
     db: AsyncSession, user_id: uuid.UUID
-) -> dict[uuid.UUID, tuple[str, MemberRole]]:
-    """Live, non-archived campaigns this user belongs to → (name, role)."""
+) -> dict[uuid.UUID, tuple[str, MemberRole, str | None]]:
+    """Live, non-archived campaigns this user belongs to → (name, role, timezone)."""
     rows = await db.execute(
-        select(Campaign.id, Campaign.name, CampaignMember.role)
+        select(Campaign.id, Campaign.name, CampaignMember.role, Campaign.timezone)
         .join(CampaignMember, CampaignMember.campaign_id == Campaign.id)
         .where(
             CampaignMember.user_id == user_id,
@@ -85,7 +85,7 @@ async def _memberships(
             Campaign.is_archived.is_(False),
         )
     )
-    return {row.id: (row.name, row.role) for row in rows}
+    return {row.id: (row.name, row.role, row.timezone) for row in rows}
 
 
 async def get_attention_items(
@@ -97,11 +97,16 @@ async def get_attention_items(
         return []
 
     all_ids = list(memberships)
-    gm_ids = [cid for cid, (_, role) in memberships.items() if role == MemberRole.gm]
+    gm_ids = [
+        cid for cid, (_, role, _tz) in memberships.items() if role == MemberRole.gm
+    ]
     items: list[AttentionItem] = []
 
     def _name(campaign_id: uuid.UUID) -> str:
         return memberships[campaign_id][0]
+
+    def _tz(campaign_id: uuid.UUID) -> str | None:
+        return memberships[campaign_id][2]
 
     # ── A session is being played right now ───────────────────────────────────
     for row in await db.execute(
@@ -121,6 +126,7 @@ async def get_attention_items(
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.confirmed_time,
+                timezone=_tz(row.campaign_id),
             )
         )
 
@@ -160,6 +166,7 @@ async def get_attention_items(
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.earliest,
+                timezone=_tz(row.campaign_id),
             )
         )
 
@@ -196,6 +203,7 @@ async def get_attention_items(
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.confirmed_time,
+                timezone=_tz(row.campaign_id),
             )
         )
 
@@ -223,6 +231,7 @@ async def get_attention_items(
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.transcript_updated_at,
+                timezone=_tz(row.campaign_id),
             )
         )
 
@@ -248,6 +257,7 @@ async def get_attention_items(
                 title=_name(row.campaign_id),
                 href=f"/campaigns/{row.campaign_id}/wiki/proposals",
                 count=int(row.n),
+                timezone=_tz(row.campaign_id),
             )
         )
 
