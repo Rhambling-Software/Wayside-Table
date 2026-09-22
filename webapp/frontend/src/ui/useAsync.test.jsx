@@ -1,0 +1,69 @@
+import { renderHook, act } from "@testing-library/react";
+import { useAsync } from "./useAsync.js";
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe("useAsync", () => {
+  it("goes idle → busy → done, keeping the result", async () => {
+    const { result } = renderHook(() => useAsync(async (x) => x * 2));
+    expect(result.current.status).toBe("idle");
+    let p;
+    act(() => {
+      p = result.current.run(21);
+    });
+    expect(result.current.status).toBe("busy");
+    expect(result.current.since).toBeTypeOf("number");
+    await act(async () => {
+      await p;
+    });
+    expect(result.current.status).toBe("done");
+    expect(result.current.result).toBe(42);
+  });
+
+  it("fails with the error, and retry runs again with the same arguments", async () => {
+    let calls = 0;
+    const { result } = renderHook(() =>
+      useAsync(async (x) => {
+        calls++;
+        if (calls === 1) throw new Error("no");
+        return x;
+      }),
+    );
+    await act(async () => {
+      await result.current.run("again");
+    });
+    expect(result.current.status).toBe("failed");
+    expect(result.current.error.message).toBe("no");
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.status).toBe("done");
+    expect(result.current.result).toBe("again");
+  });
+
+  it("a newer run wins over an older one that finishes later", async () => {
+    let resolveFirst;
+    const { result } = renderHook(() =>
+      useAsync((x) => (x === 1 ? new Promise((r) => (resolveFirst = r)) : Promise.resolve("second"))),
+    );
+    act(() => {
+      result.current.run(1);
+    });
+    await act(async () => {
+      await result.current.run(2);
+    });
+    expect(result.current.result).toBe("second");
+    await act(async () => {
+      resolveFirst("first");
+      await tick();
+    });
+    expect(result.current.result).toBe("second");
+  });
+
+  it("runs at once when asked to", async () => {
+    const { result } = renderHook(() => useAsync(async () => "now", { immediate: true }));
+    await act(tick);
+    expect(result.current.status).toBe("done");
+    expect(result.current.result).toBe("now");
+  });
+});

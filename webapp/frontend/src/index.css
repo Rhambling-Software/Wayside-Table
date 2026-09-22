@@ -1,2 +1,50 @@
 @import "tailwindcss";
+/* The design system (src/ui): the faces, the tokens, the base. An @import
+   must precede every other rule, @config included, or it is dropped. */
+@import "./ui/index.css";
 @config "../tailwind.config.js";
+
+/* Dark mode is the `data-mode="dark"` attribute on <html> (build plan §3.1);
+   src/ui/theme.js also keeps the old `dark` class until the last page that
+   was written against it is rebuilt. */
+@custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
+
+/* The tokens, for utility classes: `bg-paper-raised`, `text-ink-soft`,
+   `border-rule`, `rounded-2`, `font-display`. `inline` so a utility carries
+   `var(--paper-raised)` itself and follows a scoped override such as
+   .tablemode. */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-raised: var(--paper-raised);
+  --color-paper-sunk: var(--paper-sunk);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-ink: var(--accent-ink);
+  --color-on-accent: var(--on-accent);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-live: var(--live);
+  --color-live-soft: var(--live-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-gm: var(--gm);
+  --color-gm-soft: var(--gm-soft);
+  --color-chrome: var(--chrome-bg);
+  --color-chrome-ink: var(--chrome-ink);
+  --color-chrome-soft: var(--chrome-soft);
+  --color-chrome-rule: var(--chrome-rule);
+  --font-sans: var(--sans);
+  --font-display: var(--display);
+  --font-mono: var(--mono);
+  --radius-1: var(--r-1);
+  --radius-2: var(--r-2);
+  --radius-3: var(--r-3);
+  --radius-4: var(--r-4);
+  --shadow-paper: var(--shadow);
+  --shadow-lift: var(--shadow-lift);
+}

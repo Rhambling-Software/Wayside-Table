@@ -11,7 +11,7 @@
  * and then silently do nothing in production. A CSP hash would keep it inline
  * but breaks — silently, again — on any whitespace change.
  *
- * Deliberately duplicates the resolution logic in src/hooks/useTheme.jsx, which
+ * Deliberately duplicates the resolution logic in src/ui/theme.js, which
  * remains the source of truth once React is running. Keep the two in sync
  * (#108).
  */
@@ -25,6 +25,9 @@
           window.matchMedia("(prefers-color-scheme: light)").matches
         ? "light"
         : "dark";
+    // The attribute the design system reads (src/ui/tokens.css) and the class
+    // the pages not yet rebuilt read; src/ui/theme.js keeps them in step.
+    document.documentElement.setAttribute("data-mode", theme);
     if (theme === "dark") document.documentElement.classList.add("dark");
   } catch (e) {
     // localStorage can throw in private browsing; fall back to the CSS default

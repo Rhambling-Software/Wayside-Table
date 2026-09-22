@@ -1,0 +1,64 @@
+/* From shell.css "SH-8 · campaign-wide banners". */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  position: relative;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--rule-strong);
+  border-left-width: 3px;
+  border-radius: var(--r-2);
+  background: var(--paper-raised);
+}
+/* The icon is taken out of the flow so that only the buttons can wrap --
+   never the text away from its icon. */
+.banner:has(> .qi) {
+  padding-inline-start: calc(var(--sp-4) + 1.15em + var(--sp-3));
+}
+.banner > .qi {
+  position: absolute;
+  inset-inline-start: var(--sp-4);
+  top: calc(var(--sp-3) + 0.1rem);
+  margin: 0;
+  flex: none;
+}
+.banner__body {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1 1 20rem;
+}
+.banner__t {
+  font: 600 var(--step-0) / 1.35 var(--sans);
+}
+.banner__d {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.banner__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  margin-inline-start: auto;
+}
+.banner--warn {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.banner--warn .banner__d {
+  color: var(--ink);
+}
+.banner--live {
+  border-color: var(--live);
+  background: var(--live-soft);
+}
+.banner--gm {
+  border-color: var(--gm);
+  background: var(--gm-soft);
+}
+.banner--quiet {
+  border-left-color: var(--rule-strong);
+  background: var(--paper-sunk);
+}

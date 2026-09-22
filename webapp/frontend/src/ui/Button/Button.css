@@ -1,0 +1,85 @@
+/* From kit.css "Controls" and shell.css; the busy and why states are new. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  font: 600 var(--step-0) / 1 var(--sans);
+  padding: 0.6rem 0.9rem;
+  min-height: var(--touch);
+  border-radius: var(--r-2);
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-raised);
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: none;
+}
+.btn:hover {
+  border-color: var(--ink-faint);
+}
+.btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.btn--primary:hover {
+  filter: brightness(1.08);
+}
+.btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+}
+/* There is no red in the palette on purpose: danger borrows --warn, the token
+   the sentence above the button already uses. */
+.btn--danger {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.btn--danger:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--warn-soft);
+}
+.btn--lg {
+  font-size: var(--step-1);
+  padding: 0.85rem 1.25rem;
+}
+/* Small buttons keep the 44 px target through their margin box on touch
+   screens; on a pointer they may sit closer. */
+.btn--sm {
+  font-size: var(--step--1);
+  padding: 0.4rem 0.6rem;
+  min-height: 34px;
+}
+@media (pointer: coarse) {
+  .btn--sm {
+    min-height: var(--touch);
+  }
+}
+.btn--block {
+  width: 100%;
+}
+.btn:disabled,
+.btn[disabled],
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn--busy {
+  cursor: progress;
+}
+.btn--primary .spin {
+  border-color: currentColor;
+  border-right-color: transparent;
+}
+
+/* A disabled control says why: the reason sits beside it, in words. */
+.btnw {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.btn__why {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

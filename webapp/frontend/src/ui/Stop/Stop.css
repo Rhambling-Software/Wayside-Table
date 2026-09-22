@@ -1,0 +1,38 @@
+/* From lane 1c's stops (D65). */
+.stop {
+  display: grid;
+  gap: var(--sp-2);
+  max-width: 64ch;
+  padding: var(--sp-6) var(--sp-4);
+  margin: 0 auto;
+}
+.stop > .label {
+  display: block;
+}
+.stop__voice {
+  margin: 0;
+  font: 700 var(--step-2) / 1.15 var(--display);
+}
+.stop__plain {
+  margin: 0;
+}
+.stop__acts {
+  margin-top: var(--sp-3);
+}
+.stop__said {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  margin-top: var(--sp-3);
+}
+.stop__said summary {
+  cursor: pointer;
+}
+.stop__said pre {
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-3);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+  overflow-x: auto;
+  font: var(--step--1) / 1.5 var(--mono);
+  white-space: pre-wrap;
+}

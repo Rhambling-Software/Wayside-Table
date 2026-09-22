@@ -1,0 +1,11 @@
+/*
+ * The design system's stylesheet, in load order: the faces, the tokens, the
+ * base, then each component's own file (imported by the component, so a page
+ * that never mounts a Modal never pays for its rules). Imported once by
+ * src/index.css.
+ */
+@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/unbounded";
+@import "@fontsource/alegreya/700.css";
+@import "./tokens.css";
+@import "./base.css";

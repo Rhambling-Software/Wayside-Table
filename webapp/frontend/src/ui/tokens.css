@@ -1,0 +1,211 @@
+/*
+ * Quest Board's design tokens: the Lapis Table look (#661), light and dark.
+ *
+ * Copied from the prototype's kit (tools/feedback-site/static/prototype/
+ * shared/kit.css and looks.css, the `lapistable` block), so the app and the
+ * drawings share one palette. Components read tokens only; nothing in the
+ * library names a colour. Tailwind reads the same tokens through `@theme
+ * inline` in src/index.css, so a utility class and a component agree.
+ *
+ * Dark mode is the `data-mode="dark"` attribute on <html>, set before first
+ * paint by public/theme-init.js and kept in step by src/hooks/useTheme.jsx
+ * (build plan §3.1). Table mode keeps the dark palette whatever the page
+ * theme: `.tablemode` remaps the paper and ink tokens on its subtree.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Paper and ink */
+  --paper: #eef1f7;
+  --paper-raised: #ffffff;
+  --paper-sunk: #e3e8f1;
+  --rule: #d3d9e5;
+  --rule-strong: #848da0;
+  --ink: #161a24;
+  --ink-soft: #414859;
+  --ink-faint: #596175;
+
+  /* Meaning */
+  --accent: #1d4ea6;
+  --accent-soft: #e2eafa;
+  --accent-ink: #163d84;
+  --on-accent: #ffffff;
+  --warn: #7c5400;
+  --warn-soft: #f8eed9;
+  --live: #b3261e;
+  --live-soft: #fbe7e4;
+  --good: #0f6a4e;
+  --good-soft: #def0e9;
+  --gm: #5f46ad;
+  --gm-soft: #eae6fa;
+  --gm-hatch: rgba(95, 70, 173, 0.12);
+
+  /* The chrome: the app bar and the Contents rail */
+  --chrome-bg: #1b2a4a;
+  --chrome-ink: #eaf0fb;
+  --chrome-soft: #b9c8e4;
+  --chrome-rule: #2c4066;
+  --chrome-current: #27406e;
+  --chrome-current-ink: #ffffff;
+  --chrome-accent: #8fb2ff;
+
+  /* Table mode's palette, applied by .tablemode */
+  --table-bg: #10182c;
+  --table-raised: #18223a;
+  --table-rule: #2c3a58;
+  --table-ink: #eaeff9;
+  --table-soft: #b2bdd4;
+
+  /* People: one colour per member, always with their initial */
+  --pc-1: #1f57c4;
+  --pc-2: #0d6d6f;
+  --pc-3: #5138b8;
+  --pc-4: #9c2f78;
+  --pc-5: #7a5310;
+  --pc-6: #10657f;
+  --on-pc: #ffffff;
+
+  /* The wiki's kinds */
+  --kind-people: #1d4ea6;
+  --kind-places: #106b63;
+  --kind-groups: #8c2f6f;
+  --kind-things: #7f5500;
+  --kind-events: #4b3fb0;
+  --kind-lore: #3c4a63;
+
+  /* Shape */
+  --r-1: 6px;
+  --r-2: 10px;
+  --r-3: 14px;
+  --r-4: 20px;
+  --shadow: 0 2px 0 var(--rule);
+  --card-shadow: none;
+  --shadow-lift: 0 10px 30px rgba(0, 0, 0, 0.18);
+
+  /* Icons: one geometry, rendered with these */
+  --i-stroke: 2;
+  --i-cap: round;
+  --i-join: round;
+  --i-s-fill: 0.25;
+  --i-s-stroke: 0;
+
+  /* Type scale */
+  --step--2: 0.75rem;
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.0625rem;
+  --step-2: 1.375rem;
+  --step-3: 1.75rem;
+  --step-4: 2.25rem;
+
+  /* Spacing */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.5rem;
+  --sp-6: 2rem;
+  --sp-7: 3rem;
+
+  /* Faces. Lapis Table sets everything in Figtree; the wordmark and the big
+     numbers use Unbounded; an article's opening initial is Alegreya. */
+  --sans: "Figtree Variable", "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: var(--sans);
+  --prose: var(--sans);
+  --display: "Unbounded Variable", "Unbounded", system-ui, sans-serif;
+  --initial-font: "Alegreya", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace;
+  --label-style: normal;
+  --label-weight: 600;
+
+  /* The smallest thing a finger may be asked to hit (#367). */
+  --touch: 44px;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+  --paper: #0f131c;
+  --paper-raised: #161c28;
+  --paper-sunk: #0a0d14;
+  --rule: #252d3c;
+  --rule-strong: #69738a;
+  --ink: #e8ecf5;
+  --ink-soft: #b4bccd;
+  --ink-faint: #919bb0;
+  --accent: #93b4ff;
+  --accent-soft: #19243f;
+  --accent-ink: #c3d4ff;
+  --on-accent: #0e1630;
+  --warn: #e3b35c;
+  --warn-soft: #2f2615;
+  --live: #ff8f84;
+  --live-soft: #3a1c1f;
+  --good: #5ec8a6;
+  --good-soft: #10291f;
+  --gm: #b3a4ff;
+  --gm-soft: #211c3a;
+  --gm-hatch: rgba(179, 164, 255, 0.14);
+  --chrome-bg: #131c30;
+  --chrome-ink: #e8eff9;
+  --chrome-soft: #b0bfd8;
+  --chrome-rule: #223052;
+  --chrome-current: #1e2f52;
+  --chrome-current-ink: #ffffff;
+  --chrome-accent: #8fb2ff;
+  --pc-1: #8fb2ff;
+  --pc-2: #4fd0cf;
+  --pc-3: #b0a2ff;
+  --pc-4: #ff92d0;
+  --pc-5: #e6b662;
+  --pc-6: #6fc9e8;
+  --on-pc: #0f1219;
+  --kind-people: #8fb2ff;
+  --kind-places: #5ecfc4;
+  --kind-groups: #e08fd0;
+  --kind-things: #e3b35c;
+  --kind-events: #a6a4ff;
+  --kind-lore: #aab6cc;
+  --shadow-lift: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* Table mode keeps the dark palette whatever the page theme. */
+.tablemode {
+  color-scheme: dark;
+  --paper: var(--table-bg);
+  --paper-raised: var(--table-raised);
+  --paper-sunk: #0c1120;
+  --rule: var(--table-rule);
+  --rule-strong: #6b7793;
+  --ink: var(--table-ink);
+  --ink-soft: var(--table-soft);
+  --ink-faint: #97a2bb;
+  --accent: #93b4ff;
+  --accent-soft: #1a2540;
+  --accent-ink: #c3d4ff;
+  --on-accent: #0e1630;
+  --warn: #e3b35c;
+  --warn-soft: #2f2615;
+  --live: #ff8f84;
+  --live-soft: #3a1c1f;
+  --good: #5ec8a6;
+  --good-soft: #10291f;
+  --gm: #b3a4ff;
+  --gm-soft: #211c3a;
+  --gm-hatch: rgba(179, 164, 255, 0.14);
+  --pc-1: #8fb2ff;
+  --pc-2: #4fd0cf;
+  --pc-3: #b0a2ff;
+  --pc-4: #ff92d0;
+  --pc-5: #e6b662;
+  --pc-6: #6fc9e8;
+  --on-pc: #0f1219;
+  --kind-people: #8fb2ff;
+  --kind-places: #5ecfc4;
+  --kind-groups: #e08fd0;
+  --kind-things: #e3b35c;
+  --kind-events: #a6a4ff;
+  --kind-lore: #aab6cc;
+  background: var(--paper);
+  color: var(--ink);
+}
