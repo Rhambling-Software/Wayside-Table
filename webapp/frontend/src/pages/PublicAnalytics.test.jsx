@@ -45,6 +45,7 @@ const AMBERWAKE = {
   cancelled_sessions: 0,
   average_gap_days: 13,
   sessions_last_30_days: 2,
+  sessions_last_12_months: 13,
   members: [
     member("Dana", { role: "gm" }),
     member("Priya", { vote_sessions_participated: 12, vote_participation_rate: 0.92 }),
@@ -139,12 +140,12 @@ describe("PublicAnalytics", () => {
     }
   });
 
-  it("says how often they play, from what the server counts (SH-124)", async () => {
+  it("says how often they play, from what the server counts, over the last 12 months (D89, SH-124)", async () => {
     renderPage();
 
     await screen.findByRole("heading", { name: "How often they play" });
     expect(screen.getByText(/on average/)).toHaveTextContent(
-      "Every 13 days on average · 2 sessions in the last 30 days.",
+      "Every 13 days on average · 13 sessions in the last 12 months.",
     );
     expect(screen.queryByText(/before an average means anything/)).not.toBeInTheDocument();
   });
@@ -154,7 +155,7 @@ describe("PublicAnalytics", () => {
       ...AMBERWAKE,
       completed_sessions: 1,
       average_gap_days: null,
-      sessions_last_30_days: 1,
+      sessions_last_12_months: 1,
     });
 
     renderPage();
@@ -165,8 +166,8 @@ describe("PublicAnalytics", () => {
     expect(screen.getByText(/This campaign has one/)).toBeInTheDocument();
     // No average to print, so the sentence does not pretend to one.
     expect(screen.queryByText(/on average/)).not.toBeInTheDocument();
-    expect(screen.getByText(/in the last 30 days/)).toHaveTextContent(
-      "1 session in the last 30 days.",
+    expect(screen.getByText(/in the last 12 months/)).toHaveTextContent(
+      "1 session in the last 12 months.",
     );
   });
 

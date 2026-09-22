@@ -50,6 +50,11 @@ class PublicAnalyticsResponse(BaseModel):
     cancelled_sessions: int
     average_gap_days: float | None
     sessions_last_30_days: int
+    # The drawn sentence reads over the last 12 months, not 30 days (D89,
+    # owner, 2026-09-22, #728) — added beside the 30-day figure rather than
+    # replacing it, since the authenticated campaign analytics page
+    # (`GET /campaigns/{id}/analytics`) still shows that one.
+    sessions_last_12_months: int
     members: list[PublicMemberAnalytics]
 
 
@@ -91,6 +96,7 @@ async def get_public_analytics(
         cancelled_sessions=data.cancelled_sessions,
         average_gap_days=data.average_gap_days,
         sessions_last_30_days=data.sessions_last_30_days,
+        sessions_last_12_months=data.sessions_last_12_months,
         members=[
             PublicMemberAnalytics(
                 user_id=str(m.user_id),
