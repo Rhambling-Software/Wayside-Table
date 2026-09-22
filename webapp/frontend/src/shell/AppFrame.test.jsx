@@ -53,7 +53,8 @@ vi.mock("../api/notifications.js", () => ({
 /* The pages are somebody else's lane; the frame only has to put them in the
    Book. Each one says its own name so a route test can see which landed. */
 const page = (name) => ({ default: () => <div>{name}</div> });
-vi.mock("../pages/Dashboard.jsx", () => page("Home page"));
+vi.mock("../pages/Home.jsx", () => page("Home page"));
+vi.mock("../pages/NewCampaign.jsx", () => page("New campaign page"));
 vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Wiki page"));
@@ -320,6 +321,45 @@ describe("the bell", () => {
     expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
   });
 
+  it("draws the server's own kinds, rather than counting them and dropping them", async () => {
+    // The bell drops a kind it does not know (IS-048), and the badge is the
+    // server's count — so a frame that handed `/api/me/notifications`' twelve
+    // kinds straight through drew "N unread" over "Nothing needs you". Found
+    // by the journeys (#726); the map is `NOTE_KIND` in AppFrame.jsx.
+    const user = userEvent.setup();
+    api.fetchUnreadCount.mockResolvedValue({ unread: 3 });
+    api.fetchNotifications.mockResolvedValue({
+      items: [
+        { id: "n1", kind: "session_confirmed", what: "Session 14 is on: Mon 22 Sep", meta: "1 hour ago", href: "/sessions/s1", unread: true },
+        { id: "n2", kind: "member_joined", what: "Priya joined The Amberwake Accord", meta: "2 hours ago", href: "/campaigns/c1", unread: true },
+        { id: "n3", kind: "ownership_offer", what: "Tomás offered you The Lantern Road", meta: "a day ago", href: "/campaigns/c3", unread: true },
+      ],
+      unread: 3,
+    });
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Notifications, 3 unread" }));
+    const panel = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(await within(panel).findByText("Session 14 is on: Mon 22 Sep")).toBeInTheDocument();
+    expect(within(panel).getByText("Priya joined The Amberwake Accord")).toBeInTheDocument();
+    expect(within(panel).getByText("Tomás offered you The Lantern Road")).toBeInTheDocument();
+    expect(within(panel).queryByText("Nothing needs you.")).not.toBeInTheDocument();
+  });
+
+  it("still drops a kind nobody has heard of", async () => {
+    const user = userEvent.setup();
+    api.fetchUnreadCount.mockResolvedValue({ unread: 1 });
+    api.fetchNotifications.mockResolvedValue({
+      items: [{ id: "n1", kind: "weather", what: "It is raining", meta: "now", href: "/w", unread: true }],
+      unread: 1,
+    });
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    const panel = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(within(panel).queryByText("It is raining")).not.toBeInTheDocument();
+  });
+
   it("says it did not load, but only once somebody has asked", async () => {
     const user = userEvent.setup();
     api.fetchNotifications.mockImplementation(notFound);
@@ -489,6 +529,20 @@ describe("the pages inside it", () => {
     expect(screen.getByRole("banner")).toHaveClass("qb");
     expect(rail()).toHaveClass("qb");
     expect(screen.getByRole("contentinfo")).toHaveClass("qb");
+  });
+
+  it("knows /campaigns/new is a page and not a campaign called “new”", async () => {
+    renderAt("/campaigns/new");
+
+    expect(await screen.findByText("New campaign page")).toBeInTheDocument();
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
+    expect(within(crumb).getByText("New campaign")).toHaveAttribute("aria-current", "page");
+    // Home's Contents, not a campaign's — and nothing asked about a campaign
+    // that does not exist.
+    expect(within(rail()).getByRole("link", { name: /Needs you/ })).toBeInTheDocument();
+    expect(api.fetchCampaignLive).not.toHaveBeenCalled();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 
   it("keeps every route under the frame working", async () => {

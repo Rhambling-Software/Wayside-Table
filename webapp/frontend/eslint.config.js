@@ -94,7 +94,14 @@ export default [
   {
     // `src/shell/` is the frame built out of the library (lane 1) and is held
     // to the library's own bar, not the old pages'.
-    files: ["src/ui/**/*.{js,jsx}", "src/shell/**/*.{js,jsx}", "src/pages/DesignReference.jsx"],
+    // A page moves into this block the day its lane rebuilds it.
+    files: [
+      "src/ui/**/*.{js,jsx}",
+      "src/shell/**/*.{js,jsx}",
+      "src/pages/DesignReference.jsx",
+      "src/pages/Home.jsx",
+      "src/pages/NewCampaign.jsx",
+    ],
     rules: jsxA11y.flatConfigs.recommended.rules,
   },
   {

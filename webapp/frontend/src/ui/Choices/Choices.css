@@ -1,0 +1,62 @@
+/* From shell.css "a set of choices with reasons". Radios rather than a
+   segmented control: each option needs a sentence saying what it means, and a
+   segment has room for two words. */
+.choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.choices legend {
+  padding: 0;
+  margin-bottom: var(--sp-3);
+}
+/* Side by side where there is room, for a short set like "How do you want to
+   start?". One column otherwise, which is the default above. */
+.choice-grid {
+  display: grid;
+  gap: var(--sp-3);
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+}
+.choice {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  cursor: pointer;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  min-height: var(--touch);
+}
+.choice:hover {
+  border-color: var(--rule-strong);
+}
+/* The chosen one is outlined and tinted — and is also the checked radio, so
+   the state is never the colour alone. */
+.choice--on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.choice:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.choice input {
+  margin-top: 0.28rem;
+  flex: none;
+  accent-color: var(--accent);
+}
+.choice__body {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.choice__t {
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.choice__d {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

@@ -24,6 +24,18 @@ import { useLocation, useMatch } from "react-router";
 
 const CampaignContext = createContext(null);
 
+/**
+ * First segments under `/campaigns/` that are pages, not campaign ids (#727).
+ *
+ * `useMatch("/campaigns/:id")` matches `/campaigns/new` as happily as it
+ * matches a UUID, so without this the frame would draw a campaign's Contents
+ * for the New campaign page and poll `/api/campaigns/new/live` for a campaign
+ * that does not exist. The route table resolves the page correctly on its own
+ * — a static segment outranks a dynamic one — which is exactly why this has to
+ * be said here as well.
+ */
+const NOT_CAMPAIGN_IDS = new Set(["new"]);
+
 export function CampaignProvider({ children }) {
   const [declared, setDeclared] = useState(null);
   const value = useMemo(() => ({ declared, setDeclared }), [declared]);
@@ -60,7 +72,7 @@ export function useActiveCampaignId() {
   const campaignSubRoute = useMatch("/campaigns/:id/*");
 
   const fromRoute = campaignRoot?.params?.id ?? campaignSubRoute?.params?.id ?? null;
-  if (fromRoute) return fromRoute;
+  if (fromRoute && !NOT_CAMPAIGN_IDS.has(fromRoute)) return fromRoute;
 
   const declared = ctx?.declared;
   return declared?.pathname === pathname ? declared.campaignId : null;

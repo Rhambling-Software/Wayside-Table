@@ -1,0 +1,20 @@
+/* From shell.css "Forms": the form's own column, its two-up row, and the row
+   of actions at its foot. The rows themselves are Field's (`.form__row`). */
+.form {
+  display: grid;
+  gap: var(--sp-4);
+  max-width: 46rem;
+}
+.form__two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--sp-4);
+  align-items: start;
+}
+.form__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  align-items: center;
+  padding-top: var(--sp-2);
+}

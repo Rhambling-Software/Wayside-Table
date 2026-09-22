@@ -52,6 +52,18 @@
 // what the whole shell already is: the app bar, the Contents, the bell, the
 // account menu and the footer add no violation of their own on any of the three
 // projects, scanned open as well as closed.
+//
+// ## What has gone from this file, and when
+//
+// **Both `kind: "bug"` entries, and `/dashboard`** — lane 1's Home PR (#727).
+// The two bugs this harness found on its first run were fixed by #745/#747:
+// `Menu` no longer puts a bare `div` inside its `role="menu"` (the identity
+// block sits outside it and the theme strip is a `group` of `menuitemradio`s),
+// and `.menu` sets `color: var(--ink)` so the person's own name is no longer
+// #eaf0fb on white at 1.14:1. `/dashboard` is Home now, built on the design
+// system, and `/campaigns/new` beside it: neither has an entry, which is the
+// state to keep them in. That leaves one entry in this file, and lane 2 takes
+// it.
 
 // Two kinds of entry, and the difference is the point:
 //
@@ -69,34 +81,6 @@
 // The key is a URL pathname, or "*" for something the shell puts on every page.
 
 export const A11Y_BASELINE = {
-  // ── The shell, on every signed-in page ───────────────────────────────────
-  "*": [
-    {
-      kind: "bug",
-      rule: "aria-required-children",
-      // The panel's only selector is its React `useId`, so it is matched by
-      // shape. Nothing else on these pages carries a bare generated id.
-      nodes: [/^#_r_[a-z0-9_]*$/],
-      owner:
-        "BUG in src/ui/Menu/index.jsx (lane 0, #364) — found by this harness " +
-        "on its first run against lane 1's shell; needs an issue",
-      // `Menu` renders `role="menu"` around a plain `div.menu__scroll`, and
-      // AccountMenu adds `div.menu__me` (the identity block) and
-      // `div.menu__theme` (a Segmented radio group) inside it. ARIA allows a
-      // `menu` only `menuitem`/`menuitemradio`/`menuitemcheckbox`, `group` and
-      // `separator`; a bare div is `generic` and is not one of them, so axe
-      // reports it critical. `MenuGroup`'s `role="none"` list is fine — that is
-      // the accepted pass-through — so the wrapper is the whole of it for most
-      // menus, and the identity/theme blocks are a second, real question for
-      // AccountMenu: a radio group genuinely does not belong inside a menu.
-      //
-      // Affects every `Menu` consumer, not only the account one, so it is keyed
-      // "*" rather than per page. Seen on the `desktop` and `keyboard` projects;
-      // the phone has no menu at all, because the account rows ride in the
-      // Contents sheet's `nav` there.
-    },
-  ],
-
   // Pre-redesign login page (src/pages/Login.jsx). The two guide links are
   // indigo-500 on white at 12px — 3.7:1 against a 4.5:1 requirement. Outside
   // the shell: a signed-out visitor never sees the frame.
@@ -109,54 +93,7 @@ export const A11Y_BASELINE = {
       owner: "lane 2 (#728) rebuilds the signed-out pages",
     },
   ],
-
-  // Home, still the pre-redesign src/pages/Dashboard.jsx inside lane 1's frame
-  // (the build plan's rollout rule, §2 — the navigation was replaced, the page
-  // was not). All four are the page's own:
-  //   .bg-indigo-600            the "New Campaign" button — 2.74:1
-  //   .rounded-full.px-2\.5…    the GM/player role pills, twice — 1.8:1, 1.86:1
-  //   .mt-0\.5                  the "Next session in …" link — 2.99:1
-  // Removed by: lane 1's Home PR (#727), which replaces this page.
-  "/dashboard": [
-    {
-      kind: "legacy",
-      rule: "color-contrast",
-      nodes: [
-        ".bg-indigo-600",
-        ".min-w-0.gap-2.items-center > .rounded-full.px-2\\.5.py-0\\.5",
-        '.gap-3.justify-between[data-discover="true"] > .rounded-full.px-2\\.5.py-0\\.5',
-        ".mt-0\\.5",
-        // …and `.menu__name`, which is *not* Home's. See the entry below; it is
-        // listed here only because the two scans of this page share one rule
-        // and axe reports one violation object per rule.
-        ".menu__name",
-      ],
-      owner:
-        "lane 1 (#727) rebuilds Home — except .menu__name, which is the BUG " +
-        "below",
-    },
-  ],
 };
-
-// A second contrast failure lives in the account menu itself and is a design
-// system defect, not Home's. It cannot be its own entry, because axe reports
-// one violation object per rule per scan and it arrives inside the same
-// `color-contrast` object as Home's three; so it is listed above and named
-// here, where a reader looking for bugs will find it:
-//
-//   BUG  `.menu__name` — the person's own name at the top of the account menu,
-//        #eaf0fb on #ffffff: **1.14:1**, which is not "low contrast", it is
-//        invisible. The cause is one missing declaration: `.menu` (src/ui/Menu/
-//        Menu.css) sets `background: var(--paper-raised)` and no `color`, and
-//        the panel is a descendant of `.appbar`, which sets `color:
-//        var(--chrome-ink)` (#eaf0fb, the ink for the *dark* chrome). The rows
-//        set their own colour, so only the name and the pronouns inherit it.
-//        `color: var(--ink)` on `.menu` is the whole fix. Lane 0, #364.
-//        Found by this harness on its first run against lane 1's shell; needs
-//        an issue, with the one above.
-//
-// If a lane splits these apart — by fixing `.menu__name`, which is the point —
-// the list above loses a line and this note goes with it.
 
 /**
  * Split *violations* into the ones this page is allowed to still have and the

@@ -23,7 +23,9 @@ import {
   HIGHLIGHTS,
   HOME,
   NEEDS_YOU,
+  NEW_CAMPAIGN,
   PREP,
+  PROFILE,
   SESSIONS,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
@@ -204,8 +206,13 @@ function pageLabel(defs, pathname) {
   return item ? (item.crumb ?? item.label) : null;
 }
 
-/** The pages that are nobody's campaign. */
-const OUTSIDE = { "/profile": "Profile", "/admin": "Admin" };
+/**
+ * The pages that are nobody's campaign. `/campaigns/new` is one of them
+ * despite its address: starting a campaign happens before there is one
+ * (HOME-2), so the crumb reads "Home › New campaign" and the Contents stays
+ * Home's.
+ */
+const OUTSIDE = { "/profile": PROFILE, "/admin": "Admin", "/campaigns/new": NEW_CAMPAIGN };
 
 /**
  * The breadcrumb, the phone's title and its sub-line — one answer, because

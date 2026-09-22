@@ -57,6 +57,12 @@ export const HOME = "Home";
 export const ALL_CAMPAIGNS = "All campaigns";
 /** Home's attention list (#368). Kept from today. */
 export const NEEDS_YOU = "Needs you";
+/** Home's second half: the campaigns you are in. Never "Your Campaigns". */
+export const YOUR_CAMPAIGNS = "Your campaigns";
+/** Starting one, at `/campaigns/new` (D46). A page, not a panel. */
+export const NEW_CAMPAIGN = "New campaign";
+/** Joining someone else's, in place on Home (D46, HOME-3). */
+export const JOIN_A_CAMPAIGN = "Join a campaign";
 /** The navigation itself: a rail on a desktop, a sheet on a phone (D21). */
 export const CONTENTS = "Contents";
 /** A campaign's landing page (Design A). Lane 3 builds it. */

@@ -1,0 +1,45 @@
+/*
+ * Home's own placement. Everything else it draws is the library's, with the
+ * library's class names.
+ */
+
+/* The paper reaches the foot of the Book.
+ *
+ * `AppFrame` still wraps the Outlet in a flex column painted `bg-white` for
+ * the pages it has not rebuilt yet (`.qb-legacy`), and a document shorter than
+ * the scroller left a white band under it. Claiming the space is the page's
+ * business while that wrapper exists; it goes when the last old page does. */
+.qb-home {
+  flex: 1;
+}
+
+/* The star-and-wish prompt, and the thank-you it becomes: a card between Needs
+   you and the campaigns, with room either side of it. */
+.qb-home__starwish {
+  display: grid;
+  gap: var(--sp-3);
+  margin: var(--sp-4) 0;
+}
+.qb-home__thanks {
+  margin: var(--sp-4) 0;
+}
+.qb-home__starwish .form__hint {
+  margin-top: 0.2rem;
+}
+
+/* The join form, opened in place above the campaign cards (HOME-3). */
+.qb-home__join {
+  display: grid;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+/* Inside the fold, "Archived" and "In the bin" are headings within a section,
+   not sections of their own. */
+.qb-home .fold h3 {
+  font-size: var(--step-1);
+  margin-bottom: var(--sp-2);
+}
+.qb-home .fold h3 ~ h3 {
+  margin-top: var(--sp-4);
+}
