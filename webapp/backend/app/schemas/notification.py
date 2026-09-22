@@ -64,6 +64,8 @@ class ChannelInfo(BaseModel):
 class MutedCampaign(BaseModel):
     campaign_id: uuid.UUID
     campaign_name: str
+    # Since when, because the page says so: "Muted since Friday: only the bell".
+    muted_at: datetime | None = None
 
 
 class NotificationSettings(BaseModel):
@@ -73,6 +75,11 @@ class NotificationSettings(BaseModel):
     channels: list[ChannelInfo] = Field(default_factory=list)
     # category -> channel -> on/off, every cell filled in, defaults resolved.
     grid: dict[str, dict[str, bool]] = Field(default_factory=dict)
+    # The mail-only row beside the grid (SH-133), stored as a user column
+    # rather than a grid cell because it attaches a file to an email rather
+    # than raising a notification. Null on an instance that sends no mail —
+    # there is no choice to offer then.
+    calendar_invites: dict[str, bool] | None = None
     mutes: list[MutedCampaign] = Field(default_factory=list)
 
 
@@ -80,3 +87,5 @@ class NotificationSettingsUpdate(BaseModel):
     """A partial grid: only the cells present are changed."""
 
     grid: dict[str, dict[str, bool]] = Field(default_factory=dict)
+    # Absent means "leave it alone", exactly as an absent grid cell does.
+    calendar_invites: dict[str, bool] | None = None

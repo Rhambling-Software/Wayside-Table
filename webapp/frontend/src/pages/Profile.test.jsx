@@ -1,562 +1,585 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+/**
+ * Profile, mounted the way the app mounts it: the real route table under a
+ * memory router, with the server stubbed and nothing else.
+ *
+ * The frame is stubbed down to its Outlet — what the chrome draws around this
+ * page is `src/shell/AppFrame.test.jsx`'s subject, and rendering it here would
+ * only mean two copies of every name on the screen.
+ */
+
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import Profile from "./Profile.jsx";
-import * as authApi from "../api/auth.js";
-import * as usersApi from "../api/users.js";
-import * as availabilityApi from "../api/availability.js";
-import * as calendarApi from "../api/calendar.js";
-import * as campaignsApi from "../api/campaigns.js";
+import { createMemoryRouter, Outlet } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { routes } from "../App.jsx";
+// Imported for its side effect only: every page under the frame is
+// route-split, and the first `import()` of this one pulls in the whole design
+// system. Doing it here puts that work in the test file's own module graph,
+// where vitest transforms it with everything else; left to `lazy()` it happens
+// inside the first test and, on a loaded machine, takes longer than a hook is
+// allowed. `vi.mock` is hoisted above this, so the mocks are already in place.
+import "./Profile.jsx";
 
-let mockUser = {
-  id: "user-1",
-  display_name: "Alice",
-  display_name_override: null,
-  timezone: null,
-  recap_email_opt_in: false,
-  calendar_invite_opt_in: false,
+const api = vi.hoisted(() => ({
+  user: { value: null },
   refreshUser: vi.fn(),
-};
-
-vi.mock("../hooks/useAuth.jsx", () => ({
-  useAuth: () => ({ user: mockUser, refreshUser: mockUser.refreshUser }),
-}));
-
-vi.mock("../api/auth.js", () => ({
   updateMe: vi.fn(),
   deleteMe: vi.fn(),
-}));
-
-vi.mock("../api/users.js", () => ({
-  addPlatformLink: vi.fn(),
   fetchPlatformLinks: vi.fn(),
+  addPlatformLink: vi.fn(),
   removePlatformLink: vi.fn(),
-}));
-
-vi.mock("../api/availability.js", () => ({
+  fetchCampaigns: vi.fn(),
+  exportCampaign: vi.fn(),
+  fetchMyCalendarFeed: vi.fn(),
+  generateMyCalendarFeed: vi.fn(),
+  revokeMyCalendarFeed: vi.fn(),
   fetchMyAvailability: vi.fn(),
   replaceMyAvailability: vi.fn(),
   fetchMyAbsences: vi.fn(),
   createMyAbsence: vi.fn(),
   deleteMyAbsence: vi.fn(),
+  fetchNotificationSettings: vi.fn(),
+  saveNotificationSettings: vi.fn(),
+  muteCampaign: vi.fn(),
+  unmuteCampaign: vi.fn(),
 }));
 
-vi.mock("../api/calendar.js", () => ({
-  fetchMyCalendarFeed: vi.fn(),
-  generateMyCalendarFeed: vi.fn(),
-  revokeMyCalendarFeed: vi.fn(),
+vi.mock("../hooks/useAuth.jsx", () => ({
+  AuthProvider: ({ children }) => children,
+  useAuth: () => ({ user: api.user.value, loading: false, refreshUser: api.refreshUser }),
 }));
+vi.mock("../hooks/useTheme.jsx", () => ({ ThemeProvider: ({ children }) => children }));
+vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
+vi.mock("../shell/AppFrame.jsx", () => ({ default: () => <Outlet /> }));
 
+vi.mock("../api/auth.js", () => ({ updateMe: api.updateMe, deleteMe: api.deleteMe }));
+vi.mock("../api/users.js", () => ({
+  fetchPlatformLinks: api.fetchPlatformLinks,
+  addPlatformLink: api.addPlatformLink,
+  removePlatformLink: api.removePlatformLink,
+}));
 vi.mock("../api/campaigns.js", () => ({
-  fetchCampaigns: vi.fn(),
-  exportCampaign: vi.fn(),
+  fetchCampaigns: api.fetchCampaigns,
+  exportCampaign: api.exportCampaign,
+}));
+vi.mock("../api/calendar.js", () => ({
+  fetchMyCalendarFeed: api.fetchMyCalendarFeed,
+  generateMyCalendarFeed: api.generateMyCalendarFeed,
+  revokeMyCalendarFeed: api.revokeMyCalendarFeed,
+}));
+vi.mock("../api/availability.js", () => ({
+  fetchMyAvailability: api.fetchMyAvailability,
+  replaceMyAvailability: api.replaceMyAvailability,
+  fetchMyAbsences: api.fetchMyAbsences,
+  createMyAbsence: api.createMyAbsence,
+  deleteMyAbsence: api.deleteMyAbsence,
+}));
+vi.mock("../api/notifications.js", () => ({
+  fetchNotificationSettings: api.fetchNotificationSettings,
+  saveNotificationSettings: api.saveNotificationSettings,
+  muteCampaign: api.muteCampaign,
+  unmuteCampaign: api.unmuteCampaign,
 }));
 
-async function renderPage() {
-  usersApi.fetchPlatformLinks.mockResolvedValue([]);
-  // fetchMyAvailability/fetchMyAbsences defaults are set in beforeEach, so a
-  // caller that overrides them before calling renderPage() isn't clobbered here.
+const RUNS = { id: "c1", name: "The Amberwake Accord", my_role: "gm" };
+const PLAYS = { id: "c2", name: "Hollow & Ash", my_role: "player" };
 
-  await act(async () => {
-    render(
-      <MemoryRouter>
-        <Profile />
-      </MemoryRouter>
-    );
-  });
+const channels = (email, dm) => [
+  { id: "email", available: email, why: email ? null : "No mail server is configured" },
+  {
+    id: "discord_dm",
+    available: dm,
+    why: dm ? null : "Link your Discord under Connected accounts",
+  },
+];
+
+const GRID = {
+  sessions: { email: false, discord_dm: false },
+  recaps: { email: true, discord_dm: false },
+  discussions: { email: false, discord_dm: false },
+  wiki: { email: false, discord_dm: false },
+  gm_tasks: { email: false, discord_dm: false },
+};
+
+function settings({ email = true, dm = false, calendar = { email: false }, mutes = [] } = {}) {
+  return {
+    categories: Object.keys(GRID),
+    channels: channels(email, dm),
+    grid: structuredClone(GRID),
+    calendar_invites: email ? calendar : null,
+    mutes,
+  };
 }
 
+/**
+ * Mount the route table at an address and wait for the page itself.
+ *
+ * The wait is not politeness: every page under the frame is route-split, so
+ * the first render is Suspense's fallback and the chunk arrives a tick (or,
+ * the first time a module is transformed, rather more than a tick) later.
+ * Waiting here rather than in each test keeps the timeout in one place.
+ */
+async function open(path = "/profile") {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  await act(async () => {
+    render(<RouterProvider router={router} />);
+  });
+  await waitFor(() => expect(document.querySelector(".doc")).not.toBeNull(), {
+    timeout: 5000,
+  });
+  return router;
+}
+
+beforeEach(() => {
+  api.user.value = {
+    id: "u1",
+    display_name: "Dana Whitlock",
+    effective_display_name: "Dana",
+    display_name_override: "Dana",
+    pronouns: null,
+    timezone: null,
+  };
+  api.fetchPlatformLinks.mockResolvedValue([]);
+  api.fetchCampaigns.mockResolvedValue([RUNS, PLAYS]);
+  api.fetchMyCalendarFeed.mockResolvedValue({ token: null, feed_url: null });
+  api.fetchMyAvailability.mockResolvedValue({ windows: [] });
+  api.fetchMyAbsences.mockResolvedValue([]);
+  api.fetchNotificationSettings.mockResolvedValue(settings());
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+/* ── The page, and its six sections ───────────────────────────────────────── */
+
 describe("Profile", () => {
-  beforeEach(() => {
-    mockUser = {
-      id: "user-1",
-      display_name: "Alice",
-      display_name_override: null,
-      timezone: null,
-      recap_email_opt_in: false,
-      refreshUser: vi.fn(),
-    };
-    availabilityApi.fetchMyAvailability.mockResolvedValue({ windows: [] });
-    availabilityApi.fetchMyAbsences.mockResolvedValue([]);
-    calendarApi.fetchMyCalendarFeed.mockResolvedValue({ token: null, feed_url: null });
-    campaignsApi.fetchCampaigns.mockResolvedValue([]);
+  it("is one document of six sections, each with the id its Contents entry points at", async () => {
+    await open();
+
+    expect(await screen.findByRole("heading", { name: "Profile", level: 1 })).toBeInTheDocument();
+    for (const [id, title] of [
+      ["p-you", "You"],
+      ["p-when", "When you can play"],
+      ["p-notify", "Notifications"],
+      ["p-accounts", "Connected accounts"],
+      ["p-cal", "Calendar"],
+      ["p-data", "Your data and leaving"],
+    ]) {
+      const section = document.getElementById(id);
+      expect(section, id).not.toBeNull();
+      expect(within(section).getByRole("heading", { level: 2, name: title })).toBeInTheDocument();
+    }
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
+  it("has no header of its own: the app bar is the same bar as everywhere else", async () => {
+    // SH-128. The old page drew "Back to Dashboard" above itself, the only
+    // page in the app that did.
+    await open();
+    await screen.findByRole("heading", { name: "Profile", level: 1 });
+
+    expect(screen.queryByRole("link", { name: /back to dashboard/i })).toBeNull();
+    expect(document.querySelector(".doc")).toHaveClass("qb");
   });
 
-  // ── Page rendering ─────────────────────────────────────────────────────────
+  it("says the page worked when Discord has just been linked", async () => {
+    // EX-049, SH-154: the address Discord sends you back to.
+    await open("/profile?linked=discord");
 
-  it("renders the profile heading", async () => {
-    await renderPage();
+    expect(await screen.findByText("Discord linked")).toBeInTheDocument();
+    expect(screen.getByText("The bot knows it is you now.")).toBeInTheDocument();
+  });
+});
 
-    expect(await screen.findByRole("heading", { name: "Your Profile" })).toBeInTheDocument();
+/* ── You ──────────────────────────────────────────────────────────────────── */
+
+describe("You", () => {
+  it("names the sign-in name, and what a blank display name falls back to", async () => {
+    await open();
+
+    const section = document.getElementById("p-you");
+    expect(within(section).getByText(/Signed in as/)).toHaveTextContent(
+      "Signed in as Dana Whitlock, the name your sign-in gives.",
+    );
+    expect(within(section).getByLabelText("Display name")).toHaveAttribute(
+      "placeholder",
+      "Dana Whitlock",
+    );
+    expect(within(section).getByText("Blank uses your sign-in name.")).toBeInTheDocument();
   });
 
-  it("shows the user's OIDC display name", async () => {
-    await renderPage();
-
-    expect(await screen.findByText("Alice")).toBeInTheDocument();
-  });
-
-  it("shows the Save changes button", async () => {
-    await renderPage();
-
-    expect(await screen.findByRole("button", { name: "Save changes" })).toBeInTheDocument();
-  });
-
-  // ── Profile form save ──────────────────────────────────────────────────────
-
-  it("calls updateMe and shows Saved! on successful save", async () => {
-    authApi.updateMe.mockResolvedValue({});
+  it("fills the pronouns field from a chip, and saves it", async () => {
+    // IS-229: suggestions, not a list to pick from — the field is the answer.
+    api.updateMe.mockResolvedValue({});
     const user = userEvent.setup();
+    await open();
 
-    await renderPage();
+    const section = document.getElementById("p-you");
+    await user.click(within(section).getByRole("button", { name: "they/them" }));
+    expect(within(section).getByLabelText("Pronouns")).toHaveValue("they/them");
 
-    await user.click(await screen.findByRole("button", { name: "Save changes" }));
-
-    await waitFor(() => {
-      expect(authApi.updateMe).toHaveBeenCalledOnce();
-      expect(screen.getByText("Saved!")).toBeInTheDocument();
-    });
+    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateMe).toHaveBeenCalledWith(
+        expect.objectContaining({ pronouns: "they/them" }),
+      ),
+    );
+    expect(await within(section).findByText("Saved")).toBeInTheDocument();
   });
 
-  it("shows an error message when updateMe fails", async () => {
-    authApi.updateMe.mockRejectedValue(new Error("Network error"));
+  it("offers the browser's own zone first, and sends null for it", async () => {
+    api.updateMe.mockResolvedValue({});
     const user = userEvent.setup();
+    await open();
 
-    await renderPage();
+    const section = document.getElementById("p-you");
+    const zone = within(section).getByLabelText("Time zone");
+    expect(zone.options[0].text).toMatch(/^My browser's — /);
 
-    await user.click(await screen.findByRole("button", { name: "Save changes" }));
-
-    expect(await screen.findByText("Network error")).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateMe).toHaveBeenCalledWith(expect.objectContaining({ timezone: null })),
+    );
   });
 
-  it("sends the typed display name override to updateMe", async () => {
-    authApi.updateMe.mockResolvedValue({});
+  it("says the server did not answer, and keeps what was typed", async () => {
+    // SH-134, and deliberately not `SaveState`'s own failure wording: that one
+    // promises the text is kept on this device, which this page does not do.
+    api.updateMe.mockRejectedValue(new Error("nope"));
     const user = userEvent.setup();
+    await open();
 
-    await renderPage();
-
-    const nameInput = await screen.findByPlaceholderText("Alice");
-    await user.clear(nameInput);
-    await user.type(nameInput, "Alyx");
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() => {
-      expect(authApi.updateMe).toHaveBeenCalledWith(
-        expect.objectContaining({ display_name_override: "Alyx" })
-      );
-    });
-  });
-
-  it("sends calendar_invite_opt_in to updateMe", async () => {
-    authApi.updateMe.mockResolvedValue({});
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByLabelText("Email me calendar invites"));
-    await user.click(screen.getByRole("button", { name: "Save changes" }));
-
-    await waitFor(() => {
-      expect(authApi.updateMe).toHaveBeenCalledWith(
-        expect.objectContaining({ calendar_invite_opt_in: true })
-      );
-    });
-  });
-
-  // ── Platform links ─────────────────────────────────────────────────────────
-
-  it("shows Connected Accounts section", async () => {
-    await renderPage();
-
-    expect(await screen.findByRole("heading", { name: "Connected Accounts" })).toBeInTheDocument();
-  });
-
-  it("names /link and how to finish it when Discord is not linked", async () => {
-    // The old copy said a linking flow existed without naming the command,
-    // so the one thing a player had to know lived only in the docs (#392).
-    usersApi.fetchPlatformLinks.mockResolvedValue([]);
-    await renderPage();
-
-    // Exact match, so this is the <code>/link</code> itself rather than any
-    // ancestor whose text happens to contain it.
-    expect(screen.getByText("/link")).toBeInTheDocument();
-    expect(screen.getByText(/DM you a link/i)).toBeInTheDocument();
-  });
-
-  it("does not repeat the /link instruction once the account is linked", async () => {
-    // renderPage() resets fetchPlatformLinks to [], so this renders directly.
-    usersApi.fetchPlatformLinks.mockResolvedValue([
-      {
-        platform: "discord",
-        platform_user_id: "123456",
-        verified_at: "2026-01-01T00:00:00Z",
-      },
-    ]);
-
-    await act(async () => {
-      render(<MemoryRouter><Profile /></MemoryRouter>);
-    });
-
-    expect(await screen.findByText("123456")).toBeInTheDocument();
-    expect(screen.queryByText(/DM you a link/i)).not.toBeInTheDocument();
-  });
-
-  it("shows Discord as unlinked when no links exist", async () => {
-    await renderPage();
+    const section = document.getElementById("p-you");
+    const name = within(section).getByLabelText("Display name");
+    await user.clear(name);
+    await user.type(name, "Dana W");
+    await user.click(within(section).getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText(/Discord IDs cannot be entered by hand/i)
+      await within(section).findByText(/Not saved: the server did not answer/),
+    ).toBeInTheDocument();
+    expect(within(section).getByText(/Your changes are still here/)).toBeInTheDocument();
+    expect(name).toHaveValue("Dana W");
+  });
+});
+
+/* ── When you can play ────────────────────────────────────────────────────── */
+
+describe("When you can play", () => {
+  it("says what is empty, in its own words", async () => {
+    await open();
+    const section = document.getElementById("p-when");
+
+    expect(within(section).getByText("No weekly times set.")).toBeInTheDocument();
+    expect(within(section).getByText("No time away recorded.")).toBeInTheDocument();
+  });
+
+  it("saves the times on their own, and says so where it happened", async () => {
+    // SH-139. The three saves are independent (D22): this one must not touch
+    // the section above it.
+    api.replaceMyAvailability.mockResolvedValue({
+      windows: [{ weekday: 0, start_time: "18:00", end_time: "22:00" }],
+    });
+    const user = userEvent.setup();
+    await open();
+
+    const section = document.getElementById("p-when");
+    await user.click(within(section).getByRole("button", { name: "Add a time" }));
+    await user.click(within(section).getByRole("button", { name: "Save times" }));
+
+    await waitFor(() => expect(api.replaceMyAvailability).toHaveBeenCalledOnce());
+    expect(await within(section).findByText("Saved")).toBeInTheDocument();
+    // Nothing was said in the section above.
+    expect(within(document.getElementById("p-you")).queryByText("Saved")).toBeNull();
+  });
+
+  it("refuses an absence whose end is before its start, without asking the server", async () => {
+    // SH-142. The answer is already known here.
+    const user = userEvent.setup();
+    await open();
+
+    const section = document.getElementById("p-when");
+    await user.type(within(section).getByLabelText("From"), "2026-10-19");
+    await user.type(within(section).getByLabelText("Until"), "2026-10-11");
+    await user.click(within(section).getByRole("button", { name: "Add" }));
+
+    expect(await within(section).findByText("Until is before From.")).toBeInTheDocument();
+    expect(api.createMyAbsence).not.toHaveBeenCalled();
+  });
+
+  it("adds an absence and lists it", async () => {
+    api.createMyAbsence.mockResolvedValue({
+      id: "a1",
+      start_date: "2026-10-11",
+      end_date: "2026-10-19",
+      note: "Lisbon",
+    });
+    const user = userEvent.setup();
+    await open();
+
+    const section = document.getElementById("p-when");
+    await user.type(within(section).getByLabelText("From"), "2026-10-11");
+    await user.type(within(section).getByLabelText("Until"), "2026-10-19");
+    await user.type(within(section).getByLabelText("A note"), "Lisbon");
+    await user.click(within(section).getByRole("button", { name: "Add" }));
+
+    expect(await within(section).findByText("2026-10-11 – 2026-10-19")).toBeInTheDocument();
+    expect(within(section).getByText("Lisbon")).toBeInTheDocument();
+  });
+});
+
+/* ── Connected accounts ───────────────────────────────────────────────────── */
+
+describe("Connected accounts", () => {
+  it("says Discord is not linked, and how to link it", async () => {
+    // SH-157: an ID cannot be typed in by hand, so the words have to name the
+    // command that starts it.
+    api.fetchPlatformLinks.mockResolvedValue([]);
+    await open();
+
+    const section = document.getElementById("p-accounts");
+    expect(await within(section).findByText("not linked")).toBeInTheDocument();
+    expect(within(section).getByText("/link")).toBeInTheDocument();
+  });
+
+  it("says when it is linked but not verified, and what that costs", async () => {
+    // SH-156, SH-157: the middle of the three states, which is the one people
+    // get stuck in.
+    api.fetchPlatformLinks.mockResolvedValue([
+      { platform: "discord", platform_user_id: "184552903117440512", verified_at: null },
+    ]);
+    await open();
+
+    const section = document.getElementById("p-accounts");
+    expect(await within(section).findByText("not verified yet")).toBeInTheDocument();
+    expect(within(section).getByText("184552903117440512")).toBeInTheDocument();
+    expect(
+      within(section).getByText(/Bot features stay off until the bot has confirmed it is you/),
+    ).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: "Unlink Discord" })).toBeInTheDocument();
+  });
+
+  it("says when it is verified", async () => {
+    api.fetchPlatformLinks.mockResolvedValue([
+      {
+        platform: "discord",
+        platform_user_id: "184552903117440512",
+        verified_at: "2026-09-01T00:00:00Z",
+      },
+    ]);
+    await open();
+
+    const section = document.getElementById("p-accounts");
+    expect(await within(section).findByText("verified")).toBeInTheDocument();
+    expect(
+      within(section).getByText(/Linked and verified through the Discord bot/),
     ).toBeInTheDocument();
   });
 
-  it("shows a verified Discord account when a verified link exists", async () => {
-    usersApi.fetchPlatformLinks.mockResolvedValue([
-      { platform: "discord", platform_user_id: "123456789", verified_at: "2026-01-01T00:00:00Z" },
-    ]);
-
-    await act(async () => {
-      render(<MemoryRouter><Profile /></MemoryRouter>);
-    });
-
-    expect(await screen.findByText("123456789")).toBeInTheDocument();
-    expect(screen.getByText("verified")).toBeInTheDocument();
-  });
-
-  it("shows an Unlink button for a linked Discord account", async () => {
-    usersApi.fetchPlatformLinks.mockResolvedValue([
-      { platform: "discord", platform_user_id: "123456789", verified_at: null },
-    ]);
-
-    await act(async () => {
-      render(<MemoryRouter><Profile /></MemoryRouter>);
-    });
-
-    expect(await screen.findByRole("button", { name: "Unlink" })).toBeInTheDocument();
-  });
-
-  it("calls removePlatformLink when Unlink is clicked", async () => {
-    usersApi.fetchPlatformLinks.mockResolvedValue([
-      { platform: "discord", platform_user_id: "123456789", verified_at: null },
-    ]);
-    usersApi.removePlatformLink.mockResolvedValue({});
+  it("refuses something that is not a Matrix ID, and says what one looks like", async () => {
+    // SH-160.
     const user = userEvent.setup();
+    await open();
 
-    await act(async () => {
-      render(<MemoryRouter><Profile /></MemoryRouter>);
-    });
+    const section = document.getElementById("p-accounts");
+    await user.type(within(section).getByLabelText("Your user ID there"), "dana:amberwake");
+    await user.click(within(section).getByRole("button", { name: "Link" }));
 
-    await user.click(await screen.findByRole("button", { name: "Unlink" }));
-
-    expect(usersApi.removePlatformLink).toHaveBeenCalledWith("discord");
+    expect(await within(section).findByText("That is not a Matrix ID.")).toBeInTheDocument();
+    expect(api.addPlatformLink).not.toHaveBeenCalled();
   });
 
-  it("calls addPlatformLink when a Matrix ID is submitted", async () => {
-    usersApi.addPlatformLink.mockResolvedValue({
+  it("links a real Matrix ID through the service the picker names", async () => {
+    // SH-159: the platform is a choice the code has always supported.
+    api.addPlatformLink.mockResolvedValue({
       platform: "matrix",
-      platform_user_id: "@alice:matrix.org",
+      platform_user_id: "@dana:amberwake.chat",
       verified_at: null,
     });
     const user = userEvent.setup();
+    await open();
 
-    await renderPage();
-
-    const input = await screen.findByPlaceholderText("Matrix user ID");
-    await user.type(input, "@alice:matrix.org");
-    await user.click(screen.getByRole("button", { name: "Link" }));
-
-    await waitFor(() => {
-      expect(usersApi.addPlatformLink).toHaveBeenCalledWith("matrix", "@alice:matrix.org");
-    });
-  });
-
-  // ── Availability ────────────────────────────────────────────────────────────
-
-  it("shows the Availability heading", async () => {
-    await renderPage();
-
-    expect(await screen.findByRole("heading", { name: "Availability" })).toBeInTheDocument();
-  });
-
-  it("renders existing weekly windows from fetchMyAvailability", async () => {
-    availabilityApi.fetchMyAvailability.mockResolvedValue({
-      windows: [{ weekday: 1, start_time: "18:00:00", end_time: "22:00:00" }],
-    });
-
-    await renderPage();
-
-    expect(await screen.findByDisplayValue("18:00")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("22:00")).toBeInTheDocument();
-  });
-
-  it("adds a window and saves the full set via replaceMyAvailability", async () => {
-    availabilityApi.replaceMyAvailability.mockResolvedValue({
-      windows: [{ weekday: 0, start_time: "18:00:00", end_time: "22:00:00" }],
-    });
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByRole("button", { name: "+ Add window" }));
-    await user.click(screen.getByRole("button", { name: "Save availability" }));
-
-    await waitFor(() => {
-      expect(availabilityApi.replaceMyAvailability).toHaveBeenCalledWith([
-        { weekday: 0, start_time: "18:00", end_time: "22:00" },
-      ]);
-    });
-  });
-
-  it("removes a window row", async () => {
-    availabilityApi.fetchMyAvailability.mockResolvedValue({
-      windows: [{ weekday: 0, start_time: "18:00:00", end_time: "22:00:00" }],
-    });
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await screen.findByDisplayValue("18:00");
-    await user.click(screen.getByText("✕"));
-
-    expect(screen.queryByDisplayValue("18:00")).not.toBeInTheDocument();
-  });
-
-  // ── Absences ────────────────────────────────────────────────────────────────
-
-  it("shows the Absences heading", async () => {
-    await renderPage();
-
-    expect(await screen.findByRole("heading", { name: "Absences" })).toBeInTheDocument();
-  });
-
-  it("renders existing absences from fetchMyAbsences", async () => {
-    availabilityApi.fetchMyAbsences.mockResolvedValue([
-      { id: "abs-1", start_date: "2026-08-01", end_date: "2026-08-10", note: "Vacation" },
-    ]);
-
-    await renderPage();
-
-    expect(await screen.findByText("Vacation")).toBeInTheDocument();
-    expect(screen.getByText("2026-08-01 – 2026-08-10")).toBeInTheDocument();
-  });
-
-  it("creates an absence via the add-absence form", async () => {
-    availabilityApi.createMyAbsence.mockResolvedValue({
-      id: "abs-2",
-      start_date: "2026-09-01",
-      end_date: "2026-09-05",
-      note: null,
-    });
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.type(screen.getByLabelText("Start date"), "2026-09-01");
-    await user.type(screen.getByLabelText("End date"), "2026-09-05");
-    await user.click(screen.getByRole("button", { name: "Add absence" }));
-
-    await waitFor(() => {
-      expect(availabilityApi.createMyAbsence).toHaveBeenCalledWith({
-        start_date: "2026-09-01",
-        end_date: "2026-09-05",
-        note: null,
-      });
-    });
-  });
-
-  it("deletes an absence when Delete is clicked", async () => {
-    availabilityApi.fetchMyAbsences.mockResolvedValue([
-      { id: "abs-1", start_date: "2026-08-01", end_date: "2026-08-10", note: null },
-    ]);
-    availabilityApi.deleteMyAbsence.mockResolvedValue(null);
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
-
-    expect(availabilityApi.deleteMyAbsence).toHaveBeenCalledWith("abs-1");
-  });
-
-  // ── Calendar subscription (issue #107 Phase A) ────────────────────────────
-
-  it("shows the Calendar subscription heading", async () => {
-    await renderPage();
-
-    expect(
-      await screen.findByRole("heading", { name: "Calendar subscription" })
-    ).toBeInTheDocument();
-  });
-
-  it("shows a Generate calendar feed button when no feed exists", async () => {
-    await renderPage();
-
-    expect(
-      await screen.findByRole("button", { name: "Generate calendar feed" })
-    ).toBeInTheDocument();
-  });
-
-  it("generates a feed and displays the URL with Regenerate/Revoke actions", async () => {
-    calendarApi.generateMyCalendarFeed.mockResolvedValue({
-      token: "tok-1",
-      feed_url: "http://test/calendar/feed/tok-1.ics",
-    });
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByRole("button", { name: "Generate calendar feed" }));
-
-    expect(await screen.findByDisplayValue("http://test/calendar/feed/tok-1.ics")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Regenerate" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
-  });
-
-  it("shows the existing feed URL when one was already generated", async () => {
-    calendarApi.fetchMyCalendarFeed.mockResolvedValue({
-      token: "tok-existing",
-      feed_url: "http://test/calendar/feed/tok-existing.ics",
-    });
-
-    await renderPage();
-
-    expect(
-      await screen.findByDisplayValue("http://test/calendar/feed/tok-existing.ics")
-    ).toBeInTheDocument();
-  });
-
-  it("revokes the feed after confirmation", async () => {
-    calendarApi.fetchMyCalendarFeed.mockResolvedValue({
-      token: "tok-1",
-      feed_url: "http://test/calendar/feed/tok-1.ics",
-    });
-    calendarApi.revokeMyCalendarFeed.mockResolvedValue(null);
-    vi.stubGlobal("confirm", vi.fn(() => true));
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
-
-    await waitFor(() => {
-      expect(calendarApi.revokeMyCalendarFeed).toHaveBeenCalledOnce();
-    });
-    expect(
-      await screen.findByRole("button", { name: "Generate calendar feed" })
-    ).toBeInTheDocument();
-
-    vi.unstubAllGlobals();
-  });
-
-  it("does not revoke the feed when the confirmation is dismissed", async () => {
-    calendarApi.fetchMyCalendarFeed.mockResolvedValue({
-      token: "tok-1",
-      feed_url: "http://test/calendar/feed/tok-1.ics",
-    });
-    vi.stubGlobal("confirm", vi.fn(() => false));
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByRole("button", { name: "Revoke" }));
-
-    expect(calendarApi.revokeMyCalendarFeed).not.toHaveBeenCalled();
-
-    vi.unstubAllGlobals();
-  });
-
-  // ── Account deletion (#117) ────────────────────────────────────────────────
-
-  it("shows the Danger zone section with a Delete account button", async () => {
-    await renderPage();
-
-    expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete account" })).toBeInTheDocument();
-  });
-
-  it("shows GM campaign export links in the danger zone", async () => {
-    campaignsApi.fetchCampaigns.mockResolvedValue([
-      { id: "camp-1", name: "Lost Mines", my_role: "gm" },
-      { id: "camp-2", name: "Player Only", my_role: "player" },
-    ]);
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    expect(await screen.findByText("Lost Mines")).toBeInTheDocument();
-    expect(screen.queryByText("Player Only")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Export" }));
-    expect(campaignsApi.exportCampaign).toHaveBeenCalledWith("camp-1", "Lost Mines");
-  });
-
-  it("gates the Delete permanently button behind typing the exact display name", async () => {
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByRole("button", { name: "Delete account" }));
-
-    const confirmButton = screen.getByRole("button", { name: "Delete permanently" });
-    expect(confirmButton).toBeDisabled();
-
-    const input = screen.getByLabelText("Type your display name to confirm account deletion");
-    await user.type(input, "Ali");
-    expect(confirmButton).toBeDisabled();
-
-    await user.type(input, "ce");
-    expect(confirmButton).toBeEnabled();
-  });
-
-  it("calls deleteMe and redirects to /auth/logout on success", async () => {
-    authApi.deleteMe.mockResolvedValue(null);
-    const originalLocation = window.location;
-    delete window.location;
-    window.location = { ...originalLocation, href: "" };
-    const user = userEvent.setup();
-
-    await renderPage();
-
-    await user.click(await screen.findByRole("button", { name: "Delete account" }));
+    const section = document.getElementById("p-accounts");
+    expect(within(section).getByLabelText("Which service")).toBeInTheDocument();
     await user.type(
-      screen.getByLabelText("Type your display name to confirm account deletion"),
-      "Alice"
+      within(section).getByLabelText("Your user ID there"),
+      "@dana:amberwake.chat",
     );
-    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+    await user.click(within(section).getByRole("button", { name: "Link" }));
 
-    await waitFor(() => {
-      expect(authApi.deleteMe).toHaveBeenCalledOnce();
-      expect(window.location.href).toBe("/auth/logout");
-    });
+    await waitFor(() =>
+      expect(api.addPlatformLink).toHaveBeenCalledWith("matrix", "@dana:amberwake.chat"),
+    );
+  });
+});
 
-    window.location = originalLocation;
+/* ── Calendar ─────────────────────────────────────────────────────────────── */
+
+describe("Calendar", () => {
+  it("offers to make a link when there is none (EX-046)", async () => {
+    await open();
+    const section = document.getElementById("p-cal");
+
+    expect(
+      await within(section).findByRole("button", { name: "Make a calendar link" }),
+    ).toBeInTheDocument();
   });
 
-  it("lists the campaigns the user owns on a 409 and keeps the account", async () => {
-    const err = new Error("You own one or more campaigns.");
-    err.status = 409;
-    err.body = { campaigns: [{ id: "camp-1", name: "Lost Mines" }] };
-    authApi.deleteMe.mockRejectedValue(err);
+  it("asks before replacing the link, saying what it costs", async () => {
+    // SH-165: D12's confirm tier, because the old link stops at once.
+    api.fetchMyCalendarFeed.mockResolvedValue({ feed_url: "https://qb.example/cal/abc.ics" });
+    api.generateMyCalendarFeed.mockResolvedValue({ feed_url: "https://qb.example/cal/def.ics" });
     const user = userEvent.setup();
+    await open();
 
-    await renderPage();
+    const section = document.getElementById("p-cal");
+    await user.click(within(section).getByRole("button", { name: "Make a new link" }));
 
-    await user.click(await screen.findByRole("button", { name: "Delete account" }));
-    await user.type(
-      screen.getByLabelText("Type your display name to confirm account deletion"),
-      "Alice"
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/The old link stops working at once/)).toBeInTheDocument();
+    expect(api.generateMyCalendarFeed).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Make a new link" }));
+    await waitFor(() => expect(api.generateMyCalendarFeed).toHaveBeenCalledOnce());
+  });
+
+  it("asks before turning the link off (SH-166)", async () => {
+    api.fetchMyCalendarFeed.mockResolvedValue({ feed_url: "https://qb.example/cal/abc.ics" });
+    api.revokeMyCalendarFeed.mockResolvedValue(null);
+    const user = userEvent.setup();
+    await open();
+
+    const section = document.getElementById("p-cal");
+    await user.click(within(section).getByRole("button", { name: "Turn it off" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/Calendars using it stop updating at once/),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Turn it off" }));
+    await waitFor(() => expect(api.revokeMyCalendarFeed).toHaveBeenCalledOnce());
+  });
+
+  it("says the old link still works when a new one could not be made", async () => {
+    // SH-167.
+    api.fetchMyCalendarFeed.mockResolvedValue({ feed_url: "https://qb.example/cal/abc.ics" });
+    api.generateMyCalendarFeed.mockRejectedValue(new Error("nope"));
+    const user = userEvent.setup();
+    await open();
+
+    const section = document.getElementById("p-cal");
+    await user.click(within(section).getByRole("button", { name: "Make a new link" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Make a new link" }));
+
+    expect(await within(section).findByText("A new link could not be made.")).toBeInTheDocument();
+    expect(within(section).getByText(/The old one still works/)).toBeInTheDocument();
+  });
+
+  it("points at the grid for emailed invites, or says there is no mail at all", async () => {
+    // SH-133: the toggle moved into the grid (D48), so what is left here is
+    // the sentence saying where it went — or, with no mail, why there is none.
+    await open();
+    expect(
+      await within(document.getElementById("p-cal")).findByText(
+        /are a row under Notifications/,
+      ),
+    ).toBeInTheDocument();
+
+    vi.clearAllMocks();
+    api.fetchPlatformLinks.mockResolvedValue([]);
+    api.fetchCampaigns.mockResolvedValue([]);
+    api.fetchMyCalendarFeed.mockResolvedValue({ feed_url: null });
+    api.fetchMyAvailability.mockResolvedValue({ windows: [] });
+    api.fetchMyAbsences.mockResolvedValue([]);
+    api.fetchNotificationSettings.mockResolvedValue(settings({ email: false }));
+    await open();
+    expect(
+      await screen.findByText(
+        "This server sends no email, so there are no emailed invites; the link above is the way.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+/* ── Your data and leaving ────────────────────────────────────────────────── */
+
+describe("Your data and leaving", () => {
+  it("offers an export of each campaign you run, first (SH-144)", async () => {
+    const user = userEvent.setup();
+    await open();
+
+    const section = document.getElementById("p-data");
+    expect(
+      await within(section).findByRole("heading", { name: "Download your data first" }),
+    ).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Export The Amberwake Accord" }));
+    expect(api.exportCampaign).toHaveBeenCalledWith("c1", "The Amberwake Accord");
+  });
+
+  it("waits for the display name to be typed before it will delete", async () => {
+    // SH-147, SH-151: D12's typed tier, and the consequence counts the
+    // campaigns being left.
+    const user = userEvent.setup();
+    await open();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Delete my account…" }),
     );
-    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("This takes you out of both your campaigns and cannot be undone."),
+    ).toBeInTheDocument();
 
-    expect(await screen.findByText(/Transfer ownership of each/)).toBeInTheDocument();
-    // Each owned campaign links to its page, where the transfer control is (#644).
-    expect(screen.getByRole("link", { name: "Lost Mines" })).toHaveAttribute(
-      "href",
-      "/campaigns/camp-1"
-    );
-    expect(screen.getByRole("button", { name: "Delete permanently" })).toBeInTheDocument();
+    const confirm = within(dialog).getByRole("button", { name: "Delete permanently" });
+    await user.click(confirm);
+    expect(api.deleteMe).not.toHaveBeenCalled();
+
+    await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
+    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await waitFor(() => expect(api.deleteMe).toHaveBeenCalledOnce());
+  });
+
+  it("sends an owner to hand the campaign on, naming it", async () => {
+    // SH-148: the 409 from #644.
+    const conflict = new Error("You own one or more campaigns.");
+    conflict.status = 409;
+    conflict.body = { campaigns: [{ id: "c1", name: "The Amberwake Accord" }] };
+    api.deleteMe.mockRejectedValue(conflict);
+    const user = userEvent.setup();
+    await open();
+
+    await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
+    let dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
+    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+
+    dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByRole("heading", { name: "You still own a campaign" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Settings › Ownership")).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("link", { name: "Go there — The Amberwake Accord" }),
+    ).toHaveAttribute("href", "/campaigns/c1");
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
+  it("says nothing has changed when it failed for another reason (SH-149)", async () => {
+    api.deleteMe.mockRejectedValue(new Error("boom"));
+    const user = userEvent.setup();
+    await open();
+
+    await user.click(await screen.findByRole("button", { name: "Delete my account…" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Type .*Dana.* to confirm/), "Dana");
+    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+
+    expect(
+      await within(dialog).findByText("Your account was not deleted"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Something went wrong on our side. Nothing has changed."),
+    ).toBeInTheDocument();
   });
 });

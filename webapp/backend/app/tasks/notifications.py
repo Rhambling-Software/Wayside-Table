@@ -23,10 +23,14 @@ leave the instance, and it asks four questions in this order:
 The email carries a short line and a link and nothing else — see
 ``EmailNotificationBackend.send_notification`` for why.
 
-``discord_dm`` is listed in the settings grid but is **not delivered here**.
-The channel needs the bot's DM path, which is a later PR;
-``notification_settings_service.channel_availability`` reports it unavailable
-so nobody can switch on something that does nothing.
+``discord_dm`` is a column of the settings grid but is **not delivered here**.
+The channel needs the bot's DM path, which is lane 10 (#736). Since #727 the
+choice is offerable — ``channel_availability`` says yes once the bot is
+configured and the reader's Discord is verified, because D48's grid draws a
+column only where one could work — so this task has to skip the channel
+explicitly. Falling through would claim a ``notification_deliveries`` row for a
+message nobody sent, and that row is permanent: when the DM path lands, every
+notification written in the meantime would already be marked delivered.
 """
 
 from __future__ import annotations
@@ -46,6 +50,14 @@ logger = logging.getLogger(__name__)
 #: per-campaign gate and its own body; sending here as well would put two
 #: messages about one summary in the same inbox.
 KINDS_WITHOUT_EMAIL: frozenset[str] = frozenset({NotificationKind.summary_ready.value})
+
+#: Channels a person may choose but nothing can send yet. Skipped before the
+#: delivery row is claimed, so the claim is not spent on a message that never
+#: goes out — see the module docstring. Empty is the goal; ``discord_dm``
+#: leaves it when lane 10 (#736) builds the bot's DM path.
+CHANNELS_NOT_DELIVERED_YET: frozenset[str] = frozenset(
+    {NotificationChannel.discord_dm.value}
+)
 
 #: How long to keep looking for a row whose writer has not committed yet.
 _MISSING_ROW_RETRY_SECONDS = 5
@@ -114,9 +126,13 @@ async def _deliver(notification_id: str) -> bool:
             return True
 
         category = notification_settings_service.category_of(notification.kind)
-        available = await notification_settings_service.available_channel_ids(db)
+        available = await notification_settings_service.available_channel_ids(
+            db, reader
+        )
 
         for channel in sorted(available):
+            if channel in CHANNELS_NOT_DELIVERED_YET:
+                continue
             if channel == NotificationChannel.email.value:
                 if notification.kind in KINDS_WITHOUT_EMAIL:
                     continue

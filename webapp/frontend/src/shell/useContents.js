@@ -24,6 +24,8 @@ import {
   HOME,
   NEEDS_YOU,
   NEW_CAMPAIGN,
+  NOTIFICATIONS,
+  PLAN_AND_BILLING,
   PREP,
   PROFILE,
   SESSIONS,
@@ -32,6 +34,7 @@ import {
   THE_SHELF,
   WIKI,
   WIKI_FRONT,
+  YOU,
 } from "../vocabulary.js";
 
 /**
@@ -57,7 +60,7 @@ export function currentHref(entries, pathname) {
 }
 
 /** Turn the flat definitions into the groups `Contents` draws. */
-function toGroups(defs, pathname) {
+function toGroups(defs, pathname, section) {
   const here = currentHref(
     defs.flatMap((g) => g.items),
     pathname,
@@ -75,8 +78,86 @@ function toGroups(defs, pathname) {
         count: item.count,
         href: item.href,
         current: item.href === here,
+        // A page with sections hangs them under its own entry, and only while
+        // you are on it — `Contents` draws `sub` for the current entry alone.
+        sub: item.sub?.map((s) => ({ ...s, current: s.id === section })),
       })),
     }));
+}
+
+/* ── You ─────────────────────────────────────────────────────────────────── */
+
+/**
+ * Profile's sections, in the order the page draws them (HOME-5, D21).
+ *
+ * The same list as `pages/Profile.jsx`'s `PROFILE_SECTIONS` and deliberately
+ * not imported from it: the Contents must not pull a lazily-loaded page's
+ * chunk into the shell's, which is what an import here would do on every
+ * screen. A test asserts the two are the same list.
+ */
+export const PROFILE_SUB = [
+  { id: "p-you", label: "You" },
+  { id: "p-when", label: "When you can play" },
+  { id: "p-notify", label: NOTIFICATIONS },
+  { id: "p-accounts", label: "Connected accounts" },
+  { id: "p-cal", label: "Calendar" },
+  { id: "p-data", label: "Your data and leaving" },
+];
+
+/**
+ * Other names a fragment may arrive under.
+ *
+ * The bell's panel has linked to `/profile#notifications` since #655 and that
+ * address is in people's history, so the page answers to it as well as to the
+ * drawing's `p-notify` and the Contents follows suit. One alias, not a scheme:
+ * when there are two of these, the fragment belongs in the section list.
+ */
+export const SECTION_ALIASES = { notifications: "p-notify" };
+
+/**
+ * A page that *is* one of another page's sections, and which one.
+ *
+ * `/profile/notifications` renders Profile's Notifications section as a page
+ * of its own (#655 puts delivery settings with the person). In the Contents it
+ * is therefore where it reads as being: inside Profile, at Notifications —
+ * which is also why Profile's entry is a `prefix`.
+ */
+export const SECTION_FOR_PATH = { "/profile/notifications": "p-notify" };
+
+/**
+ * The "You" group, which is there only while you are on one of its pages.
+ *
+ * Lane 1 kept the desktop Contents free of a You group on purpose — the
+ * identity disc is two inches away on every screen, and a second copy is only
+ * a second thing to keep in step. But a page you are *on* needs somewhere to
+ * hang its sections from, so Profile and Plan & billing appear here while
+ * open and nowhere else (lane 1b, "Decided while drawing").
+ */
+function youGroup({ pathname, billing }) {
+  if (!pathname.startsWith("/profile")) return null;
+  const items = [
+    {
+      id: "profile",
+      label: PROFILE,
+      href: "/profile",
+      // Current for `/profile/notifications` as well, which is one of these
+      // sections drawn as a page — but never for `/profile/plan`, which is a
+      // page in its own right. On a hosted instance its own entry below is an
+      // exact match and would win anyway; on a self-hosted one there is no
+      // such entry, and without this Profile would light up instead.
+      prefix: pathname !== "/profile/plan",
+      sub: PROFILE_SUB.map((s) => ({ ...s, href: `/profile#${s.id}` })),
+    },
+  ];
+  if (billing) {
+    items.push({
+      id: "billing",
+      label: PLAN_AND_BILLING,
+      icon: "owner",
+      href: "/profile/plan",
+    });
+  }
+  return { label: YOU, items };
 }
 
 /* ── Home ────────────────────────────────────────────────────────────────── */
@@ -86,8 +167,9 @@ function toGroups(defs, pathname) {
  * in — one campaign is still a row and none says so, never a dropdown that
  * hides the list until there are two (SH-018, SH-019).
  */
-export function homeContents({ name, campaigns = [], needs, pathname }) {
+export function homeContents({ name, campaigns = [], needs, pathname, billing, section }) {
   const live = campaigns.filter((c) => !c.is_archived);
+  const you = youGroup({ pathname, billing });
   const defs = [
     {
       label: "Contents",
@@ -109,6 +191,7 @@ export function homeContents({ name, campaigns = [], needs, pathname }) {
         href: `/campaigns/${c.id}`,
       })),
     },
+    ...(you ? [you] : []),
   ];
 
   const metaLines =
@@ -120,7 +203,12 @@ export function homeContents({ name, campaigns = [], needs, pathname }) {
         ["No campaigns yet", "Start one from Home, or open an invite link."]
       : [live.length === 1 ? "1 campaign" : `${live.length} campaigns`];
 
-  return { title: name || "Quest Board", metaLines, groups: toGroups(defs, pathname), defs };
+  return {
+    title: name || "Quest Board",
+    metaLines,
+    groups: toGroups(defs, pathname, section),
+    defs,
+  };
 }
 
 /* ── Inside a campaign ───────────────────────────────────────────────────── */
@@ -207,12 +295,23 @@ function pageLabel(defs, pathname) {
 }
 
 /**
- * The pages that are nobody's campaign. `/campaigns/new` is one of them
- * despite its address: starting a campaign happens before there is one
- * (HOME-2), so the crumb reads "Home › New campaign" and the Contents stays
- * Home's.
+ * The pages that are nobody's campaign, and the trail each one gets.
+ *
+ * `/campaigns/new` is one of them despite its address: starting a campaign
+ * happens before there is one (HOME-2), so the crumb reads "Home › New
+ * campaign" and the Contents stays Home's.
+ *
+ * The You pages read Home › You › <page>, with You as a place rather than a
+ * door: there is no "You" index to go to, because Profile is it (D21). Admin
+ * keeps its one-step trail until lane 9 gives it sections of its own.
  */
-const OUTSIDE = { "/profile": PROFILE, "/admin": "Admin", "/campaigns/new": NEW_CAMPAIGN };
+const OUTSIDE = {
+  "/profile": [YOU, PROFILE],
+  "/profile/notifications": [YOU, NOTIFICATIONS],
+  "/profile/plan": [YOU, PLAN_AND_BILLING],
+  "/admin": ["Admin"],
+  "/campaigns/new": [NEW_CAMPAIGN],
+};
 
 /**
  * The breadcrumb, the phone's title and its sub-line — one answer, because
@@ -222,7 +321,17 @@ const OUTSIDE = { "/profile": PROFILE, "/admin": "Admin", "/campaigns/new": NEW_
 export function barFor({ pathname, campaign, campaignId, defs }) {
   if (!campaignId) {
     const outside = OUTSIDE[pathname];
-    if (outside) return { crumb: [{ label: HOME, href: "/dashboard" }, { label: outside }], title: outside };
+    if (outside) {
+      const title = outside[outside.length - 1];
+      return {
+        crumb: [
+          { label: HOME, href: "/dashboard" },
+          ...outside.map((label) => ({ label })),
+        ],
+        title,
+        sub: outside.length > 1 ? outside[0] : undefined,
+      };
+    }
     return { crumb: [{ label: HOME }], title: HOME };
   }
 
@@ -242,7 +351,16 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
  * crumb's last item *is* the Contents entry that is current, and working them
  * out separately is how they drift apart.
  */
-export function useShellPlace({ pathname, user, campaigns, campaign, campaignId, needs }) {
+export function useShellPlace({
+  pathname,
+  user,
+  campaigns,
+  campaign,
+  campaignId,
+  needs,
+  billing,
+  section,
+}) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
       ? campaignContents({ campaign, campaignId, pathname })
@@ -251,7 +369,9 @@ export function useShellPlace({ pathname, user, campaigns, campaign, campaignId,
           campaigns,
           needs,
           pathname,
+          billing,
+          section,
         });
     return { contents, bar: barFor({ pathname, campaign, campaignId, defs }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs]);
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section]);
 }

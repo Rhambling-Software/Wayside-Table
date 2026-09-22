@@ -577,14 +577,15 @@ def send_recap_email(self, session_id: str) -> None:
                     # The opt-in is read through
                     # ``notification_settings_service`` rather than off
                     # ``users.recap_email_opt_in`` directly (#655): the
-                    # (sessions, email) cell of the notification grid is now
-                    # the one truth about who wants session mail, and the
-                    # column is its default. Everyone who had opted in before
-                    # is still here — the migration wrote them an explicit row
-                    # and the service falls back to the column anyway — so
-                    # nobody's mail changes. What is new is that muting a
-                    # campaign silences its recap too, which is what muting
-                    # means.
+                    # (recaps, email) cell of the notification grid is now
+                    # the one truth about who wants the write-up afterwards,
+                    # and the column is its default. Everyone who had opted in
+                    # before is still here — ``f5a6b7c8d9eb`` wrote them an
+                    # explicit row, ``b8c9d0e1f2a3`` moved it into the
+                    # ``recaps`` category D48 gives it, and the service falls
+                    # back to the column anyway — so nobody's mail changes.
+                    # What is new is that muting a campaign silences its recap
+                    # too, which is what muting means.
                     att_result = await db.execute(
                         select(SessionAttendance, User)
                         .join(User, User.id == SessionAttendance.user_id)
@@ -598,7 +599,7 @@ def send_recap_email(self, session_id: str) -> None:
                     from app.services import notification_settings_service
 
                     wants = await notification_settings_service.enabled_user_ids(
-                        db, attendees.keys(), "sessions", "email"
+                        db, attendees.keys(), "recaps", "email"
                     )
                     wants = await notification_settings_service.filter_unmuted(
                         db, wants, session.campaign_id

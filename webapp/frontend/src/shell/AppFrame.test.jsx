@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
   fetchUnreadCount: vi.fn(),
   markRead: vi.fn(),
   markAllRead: vi.fn(),
+  fetchMyPlan: vi.fn(),
 }));
 
 vi.mock("../hooks/useAuth.jsx", () => ({
@@ -49,6 +50,7 @@ vi.mock("../api/notifications.js", () => ({
   markRead: api.markRead,
   markAllRead: api.markAllRead,
 }));
+vi.mock("../api/plan.js", () => ({ fetchMyPlan: api.fetchMyPlan }));
 
 /* The pages are somebody else's lane; the frame only has to put them in the
    Book. Each one says its own name so a route test can see which landed. */
@@ -61,6 +63,8 @@ vi.mock("../pages/CampaignStoryline.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
 vi.mock("../pages/SessionTable.jsx", () => page("Table page"));
 vi.mock("../pages/Profile.jsx", () => page("Profile page"));
+vi.mock("../pages/Notifications.jsx", () => page("Notifications page"));
+vi.mock("../pages/Plan.jsx", () => page("Plan page"));
 
 const RUNS = { id: "c1", name: "The Amberwake Accord", game_system: "Pathfinder 2e", my_role: "gm" };
 const PLAYS = { id: "c2", name: "Hollow & Ash", game_system: "Blades", my_role: "player" };
@@ -97,6 +101,8 @@ beforeEach(() => {
   api.fetchUnreadCount.mockResolvedValue({ unread: 0 });
   api.fetchNotifications.mockResolvedValue({ items: [], unread: 0 });
   api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
+  // What every instance answers today (#642, D49).
+  api.fetchMyPlan.mockResolvedValue({ hosted: false });
 });
 
 afterEach(() => {
@@ -550,6 +556,136 @@ describe("the pages inside it", () => {
     expect(await screen.findByText("Profile page")).toBeInTheDocument();
     const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumb).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
+    // Home › You › Profile: "You" is a place, not a door — Profile is the You
+    // index, so there is nothing for it to link to (D21).
+    expect(within(crumb).getByText("You")).toBeInTheDocument();
     expect(within(crumb).getByText("Profile")).toHaveAttribute("aria-current", "page");
+  });
+});
+
+/* ── You (lane 1b, #727) ──────────────────────────────────────────────────── */
+
+describe("the You group", () => {
+  it("is in the Contents only while you are on one of its pages", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+    // The desktop rail deliberately has no standing You group: the identity
+    // disc is two inches away on every page.
+    expect(within(rail()).queryByRole("link", { name: "Profile" })).toBeNull();
+
+    renderAt("/profile");
+    await screen.findByText("Profile page");
+    const tocs = screen.getAllByRole("navigation", { name: "Contents" });
+    expect(within(tocs[tocs.length - 1]).getByRole("link", { name: "Profile" })).toBeInTheDocument();
+  });
+
+  it("hangs Profile's sections under it, with the one in view marked", async () => {
+    renderAt("/profile#p-cal");
+    await screen.findByText("Profile page");
+
+    const toc = screen.getAllByRole("navigation", { name: "Contents" }).pop();
+    const calendar = within(toc).getByRole("link", { name: "Calendar" });
+    expect(calendar).toHaveAttribute("href", "/profile#p-cal");
+    // "location", not "page": it is a place inside the page you are on.
+    expect(calendar).toHaveAttribute("aria-current", "location");
+    expect(within(toc).getByRole("link", { name: "When you can play" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("lands the bell's old /profile#notifications on the Notifications section", async () => {
+    // The bell's panel has linked there since #655 and the address is in
+    // people's history, so the fragment still names a section.
+    renderAt("/profile#notifications");
+    await screen.findByText("Profile page");
+
+    const toc = screen.getAllByRole("navigation", { name: "Contents" }).pop();
+    expect(within(toc).getByRole("link", { name: "Notifications" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+  });
+
+  it("puts the standalone Notifications page inside Profile, at its section", async () => {
+    // `/profile/notifications` is that section drawn as a page, so the
+    // Contents says where it reads as being rather than inventing a chapter.
+    renderAt("/profile/notifications");
+    await screen.findByText("Notifications page");
+
+    const toc = screen.getAllByRole("navigation", { name: "Contents" }).pop();
+    expect(within(toc).getByRole("link", { name: "Profile" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(toc).getByRole("link", { name: "Notifications" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+  });
+});
+
+describe("Plan & billing", () => {
+  it("is nowhere at all on a self-hosted instance", async () => {
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    await user.click(screen.getByRole("button", { name: "Your account" }));
+    const menu = await screen.findByRole("menu", { name: "Account" });
+    expect(within(menu).queryByRole("menuitem", { name: "Plan & billing" })).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: "Profile" })).toBeInTheDocument();
+  });
+
+  it("appears in the account menu when the instance is hosted", async () => {
+    api.fetchMyPlan.mockResolvedValue({ hosted: true });
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    await user.click(screen.getByRole("button", { name: "Your account" }));
+    const menu = await screen.findByRole("menu", { name: "Account" });
+    const row = await within(menu).findByRole("menuitem", { name: "Plan & billing" });
+    // The page is at /profile/plan; `AccountMenu`'s own `billing` prop points
+    // at /billing, which is why the row is passed in rather than switched on.
+    expect(row).toHaveAttribute("href", "/profile/plan");
+  });
+
+  it("appears in the phone's Contents sheet too, on the same answer", async () => {
+    api.fetchMyPlan.mockResolvedValue({ hosted: true });
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    await user.click(await screen.findByRole("button", { name: "Contents" }));
+    const sheet = screen.getAllByRole("navigation", { name: "Contents" })[1];
+    expect(
+      await within(sheet).findByRole("link", { name: "Plan & billing" }),
+    ).toHaveAttribute("href", "/profile/plan");
+  });
+
+  it("does not light Profile up for the plan page a self-hoster typed", async () => {
+    // Profile is current for `/profile/notifications`, which is one of its
+    // sections drawn as a page; `/profile/plan` is not one of them, and with
+    // no billing entry to match it exactly there would otherwise be nothing
+    // to stop the prefix claiming it.
+    renderAt("/profile/plan");
+    await screen.findByText("Plan page");
+
+    const toc = screen.getAllByRole("navigation", { name: "Contents" }).pop();
+    expect(within(toc).getByRole("link", { name: "Profile" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("does not ask the page to exist when nothing answers", async () => {
+    // A frame is on every screen, so a failed optional call is silence.
+    api.fetchMyPlan.mockRejectedValue(notFound());
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    await user.click(screen.getByRole("button", { name: "Your account" }));
+    const menu = await screen.findByRole("menu", { name: "Account" });
+    expect(within(menu).queryByRole("menuitem", { name: "Plan & billing" })).toBeNull();
   });
 });

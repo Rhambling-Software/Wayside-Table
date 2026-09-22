@@ -564,13 +564,13 @@ def _migration_module():
     return module
 
 
-def test_there_is_exactly_one_head():
-    """The tip of the chain, pinned here until the next migration lands.
+def test_this_migration_is_still_in_the_chain():
+    """Where this revision sits.
 
-    The guarantee that matters is the *one*: a second head is how a deploy ends
-    up with half a schema, and Alembic reports it as a warning rather than an
-    error. It moved here from ``test_notifications`` when this migration landed
-    on top of that one, and it moves again with the next.
+    The "exactly one head" assertion travels with the newest migration and has
+    moved on to ``test_notifications`` with ``b8c9d0e1f2a3`` (#727). What stays
+    here is the narrower fact this file is responsible for: that the templates
+    migration is still where it was put, on top of the notifications one.
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -580,7 +580,6 @@ def test_there_is_exactly_one_head():
     config.set_main_option("script_location", str(backend_root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["a6b7c8d9ebfc"]
     assert scripts.get_revision("a6b7c8d9ebfc").down_revision == "f5a6b7c8d9eb"
 
 

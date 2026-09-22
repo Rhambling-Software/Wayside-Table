@@ -40,6 +40,7 @@ from app.routers import (
     game_systems,
     invites,
     notifications,
+    plan,
     public,
     search,
     series,
@@ -163,6 +164,9 @@ app.include_router(users.router, prefix="/api", tags=["users"])
 # separate only because notifications are a feature rather than a field of the
 # profile (#655).
 app.include_router(notifications.router, prefix="/api", tags=["notifications"])
+# Plan & billing (#642 phase 1). Every instance today answers
+# `{"hosted": false}`, and the frame hides the whole surface on that.
+app.include_router(plan.router, prefix="/api", tags=["plan"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"])
 # Campaign-scoped search (#667). Mounted at the campaigns prefix but kept in its
 # own module: it reads five different things and belongs to none of them.

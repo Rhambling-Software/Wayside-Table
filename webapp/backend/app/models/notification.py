@@ -14,11 +14,12 @@ must not be frozen.
 ``NotificationSetting`` is the per-user grid: one row per
 (category, channel) the user has decided about. **An absent row is not
 "unset" but "the default"**, and the default is off — except for
-``(sessions, email)``, whose default is the user's older
+``(recaps, email)``, whose default is the user's older
 ``users.recap_email_opt_in`` column. That fallback is what carries today's
 recap-email subscribers into the new grid without a second source of truth:
-migration ``f5a6b7c8d9eb`` writes an explicit row for everyone who had opted in,
-and ``notification_settings_service`` falls back to the column anyway, so a
+migration ``f5a6b7c8d9eb`` writes an explicit row for everyone who had opted in
+and ``b8c9d0e1f2a3`` moves it into the ``recaps`` category the grid draws, and
+``notification_settings_service`` falls back to the column anyway, so a
 database built by ``create_all`` (the test harness) behaves the same as a
 migrated one.
 
@@ -77,9 +78,17 @@ class NotificationKind(str, enum.Enum):
 
 
 class NotificationCategory(str, enum.Enum):
-    """The row of the settings grid a kind belongs to."""
+    """The row of the settings grid a kind belongs to.
+
+    In the grid's own order (HOME-6). ``recaps`` is the post-session summary on
+    its own row (D48, migration ``b8c9d0e1f2a3``): it was inside ``sessions``
+    only because the older ``recap_email_opt_in`` column had to land somewhere,
+    and the drawing gives it a row because people think of "the write-up
+    afterwards" and "when we are playing" as different news.
+    """
 
     sessions = "sessions"
+    recaps = "recaps"
     discussions = "discussions"  # #654 fills this in; no kind maps here yet
     wiki = "wiki"
     gm_tasks = "gm_tasks"
@@ -98,6 +107,8 @@ class NotificationChannel(str, enum.Enum):
 
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
+#: ``NOTIFICATION_CATEGORIES`` matches ``b8c9d0e1f2a3``'s widened CHECK instead,
+#: which is the one in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

@@ -1,0 +1,341 @@
+/**
+ * Notifications — D48's grid, in two places (HOME-6, #727).
+ *
+ * The same section is a section of Profile (`#p-notify`) and a page of its
+ * own at `/profile/notifications`. One component, because they are one
+ * surface: the bell's panel links to `/profile#notifications`, the account
+ * menu reaches Profile, and both have to land on the same controls. Anything
+ * that differed between them would be a second place to keep the words.
+ *
+ *   `useNotificationSettings()`  the data, so Profile can fetch it once and
+ *                                hand it to the section *and* to the calendar
+ *                                block, which needs the same "can this
+ *                                instance send mail" answer (SH-133).
+ *   `<NotificationsSection …>`   the grid, the per-campaign mutes and Save.
+ *   `<Notifications />`          the same, as a page with its own heading.
+ *
+ * **A column is drawn only where it can work** (D36). `channels[].available`
+ * is the server's answer — mail configured; Discord linked *and* verified for
+ * this person — and the grid takes it as given rather than second-guessing it.
+ *
+ * The per-campaign mutes are not part of Save. Mute and Unmute are their own
+ * endpoints and take effect at once, because a mute is a thing you do to a
+ * campaign, not a preference you are drafting; the row says so afterwards
+ * ("Muted since Friday: only the bell") rather than a banner elsewhere.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Banner,
+  Busy,
+  Button,
+  Doc,
+  FormActions,
+  InlineError,
+  List,
+  ListRow,
+  NotifyGrid,
+  SaveState,
+  Section,
+  useAsync,
+  useLeaveGuard,
+} from "../ui/index.js";
+import {
+  fetchNotificationSettings,
+  muteCampaign,
+  saveNotificationSettings,
+  unmuteCampaign,
+} from "../api/notifications.js";
+import { fetchCampaigns } from "../api/campaigns.js";
+import { NOTIFICATIONS } from "../vocabulary.js";
+import "./You.css";
+
+/** The grid's rows, in the drawing's order, with the kit's words. */
+export const CATEGORIES = [
+  { id: "sessions", title: "Sessions", sub: "times, votes, reminders, changes" },
+  { id: "recaps", title: "Session recaps", sub: "after each session is summarised" },
+  {
+    id: "discussions",
+    title: "Discussions",
+    sub: "replies to you, and questions for you",
+  },
+  { id: "wiki", title: "Wiki", sub: "suggestions, and pages you follow" },
+  { id: "gm_tasks", title: "GM tasks", sub: "transcripts to review, joins to approve" },
+];
+
+/** Email's alone, and no bell row behind it (SH-133). */
+const CALENDAR_ROW = {
+  id: "calendar_invites",
+  title: "Calendar invites",
+  sub: "a calendar file that updates itself when a session moves",
+  inApp: false,
+  dm: null,
+};
+
+const choice = (on) => (on ? "each" : "off");
+
+/** "Friday" this week, otherwise the date. */
+function sinceLabel(at) {
+  if (!at) return null;
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return null;
+  const days = (Date.now() - when.getTime()) / 86_400_000;
+  if (days < 7) return when.toLocaleDateString(undefined, { weekday: "long" });
+  return when.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/**
+ * The settings, the campaigns they apply to, and one draft of the grid.
+ *
+ * The draft is **derived, not seeded**: `edits` is null until somebody changes
+ * something, and until then the draft simply *is* the server's answer. Seeding
+ * a copy in an effect would be a second source of truth that has to be kept in
+ * step with every reload and every save — and is the cascading render React's
+ * own lint rule is about.
+ *
+ * Two calls rather than one, because the campaign list is the frame's fact and
+ * this is the only page that needs both.
+ */
+export function useNotificationSettings() {
+  // `immediate` runs on the next tick, after the first paint: the page shows
+  // before its data is asked for, and nothing sets state inside an effect.
+  const load = useAsync(fetchNotificationSettings, { immediate: true });
+  const [campaigns, setCampaigns] = useState([]);
+  const [saved, setSaved] = useState(null);
+  const [edits, setEdits] = useState(null);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    // The campaign list is a nicety here: without it there are simply no
+    // per-campaign rows, which is the same as being in no campaigns.
+    fetchCampaigns({ signal: ctrl.signal })
+      .then((list) => setCampaigns(Array.isArray(list) ? list : []))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
+
+  const settings = saved ?? load.result ?? null;
+  const seed = useMemo(
+    () =>
+      settings
+        ? { grid: settings.grid ?? {}, calendar: settings.calendar_invites ?? null }
+        : null,
+    [settings],
+  );
+
+  const edit = useCallback(
+    (fn) => setEdits((prev) => fn(prev ?? seed)),
+    [seed],
+  );
+
+  const keep = useCallback((next) => {
+    setSaved(next);
+    setEdits(null);
+  }, []);
+
+  return {
+    settings,
+    campaigns,
+    // "idle" is the tick before the immediate run starts, which is still
+    // loading as far as anyone looking at the page is concerned.
+    loading: load.status === "idle" || load.busy,
+    failed: load.failed,
+    draft: edits ?? seed,
+    dirty: edits != null && JSON.stringify(edits) !== JSON.stringify(seed),
+    edit,
+    keep,
+    reload: load.retry,
+  };
+}
+
+/** Whether this instance can send mail — the one fact two sections share. */
+export function mailWorks(settings) {
+  return Boolean(settings?.channels?.find((c) => c.id === "email")?.available);
+}
+
+function dmWorks(settings) {
+  return Boolean(settings?.channels?.find((c) => c.id === "discord_dm")?.available);
+}
+
+export function NotificationsSection({ state }) {
+  const { settings, campaigns, loading, failed, draft, dirty, edit, keep, reload } = state;
+  // Null until somebody mutes or unmutes something; until then the server's
+  // list is the list, as with the grid above.
+  const [changed, setChanged] = useState(null);
+  const [muteError, setMuteError] = useState(null);
+  const [busyMute, setBusyMute] = useState(null);
+
+  const mutes = changed ?? settings?.mutes ?? [];
+  const mail = mailWorks(settings);
+  const dm = dmWorks(settings);
+
+  const save = useAsync((body) => saveNotificationSettings(body));
+
+  useLeaveGuard(dirty);
+
+  const rows = useMemo(() => {
+    if (!draft) return [];
+    const list = CATEGORIES.map((category) => ({
+      ...category,
+      inApp: true,
+      email: mail ? choice(draft.grid?.[category.id]?.email) : null,
+      dm: dm ? Boolean(draft.grid?.[category.id]?.discord_dm) : null,
+    }));
+    // The calendar-invites row is email's alone, so on an instance with no
+    // mail there is nothing left of it to draw.
+    if (mail && draft.calendar) {
+      list.push({ ...CALENDAR_ROW, email: choice(draft.calendar.email) });
+    }
+    return list;
+  }, [draft, mail, dm]);
+
+  const onEmail = useCallback(
+    (id, value) =>
+      edit((prev) => {
+        if (id === CALENDAR_ROW.id) {
+          return { ...prev, calendar: { email: value === "each" } };
+        }
+        return {
+          ...prev,
+          grid: { ...prev.grid, [id]: { ...prev.grid[id], email: value === "each" } },
+        };
+      }),
+    [edit],
+  );
+
+  const onDm = useCallback(
+    (id, on) =>
+      edit((prev) => ({
+        ...prev,
+        grid: { ...prev.grid, [id]: { ...prev.grid[id], discord_dm: on } },
+      })),
+    [edit],
+  );
+
+  const onSave = () => {
+    const body = { grid: draft.grid };
+    if (draft.calendar) body.calendar_invites = draft.calendar;
+    save.run(body).then((next) => {
+      if (next) keep(next);
+    });
+  };
+
+  const toggleMute = async (campaign, muted) => {
+    setBusyMute(campaign.id);
+    setMuteError(null);
+    try {
+      if (muted) {
+        await unmuteCampaign(campaign.id);
+        setChanged(mutes.filter((m) => m.campaign_id !== campaign.id));
+      } else {
+        await muteCampaign(campaign.id);
+        setChanged([
+          ...mutes,
+          {
+            campaign_id: campaign.id,
+            campaign_name: campaign.name,
+            muted_at: new Date().toISOString(),
+          },
+        ]);
+      }
+    } catch (error) {
+      setMuteError(error.message);
+    } finally {
+      setBusyMute(null);
+    }
+  };
+
+  if (loading) return <Busy>Loading your notification settings…</Busy>;
+  if (failed || !draft) {
+    return (
+      <Banner
+        kind="warn"
+        title="Your notification settings could not be loaded"
+        actions={
+          <Button size="sm" onClick={reload}>
+            Try again
+          </Button>
+        }
+      >
+        Nothing has changed in them.
+      </Banner>
+    );
+  }
+
+  const muted = (id) => mutes.find((m) => m.campaign_id === id) ?? null;
+  const live = campaigns.filter((c) => !c.is_archived);
+
+  return (
+    <>
+      <NotifyGrid email={mail} dm={dm} rows={rows} onEmail={onEmail} onDm={onDm} />
+
+      <h3>Per campaign</h3>
+      {live.length === 0 ? (
+        <p className="muted">You are not in a campaign yet.</p>
+      ) : (
+        <List style={{ maxWidth: "46rem" }}>
+          {live.map((campaign) => {
+            const off = muted(campaign.id);
+            const since = sinceLabel(off?.muted_at);
+            return (
+              <ListRow
+                key={campaign.id}
+                title={campaign.name}
+                sub={
+                  off
+                    ? since
+                      ? `Muted since ${since}: only the bell`
+                      : "Muted: only the bell"
+                    : "As above"
+                }
+                end={
+                  <Button
+                    size="sm"
+                    busy={busyMute === campaign.id}
+                    aria-label={`${off ? "Unmute" : "Mute"} ${campaign.name}`}
+                    onClick={() => toggleMute(campaign, Boolean(off))}
+                  >
+                    {off ? "Unmute" : "Mute"}
+                  </Button>
+                }
+              />
+            );
+          })}
+        </List>
+      )}
+      {muteError && <InlineError>{muteError}</InlineError>}
+
+      <FormActions>
+        <Button variant="primary" busy={save.busy} onClick={onSave}>
+          Save
+        </Button>
+        {save.busy && <SaveState state="saving" />}
+        {save.status === "done" && <SaveState state="saved" />}
+        {save.failed && (
+          <InlineError onRetry={onSave}>
+            Not saved: {save.error?.message || "the server did not answer"}. Your
+            changes are still here.
+          </InlineError>
+        )}
+      </FormActions>
+    </>
+  );
+}
+
+/**
+ * The same section as a page (`/profile/notifications`).
+ *
+ * It exists because #655 puts delivery settings with the person rather than
+ * with the campaign, and because the bell's panel wants somewhere to send
+ * somebody who has just asked "why am I being told this?".
+ */
+export default function Notifications() {
+  const state = useNotificationSettings();
+  return (
+    <Doc className="qb qb-you" label="You" title={NOTIFICATIONS}>
+      <Section first>
+        <NotificationsSection state={state} />
+      </Section>
+    </Doc>
+  );
+}

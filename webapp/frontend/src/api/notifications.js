@@ -51,3 +51,47 @@ export const markRead = (id, options = {}) =>
 /** The head's "Mark all read". Resolves to `{ marked }`. */
 export const markAllRead = (options = {}) =>
   request(`${BASE}/read-all`, { ...options, method: "POST" });
+
+// ── The settings grid (#655, D48, HOME-6) ────────────────────────────────────
+//
+//   GET /api/me/notification-settings
+//     → { categories, channels: [{ id, available, why }],
+//         grid: { <category>: { email, discord_dm } },
+//         calendar_invites: { email } | null,
+//         mutes: [{ campaign_id, campaign_name }] }
+//   PUT /api/me/notification-settings  { grid, calendar_invites }
+//   PUT/DELETE /api/me/notification-settings/mutes/{campaign_id}  → 204
+//
+// `channels[].available` is the answer to "could this reach me at all" — mail
+// configured on the instance, Discord linked *and* verified for this person —
+// and is what decides whether a column is drawn at all (D36). `why` is the
+// sentence to show instead. `calendar_invites` is null where there is no mail:
+// it is email's alone (SH-133), so there is then no such choice to make.
+
+const SETTINGS = "/api/me/notification-settings";
+
+/** The whole page in one response. Uncached: it is read to be edited. */
+export const fetchNotificationSettings = (options = {}) =>
+  request(SETTINGS, { ...options, cache: false });
+
+/**
+ * Change part of the grid. Only the cells present are touched, so a page may
+ * send just what it changed — and turning a channel *off* is always allowed,
+ * even one this instance cannot use, so echoing the whole grid back is safe.
+ */
+export const saveNotificationSettings = (body, options = {}) =>
+  request(SETTINGS, { ...options, method: "PUT", body: JSON.stringify(body) });
+
+/** Go quiet on one campaign. Members only; idempotent. Resolves to null. */
+export const muteCampaign = (campaignId, options = {}) =>
+  request(`${SETTINGS}/mutes/${encodeURIComponent(campaignId)}`, {
+    ...options,
+    method: "PUT",
+  });
+
+/** Un-mute. Works even for a campaign you have left, on purpose. */
+export const unmuteCampaign = (campaignId, options = {}) =>
+  request(`${SETTINGS}/mutes/${encodeURIComponent(campaignId)}`, {
+    ...options,
+    method: "DELETE",
+  });

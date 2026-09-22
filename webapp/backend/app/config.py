@@ -277,6 +277,18 @@ class Settings(BaseSettings):
         validation_alias="QB_ASR_VOCABULARY_STYLE",
     )
 
+    # ── Entitlements (#642 phase 1) ───────────────────────────────────────────
+    # Which provider answers "what is this person entitled to, and is there
+    # anything to pay". ``self_hosted`` is the only one that exists, and the
+    # only one every real instance runs today: everything is unlimited and
+    # there is no billing at all (D49). A hosted deployment sets this to the
+    # provider it runs; ``app.services.entitlement_service`` is where the name
+    # is resolved, and an unknown name is a startup-time error there rather
+    # than a silently free instance.
+    entitlements_provider: str = Field(
+        default="self_hosted", validation_alias="QB_ENTITLEMENTS_PROVIDER"
+    )
+
     # ── Error reporting (optional) ────────────────────────────────────────────
     # When set, app/main.py initializes sentry-sdk (with its Celery + FastAPI
     # integrations) at startup. Left empty by default — the app boots and runs

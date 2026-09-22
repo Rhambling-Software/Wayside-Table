@@ -45,6 +45,7 @@ export { Fold } from "./Fold/index.jsx";
 export { PersonDisc, Person } from "./PersonDisc/index.jsx";
 export { Doc, Section, KV, StatRow } from "./Doc/index.jsx";
 export { Table } from "./Table/index.jsx";
+export { NotifyGrid, EMAIL_CHOICES } from "./NotifyGrid/index.jsx";
 
 // Overlays
 export { Modal } from "./Modal/index.jsx";

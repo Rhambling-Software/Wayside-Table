@@ -1,0 +1,220 @@
+/**
+ * The notification grid as a page of its own (`/profile/notifications`), which
+ * is the same component Profile's `#p-notify` section renders.
+ *
+ * What is worth testing here is D48's one rule — **a column appears only where
+ * it can work** — and that the two places the grid appears cannot drift, which
+ * is why Profile's copy is asserted through the same route table.
+ */
+
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, Outlet } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { routes } from "../App.jsx";
+// Side effect only — see Profile.test.jsx: the route-split page's own module
+// graph is transformed with this file rather than inside the first test.
+import "./Profile.jsx";
+import "./Notifications.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchNotificationSettings: vi.fn(),
+  saveNotificationSettings: vi.fn(),
+  muteCampaign: vi.fn(),
+  unmuteCampaign: vi.fn(),
+  fetchCampaigns: vi.fn(),
+}));
+
+vi.mock("../hooks/useAuth.jsx", () => ({
+  AuthProvider: ({ children }) => children,
+  useAuth: () => ({ user: { id: "u1", display_name: "Dana" }, loading: false, refreshUser: vi.fn() }),
+}));
+vi.mock("../hooks/useTheme.jsx", () => ({ ThemeProvider: ({ children }) => children }));
+vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
+vi.mock("../shell/AppFrame.jsx", () => ({ default: () => <Outlet /> }));
+
+vi.mock("../api/notifications.js", () => ({
+  fetchNotificationSettings: api.fetchNotificationSettings,
+  saveNotificationSettings: api.saveNotificationSettings,
+  muteCampaign: api.muteCampaign,
+  unmuteCampaign: api.unmuteCampaign,
+}));
+vi.mock("../api/campaigns.js", () => ({
+  fetchCampaigns: api.fetchCampaigns,
+  exportCampaign: vi.fn(),
+}));
+
+const RUNS = { id: "c1", name: "The Amberwake Accord", my_role: "gm" };
+const PLAYS = { id: "c2", name: "Hollow & Ash", my_role: "player" };
+
+const GRID = {
+  sessions: { email: true, discord_dm: false },
+  recaps: { email: true, discord_dm: false },
+  discussions: { email: false, discord_dm: false },
+  wiki: { email: false, discord_dm: false },
+  gm_tasks: { email: false, discord_dm: false },
+};
+
+function settings({ email = true, dm = true, calendar = { email: false }, mutes = [] } = {}) {
+  return {
+    categories: Object.keys(GRID),
+    channels: [
+      { id: "email", available: email, why: email ? null : "No mail server is configured" },
+      {
+        id: "discord_dm",
+        available: dm,
+        why: dm ? null : "Link your Discord under Connected accounts",
+      },
+    ],
+    grid: structuredClone(GRID),
+    calendar_invites: email ? calendar : null,
+    mutes,
+  };
+}
+
+async function open(path = "/profile/notifications") {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  await act(async () => {
+    render(<RouterProvider router={router} />);
+  });
+  await waitFor(() => expect(document.querySelector(".doc")).not.toBeNull(), { timeout: 5000 });
+  return router;
+}
+
+beforeEach(() => {
+  api.fetchCampaigns.mockResolvedValue([RUNS, PLAYS]);
+  api.fetchNotificationSettings.mockResolvedValue(settings());
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("Notifications, as a page", () => {
+  it("is titled Notifications and draws the grid's six rows", async () => {
+    await open();
+
+    expect(
+      await screen.findByRole("heading", { name: "Notifications", level: 1 }),
+    ).toBeInTheDocument();
+    for (const name of [
+      "Sessions",
+      "Session recaps",
+      "Discussions",
+      "Wiki",
+      "GM tasks",
+      "Calendar invites",
+    ]) {
+      expect(screen.getByRole("rowheader", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+    }
+    // In-app is not a column of switches: the bell is the record.
+    expect(screen.getAllByText("Always").length).toBe(5);
+  });
+
+  it("drops a column the instance or the person cannot use (D36)", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(settings({ dm: false }));
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.queryByRole("columnheader", { name: "Discord DM" })).toBeNull();
+    expect(
+      screen.getByText(/Discord DMs become a choice here once your Discord is linked/),
+    ).toBeInTheDocument();
+  });
+
+  it("drops the calendar-invites row with the email column, because it is email's alone", async () => {
+    // SH-133: no mail, no emailed invites, and nothing left of the row.
+    api.fetchNotificationSettings.mockResolvedValue(settings({ email: false }));
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.queryByRole("columnheader", { name: "Email" })).toBeNull();
+    expect(screen.queryByRole("rowheader", { name: /Calendar invites/ })).toBeNull();
+  });
+
+  it("sends the grid and the calendar invites in one save", async () => {
+    api.saveNotificationSettings.mockImplementation(async (body) => ({
+      ...settings(),
+      grid: { ...GRID, ...body.grid },
+      calendar_invites: body.calendar_invites ?? { email: false },
+    }));
+    const user = userEvent.setup();
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Wiki Email" }), "each");
+    await user.click(screen.getByRole("switch", { name: "Sessions Discord DM" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Calendar invites Email" }),
+      "each",
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.saveNotificationSettings).toHaveBeenCalledOnce());
+    const body = api.saveNotificationSettings.mock.calls[0][0];
+    expect(body.grid.wiki.email).toBe(true);
+    expect(body.grid.sessions.discord_dm).toBe(true);
+    expect(body.calendar_invites).toEqual({ email: true });
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("mutes a campaign at once, and says since when", async () => {
+    // IS-165. A mute is a thing you do, not a preference you are drafting, so
+    // it does not wait for Save.
+    api.muteCampaign.mockResolvedValue(null);
+    const user = userEvent.setup();
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.getAllByText("As above")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Mute Hollow & Ash" }));
+
+    await waitFor(() => expect(api.muteCampaign).toHaveBeenCalledWith("c2"));
+    expect(await screen.findByText(/^Muted since .*: only the bell$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Unmute Hollow & Ash" })).toBeInTheDocument();
+    expect(api.saveNotificationSettings).not.toHaveBeenCalled();
+  });
+
+  it("unmutes one the server already had muted", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(
+      settings({
+        mutes: [
+          { campaign_id: "c2", campaign_name: "Hollow & Ash", muted_at: "2026-09-18T10:00:00Z" },
+        ],
+      }),
+    );
+    api.unmuteCampaign.mockResolvedValue(null);
+    const user = userEvent.setup();
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    await user.click(await screen.findByRole("button", { name: "Unmute Hollow & Ash" }));
+    await waitFor(() => expect(api.unmuteCampaign).toHaveBeenCalledWith("c2"));
+    expect(await screen.findByRole("button", { name: "Mute Hollow & Ash" })).toBeInTheDocument();
+  });
+
+  it("says it could not be loaded, with a way to try again", async () => {
+    api.fetchNotificationSettings.mockRejectedValue(new Error("nope"));
+    await open();
+
+    expect(
+      await screen.findByText("Your notification settings could not be loaded"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+});
+
+describe("the same grid inside Profile", () => {
+  it("is the Notifications section of the page, not a second copy of it", async () => {
+    vi.doMock("../api/auth.js", () => ({ updateMe: vi.fn(), deleteMe: vi.fn() }));
+    await open("/profile");
+
+    const section = document.getElementById("p-notify");
+    expect(section).not.toBeNull();
+    expect(
+      await within(section).findByRole("rowheader", { name: /^Session recaps/ }),
+    ).toBeInTheDocument();
+    // And only one of it on the page.
+    expect(screen.getAllByRole("rowheader", { name: /^Session recaps/ })).toHaveLength(1);
+  });
+});

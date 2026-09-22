@@ -1,0 +1,55 @@
+/*
+ * The You pages' own layout (Profile, Notifications, Plan & billing — lane 1,
+ * #727).
+ *
+ * Four rules, and each is here rather than in `src/ui` because it is *layout
+ * inside a page*, which the design system's README makes the page's job rather
+ * than the library's. The form column, its two-up row and its row of actions
+ * are `Form`/`FormTwo`/`FormActions` and are not repeated here; what is left is
+ * this lane's own.
+ */
+
+/* The page fills the scroller it is in.
+   The frame still wraps the Outlet in the white div the pages not yet rebuilt
+   paint their own background on (`AppFrame.css`, `.qb-legacy`). A rebuilt page
+   carries `.qb`, which brings the paper colour with it — but only over its own
+   box, so on a short page a white band appeared between the document and the
+   footer. Growing to fill is the fix that does not reach into the frame; it
+   goes when the last old page does and `.qb` moves up. */
+.qb-you {
+  flex: 1;
+}
+
+/* The calendar link is read, copied and never typed, so it is drawn in the
+   mono face at the smaller step, as the kit draws it. */
+.field--mono {
+  font-family: var(--mono);
+  font-size: var(--step--1);
+}
+
+/* The headline number on the plan page — "2 slots", "212 credits", "No slots
+   yet" — from shell.css's "D49: plan & billing" block. The figure is the thing
+   read first, and what it costs is the quiet line beside it. */
+.price {
+  font: 600 var(--step-2) / 1 var(--sans);
+}
+
+/* A heading inside a section has air above it.
+   `base.css` zeroes every heading's margin, because the kit's headings are
+   spaced by whatever they sit in; in the prototype these carry
+   `style="margin-top: var(--sp-4)"` one by one. Said once here instead. */
+.qb-you .sec h3 {
+  margin-top: var(--sp-6);
+  margin-bottom: var(--sp-3);
+}
+/* A list or a grid is the end of what the heading above it introduced, so the
+   next heading needs the air rather than the block. */
+.qb-you .sec .list + h3,
+.qb-you .sec .nbox + h3 {
+  margin-top: var(--sp-6);
+}
+/* …but a section that opens on a sub-heading has the section's own air above
+   it already ("Your data and leaving" / "Download your data first"). */
+.qb-you .sec > h2 + h3 {
+  margin-top: var(--sp-3);
+}

@@ -40,6 +40,45 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   listed to every member who was in it rather than only to its owner — a player whose
   campaign vanished is owed the name of who can bring it back — and `can_restore` and
   `can_unarchive` say where the buttons can actually work.
+- **[frontend] You: Profile in sections, Notifications as a grid, Plan & billing on a
+  hosted instance** (#727, lane 1): Profile was four panels in two columns under a
+  "Back to Dashboard" header of its own — the only page in the app that drew a second
+  app bar. It is one document of six sections now (IS-366, D21), listed in the
+  Contents while you are on it with the one you are reading marked, and each section
+  saves on its own so a failure in one leaves the other two with their typed text
+  where it is (D22). Pronouns are there at last (IS-229, #653), with she/her, he/him
+  and they/them as chips that fill the field rather than a list to be picked from.
+  The delete-account dialog is D12's typed tier and counts the campaigns it would
+  take you out of; an owner is sent to hand each one on rather than told no.
+  **Notifications is a grid** (D48, HOME-6): a row per kind of news, a column per way
+  of hearing about it, and a column **only where it can work** — no mail on this
+  instance, no Email column; Discord not linked and verified, no Discord DM column
+  and a line saying where that is fixed. In-app is always on, because the bell is the
+  record. It is a section of Profile and a page of its own, and the two are one
+  component. **Plan & billing** (HOME-7, D49) is drawn for the first time, and is
+  reachable only where `/api/me/plan` says there is something to pay: on a
+  self-hosted Quest Board — which is every instance today — the account menu's row,
+  the Contents entry and the page itself are simply not there. Quest Board never sees
+  a card: buying credits and a first slot are a real navigation to the payment
+  provider's own page, and invoices and a failed payment are dealt with there.
+- **[backend] The recaps category, calendar invites in the grid, and the entitlements
+  read** (#727, #642 phase 1): the notification grid gains a `recaps` row — the
+  post-session write-up, which had been living inside `sessions` because the older
+  `recap_email_opt_in` column had nowhere else to go. Migration `b8c9d0e1f2a3` moves
+  every carried-over row into it and **nobody's mail changes**: each such row *was*
+  the recap opt-in under its old name, and it still means that. `summary_ready` moves
+  with it, out of `wiki`. Calendar invites join the grid as its mail-only row
+  (`calendar_invites` in the settings payload, `null` where the instance sends no
+  mail), so Profile's two old toggles are both gone from it. Discord DM availability
+  is now the person's as well as the instance's: the bot configured **and** their
+  Discord link verified, with "Link your Discord under Connected accounts" as the
+  reason otherwise — and the delivery task skips the channel outright until lane 10
+  builds the bot's DM path, so no idempotency row is spent on a message nothing
+  sends. New: `GET /api/me/plan` (`{"hosted": false}` everywhere today) with
+  `POST`/`DELETE /api/me/plan/slots` and `POST /api/me/plan/credits/checkout`, all
+  three answering `501` on a self-hosted instance, behind one entitlements interface
+  whose self-hosted provider says "unlimited, nothing to pay". Every price is read
+  from one instance setting (D71) and typed nowhere.
 - **[backend] Templates, the one-shot preset and the star-and-wish prompt** (#727, lane 1):
   New campaign now opens on a choice, and two of its answers reach the server.
   `POST /api/campaigns` takes a `template` — `weekly` (a reminder the day before and

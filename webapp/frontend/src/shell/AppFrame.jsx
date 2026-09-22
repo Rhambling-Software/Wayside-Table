@@ -50,6 +50,7 @@ import { useActiveCampaignId } from "../components/CampaignContext.jsx";
 import { fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
 import { fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
+import { fetchMyPlan } from "../api/plan.js";
 import { searchCampaign } from "../api/search.js";
 import {
   fetchNotifications,
@@ -57,10 +58,16 @@ import {
   markAllRead,
   markRead,
 } from "../api/notifications.js";
-import { useShellPlace } from "./useContents.js";
+import {
+  PROFILE_SUB,
+  SECTION_ALIASES,
+  SECTION_FOR_PATH,
+  useShellPlace,
+} from "./useContents.js";
+import { useSectionInView } from "./useSectionInView.js";
 import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
-import { HELP, PROFILE } from "../vocabulary.js";
+import { HELP, PLAN_AND_BILLING, PROFILE } from "../vocabulary.js";
 import "./AppFrame.css";
 
 const PROJECT_URL = "https://git.rhoving.com/rbrooks/Quest-Board";
@@ -128,6 +135,27 @@ function useNeedsCount() {
     return () => ctrl.abort();
   }, []);
   return needs;
+}
+
+/**
+ * Whether this instance bills anybody (#642 phase 1, D49).
+ *
+ * Asked once per app load, and the only thing the frame does with it is decide
+ * whether Plan & billing exists at all — in the account menu, in the Contents
+ * sheet's You group, and as a route worth offering. Every instance today
+ * answers `{ hosted: false }`, so on every instance today the surface is
+ * simply not there; a failure is the same answer, which is the safe one.
+ */
+function useHostedPlan() {
+  const [hosted, setHosted] = useState(false);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchMyPlan({ signal: ctrl.signal })
+      .then((d) => setHosted(Boolean(d?.hosted)))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
+  return hosted;
 }
 
 /** What this instance is running, for the footer. */
@@ -338,7 +366,7 @@ function liveBar(live) {
 /* ── The frame ────────────────────────────────────────────────────────────── */
 
 export default function AppFrame() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { mode, setMode } = useTheme();
@@ -346,6 +374,7 @@ export default function AppFrame() {
   const campaigns = useCampaigns();
   const needs = useNeedsCount();
   const version = useVersion();
+  const hosted = useHostedPlan();
 
   const shellRef = useRef(null);
   useChromeLinks(shellRef, navigate);
@@ -364,6 +393,17 @@ export default function AppFrame() {
   const gm = campaign?.my_role === "gm";
   const inTable = /^\/sessions\/[^/]+\/table$/.test(pathname);
 
+  // Only Profile has sections to list today, so only Profile is observed;
+  // an empty list means the hook does nothing at all.
+  const sectionIds = useMemo(
+    () => (pathname === "/profile" ? PROFILE_SUB.map((s) => s.id) : []),
+    [pathname],
+  );
+  const fragment = hash.replace(/^#/, "");
+  const inView = useSectionInView(sectionIds, SECTION_ALIASES[fragment] ?? fragment);
+  // A page that is one of those sections says which without being scrolled.
+  const section = SECTION_FOR_PATH[pathname] ?? inView;
+
   const { contents, bar } = useShellPlace({
     pathname,
     user,
@@ -371,6 +411,8 @@ export default function AppFrame() {
     campaign,
     campaignId,
     needs,
+    billing: hosted,
+    section,
   });
   const notes = useNotifications();
   const search = useCampaignSearch(campaignId, gm);
@@ -393,13 +435,16 @@ export default function AppFrame() {
   );
 
   const accountItems = useMemo(() => {
-    const rows = [
-      { label: PROFILE, icon: "members", href: "/profile" },
-      { label: HELP, icon: "help", href: "/help" },
-    ];
+    const rows = [{ label: PROFILE, icon: "members", href: "/profile" }];
+    // Only where there is something to pay (D49). `AccountMenu`'s own
+    // `billing` prop is not used: its row goes to `/billing`, and the page is
+    // at `/profile/plan` — and the same list has to serve the phone's Contents
+    // sheet, which has no `billing` prop at all.
+    if (hosted) rows.push({ label: PLAN_AND_BILLING, icon: "owner", href: "/profile/plan" });
+    rows.push({ label: HELP, icon: "help", href: "/help" });
     if (user?.is_admin) rows.push({ label: "Admin", icon: "settings", href: "/admin" });
     return rows;
-  }, [user?.is_admin]);
+  }, [user?.is_admin, hosted]);
 
   const theme = useMemo(() => ({ value: mode, onChange: setMode }), [mode, setMode]);
 

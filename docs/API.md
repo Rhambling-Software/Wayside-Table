@@ -12,6 +12,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Pagination](#pagination)
 - [Users](#users)
 - [Notifications](#notifications)
+- [Plan & billing](#plan--billing)
 - [Platform Links](#platform-links)
 - [Campaigns](#campaigns)
 - [Campaign Members](#campaign-members)
@@ -533,49 +534,71 @@ badge does not count.
 **Response `200`:**
 ```json
 {
-  "categories": ["sessions", "discussions", "wiki", "gm_tasks"],
+  "categories": ["sessions", "recaps", "discussions", "wiki", "gm_tasks"],
   "channels": [
     { "id": "email", "available": true, "why": null },
-    { "id": "discord_dm", "available": false, "why": "The bot is not configured" }
+    { "id": "discord_dm", "available": false, "why": "Link your Discord under Connected accounts" }
   ],
   "grid": {
     "sessions": { "email": true, "discord_dm": false },
+    "recaps": { "email": true, "discord_dm": false },
     "discussions": { "email": false, "discord_dm": false },
     "wiki": { "email": false, "discord_dm": false },
     "gm_tasks": { "email": false, "discord_dm": false }
   },
-  "mutes": [{ "campaign_id": "uuid", "campaign_name": "string" }]
+  "calendar_invites": { "email": false },
+  "mutes": [{ "campaign_id": "uuid", "campaign_name": "string", "muted_at": "datetime" }]
 }
 ```
 
 Kind → category: **sessions** = `session_*`, `vote_opened`, `rsvp_requested`,
-`calendar_invite`; **wiki** = `wiki_suggestions`, `summary_ready`; **gm_tasks** =
-`transcript_ready`, `member_joined`, `ownership_*`; **discussions** is reserved
-for #654.
+`calendar_invite`; **recaps** = `summary_ready`; **wiki** = `wiki_suggestions`;
+**gm_tasks** = `transcript_ready`, `member_joined`, `ownership_*`;
+**discussions** is reserved for #654.
+
+`recaps` is the post-session write-up on its own row (D48, #727). It was inside
+`sessions` until migration `b8c9d0e1f2a3`, which moved every
+`(sessions, email)` row into it — every such row was the carried-over
+`recap_email_opt_in` and nothing else, so nobody's mail changed.
 
 In-app is not a channel and has no column: writing the row is not optional. Only
 what leaves the instance is configurable.
 
 Every cell is returned with its default resolved. The default is off, except
-`(sessions, email)`, whose default is the older `users.recap_email_opt_in` — so
+`(recaps, email)`, whose default is the older `users.recap_email_opt_in` — so
 an instance upgrading to #655 keeps mailing exactly the people it mailed before.
 
-`available: false` means this instance cannot use the channel, and `why` says
-so. `discord_dm` is always unavailable for now: the channel is listed and the
-adapter exists as an interface, but nothing delivers a Discord DM yet.
+`available: false` means the channel cannot be used and `why` says so. Email is
+the instance's answer alone (SMTP configured or not). **`discord_dm` is the
+instance's *and* the caller's**: the bot has to be configured and this person's
+Discord link has to be verified, so the reason is either
+`"The bot is not configured"` or `"Link your Discord under Connected
+accounts"`. Nothing delivers a Discord DM yet — that is lane 10 (#736) — so a
+notification whose `discord_dm` cell is on is skipped by the delivery task
+without claiming a `notification_deliveries` row, and goes out normally once
+the transport lands.
+
+`calendar_invites` is the grid's mail-only row (SH-133): the self-updating
+`.ics` a confirmed or rescheduled session sends, stored as
+`users.calendar_invite_opt_in` because it attaches a file to an email rather
+than raising a notification. It is `null` on an instance that cannot send mail
+— there is no choice to offer then — and has no in-app or Discord form.
 
 ---
 
 ### `PUT /api/me/notification-settings`
 
 **Request body:** `{ "grid": { "wiki": { "email": true } } }` — partial; only
-the cells present are changed.
+the cells present are changed. `calendar_invites` may ride along in the same
+body (`{ "calendar_invites": { "email": true } }`) and is likewise left alone
+when absent.
 
 **Response `200`:** the same shape as `GET`.
 
 **Errors:** `400` for a category or channel that does not exist, and `400` with
 the channel's `why` for switching **on** a channel this instance cannot use.
 Switching one *off* is always allowed, so a client may echo the whole grid back.
+`calendar_invites` accepts `email` only; anything else is `400`.
 
 ---
 
@@ -591,6 +614,116 @@ Muting is not unsubscribing.
 
 Un-mute. **Response `204`.** Deliberately not membership-gated: somebody who has
 left a campaign can still tidy up the setting they left behind.
+
+---
+
+## Plan & billing
+
+What this person is entitled to, and whether anything is owed for it (#642
+phase 1, HOME-7, D49). **Every instance that exists today answers
+`{"hosted": false}`**, and that is the contract rather than a caveat on it: the
+frame asks once and shows or hides the whole surface — the account menu's row,
+the Contents entry and the page — on the answer, so a self-hoster is never
+shown a price, a slot or a credit anywhere in the product. Everything is
+unlimited because there is nobody to bill.
+
+Quest Board never sees a card. Paying happens on the provider's own page: the
+two actions that cost money answer a `checkout_url` to navigate to, and payment
+details and invoices are a link into the provider's portal. That is what keeps
+card data out of the project's PCI scope, and there is no card field anywhere
+in this codebase.
+
+Prices are read from one instance setting (`plan_pricing`), set in Admin →
+Plans & entitlements (D71, IS-398) and never typed twice. The provisional
+defaults are D49's: $4 a month a slot, $1 for 60 credits, 60 credits an hour of
+recording.
+
+### `GET /api/me/plan`
+
+**Response `200`, self-hosted — exactly this, and nothing else:**
+```json
+{ "hosted": false }
+```
+
+A key that does not apply is absent rather than null: "no slots" and "no such
+thing as slots" are different facts, and this is the second.
+
+**Response `200`, hosted:**
+```json
+{
+  "hosted": true,
+  "provider": { "name": "Stripe", "portal_url": "https://…" },
+  "slots": {
+    "count": 2,
+    "price_monthly": 4.0,
+    "monthly_total": 8.0,
+    "next_payment_at": "datetime | null",
+    "in_use": [{ "campaign_id": "uuid", "name": "string", "role_line": "You own it and run it" }],
+    "free": 1
+  },
+  "credits": {
+    "balance": 212,
+    "price_per_block": 1.0,
+    "block_size": 60,
+    "per_hour": 60,
+    "used_this_month": [{ "campaign_id": "uuid", "name": "string", "line": "string", "credits": 194 }],
+    "costs": [{ "label": "An hour of recording, transcribed and summarised", "credits": 60 }]
+  },
+  "payment": { "failed_at": "datetime", "grace_until": "datetime" },
+  "return": "confirming | added | left"
+}
+```
+
+Nothing here is arithmetic the client may do for itself: `monthly_total`,
+`free`, the hours a balance buys and each campaign's usage `line` are what has
+been charged, not what can be derived.
+
+`payment` is present only when a payment has failed (IS-375): the provider
+retries and emails, the campaigns carry on to `grace_until` and then go
+read-only — nothing is deleted and export still works — and it is fixed on the
+provider's page.
+
+`return` is the **server's** word on a payment just come back (IS-373):
+`confirming` while the provider has not confirmed, `added` once it has, `left`
+when somebody returned without paying. The page also reads `?return=` off its
+own address, because that is what the redirect carries; this field is what lets
+the server disagree, which it must be able to do — "you are back" is not "you
+have paid".
+
+### `POST /api/me/plan/slots`
+
+Add one campaign slot (IS-376).
+
+**Response `200`, a first slot** — nothing at the provider to charge yet, so
+this leaves: `{ "ok": false, "checkout_url": "https://…", "monthly_total": null }`
+
+**Response `200`, a later slot** — charged to the details already held:
+`{ "ok": true, "checkout_url": null, "monthly_total": 12.0 }`
+
+### `DELETE /api/me/plan/slots`
+
+**Request body:** `{ "keep": ["campaign-uuid", …] }` — which campaigns stay
+active when the plan drops a slot (IS-194). What is not kept becomes read-only:
+nothing is deleted, everyone can still read it, export still works, and adding
+the slot back picks up where it was. An empty list is legal.
+
+**Response `200`:** `{ "ok": true, "monthly_total": 4.0 }`
+
+### `POST /api/me/plan/credits/checkout`
+
+**Request body:** `{ "credits": 600 }`. Credits are sold in blocks of 5, 10 and
+20 times the configured block size — 300, 600 and 1,200 with the default
+60-credit block. Anything else is `400` naming the three.
+
+**Response `200`:** `{ "checkout_url": "https://…" }` — a URL to navigate to,
+never a charge. The credits appear once the provider confirms (IS-373).
+
+### Errors
+
+All three actions answer **`501`** on a self-hosted instance:
+`{ "detail": "This instance is not a hosted one." }`. Not `404` — the route
+exists and is documented — and not `403`, because nobody is being refused;
+there is simply nothing there to do.
 
 ---
 
