@@ -65,7 +65,7 @@
 }
 /* A section's eyebrow is its heading.
  *
- * The drawing writes it as a small-caps `<span class="label">`, but it is
+ * The drawing writes it as a `<span class="label">`, but it is
  * what names the block under it, and a page whose only heading is its own
  * title cannot be read by jumping between sections — a named region does not
  * do that job. So it is an `h2` wearing the label, which needs saying at more

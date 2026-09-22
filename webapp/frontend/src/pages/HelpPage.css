@@ -1,0 +1,115 @@
+/*
+ * Help's own placement (PUB-5), ported from the drawing's stylesheet —
+ * lane1c.html lines 132-134 (`.glist`) — with its class names, plus the rules
+ * a rendered guide needs that the frame does not carry. The frame is
+ * `src/shell/PublicPage.css`.
+ *
+ * Under `.pubhelp`, the class the page puts on its own card, for the same
+ * reason the shared analytics page scopes its own: which stylesheet the build
+ * links last is not something a lazily-loaded page can know.
+ */
+
+/* The index's two cards. Each is one link, so the whole card is the target —
+   `.glist a` is the box, and the frame's underline for a link in prose is not
+   for a card.
+ *
+ * Said at `.qb .pubhelp ul.glist` rather than `.glist`, because the frame's
+ * `.qb .pub ul` is a bulleted list with an indent and a smaller face, and a
+ * plainer selector loses to it: the cards sat two ems in from everything else
+ * on the page. `Front.css` says `ul.gets` for the same reason. */
+.qb .pubhelp ul.glist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+  font-size: inherit;
+}
+.pubhelp .glist a {
+  display: grid;
+  gap: 0.2rem;
+  padding: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  text-decoration: none;
+  color: inherit;
+  background: var(--paper-raised);
+}
+.pubhelp .glist a:hover {
+  border-color: var(--rule-strong);
+}
+.pubhelp .glist span {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+/* A rendered guide.
+ *
+ * The frame's `.qb .pub p { margin: 0 }` is right for a page whose paragraphs
+ * are grid children of `.pub__body` and spaced by its gap. A guide's are not:
+ * they are react-markdown's output inside one element, so without this every
+ * paragraph, list and rule in twenty sections would touch the next. The body
+ * is the same grid, so the spacing is the card's own and not a second scale. */
+.pubhelp__guide {
+  display: grid;
+  gap: var(--sp-3);
+}
+/* The heading levels the frame does not style: a guide has `###`
+   sub-sections ("Owner and GM are different jobs"). */
+.qb .pubhelp__guide h3 {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--step-0);
+  color: var(--ink-soft);
+}
+.pubhelp__guide hr {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+/* Lists in a guide are prose, not furniture.
+ *
+ * The frame's `.qb .pub ul` is a step smaller than the body, which is right
+ * for the front door's two-word lists and wrong for a paragraph of a guide
+ * written as bullets — a reader does not want the substance of a section set
+ * smaller than the sentence introducing it. Ordered lists get the same shape,
+ * which the frame does not style at all because no page of its own draws one. */
+.qb .pubhelp__guide :is(ul, ol) {
+  margin: 0;
+  padding-left: 1.4rem;
+  /* Block flow, not the frame's grid: a grid container's children are
+     blockified, and a list whose items are not list-items has no markers to
+     draw. The gap is a margin between siblings instead. */
+  display: block;
+  font-size: inherit;
+}
+.pubhelp__guide :is(ul, ol) li + li {
+  margin-top: var(--sp-1);
+}
+/* And they keep their markers. Tailwind's preflight strips those from every
+   `ul` and `ol` in the document; the drawing has no Tailwind under it and
+   assumes the browser's. A guide is the first page of the redesign to write a
+   list in prose, so it is the first to notice. */
+.qb .pubhelp__guide ul {
+  list-style: disc;
+}
+.qb .pubhelp__guide ol {
+  list-style: decimal;
+}
+/* A guide names commands (`/link`) and paths, and prints blocks of them. */
+.pubhelp__guide code {
+  font: var(--step--1) / 1.4 var(--mono);
+  background: var(--paper-sunk);
+  border-radius: var(--r-1);
+  padding: 0.1em 0.35em;
+}
+.pubhelp__guide pre {
+  margin: 0;
+  padding: var(--sp-3);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+  overflow-x: auto;
+}
+.pubhelp__guide pre code {
+  padding: 0;
+  background: none;
+}
