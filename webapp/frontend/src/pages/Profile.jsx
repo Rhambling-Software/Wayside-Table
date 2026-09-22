@@ -22,6 +22,7 @@ import {
   replaceMyAvailability,
 } from "../api/availability.js";
 import { browserZone } from "../utils/datetime.js";
+import { HOME } from "../vocabulary.js";
 
 // Weekday: 0=Monday .. 6=Sunday (matches the backend's `weekday()` semantics).
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -369,7 +370,7 @@ export default function Profile() {
     <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <Link to="/dashboard" className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">Back to Dashboard</Link>
+          <Link to="/dashboard" className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">{HOME}</Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Profile</span>
         </div>

@@ -305,6 +305,6 @@ describe("WikiProposals — busy states and inline failures (#385)", () => {
       "href",
       "/campaigns/campaign-1/wiki",
     );
-    expect(screen.getByRole("link", { name: "Back to dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
   });
 });

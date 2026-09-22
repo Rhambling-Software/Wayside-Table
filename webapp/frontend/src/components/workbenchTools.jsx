@@ -255,7 +255,7 @@ export const rumorConfig = {
   toolId: "rumor",
   title: "Rumor Mill",
   description:
-    "Generate a batch of tavern-ready rumors — some true, some false, some distorted — optionally grounded in your campaign lore.",
+    "Generate a batch of tavern-ready rumors — some true, some false, some distorted — optionally grounded in your campaign wiki.",
   generateLabel: "Generate",
   busyLabel: "Generating…",
   mode: "sync",

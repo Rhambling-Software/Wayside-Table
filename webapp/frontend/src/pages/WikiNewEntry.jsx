@@ -10,6 +10,7 @@ import {
   createLoreEntry,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
+import { HOME } from "../vocabulary.js";
 import {
   buildLinkSuggestions,
   applySuggestionToBody,
@@ -191,7 +192,7 @@ export default function WikiNewEntry() {
         links={[
           { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
           { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
-          { to: "/dashboard", label: "Back to dashboard" },
+          { to: "/dashboard", label: HOME },
         ]}
       />
     );

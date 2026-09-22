@@ -34,6 +34,7 @@ import {
   buildValuesPayload,
 } from "../components/StatBlockEditor.jsx";
 import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
+import { HOME } from "../vocabulary.js";
 
 const POLL_INTERVAL_MS = 2000;
 const AUTOSAVE_DEBOUNCE_MS = 1000;
@@ -581,7 +582,7 @@ export default function WikiDraftReview() {
         links={[
           { to: `/campaigns/${campaignId}/wiki/${entryId}`, label: "Back to the article" },
           { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
-          { to: "/dashboard", label: "Back to dashboard" },
+          { to: "/dashboard", label: HOME },
         ]}
       />
     );

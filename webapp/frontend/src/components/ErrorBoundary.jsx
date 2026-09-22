@@ -1,4 +1,5 @@
 import { Component } from "react";
+import { HOME } from "../vocabulary.js";
 
 /**
  * The screen a broken page falls back to.
@@ -28,7 +29,7 @@ export function ErrorFallback({ message = null, onReset }) {
           href="/dashboard"
           className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
         >
-          Go to dashboard
+          {HOME}
         </a>
       </div>
     </div>

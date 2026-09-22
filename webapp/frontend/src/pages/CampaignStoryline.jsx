@@ -403,7 +403,7 @@ export default function CampaignStoryline() {
                       disabled={actionBusy || !hasGeneratableSessions}
                       title={!hasGeneratableSessions ? "No completed sessions with summaries yet" : undefined}
                       onClick={() => {
-                        if (!confirm("Regenerate the whole campaign story from scratch? The story as it stands now will be replaced.")) return;
+                        if (!confirm("Regenerate the whole story from scratch? The story as it stands now will be replaced.")) return;
                         doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.");
                       }}
                       className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 disabled:cursor-not-allowed transition"
@@ -489,7 +489,7 @@ export default function CampaignStoryline() {
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 px-8 py-12 text-center">
-                <p className="text-gray-500 mb-2">No campaign story yet.</p>
+                <p className="text-gray-500 mb-2">No story yet.</p>
                 {isGm ? (
                   hasGeneratableSessions ? (
                     <p className="text-sm text-gray-400">

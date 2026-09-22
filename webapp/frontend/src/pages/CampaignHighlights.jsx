@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { fetchCampaign } from "../api/campaigns.js";
 import { fetchCampaignQuotes } from "../api/highlights.js";
-import { HIGHLIGHTS } from "../vocabulary.js";
+import { HIGHLIGHTS, HOME } from "../vocabulary.js";
 
 function fmtDate(iso) {
   if (!iso) return null;
@@ -82,7 +82,7 @@ export default function CampaignHighlights() {
       <div className="flex h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4">
         <p className="text-red-400">{error}</p>
         <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">
-          Back to dashboard
+          {HOME}
         </Link>
       </div>
     );

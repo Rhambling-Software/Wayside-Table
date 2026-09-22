@@ -542,6 +542,6 @@ describe("WikiDraftReview — the blocked state has a way out (#382)", () => {
       "/campaigns/campaign-1/wiki/entry-1",
     );
     expect(screen.getByRole("link", { name: "Back to the wiki" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
   });
 });

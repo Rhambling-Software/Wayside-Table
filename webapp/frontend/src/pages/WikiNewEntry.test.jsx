@@ -130,6 +130,6 @@ describe("WikiNewEntry — checking for link suggestions (#377)", () => {
       "href",
       "/campaigns/campaign-1/wiki",
     );
-    expect(screen.getByRole("link", { name: "Back to dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
   });
 });

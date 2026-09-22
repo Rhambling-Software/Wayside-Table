@@ -1,0 +1,495 @@
+/**
+ * The frame, mounted the way the app mounts it: the real route table under a
+ * memory router, with only the server and the pages stubbed. That is the point
+ * of these tests — the frame's whole job is to read the address and the
+ * campaign list and draw the right chrome, so testing it with a hand-made
+ * `<AppFrame/>` outside the router would test something else.
+ *
+ * jsdom cannot evaluate a container query, so nothing here asserts what is
+ * *visible* at a given width. The phone's Contents sheet is checked by its
+ * presence and its roles, which is what the query hides and shows.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { ThemeProvider } from "../hooks/useTheme.jsx";
+import { routes } from "../App.jsx";
+
+const api = vi.hoisted(() => ({
+  user: { value: null },
+  fetchCampaigns: vi.fn(),
+  fetchCampaignLive: vi.fn(),
+  fetchAttention: vi.fn(),
+  fetchMeta: vi.fn(),
+  searchCampaign: vi.fn(),
+  fetchNotifications: vi.fn(),
+  fetchUnreadCount: vi.fn(),
+  markRead: vi.fn(),
+  markAllRead: vi.fn(),
+}));
+
+vi.mock("../hooks/useAuth.jsx", () => ({
+  AuthProvider: ({ children }) => children,
+  useAuth: () => ({ user: api.user.value, loading: false, setUser: () => {}, refreshUser: () => {} }),
+}));
+vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
+
+vi.mock("../api/campaigns.js", () => ({
+  fetchCampaigns: api.fetchCampaigns,
+  fetchCampaignLive: api.fetchCampaignLive,
+}));
+vi.mock("../api/users.js", () => ({ fetchAttention: api.fetchAttention }));
+vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
+vi.mock("../api/search.js", () => ({ searchCampaign: api.searchCampaign }));
+vi.mock("../api/notifications.js", () => ({
+  fetchNotifications: api.fetchNotifications,
+  fetchUnreadCount: api.fetchUnreadCount,
+  markRead: api.markRead,
+  markAllRead: api.markAllRead,
+}));
+
+/* The pages are somebody else's lane; the frame only has to put them in the
+   Book. Each one says its own name so a route test can see which landed. */
+const page = (name) => ({ default: () => <div>{name}</div> });
+vi.mock("../pages/Dashboard.jsx", () => page("Home page"));
+vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
+vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
+vi.mock("../pages/CampaignStoryline.jsx", () => page("Wiki page"));
+vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
+vi.mock("../pages/SessionTable.jsx", () => page("Table page"));
+vi.mock("../pages/Profile.jsx", () => page("Profile page"));
+
+const RUNS = { id: "c1", name: "The Amberwake Accord", game_system: "Pathfinder 2e", my_role: "gm" };
+const PLAYS = { id: "c2", name: "Hollow & Ash", game_system: "Blades", my_role: "player" };
+
+function notFound() {
+  const err = new Error("Not Found");
+  err.status = 404;
+  return Promise.reject(err);
+}
+
+function renderAt(path) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(
+    <ThemeProvider>
+      <RouterProvider router={router} />
+    </ThemeProvider>,
+  );
+  return router;
+}
+
+/** The rail. The sheet has the same label, so this is the first of them. */
+const rail = () => screen.getAllByRole("navigation", { name: "Contents" })[0];
+/* The live bar by its class, not by its role: Search keeps a `role="status"`
+   live region mounted beside it, so "the status" is ambiguous inside a
+   campaign. */
+const liveBar = () => document.querySelector(".livebar");
+
+beforeEach(() => {
+  api.user.value = { id: "u1", display_name: "Dana Okafor", effective_display_name: "Dana Okafor" };
+  api.fetchCampaigns.mockResolvedValue([RUNS, PLAYS]);
+  api.fetchAttention.mockResolvedValue({ items: [{ kind: "vote" }, { kind: "rsvp" }] });
+  api.fetchMeta.mockResolvedValue({ version: "4.5.0" });
+  api.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
+  api.fetchUnreadCount.mockResolvedValue({ unread: 0 });
+  api.fetchNotifications.mockResolvedValue({ items: [], unread: 0 });
+  api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("Home", () => {
+  it("draws the Contents: where you are, what needs you, and every campaign", async () => {
+    renderAt("/dashboard");
+
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByRole("link", { name: /The Amberwake Accord/ });
+      return nav;
+    });
+    expect(within(toc).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    expect(within(toc).getByRole("link", { name: /Needs you/ })).toHaveAttribute(
+      "href",
+      "/dashboard#needs-you",
+    );
+    // The count is the attention list's length.
+    expect(within(toc).getByRole("link", { name: /Needs you/ })).toHaveTextContent("2");
+    expect(within(toc).getByRole("link", { name: /Hollow & Ash/ })).toHaveAttribute(
+      "href",
+      "/campaigns/c2",
+    );
+    // Home is not inside a campaign, so there is no way "back out" of it.
+    expect(within(toc).queryByRole("link", { name: "All campaigns" })).not.toBeInTheDocument();
+  });
+
+  it("says so, in the kit's words, when there are no campaigns", async () => {
+    api.fetchCampaigns.mockResolvedValue([]);
+    renderAt("/dashboard");
+
+    expect(await screen.findByText(/No campaigns yet/)).toBeInTheDocument();
+    expect(screen.getByText(/open an invite link/)).toBeInTheDocument();
+  });
+
+  it("draws the frame even when every one of its calls fails", async () => {
+    api.fetchCampaigns.mockImplementation(notFound);
+    api.fetchAttention.mockImplementation(notFound);
+    api.fetchMeta.mockImplementation(notFound);
+    api.fetchUnreadCount.mockImplementation(notFound);
+    renderAt("/dashboard");
+
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+    // No banner, anywhere: a frame is on every screen.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Quest Board 4\.5\.0/)).not.toBeInTheDocument();
+  });
+
+  it("puts the version and the two doors in the footer", async () => {
+    renderAt("/dashboard");
+
+    const foot = await screen.findByRole("contentinfo");
+    expect(foot).toHaveTextContent("Quest Board 4.5.0");
+    expect(within(foot).getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
+    expect(within(foot).getByRole("link", { name: "The project" })).toHaveAttribute(
+      "href",
+      "https://git.rhoving.com/rbrooks/Quest-Board",
+    );
+  });
+});
+
+describe("inside a campaign", () => {
+  it("lists the campaign's chapters, and only the ones that have a page", async () => {
+    renderAt("/campaigns/c1");
+
+    expect(await screen.findByText("Campaign page")).toBeInTheDocument();
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByRole("link", { name: "Sessions" });
+      return nav;
+    });
+    expect(within(toc).getByRole("link", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
+    expect(within(toc).getByRole("link", { name: "Highlights" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/highlights",
+    );
+    expect(within(toc).getByRole("link", { name: "Front page & search" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/wiki",
+    );
+    expect(within(toc).getByRole("link", { name: "All campaigns" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+    // Drawn, but not built yet: a door that leads nowhere is worse than none.
+    expect(within(toc).queryByRole("link", { name: "This week" })).not.toBeInTheDocument();
+    expect(within(toc).queryByRole("link", { name: "Discussions" })).not.toBeInTheDocument();
+    expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
+  it("says what the campaign is and what you are to it", async () => {
+    renderAt("/campaigns/c1");
+
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("The Amberwake Accord");
+      return nav;
+    });
+    expect(within(toc).getByText(/Pathfinder 2e/)).toBeInTheDocument();
+    expect(within(toc).getByText(/You run it/)).toBeInTheDocument();
+  });
+
+  it("gives the GM the Running it group, and the player nothing of it", async () => {
+    renderAt("/campaigns/c1");
+    const asGm = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("Running it");
+      return nav;
+    });
+    expect(within(asGm).getByRole("link", { name: "Prep" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/planning",
+    );
+    expect(within(asGm).getByRole("link", { name: "Suggested wiki updates" })).toBeInTheDocument();
+  });
+
+  it("…and the player does not get it", async () => {
+    renderAt("/campaigns/c2");
+
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("Hollow & Ash");
+      return nav;
+    });
+    expect(within(toc).queryByText("Running it")).not.toBeInTheDocument();
+    expect(within(toc).queryByRole("link", { name: "Prep" })).not.toBeInTheDocument();
+    expect(within(toc).getByText(/You're a player/)).toBeInTheDocument();
+  });
+
+  it("marks the wiki current for everything under it, and the crumb says where you are", async () => {
+    renderAt("/campaigns/c1/wiki");
+
+    expect(await screen.findByText("Wiki page")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-current="page"]')).toHaveTextContent("Front page & search");
+    });
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByRole("link", { name: "The Amberwake Accord" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1",
+    );
+    expect(within(crumb).getByText("Wiki")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("follows a Contents entry through the router, without reloading the app", async () => {
+    const user = userEvent.setup();
+    const router = renderAt("/campaigns/c1");
+
+    const link = await waitFor(() => within(rail()).getByRole("link", { name: "Highlights" }));
+    await user.click(link);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/campaigns/c1/highlights"));
+    expect(await screen.findByText("Highlights page")).toBeInTheDocument();
+  });
+});
+
+describe("the search box", () => {
+  it("is there inside a campaign", async () => {
+    renderAt("/campaigns/c1");
+
+    expect(await screen.findByRole("searchbox", { name: "Search this campaign" })).toBeInTheDocument();
+  });
+
+  it("is not on Home: it searches one campaign and never crosses between them", async () => {
+    renderAt("/dashboard");
+
+    expect(await screen.findByText("Home page")).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  it("waits for a second letter before it asks", async () => {
+    const user = userEvent.setup();
+    renderAt("/campaigns/c1");
+    const box = await screen.findByRole("searchbox", { name: "Search this campaign" });
+
+    await user.type(box, "o");
+    expect(await screen.findByText(/A single one matches most of the campaign/)).toBeInTheDocument();
+    expect(api.searchCampaign).not.toHaveBeenCalled();
+  });
+});
+
+describe("the bell", () => {
+  it("wears the count when the server answers", async () => {
+    api.fetchUnreadCount.mockResolvedValue({ unread: 3 });
+    renderAt("/dashboard");
+
+    expect(await screen.findByRole("button", { name: "Notifications, 3 unread" })).toBeInTheDocument();
+  });
+
+  it("wears nothing when the endpoint is not there yet", async () => {
+    api.fetchUnreadCount.mockImplementation(notFound);
+    renderAt("/dashboard");
+
+    expect(await screen.findByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /unread/ })).not.toBeInTheDocument();
+  });
+
+  it("fetches the list when it is opened, and marks one read where it stands", async () => {
+    const user = userEvent.setup();
+    api.fetchUnreadCount.mockResolvedValue({ unread: 1 });
+    api.fetchNotifications.mockResolvedValue({
+      items: [
+        { id: "n1", kind: "vote", what: "Priya voted on Session 14", meta: "10 minutes ago", href: "/sessions/s1", unread: true },
+      ],
+      unread: 1,
+    });
+    api.markRead.mockResolvedValue(null);
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    const panel = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(await within(panel).findByText("Priya voted on Session 14")).toBeInTheDocument();
+    expect(api.fetchNotifications).toHaveBeenCalled();
+
+    await user.click(within(panel).getByRole("button", { name: /Mark as read/ }));
+    expect(api.markRead).toHaveBeenCalledWith("n1");
+    // Optimistic: the badge is gone before the request is.
+    expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+  });
+
+  it("says it did not load, but only once somebody has asked", async () => {
+    const user = userEvent.setup();
+    api.fetchNotifications.mockImplementation(notFound);
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Notifications" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your notifications did not load.");
+  });
+});
+
+describe("the account menu", () => {
+  it("opens on the disc and offers the way out", async () => {
+    const user = userEvent.setup();
+    api.user.value = { ...api.user.value, is_admin: true, pronouns: "she/her" };
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Your account" }));
+    const menu = screen.getByRole("menu", { name: "Account" });
+    expect(within(menu).getByText("Dana Okafor")).toBeInTheDocument();
+    expect(within(menu).getByText("she/her")).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
+    expect(within(menu).getByRole("menuitem", { name: "Help" })).toHaveAttribute("href", "/help");
+    expect(within(menu).getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/admin");
+    expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("offers Admin to nobody else", async () => {
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Your account" }));
+    const menu = screen.getByRole("menu", { name: "Account" });
+    expect(within(menu).queryByRole("menuitem", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("carries the three-way theme choice", async () => {
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Your account" }));
+    const menu = screen.getByRole("menu", { name: "Account" });
+    await user.click(within(menu).getByRole("radio", { name: "Light" }));
+    await waitFor(() => expect(document.documentElement).toHaveAttribute("data-mode", "light"));
+  });
+});
+
+describe("the live bar", () => {
+  it("is there when a session is in progress and the bot is recording", async () => {
+    api.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s1", number: 14, title: "The ferry", status: "in_progress", started_at: "2026-09-21T20:04:00Z" },
+      recording: { state: "recording", since: new Date(Date.now() - 3600_000).toISOString() },
+    });
+    renderAt("/campaigns/c1");
+
+    const bar = await waitFor(() => {
+      const el = liveBar();
+      expect(el).not.toBeNull();
+      return el;
+    });
+    expect(bar).toHaveTextContent("Session 14 · recording");
+    expect(within(bar).getByRole("link", { name: /Back to the table/ })).toHaveAttribute(
+      "href",
+      "/sessions/s1/table",
+    );
+  });
+
+  it("says the session is in progress and nothing is being recorded", async () => {
+    api.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s1", number: 14, status: "in_progress", started_at: "2026-09-21T20:04:00Z" },
+      recording: { state: "none" },
+    });
+    renderAt("/campaigns/c1");
+
+    const bar = await waitFor(() => {
+      const el = liveBar();
+      expect(el).not.toBeNull();
+      return el;
+    });
+    expect(bar).toHaveTextContent("not being recorded");
+    expect(bar).toHaveTextContent(/start the bot from the table/);
+  });
+
+  it("is not there when nothing is happening", async () => {
+    renderAt("/campaigns/c1");
+
+    expect(await screen.findByText("Campaign page")).toBeInTheDocument();
+    await waitFor(() => expect(api.fetchCampaignLive).toHaveBeenCalled());
+    expect(liveBar()).toBeNull();
+  });
+
+  it("is never drawn in Table mode, and never asked for either (SH-6)", async () => {
+    api.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s1", number: 14, status: "in_progress" },
+      recording: { state: "recording", since: new Date().toISOString() },
+    });
+    renderAt("/sessions/s1/table");
+
+    expect(await screen.findByText("Table page")).toBeInTheDocument();
+    expect(liveBar()).toBeNull();
+    expect(api.fetchCampaignLive).not.toHaveBeenCalled();
+  });
+
+  it("does not fail the frame when /live is not there", async () => {
+    api.fetchCampaignLive.mockImplementation(notFound);
+    renderAt("/campaigns/c1");
+
+    expect(await screen.findByText("Campaign page")).toBeInTheDocument();
+    expect(liveBar()).toBeNull();
+  });
+});
+
+describe("the phone's Contents sheet", () => {
+  it("opens from the bar's Contents button, with the account menu in it", async () => {
+    const user = userEvent.setup();
+    renderAt("/campaigns/c1");
+
+    const button = await screen.findByRole("button", { name: "Contents" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    await user.click(button);
+
+    const navs = screen.getAllByRole("navigation", { name: "Contents" });
+    expect(navs).toHaveLength(2);
+    const sheet = navs[1];
+    expect(within(sheet).getByRole("link", { name: "Sessions" })).toBeInTheDocument();
+    // SH-4: there is no identity disc in the phone bar, so the sheet carries
+    // the account menu instead.
+    expect(within(sheet).getByText("Dana Okafor")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("radiogroup")).toBeInTheDocument();
+  });
+
+  it("closes on Escape", async () => {
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Contents" }));
+    expect(screen.getAllByRole("navigation", { name: "Contents" })).toHaveLength(2);
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.getAllByRole("navigation", { name: "Contents" })).toHaveLength(1),
+    );
+  });
+});
+
+describe("the pages inside it", () => {
+  it("keeps the old pages' own look: no base-type class above the Outlet", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    const main = document.querySelector(".book__main");
+    expect(main.closest(".qb")).toBeNull();
+    // …and the colour the layout div it replaced used to give them.
+    expect(main.firstElementChild).toHaveClass("bg-white", "dark:bg-gray-950");
+  });
+
+  it("puts the base type on the chrome instead", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    expect(screen.getByRole("banner")).toHaveClass("qb");
+    expect(rail()).toHaveClass("qb");
+    expect(screen.getByRole("contentinfo")).toHaveClass("qb");
+  });
+
+  it("keeps every route under the frame working", async () => {
+    renderAt("/profile");
+    expect(await screen.findByText("Profile page")).toBeInTheDocument();
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
+    expect(within(crumb).getByText("Profile")).toHaveAttribute("aria-current", "page");
+  });
+});

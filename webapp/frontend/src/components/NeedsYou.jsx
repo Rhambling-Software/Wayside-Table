@@ -73,7 +73,12 @@ export default function NeedsYou() {
   if (items.length === 0) return null;
 
   return (
-    <section className="mb-6 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+    // The id is the Contents' "Needs you" entry landing somewhere (lane 1):
+    // the rail counts what is here, so the count has to have a door.
+    <section
+      id="needs-you"
+      className="mb-6 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5"
+    >
       <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-3">
         Needs you
       </h2>

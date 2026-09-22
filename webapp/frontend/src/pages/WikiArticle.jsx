@@ -16,7 +16,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import BlockedState from "../components/BlockedState.jsx";
 import AddToShelf from "../components/AddToShelf.jsx";
 import WikiSearch from "../components/WikiSearch.jsx";
-import { WIKI, WIKI_HOME } from "../vocabulary.js";
+import { HOME, WIKI, WIKI_HOME } from "../vocabulary.js";
 import {
   ENTRY_TYPES as LORE_TYPES,
   ENTRY_TYPE_LABELS as TYPE_LABELS,
@@ -1723,7 +1723,7 @@ export default function WikiArticle({ mode = "read" }) {
         links={[
           { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
           { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
-          { to: "/dashboard", label: "Back to dashboard" },
+          { to: "/dashboard", label: HOME },
         ]}
       />
     );

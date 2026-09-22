@@ -16,24 +16,121 @@
  * paths (`/planning`, `/wiki/proposals`), field names (`beat_notes`), and
  * `tool_id` values are contracts with the backend, with Discord embeds and with
  * people's bookmarks. They keep their names; only what a human reads changes.
+ *
+ * The redesign's own names (v4.5.0 brief §5) are below the originals. Most of
+ * them belong to pages that do not exist yet; they are written down here first
+ * so the lane that builds one has nowhere else to invent a name, and so the
+ * shell (lane 1) and the old pages agree from the day the shell lands.
  */
 
 // ── Destinations ──────────────────────────────────────────────────────────────
 
 /** The campaign page — which is the session list. */
 export const SESSIONS = "Sessions";
-/** The GM prep workspace, at `/campaigns/:id/planning`. */
+/** The GM prep workspace, at `/campaigns/:id/planning`. Per session (D41). */
 export const PREP = "Prep";
 /** The campaign wiki. Never "lore", never "storyline". */
 export const WIKI = "Wiki";
 /** The wiki's front page. "Wiki" plus a position word, not a second name. */
 export const WIKI_HOME = "Wiki home";
+/** The wiki's front page in the Contents, where it is also the search (SH-2). */
+export const WIKI_FRONT = "Front page & search";
 /** Plot threads, player-visible or not. Never "loose ends" or "open loops". */
 export const QUESTS = "Quests";
 /** Approved session quotes. Formerly the "Quote Board". */
 export const HIGHLIGHTS = "Highlights";
 /** Imported rules and bestiary reference material (#553). Never "library". */
 export const CONTENT_PACKS = "Content packs";
+/** The wiki chapter the content packs feed (#553). */
+export const RULES_AND_BESTIARY = "Rules & bestiary";
+
+// ── The redesign's destinations (brief §5) ────────────────────────────────────
+//
+// The Contents is the one place most of these are read, so the shell imports
+// them from here rather than writing them out. A lane that has not built its
+// page yet does not list it at all — a door that leads nowhere is worse than no
+// door (build plan §2) — but the name is settled either way.
+
+/** `/dashboard`. Formerly "Dashboard"; never "the dashboard" to a person. */
+export const HOME = "Home";
+/** The way out of a campaign, at the foot of the Contents. */
+export const ALL_CAMPAIGNS = "All campaigns";
+/** Home's attention list (#368). Kept from today. */
+export const NEEDS_YOU = "Needs you";
+/** The navigation itself: a rail on a desktop, a sheet on a phone (D21). */
+export const CONTENTS = "Contents";
+/** A campaign's landing page (Design A). Lane 3 builds it. */
+export const THIS_WEEK = "This week";
+/** The narrative record (D47): the story in chapters, and the timeline. */
+export const STORYLINE = "Storyline";
+/** Storyline's chapters. */
+export const THE_STORY = "The story";
+/** Storyline's dated view of what happened when. */
+export const THE_TIMELINE = "The timeline";
+/** One session's summary (D47). What used to be a "journal entry". */
+export const RECAP = "Recap";
+/** The GM's own writing about a session. Never "the journal" (D47). */
+export const SESSION_NOTES = "Session notes";
+/** Campaign-wide GM work, as against per-session Prep (D41, PREP-4). */
+export const PLANNING = "Planning";
+/** The improv aids reached for mid-session (D44). Formerly "At the table". */
+export const IMPROV = "Improv";
+/** The prep sheet's outline of the session (D38). Folds in the old Beat Planner. */
+export const BEATS = "Beats";
+/** What the `session_prep` tool writes into the prep sheet (D39). */
+export const THE_PLAN = "The plan";
+/** The GM's board of cards (checkpoint A). Formerly the "Session Shelf". */
+export const THE_SHELF = "The shelf";
+/** The live mode, with a GM face and a player face (D34). */
+export const TABLE_MODE = "Table mode";
+/** The forum (D59). Lane 7 builds it. */
+export const DISCUSSIONS = "Discussions";
+/** One conversation in Discussions (D59). */
+export const THREAD = "Thread";
+/** The discussion tab on an article or a session (D59). */
+export const TALK = "Talk";
+/** The safety registry (D2). Never "lines and veils" as a heading. */
+export const TABLE_RULES = "Table rules & safety";
+/** The campaign's people and who they play (CAMP-8). */
+export const MEMBERS = "Members & characters";
+/** The signed-out front page (D62). `Sign in` is the page behind it. */
+export const FRONT_DOOR = "The front door";
+/** The way in. Never "Login" or "Log in" to a person. */
+export const SIGN_IN = "Sign in";
+/** The way out. */
+export const SIGN_OUT = "Sign out";
+/** Admin's settings for the public pages (D63). */
+export const ABOUT_THIS_SERVER = "About this server";
+/** Hosted prices, as an admin sees them (D49). */
+export const PLANS_AND_ENTITLEMENTS = "Plans & entitlements";
+/** Hosted prices, as an owner sees their own (D71). */
+export const PLAN_AND_BILLING = "Plan & billing";
+
+// ── The account (lane 1b) ─────────────────────────────────────────────────────
+
+/** The account group in the Contents sheet and the identity disc's menu. */
+export const YOU = "You";
+/** The account page. */
+export const PROFILE = "Profile";
+/** The bell's panel, and the settings behind it. */
+export const NOTIFICATIONS = "Notifications";
+/** The end-user guides (#390). */
+export const HELP = "Help";
+
+// ── The sheet (lane 11; `character-sheets-spec.md`) ───────────────────────────
+
+/** A character's numbers, as a document of its own (D73). */
+export const THE_SHEET = "The sheet";
+/** A creature's numbers, on its wiki page (D74). */
+export const THE_BLOCK = "The block";
+/** What tells the app a system's sheet — data in a content pack (D76). */
+export const DEFINITION = "A definition";
+/** What a system with no definition gets (D76). */
+export const GENERIC_SHEET = "The generic sheet";
+/** Growing a character, one level at a time (D78). */
+export const LEVEL_UP = "Level up";
+/** The preview shown before a level applies (D78). */
+export const WHAT_CHANGES = "What changes";
 
 // ── Things the app produces ───────────────────────────────────────────────────
 
@@ -60,14 +157,18 @@ export const TOOL_LABELS = {
   rumor: "Rumor Mill",
   random_table: "Random Table",
   loot_parcel: "Loot Parcel",
-  session_prep: "Session Prep",
+  // D39: what the tool writes is the prep sheet's generated section, and that
+  // section is what it is called. "Session Prep" was the tool, the tab and the
+  // page all at once.
+  session_prep: THE_PLAN,
   instant_npc: "Instant NPC",
   npc_voice: "NPC Voice Cues",
   series_titles: "Series Titles",
   arc_suggester: "Arc Suggester",
 
   arcs: "Arc Board",
-  beats: "Beat Planner",
+  // D38: the stand-alone planner is folded into the prep sheet as Beats.
+  beats: BEATS,
   threads: QUESTS,
 };
 

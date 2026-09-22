@@ -68,6 +68,7 @@ import SessionHighlights from "../components/SessionHighlights.jsx";
 import SessionRsvp from "../components/SessionRsvp.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
+import { HOME } from "../vocabulary.js";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
@@ -1729,7 +1730,7 @@ export default function SessionDetail() {
       <div className="flex h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4">
         <p className="text-red-400">{error ?? "Session not found."}</p>
         <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">
-          Back to dashboard
+          {HOME}
         </Link>
       </div>
     );

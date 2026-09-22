@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import BlockedState from "../components/BlockedState.jsx";
-import { SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
+import { HOME, SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
 import {
   ENTRY_TYPES as LORE_TYPES,
   ENTRY_TYPE_LABELS as TYPE_LABELS,
@@ -288,7 +288,7 @@ export default function WikiProposals() {
         links={[
           { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
           { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
-          { to: "/dashboard", label: "Back to dashboard" },
+          { to: "/dashboard", label: HOME },
         ]}
       />
     );

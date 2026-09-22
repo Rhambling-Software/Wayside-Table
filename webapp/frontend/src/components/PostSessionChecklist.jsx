@@ -3,7 +3,7 @@
  *
  * One summary event fans out six tasks. Two of them have always reported for
  * themselves — transcription and the wiki suggestions — and four did not: the
- * campaign storyline rebuild, the journal entry, the next-session title
+ * campaign storyline rebuild, the recap, the next-session title
  * suggestions and the party recap email. For those four there was no status
  * field, no UI, and no log anyone reads, so an LLM that was not configured, a
  * broker that dropped the job and an SMTP host that refused every address all
@@ -25,7 +25,7 @@
  * failed" is worth knowing whoever you are.
  */
 
-import { SUGGESTED_WIKI_UPDATES } from "../vocabulary.js";
+import { RECAP, STORYLINE, SUGGESTED_WIKI_UPDATES } from "../vocabulary.js";
 
 /** The five states any row can be in, and how each reads. */
 const STATE_META = {
@@ -97,8 +97,9 @@ export function checklistRows(session) {
         session?.lore_generation_error,
       ),
     },
-    { key: "campaign_storyline", name: "Campaign storyline", ...fromJson("campaign_storyline") },
-    { key: "journal_entry", name: "Journal entry", ...fromJson("journal_entry") },
+    { key: "campaign_storyline", name: STORYLINE, ...fromJson("campaign_storyline") },
+    // D47 retires "journal entry": one session's summary is a Recap.
+    { key: "journal_entry", name: RECAP, ...fromJson("journal_entry") },
     { key: "title_suggestions", name: "Next-session titles", ...fromJson("title_suggestions") },
     { key: "recap_email", name: "Recap email", ...fromJson("recap_email", RECAP_LABELS) },
   ];

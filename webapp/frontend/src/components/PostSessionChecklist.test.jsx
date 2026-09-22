@@ -38,8 +38,8 @@ describe("PostSessionChecklist", () => {
     for (const name of [
       "Transcript & summary",
       "Suggested wiki updates",
-      "Campaign storyline",
-      "Journal entry",
+      "Storyline",
+      "Recap",
       "Next-session titles",
       "Recap email",
     ]) {
@@ -59,9 +59,9 @@ describe("PostSessionChecklist", () => {
       />,
     );
 
-    expect(pillFor("Campaign storyline")).toContain("Failed");
+    expect(pillFor("Storyline")).toContain("Failed");
     // Everything else was never recorded, and must not read as broken.
-    expect(pillFor("Journal entry")).toContain("No record");
+    expect(pillFor("Recap")).toContain("No record");
     expect(pillFor("Recap email")).toContain("No record");
   });
 
@@ -81,7 +81,7 @@ describe("PostSessionChecklist", () => {
       />,
     );
 
-    expect(pillFor("Journal entry")).toContain("Skipped");
+    expect(pillFor("Recap")).toContain("Skipped");
     expect(
       screen.getByText("Journal entries are turned off for this campaign."),
     ).toBeInTheDocument();

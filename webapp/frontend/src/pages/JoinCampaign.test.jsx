@@ -129,7 +129,7 @@ describe("JoinCampaign", () => {
 
     expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
     expect(screen.getByText("The Lost Mine")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
       "href",
       "/dashboard",
     );

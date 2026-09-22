@@ -67,19 +67,35 @@ export const NOTE_ICON = {
 };
 
 function Row({ item, onRead }) {
+  /* The row is a link to the thing it is about; opening it marks it read
+     (IS-160), which is the same promise the tick beside it makes.
+
+     Unless there is nowhere to go: the thing a row is about can be deleted
+     after the row is written, and the server says so rather than dropping the
+     row (`unavailable`, with "No longer available" as its `what`). An anchor
+     with no href is not a link and not focusable, so such a row is drawn as
+     plain text — still readable, still markable, and not a dead link in the
+     tab order. */
+  const body = (
+    <>
+      <span className="notes__what">{item.what}</span>
+      <span className="notes__meta">
+        {item.meta}
+        {item.unread && <span className="sr-only"> — unread</span>}
+      </span>
+    </>
+  );
   return (
     <li className={cx("notes__row", item.unread && "notes__row--unread")}>
       <span className="notes__mark">{item.unread && <span className="notes__dot" aria-hidden="true" />}</span>
       <Icon name={NOTE_ICON[item.kind]} className="notes__icon" />
-      {/* The row is a link to the thing it is about; opening it marks it read
-          (IS-160), which is the same promise the tick beside it makes. */}
-      <a className="notes__body" href={item.href} onClick={() => item.unread && onRead?.(item.id)}>
-        <span className="notes__what">{item.what}</span>
-        <span className="notes__meta">
-          {item.meta}
-          {item.unread && <span className="sr-only"> — unread</span>}
-        </span>
-      </a>
+      {item.href ? (
+        <a className="notes__body" href={item.href} onClick={() => item.unread && onRead?.(item.id)}>
+          {body}
+        </a>
+      ) : (
+        <span className="notes__body">{body}</span>
+      )}
       {item.unread && (
         <Button
           size="sm"

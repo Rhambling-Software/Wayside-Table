@@ -41,7 +41,7 @@ describe("GenerationHistory", () => {
 
     // The label renders in both the row span and the filter <option>, so scope
     // to the row. The raw tool_id is never shown to a GM (#379).
-    expect(await screen.findByText("Session Prep", { selector: "span" })).toBeInTheDocument();
+    expect(await screen.findByText("The plan", { selector: "span" })).toBeInTheDocument();
     expect(screen.getByText("NPC Voice Cues", { selector: "span" })).toBeInTheDocument();
     expect(screen.queryByText("session_prep")).not.toBeInTheDocument();
     expect(screen.queryByText("npc_voice")).not.toBeInTheDocument();
@@ -132,7 +132,7 @@ describe("GenerationHistory", () => {
     // This used to fetch once per mount, so the rail sat beside a panel that
     // had just produced a sheet and reported nothing.
     expect(
-      await screen.findByText("Session Prep", { selector: "span" }),
+      await screen.findByText("The plan", { selector: "span" }),
     ).toBeInTheDocument();
   });
 });

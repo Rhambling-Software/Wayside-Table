@@ -20,7 +20,10 @@ import { CampaignProvider } from "./components/CampaignContext.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
 import { ErrorFallback } from "./components/ErrorBoundary.jsx";
 import LoadingScreen from "./components/LoadingScreen.jsx";
-import NavBar from "./components/NavBar.jsx";
+// The shell every signed-in page renders inside (lane 1, #727). Eager, not
+// route-split: it is on every authenticated screen, so splitting it would only
+// add a round trip before anything at all can be drawn.
+import AppFrame from "./shell/AppFrame.jsx";
 
 // Login stays eager (#105). It is small, and it is the landing point for every
 // logged-out visitor: AuthGuard bounces them here right after the /api/me probe
@@ -71,26 +74,6 @@ function LegacyWikiRedirect() {
 function LegacyRecordingRedirect() {
   const { id } = useParams();
   return <Navigate to={`/sessions/${id}#recording`} replace />;
-}
-
-/**
- * The authenticated app shell (#378): one nav bar above every signed-in page,
- * rather than a copy of the user cluster pasted into each page header. It is a
- * layout route, so it survives navigation — which is why the bar can hold the
- * campaign list in state and fetch it once per app load.
- *
- * It also owns the viewport height for every page below it, so pages render
- * their own content and let the shell fill the screen.
- */
-function AppLayout() {
-  return (
-    <div className="flex min-h-screen flex-col bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <NavBar />
-      <div className="flex flex-1 flex-col">
-        <Outlet />
-      </div>
-    </div>
-  );
 }
 
 /**
@@ -165,12 +148,14 @@ export const routes = createRoutesFromElements(
     <Route path="/campaigns/:id/wiki/entries" element={<LegacyWikiRedirect />} />
     <Route path="/sessions/:id/recording" element={<LegacyRecordingRedirect />} />
 
-    {/* Protected: one AuthGuard and one nav bar for the whole signed-in
-        app. */}
+    {/* Protected: one AuthGuard and one shell for the whole signed-in app.
+        It is a layout route, so the frame survives navigation — which is why
+        it can hold the campaign list and the notification count in state and
+        fetch them once per app load rather than once per page. */}
     <Route
       element={
         <AuthGuard>
-          <AppLayout />
+          <AppFrame />
         </AuthGuard>
       }
     >

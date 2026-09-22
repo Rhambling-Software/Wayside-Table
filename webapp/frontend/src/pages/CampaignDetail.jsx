@@ -2,14 +2,14 @@
  * CampaignDetail — detail page for a single campaign.
  *
  * Two-column layout on large screens (single column on mobile):
- *   Left  — campaign info + members, tabbed sessions, tabbed journal/wiki
+ *   Left  — campaign info + members, tabbed sessions, tabbed notes/wiki
  *   Right — milestone timeline
  */
 
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { HIGHLIGHTS, PREP, SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
+import { HIGHLIGHTS, HOME, PREP, SESSION_NOTES, SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
 import {
   ENTRY_TYPE_LABELS as LORE_TYPE_LABELS,
   ENTRY_TYPE_COLOURS as LORE_TYPE_COLOURS,
@@ -1502,7 +1502,7 @@ export default function CampaignDetail() {
     return (
       <div className="flex h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4">
         <p className="text-red-400">{error ?? "Campaign not found."}</p>
-        <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">Back to dashboard</Link>
+        <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">{HOME}</Link>
       </div>
     );
   }
@@ -2517,8 +2517,8 @@ export default function CampaignDetail() {
                       className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
                     />
                     <div>
-                      <label htmlFor="journal_entry_enabled" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Auto-generate session journal entries</label>
-                      <p className="text-xs text-gray-500 mt-0.5">Adds a short paragraph to the campaign journal after each session is approved (requires bot and LLM to be configured).</p>
+                      <label htmlFor="journal_entry_enabled" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Auto-generate session recaps</label>
+                      <p className="text-xs text-gray-500 mt-0.5">Adds a short paragraph of narrative after each session is approved (requires bot and LLM to be configured).</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-3 pt-1">
@@ -2603,7 +2603,7 @@ export default function CampaignDetail() {
                     </p>
                   </div>
                   <div>
-                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Campaign story narrative style</label>
+                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Storyline narrative style</label>
                     <input
                       type="text"
                       list="narrative-style-presets"
@@ -2617,7 +2617,7 @@ export default function CampaignDetail() {
                         <option key={s} value={s} />
                       ))}
                     </datalist>
-                    <p className="text-xs text-gray-500 mt-0.5">Sets the tone used when auto-generating the campaign story. Leave blank for the default (epic fantasy prose).</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Sets the tone used when auto-generating the story. Leave blank for the default (epic fantasy prose).</p>
                   </div>
                   <div className="space-y-3 pt-1">
                     <p className="text-xs font-medium text-gray-600 dark:text-gray-400">Data retention overrides</p>
@@ -2829,7 +2829,7 @@ export default function CampaignDetail() {
           </div>
           {/* ══ END LEFT RAIL ════════════════════════════════════════════════ */}
 
-          {/* ══ MAIN COLUMN: Sessions + Journal/Wiki ════════════════════════ */}
+          {/* ══ MAIN COLUMN: Sessions + notes/Wiki ══════════════════════════ */}
           <div className="min-w-0 space-y-5">
 
             {/* ── Panel 2: Sessions (tabbed) ─────────────────────────────────── */}
@@ -3191,15 +3191,15 @@ export default function CampaignDetail() {
               playersCanAddLoot={campaign.players_can_add_loot}
             />
 
-            {/* ── Panel 3: Journal | Wiki (tabbed) ──────────────────────────── */}
+            {/* ── Panel 3: Session notes | Wiki (tabbed) ────────────────────── */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
               <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-4">
                 <div className="flex">
                   <TabBtn active={true} onClick={() => {}}>
-                    Campaign Journal
+                    {SESSION_NOTES}
                   </TabBtn>
                   {/* An in-app link, in this tab: it is styled as a tab beside
-                      the journal, and opening a new window from it broke the
+                      the notes, and opening a new window from it broke the
                       back button for the whole wiki subtree (#378). */}
                   <TabLink to={`/campaigns/${id}/wiki`}>
                     {WIKI}
@@ -3229,11 +3229,11 @@ export default function CampaignDetail() {
               </div>
 
               <div className="p-4">
-                {/* ── Journal tab ── */}
+                {/* ── Session notes tab ── */}
                 {notes.length === 0 ? (
                   <div className="py-6 text-center">
                     <p className="text-sm text-gray-500">No notes written yet.</p>
-                    <p className="text-xs text-gray-600 mt-1">Write notes on individual sessions to build your journal.</p>
+                    <p className="text-xs text-gray-600 mt-1">Write notes on individual sessions and they collect here.</p>
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -3259,7 +3259,7 @@ export default function CampaignDetail() {
                           <div className={entry.my_notes?.length > 0 ? "mt-3 pt-3 border-t border-gray-200 dark:border-gray-800" : ""}>
                             <p className="text-xs text-amber-500 font-medium uppercase tracking-wide mb-1">GM Notes</p>
                             {/* Attributed when there is more than one — co-GM
-                                campaigns are supported, and this journal used
+                                campaigns are supported, and this list used
                                 to 500 outright for them (#411). */}
                             {entry.gm_public_notes.map((note, i) => (
                               <div key={i} className={i > 0 ? "mt-2" : ""}>
@@ -3313,7 +3313,7 @@ export default function CampaignDetail() {
                           <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Enter the full wiki workspace</h4>
                           <p className="text-sm text-gray-600 dark:text-gray-400 max-w-2xl">
                             Article browsing lives in the dedicated wiki now. Open the full wiki to move through categories,
-                            jump between articles, and read the campaign story without the old dashboard list view.
+                            jump between articles, and read the story without the old list view.
                           </p>
                           <p className="text-xs text-gray-500 dark:text-gray-500">
                             {loreEntries.length === 0
