@@ -52,6 +52,7 @@ IDENTITIES_PATH = Path(os.environ.get("E2E_IDENTITIES_PATH", "/e2e/identities.js
 
 FICTION = json.loads(IDENTITIES_PATH.read_text(encoding="utf-8"))
 CAMPAIGN = FICTION["campaign"]
+PEOPLE = {person["key"]: person for person in FICTION["identities"]}
 
 
 def log(message: str) -> None:
@@ -391,6 +392,24 @@ def seed_sessions(dana: httpx.Client, campaign_id: str) -> bool:
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 
+def seed_person(client: httpx.Client, who: str) -> None:
+    """Whatever `identities.json` says about somebody that the sign-in cannot.
+
+    Pronouns, today (#653). An OIDC token carries a name and an email and not
+    much else, so a person who has them in the fiction only has them in Quest
+    Board once they have been set — and they are drawn wherever a person is
+    named, which is several surfaces' business rather than Profile's alone.
+    Seeding them makes the fiction true from the first screen instead of from
+    whichever journey happened to set them, which is an ordering between specs
+    nobody should have to know about.
+    """
+    pronouns = PEOPLE.get(who, {}).get("pronouns")
+    if not pronouns:
+        return
+    expect(client.patch(f"{APP}/api/me", json={"pronouns": pronouns}), 200)
+    log(f"{who}'s pronouns are {pronouns}")
+
+
 def main() -> None:
     log(f"app={APP} oidc={OIDC}")
 
@@ -400,6 +419,9 @@ def main() -> None:
     dana = sign_in("dana")
     priya = sign_in("priya")
     priya_id = expect(priya.get(f"{APP}/api/me"), 200)["id"]
+
+    seed_person(dana, "dana")
+    seed_person(priya, "priya")
 
     configure_instance(dana)
 

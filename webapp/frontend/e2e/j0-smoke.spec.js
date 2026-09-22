@@ -117,13 +117,14 @@ test.describe("J0 the harness works", () => {
     // signed in as Dana", which is what this asserts.
     await expect(you.getByText(people.dana.name).first()).toBeVisible();
 
-    // Pronouns are drawn here when there are any — the one place a person is
-    // named to themselves (#653) — but nothing serves them yet: `User` has no
-    // pronouns column and `/api/me` therefore never returns one, so
-    // `AppFrame.jsx` passes `undefined` and the line is not rendered. Asserted
-    // as absent on purpose, so that the day the profile carries them this line
-    // fails and somebody turns it into the positive assertion it should be.
-    await expect(you.getByText(people.dana.pronouns)).toHaveCount(0);
+    // Pronouns, in the one place a person is named to themselves (#653).
+    //
+    // This was asserted *absent* until #727: nothing served them, so
+    // `AppFrame.jsx` passed `undefined` and the line was not drawn — and the
+    // comment said to turn it round the day the profile carried them. Profile
+    // does now (IS-229), and the seed sets them from `identities.json`, so
+    // this is the positive assertion it was always meant to be.
+    await expect(you.getByText(people.dana.pronouns).first()).toBeVisible();
 
     // An admin — Dana is the first user this instance ever saw, so the product
     // made her one, and this row renders for nobody else. And the way out.

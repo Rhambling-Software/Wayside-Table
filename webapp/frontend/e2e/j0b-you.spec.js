@@ -43,6 +43,12 @@ test.describe("J0b you", () => {
     const dana = await signInAs("dana");
 
     // ── Reached from the account menu, and only from there ─────────────────
+    // The bell is in the bar on every viewport, and waiting for it is waiting
+    // for the frame: `signInAs` returns on the *navigation*, and asking
+    // `openAccount` which of its two shapes this viewport has a beat before
+    // the shell has painted gets "neither".
+    await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
+
     const you = await openAccount();
     const profile = accountRow(you, "Profile");
     await expect(profile).toBeVisible();
@@ -65,8 +71,10 @@ test.describe("J0b you", () => {
       "Calendar",
       "Your data and leaving",
     ]) {
+      // `exact`, because Playwright's `name` is a substring: "You" otherwise
+      // matches "When you can play" and "Your data and leaving" as well.
       await expect(
-        main.getByRole("heading", { level: 2, name: section }),
+        main.getByRole("heading", { level: 2, name: section, exact: true }),
         `Profile should have a "${section}" section`,
       ).toBeVisible();
     }
@@ -99,8 +107,19 @@ test.describe("J0b you", () => {
     // D48's rows, including the one this PR split out of `sessions`.
     await expect(grid.getByRole("rowheader", { name: /^Sessions/ })).toBeVisible();
     await expect(grid.getByRole("rowheader", { name: /^Session recaps/ })).toBeVisible();
-    // In-app is not a switch: the bell is the record, and the column says so.
-    await expect(grid.getByText("Always").first()).toBeVisible();
+    // In-app is not a switch: the bell is the record, and the grid says so
+    // rather than offering a control that is stuck on. *Which* of its two ways
+    // it says so is the container query's business, not the project's — the
+    // column on a wide screen, and one line above the rows on a narrow one,
+    // where the column is hidden because it is the same on every row (D48). So
+    // this asks by what is visible, as `openAccount` does.
+    const alwaysColumn = grid.getByText("Always", { exact: true }).first();
+    const alwaysOnce = grid.getByText(/comes to the bell in Quest Board, always/);
+    if (await alwaysColumn.isVisible()) {
+      await expect(grid.getByRole("columnheader", { name: "In Quest Board" })).toBeVisible();
+    } else {
+      await expect(alwaysOnce).toBeVisible();
+    }
     // The seeded instance has SMTP, so Email is a column; Dana's Discord is
     // not linked through the bot in the seed, so Discord DM is not (D36).
     await expect(grid.getByRole("columnheader", { name: "Email" })).toBeVisible();

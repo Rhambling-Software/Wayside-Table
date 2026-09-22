@@ -503,6 +503,25 @@ describe("the phone's Contents sheet", () => {
     expect(within(sheet).getByRole("radiogroup")).toBeInTheDocument();
   });
 
+  it("closes when a row in it is followed", async () => {
+    // Every row in the sheet is a door, and the sheet is the *only* way to
+    // reach one on a phone — so leaving it open over the page it just opened
+    // covers the whole screen with the thing you used to get there. J0b found
+    // it (#727); `ContentsSheet` cannot fix it itself, because `/design` draws
+    // it with no router at all.
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Contents" }));
+    const sheet = screen.getAllByRole("navigation", { name: "Contents" })[1];
+    await user.click(within(sheet).getByRole("link", { name: "Profile" }));
+
+    expect(await screen.findByText("Profile page")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryAllByRole("navigation", { name: "Contents" })).toHaveLength(1),
+    );
+  });
+
   it("closes on Escape", async () => {
     const user = userEvent.setup();
     renderAt("/dashboard");
@@ -679,7 +698,10 @@ describe("Plan & billing", () => {
 
   it("does not ask the page to exist when nothing answers", async () => {
     // A frame is on every screen, so a failed optional call is silence.
-    api.fetchMyPlan.mockRejectedValue(notFound());
+    // `mockImplementation`, not `mockRejectedValue(notFound())`: the latter
+    // builds the rejected promise at setup time, and if nothing awaits it in
+    // that tick vitest reports an unhandled rejection.
+    api.fetchMyPlan.mockImplementation(notFound);
     const user = userEvent.setup();
     renderAt("/dashboard");
     await screen.findByText("Home page");

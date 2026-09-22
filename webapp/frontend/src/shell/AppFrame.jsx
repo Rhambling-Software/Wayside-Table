@@ -376,15 +376,33 @@ export default function AppFrame() {
   const version = useVersion();
   const hosted = useHostedPlan();
 
-  const shellRef = useRef(null);
-  useChromeLinks(shellRef, navigate);
-
   const [sheet, setSheet] = useState(false);
   // The bar has three popovers and only one of them may be open at a time, so
   // the frame is what says which. (Search owns its own: its panel is opened by
   // typing, not by a press.)
   const [popover, setPopover] = useState(null);
   const closePopover = useCallback(() => setPopover(null), []);
+  const shellRef = useRef(null);
+
+  /**
+   * Following a door in the chrome closes whatever it was opened from.
+   *
+   * Every row in the Contents sheet is a link, and the sheet is the *only* way
+   * to reach one on a phone — so without this, going somewhere leaves the
+   * whole screen covered by the thing used to get there. `ContentsSheet`
+   * cannot do it itself: `/design` draws it with no router at all, so it has
+   * no idea a navigation happened. The frame does, because it is the frame
+   * that hands the click to the router. Found by J0b (#727).
+   */
+  const go = useCallback(
+    (to) => {
+      setSheet(false);
+      setPopover(null);
+      navigate(to);
+    },
+    [navigate],
+  );
+  useChromeLinks(shellRef, go);
 
   const campaign = useMemo(
     () => campaigns.find((c) => c.id === campaignId) ?? null,
