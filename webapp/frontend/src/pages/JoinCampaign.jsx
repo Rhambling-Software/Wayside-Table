@@ -52,6 +52,7 @@ import { PublicPage } from "../shell/PublicPage.jsx";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { fetchInvite } from "../api/invites.js";
 import { fetchCampaigns, joinCampaign } from "../api/campaigns.js";
+import { HOME } from "../vocabulary.js";
 
 /* ── The words ────────────────────────────────────────────────────────────── */
 
@@ -200,7 +201,17 @@ export default function JoinCampaign() {
     return (
       <PublicPage>
         {name ? <Head name={name} invite={invite} /> : <span className="label">An invitation</span>}
-        <Banner kind="quiet" title={`${gm || "The GM"} has been asked`}>
+        <Banner
+          kind="quiet"
+          title={`${gm || "The GM"} has been asked`}
+          // A way onward, not just a wait (SH-088): this state is only ever
+          // reached signed in, so Home is always somewhere to go.
+          actions={
+            <Button size="sm" href="/dashboard">
+              {HOME}
+            </Button>
+          }
+        >
           This campaign lets its GM approve who joins. You will hear when they have.
         </Banner>
       </PublicPage>
