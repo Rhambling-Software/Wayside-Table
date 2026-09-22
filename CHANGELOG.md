@@ -84,6 +84,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no bell, no search and no live bar. Its footer carries only the doors that exist —
   Accessibility, Privacy and Licences & notices arrive with their own pages later in
   this lane.
+- **[webapp] A new server remembers how it was set up** (#728, lane 2, #439): nothing until
+  now recorded that an instance had been set up at all — the first account quietly becomes an
+  administrator at first sign-in and that is the whole of it. `GET /api/setup/state`,
+  `POST /api/setup/steps/{step}` and `POST /api/setup/finish` keep the seven steps' record:
+  what was done, and **what was skipped**, which is the point of it (D70 — an unfinished setup
+  **reminds, and never blocks**, so the skipped steps wait as a list in Admin rather than as a
+  banner that nags). Doing a step you had skipped clears it, because a list that cannot empty
+  is a nag rather than a reminder, and finishing never refuses over a skipped step. The steps
+  themselves write through the admin endpoints that already existed — retention, backups, the
+  bot, the two model tests — rather than a second set with a second set of rules to keep in
+  step. Admin only, and no migration: the state is a key in the existing settings store.
+
+- **[webapp] A backup can be read back** (#728, lane 2, `IS-252`): `POST /api/admin/backup/verify`
+  takes the newest backup — or one named by id — and runs `pg_restore --list` over the archive,
+  answering with how many entries it found, how big it is and when it was taken. It catches the
+  failures that actually happen: a truncated file, an archive this server's `pg_restore` cannot
+  read (#429's problem from the other side), a destination that silently wrote nothing. **It
+  reads the archive rather than restoring it** — a real restore needs a scratch database and
+  belongs with the backup feature — so it says "read it back" and claims no more than it does.
+  A backup already shipped off-host reports honestly that it has no local copy to read, which
+  is #753.
 
 - **[webapp] What the public pages read** (#728, lane 2): the front door, the privacy page
   and the licences page are about the **server**, and until now nothing said anything about

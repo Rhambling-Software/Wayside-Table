@@ -45,6 +45,7 @@ from app.routers import (
     search,
     series,
     sessions,
+    setup,
     shelf,
     timeslots,
     users,
@@ -190,6 +191,9 @@ app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
 app.include_router(votes.router, prefix="/api", tags=["votes"])
 app.include_router(bot.router, prefix="/api", tags=["bot"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
+# First-run setup's own state (#728, PUB-8) — admin-only, mounted beside
+# `admin` because every one of its endpoints is admin-gated too.
+app.include_router(setup.router, prefix="/api", tags=["setup"])
 app.include_router(public.router, prefix="/public", tags=["public"])
 app.include_router(calendar.router, tags=["calendar"])
 app.include_router(metrics_router, tags=["observability"])
