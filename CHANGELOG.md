@@ -34,17 +34,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
-- **[frontend] A primary link-button's label was invisible in the production build**
-  (#728): `base.css`'s `.qb a` and a component's own link colour are equally specific,
-  and they land in *different* stylesheets once the build splits its chunks — with the
-  entry chunk's linked last. So every rule a component wrote to claim a link's colour
-  (`a.btn--primary`, `.foot a`, `.appbar a`, `.toc--sub a`) won in `vite dev`, where
-  there is one injected stylesheet, and lost in the build. The visible half was a
-  primary link-button drawn with its label in the link colour *on* the accent: an
-  unlabelled blue pill, which is exactly what those rules were written to prevent. The
-  base rule is `:where()`-wrapped now, so it carries no weight of its own and a
-  component that names a link's colour wins wherever the stylesheets land. Found by
-  looking at the built front door.
+- **[frontend] The design system's base no longer depends on the bundler for its
+  place in the cascade** (#728). Half of what a component's stylesheet claims, it
+  claims at the *same specificity* as `src/ui/base.css`: the base scopes the type to
+  `.qb`, and the shell puts `.qb` on each chrome piece, so `.qb { background:
+  var(--paper) }` and `.appbar { background: var(--chrome-bg) }` are both `(0,1,0)`
+  **on the same element** — as are `.qb a` and each of `a.btn--primary`, `.foot a`,
+  `.appbar a`, `.toc--sub a`. Every one of those ties is meant to go to the component,
+  and did, only because base.css was emitted first; `main.jsx` orders its imports for
+  exactly that reason and says so. What that cannot survive is chunking. Adding a
+  second eager consumer of the library tipped the bundler into emitting its CSS as a
+  chunk of its own, a shared chunk's stylesheet is linked *before* the entry's, and
+  base.css landed last: the app bar and the Contents rail lost `--chrome-bg` while
+  their contents kept the near-white `--chrome-ink` that is right on navy, giving 82
+  contrast violations across the frame, and a primary link-button's label went the
+  same way. The base is in a cascade layer now (`@layer qb-base`), and an un-layered
+  rule beats a layered one whatever order they load in — so "a component wins over the
+  base" is a fact about the stylesheet rather than about the bundler's output. Caught
+  by the journeys' axe gate.
 - **[frontend] A full-page stop spoke in the wrong face** (#728): the line the app
   says in the world's voice — *The gate stayed shut* — is the one heading in the
   product that steps out of the display face on purpose, so that it is softer than

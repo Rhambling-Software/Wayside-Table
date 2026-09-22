@@ -17,6 +17,10 @@
  * - **Who runs it, or that nobody has said** (IS-388). A self-hosted server
  *   says who runs it and no more; the hosted service's front door would also
  *   carry the plans (D49), which is not this PR and not this instance.
+ * - **Sign in goes to the sign-in page, not to the provider** (D62, IS-386).
+ *   It is a page behind this one and it is reached from here; jumping the
+ *   queue would take away the two states it exists to carry — a session that
+ *   ran out and an account that has been deleted — and the way back.
  * - **`/public/site` failing is not an error to show.** It is a page a
  *   stranger reads, so a banner saying a request failed is worse than the two
  *   sections simply not being there — and the endpoint 404s outright on an
@@ -211,8 +215,12 @@ export default function Front() {
       </div>
       <div className="pnav__links">
         <a href="/help">{HELP}</a>
-        {/* The server's, not a route: it leaves for the provider. */}
-        <Button variant="primary" size="sm" href="/auth/login" rel="external">
+        {/* Sign in is the *page* behind this one, not the provider (D62:
+            "sign in is a page behind the front door, reached from it").
+            Going straight to the provider from here would take away the two
+            states that page exists to carry, and the way back for somebody
+            who arrived by mistake. */}
+        <Button variant="primary" size="sm" href="/login">
           {SIGN_IN}
         </Button>
       </div>
@@ -229,7 +237,7 @@ export default function Front() {
           the whole table can read.
         </p>
         <div className="row-wrap">
-          <Button variant="primary" href="/auth/login" rel="external">
+          <Button variant="primary" href="/login">
             {SIGN_IN}
           </Button>
           <Button variant="ghost" href="/help">

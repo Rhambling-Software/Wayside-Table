@@ -153,10 +153,27 @@ test.describe("J0 the harness works", () => {
   }) => {
     await page.goto("/login");
 
-    await expect(page.getByRole("heading", { name: "Quest Board" })).toBeVisible();
+    // Lane 2 (#728) rebuilt this page: it is *Sign in*, a page behind the
+    // front door (PUB-1, D62), so the wordmark is the crumb rather than the
+    // heading and the page says what it is. The tagline that used to be here
+    // has moved to `/`.
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    // And the wordmark is the way back to the front door, which is the whole
+    // reason a stranger who lands here is not stuck.
+    await expect(
+      page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", {
+        name: "Quest Board",
+      }),
+    ).toHaveAttribute("href", "/");
+
     // An anchor to the backend's own /auth/login. If this ever becomes a
     // button wired to a test-only endpoint, the harness has been subverted and
     // this assertion is where it shows.
+    //
+    // Bare, because this page was reached with no `?next=`: one handed to the
+    // page rides along to the provider (SH-087), so a visitor sent here from
+    // an invitation would have `/auth/login?next=%2Fjoin%2F…` and this would
+    // be the prefix instead. Exact while the scenario is exact.
     const signIn = page.getByRole("link", { name: "Sign in" });
     await expect(signIn).toBeVisible();
     await expect(signIn).toHaveAttribute("href", "/auth/login");
@@ -177,6 +194,11 @@ test.describe("J0 the harness works", () => {
   test("the keyboard project cannot use a pointer", async ({ page }, testInfo) => {
     await page.goto("/login");
     const signIn = page.getByRole("link", { name: "Sign in" });
+    // Asserted before anything is asked of it, in every project: the guard
+    // below refuses *before* the locator is resolved, so a locator that had
+    // quietly stopped matching anything would still pass every `toThrow` and
+    // this test would certify nothing. Lane 2 rebuilt this page around it.
+    await expect(signIn).toBeVisible();
 
     if (testInfo.project.name === "keyboard") {
       // The proxy refuses before the call is made, so these throw

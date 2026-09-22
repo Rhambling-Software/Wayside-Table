@@ -117,9 +117,11 @@ describe("the front door", () => {
     renderFront();
 
     const signIn = screen.getAllByRole("link", { name: "Sign in" });
-    // One in the bar, one in the hero, both leaving for the provider.
+    // One in the bar, one in the hero, and both go to the sign-in *page*
+    // (D62): it is a page behind this one and it is reached from here, and
+    // going straight to the provider would take away the states it carries.
     expect(signIn).toHaveLength(2);
-    signIn.forEach((link) => expect(link).toHaveAttribute("href", "/auth/login"));
+    signIn.forEach((link) => expect(link).toHaveAttribute("href", "/login"));
     expect(screen.getByRole("link", { name: "Read the guides" })).toHaveAttribute("href", "/help");
   });
 
