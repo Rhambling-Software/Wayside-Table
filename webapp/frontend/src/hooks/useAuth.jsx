@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { fetchMe } from "../api/auth.js";
 import { clearApiCache, setUnauthorizedHandler } from "../api/client.js";
+import { EXPIRED } from "../signInReason.js";
 
 const AuthContext = createContext(null);
 
@@ -26,12 +27,14 @@ export function AuthProvider({ children }) {
   // request failing while AuthGuard happily kept rendering a dead page.
   //
   // The `/api/me` probe above opts out of this handler — it answers 401 simply
-  // because nobody is logged in yet, which is not an expired session.
+  // because nobody is logged in yet, which is not an expired session. That
+  // opt-out is also what lets the sign-in page trust `?reason=expired`: only a
+  // session that *was* there and is not any more arrives carrying it (SH-032).
   useEffect(() => {
     return setUnauthorizedHandler(() => {
       clearApiCache();
       setUser(null);
-      navigate("/login", { replace: true });
+      navigate(`/login?reason=${EXPIRED}`, { replace: true });
     });
   }, [navigate]);
 

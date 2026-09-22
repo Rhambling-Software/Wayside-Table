@@ -1,27 +1,41 @@
-import { useSearchParams, Link } from "react-router";
-
 /**
- * Shown when the OIDC auth flow fails (bad state, provider error, invite code
- * mismatch, etc.).  The backend redirects here with ?message=... so the user
- * sees a human-readable explanation instead of raw JSON.
+ * Sign-in failed (PUB-2; SH-078 to SH-080, IS-393).
+ *
+ * Where the OIDC flow lands when it does not work — a bad state, a provider
+ * error, an invite code that no longer opens anything. The backend redirects
+ * here with `?message=…` so that what the provider actually said is what is
+ * read, rather than raw JSON.
+ *
+ * D65: a full-page stop opens in the world's voice and then says the plain
+ * thing, with one way out. That rule is the library's `Stop`; this page is
+ * the words and the way back.
  */
+
+import { useSearchParams } from "react-router";
+import { Button, Stop } from "../ui/index.js";
+import { PublicPage } from "../shell/PublicPage.jsx";
+
+/* Said when the provider said nothing we were given. "We were not told what"
+   is the honest version: the flow failed somewhere neither side narrated. */
+const NO_REASON =
+  "Something went wrong on the way in, and we were not told what. Try again; if it keeps " +
+  "happening, tell whoever runs this server.";
+
 export default function AuthError() {
   const [params] = useSearchParams();
-  const message = params.get("message") || "An unexpected authentication error occurred.";
+  const message = params.get("message");
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-white dark:bg-gray-950 px-4">
-      <div className="max-w-md w-full bg-gray-50 dark:bg-gray-900 rounded-2xl shadow-xl p-8 text-center">
-        <div className="text-red-400 text-5xl mb-4">⚠</div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Sign-in failed</h1>
-        <p className="text-gray-600 dark:text-gray-400 mb-6">{message}</p>
-        <Link
-          to="/login"
-          className="inline-block bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 px-6 rounded-lg transition-colors"
-        >
-          Back to login
-        </Link>
-      </div>
-    </div>
+    <PublicPage>
+      <Stop
+        voice="The gate stayed shut."
+        plain={message || NO_REASON}
+        actions={
+          <Button variant="primary" href="/login">
+            Back to sign in
+          </Button>
+        }
+      />
+    </PublicPage>
   );
 }

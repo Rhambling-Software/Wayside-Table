@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The public frame, the front door and sign in** (#728, lane 2): `/` is a
+  page now. It was not a route at all — the catch-all sent whoever typed the bare
+  address to `/dashboard`, which bounced them to a sign-in button for an account they
+  have not got — and it is **the front door** (D62): what Quest Board is, how a night
+  runs, what you get, a few live numbers from this server, and who runs it. The numbers
+  are the server's and never a campaign's or a person's; About this server can turn them
+  off, and off means the block is not drawn rather than three noughts, which is also what
+  a server too new to have any says in words. A server that has not said how to reach
+  whoever runs it says that instead of nothing. **Sign in** is a page behind it: the
+  tagline has moved to the front door, and what the page adds is the reason you are
+  here — *Your session ran out*, or *Your account is gone* after you delete it, where
+  both used to land on the page a first-time visitor sees with nothing said.
+  **Sign-in failed** opens in the world's voice — *The gate stayed shut* — then gives
+  the provider's own words and one way back (D65). All three are built out of the
+  design system, inside a new public frame (`src/shell/PublicPage.jsx`) that is the
+  head, the page and the footer and nothing else: a signed-out visitor has no Contents,
+  no bell, no search and no live bar. Its footer carries only the doors that exist —
+  Accessibility, Privacy and Licences & notices arrive with their own pages later in
+  this lane.
+
 - **[webapp] What the public pages read** (#728, lane 2): the front door, the privacy page
   and the licences page are about the **server**, and until now nothing said anything about
   a server without a session. Two public endpoints do. `GET /public/site` — who runs this
@@ -394,6 +414,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+
+- **[frontend] The design system's base no longer depends on the bundler for its
+  place in the cascade** (#728). Half of what a component's stylesheet claims, it
+  claims at the *same specificity* as `src/ui/base.css`: the base scopes the type to
+  `.qb`, and the shell puts `.qb` on each chrome piece, so `.qb { background:
+  var(--paper) }` and `.appbar { background: var(--chrome-bg) }` are both `(0,1,0)`
+  **on the same element** — as are `.qb a` and each of `a.btn--primary`, `.foot a`,
+  `.appbar a`, `.toc--sub a`. Every one of those ties is meant to go to the component,
+  and did, only because base.css was emitted first; `main.jsx` orders its imports for
+  exactly that reason and says so. What that cannot survive is chunking. Adding a
+  second eager consumer of the library tipped the bundler into emitting its CSS as a
+  chunk of its own, a shared chunk's stylesheet is linked *before* the entry's, and
+  base.css landed last: the app bar and the Contents rail lost `--chrome-bg` while
+  their contents kept the near-white `--chrome-ink` that is right on navy, giving 82
+  contrast violations across the frame, and a primary link-button's label went the
+  same way. The base is in a cascade layer now (`@layer qb-base`), and an un-layered
+  rule beats a layered one whatever order they load in — so "a component wins over the
+  base" is a fact about the stylesheet rather than about the bundler's output. Caught
+  by the journeys' axe gate.
+- **[frontend] A full-page stop spoke in the wrong face** (#728): the line the app
+  says in the world's voice — *The gate stayed shut* — is the one heading in the
+  product that steps out of the display face on purpose, so that it is softer than
+  the furniture around it. The design system's port flattened it back to the display
+  face; it is the drawing's again. Lane 2 is the first lane to put a stop on a page
+  anybody reaches.
 
 - **[webapp] Signing in comes back to where you were** (#728, lane 2): `?next=` only ever
   honoured two shapes — the Discord linking round trip, and an invite link — so a session

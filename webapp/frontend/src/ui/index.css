@@ -3,9 +3,34 @@
  * base, then each component's own file (imported by the component, so a page
  * that never mounts a Modal never pays for its rules). Imported once by
  * src/index.css.
+ *
+ * ## Why the base is in a cascade layer
+ *
+ * A component's own rules are meant to beat the base's, and half of them only
+ * do it on source order: `base.css` scopes the type to `.qb`, `AppFrame` puts
+ * `.qb` on each chrome piece (README, "The frame"), so `.qb { background:
+ * var(--paper) }` and `.appbar { background: var(--chrome-bg) }` are equally
+ * specific *and land on the same element*. So are `.qb a` and each of
+ * `a.btn--primary`, `.foot a`, `.appbar a`, `.toc--sub a`.
+ *
+ * Order was the whole guarantee, and it held twice by hand: `main.jsx`
+ * imports this before `App.jsx` for exactly this reason, and says so. What it
+ * cannot survive is *chunking* — the bundler is free to hoist the library's
+ * CSS into a chunk of its own, and a shared chunk's stylesheet is linked
+ * before the entry's. Lane 2 (#728) tipped that heuristic by adding a second
+ * eager consumer of this file, base.css landed last, and the shell was
+ * repainted in paper while its descendants kept their pale `--chrome-ink`:
+ * near-white text on near-white paper, 82 contrast violations across the app
+ * bar, the Contents and the account links, caught by the journeys' axe gate.
+ *
+ * An un-layered rule beats a layered one whatever order they load in, so
+ * putting the base in a layer says "a component wins" as a fact about the
+ * stylesheet rather than a fact about the bundler's output. Nothing else is
+ * layered, deliberately: the rule being encoded is only that the *base* sits
+ * underneath.
  */
 @import "@fontsource-variable/figtree";
 @import "@fontsource-variable/unbounded";
 @import "@fontsource/alegreya/700.css";
 @import "./tokens.css";
-@import "./base.css";
+@import "./base.css" layer(qb-base);

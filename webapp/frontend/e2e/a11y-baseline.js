@@ -62,8 +62,20 @@
 // and `.menu` sets `color: var(--ink)` so the person's own name is no longer
 // #eaf0fb on white at 1.14:1. `/dashboard` is Home now, built on the design
 // system, and `/campaigns/new` beside it: neither has an entry, which is the
-// state to keep them in. That leaves one entry in this file, and lane 2 takes
-// it.
+// state to keep them in. That left one entry in this file, and lane 2 took it.
+//
+// **`/login`, and with it the last entry** — lane 2's public pages PR (#728).
+// The two guide links were indigo-500 on white at 12px, and the page they were
+// on is gone: sign in is built on the design system now (PUB-1), and the front
+// door (`/`) and sign-in failed (`/auth-error`) arrived beside it. The one
+// guide link that is left is `--accent` on `--paper` — 6.9:1 in light, and the
+// line it sits in is `--ink-faint` at 5.5:1. Scanned clean on both viewport
+// shapes and in both colour schemes, on all three pages.
+//
+// **So this file is empty, and that is the state to keep it in.** An entry
+// here is a named lane's promise to come back and delete it. A page with
+// nobody to name is not debt, it is a bug, and it belongs in the tracker and
+// in the code — not in a list that makes the gate quieter.
 
 // Two kinds of entry, and the difference is the point:
 //
@@ -80,20 +92,10 @@
 //
 // The key is a URL pathname, or "*" for something the shell puts on every page.
 
-export const A11Y_BASELINE = {
-  // Pre-redesign login page (src/pages/Login.jsx). The two guide links are
-  // indigo-500 on white at 12px — 3.7:1 against a 4.5:1 requirement. Outside
-  // the shell: a signed-out visitor never sees the frame.
-  // Removed by: lane 2 (setup and sign in, #728).
-  "/login": [
-    {
-      kind: "legacy",
-      rule: "color-contrast",
-      nodes: ['a[href$="player"]', 'a[href="/help/gm"]'],
-      owner: "lane 2 (#728) rebuilds the signed-out pages",
-    },
-  ],
-};
+// Empty since lane 2 (#728), and the machinery above is kept for the lane that
+// next needs it rather than deleted with the last entry — the redesign has
+// five lanes still to land on pages a journey walks.
+export const A11Y_BASELINE = {};
 
 /**
  * Split *violations* into the ones this page is allowed to still have and the

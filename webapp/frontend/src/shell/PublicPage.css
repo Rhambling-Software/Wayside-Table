@@ -1,0 +1,159 @@
+/*
+ * The frame the twelve public pages share (PUB-1 to PUB-12, lane 2), ported
+ * from the drawing's own stylesheet — lane1c.html lines 116-130 — with its
+ * class names. The reviewer's furniture around the stills is not part of it,
+ * and the classes only one page draws (the front door's hero, steps, numbers
+ * and list) live with that page.
+ *
+ * Where a rule is written `.qb .pub h1` rather than the drawing's `.pub h1`,
+ * it is because the base type rules (`src/ui/base.css`) are scoped to `.qb`
+ * and the two would otherwise be equally specific — which would leave the
+ * answer to whichever stylesheet the bundler happened to emit last.
+ */
+
+/* The room round the card. The drawing sits `.pub` inside a still's box; in
+   the product the box is the window, so the page under the card is the
+   frame's business. A container named `app` so the kit's own phone rules
+   (`@container app`) mean something out here as well — never a `phone` prop
+   and never matchMedia. */
+.pubpage {
+  min-height: 100dvh;
+  padding: var(--sp-6) var(--sp-4);
+  /* `.pub--wide` has no measure of its own — in the drawing the still it sits
+     in is the measure, and that is the review page's own container at
+     1560px (`prototype/shared/shell.css`). A window is wider than that, so
+     the room takes the number the drawing was composed in rather than letting
+     the front door stretch across a 27-inch monitor. The narrow pages are
+     already bounded by `.pub` and do not notice. */
+  max-width: 1560px;
+  margin: 0 auto;
+  container-type: inline-size;
+  container-name: app;
+}
+
+.pub {
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  background: var(--paper);
+  padding: var(--sp-5);
+  display: grid;
+  gap: var(--sp-3);
+  max-width: 34rem;
+  margin: 0 auto;
+}
+.pub--wide {
+  max-width: none;
+}
+/* Tailwind's preflight strips the underline a browser gives an anchor, and
+   the drawing assumes it is there: the crumb's way back is the ink colour,
+   and the links in a sentence are the accent — both would be distinguished
+   from the words beside them by colour alone (WCAG 1.4.1). The kit's footer
+   restates it for the same reason. A button is not a link in prose and keeps
+   its own shape. */
+.pub a:not(:where(.btn)) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.qb .pub h1 {
+  margin: 0;
+  font-size: var(--step-2);
+}
+.qb .pub h2 {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-size: var(--step-0);
+}
+/* A section's eyebrow is its heading.
+ *
+ * The drawing writes it as a small-caps `<span class="label">`, but it is
+ * what names the block under it, and a page whose only heading is its own
+ * title cannot be read by jumping between sections — a named region does not
+ * do that job. So it is an `h2` wearing the label, which needs saying at more
+ * specificity than the two rules above, and `display: inline` so that it
+ * keeps the span's box exactly: an inline eyebrow sits on a line struck by
+ * the section's own type, and a block one would pull everything under it up
+ * by the difference. The role comes from the tag, not the display. */
+.qb .pub h2.label {
+  display: inline;
+  font: var(--label-weight) var(--step--1) / 1.2 var(--sans);
+  /* The `font` shorthand resets the style the label sets. */
+  font-style: var(--label-style);
+  margin: 0;
+}
+.qb .pub p {
+  margin: 0;
+}
+.qb .pub ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+}
+.qb .pub blockquote {
+  margin: 0;
+  padding-left: var(--sp-3);
+  border-left: 3px solid var(--rule);
+  color: var(--ink-soft);
+  font-style: italic;
+}
+.pub__body {
+  display: grid;
+  gap: var(--sp-3);
+}
+/* The drawing's inline margin above a page's one action, as a rule. */
+.pub__body > .row-wrap {
+  margin-top: var(--sp-4);
+}
+.pub__lead {
+  color: var(--ink-soft);
+}
+.pub__small {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.pbrand {
+  font: 700 var(--step-1) / 1 var(--serif);
+  letter-spacing: 0.01em;
+}
+.pbrand b {
+  font-weight: 400;
+}
+.pcrumb {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.pcrumb b {
+  font: 700 var(--step-0) / 1 var(--serif);
+  color: var(--ink);
+}
+
+/* The drawing's `.pfoot` is the kit's footer, inside the card: the same rule
+   above it, the same size and colour, and only the room differs — the card
+   already supplies its own. So this is `Footer` wearing the drawing's class
+   rather than a second footer, and the one rule the class carries is where
+   they part. */
+.foot.pfoot {
+  padding: var(--sp-3) 0 0;
+}
+
+/* A full-page stop (D65) inside the card, for the same reason as the footer:
+   `Stop` gives itself a measure, room and centring because it is usually the
+   whole window, and in here the card is all three. The drawing's `.stop` is a
+   grid and nothing else (lane1c.html 180).
+ *
+ * `margin` matters as much as the other two, and not obviously: a grid item
+ * with an auto margin does not stretch — the margins eat the free space and
+ * the item shrinks to fit its content. With a long message that clamps to the
+ * track and looks fine, which is how it got this far; with a short one
+ * ("The sign-in provider said: access_denied.") the whole stop shrank to the
+ * width of that sentence and sat centred, indented from the wordmark above
+ * it. Found by looking at the built page with a short message. */
+.pub .stop {
+  padding: 0;
+  max-width: none;
+  margin: 0;
+}

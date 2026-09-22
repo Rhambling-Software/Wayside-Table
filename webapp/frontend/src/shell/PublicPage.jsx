@@ -1,0 +1,98 @@
+/**
+ * PublicPage — the frame the twelve public pages share (lane 2, #728).
+ *
+ * Not `AppFrame`. A signed-out visitor has no campaigns to list, nothing
+ * waiting on them and no session in progress, so there is no Contents, no
+ * bell, no search box and no live bar to draw. What is left is the three
+ * things every one of PUB-1 to PUB-12 has:
+ *
+ *   the head    the wordmark, or a breadcrumb back to the front door
+ *   the body    the page, in a card at reading width
+ *   the footer  the version, and the doors that are nowhere else
+ *
+ *   <PublicPage head="Sign in">…</PublicPage>          Quest Board › Sign in
+ *   <PublicPage>…</PublicPage>                         the wordmark
+ *   <PublicPage head={<header className="pnav">…} wide>  the front door
+ *
+ * `footer={false}` is for the screens that are only a wait — the session
+ * probe on PUB-1 (SH-074) — where a list of links under a spinner is
+ * furniture.
+ *
+ * **Links.** Everything here and in the pages inside it draws a real
+ * `<a href>`, and the frame hands an in-app one to the router, exactly as
+ * `AppFrame` does for the chrome (`useChromeLinks`). The hook leaves the
+ * Book's `<main>` alone; out here there is no Book, so it routes the whole
+ * card — which is what these pages want, since they are all links to other
+ * pages of the app. A link that must be a real navigation says so with
+ * `rel="external"`: `/auth/login` is the server's, not a route.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { Footer, cx } from "../ui/index.js";
+import { fetchMeta } from "../api/meta.js";
+import { useChromeLinks } from "./useChromeLinks.js";
+import { PUBLIC_LINKS } from "./publicLinks.js";
+import "./PublicPage.css";
+
+/**
+ * What this instance is running, for the footer.
+ *
+ * Asked without the session and without the 401 handler: this is a page for
+ * people who have no session, and a public page is never a reason to send
+ * anybody to a sign-in screen. A failure means the footer has no version on
+ * it, which is what `AppFrame` does with the same call.
+ */
+function useVersion(on) {
+  const [version, setVersion] = useState(null);
+  useEffect(() => {
+    if (!on) return undefined;
+    const ctrl = new AbortController();
+    fetchMeta({ signal: ctrl.signal, auth: false, handleUnauthorized: false })
+      .then((d) => setVersion(d?.version ?? null))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [on]);
+  return version;
+}
+
+function Head({ head }) {
+  if (head === "brand") {
+    return (
+      <div className="pbrand">
+        Quest <b>Board</b>
+      </div>
+    );
+  }
+  // A crumb label: "Quest Board › Sign in", with the wordmark as the way back
+  // to the front door (D62). Read the same way the app bar's breadcrumb is.
+  if (typeof head === "string") {
+    return (
+      <nav className="pcrumb" aria-label="Breadcrumb">
+        <a href="/">
+          <b>Quest Board</b>
+        </a>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">{head}</span>
+      </nav>
+    );
+  }
+  return head;
+}
+
+export function PublicPage({ head = "brand", wide = false, footer = true, className, children }) {
+  const navigate = useNavigate();
+  const ref = useRef(null);
+  const version = useVersion(footer);
+  useChromeLinks(ref, navigate);
+
+  return (
+    <div className="qb pubpage" ref={ref}>
+      <div className={cx("pub", wide && "pub--wide", className)}>
+        <Head head={head} />
+        <main className="pub__body">{children}</main>
+        {footer && <Footer className="pfoot" version={version} links={PUBLIC_LINKS} />}
+      </div>
+    </div>
+  );
+}

@@ -8,7 +8,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useSearchParams } from "react-router";
 import { AuthProvider, useAuth } from "./useAuth.jsx";
 import { clearApiCache, request } from "../api/client.js";
 
@@ -40,9 +40,11 @@ function HomeProbe() {
 
 function LoginProbe() {
   const { user } = useAuth();
+  const [params] = useSearchParams();
   return (
     <div>
       <p>Login Page</p>
+      <span data-testid="login-reason">{params.get("reason") ?? "none"}</span>
       <span data-testid="login-user">{user ? user.display_name : "none"}</span>
     </div>
   );
@@ -95,6 +97,9 @@ describe("session expiry redirect", () => {
     // AuthProvider stayed mounted across the redirect, so we can assert the
     // context's user was actually cleared, not just that navigation happened.
     expect(screen.getByTestId("login-user")).toHaveTextContent("none");
+    // …and that it says why it sent them there (SH-032): a session that ran
+    // out used to land on the same page as a first visit with nothing said.
+    expect(screen.getByTestId("login-reason")).toHaveTextContent("expired");
   });
 
   it("does not redirect-loop when /api/me itself 401s (anonymous visitor)", async () => {

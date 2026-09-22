@@ -68,6 +68,7 @@ import {
   replaceMyAvailability,
 } from "../api/availability.js";
 import { browserZone } from "../utils/datetime.js";
+import { DELETED, rememberSignInReason } from "../signInReason.js";
 import { PROFILE, YOU } from "../vocabulary.js";
 import {
   NotificationsSection,
@@ -791,7 +792,11 @@ function DataSection({ displayName, campaigns }) {
       await deleteMe();
       // The session cookie is invalid from here — the account no longer
       // exists — so this goes through the server's own sign-out, which clears
-      // it and lands on the login page (SH-152).
+      // it and lands on the login page (SH-152). That redirect is the
+      // server's and carries nothing, so the reason is left where the page
+      // will find it, and the page says the account is gone rather than
+      // offering a sign-in button with no explanation.
+      rememberSignInReason(DELETED);
       window.location.href = "/auth/logout";
     } catch (error) {
       if (error?.status === 409 && error.body?.campaigns?.length) {
