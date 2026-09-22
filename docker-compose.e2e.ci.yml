@@ -1,0 +1,34 @@
+# The e2e stack with nothing published to the host (#728).
+#
+# `docker-compose.e2e.yml` publishes five host ports, and every one of them is
+# there for a person: the frontend on 8099 "so a person can watch the stack in
+# a real browser. The suite does not use it", the fake bot on 8098 and the fake
+# AI on 8097 for "inspection only", mailpit's web UI on 8096 "for a human
+# reading what the stack sent", and the issuer on 9000 so the "browse the stack
+# yourself" recipe in e2e/README.md resolves `oidc` the same way inside the
+# network and out. The suite itself talks to service names —
+# `playwright.config.js` sets `baseURL` to `http://frontend` — so on a runner,
+# where nobody is watching, those five bindings buy nothing and cost the ability
+# to run two stacks at once.
+#
+# Which is not hypothetical. CI ran `docker compose -p questboard-e2e` with the
+# project name hard-coded, so two overlapping runs shared one project and one
+# set of host ports: the second `up` adopted and restarted the first's
+# containers, and a job watching its own redis healthcheck saw it exit 0 under
+# it — "dependency failed to start: container questboard-e2e-redis-1 exited
+# (0)", with no test having run. A unique project name alone would have turned
+# that into "port is already allocated"; the ports have to go too.
+#
+# Local runs do not use this file, so `make journeys` still leaves you something
+# to look at. See scripts/journeys.sh's QB_E2E_NO_PORTS.
+services:
+  oidc:
+    ports: !reset []
+  fakebot:
+    ports: !reset []
+  fake-ai:
+    ports: !reset []
+  mailpit:
+    ports: !reset []
+  frontend:
+    ports: !reset []
