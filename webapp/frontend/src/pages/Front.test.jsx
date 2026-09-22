@@ -1,0 +1,203 @@
+/**
+ * The front door (PUB-11). The page itself is copy, so what is worth a test
+ * is the three shapes the server's numbers can take, what it says when nobody
+ * has said how to reach them, and that a server which cannot answer at all
+ * leaves the page whole.
+ */
+
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import Front, { monthYear } from "./Front.jsx";
+
+const mockNavigate = vi.fn();
+let mockAuth = { user: null, loading: false };
+
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual("react-router");
+  return { ...actual, useNavigate: () => mockNavigate };
+});
+
+vi.mock("../hooks/useAuth.jsx", () => ({ useAuth: () => mockAuth }));
+
+const api = vi.hoisted(() => ({ fetchPublicSite: vi.fn(), fetchMeta: vi.fn() }));
+vi.mock("../api/site.js", () => ({ fetchPublicSite: api.fetchPublicSite }));
+vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
+
+/** Amberwake, as About this server has it. */
+const AMBERWAKE = {
+  server_name: "Amberwake",
+  operator_name: "Dana",
+  contact_email: "dana@amberwake.example",
+  contact_url: null,
+  numbers: { campaigns_running: 2, sessions_played: 45, running_since: "2026-01-14" },
+};
+
+function notFound() {
+  const err = new Error("Not Found");
+  err.status = 404;
+  return Promise.reject(err);
+}
+
+function renderFront() {
+  return render(
+    <MemoryRouter>
+      <Front />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  mockNavigate.mockReset();
+  mockAuth = { user: null, loading: false };
+  api.fetchPublicSite.mockResolvedValue(AMBERWAKE);
+  // The footer's version is the frame's business and is tested there; left
+  // pending here so it cannot land in the middle of somebody else's
+  // assertion.
+  api.fetchMeta.mockReturnValue(new Promise(() => {}));
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("running since", () => {
+  it("reads the date's own month, not the reader's", () => {
+    // Parsed as an instant this is midnight UTC, and anybody west of it
+    // would be told the server has been running since December.
+    expect(monthYear("2026-01-01")).toBe("Jan 2026");
+    expect(monthYear("2026-09-20")).toBe("Sep 2026");
+  });
+
+  it("has nothing to say about a date it cannot read", () => {
+    expect(monthYear(null)).toBeNull();
+    expect(monthYear("soon")).toBeNull();
+  });
+});
+
+describe("the front door", () => {
+  it("says what Quest Board is, how a night runs, and what you get (IS-384)", () => {
+    renderFront();
+
+    expect(
+      screen.getByRole("heading", { name: "Play the game. Keep the story." }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/tabletop groups that play over Discord/)).toBeInTheDocument();
+
+    const how = screen.getByRole("region", { name: "How a night runs" });
+    expect(how).toHaveTextContent("Plan");
+    expect(how).toHaveTextContent("Play");
+    expect(how).toHaveTextContent("Keep");
+
+    const gets = screen.getByRole("region", { name: "What you get" });
+    expect(gets).toHaveTextContent("A night everyone can make");
+    expect(gets).toHaveTextContent("A recording that knows who spoke");
+    expect(gets).toHaveTextContent("A wiki that writes its first draft");
+    expect(gets).toHaveTextContent("Prep without the paperwork");
+    expect(gets).toHaveTextContent("Yours, on your server");
+    expect(gets).toHaveTextContent("Works on a phone");
+  });
+
+  it("offers the way in and the guides", () => {
+    renderFront();
+
+    const signIn = screen.getAllByRole("link", { name: "Sign in" });
+    // One in the bar, one in the hero, both leaving for the provider.
+    expect(signIn).toHaveLength(2);
+    signIn.forEach((link) => expect(link).toHaveAttribute("href", "/auth/login"));
+    expect(screen.getByRole("link", { name: "Read the guides" })).toHaveAttribute("href", "/help");
+  });
+
+  it("draws this server's three numbers (IS-385)", async () => {
+    renderFront();
+
+    const here = await screen.findByRole("region", { name: "On this server" });
+    expect(here).toHaveTextContent("2");
+    expect(here).toHaveTextContent("campaigns running");
+    expect(here).toHaveTextContent("45");
+    expect(here).toHaveTextContent("sessions played");
+    expect(here).toHaveTextContent("Jan 2026");
+    expect(here).toHaveTextContent("running since");
+  });
+
+  it("draws no numbers at all when the administrator turned them off (IS-385)", async () => {
+    api.fetchPublicSite.mockResolvedValue({ ...AMBERWAKE, numbers: null });
+    renderFront();
+
+    await screen.findByRole("region", { name: "This server" });
+    expect(screen.queryByRole("region", { name: "On this server" })).not.toBeInTheDocument();
+  });
+
+  it("says a new server has not started rather than showing three noughts", async () => {
+    api.fetchPublicSite.mockResolvedValue({
+      ...AMBERWAKE,
+      numbers: { campaigns_running: 0, sessions_played: 0, running_since: "2026-09-20" },
+    });
+    renderFront();
+
+    const here = await screen.findByRole("region", { name: "On this server" });
+    expect(here).toHaveTextContent("The first campaign has not started yet.");
+    expect(here).not.toHaveTextContent("campaigns running");
+  });
+
+  it("says who runs it and how to write to them (IS-388)", async () => {
+    renderFront();
+
+    const who = await screen.findByRole("region", { name: "This server" });
+    expect(who).toHaveTextContent("Amberwake is run by Dana, for a few groups of friends.");
+    expect(screen.getByRole("link", { name: "dana@amberwake.example" })).toHaveAttribute(
+      "href",
+      "mailto:dana@amberwake.example",
+    );
+  });
+
+  it("says nobody has said how to reach them when nothing is set (IS-388)", async () => {
+    api.fetchPublicSite.mockResolvedValue({
+      server_name: null,
+      operator_name: null,
+      contact_email: null,
+      contact_url: null,
+      numbers: null,
+    });
+    renderFront();
+
+    const who = await screen.findByRole("region", { name: "This server" });
+    expect(who).toHaveTextContent("Run privately. Whoever runs it has not said how to reach them yet.");
+    expect(who).toHaveTextContent("Quest Board itself is free software.");
+  });
+
+  it("is whole when the server cannot answer at all", async () => {
+    api.fetchPublicSite.mockImplementation(notFound);
+    renderFront();
+
+    await waitFor(() => expect(api.fetchPublicSite).toHaveBeenCalled());
+    expect(
+      screen.getByRole("heading", { name: "Play the game. Keep the story." }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "What you get" })).toBeInTheDocument();
+    // Both sections are the server's answer about itself, and there was none.
+    expect(screen.queryByRole("region", { name: "On this server" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "This server" })).not.toBeInTheDocument();
+    // Not a failure to report: a stranger reading the page is owed a page,
+    // not a banner about a request they did not make.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("sends a visitor who is already signed in to Home", async () => {
+    mockAuth = { user: { id: "u1" }, loading: false };
+    renderFront();
+
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith("/dashboard", { replace: true }),
+    );
+  });
+
+  it("draws the page while the session probe is still in flight", () => {
+    mockAuth = { user: null, loading: true };
+    renderFront();
+
+    expect(
+      screen.getByRole("heading", { name: "Play the game. Keep the story." }),
+    ).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});

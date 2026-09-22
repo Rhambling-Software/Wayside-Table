@@ -12,6 +12,42 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The public frame, the front door and sign in** (#728, lane 2): `/` is a
+  page now. It was not a route at all — the catch-all sent whoever typed the bare
+  address to `/dashboard`, which bounced them to a sign-in button for an account they
+  have not got — and it is **the front door** (D62): what Quest Board is, how a night
+  runs, what you get, a few live numbers from this server, and who runs it. The numbers
+  are the server's and never a campaign's or a person's; About this server can turn them
+  off, and off means the block is not drawn rather than three noughts, which is also what
+  a server too new to have any says in words. A server that has not said how to reach
+  whoever runs it says that instead of nothing. **Sign in** is a page behind it: the
+  tagline has moved to the front door, and what the page adds is the reason you are
+  here — *Your session ran out*, or *Your account is gone* after you delete it, where
+  both used to land on the page a first-time visitor sees with nothing said.
+  **Sign-in failed** opens in the world's voice — *The gate stayed shut* — then gives
+  the provider's own words and one way back (D65). All three are built out of the
+  design system, inside a new public frame (`src/shell/PublicPage.jsx`) that is the
+  head, the page and the footer and nothing else: a signed-out visitor has no Contents,
+  no bell, no search and no live bar. Its footer carries only the doors that exist —
+  Accessibility, Privacy and Licences & notices arrive with their own pages later in
+  this lane.
+
+**Fixed**
+
+- **[frontend] A primary link-button's label was invisible in the production build**
+  (#728): `base.css`'s `.qb a` and a component's own link colour are equally specific,
+  and they land in *different* stylesheets once the build splits its chunks — with the
+  entry chunk's linked last. So every rule a component wrote to claim a link's colour
+  (`a.btn--primary`, `.foot a`, `.appbar a`, `.toc--sub a`) won in `vite dev`, where
+  there is one injected stylesheet, and lost in the build. The visible half was a
+  primary link-button drawn with its label in the link colour *on* the accent: an
+  unlabelled blue pill, which is exactly what those rules were written to prevent. The
+  base rule is `:where()`-wrapped now, so it carries no weight of its own and a
+  component that names a link's colour wins wherever the stylesheets land. Found by
+  looking at the built front door.
+
+**Added**
+
 - **[frontend] Home, New campaign, Join and the put-away fold** (#727, lane 1):
   `/dashboard` is **Home** now — the first page of the redesign built out of the
   component library, and the end of `Dashboard.jsx` and `NeedsYou.jsx`. The address is

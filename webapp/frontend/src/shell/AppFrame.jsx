@@ -68,9 +68,10 @@ import { useSectionInView } from "./useSectionInView.js";
 import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { HELP, PLAN_AND_BILLING, PROFILE } from "../vocabulary.js";
+// The same address the public pages' footer points at (lane 2, #728); one
+// copy, so the two footers cannot drift apart.
+import { PROJECT_URL } from "./publicLinks.js";
 import "./AppFrame.css";
-
-const PROJECT_URL = "https://git.rhoving.com/rbrooks/Quest-Board";
 
 /**
  * The server's twelve notification kinds (#655) against the eight the kit's

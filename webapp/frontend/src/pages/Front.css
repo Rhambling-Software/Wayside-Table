@@ -1,0 +1,109 @@
+/*
+ * The front door's own placement (PUB-11), ported from the drawing's
+ * stylesheet — lane1c.html lines 163-179 — with its class names. The frame
+ * these sit in is `src/shell/PublicPage.css`.
+ *
+ * Every column count here is an `auto-fit` grid with a minimum, so the steps
+ * stack and the numbers stay three across while they fit: one markup, and the
+ * width decides (build plan §3.1).
+ */
+
+.pnav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.pnav__links {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: var(--step--1);
+}
+
+.front .pub__body {
+  gap: var(--sp-5);
+}
+/* Two classes deep so it beats the frame's `.qb .pub h1`, which is the other
+   size a heading in this card can be. */
+.qb .front .front__hero h1 {
+  font-size: var(--step-3);
+  max-width: 18ch;
+}
+.front__hero .pub__lead {
+  max-width: 58ch;
+}
+.front__hero .row-wrap {
+  margin-top: var(--sp-3);
+}
+/* The drawing's inline margin under a section's eyebrow, as a rule. Two
+   classes deep so it beats the frame's `.qb .pub p`. */
+.qb .front section > p {
+  margin-top: var(--sp-2);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--sp-3);
+  margin-top: var(--sp-2);
+}
+.step {
+  padding: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  background: var(--paper-raised);
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+}
+.step b {
+  font-size: var(--step-0);
+}
+.step p {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sp-3);
+  margin-top: var(--sp-2);
+}
+.stat {
+  padding: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  display: grid;
+  gap: 0.15rem;
+}
+.stat b {
+  font: 700 var(--step-2) / 1.1 var(--serif);
+}
+.stat span {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+/* The list of what you get is not the frame's bulleted list, so it has to be
+   said more specifically than `.qb .pub ul`. */
+.qb .pub ul.gets {
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--sp-2) var(--sp-4);
+  font-size: var(--step--1);
+}
+.gets li {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: start;
+}
+.gets li b {
+  display: block;
+  font-size: var(--step-0);
+}

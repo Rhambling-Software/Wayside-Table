@@ -38,7 +38,18 @@
 .qb p {
   margin: 0 0 var(--sp-4);
 }
-.qb a {
+/* `:where()` so the base link colour carries no weight beyond `.qb` itself.
+   base.css and a component's stylesheet land in *different chunks* in the
+   production build, and the entry chunk's is linked last — so every
+   component rule that names a link's colour at the same specificity
+   (`a.btn--primary`, `.foot a`, `.appbar a`, `.toc--sub a`) won the tie in
+   `vite dev`, where there is one injected stylesheet, and lost it in the
+   build. The visible half of that was a primary link-button drawn with its
+   label in the link colour on the accent — an unlabelled blue pill, which is
+   what `Button.css` says these rules exist to prevent. A component that
+   names a link's colour now wins wherever the stylesheets land. Found by
+   looking at the built front door (lane 2, #728). */
+.qb :where(a) {
   color: var(--accent);
   text-underline-offset: 2px;
 }
