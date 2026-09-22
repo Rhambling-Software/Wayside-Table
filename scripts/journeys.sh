@@ -21,6 +21,13 @@
 #   KEEP_STACK=1   leave the stack up afterwards (to poke at http://localhost:8099
 #                  in a real browser, or read the fake bot's log on :8098)
 #   NO_BUILD=1     skip `--build`, for a fast loop when only specs changed
+#   QB_E2E_NO_PORTS=1  add docker-compose.e2e.ci.yml, which publishes nothing to
+#                  the host. What CI sets, so two runs can share a runner: every
+#                  published port in the e2e overlay is there for a person to
+#                  look at and the suite reaches the stack by service name, so
+#                  on a runner they only stop a second stack from starting.
+#                  Leave it unset locally — the ports are the whole point of
+#                  KEEP_STACK.
 #   PLAYWRIGHT_WORKERS=N   see the note in e2e/playwright.config.js first
 #   QB_E2E_STRICT_A11Y=1   ignore the accessibility baseline (a11y-baseline.js)
 set -eu
@@ -32,6 +39,10 @@ PROJECT=${COMPOSE_PROJECT_NAME:-questboard-e2e}
 COMPOSE="docker compose -p $PROJECT --env-file .env.e2e -f docker-compose.yml -f docker-compose.e2e.yml"
 if [ "${QB_E2E_DEV:-}" = "1" ]; then
     COMPOSE="$COMPOSE -f docker-compose.e2e.dev.yml"
+fi
+# Last, so it resets the ports whatever the overlays before it published.
+if [ "${QB_E2E_NO_PORTS:-}" = "1" ]; then
+    COMPOSE="$COMPOSE -f docker-compose.e2e.ci.yml"
 fi
 
 # Named rather than `--rm`, because the traces, videos and the HTML report are
