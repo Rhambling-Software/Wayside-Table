@@ -30,23 +30,35 @@ class SessionCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     scheduling_mode: SchedulingMode
-    # vote: 2–5 times  |  direct/tentative: exactly 1 time
-    proposed_times: list[datetime]
+    # vote: 2–5 times  |  direct: exactly 1  |  tentative: 0 or 1
+    proposed_times: list[datetime] = []
     end_time: datetime | None = None
 
     @model_validator(mode="after")
     def validate_proposed_times(self) -> "SessionCreate":
         times = self.proposed_times
-        if not times:
-            raise ValueError("At least one proposed time is required")
         if self.scheduling_mode == SchedulingMode.vote:
             if len(times) < 2 or len(times) > 5:
                 raise ValueError("Vote mode requires 2–5 proposed times")
-        else:
+        elif self.scheduling_mode == SchedulingMode.direct:
             if len(times) != 1:
-                raise ValueError(
-                    "Direct/tentative mode requires exactly 1 proposed time"
-                )
+                raise ValueError("Direct mode requires exactly 1 proposed time")
+        elif len(times) > 1:
+            # Tentative, and tentative alone, may have no time at all (#727,
+            # IS-223). A one-shot created from "When, roughly: Sat 4 Oct,
+            # afternoon" has a description of a date and no date — and it still
+            # has to be a session on the board, because a one-shot with nothing
+            # pencilled in is not what the preset promises. The other two modes
+            # cannot do this: `direct` confirms the session at
+            # `proposed_times[0]` as it creates it, and a vote with nothing to
+            # vote on is not a vote.
+            #
+            # A timeless tentative session is `proposed` with no slots, which
+            # every read path already copes with — `time_slots` is a list and
+            # its two consumers iterate it. `confirm_session` refuses one until
+            # a time exists; the GM adds it with the ordinary `proposed_times`
+            # PATCH, the same control the edit form has always used.
+            raise ValueError("Tentative mode takes at most 1 proposed time")
         return self
 
 

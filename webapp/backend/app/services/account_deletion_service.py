@@ -34,6 +34,7 @@ from app.models.npc import NPC
 from app.models.platform_link import PlatformLink
 from app.models.session import Session
 from app.models.session_attendance import SessionAttendance
+from app.models.session_feedback import SessionFeedback
 from app.models.session_highlight import SessionHighlight
 from app.models.session_note import NoteVisibility, SessionNote
 from app.models.session_series import SessionSeries
@@ -252,6 +253,16 @@ async def delete_user_account(
     )
     counts["transcript_feedback"] = await _delete_where(
         db, TranscriptFeedback, TranscriptFeedback.user_id == uid
+    )
+    # The star-and-wish rows (#727). The FK is ON DELETE CASCADE and would take
+    # them anyway, but they are named here for the same reason its neighbour
+    # above is: this list is the declaration of what counts as *personal*, and a
+    # row that vanishes only as a side effect of a cascade never appears in the
+    # audit entry. Not anonymised to the tombstone — an unsigned line is
+    # unattributed, not anonymous, and keeping it after the author has gone
+    # would turn "without names" into "without recourse".
+    counts["session_feedback"] = await _delete_where(
+        db, SessionFeedback, SessionFeedback.user_id == uid
     )
     counts["weekly_availability"] = await _delete_where(
         db, UserWeeklyAvailability, UserWeeklyAvailability.user_id == uid

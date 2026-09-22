@@ -12,6 +12,40 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[backend] Templates, the one-shot preset and the star-and-wish prompt** (#727, lane 1):
+  New campaign now opens on a choice, and two of its answers reach the server.
+  `POST /api/campaigns` takes a `template` — `weekly` (a reminder the day before and
+  two hours before), `biweekly_vote` (each session starts as a vote, and the vote
+  closes itself after a couple of days), or `{"from_campaign_id": …}`, "the setup of
+  one of yours". That last one copies **settings only** — nineteen named columns,
+  listed in `docs/API.md` and in `campaign_service.SETTINGS_COPIED_FROM_TEMPLATE` —
+  and pointedly not the name, the story, the people, or anything that is a
+  credential: not the webhook, not the Discord ids, not the share token, not the
+  campaign's AI keys. It is refused for a campaign the caller neither runs nor owns.
+  A template never creates the recurring series either, even the weekly one: a series
+  needs a day and a time the form does not ask for, and inventing "Thursdays at 8"
+  would be a guess a GM then has to undo. `one_shot` is the other preset — one
+  session, trimmed reminders, no running journal — and it **creates the session there
+  and then**, pencilled in: at the time given, or with no time at all and what the
+  person typed kept verbatim ("When, roughly: Sat 4 Oct, afternoon"), because a
+  free-text date is not a date and a guessed timestamp would put a reminder on the
+  calendar for a moment nobody chose.
+  Also **one star, one wish** (IS-213): `GET /api/me/star-wish` offers the day-after
+  prompt for one recently completed session, `POST /api/sessions/{id}/feedback` and
+  `…/feedback/dismiss` answer or decline it, and `GET /api/sessions/{id}/feedback`
+  is the GM's read. It is asked **once** and never chased — 36 hours, one row per
+  person per session, and a decline is *stored* precisely so the card does not come
+  back. A GM is asked nothing about their own session, and the GM's read carries no
+  name unless the person put one there.
+- **[backend] Every setting `POST /api/campaigns` accepts is now applied** (#743):
+  `CampaignCreate` declared `guild_id`, `notification_channel_id`,
+  `vote_notification_mode`, `vote_auto_close_hours`, `recap_email_enabled`,
+  `journal_entry_enabled`, `narrative_style` and `transcription_language`, validated
+  each one on the way in — and then built the campaign from six fields and dropped
+  the other eight without a word, so a GM who set the notification channel on the
+  create form watched it vanish and had to set it again in Settings. They are
+  honoured rather than removed: the validators were already there and are already the
+  same code `PATCH` runs.
 - **[backend] Notifications, campaign search and the live endpoint** (#727, #655, lane 1):
   Quest Board could already tell people things, but only through Discord — every bot
   message returns early without a guild, so a table that never connected one heard

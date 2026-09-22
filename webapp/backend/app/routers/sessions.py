@@ -43,6 +43,10 @@ from app.schemas.session_beat import (
     SummarisationRunResponse,
     SummaryRecomposeStatusResponse,
 )
+from app.schemas.session_feedback import (
+    SessionFeedbackCreate,
+    SessionFeedbackListResponse,
+)
 from app.schemas.transcript_qa import SpeakerTranscriptStats
 from app.schemas.session import (
     ApplyAttendanceProposalsResponse,
@@ -74,6 +78,7 @@ from app.services import (
     loot_service,
     provider_slots,
     session_beat_service,
+    session_feedback_service,
     session_note_service,
     session_service,
     settings_service,
@@ -608,6 +613,91 @@ async def upsert_my_note(
     return await session_note_service.upsert_note(
         db, session_id, current_user.id, data.content, visibility
     )
+
+
+# ── One star, one wish (#727, IS-213) ──────────────────────────────────────────
+#
+# The prompt lives on Home and is fetched from `GET /api/me/star-wish`; these
+# three are what it does next. Note what is deliberately absent: there is no
+# PATCH and no DELETE. A star and a wish are a first reaction on the day after,
+# not a document — editing one a week later would make it something else — and
+# a row cannot be withdrawn here because withdrawing it would put the prompt
+# back, which is the one thing IS-216 forbids. The way a person removes what
+# they wrote is to delete their account, which deletes these rows outright
+# rather than anonymising them to the tombstone — see
+# `account_deletion_service.delete_user_account`.
+
+
+@router.post(
+    "/sessions/{session_id}/feedback",
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_session_feedback(
+    data: SessionFeedbackCreate,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Answer this session's star-and-wish prompt. Members only, once each.
+
+    `409` once the session is outside the 36-hour window ("That session is no
+    longer asking.") and `409` on a second submission — including one after
+    "Not this time", because that was an answer to the prompt too. `422` if
+    both lines are empty: an empty submission is not a refusal, and there is a
+    separate endpoint that is.
+    """
+    try:
+        await session_feedback_service.record(db, session, current_user, data)
+    except session_feedback_service.WindowClosed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That session is no longer asking.",
+        )
+    except session_feedback_service.AlreadyAnswered:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You have already answered this one.",
+        )
+    return {"ok": True}
+
+
+@router.post(
+    "/sessions/{session_id}/feedback/dismiss",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def dismiss_session_feedback(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Not this time — the row that stops the asking. Idempotent.
+
+    Stored rather than forgotten on purpose: no row and a declined prompt would
+    otherwise look identical, and the prompt would be back on the next page
+    load. Deliberately not gated on the window either — saying no is never an
+    error, even a second late.
+    """
+    await session_feedback_service.dismiss(db, session, current_user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/sessions/{session_id}/feedback",
+    response_model=SessionFeedbackListResponse,
+)
+async def list_session_feedback(
+    session_id: uuid.UUID,
+    _: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SessionFeedbackListResponse:
+    """What the table said about this session. GM of the campaign only.
+
+    `signed_by` is a name **only** where the person signed, and null otherwise
+    — "without names, unless you put yours in" is a promise the prompt makes,
+    so it is kept here rather than left to the client. Dismissals are not
+    listed: a refusal is feedback about the prompt, not about the session.
+    """
+    return await session_feedback_service.list_for_gm(db, session_id)
 
 
 # ── Attendance ─────────────────────────────────────────────────────────────────

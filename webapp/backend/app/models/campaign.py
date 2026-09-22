@@ -12,6 +12,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     Enum as SAEnum,
     ForeignKey,
@@ -24,6 +25,14 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.models.content_pack import _in_list
+
+
+#: Values ``campaigns.default_scheduling_mode`` may hold (#727, lane 1). The
+#: same three words as :class:`app.models.session.SchedulingMode`, kept as a
+#: literal tuple rather than derived from it: the column is TEXT + CHECK per
+#: the house rule, and a test compares this against the migration's CHECK.
+DEFAULT_SCHEDULING_MODES: tuple[str, ...] = ("vote", "direct", "tentative")
 
 
 class MemberRole(str, enum.Enum):
@@ -45,6 +54,13 @@ class Campaign(Base):
     """A TTRPG campaign with its members, sessions, and optional Discord integration."""
 
     __tablename__ = "campaigns"
+    __table_args__ = (
+        CheckConstraint(
+            "default_scheduling_mode IS NULL OR "
+            + _in_list("default_scheduling_mode", DEFAULT_SCHEDULING_MODES),
+            name="ck_campaigns_default_scheduling_mode",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -105,6 +121,26 @@ class Campaign(Base):
     reminder_offsets_minutes: Mapped[list[int] | None] = mapped_column(
         JSONB(astext_type=Text()), nullable=True
     )
+    # ── What the templates set, and what the one-shot preset is (#727, lane 1) ─
+    # `is_one_shot` marks a campaign created from the "A one-shot" choice on
+    # New campaign (IS-223): one session, pencilled in, trimmed reminders, no
+    # storyline. A flag on an ordinary campaign rather than a second kind of
+    # row — everything a one-shot is, a campaign already does — so nothing
+    # downstream has to learn a new shape. Nothing in the backend branches on
+    # it yet; it is returned so the UI can say what this campaign is.
+    is_one_shot: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # The campaign's preferred scheduling mode for a *new* session (IS-222).
+    # Sessions have always carried their own `scheduling_mode` and still do —
+    # this is a default for the form to offer, not a constraint on the session.
+    # NULL means "no preference", which is every campaign that existed before
+    # this column and is exactly today's behaviour. Written by the campaign
+    # templates; **read by nothing in the backend yet** and settable only by
+    # them (it is deliberately absent from CampaignCreate and CampaignUpdate
+    # until there is a form for it). TEXT + CHECK rather than reusing the
+    # `schedulingmode` PG enum, per the house rule.
+    default_scheduling_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Vote notification mode: "each_vote" | "all_voted" | None (disabled)
     vote_notification_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Auto-close voting after this many hours (None = never auto-close)
