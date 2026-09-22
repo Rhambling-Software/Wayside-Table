@@ -84,6 +84,9 @@ const Privacy = lazy(() => import("./pages/Privacy.jsx"));
 const Licences = lazy(() => import("./pages/Licences.jsx"));
 // An address that does not exist (PUB-7, `SH-009`).
 const NotFound = lazy(() => import("./pages/NotFound.jsx"));
+// Setting up a new server (PUB-8, lane 2). Read once, on a server's first day,
+// by one person — so it is a chunk of its own and not in anybody else's.
+const Setup = lazy(() => import("./pages/Setup.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
 const SessionShelf = lazy(() => import("./pages/SessionShelf.jsx"));
@@ -197,6 +200,21 @@ export const routes = createRoutesFromElements(
     <Route path="/accessibility" element={<Accessibility />} />
     <Route path="/privacy" element={<Privacy />} />
     <Route path="/licences" element={<Licences />} />
+
+    {/* Setting up a new server (PUB-8). Signed in and admin-only — the page
+        redirects a member the way Admin does — but *outside* the shell, since
+        it is drawn in the public frame: a server being set up has no campaign
+        to list, nothing waiting and nowhere to search, so the Contents, the
+        bell and the live bar would all be furniture. The crumb's wordmark is
+        the way off it, which is D70's "never blocks" in one link. */}
+    <Route
+      path="/setup"
+      element={
+        <AuthGuard>
+          <Setup />
+        </AuthGuard>
+      }
+    />
 
     {/* Legacy URLs — outside the shell so no chrome paints for a route
         that immediately redirects. */}

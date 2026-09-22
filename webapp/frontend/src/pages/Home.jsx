@@ -48,6 +48,8 @@ import {
   Toggle,
   useAsync,
 } from "../ui/index.js";
+import { useAuth } from "../hooks/useAuth.jsx";
+import { useFirstRunOffer } from "../firstRun.js";
 import { fetchAttention, fetchHome } from "../api/users.js";
 import { dismissStarWish, fetchStarWish, sendStarWish } from "../api/feedback.js";
 import { joinCampaign, restoreCampaign, undeleteCampaign } from "../api/campaigns.js";
@@ -655,6 +657,7 @@ function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
 
 export default function Home() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const now = useMinute();
   const [joining, setJoining] = useState(false);
   const [wishDone, setWishDone] = useState(false);
@@ -692,6 +695,13 @@ export default function Home() {
   const bin = data?.bin ?? [];
   const nothingAnywhere =
     data !== null && campaigns.length === 0 && archived.length === 0 && bin.length === 0;
+
+  /* A server nobody has set up yet (PUB-8, D70). An administrator with nothing
+     on this page at all is what a first boot looks like — and the only thing
+     that does, since the wizard's own state is untouched on every instance
+     that predates it. Asked once per tab, and only then: this offers the
+     setup, it does not insist on it. */
+  useFirstRunOffer(Boolean(user?.is_admin) && nothingAnywhere);
 
   // A session being played goes to the top, above everything that can wait.
   const items = (attention.status === "done" ? (attention.result?.items ?? []) : [])

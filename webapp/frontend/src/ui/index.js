@@ -20,7 +20,7 @@ export { Icon, ICON_NAMES } from "./Icon/index.jsx";
 export { Button } from "./Button/index.jsx";
 export { Field, Select, Textarea } from "./Field/index.jsx";
 export { Form, FormActions, FormTwo } from "./Form/index.jsx";
-export { Choices } from "./Choices/index.jsx";
+export { Choices, Check } from "./Choices/index.jsx";
 export { Toggle } from "./Toggle/index.jsx";
 export { Chip, ChipButton } from "./Chip/index.jsx";
 export { Segmented } from "./Segmented/index.jsx";

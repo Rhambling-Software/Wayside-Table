@@ -92,6 +92,11 @@ vi.mock("../api/gameSystems.js", () => ({
   fetchGameSystems: vi.fn(() => Promise.resolve([])),
 }));
 
+// What setting up this server left out (`IS-258`). Nothing, by default: the
+// banner is about a server somebody walked through the wizard on.
+const setupApi = vi.hoisted(() => ({ fetchSetupState: vi.fn() }));
+vi.mock("../api/setup.js", () => ({ fetchSetupState: setupApi.fetchSetupState }));
+
 function buildUser(overrides = {}) {
   return {
     id: "user-2",
@@ -129,6 +134,12 @@ describe("Admin", () => {
     // "Nobody has measured this deployment yet" — the empty case, so the panel
     // renders without making these tests depend on a preflight result.
     usersApi.fetchAiPreflight.mockResolvedValue({ ran_at: null });
+    setupApi.fetchSetupState.mockResolvedValue({
+      done: [],
+      skipped: [],
+      completed_at: null,
+      steps: [],
+    });
   });
 
   afterEach(() => {
@@ -136,6 +147,52 @@ describe("Admin", () => {
   });
 
   // ── Auth guard ─────────────────────────────────────────────────────────────
+
+  // ── What setting up this server left out (`IS-258`, D70) ──────────────────
+
+  it("names the steps that were skipped, with a way back to them", async () => {
+    setupApi.fetchSetupState.mockResolvedValue({
+      done: ["you", "key", "retention"],
+      skipped: ["backups", "ai"],
+      completed_at: "2026-09-22T12:00:00Z",
+      steps: [],
+    });
+    await renderPage();
+
+    const banner = await screen.findByRole("alert");
+    expect(within(banner).getByText("This server is not finished")).toBeInTheDocument();
+    expect(
+      within(banner).getByText("Skipped when this server was set up: backups and the models."),
+    ).toBeInTheDocument();
+    expect(within(banner).getByRole("link", { name: "Finish setting up" })).toHaveAttribute(
+      "href",
+      "/setup",
+    );
+  });
+
+  it("says nothing when nothing was skipped", async () => {
+    setupApi.fetchSetupState.mockResolvedValue({
+      done: ["you", "backups", "key", "retention", "ai", "discord"],
+      skipped: [],
+      completed_at: "2026-09-22T12:00:00Z",
+      steps: [],
+    });
+    await renderPage();
+    expect(screen.queryByText("This server is not finished")).not.toBeInTheDocument();
+  });
+
+  // An instance that predates the wizard has an untouched setup state, and is
+  // not a server somebody left half-done — D70 reminds, it does not nag.
+  it("says nothing on a server that never went through the wizard", async () => {
+    setupApi.fetchSetupState.mockResolvedValue({
+      done: [],
+      skipped: ["backups"],
+      completed_at: null,
+      steps: [],
+    });
+    await renderPage();
+    expect(screen.queryByText("This server is not finished")).not.toBeInTheDocument();
+  });
 
   it("redirects non-admin users to the dashboard", async () => {
     mockUser = { id: "user-1", display_name: "Player", is_admin: false };

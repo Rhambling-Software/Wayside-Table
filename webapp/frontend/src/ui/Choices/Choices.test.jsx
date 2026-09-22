@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Choices } from "./index.jsx";
+import { Check, Choices } from "./index.jsx";
 
 const OPTIONS = [
   { value: "blank", title: "Start from nothing", description: "A name, a game, and you are in." },
@@ -32,5 +32,28 @@ describe("Choices", () => {
     const chosen = screen.getByRole("radio", { name: /A one-shot/ });
     expect(chosen).toBeChecked();
     expect(chosen.closest("label")).toHaveClass("choice--on");
+  });
+});
+
+describe("Check", () => {
+  it("is a real labelled checkbox, and says its consequence", () => {
+    render(<Check label="I have kept a copy somewhere safe" hint="Not in the backup itself." />);
+    const box = screen.getByRole("checkbox", { name: /I have kept a copy somewhere safe/ });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription("Not in the backup itself.");
+  });
+
+  it("reports whether it is now ticked, not its own value", async () => {
+    const onChange = vi.fn();
+    render(<Check label="I have kept a copy somewhere safe" onChange={onChange} />);
+    await userEvent.click(screen.getByRole("checkbox"));
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("marks a ticked box with more than the tint", () => {
+    render(<Check label="I have kept a copy somewhere safe" checked />);
+    const box = screen.getByRole("checkbox");
+    expect(box).toBeChecked();
+    expect(box.closest("label")).toHaveClass("choice--on");
   });
 });

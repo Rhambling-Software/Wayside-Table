@@ -12,6 +12,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] Setting up a new server** (#728, lane 2; PUB-8, `IS-251`–`IS-258`, D70):
+  a self-hoster who has just brought Quest Board up now has somewhere to be taken.
+  `/setup` walks the seven screens the drawing draws — you, backups, the key, what
+  is kept, the models, Discord, and Ready — **and every one of them can be skipped**,
+  with every skip remembered and listed afterwards in Admin rather than nagged
+  about. That is D70, and it is the whole shape of the surface: `finish` never
+  refuses because something is outstanding, Ready is reachable from any step, and
+  the reminder in Admin is a banner with a way back to the step, not a gate.
+  Each step is its own address (`/setup?step=backups`), so the back button works,
+  the strip is a row of links back to a step already walked, and Admin's list can
+  point at the one thing it is about; the outcome of a step is recorded as the
+  person leaves it, so a closed tab costs nothing. An administrator whose setup
+  state is untouched *and* who has no campaign, none archived and nothing binned
+  is offered the wizard once from Home — both halves, because the first on its own
+  is true of every instance that predates the feature. Two things the drawing shows
+  are deliberately not built: **the key step shows no key material** — it says
+  where `SECRET_KEY` lives, says that a backup restored without it cannot read the
+  bot token, the AI keys or the mail password, and confirms from `secrets-health`
+  that what is stored can still be read, naming anything that cannot — and **the
+  backup step reads the archive back rather than restoring it**, saying so in as
+  many words and drawing the off-host "no local copy" answer honestly (#753)
+  instead of hiding it.
 - **[frontend] The invitation, the shared analytics page and Help** (#728, lane 2):
   the three public pages a stranger is most likely to meet, rebuilt in that frame.
   **The invitation** (`/join/<code>`) now says what the campaign plays, how many are
