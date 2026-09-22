@@ -22,6 +22,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_invite import CampaignInvite
 from app.models.user import User
 from app.routers.auth import _safe_next
+from app.services import settings_service
 from app.services.invite_service import DEAD_INVITE_MESSAGE
 
 
@@ -67,6 +68,8 @@ async def test_the_preview_says_nothing_beyond_the_landing_page(
         "campaign_name",
         "gm_display_name",
         "member_count",
+        "game_system",
+        "records_sessions",
     }
 
 
@@ -78,6 +81,75 @@ async def test_member_count_follows_the_membership(
     body = (await anon_client.get("/api/invites/two-members")).json()
 
     assert body["member_count"] == 2
+
+
+async def test_game_system_passes_through(anon_client, db, campaign):
+    campaign.game_system = "Pathfinder 2e"
+    await _with_code(db, campaign, "system-code")
+
+    body = (await anon_client.get("/api/invites/system-code")).json()
+
+    assert body["game_system"] == "Pathfinder 2e"
+
+
+async def test_game_system_is_null_when_unset(anon_client, db, campaign):
+    campaign.game_system = None
+    await _with_code(db, campaign, "no-system-code")
+
+    body = (await anon_client.get("/api/invites/no-system-code")).json()
+
+    assert body["game_system"] is None
+
+
+async def test_records_sessions_false_with_neither_guild_nor_bot(
+    anon_client, db, campaign
+):
+    await _with_code(db, campaign, "neither-code")
+
+    body = (await anon_client.get("/api/invites/neither-code")).json()
+
+    assert body["records_sessions"] is False
+
+
+async def test_records_sessions_false_with_a_guild_but_no_bot_token(
+    anon_client, db, campaign
+):
+    """A connected Discord server alone is not enough: this instance also
+    needs a bot token configured, or recording cannot actually happen."""
+    campaign.guild_id = "123456789012345678"
+    await _with_code(db, campaign, "guild-only-code")
+
+    body = (await anon_client.get("/api/invites/guild-only-code")).json()
+
+    assert body["records_sessions"] is False
+
+
+async def test_records_sessions_false_with_a_bot_token_but_no_guild(
+    anon_client, db, campaign
+):
+    """A bot token means nothing for a campaign with no Discord server connected."""
+    await settings_service.set_setting(
+        db, settings_service.KEY_BOT_TOKEN, {"token": "a-bot-token"}
+    )
+    await _with_code(db, campaign, "token-only-code")
+
+    body = (await anon_client.get("/api/invites/token-only-code")).json()
+
+    assert body["records_sessions"] is False
+
+
+async def test_records_sessions_true_with_both_a_guild_and_a_bot_token(
+    anon_client, db, campaign
+):
+    campaign.guild_id = "123456789012345678"
+    await settings_service.set_setting(
+        db, settings_service.KEY_BOT_TOKEN, {"token": "a-bot-token"}
+    )
+    await _with_code(db, campaign, "both-code")
+
+    body = (await anon_client.get("/api/invites/both-code")).json()
+
+    assert body["records_sessions"] is True
 
 
 async def test_an_unknown_code_is_404(anon_client):

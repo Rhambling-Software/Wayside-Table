@@ -1,18 +1,27 @@
 """Public (unauthenticated) API routes for Quest Board.
 
-These endpoints require no session cookie.  Currently covers:
+These endpoints require no session cookie.  Covers:
   - Public analytics via share token
+  - The front door's identity and numbers (PUB-11, #728)
+  - Privacy and licences: the administrator's words plus this server's own
+    settings, read live (PUB-12, PUB-6, #728)
 """
+
+import time
+from dataclasses import dataclass
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.limiter import limiter
 from app.models.campaign import Campaign
-from app.services import analytics_service
+from app.models.session import Session, SessionStatus
+from app.models.user import User
+from app.services import analytics_service, settings_service
 
 router = APIRouter()
 
@@ -96,4 +105,191 @@ async def get_public_analytics(
             )
             for m in data.members
         ],
+    )
+
+
+# ── PUB-11: the front door ──────────────────────────────────────────────────────
+
+
+class SiteNumbersResponse(BaseModel):
+    campaigns_running: int
+    sessions_played: int
+    running_since: date | None
+
+
+class PublicSiteResponse(BaseModel):
+    server_name: str | None
+    operator_name: str | None
+    contact_email: str | None
+    contact_url: str | None
+    numbers: SiteNumbersResponse | None
+
+
+@dataclass(frozen=True)
+class _SiteNumbers:
+    campaigns_running: int
+    sessions_played: int
+    running_since: date | None
+
+
+# Counted at most once a minute (D62's numbers, IS-385). An unauthenticated
+# endpoint that runs three aggregates per hit is a small denial-of-service
+# surface, and nobody watches these tick — a stale minute costs nothing.
+_SITE_NUMBERS_TTL_SECONDS = 60.0
+_site_numbers_cache: _SiteNumbers | None = None
+_site_numbers_cache_at: float = 0.0
+
+
+def reset_site_numbers_cache() -> None:
+    """Forget the cached front-door numbers. For tests, and for nothing else.
+
+    Module-level precisely so production does not re-run the aggregates on
+    every hit; the suite resets it around every test (``tests/conftest.py``),
+    the same pattern as ``app.providers.asr.reset_capability_cache``.
+    """
+    global _site_numbers_cache, _site_numbers_cache_at
+    _site_numbers_cache = None
+    _site_numbers_cache_at = 0.0
+
+
+async def _get_site_numbers(db: AsyncSession) -> _SiteNumbers:
+    global _site_numbers_cache, _site_numbers_cache_at
+    now = time.monotonic()
+    if (
+        _site_numbers_cache is not None
+        and (now - _site_numbers_cache_at) < _SITE_NUMBERS_TTL_SECONDS
+    ):
+        return _site_numbers_cache
+
+    campaigns_running = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Campaign)
+            .where(Campaign.deleted_at.is_(None), Campaign.is_archived.is_(False))
+        )
+    ) or 0
+    sessions_played = (
+        await db.scalar(
+            select(func.count())
+            .select_from(Session)
+            .join(Campaign, Campaign.id == Session.campaign_id)
+            .where(
+                Session.status == SessionStatus.completed,
+                Campaign.deleted_at.is_(None),
+            )
+        )
+    ) or 0
+    # The first account is created at the first sign-in, which is the closest
+    # thing the database holds to when this server started.
+    earliest_account = await db.scalar(select(func.min(User.created_at)))
+    running_since = earliest_account.date() if earliest_account else None
+
+    numbers = _SiteNumbers(
+        campaigns_running=campaigns_running,
+        sessions_played=sessions_played,
+        running_since=running_since,
+    )
+    _site_numbers_cache = numbers
+    _site_numbers_cache_at = now
+    return numbers
+
+
+@router.get("/site", response_model=PublicSiteResponse)
+@limiter.limit("30/minute")
+async def get_public_site(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> PublicSiteResponse:
+    """The front door: who runs this server, and a few of its own numbers.
+
+    Unauthenticated by design (D62) — this is what a stranger meets before an
+    account exists. Every string is ``null`` rather than ``""`` when unset, so
+    the page can draw "not said how to reach them yet" off the null
+    (IS-388). ``numbers`` is entirely absent, not zeros, when the
+    administrator has turned it off (IS-385, "the numbers turned off") — a
+    server too new to have played anything still reports zeros with
+    ``running_since`` possibly ``null``, and leaves the wording that says so
+    to the page.
+    """
+    about = await settings_service.get_site_about(db)
+    numbers = None
+    if about.show_numbers:
+        computed = await _get_site_numbers(db)
+        numbers = SiteNumbersResponse(
+            campaigns_running=computed.campaigns_running,
+            sessions_played=computed.sessions_played,
+            running_since=computed.running_since,
+        )
+    return PublicSiteResponse(
+        server_name=about.server_name or None,
+        operator_name=about.operator_name or None,
+        contact_email=about.contact_email or None,
+        contact_url=about.contact_url or None,
+        numbers=numbers,
+    )
+
+
+# ── PUB-12 / PUB-6: privacy and licences ────────────────────────────────────────
+
+
+class RetentionResponse(BaseModel):
+    audio_mode: str
+    audio_days: int
+    transcript_mode: str
+    transcript_months: int
+
+
+class PublicNoticeContact(BaseModel):
+    name: str
+    email: str
+    url: str
+    postal_address: str
+    instructions: str
+
+
+class PublicPoliciesResponse(BaseModel):
+    operator_name: str | None
+    contact_email: str | None
+    contact_url: str | None
+    privacy_words: str | None
+    retention: RetentionResponse
+    notice_contact: PublicNoticeContact | None
+
+
+@router.get("/policies", response_model=PublicPoliciesResponse)
+@limiter.limit("30/minute")
+async def get_public_policies(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> PublicPoliciesResponse:
+    """Privacy and licences: the administrator's own words, plus what this
+    server actually does.
+
+    Unauthenticated (D63) — the privacy policy and who to contact have to be
+    readable before signing in. ``retention`` is
+    ``settings_service.get_retention_defaults`` verbatim, read live rather
+    than typed onto the page: the whole point of IS-387 is that this cannot
+    lie the day the settings change. ``notice_contact`` is ``null`` until an
+    operator has published one (IS-388); the page falls back to the
+    operator's own address in that case, not this endpoint, because the
+    licences page (PUB-6) and the privacy page (PUB-12) word that fallback
+    differently.
+    """
+    about = await settings_service.get_site_about(db)
+    retention = await settings_service.get_retention_defaults(db)
+    contact = await settings_service.get_content_notice_contact(db)
+    return PublicPoliciesResponse(
+        operator_name=about.operator_name or None,
+        contact_email=about.contact_email or None,
+        contact_url=about.contact_url or None,
+        privacy_words=about.privacy_words or None,
+        retention=RetentionResponse(
+            audio_mode=retention.audio_mode,
+            audio_days=retention.audio_days,
+            transcript_mode=retention.transcript_mode,
+            transcript_months=retention.transcript_months,
+        ),
+        notice_contact=(
+            PublicNoticeContact(**contact.as_dict()) if contact.is_set else None
+        ),
     )
