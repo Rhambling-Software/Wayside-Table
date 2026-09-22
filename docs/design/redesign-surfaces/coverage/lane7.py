@@ -143,6 +143,14 @@ A = {
     'IS-387': (D, 'The privacy policy: in your words, above the standard text'),
     'IS-388': (D, 'Run by; How to reach them; No contact yet'),
     'IS-389': (D, 'About this server: Its name, Run by, How to reach them, the numbers, the policy; A fresh server; Saved; Not saved'),
+    # Not drawn. The form here has Its name, Run by, How to reach them and the
+    # privacy policy's words — and no field for the front door's own one-line
+    # description, because the row did not exist when this lane was drawn:
+    # lane 2's build found the clause in PUB-11's sentence with nothing storing
+    # it (#728). Deliberately left undrawn rather than added to a page the owner
+    # has already reviewed; lane 9 (#735) needs one more input here, and the
+    # owner's call is whether the drawing gains it first.
+    'IS-438': (X, 'the front door’s own line: PUB-11 draws it, this form has no field for it yet (#728)'),
     'IS-390': (D, 'Running this server: the project’s wiki'),
     'IS-397': (D, 'Dana owns this server, and hands it on from Users (proposed)'),
   },

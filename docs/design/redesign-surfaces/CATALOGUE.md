@@ -175,7 +175,7 @@ All twelve are recorded here with the rest.
 | [PUB-8](#pub-8) | First-run instance setup | 0 | 0 | 7 | 2 |
 | [PUB-9](#pub-9) | Discord account linking: result pages | 2 | 0 | 0 | 0 |
 | [PUB-10](#pub-10) | Accessibility statement | 0 | 0 | 1 | 0 |
-| [PUB-11](#pub-11) | The front door | 0 | 0 | 2 | 2 |
+| [PUB-11](#pub-11) | The front door | 0 | 0 | 2 | 3 |
 | [PUB-12](#pub-12) | Privacy policy and contact | 0 | 0 | 2 | 0 |
 | [SH-1](#sh-1) | App bar (desktop and phone) | 7 | 0 | 2 | 4 |
 | [SH-2](#sh-2) | Contents: Home variant | 2 | 0 | 0 | 0 |
@@ -262,7 +262,7 @@ All twelve are recorded here with the rest.
 | [ADMIN-12](#admin-12) | Plans & entitlements | 0 | 0 | 1 | 0 |
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
-| [ADMIN-15](#admin-15) | About this server | 0 | 0 | 2 | 4 |
+| [ADMIN-15](#admin-15) | About this server | 0 | 0 | 3 | 4 |
 | [EXT-1](#ext-1) | Discord: slash commands and their replies | 13 | 0 | 2 | 1 |
 | [EXT-2](#ext-2) | Discord: channel posts and embeds | 20 | 0 | 0 | 1 |
 | [EXT-3](#ext-3) | Discord: voting | 3 | 0 | 0 | 5 |
@@ -613,7 +613,7 @@ _Today:_ new (D62); `/` is not a route today
 | IS-384 | The front door: signed out, `/` is a public page about Quest Board — what it is, how a night runs (plan, play, keep), who runs this server, and the way in — with links to Help, Accessibility, Privacy and Licences & notices | public | #659 owner review 2026-09-20 (D62) | desktop; phone; a signed-in visitor goes to Home |
 | IS-385 | A few live numbers from this server on the front door — campaigns running, sessions played, how long it has been running — which About this server can turn off | public | #659 owner review 2026-09-20 (D62) | shown; turned off; a server too new to have any · also: ADMIN-15 |
 
-**Also shown or reached here** (2): IS-386 (PUB-1), IS-388 (PUB-12)
+**Also shown or reached here** (3): IS-386 (PUB-1), IS-388 (PUB-12), IS-438 (ADMIN-15)
 
 <a id="pub-12"></a>
 ### PUB-12 · Privacy policy and contact
@@ -4318,12 +4318,13 @@ _Today:_ new (D63)
 - **Watch for:** the contact address is shown on public pages, so a blank one must show as "not set" rather than as an empty link. The privacy policy's retention lines are not edited here; they follow Recording & retention (ADMIN-5).
 - **Decided (D63, 2026-09-20):** the server's name, who runs it and how to reach them, the privacy policy's own words, whether the front door shows the numbers, and where the administrator's guide lives.
 
-**Planned** (2)
+**Planned** (3)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-389 | About this server: the server's name, who runs it and how to reach them, the privacy policy's own words, and whether the front door shows this server's numbers | admin | #659 owner review 2026-09-20 (D63) | a fresh server's defaults; saved; not saved |
 | IS-390 | The server administrator's guide is not in the app: it lives in the project's docs and wiki. Admin's index and About this server link to it, and Help says where it is | admin | #659 owner review 2026-09-20 (D63) | — · also: PUB-5 |
+| IS-438 | The server's own line about itself, on the front door: one sentence its administrator writes, read after the server's name and who runs it - "Amberwake is run by Dana, for a few groups of friends". Separate from the privacy policy's own words (IS-387), and shown to anyone signed out | admin | #728 lane 2 build: the drawing's front door carries the clause and nothing stored it, so every server would have shown Amberwake's | written; not written, and the sentence simply ends after who runs it · also: PUB-11 |
 
 **Also shown or reached here** (4): IS-385 (PUB-11), IS-387 (PUB-12), IS-388 (PUB-12), IS-397 (ADMIN-1)
 
@@ -4764,12 +4765,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 437 | 437 |
+| IS | 438 | 438 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1706** | **1706** |
+| **Total** | **1707** | **1707** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.

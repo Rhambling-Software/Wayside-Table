@@ -5,7 +5,7 @@
  * all on the screens that are only a wait.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { PublicPage } from "./PublicPage.jsx";
@@ -62,17 +62,33 @@ describe("PublicPage", () => {
     expect(await screen.findByText("The front door")).toBeInTheDocument();
   });
 
-  it("carries the version and only the doors that exist", async () => {
+  it("carries the version and all six doors, in the drawing's order", async () => {
     renderPage();
 
     expect(await screen.findByText("Quest Board 4.5.0")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
-    expect(screen.getByRole("link", { name: "The project" })).toBeInTheDocument();
-    // Their pages are PUB-10, PUB-12 and PUB-6, later in this lane; a link
-    // now would be a link to nothing.
-    expect(screen.queryByRole("link", { name: "Accessibility" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Privacy" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Licences/ })).not.toBeInTheDocument();
+    const foot = screen.getByRole("contentinfo");
+    expect(within(foot).getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "The project",
+      "Help",
+      "Accessibility",
+      "Privacy",
+      "Licences & notices",
+    ]);
+    // The three that have nowhere else to be reached from (PUB-10, PUB-12,
+    // PUB-6). Their pages landed with this PR, so the links are real.
+    expect(within(foot).getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
+    expect(within(foot).getByRole("link", { name: "Accessibility" })).toHaveAttribute(
+      "href",
+      "/accessibility",
+    );
+    expect(within(foot).getByRole("link", { name: "Privacy" })).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
+    expect(within(foot).getByRole("link", { name: "Licences & notices" })).toHaveAttribute(
+      "href",
+      "/licences",
+    );
   });
 
   it("keeps the footer when the version cannot be had", async () => {

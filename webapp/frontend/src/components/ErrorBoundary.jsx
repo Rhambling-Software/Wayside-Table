@@ -1,44 +1,20 @@
 import { Component } from "react";
-import { HOME } from "../vocabulary.js";
+import { Crashed } from "../pages/Crashed.jsx";
 
 /**
- * The screen a broken page falls back to.
+ * Catches unhandled render errors above the router and shows the crash screen.
  *
- * Split out from the boundary itself because there are two ways to arrive at
- * it now (#464): this class, which catches anything React throws below it, and
- * the router's own `errorElement`, which intercepts a route's render error
- * before it can reach any class boundary above the router. Both must land on
- * the same screen, or which of the two caught the error would be visible to
- * the person reading it.
- */
-export function ErrorFallback({ message = null, onReset }) {
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4 px-6 text-center">
-      <p className="text-2xl font-bold text-gray-900 dark:text-white">Something went wrong.</p>
-      {message && (
-        <p className="text-sm text-gray-500 max-w-md">{message}</p>
-      )}
-      <div className="flex gap-3 mt-2">
-        <button
-          onClick={onReset}
-          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 transition"
-        >
-          Try again
-        </button>
-        <a
-          href="/dashboard"
-          className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
-        >
-          {HOME}
-        </a>
-      </div>
-    </div>
-  );
-}
-
-/**
- * Catches unhandled render errors and shows a friendly fallback UI.
- * Wrap around <App /> or individual page subtrees as needed.
+ * Wrapped round `<App />` in `main.jsx`, which is above `RouterProvider`, so
+ * what it catches is a Quest Board that never started: `ThemeProvider`, the
+ * router's own construction, anything at module scope that threw on the way
+ * in. A route's own render error does not reach here at all — a data router
+ * catches that first and hands it to `RouteError` in App.jsx (#464).
+ *
+ * Both land on `Crashed`, which is the screen and lives with the other PUB-7
+ * pages; this file is only the boundary. The `boot` prop is the one thing the
+ * two callers disagree about, and it is the truth rather than a style: from up
+ * here the app did not start, and "try again" means dropping the error and
+ * rendering the tree again, not reloading a page that never painted.
  */
 export default class ErrorBoundary extends Component {
   state = { hasError: false, message: null };
@@ -56,6 +32,6 @@ export default class ErrorBoundary extends Component {
   render() {
     if (!this.state.hasError) return this.props.children;
 
-    return <ErrorFallback message={this.state.message} onReset={this.handleReset} />;
+    return <Crashed boot said={this.state.message} onRetry={this.handleReset} />;
   }
 }

@@ -1,0 +1,35 @@
+/*
+ * The accessibility statement's one piece of placement (PUB-10), ported from
+ * the drawing's stylesheet — lane1c.html line 156 (`.gapl`) — with its class
+ * name. The frame is `src/shell/PublicPage.css`.
+ *
+ * Under `.puba11y`, the class the page puts on its own card, for the same
+ * reason Help and the shared analytics page scope theirs: which stylesheet the
+ * build links last is not something a lazily-loaded page can know.
+ */
+
+/* Each known gap is a box, not a bullet.
+ *
+ * The drawing draws them that way and the reason holds in the product: this is
+ * the part of the page a reader came for, and three bordered lines are found
+ * by somebody skimming in a way three more bullets under a second heading are
+ * not.
+ *
+ * Said at `.qb .puba11y ul.gapl` rather than `.gapl`, because the frame's
+ * `.qb .pub ul` is a bulleted list with an indent and would otherwise win:
+ * the boxes would sit two ems in from everything else and carry a marker each.
+ * `Front.css` says `ul.gets` and `HelpPage.css` says `ul.glist` for the same
+ * reason. */
+.qb .puba11y ul.gapl {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.puba11y .gapl li {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  font-size: var(--step--1);
+}

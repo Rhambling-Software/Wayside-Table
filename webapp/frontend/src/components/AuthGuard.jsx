@@ -10,8 +10,10 @@ import LoadingScreen from "./LoadingScreen.jsx";
 export default function AuthGuard({ children }) {
   const { user, loading } = useAuth();
 
+  // `SH-030`: the wait before any page of your own is drawn says which wait it
+  // is, rather than the same "Loading…" a page chunk shows.
   if (loading) {
-    return <LoadingScreen />;
+    return <LoadingScreen>Signing you in…</LoadingScreen>;
   }
 
   if (!user) {

@@ -48,12 +48,15 @@ describe("AuthGuard", () => {
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
   });
 
-  it("shows a loading state while auth check is in flight", () => {
+  // `SH-030`: the wait before any page of your own is drawn says which wait it
+  // is, rather than the "Loading…" a page chunk shows. It is a polite status
+  // line, not a stop — D65 gives the world's voice to stops only.
+  it("says it is checking the session while that check is in flight", () => {
     mockAuth = { user: null, loading: true };
 
     renderGuarded();
 
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Signing you in…");
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
     expect(screen.queryByText("Login page")).not.toBeInTheDocument();
   });
