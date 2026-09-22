@@ -5,8 +5,15 @@ describe("AppShell", () => {
   it("is the query container every phone rule keys off", () => {
     const { container } = render(<AppShell>hello</AppShell>);
     const app = container.querySelector(".app");
-    expect(app).toHaveClass("qb");
     expect(app).toHaveTextContent("hello");
+  });
+
+  // The base type rules are scoped to `.qb`, and every page not yet rebuilt
+  // renders inside this element (lane 1), so it must not carry the class —
+  // otherwise the old pages get the new headings a lane early.
+  it("does not carry the base-type class", () => {
+    const { container } = render(<AppShell>hello</AppShell>);
+    expect(container.querySelector(".app")).not.toHaveClass("qb");
   });
 
   it("takes a class and the rest of its props", () => {

@@ -8,7 +8,7 @@
  * so it is a page players reach by *following an invitation*, not by
  * wandering.
  *
- * CampaignHighlights already had the right idea (a "Back to dashboard" link on
+ * CampaignHighlights already had the right idea (a link Home on
  * its blocked state); this is that pattern, once, with somewhere useful to go
  * from each of them.
  *

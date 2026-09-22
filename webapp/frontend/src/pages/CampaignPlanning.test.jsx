@@ -116,11 +116,11 @@ async function renderPrep(search = "") {
 }
 
 describe("CampaignPlanning", () => {
-  it("opens on Session Prep, not the Beat Planner", async () => {
+  it("opens on the plan, not Beats", async () => {
     await renderPrep();
 
-    expect(await screen.findByRole("heading", { name: "Session Prep" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Beat Planner" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "The plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Beats" })).not.toBeInTheDocument();
   });
 
   it("offers six top-level tools, not thirteen", async () => {
@@ -131,7 +131,7 @@ describe("CampaignPlanning", () => {
       .getAllByRole("button")
       .map((b) => b.textContent);
     expect(labels).toEqual([
-      "Session Prep",
+      "Prep",
       "Story Arcs",
       "Quests",
       "NPCs",
@@ -144,24 +144,24 @@ describe("CampaignPlanning", () => {
     const user = userEvent.setup();
     await renderPrep();
 
-    // Session Prep's group carries the Beat Planner and Series Titles.
-    const tabs = screen.getByRole("tablist", { name: "Session Prep tools" });
+    // Prep's group carries Beats and Series Titles.
+    const tabs = screen.getByRole("tablist", { name: "Prep tools" });
     expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual([
-      "Session Prep",
-      "Beat Planner",
+      "The plan",
+      "Beats",
       "Series Titles",
     ]);
 
-    await user.click(within(tabs).getByRole("tab", { name: "Beat Planner" }));
+    await user.click(within(tabs).getByRole("tab", { name: "Beats" }));
     expect(
-      await screen.findByRole("heading", { name: "Beat Planner" }),
+      await screen.findByRole("heading", { name: "Beats" }),
     ).toBeInTheDocument();
   });
 
   it("honours ?tool= and ?session= from a 'Prep this session' link", async () => {
     await renderPrep("?tool=session_prep&session=week3");
 
-    await screen.findByRole("heading", { name: "Session Prep" });
+    await screen.findByRole("heading", { name: "The plan" });
     // Not the soonest (week1) — the session the link named.
     await waitFor(() => expect(screen.getByLabelText("Session")).toHaveValue("week3"));
   });
@@ -169,7 +169,7 @@ describe("CampaignPlanning", () => {
   it("ignores a ?tool= that is not a tool", async () => {
     await renderPrep("?tool=definitely_not_a_tool");
 
-    expect(await screen.findByRole("heading", { name: "Session Prep" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "The plan" })).toBeInTheDocument();
   });
 
   it("defaults the session picker to the soonest upcoming session (#302)", async () => {
@@ -193,7 +193,7 @@ describe("CampaignPlanning", () => {
   it("says nothing when the pre-generation was queued", async () => {
     await renderPrep();
 
-    await screen.findByRole("heading", { name: "Session Prep" });
+    await screen.findByRole("heading", { name: "The plan" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -219,7 +219,7 @@ describe("CampaignPlanning", () => {
         screen.getByRole("link", { name: "Back to the campaign" }),
       ).toHaveAttribute("href", "/campaigns/c1");
       expect(
-        screen.getByRole("link", { name: "Back to dashboard" }),
+        screen.getByRole("link", { name: "Home" }),
       ).toHaveAttribute("href", "/dashboard");
       expect(
         screen.queryByRole("navigation", { name: "Prep tools" }),

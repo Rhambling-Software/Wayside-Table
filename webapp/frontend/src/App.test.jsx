@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { createMemoryRouter } from "react-router";
+import { createMemoryRouter, Outlet } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import App, { routes } from "./App.jsx";
 
@@ -15,10 +15,12 @@ vi.mock("./components/AuthGuard.jsx", () => ({
   default: ({ children }) => children,
 }));
 
-// The shell's nav bar reads auth state and fetches the campaign list; these
-// tests are about which route renders which page, so stub it out.
-vi.mock("./components/NavBar.jsx", () => ({
-  default: () => <nav aria-label="Main" />,
+// The shell reads auth state and asks the server five questions; these tests
+// are about which route renders which page, so it is stubbed down to the one
+// thing they need from it — the Outlet. What the frame itself draws is
+// `src/shell/AppFrame.test.jsx`.
+vi.mock("./shell/AppFrame.jsx", () => ({
+  default: () => <Outlet />,
 }));
 
 vi.mock("./pages/Login.jsx", () => ({ default: () => <div>Login</div> }));
@@ -117,7 +119,7 @@ describe("a page that throws", () => {
 
     expect(await screen.findByText("Something went wrong.")).toBeInTheDocument();
     expect(screen.getByText("the admin page fell over")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
     expect(screen.queryByText(/Unexpected Application Error/)).not.toBeInTheDocument();
 
     console.error.mockRestore();

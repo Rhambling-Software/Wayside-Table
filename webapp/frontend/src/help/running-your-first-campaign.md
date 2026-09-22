@@ -11,7 +11,7 @@ If you are a player rather than a GM, read
 
 ## 1. Make the campaign
 
-From **Your Campaigns** on the dashboard, choose **New Campaign**. A name is
+From **Your Campaigns** on Home, choose **New Campaign**. A name is
 all that is required. The game system is optional — if you type something Quest
 Board recognises, it offers to link it to its built-in system, which is what
 lets it read stat blocks later. You can link or unlink that at any time.
@@ -83,7 +83,7 @@ it wherever your group talks. Whoever opens it sees the campaign's name, who
 invited them, and a button to join — signing in first if they need to, and
 coming straight back to the invite afterwards. They do not need an account
 before they click it. A player who would rather type can paste the whole link
-under **Join** on their own dashboard.
+under **Join** on Home.
 
 Each link in the list shows how long it has left and how many of its uses are
 gone. When a link expires or runs out it stops working and says so in the list;
@@ -198,7 +198,7 @@ order, and summarises the result.
 
 The session page then shows a **Post-session processing** checklist covering the
 six things that follow: the transcript and summary, suggested wiki updates, the
-campaign storyline, the journal entry, the next session's title ideas, and the
+campaign storyline, the recap, the next session's title ideas, and the
 recap email. Each says what happened to it — including "failed", which reads
 differently from "hasn't run yet" and from "deliberately skipped".
 
@@ -219,10 +219,10 @@ table knows that before you press start.
 - **Suggested wiki updates** — after a session is summarised, Quest Board
   proposes new entries and relationships from what was said. They wait in a
   review queue; nothing is written to the wiki until you approve it. The queue
-  is linked from the campaign page and from **Needs you** on your dashboard.
+  is linked from the campaign page and from **Needs you** on Home.
 - **Highlights** — the lines worth remembering, pulled out of the transcript for
   you to approve. Approved ones can be echoed to Discord.
-- **Journal / storyline** — session history and recaps assembled into something
+- **Storyline** — session history and recaps assembled into something
   readable end to end.
 - **Analytics** — attendance, vote participation and how often you actually play.
   There is a share link if you want to show it to the table.
@@ -230,13 +230,13 @@ table knows that before you press start.
 ## 9. Housekeeping
 
 - **Export** downloads the whole campaign as a zip. **Import**, on the
-  dashboard, brings one back — you become its owner and its GM, and members who
+  Home, brings one back — you become its owner and its GM, and members who
   are not on this instance come in as stubs you can assign to real accounts.
 - **Archive** (owner only) hides a finished campaign from the active list and
   stops it accepting new members. Everything stays readable, and the owner can
   restore it.
 - **Delete** (owner only) is soft: the campaign goes to a Deleted list on the
-  owner's dashboard and is restorable until it is purged. It asks you to type
+  owner's Home and is restorable until it is purged. It asks you to type
   the campaign's name first, because it takes every session, transcript and
   wiki entry with it.
 - **Deleting your account** is refused while you own a campaign. Transfer

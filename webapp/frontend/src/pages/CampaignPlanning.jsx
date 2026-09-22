@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { PREP, QUESTS, TOOL_LABELS, toolLabel } from "../vocabulary.js";
+import { BEATS, HOME, PREP, QUESTS, THE_SHELF, TOOL_LABELS, toolLabel } from "../vocabulary.js";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
 import BeatNotesEditor from "../components/BeatNotesEditor.jsx";
@@ -275,7 +275,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone, refreshToken = 0 
 
   return (
     <SectionCard
-      title="Beat Planner"
+      title={BEATS}
       description="GM-only notes for an upcoming session — intended outcome, planned encounters, hooks to introduce."
     >
       {activeSessions.length === 0 ? (
@@ -674,7 +674,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
   }, [activeCategory, selectedSessionId]);
 
   const handleSelect = useCallback(async (opt) => {
-    if (!selectedSessionId) { setError("Select a session to save a name to campaign lore."); return; }
+    if (!selectedSessionId) { setError("Select a session to save a name to the campaign wiki."); return; }
     const key = `select:${opt.name}`;
     setBusy(key); setError(null); setMessage(null);
     const description = editingDesc[opt.name] ?? opt.description ?? "";
@@ -835,7 +835,7 @@ const WORKBENCH_REOPEN_TOOL_IDS = new Set([
  * `tool_id` matching and Generation History's labels are all unaffected.
  */
 const PALETTE = [
-  { id: "prep", label: "Session Prep", tools: ["session_prep", "beats", "series_titles"] },
+  { id: "prep", label: PREP, tools: ["session_prep", "beats", "series_titles"] },
   { id: "arcs", label: "Story Arcs", tools: ["arcs", "arc_suggester"] },
   { id: "quests", label: QUESTS, tools: ["threads", "rumor"] },
   { id: "npcs", label: "NPCs", tools: ["instant_npc", "npc_voice"] },
@@ -956,7 +956,7 @@ export default function CampaignPlanning() {
         detail="It is where the GM plans a session — the notes and generated material behind the screen. Everything meant for the party is on the campaign and session pages."
         links={[
           { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
-          { to: "/dashboard", label: "Back to dashboard" },
+          { to: "/dashboard", label: HOME },
         ]}
       />
     );
@@ -1052,7 +1052,7 @@ export default function CampaignPlanning() {
               to={`/sessions/${shelfTargetId}/shelf`}
               className="hidden sm:flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
             >
-              Session Shelf
+              {THE_SHELF}
             </Link>
           )}
         </div>

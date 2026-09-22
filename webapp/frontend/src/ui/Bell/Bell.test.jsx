@@ -131,6 +131,30 @@ describe("Bell", () => {
     expect(onRead).toHaveBeenCalledWith("n2");
   });
 
+  // The thing a row is about can be deleted after the row is written. The
+  // server says so rather than dropping the row, and a row with nowhere to go
+  // must not be a dead link in the tab order.
+  it("draws a row with nowhere to go as plain text, not a link", async () => {
+    const gone = [
+      {
+        id: "n9",
+        kind: "session",
+        unread: true,
+        what: "No longer available",
+        meta: "The Amberwake Accord · last week",
+        unavailable: true,
+      },
+    ];
+    render(<Demo items={gone} />);
+    const panel = await openIt("Notifications, 1 unread");
+
+    const row = within(panel).getByRole("listitem");
+    expect(within(row).getByText("No longer available")).toBeInTheDocument();
+    expect(within(row).queryByRole("link")).not.toBeInTheDocument();
+    // Still markable: the row is gone, the fact that it was unread is not.
+    expect(within(panel).getByRole("button", { name: /Mark as read/ })).toBeInTheDocument();
+  });
+
   it("says what turns up here when nothing has", async () => {
     render(<Demo items={[]} />);
     await openIt("Notifications");

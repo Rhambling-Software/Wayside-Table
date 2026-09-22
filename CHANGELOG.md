@@ -12,6 +12,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The new shell around every page** (#727, lane 1): `src/shell/AppFrame.jsx`
+  replaces `App.jsx`'s `AppLayout`, so every signed-in route — `/dashboard`, a campaign, a
+  session, `/profile`, `/admin` — now renders inside the redesign's frame: the app bar with
+  where you are, the campaign search box, the bell and the identity disc; the Contents as a
+  rail and, on a phone, as the sheet that also carries the account menu; the live-session bar
+  when a session is in progress; and the footer with the version. The Contents lists **only
+  the pages that exist** (the build plan's rollout rule, §2) — Sessions, Highlights,
+  Analytics, the wiki's front page, and Prep and Suggested wiki updates for a GM — with the
+  rest named in comments against the lane that builds them. Route paths are unchanged, and
+  **the old pages are unchanged inside it**: the design system's type rules stay scoped to
+  `.qb`, which the frame puts on each chrome piece and never on the element a page renders in
+  (`AppShell` dropped the class for the same reason). Everything the frame asks the server for
+  is optional — the campaign list, the attention count, `/api/me/notifications`,
+  `/api/campaigns/{id}/live`, `/api/campaigns/{id}/search` and `/api/meta`, the last four
+  landing in their own PR — so a failure means that piece is not drawn rather than a banner on
+  every screen. The theme is three choices now (`light`/`dark`/**`auto`**, which follows the
+  OS live), and **the redesign's vocabulary lands** (brief §5): "Dashboard" is **Home**,
+  "Session Shelf" is **The shelf**, "Beat Planner" is **Beats**, the `session_prep` tool is
+  **The plan**, "Session Prep" as a place is **Prep**, "Campaign Journal" is **Session notes**,
+  a "journal entry" is a **Recap**, "Campaign storyline" is **Storyline**, and "campaign lore"
+  is the campaign wiki — with the rest of the redesign's names written down in
+  `vocabulary.js` ready for the lanes that use them. `NavBar` is gone.
 - **[frontend] The design system's shell** (#364, lane 0, third PR): `AppShell` and `Book` (the
   frame; the Book owns the `<main>`), `AppBar` (one markup — the kit's container query on the
   `.app` root makes it the phone bar, so there is no `phone` prop), `Contents` (the rail) and

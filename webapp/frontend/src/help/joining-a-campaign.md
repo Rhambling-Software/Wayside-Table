@@ -22,7 +22,7 @@ Signing in uses your group's identity provider — the same account you use for
 whatever else your host runs. There is no separate Quest Board password.
 
 If your GM approves new members, joining sends them a request instead. The page
-says **Request sent**, and the campaign appears on your dashboard once they let
+says **Request sent**, and the campaign appears on Home once they let
 you in. Until then you cannot see anything in it.
 
 Invite links do not last for ever. Your GM chooses how long each one works and
@@ -30,7 +30,7 @@ how many people can use it, and can withdraw one at any time. If yours says
 **This invite link doesn't work**, it has expired, been used up or been
 withdrawn — ask your GM for a new one.
 
-If a link will not open on your device, choose **Join** on your dashboard and
+If a link will not open on your device, choose **Join** on Home and
 paste the whole link, or just the code at the end of it.
 
 ## Connect your Discord account
@@ -73,9 +73,9 @@ Maybe is a real answer; use it. Change it whenever your plans change.
 Neither of these is attendance. Attendance is what your GM records afterwards
 about who actually turned up.
 
-## The dashboard
+## Home
 
-**Needs you**, at the top of your dashboard, is the short answer to "is there
+**Needs you**, at the top of Home, is the short answer to "is there
 anything waiting on me?" — a vote you have not cast, a session that still needs
 your RSVP, a session running right now. Every line takes you straight there.
 When there is nothing pending it is simply not there.

@@ -38,6 +38,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { fetchInvite } from "../api/invites.js";
 import { fetchCampaigns, joinCampaign } from "../api/campaigns.js";
+import { HOME } from "../vocabulary.js";
 
 /** Kept in step with the backend's `DEAD_INVITE_MESSAGE`. */
 export const DEAD_INVITE_TEXT =
@@ -84,7 +85,7 @@ function Requested({ campaignName }) {
         to="/dashboard"
         className="mt-6 block w-full rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-center text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
       >
-        Go to your dashboard
+        {HOME}
       </Link>
       <HelpFooter />
     </Shell>

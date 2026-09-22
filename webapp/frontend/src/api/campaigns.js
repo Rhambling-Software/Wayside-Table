@@ -187,6 +187,26 @@ export const eraseMemberRecordings = (campaignId, memberUserId, { regenerate_sum
 export const fetchNextSession = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/next-session`, options);
 
+/**
+ * Whether anything is happening right now, for the shell's live bar (SH-6).
+ *
+ *   GET /api/campaigns/{id}/live
+ *     → { session: { id, number, title, status, started_at } | null,
+ *         recording: { state: "recording" | "stale" | "none", since,
+ *                      last_heard_at } }
+ *
+ * The two facts are independent (IS-306): a table can sit down and never start
+ * the bot, and the bot can drop out while the session carries on. Which is why
+ * `recording.state` is its own word rather than a boolean on the session.
+ *
+ * Uncached: it is polled every 30 seconds and the whole point of it is to be
+ * current, so the shared client's 15-second GET cache would answer every other
+ * poll from the last one. A 404 (it lands with the backend's own PR) means no
+ * bar at all.
+ */
+export const fetchCampaignLive = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/live`, { ...options, cache: false });
+
 export const fetchCampaignNotes = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/my-notes`, options);
 

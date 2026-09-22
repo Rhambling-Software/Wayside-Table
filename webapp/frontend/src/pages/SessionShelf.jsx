@@ -28,6 +28,7 @@ import {
 } from "../api/shelf.js";
 import { fetchSession, fetchSessions } from "../api/sessions.js";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
+import { THE_SHELF } from "../vocabulary.js";
 
 // Reveal surfaces (#245). The backend registry is authoritative about which
 // exist; these are the ones with a control here. A new surface (a Foundry scene)
@@ -1378,7 +1379,7 @@ export default function SessionShelf() {
           </Link>
           <span className="text-gray-400 dark:text-gray-700 shrink-0">/</span>
           <h1 className="text-sm font-semibold text-gray-900 dark:text-white shrink-0">
-            Session Shelf
+            {THE_SHELF}
           </h1>
         </div>
         <div className="flex items-center gap-3">
@@ -1466,7 +1467,7 @@ export default function SessionShelf() {
             className="mb-4"
             message={`Couldn't save where you put ${
               positionErrorTitle ? `“${positionErrorTitle}”` : "that card"
-            } — the board will look like this until you reload it. ${positionError.message}`}
+            } — the shelf will look like this until you reload it. ${positionError.message}`}
             onRetry={() => savePosition(positionError.cardId)}
           />
         )}

@@ -1,0 +1,37 @@
+/*
+ * The frame's own three rules. Everything else it draws is the library's.
+ *
+ * Two of them exist only because the pages inside the frame have not been
+ * rebuilt yet, and both go when the last of them does.
+ */
+
+/* `.app` asks for `height: 100%`, which means nothing unless every ancestor
+   has a height to be a percentage of — and html, body and #root have none.
+   Rather than give them one globally (which would reach /login, /help and
+   /design, none of which is in the frame), the frame's own instance takes the
+   viewport directly.
+
+   It has to be the viewport, not "at least the viewport": the Contents sheet
+   is `position: absolute; inset: 0` inside this element, so on a phone a shell
+   as tall as the document would put the sheet's panel at the bottom of the
+   document rather than at the bottom of the screen. `dvh`, so the phone's own
+   chrome appearing and disappearing does not cut the bar off. */
+.app.qb-frame {
+  height: 100dvh;
+}
+
+/* `.qb` carries the base type, and the frame puts it on each chrome piece
+   because it may not go on the element the old pages render in. On the sheet
+   that brings a background with it — and the sheet is an overlay whose only
+   paint is its scrim and its panel, so an opaque one would hide the app behind
+   it instead of dimming it. */
+.sheet.qb {
+  background: none;
+}
+
+/* The pages not yet rebuilt paint their own background on the layout div that
+   used to be above them; this is that div, so they keep the colour they have
+   today. It fills the Book's scroller when the page is shorter than it. */
+.qb-legacy {
+  min-height: 100%;
+}

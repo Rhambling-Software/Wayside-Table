@@ -58,6 +58,22 @@ export default {
 
 A state is a still, like the prototype's: show the thing in that state, not a playground.
 
+## The frame
+
+`src/shell/` is the one thing in the app built entirely out of this library: `AppFrame` is the
+layout route every signed-in page renders inside (lane 1, #727). It is where a component's props
+are met with real data — the Contents' entries and which one is current (`useContents.js`), the
+bell's count, the search box, the live bar — and it is the file to open when a lane adds a
+chapter to the Contents. Two things about it are this library's business:
+
+- **`.qb` is on each chrome piece, never on the frame's root.** The base type is scoped to `.qb`
+  (above) so the pages not yet rebuilt keep their own look, and they all render inside `AppShell`
+  now — which is why `AppShell` does not carry the class. It goes back on the day the last old
+  page goes.
+- **Nothing here knows about the router.** Every component draws a real `<a href>`, so `/design`
+  can render the whole library with no router at all; the frame listens for the click on the
+  chrome and hands it to react-router (`useChromeLinks.js`).
+
 ## The reference page
 
 `/design`, in the dev build only (`import.meta.env.DEV` guards the route), renders every
