@@ -86,6 +86,11 @@ synthetic-session:
 # own API, then Playwright in its own container on the same network — desktop,
 # an emulated phone and keyboard-only, with an axe scan on every page.
 #
+# Nothing is bind-mounted: the fakes, the seed and the specs are baked into
+# images, because the CI runner's Docker daemon cannot see the checkout. For a
+# local edit loop that skips the rebuild, `QB_E2E_DEV=1 make journeys` adds
+# docker-compose.e2e.dev.yml, which mounts them again.
+#
 # Pass Playwright arguments through ARGS:
 #   make journeys ARGS="--project=phone"
 #   make journeys ARGS="--grep J0"

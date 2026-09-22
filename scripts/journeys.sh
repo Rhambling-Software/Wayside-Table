@@ -14,10 +14,15 @@
 # very expensive to diagnose.
 #
 # Environment:
+#   QB_E2E_DEV=1   add docker-compose.e2e.dev.yml, which bind-mounts the specs,
+#                  the fakes and the seed off this checkout so editing one does
+#                  not need a rebuild. Local only — CI must never set it, and
+#                  the default is deliberately the thing CI runs.
 #   KEEP_STACK=1   leave the stack up afterwards (to poke at http://localhost:8099
 #                  in a real browser, or read the fake bot's log on :8098)
 #   NO_BUILD=1     skip `--build`, for a fast loop when only specs changed
 #   PLAYWRIGHT_WORKERS=N   see the note in e2e/playwright.config.js first
+#   QB_E2E_STRICT_A11Y=1   ignore the accessibility baseline (a11y-baseline.js)
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -25,55 +30,66 @@ cd "$ROOT"
 
 PROJECT=${COMPOSE_PROJECT_NAME:-questboard-e2e}
 COMPOSE="docker compose -p $PROJECT --env-file .env.e2e -f docker-compose.yml -f docker-compose.e2e.yml"
+if [ "${QB_E2E_DEV:-}" = "1" ]; then
+    COMPOSE="$COMPOSE -f docker-compose.e2e.dev.yml"
+fi
+
+# Named rather than `--rm`, because the traces, videos and the HTML report are
+# inside it and have to be copied out after it stops. See run_suite below.
+RUNNER="${PROJECT}-playwright-run"
+ARTEFACTS="$ROOT/webapp/frontend/e2e"
 
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 
 check_bind_mounts() {
-    # The stack bind-mounts four things out of this checkout: the fakes and the
-    # seed into three containers, and webapp/frontend into the Playwright one.
-    # Every one is resolved by the *Docker daemon*, not by this shell — so on a
-    # runner that executes the job inside a container holding the host's docker
-    # socket, those paths name directories the daemon cannot see, and Docker
-    # silently creates them **empty** rather than failing. The symptom is then
-    # "can't open /e2e/fakes/oidc_issuer.py" from a service whose configuration
-    # looks perfectly correct.
-    #
-    # This repository already knows that shape of problem: the
-    # `synthetic-session` job in .forgejo/workflows/ci.yml copies the checkout
-    # into a throwaway image precisely because "docker-in-docker cannot map a
-    # workspace bind mount reliably".
-    #
-    # Probed through Compose rather than `docker run -v`, because Compose is
-    # what resolves these paths for real — and because a `-v host:container`
-    # argument is exactly the shape Git Bash rewrites on Windows, so a bare
-    # `docker run` here would report a mount failure that does not exist.
-    say "checking bind mounts reach this checkout"
+    # Since the stack was made bind-mount-free this is a smoke test rather than
+    # the safeguard it used to be — the safeguard is that nothing mounts the
+    # host at all (docker-compose.e2e.yml, note 5). It is kept because it costs
+    # one container and it is the first thing that would fail if somebody put a
+    # mount back, or if QB_E2E_DEV=1 is set on a machine whose daemon cannot see
+    # the checkout, which is exactly when the dev overlay misleads.
+    say "checking the fakes can read their own code"
     if $COMPOSE run --rm --no-deps oidc sh -c 'test -f /e2e/identities.json'; then
         return 0
     fi
     cat >&2 <<EOF
 
-The Docker daemon cannot see this checkout.
+/e2e is empty in the fakes' container.
+
+Without QB_E2E_DEV that means the image was built wrong — check the `e2e-fakes`
+stage in the Dockerfile, and that .dockerignore still lets
+webapp/frontend/e2e into the build context.
+
+With QB_E2E_DEV=1 it means the Docker daemon cannot see
 
   $ROOT/webapp/frontend/e2e
-  mounted at /e2e, did not contain identities.json.
 
-Four services in docker-compose.e2e.yml bind-mount from here, so nothing will
-work. This happens when the daemon runs somewhere this tree does not exist — a
-CI runner executing the job inside a container with the host's docker socket, a
-remote DOCKER_HOST, or a Windows drive not shared with Docker Desktop.
-
-Fixes, in order of preference:
-  * run the harness where the daemon can see the tree (a runner with a host
-    workspace, or Docker Desktop with this drive shared);
-  * or copy the checkout somewhere the daemon can see and run it from there.
+which is the case on a CI runner that executes the job inside a container with
+the host's docker socket, behind a remote DOCKER_HOST, or on a Windows drive not
+shared with Docker Desktop. Unset QB_E2E_DEV and run what CI runs.
 
 EOF
     exit 1
 }
 
+collect_artefacts() {
+    # `docker cp` streams a tar from the daemon to this client, so it works
+    # wherever the daemon is — no shared filesystem, which is the whole reason
+    # the stack does not bind-mount. That is what lets CI's upload-artifact step
+    # find the traces in its own workspace.
+    #
+    # Only the source needs care on Windows: `$RUNNER:/app/...` starts with the
+    # container name, so Git Bash leaves it alone, and the destination is an
+    # absolute MSYS path it converts correctly.
+    [ -n "$(docker ps -aq --filter "name=^${RUNNER}$")" ] || return 0
+    docker cp "$RUNNER:/app/e2e/test-results" "$ARTEFACTS/" >/dev/null 2>&1 || true
+    docker cp "$RUNNER:/app/e2e/playwright-report" "$ARTEFACTS/" >/dev/null 2>&1 || true
+    docker rm -f "$RUNNER" >/dev/null 2>&1 || true
+}
+
 cleanup() {
     status=$?
+    collect_artefacts
     if [ "${KEEP_STACK:-}" = "1" ]; then
         say "KEEP_STACK=1 — the stack is still up (frontend on http://localhost:8099)"
     else
@@ -83,22 +99,25 @@ cleanup() {
     exit $status
 }
 
-# "From nothing" means the database, redis and the media volume. The
-# `qb_e2e_modules` volume survives, because Compose does not touch volumes that
-# only a profiled service uses and `playwright` is in the `tools` profile — which
-# is the behaviour worth having: `run-suite.sh` reinstalls when the lockfile
-# moves, so the cache is free and correct. `docker volume rm
-# questboard-e2e_qb_e2e_modules` if you want it gone.
 say "starting from nothing"
 $COMPOSE down -v --remove-orphans >/dev/null 2>&1 || true
+docker rm -f "$RUNNER" >/dev/null 2>&1 || true
+rm -rf "$ARTEFACTS/test-results" "$ARTEFACTS/playwright-report"
 trap cleanup EXIT INT TERM
 
-say "building and starting the stack"
-if [ "${NO_BUILD:-}" = "1" ]; then
-    $COMPOSE up -d
-else
-    $COMPOSE up -d --build
+# Built as its own step, with the `tools` profile enabled, because `up --build`
+# only builds what it is about to start — and the two services that matter most
+# here, `seed` and `playwright`, are behind that profile and started later by
+# `run`. Without this they silently keep whatever image a previous run left
+# behind, which is how "python: can't open file '/e2e/seed/seed.py'" happens
+# five minutes after the file was copied into the image.
+if [ "${NO_BUILD:-}" != "1" ]; then
+    say "building the images"
+    $COMPOSE --profile tools build
 fi
+
+say "starting the stack"
+$COMPOSE up -d
 
 check_bind_mounts
 
@@ -112,4 +131,7 @@ $COMPOSE run --rm seed
 say "running the journeys"
 # `e2e/run-suite.sh`, not `/app/e2e/run-suite.sh`: Git Bash rewrites an argument
 # beginning with a slash into a Windows path before Docker ever sees it.
-$COMPOSE run --rm playwright sh e2e/run-suite.sh "$@"
+#
+# Not `--rm`: the EXIT trap copies the artefacts out of the stopped container
+# and removes it afterwards, on the failing path as much as the passing one.
+$COMPOSE run --name "$RUNNER" playwright sh e2e/run-suite.sh "$@"

@@ -458,6 +458,17 @@ jobs:
   #     Discord bot, Whisper and the LLM, and an SMTP server. The product itself
   #     is unmodified — no test login endpoint, no seeded data in any image.
   #
+  #     **Nothing is bind-mounted.** This runner executes the job inside a
+  #     container using the host's Docker daemon, so a `./webapp/...` source
+  #     names a path the daemon cannot see and Docker invents an empty directory
+  #     for it. The first run of this job died there: postgres exited 126
+  #     because its init script was a directory. Everything the stack needs is
+  #     baked into an image (Dockerfile → `e2e-db`, `e2e-fakes`,
+  #     `e2e-playwright`), and
+  #     `tests/test_e2e_stack_is_bind_mount_free.py` keeps it that way.
+  #     Traces come back out with `docker cp`, which is a stream from the daemon
+  #     and needs no shared filesystem — see scripts/journeys.sh.
+  #
   #  2. **One command, and the same command locally.** `scripts/journeys.sh` is
   #     what `make journeys` runs on a developer's machine. A red job here is
   #     reproduced by typing that, which is the whole reason it is a script and
@@ -476,17 +487,19 @@ jobs:
         uses: https://data.forgejo.org/actions/checkout@v7
 
       # Pulled explicitly and up front so a registry hiccup fails here, saying
-      # "pull", rather than three minutes later as "service failed to start".
-      # The tag must match `@playwright/test` in webapp/frontend/package.json —
-      # the runner image ships the browsers that version expects.
+      # "pull", rather than three minutes later inside a build. It is the base
+      # of the `e2e-playwright` stage, and its tag must match
+      # `@playwright/test` in webapp/frontend/package.json — the image ships the
+      # browsers that version expects.
       - name: Pull the Playwright image
         run: docker pull mcr.microsoft.com/playwright:v1.63.0-noble
 
       # Stack up from nothing with the e2e overlay, the fiction seeded through
       # the product's own API, every journey in all three projects, then
-      # teardown. Traces, videos and screenshots are written by the Playwright
-      # container onto the runner's workspace through its bind mount, so they
-      # outlive the stack.
+      # teardown. The script copies traces, videos and the report out of the
+      # (stopped, un-`--rm`ed) Playwright container into this workspace before
+      # tearing anything down, pass or fail, so the two upload steps below find
+      # them.
       - name: Run the journeys
         run: sh scripts/journeys.sh
 

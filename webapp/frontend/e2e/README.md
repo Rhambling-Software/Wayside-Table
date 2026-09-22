@@ -33,8 +33,42 @@ make journeys ARGS="--project=phone"        # one project
 make journeys ARGS="--grep J0"              # one journey
 KEEP_STACK=1 make journeys                  # leave the stack up afterwards
 NO_BUILD=1 make journeys                    # skip the image build (specs only)
+QB_E2E_DEV=1 make journeys                  # edit specs/fakes without rebuilding
 sh scripts/journeys.sh --headed             # anything Playwright takes
 ```
+
+### Nothing is mounted from the host
+
+The specs, the fakes and the seed are **copied into images**, not bind-mounted:
+`e2e-db`, `e2e-fakes` and `e2e-playwright` in the root `Dockerfile`. So is
+postgres's init script, and `./backups` is a named volume.
+
+That is not tidiness. The CI runner executes the job inside a container talking
+to the *host's* Docker daemon, so a `./webapp/...` source in a compose file
+names a path the daemon cannot see — and Docker creates an **empty directory**
+there instead of failing, which means the symptom surfaces later and elsewhere.
+The first run of the `journeys` job died exactly there: postgres exited 126,
+because `/docker-entrypoint-initdb.d/init.sh` was a directory. (The
+`synthetic-session` job bakes its checkout into an image for the same reason.)
+
+`webapp/backend/tests/test_e2e_stack_is_bind_mount_free.py` keeps it true: it
+fails if `docker-compose.e2e.yml` grows a host path, or if a service the *base*
+compose file mounts into is not restated with `volumes: !override`.
+
+The cost is a rebuild when you edit a spec, so there is an opt-in escape:
+
+```sh
+QB_E2E_DEV=1 make journeys
+```
+
+adds `docker-compose.e2e.dev.yml`, which mounts `e2e/` into the fakes and the
+seed and `webapp/frontend` into the runner, with `node_modules` in a named
+volume. **CI never sets it**, and the default is deliberately what CI runs.
+
+Because nothing is mounted, traces come back by `docker cp` from the stopped
+runner container — a stream from the daemon, needing no shared filesystem —
+which `scripts/journeys.sh` does on every path, pass or fail, before the
+teardown. They land in `e2e/test-results` and `e2e/playwright-report` as before.
 
 To keep the stack up and poke at it:
 
@@ -99,13 +133,18 @@ for the reasoning; in short:
 
 | Service | What it is |
 |---------|------------|
-| `db`, `redis`, `migrate`, `backend`, `worker`, `frontend` | the product, from the same production image targets CI builds, with `.env.e2e` for an environment |
+| `redis`, `migrate`, `backend`, `worker`, `frontend` | the product, from the same production image targets CI builds, with `.env.e2e` for an environment |
+| `db` | postgres, built (`e2e-db`) so its init script is baked in rather than mounted |
 | `oidc` | **fake OIDC issuer** — the real sign-in code signs in against it |
-| `fakebot` | **fake Discord bot** — the bot's HTTP contract, plus a log of every call |
+| `fakebot` | **fake Discord bot** — the bot's HTTP contract and its Redis stream, plus a log of everything |
 | `fake-ai` | **fake Whisper + LLM** — deterministic, instant, no GPU |
 | `mailpit` | a real SMTP server that keeps what it is sent |
 | `seed` | one-shot: creates the fiction through the API |
-| `playwright` | the suite, in `mcr.microsoft.com/playwright`, on the same network |
+| `playwright` | the suite, built (`e2e-playwright`) from the official image with the specs and `node_modules` in it |
+
+The three fakes and the seed all run the `e2e-fakes` image — the backend image
+plus this directory at `/e2e` — because it already carries fastapi, uvicorn,
+authlib, httpx and redis.
 
 `bot` and `beat` are **not started** — the real bot needs a Discord gateway and a
 guild; beat is a clock, and a journey that waits on a scheduled task is really a
@@ -422,19 +461,14 @@ re-running the scan by hand.
   `webapp/frontend/package.json`, `v1.63.0-noble` in `docker-compose.e2e.yml`
   and in the CI job's pull step. A Renovate bump of one needs the other two in
   the same PR.
-- **`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`** is set in the `frontend-dev` and
-  `frontend-builder` Dockerfile stages and on the `playwright` service. Without
-  it, every frontend image build downloads ~400 MB of browsers that nothing in
-  the image can launch.
-- **The Docker daemon has to be able to see this checkout.** Four services
-  bind-mount from it. On a CI runner that executes jobs inside a container with
-  the host's docker socket, those paths name directories the daemon cannot see
-  and Docker creates them *empty* rather than failing — the symptom is "can't
-  open /e2e/fakes/oidc_issuer.py" from a service whose configuration looks
-  right. `scripts/journeys.sh` checks this first and says so; the same shape of
-  problem is why the `synthetic-session` CI job copies the checkout into a
-  throwaway image. If the `journeys` job ever fails on that check, that is the
-  remedy to copy.
+- **`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`** is set in the `frontend-dev`,
+  `frontend-builder` and `e2e-playwright` Dockerfile stages and in the CI
+  frontend job. Without it, every `npm ci` downloads ~400 MB of browsers — which
+  nothing in the frontend images can launch, and which `e2e-playwright` already
+  has at `/ms-playwright`.
+- **Never add a `volumes:` entry with a host path to `docker-compose.e2e.yml`.**
+  See "Nothing is mounted from the host" above; a test enforces it. If you want
+  one for a local loop, it belongs in `docker-compose.e2e.dev.yml`.
 - **`POST /api/campaigns` accepts eight fields and silently drops them.**
   `CampaignCreate` declares `guild_id`, `notification_channel_id`,
   `vote_notification_mode`, `vote_auto_close_hours`, `recap_email_enabled`,
@@ -454,12 +488,12 @@ re-running the scan by hand.
   adding a line. It is un-ignored by exact name in `.gitignore`; a real `.env` is
   still ignored, and this stack cannot read one — the overlay replaces every
   service's `env_file` rather than appending to it.
-- **`npm ci` runs on first use and whenever `package-lock.json` moves.**
-  `run-suite.sh` keeps a hash of the lockfile next to `node_modules` and skips
-  the install when it matches. The `qb_e2e_modules` volume **survives
-  `down -v`**, because Compose does not consider volumes belonging only to a
-  profiled service (`playwright` is in the `tools` profile) — so a local loop
-  does not pay a minute of `npm ci` every time, and correctness is the hash
-  rather than the teardown. On a CI runner the volume starts absent and the
-  install happens once. To force it: `docker volume rm
-  questboard-e2e_qb_e2e_modules`.
+- **`npm ci` happens at image build time**, in the `e2e-playwright` stage, which
+  also writes the lockfile hash `run-suite.sh` checks — so the default run
+  installs nothing and starts the suite immediately. Under `QB_E2E_DEV=1` the
+  `node_modules` volume starts empty, `run-suite.sh` installs once, and every
+  run after that skips it because the hash matches. That volume **survives
+  `down -v`** (Compose does not consider volumes belonging only to a profiled
+  service, and `playwright` is in the `tools` profile), which is the behaviour
+  worth having: correctness is the hash, not the teardown. To force it:
+  `docker volume rm questboard-e2e_qb_e2e_modules`.

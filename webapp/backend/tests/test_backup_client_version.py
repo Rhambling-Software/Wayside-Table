@@ -111,3 +111,15 @@ def test_the_image_and_the_compose_db_agree():
         f"service runs postgres:{db_image.group(1)} — dumps written by the "
         "backend would not be restorable by the server (#429). Move both."
     )
+
+    # A third pin since the journeys harness (#726): its `db` is built rather
+    # than pulled, so the init script can be baked in instead of bind-mounted,
+    # and the FROM is another copy of the same decision. A stack whose postgres
+    # is a major behind the one production runs would be a stack that cannot
+    # catch this class of bug at all.
+    e2e_db = re.search(r"^FROM postgres:(\d+)\S* AS e2e-db", dockerfile, re.MULTILINE)
+    assert e2e_db, "Dockerfile no longer builds an `e2e-db` stage from a postgres image"
+    assert e2e_db.group(1) == db_image.group(1), (
+        f"The e2e stack's db is postgres:{e2e_db.group(1)} but the real one is "
+        f"postgres:{db_image.group(1)}. Move both (#726, #429)."
+    )

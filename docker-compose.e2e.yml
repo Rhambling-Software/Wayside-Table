@@ -33,6 +33,23 @@
 #    developer machine and on a CI runner — host-port juggling is where "works
 #    on my machine" lives.
 #
+# 5. **Not one host bind mount.** Every path the base file mounts — postgres's
+#    init script, `./backups` on three services — and everything the harness
+#    used to mount is baked into an image instead (Dockerfile → `e2e-db`,
+#    `e2e-fakes`, `e2e-playwright`).
+#
+#    This is not neatness. The Forgejo runner executes the job inside a
+#    container that talks to the *host's* Docker daemon, so `./webapp/...` in a
+#    compose file names a path the daemon cannot see — and Docker creates an
+#    empty directory there rather than failing. The first CI run of the
+#    `journeys` job died on it: `db` exited 126 because
+#    `/docker-entrypoint-initdb.d/init.sh` was an empty directory. Every other
+#    mount would have failed a few seconds later.
+#
+#    `docker compose … config | grep "type: bind"` must stay empty for this
+#    overlay. `docker-compose.e2e.dev.yml` puts the mounts back for a local
+#    edit loop; CI never loads it.
+#
 # ── What it deliberately does not change ──────────────────────────────────────
 #
 # The images. `backend`, `worker` and `frontend` are the same production targets
@@ -43,14 +60,37 @@
 services:
   # ── The product, unchanged but for its environment ────────────────────────
 
+  # The one service the base file bind-mounts a *file* into, and the one that
+  # broke CI: `./webapp/postgres/init.sh` does not exist on the runner's host,
+  # so Docker made an empty directory of it and postgres exited 126 with
+  # "bad interpreter"-shaped confusion. Built instead, with the script baked in
+  # (Dockerfile → `e2e-db`), and `image:` renamed so the build cannot be tagged
+  # over the official `postgres:16-alpine`.
   db:
+    image: questboard-e2e-db:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-db
     env_file: !override [.env.e2e]
+    volumes: !override
+      - postgres_data:/var/lib/postgresql/data
 
   migrate:
     env_file: !override [.env.e2e]
+    # `./backups` in the base file, which is a bind mount and therefore a
+    # directory the runner's daemon invents. Nothing in a journey takes a
+    # backup; a named volume keeps `migrate`'s chown and the backup service's
+    # `mkdir -p` working without touching the host.
+    volumes: !override
+      - backups:/app/backups
 
   backend:
     env_file: !override [.env.e2e]
+    volumes: !override
+      - audio_temp:/tmp/questboard-audio
+      - backups:/app/backups
+      - media:/app/media
     # Faster than the base's 30s/20s while a suite is waiting to start, and no
     # less honest: a backend that is not up in a minute here is broken.
     healthcheck:
@@ -62,6 +102,9 @@ services:
 
   worker:
     env_file: !override [.env.e2e]
+    volumes: !override
+      - audio_temp:/tmp/questboard-audio
+      - backups:/app/backups
     depends_on:
       db:
         condition: service_healthy
@@ -102,20 +145,21 @@ services:
   # ── The fakes ─────────────────────────────────────────────────────────────
 
   # The identity provider the product's real OIDC code signs in against.
-  # Runs on the backend image because fastapi, uvicorn, authlib and cryptography
-  # are already in it — the fake needs no image of its own, and signing with the
-  # same authlib the backend verifies with is a property worth having.
+  #
+  # `e2e-fakes` is the backend image — fastapi, uvicorn, authlib, httpx and
+  # redis are all already in it, so the fakes need no image of their own, and
+  # signing with the same authlib the backend verifies with is a property worth
+  # having — plus the e2e tree copied to /e2e. Copied and not mounted: see the
+  # Dockerfile's e2e section.
   oidc:
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-prod
+      target: e2e-fakes
     env_file: !override [.env.e2e]
     environment:
       E2E_OIDC_ISSUER: http://oidc:9000
       E2E_IDENTITIES_PATH: /e2e/identities.json
-    volumes:
-      - ./webapp/frontend/e2e:/e2e:ro
     command: python /e2e/fakes/oidc_issuer.py
     ports:
       # Published on the same number it listens on, and only so the "browse the
@@ -137,10 +181,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-prod
+      target: e2e-fakes
     env_file: !override [.env.e2e]
-    volumes:
-      - ./webapp/frontend/e2e:/e2e:ro
     # It consumes the durable bot-event stream as well as serving HTTP, so it
     # needs redis — see the module docstring for why HTTP alone would miss the
     # notifications a journey actually cares about.
@@ -166,10 +208,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-prod
+      target: e2e-fakes
     env_file: !override [.env.e2e]
-    volumes:
-      - ./webapp/frontend/e2e:/e2e:ro
     command: python /e2e/fakes/fake_ai.py
     ports:
       - "8097:9100"
@@ -207,12 +247,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-prod
+      target: e2e-fakes
     env_file: !override [.env.e2e]
     environment:
       E2E_IDENTITIES_PATH: /e2e/identities.json
-    volumes:
-      - ./webapp/frontend/e2e:/e2e:ro
     depends_on:
       backend:
         condition: service_healthy
@@ -225,29 +263,28 @@ services:
 
   # The suite. `baseURL` is http://frontend, resolved by Docker's DNS, so the
   # browser reaches the app exactly as the seed and the backend do.
+  #
+  # Built rather than pulled: `e2e-playwright` is the official image plus the
+  # spec tree and a completed `npm ci`, so there is no bind mount and no
+  # node_modules volume to arrange. `scripts/journeys.sh` copies the traces and
+  # the report *out* of the stopped container afterwards (`docker cp`, which is
+  # a stream from the daemon and needs no shared filesystem), which is how the
+  # CI artefact steps still find them.
   playwright:
     profiles: ["tools"]
-    image: mcr.microsoft.com/playwright:v1.63.0-noble
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-playwright
     working_dir: /app
     environment:
-      # The browsers are in the image at /ms-playwright; npm must not try to
-      # fetch its own copy into a container it cannot write to.
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       PLAYWRIGHT_BASE_URL: http://frontend
       E2E_OIDC_ORIGIN: http://oidc:9000
       E2E_FAKEBOT_ORIGIN: http://fakebot:8080
       E2E_FAKE_AI_ORIGIN: http://fake-ai:9100
       E2E_MAILPIT_ORIGIN: http://mailpit:8025
       CI: ${CI:-}
-      HOME: /tmp
-      npm_config_cache: /tmp/.npm
-    volumes:
-      - ./webapp/frontend:/app
-      # node_modules in a named volume, never on the host tree: the host has no
-      # node, the tree is bind mounted from Windows, and npm's symlinks under
-      # .bin do not survive that mount (see .dockerignore's header for the same
-      # problem biting `docker build`).
-      - qb_e2e_modules:/app/node_modules
+      QB_E2E_STRICT_A11Y: ${QB_E2E_STRICT_A11Y:-}
     depends_on:
       frontend:
         condition: service_healthy
@@ -269,4 +306,7 @@ services:
     restart: "no"
 
 volumes:
-  qb_e2e_modules:
+  # The base file's `./backups` bind mount, as a volume — nothing in a journey
+  # writes a backup, but `migrate` chowns the directory and the backup service
+  # would create it, and neither should touch the host.
+  backups:

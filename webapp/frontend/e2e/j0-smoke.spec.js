@@ -72,10 +72,11 @@ test.describe("J0 the harness works", () => {
 
     // ── The shell ────────────────────────────────────────────────────────────
 
-    // The bell is in the bar on every viewport. Its name grows ", N unread"
-    // when there is something; nothing has notified Dana here, and
-    // /api/me/notifications is a lane-1 endpoint that does not exist yet, so
-    // the bare name is the correct one to expect today.
+    // The bell is in the bar on every viewport. Its accessible name grows
+    // ", N unread" when there is something (`/api/me/notifications`, #655), and
+    // Playwright's `name` is a substring match, so this holds either way —
+    // deliberately, because whether the seeded fiction leaves Dana with unread
+    // notifications is J2's subject and not a fact J0 should be pinned to.
     await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
 
     // Two shapes, and which one is a fact about the viewport rather than about

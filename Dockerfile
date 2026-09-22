@@ -191,3 +191,73 @@ RUN chown -R botuser:botuser /app
 USER botuser
 
 CMD ["python", "-m", "questboard_bot.main"]
+
+
+# ── End-to-end journeys harness (#726) ────────────────────────────────────────
+#
+# Three stages that exist so the e2e stack can run with **no host bind mount at
+# all**. That is not tidiness, it is the only way the stack runs in CI: the
+# Forgejo runner executes the job inside a container using the *host's* Docker
+# daemon, so a `./webapp/...` path in a compose file names something that does
+# not exist on the host — and Docker helpfully creates an empty directory there
+# rather than failing. The first CI run of the `journeys` job died on exactly
+# that: postgres exited 126 because `/docker-entrypoint-initdb.d/init.sh` was an
+# empty *directory* where its entrypoint expected a script.
+#
+# The `synthetic-session` job already bakes its checkout into an image for the
+# same reason. These stages do it for the harness, so the effective compose
+# config contains no `type: bind` at all and there is nothing left to behave
+# differently on a different runner.
+#
+# `docker-compose.e2e.dev.yml` puts the bind mounts back for a local edit loop;
+# CI never loads it. See webapp/frontend/e2e/README.md.
+
+
+# The database, with its init script baked in rather than mounted.
+#
+# postgres:16-alpine is a THIRD place this repository pins the PostgreSQL major
+# — the others are the `db` service in docker-compose.yml and ARG PG_MAJOR
+# above. All three must move together, and
+# `tests/test_backup_client_version.py::test_the_image_and_the_compose_db_agree`
+# is what enforces it: a backend writing dumps its own server cannot restore is
+# #429, and a mismatch here would put that back in the one stack meant to catch
+# such things.
+FROM postgres:16-alpine AS e2e-db
+
+# `--chmod` so the mode does not depend on how the build context was checked
+# out. The entrypoint executes an executable `*.sh` and sources a
+# non-executable one; either works, but "it depends on your umask" is not a
+# property a test stack should have.
+COPY --chmod=0755 webapp/postgres/init.sh /docker-entrypoint-initdb.d/init.sh
+
+
+# The fakes and the seed: the backend image, which already carries fastapi,
+# uvicorn, authlib, httpx and redis, plus the e2e tree at /e2e.
+#
+# COPY runs as root even after backend-prod's `USER appuser`, and leaves the
+# files world-readable, which is all these need — nothing writes to /e2e.
+FROM backend-prod AS e2e-fakes
+
+COPY webapp/frontend/e2e/ /e2e/
+
+
+# The suite. Browsers come from the base image, so `npm ci` must not fetch its
+# own; the tag here and `@playwright/test` in package.json are one decision and
+# move together (webapp/frontend/e2e/README.md says so as well).
+FROM mcr.microsoft.com/playwright:v1.63.0-noble AS e2e-playwright
+
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
+WORKDIR /app
+
+COPY webapp/frontend/package.json webapp/frontend/package-lock.json ./
+
+# The stamp is what `e2e/run-suite.sh` reads to decide whether it needs to
+# install anything. Writing it here means the baked image starts the suite
+# immediately, while a bind-mounted dev run — where node_modules is an empty
+# volume and the stamp is therefore absent — still installs once and caches it.
+RUN npm_config_cache=/tmp/.npm npm ci --no-audit --no-fund \
+    && sha256sum package-lock.json | cut -d' ' -f1 > node_modules/.qb-e2e-lockfile \
+    && rm -rf /tmp/.npm
+
+COPY webapp/frontend/e2e/ ./e2e/
