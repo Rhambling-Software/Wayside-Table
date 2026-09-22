@@ -3,7 +3,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.1rem 0.55rem;
+  /* The row gap was 0.1rem, which was enough while the footer had two links
+     and never wrapped. Six doors (D15, amended by D63) wrap on a phone, and
+     then vertically adjacent links sat 1.6px apart: a 62.8x20.1px target with
+     23.4px of safe clickable space, 0.6px under WCAG 2.2's 2.5.8, which the
+     journeys' axe gate failed on /dashboard in all three phone runs. The link
+     rule below carries the target size; this carries the separation, and 4px
+     of it keeps the two rules from depending on each other's exact numbers. */
+  gap: 0.25rem 0.55rem;
   padding: var(--sp-4) var(--sp-7);
   border-top: 1px solid var(--rule);
   font-size: var(--step--1);
@@ -14,7 +21,14 @@
     padding: var(--sp-4);
   }
 }
+/* 24px tall, which is WCAG 2.2 2.5.8's minimum target, not 44px: `--touch` is
+   the rule for controls, and a footer of six 44px links would be a third of a
+   phone screen. The text does not move — `inline-flex` centres the same line
+   in a slightly taller box. */
 .foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: var(--ink-soft);
   text-decoration: underline;
   text-decoration-thickness: 1px;
