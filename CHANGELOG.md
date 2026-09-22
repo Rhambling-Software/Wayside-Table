@@ -12,6 +12,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] The v4.5.0 build plan** (#366): `docs/design/v4.5.0-build-plan.md` — the rollout
+  rule (page by page inside the new shell, no flags, main deployable after every PR, the dev
+  server as the staging), lane 0's technical design (the kit's tokens through Tailwind's
+  `@theme`, dark mode by `data-mode`, the component list and the rules as code, what happens
+  to each of today's 20 pages and 39 components, a `/design` page instead of Storybook), the
+  seven journeys as a Playwright suite run on desktop, phone and keyboard-only with an axe
+  scan, WCAG 2.2 AA as the standard, and one issue per lane (#726 to #737). The brief's lanes
+  table names the issues; #362 and #365 closed as done and superseded.
 - **[repo] Every lane has a coverage script, and the brief carries lane 9** (#361, #659):
   `coverage/lane1b.py`, `lane2c.py` and `lane5.py` written and run for the three lanes that
   never had one — 26 placements found counted without a still (7, 3 and 16) and drawn, mostly
