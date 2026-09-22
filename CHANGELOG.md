@@ -45,6 +45,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   base rule is `:where()`-wrapped now, so it carries no weight of its own and a
   component that names a link's colour wins wherever the stylesheets land. Found by
   looking at the built front door.
+- **[frontend] A full-page stop spoke in the wrong face** (#728): the line the app
+  says in the world's voice — *The gate stayed shut* — is the one heading in the
+  product that steps out of the display face on purpose, so that it is softer than
+  the furniture around it. The design system's port flattened it back to the display
+  face; it is the drawing's again. Lane 2 is the first lane to put a stop on a page
+  anybody reaches.
 
 **Added**
 

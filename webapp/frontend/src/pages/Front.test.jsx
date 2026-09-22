@@ -27,6 +27,7 @@ vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
 const AMBERWAKE = {
   server_name: "Amberwake",
   operator_name: "Dana",
+  blurb: "for a few groups of friends",
   contact_email: "dana@amberwake.example",
   contact_url: null,
   numbers: { campaigns_running: 2, sessions_played: 45, running_since: "2026-01-14" },
@@ -97,6 +98,21 @@ describe("the front door", () => {
     expect(gets).toHaveTextContent("Works on a phone");
   });
 
+  // A named region says where you are once you are in it; a heading is how
+  // somebody reading with a screen reader gets between them in the first
+  // place. The eyebrow is both (WCAG 1.3.1, 2.4.6).
+  it("gives every section a heading, not only a region", async () => {
+    renderFront();
+
+    for (const name of ["How a night runs", "What you get"]) {
+      expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
+    }
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "On this server" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "This server" })).toBeInTheDocument();
+  });
+
   it("offers the way in and the guides", () => {
     renderFront();
 
@@ -144,16 +160,58 @@ describe("the front door", () => {
 
     const who = await screen.findByRole("region", { name: "This server" });
     expect(who).toHaveTextContent("Amberwake is run by Dana, for a few groups of friends.");
+    expect(who).toHaveTextContent("Something to ask? Write to dana@amberwake.example.");
     expect(screen.getByRole("link", { name: "dana@amberwake.example" })).toHaveAttribute(
       "href",
       "mailto:dana@amberwake.example",
     );
   });
 
+  // "for a few groups of friends" is Dana's line about Amberwake, not a fact
+  // about anybody else's server: it comes from About this server, and a
+  // server that has not written one simply does not have that clause.
+  it("says nothing about a few groups of friends when nobody wrote it", async () => {
+    api.fetchPublicSite.mockResolvedValue({ ...AMBERWAKE, blurb: null });
+    renderFront();
+
+    const who = await screen.findByRole("region", { name: "This server" });
+    expect(who).toHaveTextContent("Amberwake is run by Dana. Something to ask?");
+    expect(who).not.toHaveTextContent("groups of friends");
+  });
+
+  it("still says who runs it when there is no way to write to them (IS-388)", async () => {
+    api.fetchPublicSite.mockResolvedValue({
+      ...AMBERWAKE,
+      contact_email: null,
+      contact_url: null,
+    });
+    renderFront();
+
+    const who = await screen.findByRole("region", { name: "This server" });
+    expect(who).toHaveTextContent("Amberwake is run by Dana, for a few groups of friends.");
+    expect(who).toHaveTextContent("Whoever runs it has not said how to reach them yet.");
+    expect(who).not.toHaveTextContent("Run privately");
+  });
+
+  it("writes to a contact page as readily as an address", async () => {
+    api.fetchPublicSite.mockResolvedValue({
+      ...AMBERWAKE,
+      contact_email: null,
+      contact_url: "https://amberwake.example/contact",
+    });
+    renderFront();
+
+    await screen.findByRole("region", { name: "This server" });
+    expect(
+      screen.getByRole("link", { name: "https://amberwake.example/contact" }),
+    ).toHaveAttribute("href", "https://amberwake.example/contact");
+  });
+
   it("says nobody has said how to reach them when nothing is set (IS-388)", async () => {
     api.fetchPublicSite.mockResolvedValue({
       server_name: null,
       operator_name: null,
+      blurb: null,
       contact_email: null,
       contact_url: null,
       numbers: null,

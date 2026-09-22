@@ -63,6 +63,23 @@
   margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--step-0);
 }
+/* A section's eyebrow is its heading.
+ *
+ * The drawing writes it as a small-caps `<span class="label">`, but it is
+ * what names the block under it, and a page whose only heading is its own
+ * title cannot be read by jumping between sections — a named region does not
+ * do that job. So it is an `h2` wearing the label, which needs saying at more
+ * specificity than the two rules above, and `display: inline` so that it
+ * keeps the span's box exactly: an inline eyebrow sits on a line struck by
+ * the section's own type, and a block one would pull everything under it up
+ * by the difference. The role comes from the tag, not the display. */
+.qb .pub h2.label {
+  display: inline;
+  font: var(--label-weight) var(--step--1) / 1.2 var(--sans);
+  /* The `font` shorthand resets the style the label sets. */
+  font-style: var(--label-style);
+  margin: 0;
+}
 .qb .pub p {
   margin: 0;
 }
@@ -123,9 +140,20 @@
   padding: var(--sp-3) 0 0;
 }
 
-/* A full-page stop (D65) inside the card, for the same reason: `Stop` pads
-   itself because it is usually the whole window, and here the card is. */
+/* A full-page stop (D65) inside the card, for the same reason as the footer:
+   `Stop` gives itself a measure, room and centring because it is usually the
+   whole window, and in here the card is all three. The drawing's `.stop` is a
+   grid and nothing else (lane1c.html 180).
+ *
+ * `margin` matters as much as the other two, and not obviously: a grid item
+ * with an auto margin does not stretch — the margins eat the free space and
+ * the item shrinks to fit its content. With a long message that clamps to the
+ * track and looks fine, which is how it got this far; with a short one
+ * ("The sign-in provider said: access_denied.") the whole stop shrank to the
+ * width of that sentence and sat centred, indented from the wordmark above
+ * it. Found by looking at the built page with a short message. */
 .pub .stop {
   padding: 0;
   max-width: none;
+  margin: 0;
 }

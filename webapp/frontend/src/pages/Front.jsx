@@ -116,7 +116,7 @@ function OnThisServer({ numbers }) {
 
   return (
     <section aria-label="On this server">
-      <span className="label">On this server</span>
+      <h2 className="label">On this server</h2>
       {running === 0 && played === 0 ? (
         <p className="pub__small">The first campaign has not started yet.</p>
       ) : (
@@ -144,11 +144,19 @@ function OnThisServer({ numbers }) {
 /**
  * Who runs this server, and how to reach them (IS-388).
  *
- * The drawing gives two shapes and no third: the server named, who runs it,
- * and a way to write to them — or the line for a server that has not said.
- * Anything short of all three of the first falls back to the second rather
- * than inventing a sentence the owner has not read; About this server (lane
- * 7) is where the gap is filled in.
+ * Three clauses, each drawn only when the server has actually said the thing
+ * it is about — who runs it, how to write to them, and that Quest Board is
+ * free software. The drawing shows the two ends of that (Amberwake, run by
+ * Dana, with an address; and a server that has said nothing at all) because a
+ * still shows ends; the states between are ordinary and the page composes
+ * them.
+ *
+ * Nothing here is invented. Every clause is either the drawing's own words or
+ * a field from `GET /public/site` — including the **blurb**, "for a few
+ * groups of friends", which is the administrator's one line about their own
+ * server (ADMIN-15) and not a fact about anybody else's. The one bridge is
+ * the subject of the first sentence when the server has a person but no name:
+ * it borrows this section's own heading, which is the drawing's.
  */
 function ThisServer({ site }) {
   const reach = site?.contact_email
@@ -156,28 +164,31 @@ function ThisServer({ site }) {
     : site?.contact_url
       ? { href: site.contact_url, label: site.contact_url }
       : null;
-  const named = site?.server_name && site?.operator_name && reach;
-  const free = (
+
+  const who = site?.operator_name ? (
     <>
-      {" "}
-      Quest Board itself is <a href={PROJECT_URL}>free software</a>.
+      <b>{site.server_name || "This server"}</b> is run by {site.operator_name}
+      {site.blurb ? `, ${site.blurb}` : ""}.
     </>
+  ) : (
+    // The drawing's line for a server that has not said who runs it.
+    "Run privately."
   );
 
   return (
     <section aria-label="This server">
-      <span className="label">This server</span>
-      {named ? (
-        <p>
-          <b>{site.server_name}</b> is run by {site.operator_name}, for a few groups of friends.
-          Something to ask? Write to <a href={reach.href}>{reach.label}</a>.{free}
-        </p>
-      ) : (
-        <p>
-          Run privately. Whoever runs it has not said how to reach them yet.
-          {free}
-        </p>
-      )}
+      <h2 className="label">This server</h2>
+      <p>
+        {who}{" "}
+        {reach ? (
+          <>
+            Something to ask? Write to <a href={reach.href}>{reach.label}</a>.
+          </>
+        ) : (
+          "Whoever runs it has not said how to reach them yet."
+        )}{" "}
+        Quest Board itself is <a href={PROJECT_URL}>free software</a>.
+      </p>
     </section>
   );
 }
@@ -228,7 +239,7 @@ export default function Front() {
       </div>
 
       <section aria-label="How a night runs">
-        <span className="label">How a night runs</span>
+        <h2 className="label">How a night runs</h2>
         <div className="steps">
           {STEPS.map(([name, what]) => (
             <div className="step" key={name}>
@@ -240,7 +251,7 @@ export default function Front() {
       </section>
 
       <section aria-label="What you get">
-        <span className="label">What you get</span>
+        <h2 className="label">What you get</h2>
         <ul className="gets">
           {GETS.map(([icon, title, what]) => (
             <li key={title}>
