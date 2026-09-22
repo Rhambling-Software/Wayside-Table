@@ -146,12 +146,29 @@ function HowLong({ policies }) {
           </li>
         ))}
       </ul>
-      {/* The drawing says "A GM can keep less than this. Nobody can keep
-          more." The second half is not true of the code: a campaign's own
-          retention override is not clamped against the instance default, so a
-          GM can set a longer window as well as a shorter one. On the one page
-          whose purpose is not to drift from what the server does, a reassuring
-          sentence that is false is the worst thing it could carry. */}
+      {/* **This paragraph is temporary, and the drawing's is the one that
+          belongs here.** It says "A GM can keep less than this. Nobody can
+          keep more." — which is the intended guarantee and is not true of the
+          code today: a campaign's retention override is bounded below by
+          `max(1, …)` and not at all above, so `get_effective_retention` lets a
+          GM set a *longer* window than the instance as easily as a shorter
+          one. The instance setting is a default in name and nothing in
+          practice.
+
+          That gap is already decided rather than merely known. **D24**
+          (`docs/design/redesign-surfaces/CATALOGUE.md`, the D24 row) makes
+          instance retention **two** numbers — a default every campaign starts
+          from, and an absolute cap no campaign may pass — with a campaign free
+          anywhere between them: `IS-311` on ADMIN-5/ADMIN-6, build lane 9
+          (#735), and `IS-312` on CAMP-13, build lane 3 (#729).
+
+          Until both land, printing the guarantee would put a promise this
+          server does not enforce on the one page whose whole purpose is not to
+          drift from what the server does — and on the page about audio of real
+          people, which is the worst place in the product to be reassuring and
+          wrong. So this says what is true instead. **When the cap exists, put
+          the drawing's sentence back**; nothing else on this page changes with
+          it. */}
       <p className="pub__small">
         A campaign’s GM can set a different span for their own campaign. This is what this
         server does otherwise.
