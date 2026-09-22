@@ -1,0 +1,59 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Modal } from "./index.jsx";
+
+describe("Modal", () => {
+  it("is a dialog labelled by its title, shown when open", () => {
+    render(
+      <Modal open title="Show it?" onClose={() => {}}>
+        <p>Body</p>
+      </Modal>,
+    );
+    const d = screen.getByRole("dialog", { name: "Show it?" });
+    expect(d).toHaveAttribute("open");
+  });
+
+  it("confirm tier: states the consequence and offers Cancel and the action", async () => {
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <Modal
+        open
+        tier="confirm"
+        title="Remove a slot"
+        consequence="One campaign becomes read-only."
+        confirmLabel="Remove the slot"
+        onConfirm={onConfirm}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByText("One campaign becomes read-only.")).toHaveClass("modal__danger");
+    await userEvent.click(screen.getByRole("button", { name: "Remove the slot" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("typed tier: the action waits, saying why, until the name is typed", async () => {
+    const onConfirm = vi.fn();
+    render(
+      <Modal open tier="typed" typedName="Dana" title="Delete your account" confirmLabel="Delete" onConfirm={onConfirm} onClose={() => {}} />,
+    );
+    const btn = screen.getByRole("button", { name: "Delete" });
+    expect(btn).toHaveAttribute("aria-disabled", "true");
+    expect(btn).toHaveAccessibleDescription("Type “Dana” to continue.");
+    await userEvent.click(btn);
+    expect(onConfirm).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByRole("textbox"), "Dana");
+    expect(screen.getByRole("button", { name: "Delete" })).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on Escape through onClose", async () => {
+    const onClose = vi.fn();
+    render(<Modal open title="Ask" onClose={onClose} />);
+    screen.getByRole("dialog").dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

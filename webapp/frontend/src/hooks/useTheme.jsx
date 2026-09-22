@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { applyMode, resolveMode } from "../ui/theme.js";
 
 const ThemeContext = createContext(null);
 
@@ -13,20 +14,7 @@ const ThemeContext = createContext(null);
  * Mirrored by the inline pre-paint script in index.html; keep the two in sync.
  */
 function resolveInitialTheme() {
-  try {
-    const stored = localStorage.getItem("qb_theme");
-    if (stored === "dark" || stored === "light") return stored;
-  } catch {
-    // localStorage can throw in private browsing — fall through to the OS.
-  }
-  // matchMedia is absent in some test environments; default to dark, matching
-  // the app's historical look.
-  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-    return window.matchMedia("(prefers-color-scheme: light)").matches
-      ? "light"
-      : "dark";
-  }
-  return "dark";
+  return resolveMode();
 }
 
 /**
@@ -36,13 +24,10 @@ function resolveInitialTheme() {
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(resolveInitialTheme);
 
+  // Both the `data-mode` attribute the design system reads and the `dark`
+  // class the not-yet-rebuilt pages read (src/ui/theme.js).
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "dark") {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
+    applyMode(theme);
   }, [theme]);
 
   // Only an explicit toggle writes the override. This effect used to persist

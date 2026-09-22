@@ -1,0 +1,162 @@
+/*
+ * Base type and the small shared classes, from the kit (kit.css "Base" and
+ * looks.css). Scoped to `.qb`, the class the new shell and the /design page
+ * put on their root, so the pages not yet rebuilt keep their own look until
+ * their lane replaces them (build plan §2). When the last old page goes, the
+ * scope goes with it.
+ */
+
+.qb {
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--step-0) / 1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+.qb h1,
+.qb h2,
+.qb h3,
+.qb h4 {
+  font-family: var(--display);
+  font-weight: 600;
+  line-height: 1.2;
+  text-wrap: balance;
+  margin: 0;
+}
+.qb h1 {
+  font-size: var(--step-4);
+  letter-spacing: -0.01em;
+}
+.qb h2 {
+  font-size: var(--step-3);
+}
+.qb h3 {
+  font-size: var(--step-2);
+}
+.qb h4 {
+  font-size: var(--step-1);
+}
+.qb p {
+  margin: 0 0 var(--sp-4);
+}
+.qb a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+.qb :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.qb img {
+  max-width: 100%;
+}
+
+.qb .prose {
+  font-family: var(--prose);
+  font-size: var(--step-1);
+  line-height: 1.65;
+  max-width: 64ch;
+}
+.qb .prose p {
+  margin-bottom: var(--sp-4);
+}
+
+/* Small caps label used for section eyebrows and field names. */
+.label {
+  font: var(--label-weight) var(--step--1) / 1.2 var(--sans);
+  font-style: var(--label-style);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.muted {
+  color: var(--ink-soft);
+}
+.faint {
+  color: var(--ink-faint);
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Layout helpers the kit's components lean on. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.stack-2 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.row-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.spread {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.grow {
+  flex: 1;
+}
+
+/* A link that is a button: an action inside a sentence. */
+.linkish {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.linkish:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* The spinner: a busy line's dot, and a busy button's. */
+.spin {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  vertical-align: -1px;
+  border: 2px solid var(--warn);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: qb-spin 900ms linear infinite;
+}
+@keyframes qb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 3s;
+  }
+}
+
+/* Screen-reader only. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

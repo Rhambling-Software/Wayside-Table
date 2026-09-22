@@ -1,0 +1,12 @@
+/* The kit's .save line, as the busy state. */
+.busy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.busy__meta {
+  color: var(--ink-faint);
+}

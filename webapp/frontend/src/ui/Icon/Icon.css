@@ -1,0 +1,28 @@
+/* Icons: one geometry (paths.js), rendered by the tokens. From looks.css. */
+.qi {
+  /* Tailwind's preflight makes every svg a block; an icon sits in a line. */
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  vertical-align: -0.2em;
+  overflow: visible;
+}
+.qi--lg {
+  width: 1.5em;
+  height: 1.5em;
+}
+.qi .qi-p {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--i-stroke);
+  stroke-linecap: var(--i-cap);
+  stroke-linejoin: var(--i-join);
+}
+.qi .qi-s {
+  fill: currentColor;
+  fill-opacity: var(--i-s-fill);
+  stroke: currentColor;
+  stroke-width: var(--i-s-stroke);
+  stroke-linejoin: var(--i-join);
+}

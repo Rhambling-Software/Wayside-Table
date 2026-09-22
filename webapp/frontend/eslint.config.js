@@ -36,6 +36,7 @@
 import js from "@eslint/js";
 import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
+import jsxA11y from "eslint-plugin-jsx-a11y";
 
 // The `globals` package has no vitest entry; these are the globals our suite
 // relies on.
@@ -66,6 +67,24 @@ export default [
       ...reactHooks.configs["recommended-latest"].rules,
       "react-hooks/exhaustive-deps": "warn",
     },
+  },
+  {
+    // Accessibility (#367, WCAG 2.2 AA): the design system and what is built on
+    // it are held to jsx-a11y's recommended set at "error". The pages not yet
+    // rebuilt get the same rules at "warn", so a lane that replaces one starts
+    // from a list rather than a surprise; the warnings go with the pages.
+    files: ["src/**/*.{js,jsx}"],
+    plugins: { "jsx-a11y": jsxA11y },
+    rules: Object.fromEntries(
+      Object.entries(jsxA11y.flatConfigs.recommended.rules).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? ["warn", ...v.slice(1)] : "warn",
+      ]),
+    ),
+  },
+  {
+    files: ["src/ui/**/*.{js,jsx}", "src/pages/DesignReference.jsx"],
+    rules: jsxA11y.flatConfigs.recommended.rules,
   },
   {
     // Tests run under vitest on Node, so they also get Node globals on top of

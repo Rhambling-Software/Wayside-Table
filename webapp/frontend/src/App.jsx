@@ -54,6 +54,9 @@ const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
 const SessionShelf = lazy(() => import("./pages/SessionShelf.jsx"));
 const SessionTable = lazy(() => import("./pages/SessionTable.jsx"));
+// The design system's reference page (build plan §3.5): every component in
+// every state. Dev build only; the route is not mounted in production.
+const DesignReference = import.meta.env.DEV ? lazy(() => import("./pages/DesignReference.jsx")) : null;
 
 function LegacyWikiRedirect() {
   const { id } = useParams();
@@ -192,6 +195,8 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticle />} />
       <Route path="/admin" element={<Admin />} />
     </Route>
+
+    {DesignReference && <Route path="/design" element={<DesignReference />} />}
 
     {/* Catch-all: send authenticated users to dashboard, others to login */}
     <Route path="*" element={<Navigate to="/dashboard" replace />} />

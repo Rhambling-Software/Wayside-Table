@@ -12,6 +12,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The design system's foundation** (#364, lane 0 of the v4.5.0 build):
+  `src/ui/` with Lapis Table's tokens (light and dark, read by Tailwind through
+  `@theme inline`), dark mode by `data-mode` on `<html>` (the old `dark` class kept in
+  step until the last old page goes), self-hosted Figtree, Unbounded and Alegreya, the
+  sixty-seven icons as one `Icon` component generated from the prototype's set, and the
+  first components with every state and a test: `Button` (busy; a disabled control says
+  why), `Banner`, `Stop` (D65), `Busy`, `Modal` (D12's tiers on `<dialog>`),
+  `SectionBoundary`, `Target` (D36), `useAsync`, `useLeaveGuard` (D22). `/design`, in the
+  dev build only, renders every component in every state in both themes and Table mode,
+  and its test fails if any state throws. `eslint-plugin-jsx-a11y` runs at error on the
+  library and at warn on the pages not yet rebuilt (WCAG 2.2 AA, #367). Nothing in the
+  app uses the library yet.
 - **[repo] The v4.5.0 build plan** (#366): `docs/design/v4.5.0-build-plan.md` — the rollout
   rule (page by page inside the new shell, no flags, main deployable after every PR, the dev
   server as the staging), lane 0's technical design (the kit's tokens through Tailwind's
