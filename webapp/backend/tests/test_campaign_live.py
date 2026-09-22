@@ -7,6 +7,7 @@ makes the endpoint cheap enough to poll — so every test here patches the cache
 rather than a transport.
 """
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -22,13 +23,32 @@ def _url(campaign: Campaign) -> str:
     return f"/api/campaigns/{campaign.id}/live"
 
 
-def _cache(payload, age):
-    """Patch the cached bot status this endpoint is allowed to read."""
+@contextmanager
+def _cache(payload, age, *, memo=None, memo_seen_seconds_ago=0.0):
+    """Patch both of the things ``/live`` is allowed to read.
 
-    async def _fake(_guild_id):
+    ``payload``/``age`` are the bot's own status key; ``memo`` is the backend's
+    longer-lived note of the last active payload, which is only consulted when
+    the first is gone entirely.
+    """
+
+    async def _fake_live(_guild_id):
         return payload, age
 
-    return patch("app.services.bot_pubsub.get_cached_recording_status_with_age", _fake)
+    async def _fake_memo(_guild_id):
+        if memo is None:
+            return None, None
+        return memo, datetime.now(timezone.utc) - timedelta(
+            seconds=memo_seen_seconds_ago
+        )
+
+    with (
+        patch(
+            "app.services.bot_pubsub.get_cached_recording_status_with_age", _fake_live
+        ),
+        patch("app.services.bot_pubsub.get_last_active_recording", _fake_memo),
+    ):
+        yield
 
 
 async def _in_progress(db: AsyncSession, campaign: Campaign, gm: User) -> Session:
@@ -156,6 +176,87 @@ async def test_an_empty_cache_is_none(
     campaign.guild_id = "424242"
     await db.flush()
     with _cache(None, None):
+        body = (await gm_client.get(_url(campaign))).json()
+    assert body["recording"]["state"] == "none"
+
+
+# ── The memo: a bot that died mid-recording (IS-001) ──────────────────────────
+
+
+async def test_a_bot_that_went_quiet_mid_recording_reads_as_stale(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+):
+    """The case the memo exists for.
+
+    The bot's own key lives fifteen seconds. A bot that dies mid-recording
+    stops republishing and the key is gone — which, without the memo, is
+    indistinguishable from a clean stop, and the bar would say nothing is being
+    recorded over a session nobody is capturing.
+    """
+    campaign.guild_id = "424242"
+    await db.flush()
+    with _cache(
+        None,
+        None,
+        memo={"active": True, "elapsed_seconds": 1800},
+        memo_seen_seconds_ago=120.0,
+    ):
+        body = (await gm_client.get(_url(campaign))).json()
+
+    assert body["recording"]["state"] == "stale"
+    heard = datetime.fromisoformat(body["recording"]["last_heard_at"])
+    started = datetime.fromisoformat(body["recording"]["since"])
+    assert 110 <= (datetime.now(timezone.utc) - heard).total_seconds() <= 130
+    assert 1790 <= (heard - started).total_seconds() <= 1810
+
+
+async def test_a_memo_older_than_its_window_is_none_again(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+):
+    """It is a memo, not a claim for ever: ten minutes on, we no longer know."""
+    campaign.guild_id = "424242"
+    await db.flush()
+    with _cache(
+        None,
+        None,
+        memo={"active": True, "elapsed_seconds": 1800},
+        memo_seen_seconds_ago=601.0,
+    ):
+        body = (await gm_client.get(_url(campaign))).json()
+    assert body["recording"]["state"] == "none"
+
+
+async def test_a_live_status_wins_over_the_memo(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+):
+    campaign.guild_id = "424242"
+    await db.flush()
+    with _cache(
+        {"active": True, "elapsed_seconds": 60},
+        2.0,
+        memo={"active": True, "elapsed_seconds": 1800},
+        memo_seen_seconds_ago=400.0,
+    ):
+        body = (await gm_client.get(_url(campaign))).json()
+    assert body["recording"]["state"] == "recording"
+
+
+async def test_a_bot_that_said_it_stopped_is_none_whatever_the_memo_says(
+    db: AsyncSession, gm_client: AsyncClient, campaign: Campaign
+):
+    """An explicit "not recording" ends the question — the memo is not consulted.
+
+    In production the memo is deleted the moment that payload is read, so this
+    is belt and braces for the moment between the two.
+    """
+    campaign.guild_id = "424242"
+    await db.flush()
+    with _cache(
+        {"active": False},
+        1.0,
+        memo={"active": True, "elapsed_seconds": 1800},
+        memo_seen_seconds_ago=30.0,
+    ):
         body = (await gm_client.get(_url(campaign))).json()
     assert body["recording"]["state"] == "none"
 

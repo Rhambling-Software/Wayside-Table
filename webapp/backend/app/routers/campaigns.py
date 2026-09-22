@@ -2497,6 +2497,76 @@ async def get_next_session(
 LIVE_STALE_AFTER_SECONDS = 90
 
 
+def _since(last_heard: datetime, payload: dict) -> datetime | None:
+    """When the recording started, from how long it had been running."""
+    elapsed = payload.get("elapsed_seconds")
+    if not isinstance(elapsed, (int, float)):
+        return None
+    return last_heard - timedelta(seconds=int(elapsed))
+
+
+async def _live_recording(guild_id: str) -> CampaignLiveRecording:
+    """Whether this guild is recording, as far as the backend has heard (SH-6).
+
+    Two sources, in this order:
+
+    1. **The bot's own status key**, which lives 15 seconds and is republished
+       every two. Present and active means it is recording — or, if the payload
+       is somehow older than 90 seconds, that it has gone quiet with the key
+       still alive. Present and *inactive* means it said it had stopped, which
+       is the end of the question.
+    2. **The backend's memo** (``bot:recording:last_active``), when the key is
+       gone entirely. A bot that dies mid-recording stops republishing, its key
+       expires fifteen seconds later, and without the memo the live bar would
+       say "not being recorded" — the one answer IS-001 forbids when we do not
+       know. The memo says we saw a recording within the last ten minutes and
+       never saw it end, which is exactly ``stale``.
+
+    The memo is deleted the moment an inactive payload is seen, so a clean stop
+    does not read as a crash. See ``bot_pubsub.remember_recording_status`` for
+    the residual gap and why it errs the way it does.
+    """
+    from app.services.bot_pubsub import (
+        RECORDING_LAST_ACTIVE_TTL_SECONDS,
+        get_cached_recording_status_with_age,
+        get_last_active_recording,
+    )
+
+    now = datetime.now(timezone.utc)
+    try:
+        cached, age = await get_cached_recording_status_with_age(guild_id)
+    except Exception:
+        # Redis being unreachable is not a reason to fail the page; "we do not
+        # know" and "it is not recording" look the same to a reader.
+        return CampaignLiveRecording(state="none")
+
+    if cached is not None:
+        if not cached.get("active"):
+            return CampaignLiveRecording(state="none")
+        last_heard = now - timedelta(seconds=age or 0.0)
+        return CampaignLiveRecording(
+            state="recording" if (age or 0.0) <= LIVE_STALE_AFTER_SECONDS else "stale",
+            since=_since(last_heard, cached),
+            last_heard_at=last_heard,
+        )
+
+    try:
+        payload, seen_at = await get_last_active_recording(guild_id)
+    except Exception:
+        return CampaignLiveRecording(state="none")
+    if payload is None or seen_at is None:
+        return CampaignLiveRecording(state="none")
+    if (now - seen_at).total_seconds() > RECORDING_LAST_ACTIVE_TTL_SECONDS:
+        # Belt and braces: the key expires on its own, so this only catches a
+        # memo whose TTL was raised under a running process.
+        return CampaignLiveRecording(state="none")
+    return CampaignLiveRecording(
+        state="stale",
+        since=_since(seen_at, payload),
+        last_heard_at=seen_at,
+    )
+
+
 @router.get("/{campaign_id}/live", response_model=CampaignLiveResponse)
 async def get_campaign_live(
     campaign_id: uuid.UUID,
@@ -2519,17 +2589,15 @@ async def get_campaign_live(
 
     * ``recording`` — the bot said it was recording, within the last 90
       seconds.
-    * ``stale`` — it said so, but longer ago than that.
-    * ``none`` — it is not recording, or has not said anything.
+    * ``stale`` — it said so, but not recently enough to believe, or it stopped
+      saying anything at all while a recording was running.
+    * ``none`` — it said it is not recording, or nothing is known.
 
-    A caveat worth knowing: the bot caches its status with a 15-second TTL
-    (``bot_pubsub.RECORDING_STATUS_TTL_SECONDS``) and republishes every two
-    seconds, so a payload old enough to be ``stale`` has usually expired and
-    reads as ``none`` instead. The 90-second rule is implemented as specified
-    rather than tuned to that TTL, so lengthening the TTL is all it would take
-    to make the middle state appear; guessing at staleness from "a session is
-    in progress and the bot is quiet" was the alternative, and it would call
-    every in-person session with a Discord guild a lost recording.
+    ``stale`` is the state that matters, and it is the reason for the memo in
+    ``bot_pubsub``: the bot's own status key lives 15 seconds, so a bot that
+    dies mid-recording would otherwise be indistinguishable from one that
+    stopped cleanly, and the bar would say "not being recorded" over a session
+    nobody is capturing. See ``_live_recording``.
     """
     session = await db.scalar(
         sel(Session)
@@ -2560,29 +2628,7 @@ async def get_campaign_live(
     campaign = await db.get(Campaign, campaign_id)
     recording = CampaignLiveRecording(state="none")
     if campaign is not None and campaign.guild_id:
-        from app.services.bot_pubsub import get_cached_recording_status_with_age
-
-        try:
-            cached, age = await get_cached_recording_status_with_age(campaign.guild_id)
-        except Exception:
-            # Redis being unreachable is not a reason to fail the page; "we do
-            # not know" and "it is not recording" look the same to a reader.
-            cached, age = None, None
-        if cached and cached.get("active"):
-            now = datetime.now(timezone.utc)
-            last_heard = now - timedelta(seconds=age or 0.0)
-            elapsed = cached.get("elapsed_seconds")
-            recording = CampaignLiveRecording(
-                state="recording"
-                if (age or 0.0) <= LIVE_STALE_AFTER_SECONDS
-                else "stale",
-                since=(
-                    last_heard - timedelta(seconds=int(elapsed))
-                    if isinstance(elapsed, (int, float))
-                    else None
-                ),
-                last_heard_at=last_heard,
-            )
+        recording = await _live_recording(campaign.guild_id)
     return CampaignLiveResponse(session=live_session, recording=recording)
 
 

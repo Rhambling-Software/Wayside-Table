@@ -25,6 +25,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from datetime import datetime, timezone
 
 import redis
 
@@ -34,6 +35,12 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 RECORDING_STATUS_TTL_SECONDS = 15
+
+#: How long the backend's own memo of the last active recording outlives the
+#: bot's status key. Long enough that a GM who opens the app a few minutes after
+#: the bot died is still told the recording went quiet; short enough that a
+#: guild nobody has touched since lunchtime is not still claiming one.
+RECORDING_LAST_ACTIVE_TTL_SECONDS = 600
 
 # Durable bot-event stream + consumer group (bot side must match these names).
 BOT_EVENTS_STREAM = "qb:bot:events"
@@ -81,6 +88,20 @@ def recording_channel(guild_id: str) -> str:
 
 def recording_status_key(guild_id: str) -> str:
     return f"qb:recording:{guild_id}:status"
+
+
+def recording_last_active_key(guild_id: str) -> str:
+    """The backend's own memo of the last *active* status it saw (#727, SH-6).
+
+    The bot's status key lives for 15 seconds and is republished every two, so
+    a bot that dies mid-recording leaves nothing behind after fifteen seconds
+    and the live bar would say "not being recorded" — which is the one thing
+    IS-001 says it must never say when it does not know. This key is written by
+    the backend, is not part of the bot contract, and outlives the bot's own by
+    ten minutes so that "we heard a recording recently and have not heard the
+    end of it" is a state the endpoint can actually report.
+    """
+    return f"qb:bot:recording:last_active:{guild_id}"
 
 
 def stamp_event_id(payload: dict) -> str:
@@ -235,6 +256,83 @@ async def detect_unread_trim() -> int | None:
     return int(lag) if isinstance(lag, int) and lag > 0 else 1
 
 
+async def remember_recording_status(guild_id: str, payload: dict | None) -> None:
+    """Keep (or clear) the backend's memo of the last active recording.
+
+    Called from every path where the backend *sees* a status payload, which is
+    the only way it can learn anything: the bot writes its key and republishes
+    every two seconds, and it does not write this one.
+
+    * An **active** payload refreshes the memo. Ten minutes later it is gone by
+      itself, so a guild nobody has looked at since lunchtime never claims to
+      still be recording.
+    * An **inactive** payload deletes it. A bot that says "I have stopped" has
+      stopped; leaving the memo would make a clean stop read as a recording
+      that went quiet.
+    * **Nothing at all** leaves it alone, because absence is not evidence of a
+      stop — that is the whole case this memo exists for.
+
+    The residual gap, worth knowing: if the bot publishes its stop while nobody
+    is polling, the inactive payload expires unseen and the memo survives its
+    ten minutes, so a clean stop can read as ``stale`` for a few minutes. That
+    is the safe direction of the two — IS-001 is that a recording nobody can
+    account for must not read as "not being recorded".
+
+    Never raises. A Redis hiccup here must not fail the read it rode in on.
+    """
+    if payload is None:
+        return
+    client = redis_pool.client()
+    key = recording_last_active_key(guild_id)
+    try:
+        if payload.get("active"):
+            await client.set(
+                key,
+                json.dumps(
+                    {
+                        "payload": payload,
+                        "seen_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                ),
+                ex=RECORDING_LAST_ACTIVE_TTL_SECONDS,
+            )
+        else:
+            await client.delete(key)
+    except Exception as exc:  # pragma: no cover — Redis unavailable
+        logger.debug(
+            "Could not update the recording memo for guild %s: %s", guild_id, exc
+        )
+
+
+async def get_last_active_recording(
+    guild_id: str,
+) -> tuple[dict | None, datetime | None]:
+    """The last active status the backend saw, and when it saw it.
+
+    ``(None, None)`` when there is no memo — which, ten minutes after the fact,
+    is also how "it ended and nobody is watching" looks.
+    """
+    client = redis_pool.client()
+    try:
+        raw = await client.get(recording_last_active_key(guild_id))
+    except Exception as exc:  # pragma: no cover — Redis unavailable
+        logger.debug(
+            "Could not read the recording memo for guild %s: %s", guild_id, exc
+        )
+        return None, None
+    if not raw:
+        return None, None
+    try:
+        memo = json.loads(raw)
+        seen_at = datetime.fromisoformat(memo["seen_at"])
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        logger.warning("Ignoring a malformed recording memo for guild %s.", guild_id)
+        return None, None
+    if seen_at.tzinfo is None:
+        seen_at = seen_at.replace(tzinfo=timezone.utc)
+    return memo.get("payload"), seen_at
+
+
 async def get_cached_recording_status(guild_id: str) -> dict | None:
     """Return the latest bot-published recording status for a guild, if fresh."""
     client = redis_pool.client()
@@ -242,12 +340,14 @@ async def get_cached_recording_status(guild_id: str) -> dict | None:
     if not raw:
         return None
     try:
-        return json.loads(raw)
+        payload = json.loads(raw)
     except json.JSONDecodeError:
         logger.warning(
             "Ignoring malformed cached recording status for guild %s.", guild_id
         )
         return None
+    await remember_recording_status(guild_id, payload)
+    return payload
 
 
 async def get_cached_recording_status_with_age(
@@ -263,6 +363,9 @@ async def get_cached_recording_status_with_age(
     Age is ``None`` when there is nothing cached, and is clamped at zero — a
     key whose TTL was somehow raised should read as "just now" rather than
     negative.
+
+    Also refreshes the backend's own memo of the last active recording, which
+    is what lets ``/live`` still say something once this key has expired.
     """
     client = redis_pool.client()
     key = recording_status_key(guild_id)
@@ -279,6 +382,7 @@ async def get_cached_recording_status_with_age(
             "Ignoring malformed cached recording status for guild %s.", guild_id
         )
         return None, None
+    await remember_recording_status(guild_id, payload)
     if not isinstance(pttl, int) or pttl < 0:
         # No TTL on the key (or Redis could not say): treat it as just written
         # rather than inventing an age the caller would act on.
@@ -288,7 +392,14 @@ async def get_cached_recording_status_with_age(
 
 
 async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
-    """Yield live recording-status payloads published for a guild."""
+    """Yield live recording-status payloads published for a guild.
+
+    Every payload also updates the memo. A GM watching the recording dashboard
+    is the case this covers: the SSE stream is open for the whole session, so
+    the memo stays warm even when nobody is polling ``/live``, and the *stop*
+    is seen the moment it is published rather than being missed and leaving a
+    clean stop reading as ``stale``.
+    """
     redis_client = redis_pool.client()
     pubsub = redis_client.pubsub()
     try:
@@ -302,12 +413,15 @@ async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
                 await asyncio.sleep(0.1)
                 continue
             try:
-                yield json.loads(message.get("data") or "{}")
+                payload = json.loads(message.get("data") or "{}")
             except json.JSONDecodeError:
                 logger.warning(
                     "Ignoring malformed recording status payload for guild %s.",
                     guild_id,
                 )
+                continue
+            await remember_recording_status(guild_id, payload)
+            yield payload
     finally:
         # Closing the pubsub returns its dedicated connection to the shared pool;
         # the client itself is pool-backed so it must not be aclose()-d here.

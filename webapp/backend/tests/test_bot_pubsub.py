@@ -7,15 +7,23 @@ is documented as a manual procedure in the PR notes.
 """
 
 import json
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.config import settings
 from app.services.bot_pubsub import (
     BOT_EVENTS_MAXLEN,
     BOT_EVENTS_STREAM,
+    RECORDING_LAST_ACTIVE_TTL_SECONDS,
+    RECORDING_STATUS_TTL_SECONDS,
     campaign_url_for,
+    get_cached_recording_status,
+    get_last_active_recording,
     publish_bot_event,
     publish_bot_event_async,
+    recording_last_active_key,
+    recording_status_key,
+    remember_recording_status,
     session_url_extra,
     session_url_for,
     stamp_event_id,
@@ -163,3 +171,103 @@ def test_an_enqueued_notification_omits_the_link_when_app_url_is_unset():
 
     data = json.loads(client.xadd.call_args.args[1]["data"])
     assert "session_url" not in data["extra"]
+
+
+# ── The backend's memo of the last active recording (SH-6, IS-001) ────────────
+#
+# The bot's status key lives fifteen seconds. Everything here is about the
+# sixteenth second, when a bot that died and a bot that stopped cleanly look
+# exactly alike unless the backend wrote something down.
+
+
+class _FakeRedis:
+    """Just the three commands the memo uses, in process."""
+
+    def __init__(self, values: dict | None = None) -> None:
+        self.values: dict[str, str] = dict(values or {})
+        self.ttls: dict[str, int] = {}
+        self.deleted: list[str] = []
+
+    async def set(self, key, value, ex=None):
+        self.values[key] = value
+        if ex is not None:
+            self.ttls[key] = ex
+
+    async def get(self, key):
+        return self.values.get(key)
+
+    async def delete(self, key):
+        self.deleted.append(key)
+        self.values.pop(key, None)
+
+
+async def test_an_active_payload_is_remembered_with_a_longer_ttl():
+    fake = _FakeRedis()
+    with patch("app.redis_pool.client", return_value=fake):
+        await remember_recording_status("g1", {"active": True, "elapsed_seconds": 12})
+
+    key = recording_last_active_key("g1")
+    memo = json.loads(fake.values[key])
+    assert memo["payload"]["elapsed_seconds"] == 12
+    assert memo["seen_at"]
+    assert fake.ttls[key] == RECORDING_LAST_ACTIVE_TTL_SECONDS
+    # The whole point: it outlives the key it is a memo of.
+    assert RECORDING_LAST_ACTIVE_TTL_SECONDS > RECORDING_STATUS_TTL_SECONDS
+
+
+async def test_an_inactive_payload_forgets_the_memo():
+    """A bot that says it stopped has stopped. Keeping the memo would make a
+    clean stop read as a recording that went quiet."""
+    fake = _FakeRedis({recording_last_active_key("g1"): "{}"})
+    with patch("app.redis_pool.client", return_value=fake):
+        await remember_recording_status("g1", {"active": False})
+
+    assert fake.deleted == [recording_last_active_key("g1")]
+
+
+async def test_no_payload_at_all_leaves_the_memo_alone():
+    """Absence is not evidence of a stop — it is the case the memo is for."""
+    fake = _FakeRedis({recording_last_active_key("g1"): "{}"})
+    with patch("app.redis_pool.client", return_value=fake):
+        await remember_recording_status("g1", None)
+
+    assert fake.deleted == []
+    assert fake.values[recording_last_active_key("g1")] == "{}"
+
+
+async def test_the_memo_reads_back_as_a_payload_and_a_time():
+    seen = datetime(2026, 9, 21, 20, 30, tzinfo=timezone.utc)
+    fake = _FakeRedis(
+        {
+            recording_last_active_key("g1"): json.dumps(
+                {
+                    "payload": {"active": True, "elapsed_seconds": 90},
+                    "seen_at": seen.isoformat(),
+                }
+            )
+        }
+    )
+    with patch("app.redis_pool.client", return_value=fake):
+        payload, seen_at = await get_last_active_recording("g1")
+
+    assert payload == {"active": True, "elapsed_seconds": 90}
+    assert seen_at == seen
+
+
+async def test_a_malformed_memo_is_ignored_rather_than_believed():
+    fake = _FakeRedis({recording_last_active_key("g1"): "not json"})
+    with patch("app.redis_pool.client", return_value=fake):
+        assert await get_last_active_recording("g1") == (None, None)
+
+
+async def test_reading_the_status_key_refreshes_the_memo():
+    """The read paths are the only places the backend sees a payload, so they
+    are where the memo has to be written."""
+    fake = _FakeRedis(
+        {recording_status_key("g1"): json.dumps({"active": True, "elapsed_seconds": 5})}
+    )
+    with patch("app.redis_pool.client", return_value=fake):
+        payload = await get_cached_recording_status("g1")
+
+    assert payload["elapsed_seconds"] == 5
+    assert recording_last_active_key("g1") in fake.values

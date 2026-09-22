@@ -859,11 +859,28 @@ numbering, and an ordinal computed here would be a second identity that changed
 whenever a session was cancelled. The field is in the shape so real numbering
 can be added without one.
 
-`recording` is `recording` when the bot said so within the last 90 seconds,
-`stale` when it said so longer ago, and `none` when it is not recording or has
-not said anything. Note that the bot caches its status with a 15-second TTL and
-republishes every two seconds, so in practice a status old enough to be `stale`
-has usually expired and reads as `none`.
+`recording` is:
+
+- **`recording`** — the bot said so within the last 90 seconds.
+- **`stale`** — it said so, but not recently enough to believe, *or* it stopped
+  saying anything at all while a recording was running. `last_heard_at` is when
+  it last said something; `since` is when that recording started.
+- **`none`** — it said it is not recording, or nothing is known.
+
+`stale` is the state that matters, and it is why the backend keeps its own memo
+of the last active status (`qb:bot:recording:last_active:<guild_id>`, 10-minute
+TTL, written whenever the backend sees an active payload and deleted the moment
+it sees an inactive one). The bot's own status key lives 15 seconds and is
+republished every two, so a bot that dies mid-recording would otherwise be
+indistinguishable from one that stopped cleanly, and the live bar would say
+nothing is being recorded over a session nobody is capturing — the one answer
+IS-001 forbids when the answer is not known.
+
+The memo is not part of the bot contract: the bot neither writes nor reads it,
+and it can only record what the backend actually saw. One residual gap, erring
+the safe way — if the bot publishes its stop while nobody has the app open,
+that payload expires unseen and the memo survives its ten minutes, so a clean
+stop can read as `stale` for a few minutes.
 
 ---
 
