@@ -1,0 +1,138 @@
+/* From kit.css "App chrome" (259-268), shell.css 36-40 and 416-418, and the
+   chrome colours in looks.css 163-165 and 241-244. The look's colours are
+   folded straight into the rules rather than restated under a `[data-look]`
+   scope: Lapis Table is the one look Quest Board draws.
+
+   `--chrome-*`, not `--accent`: the bar is painted in `--chrome-bg`, and
+   `--accent` (a dark blue) on it would be two dark blues on top of each other.
+   The kit's base rule paints the second word `--accent` because kit.css draws
+   the bar on paper; looks.css then repaints both words for the chrome, and
+   that is the pair this ports. */
+
+.appbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--chrome-bg);
+  color: var(--chrome-ink);
+  border-bottom: 1px solid var(--chrome-rule);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+/* Inside the shell the bar is a flex item of a column that scrolls its middle,
+   so it stays put without being sticky. */
+.app .appbar {
+  position: static;
+  flex: none;
+}
+.appbar a,
+.appbar .appbar__title,
+.appbar .btn--ghost {
+  color: var(--chrome-ink);
+}
+
+/* The wordmark. `.appbar__word` is the tail of each word; the container query
+   hides both, which leaves the mark. */
+.appbar__brand {
+  font: 600 var(--step-1) / 1 var(--display);
+  color: var(--chrome-accent);
+  flex: none;
+}
+.appbar__brand span {
+  color: var(--chrome-ink);
+}
+.appbar__brand > .appbar__word {
+  color: var(--chrome-accent);
+}
+
+/* The breadcrumb: faint, with the campaign in the ink colour. */
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--chrome-soft);
+  font-size: var(--step--1);
+  min-width: 0;
+}
+.crumb b {
+  color: var(--chrome-ink);
+  font-weight: 600;
+}
+
+/* The phone's title block, in the breadcrumb's place. */
+.appbar__here {
+  display: none;
+  flex: 1;
+  min-width: 0;
+}
+.appbar__title {
+  font: 600 var(--step-0) / 1.2 var(--sans);
+  color: var(--chrome-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.appbar__sub {
+  font-size: var(--step--1);
+  color: var(--chrome-soft);
+}
+
+.appbar__contents {
+  display: none;
+}
+
+@container app (max-width: 640px) {
+  /* The bar carries five things now; the wordmark shrinks to a mark. */
+  .appbar {
+    gap: var(--sp-2);
+  }
+  .appbar__brand {
+    letter-spacing: -0.02em;
+  }
+  .appbar__word {
+    display: none;
+  }
+  .appbar .crumb,
+  .appbar__gap,
+  .appbar__you {
+    display: none;
+  }
+  .appbar__here {
+    display: block;
+  }
+  .appbar__contents {
+    display: inline-flex;
+  }
+  /* SH-1, settled 15 September: inside a campaign the phone bar carries a real
+     search box, and it costs the wordmark and the page title — the page's own
+     heading says where you are, and the Contents says it again. `.appsearch`
+     is the search component's own root (the kit's class for the box in the
+     bar); a search that does not use it simply keeps the title. */
+  .appbar:has(.appsearch) .appbar__brand,
+  .appbar:has(.appsearch) .appbar__here {
+    display: none;
+  }
+  /* …and the box is then the bar's whole middle, which is what the kit's
+     `<div class="grow">` wrapper round it does. The bar's flex child is the
+     search's anchor (the popover hangs from it), and the box is the anchor's;
+     both have to grow. */
+  .appbar .anchor.appsearch-anchor,
+  .appbar .appsearch-anchor .appsearch {
+    flex: 1 1 auto;
+  }
+}
+
+/* Brand, page title, bell and Contents all have to share 390px (looks.css
+   287-291). */
+@container app (max-width: 520px) {
+  .appbar .appbar__brand {
+    font-size: var(--step-0);
+  }
+  .appbar .appbar__sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

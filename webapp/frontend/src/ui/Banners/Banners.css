@@ -1,0 +1,33 @@
+/* From shell.css "SH-8 · campaign-wide banners" (496-533). The banner itself is
+   Banner.css; this is the stack it sits in and the line it folds behind. */
+.banners {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-7) 0;
+}
+/* The fold. It names what is behind it rather than saying "2 more". */
+.banner__more {
+  justify-self: start;
+  font: var(--step--1) var(--sans);
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  padding: 0.2rem 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-align: left;
+}
+.banner__more:hover {
+  color: var(--accent-ink);
+}
+@media (pointer: coarse) {
+  .banner__more {
+    min-height: var(--touch);
+  }
+}
+@container app (max-width: 640px) {
+  .banners {
+    padding: var(--sp-3) var(--sp-4) 0;
+  }
+}

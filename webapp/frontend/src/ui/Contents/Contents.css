@@ -1,0 +1,220 @@
+/* From shell.css "Book: rail + document" (45-63), "Phone: Contents sheet"
+   (187-193), the toc icon rule at 332-334, the "You" group at 436-448, and the
+   chrome colours in looks.css 166-167 and 245-248.
+
+   Two things are worth reading twice:
+
+   1. The rail is painted in the chrome, the sheet is not. `.sheet__panel` is
+      paper, so the toc's own (paper) rules stand inside it and only the rules
+      under `.rail` are repainted. Drawing the "You" group on chrome made its
+      own text invisible, which is how the kit found this out.
+   2. The current entry is `aria-current`, not a class, in both. */
+
+.rail {
+  overflow-y: auto;
+  border-right: 1px solid var(--chrome-rule);
+  background: var(--chrome-bg);
+  color: var(--chrome-ink);
+  padding: var(--sp-5) var(--sp-3) var(--sp-5) var(--sp-4);
+}
+.rail__title {
+  font: 600 var(--step-1) / 1.25 var(--display);
+}
+.rail__meta {
+  font-size: var(--step--1);
+  margin: 2px 0 var(--sp-4);
+}
+.rail .label,
+.rail .rail__meta,
+.rail .toc__count {
+  color: var(--chrome-soft);
+}
+.rail .label {
+  display: block;
+  margin: 0 0.6rem var(--sp-2);
+}
+.rail__group {
+  margin-top: var(--sp-5);
+}
+.rail__back {
+  margin-top: var(--sp-6);
+}
+
+/* -- The list itself ---------------------------------------------------- */
+.toc {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.toc button,
+.toc a {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  text-align: left;
+  background: none;
+  border: 0;
+  border-left: 2px solid transparent;
+  padding: 0.42rem 0.6rem;
+  font: 500 var(--step-0) / 1.3 var(--sans);
+  color: var(--ink-soft);
+  cursor: pointer;
+  border-radius: 0 var(--r-1) var(--r-1) 0;
+  text-decoration: none;
+}
+/* The label and its icon travel together; the count sits at the other end. */
+.toc button > span:first-child,
+.toc a > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.toc button:hover,
+.toc a:hover {
+  color: var(--ink);
+  background: var(--paper-raised);
+}
+.toc [aria-current="page"] {
+  color: var(--accent-ink);
+  border-left-color: var(--accent);
+  font-weight: 600;
+  background: var(--paper-raised);
+}
+.toc__count {
+  font: 500 var(--step--1) / 1 var(--mono);
+  color: var(--ink-faint);
+}
+.toc--sub {
+  margin: 2px 0 var(--sp-2) 0.7rem;
+  border-left: 1px solid var(--rule-strong);
+}
+.toc--sub button,
+.toc--sub a {
+  font-size: var(--step--1);
+  padding: 0.32rem 0.6rem;
+  border-left: 0;
+  color: var(--ink-faint);
+}
+.toc--sub [aria-current="location"] {
+  color: var(--accent-ink);
+  font-weight: 600;
+  background: none;
+}
+/* A finger gets 44px whatever the pointer says about the rest (#367). */
+@media (pointer: coarse) {
+  .toc button,
+  .toc a {
+    min-height: var(--touch);
+  }
+}
+
+/* -- The same list, on the chrome --------------------------------------- */
+.rail .toc button,
+.rail .toc a {
+  color: var(--chrome-ink);
+}
+.rail .toc button:hover,
+.rail .toc a:hover {
+  background: var(--chrome-rule);
+  color: var(--chrome-ink);
+}
+.rail .toc [aria-current="page"] {
+  background: var(--chrome-current);
+  color: var(--chrome-current-ink);
+  border-left-color: var(--chrome-accent);
+}
+.rail .toc--sub {
+  border-left-color: var(--chrome-rule);
+}
+.rail .toc--sub [aria-current="location"] {
+  background: none;
+  color: var(--chrome-ink);
+}
+
+/* -- The phone's bottom sheet ------------------------------------------- */
+.sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  align-items: end;
+}
+.sheet__scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: rgba(20, 22, 26, 0.45);
+  cursor: pointer;
+}
+.sheet__panel {
+  position: relative;
+  background: var(--paper-raised);
+  border-radius: var(--r-4) var(--r-4) 0 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-5);
+  max-height: 82%;
+  overflow: auto;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.28);
+}
+.sheet__grip {
+  width: 2.5rem;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--rule-strong);
+  margin: 0 auto var(--sp-3);
+}
+.sheet__panel > .spread {
+  margin-bottom: var(--sp-2);
+}
+.sheet .toc button,
+.sheet .toc a {
+  min-height: 44px;
+  font-size: var(--step-1);
+}
+.sheet .toc--sub button,
+.sheet .toc--sub a {
+  min-height: 40px;
+  font-size: var(--step-0);
+}
+
+/* -- The "You" group at the foot of the sheet --------------------------- */
+/* Paper, not chrome: the panel is a paper surface, and the kit drew this on
+   the chrome once and could not read its own text. */
+.you {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--sp-4);
+  margin-top: var(--sp-5);
+  color: var(--ink);
+}
+.you__me {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 0.6rem var(--sp-3);
+}
+.you__name {
+  font: 600 var(--step-0) / 1.2 var(--sans);
+}
+.you__pron {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.you__theme {
+  padding: var(--sp-3) 0.6rem var(--sp-2);
+}
+.you__theme .label {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin-bottom: var(--sp-2);
+}
+.you .toc button,
+.you .toc a {
+  color: var(--ink);
+}
+.you .toc button:hover,
+.you .toc a:hover {
+  background: var(--paper-sunk);
+}

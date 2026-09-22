@@ -1,0 +1,103 @@
+/* From shell.css: the bell and its badge (the block look.html kept page-local
+   for #661), and the lane 1 `.notes` rows. The panel around them is Menu.css. */
+
+.appbar__bell {
+  position: relative;
+}
+.appbar__badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 1.1em;
+  height: 1.1em;
+  padding: 0 0.3em;
+  border-radius: 999px;
+  background: var(--live);
+  color: var(--on-accent);
+  font: 700 0.625rem / 1.1em var(--sans);
+  text-align: center;
+}
+
+/* The panel's heading. The kit draws a <b>; this is a real heading, so a
+   screen reader can find it inside the dialog — and is sized back down to the
+   kit's, because `.qb h2` is a page's heading, not a panel's. Two classes, to
+   outweigh that rule. */
+.menu__head .menu__title {
+  font: 600 var(--step-0) / 1.2 var(--sans);
+}
+.menu__allread {
+  font-size: var(--step--1);
+}
+
+/* SH-5 notification rows. Scrolling belongs to .menu__scroll around them. */
+.notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* The kit declares three columns and draws a fourth thing — the tick that
+   marks one row read — which lands under the dot instead of beside the text.
+   Four columns, so the tick sits at the end of the row it belongs to. */
+.notes__row {
+  display: grid;
+  grid-template-columns: 0.9rem 1.2rem minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: start;
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--rule);
+}
+.notes__row:last-child {
+  border-bottom: 0;
+}
+.notes__row:hover {
+  background: var(--paper-sunk);
+}
+.notes__mark {
+  display: flex;
+  justify-content: center;
+  padding-top: 0.45em;
+}
+.notes__dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.notes__icon {
+  color: var(--ink-faint);
+  margin: 0.1em 0 0;
+}
+/* `.notes .notes__body`, not `.notes__body`: the row is a link, and `.qb a`
+   (base.css) would otherwise paint it in the link colour. */
+.notes .notes__body {
+  min-width: 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+.notes__body:hover .notes__what {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.notes__what {
+  display: block;
+  font-size: var(--step--1);
+  line-height: 1.45;
+}
+/* Unread is weight and a dot, never colour alone (IS-295). */
+.notes__row--unread .notes__what {
+  font-weight: 600;
+}
+.notes__meta {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--step--2);
+  color: var(--ink-faint);
+}
+.notes__read {
+  align-self: center;
+}
+
+/* Busy and the failure line get the empty state's room. */
+.notes__state {
+  padding: var(--sp-4);
+}

@@ -1,0 +1,53 @@
+/* From shell.css "App shell" and "Book: rail + document" (lines 34-65).
+
+   One rule here has no equivalent in the kit: what the Book does when it
+   narrows. The prototype draws the phone and the desktop as two separate
+   frames, each built by its own call, so it never had to answer that — the
+   phone frame simply never asked for a rail. Here one Book draws both, so the
+   container query has to say it: below 640px the rail goes and the phone's
+   Contents sheet is the way in. */
+
+.app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  /* The whole library's phone rules key off this. */
+  container-type: inline-size;
+  container-name: app;
+  /* The Contents sheet is `position: absolute; inset: 0`, so something has to
+     be its containing block. In the prototype that is the evaluator's frame
+     (`.frame__box`); in the app it is the shell itself, or a sheet in a 390px
+     `.app` box on /design would cover the whole window. */
+  position: relative;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.book {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.book--rail {
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+.book__main {
+  overflow-y: auto;
+  min-height: 0;
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  .book__main {
+    scroll-behavior: auto;
+  }
+}
+
+@container app (max-width: 640px) {
+  .book--rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .book--rail > .rail {
+    display: none;
+  }
+}

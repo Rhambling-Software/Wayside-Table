@@ -1,0 +1,98 @@
+/* From shell.css 194-195 and "SH-6 · the live-session bar" (479-494), the
+   `.clock` rule at 209 and 647, and kit.css's status dot (222-231) — which
+   lives here because the bar is the only thing in the library that draws one
+   so far. */
+
+.livebar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--live-soft);
+  border-bottom: 1px solid var(--live);
+  color: var(--ink);
+  flex: none;
+}
+.livebar__body {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.livebar__meta {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+/* Whatever the bar's one button is, it belongs at the end. */
+.livebar > .btn:last-child {
+  margin-left: auto;
+  white-space: nowrap;
+  flex: none;
+}
+/* Nothing is being captured, and a red bar that means "playing" teaches
+   people to read red as "fine". */
+.livebar--quiet {
+  background: var(--paper-sunk);
+  border-bottom-color: var(--rule-strong);
+}
+.livebar--stale {
+  background: var(--warn-soft);
+  border-bottom-color: var(--warn);
+}
+
+/* The clock sits inside the bar's title, which is bold sans; it keeps the
+   tabular figures and the mono face but not the display size. */
+.clock {
+  font: 600 var(--step-2) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.livebar__body b .clock {
+  font-size: inherit;
+}
+.livebar__meta .clock {
+  font-size: var(--step--1);
+}
+
+/* The status dot. `display` matters: a bare inline span with a width and no
+   display collapses to nothing. */
+.dot {
+  display: inline-block;
+  vertical-align: -0.05em;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--rule-strong);
+  flex: none;
+}
+.dot--live {
+  background: var(--live);
+  box-shadow: 0 0 0 0 var(--live);
+  animation: qb-pulse 2s infinite;
+}
+@keyframes qb-pulse {
+  70% {
+    box-shadow: 0 0 0 0.5rem rgba(163, 52, 31, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(163, 52, 31, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot--live {
+    animation: none;
+  }
+}
+
+/* On a phone the bar is sticky and shares the only row of chrome the screen
+   has, so the meta line is dropped rather than wrapped. */
+@container app (max-width: 640px) {
+  .livebar {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .livebar .livebar__meta {
+    display: none;
+  }
+}

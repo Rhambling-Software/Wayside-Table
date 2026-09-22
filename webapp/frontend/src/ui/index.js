@@ -46,3 +46,14 @@ export { Table } from "./Table/index.jsx";
 // Overlays
 export { Modal } from "./Modal/index.jsx";
 export { Menu, MenuGroup, MenuItem } from "./Menu/index.jsx";
+
+// The shell
+export { AppShell, Book } from "./AppShell/index.jsx";
+export { AppBar } from "./AppBar/index.jsx";
+export { Contents, ContentsSheet, CONTENTS_ICONS } from "./Contents/index.jsx";
+export { Footer } from "./Footer/index.jsx";
+export { LiveBar } from "./LiveBar/index.jsx";
+export { Banners } from "./Banners/index.jsx";
+export { AccountMenu, THEME_OPTIONS } from "./AccountMenu/index.jsx";
+export { Bell, NOTE_ICON } from "./Bell/index.jsx";
+export { Search, GROUPS, GROUP_ORDER, marked } from "./Search/index.jsx";

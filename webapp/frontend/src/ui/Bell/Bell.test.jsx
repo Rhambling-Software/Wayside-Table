@@ -1,0 +1,154 @@
+import { useState } from "react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Bell } from "./index.jsx";
+
+const NOTES = [
+  {
+    id: "n1",
+    kind: "question",
+    unread: true,
+    what: "Marcus asked the table: “Did anyone actually keep the brass split-key?”",
+    meta: "The Amberwake Accord · 20 minutes ago",
+    href: "#q1",
+  },
+  {
+    id: "n2",
+    kind: "transcript",
+    unread: true,
+    what: "A transcript to review · Session 13",
+    meta: "The Amberwake Accord · 2 hours ago",
+    href: "#t1",
+  },
+  {
+    id: "n3",
+    kind: "rsvp",
+    unread: false,
+    what: "Priya is out for Session 14",
+    meta: "The Amberwake Accord · 3 days ago",
+    href: "#r1",
+  },
+];
+
+function Demo(props) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button">elsewhere</button>
+      <Bell items={NOTES} open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} {...props} />
+    </div>
+  );
+}
+
+const bell = (name = "Notifications, 2 unread") => screen.getByRole("button", { name });
+const openIt = async (name) => {
+  await userEvent.click(bell(name));
+  return screen.getByRole("dialog", { name: "Notifications" });
+};
+
+describe("Bell", () => {
+  it("carries the count in its name as well as on the badge", () => {
+    render(<Demo />);
+    expect(bell()).toHaveAttribute("aria-haspopup", "dialog");
+    expect(bell()).toHaveAttribute("aria-expanded", "false");
+    expect(bell().querySelector(".appbar__badge")).toHaveTextContent("2");
+    // The badge repeats what the name already says, so it is not read twice.
+    expect(bell().querySelector(".appbar__badge")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("no badge, and a plain name, when nothing is unread", () => {
+    render(<Demo items={NOTES.map((n) => ({ ...n, unread: false }))} />);
+    const b = bell("Notifications");
+    expect(b.querySelector(".appbar__badge")).toBeNull();
+  });
+
+  it("opens a dialog, not a menu: the rows are links and the panel has a heading", async () => {
+    render(<Demo />);
+    const panel = await openIt();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "Notifications" })).toBeInTheDocument();
+    expect(within(panel).getByRole("link", { name: /Priya is out for Session 14/ })).toHaveAttribute("href", "#r1");
+    expect(within(panel).getByRole("link", { name: "Notification settings" })).toBeInTheDocument();
+  });
+
+  it("says unread in words as well as in weight and a dot", async () => {
+    render(<Demo />);
+    const panel = await openIt();
+    const rows = within(panel).getAllByRole("listitem");
+    expect(rows[0]).toHaveClass("notes__row--unread");
+    expect(rows[0].querySelector(".notes__dot")).not.toBeNull();
+    expect(within(rows[0]).getByRole("link")).toHaveAccessibleName(/unread/);
+    expect(rows[2]).not.toHaveClass("notes__row--unread");
+    expect(rows[2].querySelector(".notes__dot")).toBeNull();
+  });
+
+  it("drops a kind it does not know rather than drawing it wrong", async () => {
+    render(<Demo items={[...NOTES, { id: "n9", kind: "weather", what: "It is raining", meta: "now", href: "#w" }]} />);
+    const panel = await openIt();
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.queryByText("It is raining")).not.toBeInTheDocument();
+  });
+
+  it("focus goes into the panel, Tab moves inside it, Escape closes and comes back", async () => {
+    render(<Demo />);
+    const panel = await openIt();
+    expect(panel).toHaveFocus();
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Mark all read" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(bell()).toHaveFocus();
+  });
+
+  it("a press outside closes it", async () => {
+    render(<Demo />);
+    await openIt();
+    await userEvent.click(screen.getByRole("button", { name: "elsewhere" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("marks everything read, and offers nothing to do when there is nothing", async () => {
+    const onMarkAll = vi.fn();
+    const { unmount } = render(<Demo onMarkAll={onMarkAll} />);
+    await openIt();
+    await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    expect(onMarkAll).toHaveBeenCalledTimes(1);
+    unmount();
+
+    render(<Demo items={NOTES.map((n) => ({ ...n, unread: false }))} />);
+    await openIt("Notifications");
+    expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
+    expect(screen.getByText("All read")).toBeInTheDocument();
+  });
+
+  it("marks one row read on its own (IS-160)", async () => {
+    const onRead = vi.fn();
+    render(<Demo onRead={onRead} />);
+    const panel = await openIt();
+    const rows = within(panel).getAllByRole("listitem");
+    expect(within(rows[2]).queryByRole("button")).not.toBeInTheDocument();
+    await userEvent.click(within(rows[1]).getByRole("button", { name: /Mark as read/ }));
+    expect(onRead).toHaveBeenCalledWith("n2");
+  });
+
+  it("says what turns up here when nothing has", async () => {
+    render(<Demo items={[]} />);
+    await openIt("Notifications");
+    expect(screen.getByText(/Nothing needs you/)).toHaveClass("menu__empty");
+  });
+
+  it("says it is loading", async () => {
+    render(<Demo items={[]} loading />);
+    await openIt("Notifications");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading your notifications…");
+  });
+
+  it("says it did not load, and offers the way back", async () => {
+    const onRetry = vi.fn();
+    render(<Demo items={[]} error="The server did not answer." onRetry={onRetry} />);
+    await openIt("Notifications");
+    expect(screen.getByRole("alert")).toHaveTextContent("Your notifications did not load.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});

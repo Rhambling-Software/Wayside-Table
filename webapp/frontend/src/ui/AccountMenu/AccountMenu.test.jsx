@@ -1,0 +1,118 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AccountMenu } from "./index.jsx";
+
+const DANA = { name: "Dana Okafor", pronouns: "she/her", initial: "D", gm: true };
+
+const trigger = () => screen.getByRole("button", { name: "Your account" });
+const open = async () => {
+  await userEvent.click(trigger());
+  return screen.getByRole("menu", { name: "Account" });
+};
+
+describe("AccountMenu", () => {
+  it("is the identity disc, and says nothing else until it is opened", () => {
+    render(<AccountMenu me={DANA} />);
+    expect(trigger()).toHaveAttribute("aria-haspopup", "menu");
+    expect(trigger()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.queryByText("Dana Okafor")).not.toBeInTheDocument();
+  });
+
+  it("names the person and their pronouns at the top", async () => {
+    render(<AccountMenu me={DANA} />);
+    await open();
+    expect(screen.getByText("Dana Okafor")).toBeInTheDocument();
+    expect(screen.getByText("she/her")).toBeInTheDocument();
+  });
+
+  it("draws the kit's rows: Profile and Help, and Sign out last", async () => {
+    render(<AccountMenu me={DANA} />);
+    await open();
+    const items = screen.getAllByRole("menuitem").map((el) => el.textContent);
+    expect(items).toEqual(["Profile", "Help", "Sign out"]);
+    expect(screen.getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
+  });
+
+  it("Plan & billing only when the instance sells anything", async () => {
+    const { unmount } = render(<AccountMenu me={DANA} />);
+    await open();
+    expect(screen.queryByRole("menuitem", { name: "Plan & billing" })).not.toBeInTheDocument();
+    unmount();
+
+    render(<AccountMenu me={DANA} billing />);
+    await open();
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual([
+      "Profile",
+      "Plan & billing",
+      "Help",
+      "Sign out",
+    ]);
+  });
+
+  it("takes the rows it is given, as buttons when they do something", async () => {
+    const onSelect = vi.fn();
+    render(<AccountMenu me={DANA} items={[{ label: "Admin", icon: "settings", onSelect }]} />);
+    await open();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Admin" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("theme is three choices in one control, and says which one is on", async () => {
+    const onChange = vi.fn();
+    render(<AccountMenu me={DANA} theme={{ value: "auto", onChange }} />);
+    await open();
+    const strip = screen.getByRole("radiogroup", { name: "Theme" });
+    expect(strip).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Auto" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Light" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(onChange).toHaveBeenCalledWith("dark");
+  });
+
+  it("the arrow keys inside the theme strip stay in the strip", async () => {
+    const onChange = vi.fn();
+    render(<AccountMenu me={DANA} theme={{ value: "light", onChange }} />);
+    await open();
+    screen.getByRole("radio", { name: "Light" }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onChange).toHaveBeenCalledWith("dark");
+    // Not the first menu item: Menu's own Down would take focus out of the
+    // strip one press after the reader arrived in it.
+    expect(screen.getByRole("radio", { name: "Dark" })).toHaveFocus();
+  });
+
+  it("Escape still closes it from inside the theme strip", async () => {
+    render(<AccountMenu me={DANA} theme={{ value: "auto", onChange: () => {} }} />);
+    await open();
+    screen.getByRole("radio", { name: "Auto" }).focus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger()).toHaveFocus();
+  });
+
+  it("signs out, and closes", async () => {
+    const onSignOut = vi.fn();
+    render(<AccountMenu me={DANA} onSignOut={onSignOut} />);
+    await open();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger()).toHaveFocus();
+  });
+
+  it("can be drawn already open without taking focus", () => {
+    render(<AccountMenu me={DANA} defaultOpen />);
+    expect(screen.getByRole("menu", { name: "Account" })).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("lets the page own the popover when it has more than one", async () => {
+    const onOpen = vi.fn();
+    render(<AccountMenu me={DANA} open={false} onOpen={onOpen} onClose={() => {}} />);
+    await userEvent.click(trigger());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+});
