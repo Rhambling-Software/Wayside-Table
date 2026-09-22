@@ -53,7 +53,8 @@ vi.mock("../api/notifications.js", () => ({
 /* The pages are somebody else's lane; the frame only has to put them in the
    Book. Each one says its own name so a route test can see which landed. */
 const page = (name) => ({ default: () => <div>{name}</div> });
-vi.mock("../pages/Dashboard.jsx", () => page("Home page"));
+vi.mock("../pages/Home.jsx", () => page("Home page"));
+vi.mock("../pages/NewCampaign.jsx", () => page("New campaign page"));
 vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Wiki page"));
@@ -489,6 +490,20 @@ describe("the pages inside it", () => {
     expect(screen.getByRole("banner")).toHaveClass("qb");
     expect(rail()).toHaveClass("qb");
     expect(screen.getByRole("contentinfo")).toHaveClass("qb");
+  });
+
+  it("knows /campaigns/new is a page and not a campaign called “new”", async () => {
+    renderAt("/campaigns/new");
+
+    expect(await screen.findByText("New campaign page")).toBeInTheDocument();
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
+    expect(within(crumb).getByText("New campaign")).toHaveAttribute("aria-current", "page");
+    // Home's Contents, not a campaign's — and nothing asked about a campaign
+    // that does not exist.
+    expect(within(rail()).getByRole("link", { name: /Needs you/ })).toBeInTheDocument();
+    expect(api.fetchCampaignLive).not.toHaveBeenCalled();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 
   it("keeps every route under the frame working", async () => {

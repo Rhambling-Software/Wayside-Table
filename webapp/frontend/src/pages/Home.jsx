@@ -1,0 +1,794 @@
+/**
+ * Home — what needs you, then your campaigns (HOME-1, HOME-3, HOME-4; #727).
+ *
+ * Design A's first screen, and the page `/dashboard` has become. It replaces
+ * `Dashboard.jsx` and `components/NeedsYou.jsx`, which are gone; the address is
+ * unchanged, because paths are contracts (build plan §2.4).
+ *
+ * Three things about it are decisions rather than layout:
+ *
+ * - **Needs you is absent when there is nothing** (SH-040). Not an empty box,
+ *   not "you're all caught up": a section that is on the page every day is a
+ *   section people stop reading, and nothing pending is the ordinary state.
+ *   A kind this build does not know about is dropped rather than drawn wrong
+ *   (SH-048), so a server that learns a new one does not put a blank row here.
+ * - **The two halves load separately** (SH-049). Needs you failing says so, in
+ *   words, with a way to try again, and the campaigns below it carry on — it
+ *   used to vanish without a word, which read as "nothing is waiting on you".
+ * - **Nothing here is a toast.** Every outcome — joined, asked to join,
+ *   already a member, restored — is a banner in the place the action was
+ *   taken, and stays until it is acted on.
+ *
+ * The campaigns come from `GET /api/me/home` (one read), rather than the
+ * campaign list plus a next-session request per campaign: that could not say
+ * "being played now" or "voting on a time" at all, and cost N+2 round trips to
+ * find out.
+ */
+
+import { useCallback, useState, useSyncExternalStore } from "react";
+import { Link, useNavigate } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  CampCard,
+  CampGrid,
+  Card,
+  Chip,
+  Doc,
+  Field,
+  Fold,
+  FormActions,
+  Icon,
+  InlineError,
+  List,
+  ListRow,
+  Section,
+  SectionBoundary,
+  Toggle,
+  useAsync,
+} from "../ui/index.js";
+import { fetchAttention, fetchHome } from "../api/users.js";
+import { dismissStarWish, fetchStarWish, sendStarWish } from "../api/feedback.js";
+import { joinCampaign, restoreCampaign, undeleteCampaign } from "../api/campaigns.js";
+import { inviteCodeFrom } from "../api/invites.js";
+import {
+  HOME,
+  JOIN_A_CAMPAIGN,
+  NEEDS_YOU,
+  NEW_CAMPAIGN,
+  SUGGESTED_WIKI_UPDATES,
+  YOUR_CAMPAIGNS,
+} from "../vocabulary.js";
+import "./Home.css";
+
+/* ── Time, and the words for it ───────────────────────────────────────────── */
+
+const MINUTE = 60_000;
+/** How long a campaign wears its "New" chip. */
+const FRESHLY_MADE = 60 * MINUTE;
+
+/* The clock the countdown reads, as an external store: one interval for the
+   whole page, a snapshot in whole minutes, so a render never reads the time
+   itself and a card only re-renders when the minute changes (SH-065). */
+function subscribeMinutes(onChange) {
+  const t = setInterval(onChange, MINUTE);
+  return () => clearInterval(t);
+}
+const minuteNow = () => Math.floor(Date.now() / MINUTE);
+
+function useMinute() {
+  return useSyncExternalStore(subscribeMinutes, minuteNow, minuteNow) * MINUTE;
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** "4 days, 22 hours" — the gap, in the two largest units that are not zero. */
+export function gap(iso, now) {
+  const ms = Date.parse(iso) - now;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const minutes = Math.floor(ms / MINUTE);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days > 0) return `${plural(days, "day")}, ${plural(hours, "hour")}`;
+  if (hours > 0) return `${plural(hours, "hour")}, ${plural(minutes % 60, "minute")}`;
+  return plural(Math.max(1, minutes), "minute");
+}
+
+/**
+ * "Mon, 22 Sep, 8:00 PM CDT" — in the *campaign's* zone, not the reader's.
+ * That is the night the table agreed on; a player travelling should still see
+ * the same one. An unknown zone falls back to the browser's rather than
+ * throwing the card away.
+ */
+export function whenText(iso, timeZone) {
+  if (!iso) return null;
+  const opts = {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  };
+  const date = new Date(iso);
+  try {
+    return date.toLocaleString(undefined, timeZone ? { ...opts, timeZone } : opts);
+  } catch {
+    return date.toLocaleString(undefined, opts);
+  }
+}
+
+/** A day, said the way a person would: the weekday this week, the date beyond it. */
+export function dayText(iso, now) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  const age = now - date.getTime();
+  if (age >= 0 && age < 7 * 24 * 60 * MINUTE) {
+    return date.toLocaleDateString(undefined, { weekday: "long" });
+  }
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/* ── Needs you (HOME-1, IS-004) ───────────────────────────────────────────── */
+
+/**
+ * What each kind is called, which icon it wears, and what its button says.
+ *
+ * Every row names its kind in words beside its icon (IS-295): the icon is the
+ * second way of saying it, never the only one. A kind that is not in here is
+ * dropped (SH-048) — a forward-compatibility rule, not an error path.
+ *
+ * Still to come, and deliberately absent rather than stubbed: the two
+ * Discussions kinds and the GM's rumours (IS-152, lane 7 and lane 8 add the
+ * pages they lead to), and the ownership-offer row (IS-195) — the offer is
+ * readable only one campaign at a time (`GET /api/campaigns/{id}/ownership/
+ * offer`, see `components/CampaignOwnership.jsx`), so putting it here would
+ * mean a request per campaign on every load; it wants a row on
+ * `/api/me/attention` first.
+ */
+const KINDS = {
+  in_progress: { icon: "live", label: "Being played now", cta: "Join the table" },
+  vote: { icon: "vote", label: "Vote on a time", cta: "Vote" },
+  rsvp: { icon: "attendance", label: "Are you in?", cta: "Answer" },
+  approve_transcript: { icon: "recap", label: "A transcript to review", cta: "Review" },
+  wiki_suggestions: { icon: "suggestions", label: SUGGESTED_WIKI_UPDATES, cta: "Review" },
+};
+
+/** The one thing each kind's `when` means. Said, rather than left as a date. */
+function needWhen(item, now) {
+  if (!item.when) return null;
+  if (item.kind === "in_progress") {
+    return `started ${new Date(item.when).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  }
+  const when = whenText(item.when);
+  if (item.kind === "vote") return `first option ${when}`;
+  if (item.kind === "approve_transcript") return `transcribed ${dayText(item.when, now)}`;
+  return when;
+}
+
+function needTitle(item, meta) {
+  if (item.kind === "wiki_suggestions" && item.count) {
+    return `${item.count} ${item.count === 1 ? "wiki suggestion" : "wiki suggestions"}`;
+  }
+  return meta.label;
+}
+
+/**
+ * Where the row goes. The server's `href` for every kind but the live one,
+ * whose button says "Join the table" and so goes to the table — the same place
+ * the frame's live bar sends you, rather than one step short of it.
+ */
+function needHref(item) {
+  return item.kind === "in_progress" ? `${item.href}/table` : item.href;
+}
+
+function NeedsYou({ items, failed, onRetry, routed, now }) {
+  if (failed) {
+    return (
+      <>
+        <h1 id="needs-you">{NEEDS_YOU}</h1>
+        <Banner
+          kind="warn"
+          title="What needs you could not be loaded"
+          actions={
+            <Button size="sm" onClick={onRetry}>
+              Try again
+            </Button>
+          }
+        >
+          Your campaigns are below as usual.
+        </Banner>
+      </>
+    );
+  }
+  if (items.length === 0) return null;
+  return (
+    <>
+      <h1 id="needs-you">{NEEDS_YOU}</h1>
+      <List>
+        {items.map((item, i) => {
+          const meta = KINDS[item.kind];
+          const subject = item.title && item.title !== item.campaign_name ? item.title : null;
+          const sub = [subject, item.campaign_name, needWhen(item, now)]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <ListRow
+              key={`${item.kind}-${item.session_id ?? item.campaign_id}`}
+              leading={<Icon name={meta.icon} />}
+              title={needTitle(item, meta)}
+              sub={sub}
+              end={
+                <Button
+                  size="sm"
+                  variant={i === 0 ? "primary" : "default"}
+                  {...routed(needHref(item))}
+                >
+                  {meta.cta}
+                </Button>
+              }
+            />
+          );
+        })}
+      </List>
+    </>
+  );
+}
+
+/* ── One star, one wish (IS-213, IS-216) ──────────────────────────────────── */
+
+/**
+ * Asked once, on Home, the day after a session, and gone tomorrow either way.
+ * Never a blocker: a failure is one line inside the card, and the campaigns
+ * below it are untouched.
+ */
+function StarWish({ prompt, onDone }) {
+  const [star, setStar] = useState("");
+  const [wish, setWish] = useState("");
+  const [signed, setSigned] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  const send = useAsync(async () => {
+    await sendStarWish(prompt.session_id, { star, wish, signed });
+    setSent(true);
+  });
+  const dismiss = useAsync(async () => {
+    await dismissStarWish(prompt.session_id);
+    onDone();
+  });
+
+  const session = prompt.session_title || "your last session";
+  const gm = prompt.gm_name || "your GM";
+
+  if (sent) {
+    return (
+      <Banner kind="quiet" title="Thank you" className="qb-home__thanks">
+        {`${gm} sees every star and wish with ${session}’s recap — without names, unless you put yours in.`}
+      </Banner>
+    );
+  }
+
+  return (
+    <Card className="qb-home__starwish">
+      <div>
+        <b>{`${session}, last night: one star, one wish?`}</b>
+        <p className="form__hint">
+          {`A line each, for ${gm}. Not required, and gone from here tomorrow either way.`}
+        </p>
+      </div>
+      <Field
+        label="A star: what shone"
+        placeholder="The bit where…"
+        value={star}
+        onChange={(e) => setStar(e.target.value)}
+      />
+      <Field
+        label="A wish: what you’d change"
+        placeholder="Next time…"
+        value={wish}
+        onChange={(e) => setWish(e.target.value)}
+      />
+      <Toggle
+        label="Sign it with my name"
+        checked={signed}
+        onChange={setSigned}
+        hint={`Off, ${gm} sees the lines without knowing whose they are.`}
+      />
+      {send.failed && (
+        <InlineError onRetry={send.retry}>Your star and wish were not sent.</InlineError>
+      )}
+      <FormActions>
+        <Button
+          variant="primary"
+          size="sm"
+          busy={send.busy}
+          why={star.trim() || wish.trim() ? undefined : "Write a line in one of the two."}
+          onClick={() => send.run()}
+        >
+          Send
+        </Button>
+        <Button variant="ghost" size="sm" busy={dismiss.busy} onClick={() => dismiss.run()}>
+          Not this time
+        </Button>
+      </FormActions>
+    </Card>
+  );
+}
+
+/* ── Join a campaign, in place on Home (HOME-3, IS-357) ───────────────────── */
+
+/**
+ * One field that takes the bare code or the whole link a GM pasted — a link
+ * goes the same way as clicking it, so joined, asked-to-join and already-a-
+ * member read the same however you arrived (IS-357).
+ *
+ * The refusal says one thing for every dead invite, because the server does:
+ * unknown, revoked, expired and used-up share one message on purpose (#643),
+ * so that a stranger with a guessed code learns nothing from which one they
+ * got. The prototype's "That code has expired" would have told them.
+ */
+function JoinForm({ onClose, onJoined, routed }) {
+  const [code, setCode] = useState("");
+  const join = useAsync(async (typed) => {
+    const result = await joinCampaign(inviteCodeFrom(typed));
+    if (result.outcome === "joined") await onJoined();
+    return result;
+  });
+
+  const outcome = join.status === "done" ? join.result : null;
+  const open = (id) => (
+    <Button size="sm" {...routed(`/campaigns/${id}`)}>
+      Open it
+    </Button>
+  );
+
+  return (
+    <Card className="qb-home__join">
+      {outcome?.outcome === "joined" && (
+        <Banner
+          kind="quiet"
+          title={`You are in ${outcome.campaign_name}`}
+          actions={open(outcome.campaign_id)}
+        >
+          It is in your campaigns now.
+        </Banner>
+      )}
+      {outcome?.outcome === "requested" && (
+        <Banner kind="quiet" title={`Asked to join ${outcome.campaign_name}`}>
+          Its GM approves new players. It appears here once they say yes.
+        </Banner>
+      )}
+      {outcome?.outcome === "already_member" && (
+        <Banner
+          kind="quiet"
+          title={`You are already in ${outcome.campaign_name}`}
+          actions={open(outcome.campaign_id)}
+        >
+          Nothing has changed.
+        </Banner>
+      )}
+      {!outcome && (
+        <>
+          <Field
+            label="Invite link or code"
+            placeholder="Paste the link, or type the code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          {join.failed && (
+            <Banner
+              kind="warn"
+              title="That link is no longer valid"
+              actions={
+                <Button size="sm" onClick={join.retry}>
+                  Try again
+                </Button>
+              }
+            >
+              Ask the GM for a new link.
+            </Banner>
+          )}
+          <FormActions>
+            <Button
+              variant="primary"
+              size="sm"
+              busy={join.busy}
+              why={code.trim() ? undefined : "Paste the link or type the code first."}
+              onClick={() => join.run(code)}
+            >
+              {join.busy ? "Joining…" : "Join"}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+          </FormActions>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/* ── A campaign, as a card (HOME-1) ───────────────────────────────────────── */
+
+const members = (n) => plural(n ?? 0, "member");
+
+function campaignMeta(c, past = false) {
+  const role = c.my_role === "gm" ? (past ? "you ran it" : "you run it") : past ? "you played" : "you play";
+  return (
+    <>
+      {c.game_system || "No game set"}
+      {c.rules_linked && (
+        <>
+          {" "}
+          <Chip icon="rules">Rules linked</Chip>
+        </>
+      )}
+      {` · ${members(c.member_count)} · ${role}`}
+    </>
+  );
+}
+
+function thisWeekText(c, now) {
+  const week = c.this_week;
+  if (!week) return "Nothing scheduled yet";
+  const title = week.title || "Session";
+  if (week.live) {
+    return (
+      <>
+        {title} · <b>being played now</b> ·{" "}
+        <Link to={`/sessions/${week.session_id}/table`}>Join the table</Link>
+      </>
+    );
+  }
+  if (week.vote) {
+    const n = week.vote.options;
+    return `${title} · voting on a time, ${n} ${n === 1 ? "option" : "options"}`;
+  }
+  const until = gap(week.confirmed_time, now);
+  return (
+    <>
+      {`${title} · ${whenText(week.confirmed_time, week.timezone)} · `}
+      <Link to={`/sessions/${week.session_id}`}>{until ? `in ${until}` : "due now"}</Link>
+    </>
+  );
+}
+
+function Campaign({ campaign, now, routed }) {
+  const fresh = !campaign.this_week && !campaign.last_time;
+  const week = [["This week", thisWeekText(campaign, now)]];
+  if (!fresh) {
+    week.push([
+      "Last time",
+      campaign.last_time ? (
+        campaign.last_time.title || "A session"
+      ) : (
+        <span className="faint">No recap yet</span>
+      ),
+    ]);
+  }
+  const at = `/campaigns/${campaign.id}`;
+  return (
+    <CampCard
+      name={campaign.name}
+      chips={
+        <>
+          {now - Date.parse(campaign.created_at) < FRESHLY_MADE && <Chip>New</Chip>}
+          {campaign.is_one_shot && <Chip>One-shot</Chip>}
+        </>
+      }
+      meta={campaignMeta(campaign)}
+      week={week}
+      last={campaign.last_time?.recap_line}
+      actions={
+        fresh ? (
+          <>
+            <Button size="sm" variant="primary" {...routed(at)}>
+              Schedule the first session
+            </Button>
+            {/* The invite panel lives on the campaign page until lane 3 moves it. */}
+            <Button size="sm" variant="ghost" {...routed(at)}>
+              Invite players
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button size="sm" {...routed(at)}>
+              Open
+            </Button>
+            {campaign.this_week?.vote ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                {...routed(`/sessions/${campaign.this_week.session_id}`)}
+              >
+                Vote
+              </Button>
+            ) : campaign.last_time ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                {...routed(`/sessions/${campaign.last_time.session_id}`)}
+              >
+                Read the last recap
+              </Button>
+            ) : null}
+          </>
+        )
+      }
+    />
+  );
+}
+
+/* ── Put away: archived and the bin (HOME-4, IS-367) ──────────────────────── */
+
+function binWhen(row, now) {
+  const deleted = dayText(row.deleted_at);
+  const left = row.purge_at ? gap(row.purge_at, now) : null;
+  return `Deleted ${deleted} · ${left ? `gone for good in ${left}` : "waiting for the next clear-out"}`;
+}
+
+function PutAway({ archived, bin, openByDefault, now, routed, onChanged }) {
+  const [pending, setPending] = useState(null);
+  const work = useAsync(async (kind, id) => {
+    if (kind === "unarchive") await restoreCampaign(id);
+    else await undeleteCampaign(id);
+    // Re-fetched, not spliced: an un-archived campaign's card wants its next
+    // session and its recap line, and this response carries neither.
+    await onChanged();
+    setPending(null);
+  });
+
+  if (archived.length === 0 && bin.length === 0) return null;
+
+  const summary = [
+    archived.length ? `${archived.length} archived` : null,
+    bin.length ? `${bin.length} in the bin` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const run = (kind, id) => {
+    setPending(id);
+    work.run(kind, id);
+  };
+
+  return (
+    <Fold summary={summary} open={openByDefault}>
+      {archived.length > 0 && (
+        <>
+          <h3>Archived</h3>
+          <CampGrid>
+            {archived.map((c) => (
+              <CampCard
+                key={c.id}
+                dim
+                name={c.name}
+                chips={<Chip>Archived</Chip>}
+                meta={campaignMeta(c, true)}
+                actions={
+                  <>
+                    <Button size="sm" {...routed(`/campaigns/${c.id}`)}>
+                      Open
+                    </Button>
+                    {c.can_unarchive && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        busy={work.busy && pending === c.id}
+                        onClick={() => run("unarchive", c.id)}
+                      >
+                        Un-archive
+                      </Button>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </CampGrid>
+        </>
+      )}
+
+      {bin.length > 0 && (
+        <>
+          <h3>In the bin</h3>
+          <List>
+            {bin.map((row) => (
+              <ListRow
+                key={row.id}
+                title={row.name}
+                sub={binWhen(row, now)}
+                end={
+                  row.can_restore ? (
+                    <Button
+                      size="sm"
+                      busy={work.busy && pending === row.id}
+                      onClick={() => run("restore", row.id)}
+                    >
+                      {work.busy && pending === row.id ? "Restoring…" : "Restore"}
+                    </Button>
+                  ) : (
+                    `Only ${row.owner_name ?? "its owner"}, the owner, can restore it`
+                  )
+                }
+              />
+            ))}
+          </List>
+        </>
+      )}
+
+      {work.failed && (
+        <Banner
+          kind="warn"
+          title="The bin could not be loaded"
+          actions={
+            <Button size="sm" onClick={work.retry}>
+              Try again
+            </Button>
+          }
+        >
+          Nothing in it has been lost.
+        </Banner>
+      )}
+    </Fold>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function Home() {
+  const navigate = useNavigate();
+  const now = useMinute();
+  const [joining, setJoining] = useState(false);
+  const [wishDone, setWishDone] = useState(false);
+
+  const home = useAsync(fetchHome, { immediate: true });
+  const attention = useAsync(fetchAttention, { immediate: true });
+  const wish = useAsync(fetchStarWish, { immediate: true });
+
+  /* A real href, routed on a plain left click — so a button is still a place
+     you can copy the address of or open in a new tab. The shell does the same
+     for the chrome; the Book's `<main>` is deliberately left to the page. */
+  const routed = useCallback(
+    (href) => ({
+      href,
+      onClick: (e) => {
+        if (e.defaultPrevented) return;
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        navigate(href);
+      },
+    }),
+    [navigate],
+  );
+
+  const refresh = home.run;
+  const closeJoin = useCallback(() => setJoining(false), []);
+  const onJoined = useCallback(async () => {
+    await refresh();
+  }, [refresh]);
+
+  const loading = home.status === "idle" || home.busy;
+  const data = home.status === "done" ? home.result : null;
+  const campaigns = data?.campaigns ?? [];
+  const archived = data?.archived ?? [];
+  const bin = data?.bin ?? [];
+  const nothingAnywhere =
+    data !== null && campaigns.length === 0 && archived.length === 0 && bin.length === 0;
+
+  // A session being played goes to the top, above everything that can wait.
+  const items = (attention.status === "done" ? (attention.result?.items ?? []) : [])
+    .filter((item) => KINDS[item.kind])
+    .sort((a, b) => (a.kind === "in_progress" ? -1 : 0) - (b.kind === "in_progress" ? -1 : 0));
+  const needs = attention.failed || items.length > 0;
+
+  const prompt = wish.status === "done" ? wish.result?.prompt : null;
+
+  const head = (
+    <span className="row-wrap">
+      <Button size="sm" variant={campaigns.length === 0 ? "primary" : "default"} {...routed("/campaigns/new")}>
+        <Icon name="add" />
+        {NEW_CAMPAIGN}
+      </Button>
+      <Button
+        size="sm"
+        variant={campaigns.length === 0 ? "default" : "ghost"}
+        onClick={() => setJoining(true)}
+      >
+        {JOIN_A_CAMPAIGN}
+      </Button>
+    </span>
+  );
+
+  return (
+    <Doc className="qb qb-home" label={HOME}>
+      {!needs && (
+        <h1 id="needs-you" className="sr-only">
+          {HOME}
+        </h1>
+      )}
+      <SectionBoundary name={NEEDS_YOU}>
+        <NeedsYou
+          items={items}
+          failed={attention.failed}
+          onRetry={attention.retry}
+          routed={routed}
+          now={now}
+        />
+      </SectionBoundary>
+
+      {prompt && !wishDone && (
+        <SectionBoundary name="One star, one wish">
+          <StarWish prompt={prompt} onDone={() => setWishDone(true)} />
+        </SectionBoundary>
+      )}
+
+      <Section
+        title={YOUR_CAMPAIGNS}
+        first={!needs}
+        head={nothingAnywhere ? undefined : head}
+      >
+        <SectionBoundary name={YOUR_CAMPAIGNS}>
+          {joining && <JoinForm onClose={closeJoin} onJoined={onJoined} routed={routed} />}
+
+          {loading && <Busy>Loading your campaigns…</Busy>}
+
+          {home.failed && (
+            <Banner
+              kind="warn"
+              title="Your campaigns could not be loaded"
+              actions={
+                <Button size="sm" onClick={home.retry}>
+                  Try again
+                </Button>
+              }
+            >
+              Nothing has changed in them.
+            </Banner>
+          )}
+
+          {nothingAnywhere && (
+            <>
+              <p className="muted">
+                You are not in a campaign yet. Start one, or join one with the link or code your
+                GM sent you.
+              </p>
+              <div className="row-wrap">
+                <Button variant="primary" {...routed("/campaigns/new")}>
+                  <Icon name="add" />
+                  Start a campaign
+                </Button>
+                <Button onClick={() => setJoining(true)}>{JOIN_A_CAMPAIGN}</Button>
+              </div>
+            </>
+          )}
+
+          {data && campaigns.length === 0 && !nothingAnywhere && (
+            <p className="muted">
+              No campaigns on the go. The ones you have put away are below.
+            </p>
+          )}
+
+          {campaigns.length > 0 && (
+            <CampGrid>
+              {campaigns.map((c) => (
+                <Campaign key={c.id} campaign={c} now={now} routed={routed} />
+              ))}
+            </CampGrid>
+          )}
+        </SectionBoundary>
+      </Section>
+
+      <SectionBoundary name="The campaigns you have put away">
+        <PutAway
+          archived={archived}
+          bin={bin}
+          openByDefault={campaigns.length === 0}
+          now={now}
+          routed={routed}
+          onChanged={refresh}
+        />
+      </SectionBoundary>
+    </Doc>
+  );
+}

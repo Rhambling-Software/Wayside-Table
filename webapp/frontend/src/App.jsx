@@ -34,7 +34,10 @@ import AppFrame from "./shell/AppFrame.jsx";
 import Login from "./pages/Login.jsx";
 
 const AuthError = lazy(() => import("./pages/AuthError.jsx"));
-const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+// Home, at `/dashboard` (lane 1, #727). The address does not change — paths
+// are contracts (build plan §2.4) — only what a person reads does.
+const Home = lazy(() => import("./pages/Home.jsx"));
+const NewCampaign = lazy(() => import("./pages/NewCampaign.jsx"));
 const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
 const SessionDetail = lazy(() => import("./pages/SessionDetail.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
@@ -159,7 +162,12 @@ export const routes = createRoutesFromElements(
         </AuthGuard>
       }
     >
-      <Route path="/dashboard" element={<Dashboard />} />
+      <Route path="/dashboard" element={<Home />} />
+      {/* Before `/campaigns/:id`, so "new" is a page and not a campaign id.
+          React Router ranks the static segment higher either way; the order
+          here is for whoever reads it. `useActiveCampaignId` knows the same
+          thing, or the frame would go looking for a campaign called "new". */}
+      <Route path="/campaigns/new" element={<NewCampaign />} />
       <Route path="/campaigns/:id" element={<CampaignDetail />} />
       <Route path="/sessions/:id" element={<SessionDetail />} />
       <Route path="/sessions/:id/shelf" element={<SessionShelf />} />

@@ -31,6 +31,20 @@ export const removePlatformLink = (platform) =>
 export const fetchAttention = (options = {}) =>
   request("/api/me/attention", options);
 
+// ── Home's campaigns (#727, HOME-1 and HOME-4) ────────────────────────────────
+//
+// One read for the whole page: a card per active campaign with what is
+// happening this week and what happened last time, the archived ones, and the
+// bin. It replaces the campaign list plus a next-session request per campaign
+// plus the trash — N+2 round trips that still could not say "being played now"
+// or "voting on a time", because next-session only answers about confirmed
+// sessions.
+//
+// Three empty lists is what somebody who has just signed up gets, and is the
+// state Home's "You are not in a campaign yet" is for.
+
+export const fetchHome = (options = {}) => request("/api/me/home", options);
+
 // ── Instance switches any signed-in user may read (#128) ───────────────────────
 //
 // Not the admin settings endpoint with a looser guard: everything here is a

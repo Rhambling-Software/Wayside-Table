@@ -1,0 +1,430 @@
+/**
+ * New campaign, mounted through the real route table: the page is reached from
+ * Home, and landing back on Home with the new card first is half of what it
+ * promises (SH-054).
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import { ThemeProvider } from "../hooks/useTheme.jsx";
+import { routes } from "../App.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchHome: vi.fn(),
+  fetchAttention: vi.fn(),
+  fetchStarWish: vi.fn(),
+  sendStarWish: vi.fn(),
+  dismissStarWish: vi.fn(),
+  fetchCampaigns: vi.fn(),
+  fetchCampaignLive: vi.fn(),
+  joinCampaign: vi.fn(),
+  restoreCampaign: vi.fn(),
+  undeleteCampaign: vi.fn(),
+  createCampaign: vi.fn(),
+  importCampaign: vi.fn(),
+  fetchMeta: vi.fn(),
+  searchCampaign: vi.fn(),
+  fetchNotifications: vi.fn(),
+  fetchUnreadCount: vi.fn(),
+  markRead: vi.fn(),
+  markAllRead: vi.fn(),
+  fetchGameSystems: vi.fn(),
+}));
+
+vi.mock("../hooks/useAuth.jsx", () => ({
+  AuthProvider: ({ children }) => children,
+  useAuth: () => ({
+    user: { id: "u1", display_name: "Dana", effective_display_name: "Dana" },
+    loading: false,
+    setUser: () => {},
+    refreshUser: () => {},
+  }),
+}));
+vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
+
+vi.mock("../api/users.js", () => ({
+  fetchHome: api.fetchHome,
+  fetchAttention: api.fetchAttention,
+}));
+vi.mock("../api/feedback.js", () => ({
+  fetchStarWish: api.fetchStarWish,
+  sendStarWish: api.sendStarWish,
+  dismissStarWish: api.dismissStarWish,
+}));
+vi.mock("../api/campaigns.js", () => ({
+  fetchCampaigns: api.fetchCampaigns,
+  fetchCampaignLive: api.fetchCampaignLive,
+  joinCampaign: api.joinCampaign,
+  restoreCampaign: api.restoreCampaign,
+  undeleteCampaign: api.undeleteCampaign,
+  createCampaign: api.createCampaign,
+  importCampaign: api.importCampaign,
+}));
+vi.mock("../api/gameSystems.js", () => ({ fetchGameSystems: api.fetchGameSystems }));
+vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
+vi.mock("../api/search.js", () => ({ searchCampaign: api.searchCampaign }));
+vi.mock("../api/notifications.js", () => ({
+  fetchNotifications: api.fetchNotifications,
+  fetchUnreadCount: api.fetchUnreadCount,
+  markRead: api.markRead,
+  markAllRead: api.markAllRead,
+}));
+
+const page = (name) => ({ default: () => <div>{name}</div> });
+vi.mock("./CampaignDetail.jsx", () => page("Campaign page"));
+
+const SYSTEMS = [
+  { id: "sys-pf2e", key: "pf2e", name: "Pathfinder Second Edition", short_name: "PF2e" },
+  { id: "sys-5e", key: "dnd5e", name: "Dungeons & Dragons 5e", short_name: "D&D 5e" },
+];
+
+function renderNew() {
+  const router = createMemoryRouter(routes, { initialEntries: ["/campaigns/new"] });
+  render(
+    <ThemeProvider>
+      <RouterProvider router={router} />
+    </ThemeProvider>,
+  );
+  return router;
+}
+
+const form = () => document.querySelector(".qb-new");
+
+beforeEach(() => {
+  api.fetchHome.mockResolvedValue({ campaigns: [], archived: [], bin: [] });
+  api.fetchAttention.mockResolvedValue({ items: [] });
+  api.fetchStarWish.mockResolvedValue({ prompt: null });
+  api.fetchCampaigns.mockResolvedValue([]);
+  api.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
+  api.fetchMeta.mockResolvedValue({ version: "4.5.0" });
+  api.fetchUnreadCount.mockResolvedValue({ unread: 0 });
+  api.fetchNotifications.mockResolvedValue({ items: [], unread: 0 });
+  api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
+  api.fetchGameSystems.mockResolvedValue(SYSTEMS);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+/* ── The choice (IS-356) ──────────────────────────────────────────────────── */
+
+describe("New campaign · how do you want to start", () => {
+  it("opens on four ways in, each with what it means", async () => {
+    renderNew();
+
+    const choices = await screen.findByRole("group", { name: "How do you want to start?" });
+    const radios = within(choices).getAllByRole("radio");
+    expect(radios).toHaveLength(4);
+    expect(radios.map((r) => r.value)).toEqual(["blank", "template", "oneshot", "import"]);
+    expect(
+      within(choices).getByRole("radio", { name: /A name, a game, and you are in\./ }),
+    ).toBeChecked();
+    expect(
+      within(choices).getByRole("radio", {
+        name: /One session, pencilled in, with lighter reminders and no arcs\./,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("is a page inside the frame, under Home", async () => {
+    renderNew();
+    await screen.findByRole("heading", { name: "A new campaign", level: 1 });
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(crumb).toHaveTextContent("Home");
+    expect(crumb).toHaveTextContent("New campaign");
+    // Not inside a campaign called "new": the Contents is still Home's.
+    expect(api.fetchCampaignLive).not.toHaveBeenCalled();
+  });
+});
+
+/* ── Starting from nothing (SH-053) ───────────────────────────────────────── */
+
+describe("New campaign · from nothing", () => {
+  it("asks for a name, a game and what it is about, and creates it", async () => {
+    api.createCampaign.mockResolvedValue({ id: "c9", name: "Tidewater Nights" });
+    const router = renderNew();
+
+    await userEvent.type(await screen.findByLabelText(/^Name/), "Tidewater Nights");
+    await userEvent.selectOptions(screen.getByLabelText("Game"), "sys-pf2e");
+    await userEvent.type(
+      screen.getByLabelText(/What it is about/),
+      "Smugglers, and the tide.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith({
+        name: "Tidewater Nights",
+        game_system: null,
+        game_system_id: "sys-pf2e",
+        description: "Smugglers, and the tide.",
+      }),
+    );
+    // Back to Home, where the new card is first (SH-054).
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+  });
+
+  it("will not create a campaign with no name, and says so", async () => {
+    renderNew();
+    expect(await screen.findByText("Give the campaign a name.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+    expect(api.createCampaign).not.toHaveBeenCalled();
+  });
+
+  it("says so when it did not work, and keeps what was typed", async () => {
+    api.createCampaign.mockRejectedValue(new Error("nope"));
+    renderNew();
+
+    await userEvent.type(await screen.findByLabelText(/^Name/), "Tidewater Nights");
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+
+    expect(await screen.findByText("The campaign was not created")).toBeInTheDocument();
+    expect(
+      screen.getByText("Something went wrong on our side. Nothing was saved — try again."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Name/)).toHaveValue("Tidewater Nights");
+  });
+});
+
+/* ── The game (SH-050, SH-051) ────────────────────────────────────────────── */
+
+describe("New campaign · the game", () => {
+  it("says the registry is still loading, and will not be used meanwhile", async () => {
+    let settle;
+    api.fetchGameSystems.mockReturnValue(new Promise((r) => (settle = r)));
+    renderNew();
+
+    const select = await screen.findByLabelText("Game");
+    expect(select).toBeDisabled();
+    expect(within(select).getByRole("option", { name: "Loading game systems…" })).toBeInTheDocument();
+    settle(SYSTEMS);
+    await waitFor(() => expect(screen.getByLabelText("Game")).toBeEnabled());
+  });
+
+  it("earns the Rules linked line only for a registry pick", async () => {
+    renderNew();
+
+    await waitFor(() => expect(screen.getByLabelText("Game")).toBeEnabled());
+    const select = screen.getByLabelText("Game");
+    expect(screen.queryByText(/Rules linked/)).toBeNull();
+    // Nothing on the list: a free-text field appears instead.
+    expect(screen.getByLabelText("Which game?")).toBeInTheDocument();
+
+    await userEvent.selectOptions(select, "sys-5e");
+    expect(screen.getByText(/Rules linked: stat blocks and look-ups know this game\./)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Which game?")).toBeNull();
+  });
+
+  it("is a name only where the instance has no registry", async () => {
+    api.fetchGameSystems.mockResolvedValue([]);
+    renderNew();
+
+    expect(
+      await screen.findByText("No game systems are set up on this instance, so it is a name only."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Game" })).toBeNull();
+  });
+
+  it("sends what was typed when nothing on the list fits", async () => {
+    api.createCampaign.mockResolvedValue({ id: "c9" });
+    renderNew();
+
+    await userEvent.type(await screen.findByLabelText(/^Name/), "Tidewater Nights");
+    await userEvent.type(screen.getByLabelText("Which game?"), "Mothership");
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith(
+        expect.objectContaining({ game_system: "Mothership", game_system_id: null }),
+      ),
+    );
+  });
+});
+
+/* ── A one-shot (IS-223) ──────────────────────────────────────────────────── */
+
+describe("New campaign · a one-shot", () => {
+  async function chooseOneShot() {
+    renderNew();
+    await userEvent.click(await screen.findByRole("radio", { name: /A one-shot/ }));
+  }
+
+  it("asks when, roughly, and says it is only pencilled in", async () => {
+    await chooseOneShot();
+    expect(screen.getByLabelText("When, roughly")).toBeInTheDocument();
+    expect(
+      screen.getByText("Pencilled in, not fixed: the table can still move it."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create the one-shot" })).toBeInTheDocument();
+  });
+
+  it("keeps a rough date as words, and sends no time it had to guess", async () => {
+    api.createCampaign.mockResolvedValue({ id: "c9" });
+    await chooseOneShot();
+
+    await userEvent.type(screen.getByLabelText(/^Name/), "The Salt Chapel");
+    await userEvent.type(screen.getByLabelText("When, roughly"), "Sat 4 Oct, afternoon");
+    await userEvent.click(screen.getByRole("button", { name: "Create the one-shot" }));
+
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith(
+        expect.objectContaining({
+          one_shot: { when_text: "Sat 4 Oct, afternoon", when: null },
+        }),
+      ),
+    );
+  });
+
+  it("sends a real time as well when what was typed is unambiguously one", async () => {
+    api.createCampaign.mockResolvedValue({ id: "c9" });
+    await chooseOneShot();
+
+    await userEvent.type(screen.getByLabelText(/^Name/), "The Salt Chapel");
+    await userEvent.type(screen.getByLabelText("When, roughly"), "2026-10-04T18:00:00Z");
+    await userEvent.click(screen.getByRole("button", { name: "Create the one-shot" }));
+
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith(
+        expect.objectContaining({
+          one_shot: { when_text: "2026-10-04T18:00:00Z", when: "2026-10-04T18:00:00.000Z" },
+        }),
+      ),
+    );
+  });
+});
+
+/* ── From a template (IS-222) ─────────────────────────────────────────────── */
+
+describe("New campaign · from a template", () => {
+  it("offers the three, and sends the one chosen", async () => {
+    api.createCampaign.mockResolvedValue({ id: "c9" });
+    renderNew();
+    await userEvent.click(await screen.findByRole("radio", { name: /From a template/ }));
+
+    const templates = screen.getByRole("group", { name: "Template" });
+    expect(within(templates).getAllByRole("radio")).toHaveLength(3);
+    await userEvent.click(
+      within(templates).getByRole("radio", { name: /Every other week, voted/ }),
+    );
+    await userEvent.type(screen.getByLabelText(/^Name/), "Tidewater Nights");
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith(
+        expect.objectContaining({ template: "biweekly_vote" }),
+      ),
+    );
+  });
+
+  it("lists the campaigns you run when the template is one of yours", async () => {
+    api.fetchCampaigns.mockResolvedValue([
+      { id: "c1", name: "The Amberwake Accord", my_role: "gm", is_archived: false },
+      { id: "c2", name: "Hollow & Ash", my_role: "player", is_archived: false },
+      { id: "c3", name: "Summer one-shot", my_role: "gm", is_archived: true },
+    ]);
+    api.createCampaign.mockResolvedValue({ id: "c9" });
+    renderNew();
+
+    await userEvent.click(await screen.findByRole("radio", { name: /From a template/ }));
+    await userEvent.click(screen.getByRole("radio", { name: /The setup of one of yours/ }));
+
+    const which = await screen.findByLabelText("Which of yours");
+    const options = within(which).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Choose a campaign…", "The Amberwake Accord"]);
+
+    // Until one is chosen, Create says what it is waiting for.
+    expect(screen.getByText("Choose which of yours to take the setup from.")).toBeInTheDocument();
+    await userEvent.selectOptions(which, "c1");
+    await userEvent.type(screen.getByLabelText(/^Name/), "Tidewater Nights");
+    await userEvent.click(screen.getByRole("button", { name: "Create the campaign" }));
+
+    await waitFor(() =>
+      expect(api.createCampaign).toHaveBeenCalledWith(
+        expect.objectContaining({ template: { from_campaign_id: "c1" } }),
+      ),
+    );
+  });
+});
+
+/* ── Importing (SH-059, SH-060) ───────────────────────────────────────────── */
+
+describe("New campaign · importing a file", () => {
+  async function chooseImport() {
+    renderNew();
+    await userEvent.click(await screen.findByRole("radio", { name: /Import a file/ }));
+  }
+
+  it("waits for a file, and says it is waiting (SH-059)", async () => {
+    await chooseImport();
+    expect(screen.getByText(/An import is a new campaign that you own/)).toBeInTheDocument();
+    expect(screen.getByText("Choose a .zip file first.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(api.importCampaign).not.toHaveBeenCalled();
+  });
+
+  it("counts the members waiting to be claimed, properly (SH-060)", async () => {
+    api.importCampaign.mockResolvedValue({
+      id: "c7",
+      name: "The Amberwake Accord",
+      unlinked_member_count: 4,
+    });
+    await chooseImport();
+
+    const file = new File(["zip"], "amberwake-accord-2026-09-18.zip", { type: "application/zip" });
+    await userEvent.upload(screen.getByLabelText("The export file"), file);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByText("Imported “The Amberwake Accord”")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "4 members are waiting to be claimed. Each is asked to link up when they next sign in.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/campaigns/c7");
+    // The form is done with: there is nothing left to submit.
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull();
+  });
+
+  it("says one member in the singular", async () => {
+    api.importCampaign.mockResolvedValue({ id: "c7", name: "A game", unlinked_member_count: 1 });
+    await chooseImport();
+
+    await userEvent.upload(
+      screen.getByLabelText("The export file"),
+      new File(["zip"], "a.zip", { type: "application/zip" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(
+      await screen.findByText(
+        "1 member is waiting to be claimed. They are asked to link up when they next sign in.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says so when the file did not import", async () => {
+    api.importCampaign.mockRejectedValue(new Error("nope"));
+    await chooseImport();
+
+    await userEvent.upload(
+      screen.getByLabelText("The export file"),
+      new File(["zip"], "a.zip", { type: "application/zip" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByText("The file was not imported")).toBeInTheDocument();
+  });
+});
+
+/* ── Leaving ──────────────────────────────────────────────────────────────── */
+
+describe("New campaign · Cancel", () => {
+  it("goes back to Home", async () => {
+    const router = renderNew();
+    await userEvent.click(await within(form()).findByRole("link", { name: "Cancel" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+  });
+});

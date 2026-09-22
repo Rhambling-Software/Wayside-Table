@@ -12,6 +12,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] Home, New campaign, Join and the put-away fold** (#727, lane 1):
+  `/dashboard` is **Home** now — the first page of the redesign built out of the
+  component library, and the end of `Dashboard.jsx` and `NeedsYou.jsx`. The address is
+  unchanged, because paths are contracts; what a person reads is not. **Needs you** is
+  still absent entirely when nothing is waiting, and now says so in words when it
+  cannot be loaded instead of vanishing without one, while the campaigns below it carry
+  on. Each campaign is a card that says what is happening **this week** — the next
+  session with a countdown that ticks and is a link, "being played now" with a way to
+  the table, or "voting on a time, 4 options" — what happened **last time**, and the
+  first line of that session's recap. A fresh campaign says "Nothing scheduled yet" and
+  offers the two things it actually needs next. **Join** is a small form in place on
+  Home that takes a pasted link as readily as a code, and says which of joined, asked
+  to join, or already a member happened, by name. Archived and binned campaigns fold at
+  the foot — "1 archived · 1 in the bin", absent when there are none, open when they
+  are all there is — with the bin counting down to the clear-out and naming the owner
+  where Restore is not yours to press. **New campaign** is a page of its own at
+  `/campaigns/new` that opens on a choice (D46): from nothing, from a template, a
+  one-shot, or a file to import. And **one star, one wish** asks once, the day after a
+  session, and is gone tomorrow either way.
+- **[backend] `GET /api/me/home`** (#727, lane 1): everything Home draws about your
+  campaigns, in one read — the active ones with this week and last time, the archived
+  ones, and the bin. It replaces the campaign list plus a next-session request per
+  campaign plus the trash: N+2 round trips that still could not answer "is it being
+  played right now?" or "is there a vote open?", because next-session only ever spoke
+  about confirmed sessions. Membership is the whole of the permission, the bin is
+  listed to every member who was in it rather than only to its owner — a player whose
+  campaign vanished is owed the name of who can bring it back — and `can_restore` and
+  `can_unarchive` say where the buttons can actually work.
 - **[backend] Templates, the one-shot preset and the star-and-wish prompt** (#727, lane 1):
   New campaign now opens on a choice, and two of its answers reach the server.
   `POST /api/campaigns` takes a `template` — `weekly` (a reminder the day before and

@@ -295,6 +295,116 @@ An empty `items` is the ordinary answer, not an error.
 
 ---
 
+### `GET /api/me/home`
+
+Everything Home draws about the signed-in person's campaigns (#727, HOME-1 and
+HOME-4): a card per active campaign, the archived ones, and the bin. A read
+model shaped to the page rather than to the tables.
+
+It replaces `GET /api/campaigns` + one
+[`GET /api/campaigns/{id}/next-session`](#get-apicampaignscampaign_idnext-session)
+per campaign + `GET /api/campaigns/trash/mine` — N+2 round trips that still
+could not say "being played now" or "voting on a time", because next-session
+only ever answers about confirmed sessions.
+
+**Response `200`:**
+```json
+{
+  "campaigns": [
+    {
+      "id": "uuid",
+      "name": "string",
+      "game_system": "string | null",
+      "rules_linked": "boolean",
+      "member_count": "integer",
+      "my_role": "gm | player",
+      "is_one_shot": "boolean",
+      "created_at": "datetime",
+      "this_week": {
+        "session_id": "uuid",
+        "title": "string | null",
+        "status": "proposed | confirmed | in_progress",
+        "confirmed_time": "datetime | null",
+        "timezone": "string | null",
+        "live": "boolean",
+        "vote": { "options": "integer", "closes_at": "datetime | null" }
+      },
+      "last_time": {
+        "session_id": "uuid",
+        "title": "string | null",
+        "recap_line": "string | null"
+      }
+    }
+  ],
+  "archived": [
+    {
+      "id": "uuid",
+      "name": "string",
+      "game_system": "string | null",
+      "member_count": "integer",
+      "my_role": "gm | player",
+      "archived_at": "datetime | null",
+      "can_unarchive": "boolean"
+    }
+  ],
+  "bin": [
+    {
+      "id": "uuid",
+      "name": "string",
+      "deleted_at": "datetime | null",
+      "purge_at": "datetime | null",
+      "can_restore": "boolean",
+      "owner_name": "string | null"
+    }
+  ]
+}
+```
+
+Three empty lists is the ordinary answer for somebody who has just signed up,
+and is not an error.
+
+**Membership is the whole of the permission.** Every list is scoped to the
+campaigns the caller belongs to; nothing here is GM-only. The bin is listed to
+every member who was in a trashed campaign, not only to its owner — a player
+whose campaign vanished is owed the name of the person who can bring it back —
+and `can_restore` is true only for the owner, which
+[`POST /api/campaigns/{id}/undelete`](#post-apicampaignscampaign_idundelete)
+enforces again.
+
+`campaigns` holds the active ones only: an archived campaign is in `archived`
+and none of its sessions is looked at (#479). `can_unarchive` is the owner's,
+matching [`POST /api/campaigns/{id}/restore`](#post-apicampaignscampaign_idrestore),
+so the fold draws Un-archive only where it can work rather than where it would
+answer `403`. An instance admin may also un-archive and is not counted here.
+
+`this_week` is **one** session chosen by priority, not a list:
+
+| Priority | Chosen when | `live` | `vote` |
+|---|---|---|---|
+| 1 | a session is `in_progress` | `true` | null |
+| 2 | the soonest `confirmed` session still ahead of now | `false` | null |
+| 3 | the oldest open vote (`proposed` + `scheduling_mode = vote`) | `false` | set |
+| — | none of those | — | `this_week` is null |
+
+`timezone` is the *campaign's*, not the reader's: the card says "Mon 22 Sep,
+8:00 PM CDT" because that is the night the table agreed, and a player
+travelling should still read the same one.
+
+`vote.closes_at` is an **estimate**: the campaign's `vote_auto_close_hours`
+measured from the session's creation, and null when the campaign does not
+auto-close (the default). The real deadline is a Celery eta held in
+`sessions.vote_close_task_id` and readable nowhere, so a vote whose times were
+re-proposed closes later than this says.
+
+`last_time` is the most recent `completed` session, with `recap_line` set to
+the **first sentence** of its summary, or null when it has none ("No recap
+yet"). The summary is read ungated, exactly as
+[`GET /api/sessions/{id}`](#get-apisessionssession_id) already returns it to
+every member: showing a player the first line of a recap whose whole text is
+one click away would be an odd place to draw a line.
+
+---
+
 ### `GET /api/me/star-wish`
 
 The one session Home should ask the signed-in person about, or nothing (#727,

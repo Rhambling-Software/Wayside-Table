@@ -25,6 +25,7 @@ from app.providers.registry import (
 )
 from app.schemas.attention import AttentionResponse
 from app.schemas.calendar import CalendarFeedResponse
+from app.schemas.home import HomeResponse
 from app.schemas.session_feedback import StarWishResponse
 from app.schemas.user import UserResponse, UserUpdate
 from app.services.url_policy_service import (
@@ -37,6 +38,7 @@ from app.services import (
     attention_service,
     audit_service,
     availability_service,
+    home_service,
     platform_link_service,
     session_feedback_service,
     settings_service,
@@ -218,6 +220,28 @@ async def get_my_attention(
     return AttentionResponse(
         items=await attention_service.get_attention_items(db, current_user.id)
     )
+
+
+@router.get("/me/home", response_model=HomeResponse)
+async def get_my_home(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> HomeResponse:
+    """Everything Home draws about this person's campaigns (#727, HOME-1/HOME-4).
+
+    A read model shaped to the page rather than to the tables: a card per
+    active campaign with what is happening this week and what happened last
+    time, the archived ones, and the bin. Home used to build this from the
+    campaign list plus one next-session request per campaign plus the trash —
+    N+2 round trips that still could not say "being played now" or "voting on a
+    time", because next-session only ever answered about confirmed sessions.
+
+    Membership is the whole of the permission: campaigns the caller is in, and
+    nothing else. Three empty lists is a perfectly ordinary answer — a person
+    with no campaigns is exactly who Home's "You are not in a campaign yet" is
+    for — and is not an error.
+    """
+    return await home_service.get_home(db, current_user.id)
 
 
 @router.get("/me/star-wish", response_model=StarWishResponse)
