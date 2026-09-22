@@ -302,7 +302,9 @@ async def test_buying_credits_answers_a_url_and_never_a_charge(
     player_client: AsyncClient, hosted: FakeHostedProvider
 ):
     """IS-364, IS-372: the money is taken on the provider's page, not here."""
-    response = await player_client.post(f"{PLAN}/credits/checkout", json={"credits": 600})
+    response = await player_client.post(
+        f"{PLAN}/credits/checkout", json={"credits": 600}
+    )
     assert response.status_code == 200
     assert response.json()["checkout_url"].endswith("/600")
     assert hosted.bought == [600]
@@ -311,7 +313,9 @@ async def test_buying_credits_answers_a_url_and_never_a_charge(
 async def test_credits_are_sold_in_blocks_and_nothing_else(
     player_client: AsyncClient, hosted: FakeHostedProvider
 ):
-    response = await player_client.post(f"{PLAN}/credits/checkout", json={"credits": 47})
+    response = await player_client.post(
+        f"{PLAN}/credits/checkout", json={"credits": 47}
+    )
     assert response.status_code == 400
     assert "blocks of 300, 600, 1,200" in response.json()["detail"]
     assert hosted.bought == []
@@ -329,7 +333,9 @@ async def test_the_blocks_follow_the_operators_block_size(
     assert (
         await player_client.post(f"{PLAN}/credits/checkout", json={"credits": 500})
     ).status_code == 200
-    refused = await player_client.post(f"{PLAN}/credits/checkout", json={"credits": 600})
+    refused = await player_client.post(
+        f"{PLAN}/credits/checkout", json={"credits": 600}
+    )
     assert refused.status_code == 400
     assert "blocks of 500, 1,000, 2,000" in refused.json()["detail"]
 

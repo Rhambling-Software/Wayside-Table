@@ -347,9 +347,7 @@ async def channel_availability(
     ]
 
 
-async def available_channel_ids(
-    db: AsyncSession, user: User | None = None
-) -> set[str]:
+async def available_channel_ids(db: AsyncSession, user: User | None = None) -> set[str]:
     """Just the ids of the channels that can be used for *user*."""
     return {c["id"] for c in await channel_availability(db, user) if c["available"]}
 

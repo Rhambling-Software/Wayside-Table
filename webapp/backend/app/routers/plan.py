@@ -93,7 +93,9 @@ async def add_plan_slot(
     provider's to know — the page asked the right question in either case.
     """
     try:
-        return SlotAdded(**await entitlement_service.provider().add_slot(db, current_user))
+        return SlotAdded(
+            **await entitlement_service.provider().add_slot(db, current_user)
+        )
     except entitlement_service.NotHostedError:
         raise _not_hosted()
 
