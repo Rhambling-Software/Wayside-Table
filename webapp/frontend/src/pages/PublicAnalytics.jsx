@@ -1,169 +1,259 @@
 /**
- * PublicAnalytics — read-only analytics view accessible via a share token.
+ * The shared analytics page — what a share link opens (PUB-4, CA-242).
  *
- * No authentication required.  Designed for GMs to share campaign stats
- * with prospective players or anyone outside the campaign.
+ * Public and unauthenticated: the address is the secret, the same model the
+ * invite code uses. Whoever holds it sees the campaign's numbers and nothing
+ * that identifies anybody beyond the display names the table already shares
+ * with each other.
+ *
+ * Three things here are decisions rather than layout:
+ *
+ * - **The wordmark goes to the front door** (SH-122). It used to point at `/`,
+ *   which was not a route: the catch-all sent an anonymous visitor to
+ *   `/dashboard` and from there to a sign-in page for an account they have not
+ *   got. `/` is the front door now (PUB-11, D62), so the one link on this page
+ *   out of it works, which for the reader most likely to be here — somebody
+ *   who has never used Quest Board — is the whole point of having it.
+ * - **A rate is never the colour alone** (IS-295, #367). Every cell prints the
+ *   percentage *and* the fraction, so the number is there whether or not the
+ *   green is; the colour is redundant with text already on the page. The one
+ *   cell where that would not be true is the unknown one, and it is why it
+ *   says "— never asked" in words rather than leaving a grey dash: a person
+ *   who joined after the last vote is not somebody who voted nought times.
+ * - **A failure has somewhere to go** (SH-121). It used to be a line of red
+ *   text in the middle of an otherwise empty page. It is a warn banner that
+ *   says which two things it might be and offers the run again, because a
+ *   share link that is merely slow is the commonest of them.
+ *
+ * The page is wide (`pub--wide`): four tiles across and a three-column table
+ * are the content, and one markup carries both a phone and a desktop — the
+ * tiles are an `auto-fit` grid and the table scrolls sideways in a region a
+ * keyboard can reach.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useParams } from "react-router";
+import { Banner, Busy, Button, Chip, Icon, useAsync } from "../ui/index.js";
+import { PublicPage } from "../shell/PublicPage.jsx";
 import { fetchPublicAnalytics } from "../api/campaigns.js";
+import "./PublicAnalytics.css";
 
-function pct(rate) {
-  if (rate === null || rate === undefined) return "—";
-  return `${Math.round(rate * 100)}%`;
-}
+const EYEBROW = "Campaign analytics";
 
-function getRateClass(rate) {
-  if (rate === null || rate === undefined) return "text-gray-500";
-  if (rate >= 0.8) return "text-green-400";
-  if (rate >= 0.5) return "text-yellow-400";
-  return "text-red-400";
-}
+/**
+ * The wordmark, as a way back to the front door (SH-122).
+ *
+ * The frame's own crumb head would say "Quest Board › Campaign analytics" and
+ * take the eyebrow with it; the drawing keeps the eyebrow over the campaign's
+ * name, where it names what you are reading. So this is the frame's wordmark
+ * with an href on it, drawn exactly as the wordmark is.
+ */
+const HEAD = (
+  <a className="pbrand" href="/">
+    Quest <b>Board</b>
+  </a>
+);
 
-function StatCard({ label, value, sub }) {
+/* ── Pieces ───────────────────────────────────────────────────────────────── */
+
+/** ≥80 good, ≥50 warn, below that bad — and the number beside it, always. */
+function Rate({ rate, done, eligible }) {
+  if (rate === null || rate === undefined) {
+    return (
+      <>
+        <span className="faint" aria-hidden="true">
+          —
+        </span>{" "}
+        <span className="faint">never asked</span>
+      </>
+    );
+  }
+  const pct = Math.round(rate * 100);
+  const band = pct >= 80 ? "good" : pct >= 50 ? "warn" : "bad";
   return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4">
-      <p className="text-2xl font-bold">{value}</p>
-      <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">{label}</p>
-      {sub && <p className="text-xs text-gray-500 dark:text-gray-600 mt-1">{sub}</p>}
+    <>
+      <span className={`rt rt--${band} tnum`}>{pct}%</span>{" "}
+      <span className="faint tnum">
+        {done ?? 0} of {eligible ?? 0}
+      </span>
+    </>
+  );
+}
+
+/**
+ * Who was there, as a table.
+ *
+ * A real `<table>` with real scopes: the three column names are
+ * `th scope="col"` and each person's name is the `th scope="row"` of their
+ * own line, so a reader moving cell by cell is told whose 92% they are on.
+ * The sideways scroll is a labelled region with a tab stop, because a
+ * scrollable box a keyboard cannot reach is a keyboard trap in reverse — the
+ * content past the edge is simply unreachable (WCAG 2.1.1).
+ */
+function WhoWasThere({ members }) {
+  return (
+    // The rule is right about a tab stop on something inert; it does not know
+    // about the one shape that needs one. A box that scrolls and cannot be
+    // focused is content a keyboard simply cannot reach (WCAG 2.1.1), which is
+    // why a named, focusable region is the documented pattern for one.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="tscroll" role="region" aria-label="Who was there" tabIndex={0}>
+      <table className="atbl">
+        <thead>
+          <tr>
+            <th scope="col">Who</th>
+            <th scope="col">Came to</th>
+            <th scope="col">Voted</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((m) => (
+            <tr key={m.user_id}>
+              <th scope="row">
+                <b>{m.display_name}</b>
+                {m.role === "gm" && <Chip>GM</Chip>}
+              </th>
+              <td>
+                <Rate
+                  rate={m.attendance_rate}
+                  done={m.sessions_attended}
+                  eligible={m.sessions_eligible}
+                />
+              </td>
+              <td>
+                <Rate
+                  rate={m.vote_participation_rate}
+                  done={m.vote_sessions_participated}
+                  eligible={m.vote_sessions_eligible}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-export default function PublicAnalytics() {
-  const { token } = useParams();
-
-  const [analytics, setAnalytics] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    fetchPublicAnalytics(token)
-      .then(setAnalytics)
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [token]);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
-        <p className="text-gray-500">Loading analytics…</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
-        <p className="text-red-400">{error}</p>
-      </div>
-    );
-  }
-
-  const a = analytics;
+/**
+ * How often they play.
+ *
+ * The average gap is the server's and is absent until there are two played
+ * sessions to measure between, which is what the note under it says. The
+ * second clause is the count the server actually keeps — sessions played in
+ * the last thirty days — rather than the drawing's "in six months", which is
+ * not a number any endpoint reports.
+ */
+function HowOften({ a }) {
+  const gap = Number.isFinite(a.average_gap_days) ? Math.round(a.average_gap_days) : null;
+  const recent = Number(a.sessions_last_30_days) || 0;
+  const played = Number(a.completed_sessions) || 0;
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4">
-        <div className="mx-auto max-w-3xl flex items-center justify-between">
-          <div>
-            <p className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-0.5">Campaign Analytics</p>
-            <h1 className="font-semibold text-lg">{a.campaign_name}</h1>
+    <>
+      <h2>How often they play</h2>
+      <p>
+        {gap !== null && (
+          <>
+            Every{" "}
+            <b>
+              {gap} {gap === 1 ? "day" : "days"}
+            </b>{" "}
+            on average ·{" "}
+          </>
+        )}
+        <b>
+          {recent} {recent === 1 ? "session" : "sessions"}
+        </b>{" "}
+        in the last 30 days.
+      </p>
+      {played < 2 && (
+        <p className="pub__small">
+          <Icon name="warning" /> Two played sessions are needed before an average means
+          anything. This campaign has {played === 1 ? "one" : "none"}.
+        </p>
+      )}
+    </>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function PublicAnalytics() {
+  const { token } = useParams();
+  const load = useAsync((t) => fetchPublicAnalytics(t));
+  const { run } = load;
+
+  // Run on the token rather than on mount, so a share link followed from
+  // another share link asks about the one in the address.
+  useEffect(() => {
+    run(token);
+  }, [run, token]);
+
+  if (load.status === "failed") {
+    return (
+      <PublicPage head={HEAD} wide className="pubshare">
+        <span className="label">{EYEBROW}</span>
+        <Banner
+          kind="warn"
+          title="It would not load"
+          actions={
+            <Button size="sm" onClick={load.retry}>
+              Try again
+            </Button>
+          }
+        >
+          The link may have been withdrawn, or the server may be having trouble. Ask whoever
+          shared it.
+        </Banner>
+      </PublicPage>
+    );
+  }
+
+  const a = load.status === "done" ? load.result : null;
+  if (!a) {
+    return (
+      <PublicPage head={HEAD} wide className="pubshare">
+        <span className="label">{EYEBROW}</span>
+        <Busy>Loading…</Busy>
+      </PublicPage>
+    );
+  }
+
+  const members = Array.isArray(a.members) ? a.members : [];
+  const tiles = [
+    ["Sessions", a.total_sessions],
+    ["Played", a.completed_sessions],
+    ["Ahead", a.confirmed_sessions],
+    ["Cancelled", a.cancelled_sessions],
+  ];
+
+  return (
+    <PublicPage head={HEAD} wide className="pubshare">
+      <span className="label">{EYEBROW}</span>
+      <h1>{a.campaign_name}</h1>
+
+      <div className="stats">
+        {tiles.map(([label, value]) => (
+          <div className="stat" key={label}>
+            <b className="tnum">{Number(value) || 0}</b>
+            <span>{label}</span>
           </div>
-          <a
-            href="/"
-            className="text-sm text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-          >
-            Quest Board
-          </a>
-        </div>
-      </header>
+        ))}
+      </div>
 
-      <main className="mx-auto max-w-3xl px-6 py-8 space-y-8">
+      <HowOften a={a} />
 
-        {/* Session overview */}
-        <section>
-          <h2 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Sessions</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <StatCard label="Total" value={a.total_sessions} />
-            <StatCard label="Completed" value={a.completed_sessions} />
-            <StatCard label="Upcoming" value={a.confirmed_sessions} />
-            <StatCard label="Cancelled" value={a.cancelled_sessions} />
-          </div>
-        </section>
-
-        {/* Frequency */}
-        <section>
-          <h2 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Frequency</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <StatCard
-              label="Avg. gap between sessions"
-              value={a.average_gap_days !== null ? `${a.average_gap_days}d` : "—"}
-              sub={a.completed_sessions < 2 ? "Need at least 2 completed sessions" : null}
-            />
-            <StatCard
-              label="Completed in last 30 days"
-              value={a.sessions_last_30_days}
-            />
-          </div>
-        </section>
-
-        {/* Member stats */}
-        <section>
-          <h2 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Members</h2>
-          {a.members.length === 0 ? (
-            <p className="text-sm text-gray-500">No members found.</p>
-          ) : (
-            <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-500 text-xs uppercase">
-                    <th className="px-4 py-3 text-left font-medium">Member</th>
-                    <th className="px-4 py-3 text-center font-medium">Attendance</th>
-                    <th className="px-4 py-3 text-center font-medium">Vote participation</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {a.members.map((m, i) => (
-                    <tr
-                      key={m.user_id}
-                      className={i < a.members.length - 1 ? "border-b border-gray-200 dark:border-gray-800" : ""}
-                    >
-                      <td className="px-4 py-3">
-                        <span className="font-medium">{m.display_name}</span>
-                        {m.role === "gm" && (
-                          <span className="ml-2 text-xs text-indigo-400">GM</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={getRateClass(m.attendance_rate)}>
-                          {pct(m.attendance_rate)}
-                        </span>
-                        <span className="block text-xs text-gray-500 dark:text-gray-600">
-                          {m.sessions_attended}/{m.sessions_eligible}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={getRateClass(m.vote_participation_rate)}>
-                          {pct(m.vote_participation_rate)}
-                        </span>
-                        <span className="block text-xs text-gray-500 dark:text-gray-600">
-                          {m.vote_sessions_participated}/{m.vote_sessions_eligible}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-600">
-            Attendance and vote participation only count sessions created after each member joined.
-          </p>
-        </section>
-
-      </main>
-    </div>
+      <h2>Who was there</h2>
+      {members.length === 0 ? (
+        <p className="muted">Nobody has been in a session yet.</p>
+      ) : (
+        <WhoWasThere members={members} />
+      )}
+      <p className="pub__small">
+        Counted only from sessions made after each person joined, so nobody starts at
+        nothing.
+      </p>
+    </PublicPage>
   );
 }

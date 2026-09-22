@@ -19,6 +19,13 @@ import { HELP } from "../vocabulary.js";
 /** Where Quest Board itself lives. The front door's "free software" too. */
 export const PROJECT_URL = "https://git.rhoving.com/rbrooks/Quest-Board";
 
+/**
+ * Where the operator documentation lives, including the administrator's guide
+ * that is deliberately not in the app (IS-390, D63). Help's index points here;
+ * so will Admin's index and About this server, when lane 7 draws them.
+ */
+export const PROJECT_WIKI_URL = `${PROJECT_URL}/wiki`;
+
 export const PUBLIC_LINKS = [
   { label: "The project", href: PROJECT_URL },
   { label: HELP, href: "/help" },

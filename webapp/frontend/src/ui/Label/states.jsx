@@ -2,7 +2,7 @@ import { Label } from "./index.jsx";
 
 export default {
   title: "Label",
-  blurb: "The small-caps eyebrow for section headings and field names.",
+  blurb: "The eyebrow over a section heading, and a field's name. Sentence case.",
   states: [
     {
       name: "As a span, the default",

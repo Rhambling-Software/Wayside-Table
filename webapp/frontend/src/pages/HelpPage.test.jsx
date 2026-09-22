@@ -1,6 +1,21 @@
-import { render, screen } from "@testing-library/react";
+/**
+ * Help (PUB-5). The index, a guide, and a guide that does not exist.
+ *
+ * The assertions that matter most are the ones about where the index's words
+ * come from: the titles and the twenty section names are read out of the
+ * markdown (SH-098 to SH-119), so a guide that is edited cannot leave a stale
+ * copy of itself on the page in front of it. The player guide's fourth section
+ * is the case in point — lane 1 renamed it from "The dashboard" to "Home".
+ */
+
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import HelpPage, { GUIDES } from "./HelpPage.jsx";
+import ReactMarkdown from "react-markdown";
+import HelpPage, { GUIDES, MARKDOWN_COMPONENTS, sectionsOf, titleOf } from "./HelpPage.jsx";
+
+const meta = vi.hoisted(() => ({ fetchMeta: vi.fn() }));
+vi.mock("../api/meta.js", () => ({ fetchMeta: meta.fetchMeta }));
 
 function renderAt(path) {
   return render(
@@ -13,7 +28,82 @@ function renderAt(path) {
   );
 }
 
-describe("HelpPage", () => {
+beforeEach(() => {
+  meta.fetchMeta.mockReturnValue(new Promise(() => {}));
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("reading a guide's own headings", () => {
+  it("takes the title from the guide's `#` heading", () => {
+    expect(titleOf("# Joining a campaign\n\nWords.")).toBe("Joining a campaign");
+    expect(titleOf("no heading")).toBe("");
+  });
+
+  it("takes the sections from its `##` headings, and only those", () => {
+    const md = [
+      "# A guide",
+      "## One",
+      "### Not a section",
+      "```text",
+      "## Not a section either",
+      "```",
+      "## Two",
+    ].join("\n");
+
+    expect(sectionsOf(md)).toEqual(["One", "Two"]);
+  });
+
+  it("finds twenty sections across the two guides (SH-098 to SH-119)", () => {
+    expect(GUIDES.player.sections).toHaveLength(10);
+    expect(GUIDES.gm.sections).toHaveLength(10);
+  });
+
+  it("ships both guides with real content", () => {
+    // The markdown is imported with ?raw; an empty string would render an
+    // empty page that still passes a heading-free smoke test.
+    expect(GUIDES.gm.body.length).toBeGreaterThan(500);
+    expect(GUIDES.player.body.length).toBeGreaterThan(500);
+  });
+});
+
+describe("the index (SH-092)", () => {
+  it("lists both guides, with the sections the markdown actually has", () => {
+    renderAt("/help");
+
+    const player = screen.getByRole("link", { name: /Joining a campaign/ });
+    expect(player).toHaveAttribute("href", "/help/player");
+    const gm = screen.getByRole("link", { name: /Running your first campaign/ });
+    expect(gm).toHaveAttribute("href", "/help/gm");
+
+    // Not a list typed here: the first four `##` headings of each file. The
+    // fourth of the player guide is "Home" — lane 1 renamed it, and a
+    // hand-written copy would still say "The dashboard".
+    expect(player).toHaveTextContent(GUIDES.player.sections.slice(0, 4).join(" · "));
+    expect(player).toHaveTextContent("Home");
+    expect(player).not.toHaveTextContent("The dashboard");
+    expect(gm).toHaveTextContent(GUIDES.gm.sections.slice(0, 4).join(" · "));
+  });
+
+  it("says where the administrator's guide is (IS-390)", () => {
+    renderAt("/help");
+
+    const wiki = screen.getByRole("link", { name: "the project’s wiki" });
+    expect(wiki).toHaveAttribute("target", "_blank");
+    expect(wiki.getAttribute("href")).toMatch(/\/wiki$/);
+    expect(screen.getByText(/administrator’s guide is not in here/)).toBeInTheDocument();
+  });
+
+  it("is reachable from the front door and the sign-in page's crumb (D62)", () => {
+    renderAt("/help");
+
+    expect(screen.getByRole("link", { name: "Quest Board" })).toHaveAttribute("href", "/");
+  });
+});
+
+describe("a guide (SH-094)", () => {
   it("renders the GM guide at /help/gm", () => {
     renderAt("/help/gm");
 
@@ -30,49 +120,77 @@ describe("HelpPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Joining a campaign" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Connect your Discord account/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /Finding out what happened/ })).toBeInTheDocument();
-  });
-
-  it("points each guide at the other one", () => {
-    renderAt("/help/gm");
     expect(
-      screen.getByRole("link", { name: "Joining a campaign — the players' guide" }),
-    ).toHaveAttribute("href", "/help/player");
+      screen.getByRole("heading", { name: /Connect your Discord account/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Home" })).toBeInTheDocument();
   });
 
-  it("lists both guides at /help", () => {
-    renderAt("/help");
+  it("points each guide at the other one at its foot (SH-097)", () => {
+    renderAt("/help/gm");
 
-    expect(screen.getByRole("link", { name: "Running your first campaign" })).toHaveAttribute(
-      "href",
-      "/help/gm",
-    );
-    expect(screen.getByRole("link", { name: "Joining a campaign" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "joining a campaign" })).toHaveAttribute(
       "href",
       "/help/player",
     );
   });
 
-  it("keeps an unknown guide on the index rather than blank", () => {
-    renderAt("/help/nonsense");
-
-    expect(screen.getByRole("heading", { level: 1, name: "Help" })).toBeInTheDocument();
-  });
-
-  it("renders in-app links as router links, not full page loads", () => {
+  it("keeps an in-app link in the app (SH-095)", async () => {
+    const user = userEvent.setup();
     renderAt("/help/player");
 
     // The cross-reference to the GM guide inside the markdown body.
     const link = screen.getAllByRole("link", { name: "Running your first campaign" })[0];
     expect(link).toHaveAttribute("href", "/help/gm");
     expect(link).not.toHaveAttribute("target");
+
+    await user.click(link);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Running your first campaign" }),
+    ).toBeInTheDocument();
   });
 
-  it("ships both guides with real content", () => {
-    // The markdown is imported with ?raw; an empty string would render an
-    // empty page that still passes a heading-free smoke test.
-    expect(GUIDES.gm.body.length).toBeGreaterThan(500);
-    expect(GUIDES.player.body.length).toBeGreaterThan(500);
+  it("sends a link out of the app to a new tab (SH-095)", () => {
+    // Neither guide has an external link today, so the rule is asserted on
+    // the renderer rather than on whichever sentence happens to carry one.
+    render(
+      <MemoryRouter>
+        <ReactMarkdown components={MARKDOWN_COMPONENTS}>
+          {"[away](https://example.com/thing) and [home](/dashboard)"}
+        </ReactMarkdown>
+      </MemoryRouter>,
+    );
+
+    const away = screen.getByRole("link", { name: "away" });
+    expect(away).toHaveAttribute("target", "_blank");
+    expect(away.getAttribute("rel")).toContain("noopener");
+    const inApp = screen.getByRole("link", { name: "home" });
+    expect(inApp).toHaveAttribute("href", "/dashboard");
+    expect(inApp).not.toHaveAttribute("target");
+  });
+});
+
+describe("a guide that does not exist (SH-093)", () => {
+  it("is the index, saying so, rather than an error", () => {
+    renderAt("/help/nonsense");
+
+    expect(screen.getByRole("heading", { level: 1, name: "Help" })).toBeInTheDocument();
+    expect(
+      screen.getByText("There is no guide by that name. These are the two there are."),
+    ).toBeInTheDocument();
+    // And it describes them, rather than listing sections of guides the
+    // reader has just failed to find.
+    const list = screen.getByRole("list");
+    expect(within(list).getByText(/For players: invitations, voting/)).toBeInTheDocument();
+    expect(within(list).getByText(/For GMs: making a campaign/)).toBeInTheDocument();
+  });
+
+  it("does not say so on the index itself", () => {
+    renderAt("/help");
+
+    expect(
+      screen.getByText("Two guides, both readable before you have an account."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no guide by that name/)).not.toBeInTheDocument();
   });
 });

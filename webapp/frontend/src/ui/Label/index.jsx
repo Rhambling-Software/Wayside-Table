@@ -1,6 +1,7 @@
 /**
- * Label — the small-caps eyebrow (`.label`, base.css "Base"), used for
- * section eyebrows and field names.
+ * Label — the eyebrow (`.label`, base.css "Base"), used over a section and
+ * for field names. Sentence case: the kit's tracked capitals are retired
+ * (`prototype/shared/looks.css:153`), and base.css says why.
  *
  * The class is already styled globally (every page that loads `src/ui`
  * loads base.css once); this component only picks the element — a `<span>`

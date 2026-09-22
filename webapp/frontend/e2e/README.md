@@ -87,6 +87,14 @@ Ports published while the stack is up (nothing else is):
 | 8097 | the fake AI service, including `/__e2e/requests` |
 | 8096 | Mailpit's web UI — every email the stack has sent |
 
+All five are for *you*. The suite reaches the stack by service name
+(`baseURL` is `http://frontend`), so **CI publishes none of them**:
+`QB_E2E_NO_PORTS=1` adds `docker-compose.e2e.ci.yml`, which resets them, and the
+job names its Compose project after the run. Both are what let two runs share a
+runner — before that, two overlapping runs were one project on one set of ports,
+and the second `up` restarted the first's containers out from under it. Do not
+set `QB_E2E_NO_PORTS` locally: these ports are the whole point of `KEEP_STACK=1`.
+
 ### Signing in from your own browser
 
 `http://localhost:8099` serves the app and its signed-out pages, but **sign-in
