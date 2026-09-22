@@ -10,11 +10,13 @@ about them:
    An absent settings row is the *default*, and the default is off — with one
    exception, below, that is the whole of this module's history.
 3. **Is this channel even possible, here and for this person?**
-   ``channel_availability``. Email needs SMTP. A Discord DM needs the bot
-   configured *and* this person's Discord link verified, which is a fact about
-   them rather than about the instance — so the answer takes a user (D36: a
-   channel appears only where it can work; HOME-6's grid draws no column it
-   cannot honour).
+   ``channel_availability``. Email needs SMTP. A Discord DM needs something
+   that can send one at all — nothing can until lane 10 (#736), which is what
+   ``CHANNELS_NOT_DELIVERED_YET`` says — and then the bot configured *and*
+   this person's Discord link verified, which is a fact about them rather than
+   about the instance, so the answer takes a user. D36 throughout: a control
+   exists only where it can work, and HOME-6's grid draws no column it cannot
+   honour.
 
 The exception: ``(recaps, email)``
 ----------------------------------
@@ -95,6 +97,23 @@ CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
 
 #: The one cell whose default is a user column rather than ``false``.
 _RECAP_CELL = (NotificationCategory.recaps.value, NotificationChannel.email.value)
+
+#: Channels nothing can send yet, whatever else is true about them.
+#:
+#: **One switch, two consumers.** ``channel_availability`` reports a channel in
+#: here as unavailable, so nobody is offered a control that does nothing (D36);
+#: ``app.tasks.notifications`` skips it before claiming a delivery row, so a
+#: widening of availability can never spend a claim on a message that is not
+#: sent. Taking ``discord_dm`` out of here when lane 10 (#736) builds the bot's
+#: DM path turns both on at once, which is the point of there being one set.
+CHANNELS_NOT_DELIVERED_YET: frozenset[str] = frozenset(
+    {NotificationChannel.discord_dm.value}
+)
+
+#: What to say about a channel in that set. A reason, not a shrug: "not yet" is
+#: a different fact from "not here" and from "not linked", and the settings
+#: page has to be able to tell somebody which.
+NOT_DELIVERED_YET_WHY = "Discord DMs arrive with a later release."
 
 
 def category_of(kind: NotificationKind | str) -> str:
@@ -278,19 +297,19 @@ async def channel_availability(
     explanation — "off" and "impossible here" are different states and a
     self-hoster has to be able to tell which one they are looking at.
 
-    Email is the instance's answer alone. A Discord DM is two answers: the bot
-    has to be configured *and* this person's Discord has to be linked and
-    verified, which is why *user* is a parameter (D48/D36 — HOME-6 draws no DM
-    column at all when there is nothing behind it, and says where to fix that).
-    Without a *user* the answer is the instance's half only, which is what a
-    caller with no particular reader in mind wants.
+    Email is the instance's answer alone. A Discord DM is three: **nothing can
+    send one yet** (``CHANNELS_NOT_DELIVERED_YET``), and when something can,
+    the bot has to be configured *and* this person's Discord has to be linked
+    and verified — which is why *user* is a parameter. Without a *user* the
+    answer is the instance's half only, which is what a caller with no
+    particular reader in mind wants.
 
-    **Delivery is not availability.** Nothing sends a Discord DM yet — that is
-    lane 10 (#736) — so ``app.tasks.notifications`` skips the channel outright
-    rather than claiming a delivery row for a message it cannot send. This
-    function says whether the *choice* is offerable; the task says whether it
-    is honoured, and the two are deliberately separate so the grid can be
-    built before the transport is.
+    **The first of the three wins, and that is D36.** A control exists only
+    when it can work, and a switch nothing delivers cannot; so while the
+    channel is in that set the answer is "not yet" whatever the bot and the
+    link say, and HOME-6 draws no DM column at all. The bot and link checks
+    below are still run and still right — they are the live path the day lane
+    10 (#736) takes the channel out of the set, and they are tested that way.
     """
     from app.services import settings_service
 
@@ -304,8 +323,11 @@ async def channel_availability(
         if (bot_configured and user is not None)
         else False
     )
-    if not bot_configured:
-        discord_why: str | None = "The bot is not configured"
+    deliverable = NotificationChannel.discord_dm.value not in CHANNELS_NOT_DELIVERED_YET
+    if not deliverable:
+        discord_why: str | None = NOT_DELIVERED_YET_WHY
+    elif not bot_configured:
+        discord_why = "The bot is not configured"
     elif not linked:
         discord_why = "Link your Discord under Connected accounts"
     else:
@@ -319,7 +341,7 @@ async def channel_availability(
         },
         {
             "id": NotificationChannel.discord_dm.value,
-            "available": bot_configured and linked,
+            "available": deliverable and bot_configured and linked,
             "why": discord_why,
         },
     ]

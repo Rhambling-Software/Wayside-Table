@@ -18,10 +18,14 @@
  *   />
  *
  * **A column appears only where it can work** (D36). No mail set up on the
- * instance, no Email column; Discord not linked and verified, no Discord DM
- * column and a line underneath saying where that is fixed. A column of
- * switches that do nothing is worse than no column, because it looks like a
- * setting somebody has made.
+ * instance, no Email column; nothing able to send a Discord DM, no Discord DM
+ * column and a line underneath saying why. A column of switches that do
+ * nothing is worse than no column, because it looks like a setting somebody
+ * has made.
+ *
+ * `dmHint` is that line. It defaults to the drawing's sentence, which is the
+ * one reason the kit wrote words for — Discord not linked yet — and a caller
+ * with a different reason passes it instead.
  *
  * **In-app is always on**, because the bell is the record and there is no
  * version of Quest Board where something happened and nothing wrote it down.

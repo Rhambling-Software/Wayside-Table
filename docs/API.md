@@ -537,7 +537,7 @@ badge does not count.
   "categories": ["sessions", "recaps", "discussions", "wiki", "gm_tasks"],
   "channels": [
     { "id": "email", "available": true, "why": null },
-    { "id": "discord_dm", "available": false, "why": "Link your Discord under Connected accounts" }
+    { "id": "discord_dm", "available": false, "why": "Discord DMs arrive with a later release." }
   ],
   "grid": {
     "sessions": { "email": true, "discord_dm": false },
@@ -569,14 +569,21 @@ Every cell is returned with its default resolved. The default is off, except
 an instance upgrading to #655 keeps mailing exactly the people it mailed before.
 
 `available: false` means the channel cannot be used and `why` says so. Email is
-the instance's answer alone (SMTP configured or not). **`discord_dm` is the
-instance's *and* the caller's**: the bot has to be configured and this person's
-Discord link has to be verified, so the reason is either
-`"The bot is not configured"` or `"Link your Discord under Connected
-accounts"`. Nothing delivers a Discord DM yet — that is lane 10 (#736) — so a
-notification whose `discord_dm` cell is on is skipped by the delivery task
-without claiming a `notification_deliveries` row, and goes out normally once
-the transport lands.
+the instance's answer alone (SMTP configured or not).
+
+**`discord_dm` is always unavailable today**, with
+`why: "Discord DMs arrive with a later release."` — nothing delivers a Discord
+DM until lane 10 (#736) builds the bot's DM path, and D36 says a control exists
+only where it can work, so the grid draws no column and `PUT` refuses to switch
+the cell on with that same sentence. The same one switch makes the delivery
+task skip the channel, so no `notification_deliveries` row is ever claimed for
+a message nothing sends.
+
+When it lands, `discord_dm` becomes the instance's answer *and* the caller's:
+the bot has to be configured and this person's Discord link verified, and the
+reason is then `"The bot is not configured"` or `"Link your Discord under
+Connected accounts"`. A client should read `available` and `why` rather than
+assuming either shape.
 
 `calendar_invites` is the grid's mail-only row (SH-133): the self-updating
 `.ics` a confirmed or rescheduled session sends, stored as

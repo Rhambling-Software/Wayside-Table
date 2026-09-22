@@ -55,16 +55,29 @@ const GRID = {
   gm_tasks: { email: false, discord_dm: false },
 };
 
-function settings({ email = true, dm = true, calendar = { email: false }, mutes = [] } = {}) {
+/** What the server actually says today: nothing can send a Discord DM. */
+const NOT_YET = "Discord DMs arrive with a later release.";
+
+/**
+ * A settings payload.
+ *
+ * `dm` defaults to **false**, because that is the only answer the server gives
+ * until lane 10 (#736) builds the bot's DM path — D36 says a switch exists
+ * only when it can work. `dmWhy` is which unavailable this is, and the page
+ * is written against `why` rather than against any one of them.
+ */
+function settings({
+  email = true,
+  dm = false,
+  dmWhy = NOT_YET,
+  calendar = { email: false },
+  mutes = [],
+} = {}) {
   return {
     categories: Object.keys(GRID),
     channels: [
       { id: "email", available: email, why: email ? null : "No mail server is configured" },
-      {
-        id: "discord_dm",
-        available: dm,
-        why: dm ? null : "Link your Discord under Connected accounts",
-      },
+      { id: "discord_dm", available: dm, why: dm ? null : dmWhy },
     ],
     grid: structuredClone(GRID),
     calendar_invites: email ? calendar : null,
@@ -111,15 +124,54 @@ describe("Notifications, as a page", () => {
     expect(screen.getAllByText("Always").length).toBe(5);
   });
 
-  it("drops a column the instance or the person cannot use (D36)", async () => {
-    api.fetchNotificationSettings.mockResolvedValue(settings({ dm: false }));
+  it("draws no Discord DM column while nothing can send one (D36)", async () => {
+    // The default payload, because it is the only one the server gives until
+    // lane 10 (#736). A switch that does nothing reads as a setting somebody
+    // made, so there is no switch — and the line says why in the server's own
+    // words rather than guessing at a reason.
     await open();
     await screen.findByRole("heading", { name: "Notifications", level: 1 });
 
     expect(screen.queryByRole("columnheader", { name: "Discord DM" })).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getByText(NOT_YET)).toBeInTheDocument();
+  });
+
+  it("keeps the kit's fuller sentence for the one reason it was drawn for", async () => {
+    // SH-157's words name where on Profile it is fixed, which "Link your
+    // Discord under Connected accounts" does not; that is the one `why` the
+    // component's own default beats.
+    api.fetchNotificationSettings.mockResolvedValue(
+      settings({ dmWhy: "Link your Discord under Connected accounts" }),
+    );
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
     expect(
       screen.getByText(/Discord DMs become a choice here once your Discord is linked/),
     ).toBeInTheDocument();
+  });
+
+  it("says a bot that is not configured is the reason, when it is", async () => {
+    api.fetchNotificationSettings.mockResolvedValue(
+      settings({ dmWhy: "The bot is not configured" }),
+    );
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.getByText("The bot is not configured")).toBeInTheDocument();
+  });
+
+  it("draws the column the day the server says it works", async () => {
+    // The path lane 10 turns on, asserted now so it is not a surprise: the
+    // page reads `available` and nothing else.
+    api.fetchNotificationSettings.mockResolvedValue(settings({ dm: true }));
+    await open();
+    await screen.findByRole("heading", { name: "Notifications", level: 1 });
+
+    expect(screen.getByRole("columnheader", { name: "Discord DM" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Sessions Discord DM" })).toBeInTheDocument();
+    expect(screen.queryByText(NOT_YET)).toBeNull();
   });
 
   it("drops the calendar-invites row with the email column, because it is email's alone", async () => {
@@ -133,8 +185,12 @@ describe("Notifications, as a page", () => {
   });
 
   it("sends the grid and the calendar invites in one save", async () => {
+    // `dm: true` on purpose: the switch is the only control on this page that
+    // writes a `discord_dm` cell, and the save has to carry it when there is
+    // one. It is the path lane 10 (#736) turns on.
+    api.fetchNotificationSettings.mockResolvedValue(settings({ dm: true }));
     api.saveNotificationSettings.mockImplementation(async (body) => ({
-      ...settings(),
+      ...settings({ dm: true }),
       grid: { ...GRID, ...body.grid },
       calendar_invites: body.calendar_invites ?? { email: false },
     }));

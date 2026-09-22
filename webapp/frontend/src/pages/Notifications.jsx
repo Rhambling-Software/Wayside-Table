@@ -15,8 +15,11 @@
  *   `<Notifications />`          the same, as a page with its own heading.
  *
  * **A column is drawn only where it can work** (D36). `channels[].available`
- * is the server's answer — mail configured; Discord linked *and* verified for
- * this person — and the grid takes it as given rather than second-guessing it.
+ * is the server's answer and the grid takes it as given rather than
+ * second-guessing it; `why` is the sentence to show instead. Discord DM is
+ * always unavailable today, because nothing delivers one until lane 10
+ * (#736) — a switch that does nothing is worse than no switch, since it reads
+ * as a setting somebody made.
  *
  * The per-campaign mutes are not part of Save. Mute and Unmute are their own
  * endpoints and take effect at once, because a mute is a thing you do to a
@@ -153,9 +156,21 @@ export function mailWorks(settings) {
   return Boolean(settings?.channels?.find((c) => c.id === "email")?.available);
 }
 
-function dmWorks(settings) {
-  return Boolean(settings?.channels?.find((c) => c.id === "discord_dm")?.available);
+function dmChannel(settings) {
+  return settings?.channels?.find((c) => c.id === "discord_dm") ?? null;
 }
+
+/**
+ * The one reason the kit wrote its own, fuller sentence for (SH-157).
+ *
+ * Every other `why` the server can give is already a finished sentence and is
+ * the server's to word — "The bot is not configured", "Discord DMs arrive with
+ * a later release." — so the grid says that instead. This one has a better
+ * version in the drawing, which names where on Profile it is fixed, so the
+ * component's own default wins for it. Compared as a string because a `why`
+ * *is* prose; when there are two of these the server should send a code.
+ */
+const DM_LINK_WHY = "Link your Discord under Connected accounts";
 
 export function NotificationsSection({ state }) {
   const { settings, campaigns, loading, failed, draft, dirty, edit, keep, reload } = state;
@@ -167,7 +182,9 @@ export function NotificationsSection({ state }) {
 
   const mutes = changed ?? settings?.mutes ?? [];
   const mail = mailWorks(settings);
-  const dm = dmWorks(settings);
+  const discord = dmChannel(settings);
+  const dm = Boolean(discord?.available);
+  const dmWhy = discord?.why && discord.why !== DM_LINK_WHY ? discord.why : undefined;
 
   const save = useAsync((body) => saveNotificationSettings(body));
 
@@ -267,7 +284,14 @@ export function NotificationsSection({ state }) {
 
   return (
     <>
-      <NotifyGrid email={mail} dm={dm} rows={rows} onEmail={onEmail} onDm={onDm} />
+      <NotifyGrid
+        email={mail}
+        dm={dm}
+        dmHint={dmWhy}
+        rows={rows}
+        onEmail={onEmail}
+        onDm={onDm}
+      />
 
       <h3>Per campaign</h3>
       {live.length === 0 ? (

@@ -69,12 +69,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the recap opt-in under its old name, and it still means that. `summary_ready` moves
   with it, out of `wiki`. Calendar invites join the grid as its mail-only row
   (`calendar_invites` in the settings payload, `null` where the instance sends no
-  mail), so Profile's two old toggles are both gone from it. Discord DM availability
-  is now the person's as well as the instance's: the bot configured **and** their
-  Discord link verified, with "Link your Discord under Connected accounts" as the
-  reason otherwise — and the delivery task skips the channel outright until lane 10
-  builds the bot's DM path, so no idempotency row is spent on a message nothing
-  sends. New: `GET /api/me/plan` (`{"hosted": false}` everywhere today) with
+  mail), so Profile's two old toggles are both gone from it. **Discord DM is not
+  offered at all yet**, and says so: nothing delivers one until lane 10 builds the
+  bot's DM path, and a switch that does nothing is worse than no switch, because it
+  reads as a setting somebody made (D36). One set in `notification_settings_service`
+  reports the channel unavailable *and* makes the delivery task skip it, so no
+  idempotency row is ever spent on a message nothing sends; taking the channel out
+  of that set turns both back on together, and the bot-configured and link-verified
+  checks waiting behind it are already tested. New: `GET /api/me/plan`
+  (`{"hosted": false}` everywhere today) with
   `POST`/`DELETE /api/me/plan/slots` and `POST /api/me/plan/credits/checkout`, all
   three answering `501` on a self-hosted instance, behind one entitlements interface
   whose self-hosted provider says "unlimited, nothing to pay". Every price is read
