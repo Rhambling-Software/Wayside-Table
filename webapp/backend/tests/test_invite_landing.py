@@ -348,29 +348,30 @@ def test_the_login_return_path_accepts_an_ordinary_same_origin_page():
         ("/join/x\ty", "carries a tab"),
         ("/join/x\x00y", "carries a control character"),
         ("/join\\x", "carries a backslash anywhere, not only after the leading /"),
+        (
+            "/join/../../admin",
+            "a .. segment lies about its destination, even though it cannot "
+            "actually leave this origin",
+        ),
     ],
 )
 def test_the_login_return_path_refuses_everything_unsafe(hostile, rule):
     assert _safe_next(hostile) == "", rule
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
-        # Resolves same-origin once a browser applies dot-segment removal to
-        # a Location header (RFC 3986 §5) — same property the two allowlisted
-        # shapes above rely on, just for an arbitrary path.
-        "/join/../../admin",
-        # The embedded "https://" is query *data* on our own origin, not a
-        # scheme or authority of the redirect target itself.
-        "/join/x?redirect=https://evil.example",
-    ],
-)
-def test_the_login_return_path_accepts_same_origin_paths_with_odd_looking_content(
-    value,
-):
-    """These used to be refused outright; #728 widened `_safe_next` to accept
-    any same-origin path, and neither actually leaves this origin, so they
-    now pass. Flagged to the coordinator rather than decided quietly — see
-    the PR report."""
+def test_the_login_return_path_accepts_a_same_origin_query_string_verbatim():
+    """The query string is opaque to `_safe_next` on purpose (#728): the
+    embedded "https://" is data on our own origin, not a scheme or authority
+    of the redirect target itself — `urlsplit` agrees the value's own scheme
+    and netloc are both empty. What a page does with its own query
+    parameters is that page's concern, not this function's. Flagged to the
+    coordinator rather than decided quietly — see the PR report."""
+    value = "/join/x?redirect=https://evil.example"
     assert _safe_next(value) == value
+
+
+def test_the_login_return_path_does_not_catch_a_filename_that_merely_contains_dots():
+    """The .. rule compares whole path segments, so `..foo` and `x..y` are not
+    caught by accident — only an exact `..` segment is refused."""
+    assert _safe_next("/join/x..y") == "/join/x..y"
+    assert _safe_next("/join/..foo") == "/join/..foo"

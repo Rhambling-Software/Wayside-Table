@@ -105,6 +105,23 @@ def _is_safe_relative_path(value: str) -> bool:
       implied by the checks above — kept explicit because it is the actual
       property being asserted, not an accident of how the leading-slash
       checks happen to enforce it.
+    * no ``..`` path segment, even though one cannot actually leave this
+      origin: what makes that true is dot-segment removal performed by *the
+      browser* (RFC 3986 §5), not by us, and a non-browser client or an
+      intermediary is not guaranteed to resolve it the same way. A path that
+      says ``/join/...`` and lands on ``/admin`` is also a path that lies
+      about its destination — this function's job is to answer "would I
+      send someone here", and "yes, and somewhere other than it says" is a
+      worse answer than "no". Compared as whole path segments, so a
+      filename like ``..foo`` or ``x..y`` is not caught by accident.
+
+    The query string is deliberately not inspected beyond being syntactically
+    a query string — ``urlsplit`` already separates it into ``.query``, out
+    of reach of the scheme/authority/traversal checks above. This function's
+    guarantee is about the *destination*, never about what that destination
+    then does with its own parameters; a page reading and following a
+    `redirect=` value of its own would be that page's vulnerability, exactly
+    as exploitable from a link in an email as from here.
 
     A bare fragment (``#section``) or an empty string fails the leading-``/``
     check and is refused the same way, without needing a rule of its own.
@@ -119,6 +136,8 @@ def _is_safe_relative_path(value: str) -> bool:
         return False
     parsed = urlsplit(value)
     if parsed.scheme or parsed.netloc:
+        return False
+    if ".." in parsed.path.split("/"):
         return False
     return True
 
