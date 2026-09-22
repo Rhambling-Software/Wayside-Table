@@ -37,6 +37,7 @@ async def test_nothing_configured_is_every_string_null_and_numbers_zeroed(
     assert body["operator_name"] is None
     assert body["contact_email"] is None
     assert body["contact_url"] is None
+    assert body["blurb"] is None
     assert body["numbers"] == {
         "campaigns_running": 0,
         "sessions_played": 0,
@@ -70,6 +71,22 @@ async def test_strings_are_null_not_empty_when_unset(
     assert body["operator_name"] is None
     assert body["contact_email"] is None
     assert body["contact_url"] is None
+    assert body["blurb"] is None
+
+
+async def test_blurb_passes_through_the_administrators_own_words(
+    anon_client: AsyncClient, db: AsyncSession
+):
+    """One line of the administrator's own words — nothing the product
+    invents on their behalf (#728: the drawing's "for a few groups of
+    friends" used to be hard-coded copy with no field behind it)."""
+    await settings_service.set_site_about(
+        db, settings_service.SiteAbout(blurb="for a few groups of friends")
+    )
+
+    body = (await anon_client.get("/public/site")).json()
+
+    assert body["blurb"] == "for a few groups of friends"
 
 
 async def test_real_data_counts_exclude_archived_and_trashed_campaigns(

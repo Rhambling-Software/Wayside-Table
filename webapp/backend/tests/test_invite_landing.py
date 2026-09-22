@@ -315,6 +315,7 @@ async def test_joining_requires_a_session(anon_client, db, campaign):
 
 
 def test_the_login_return_path_accepts_an_invite_link():
+    """The two allowlisted shapes keep their exact existing behaviour."""
     assert _safe_next("/join/AbC-123_xyz") == "/join/AbC-123_xyz"
 
 
@@ -322,17 +323,54 @@ def test_the_login_return_path_still_accepts_the_discord_link_round_trip():
     assert _safe_next("/auth/link?token=abc") == "/auth/link?token=abc"
 
 
+def test_the_login_return_path_accepts_an_ordinary_same_origin_page():
+    """The whole point (#728): "you will come back to where you were" (PUB-1,
+    SH-032) has to be true for any page, not only the two special-cased
+    shapes above. `/dashboard` used to be refused outright."""
+    assert (
+        _safe_next("/campaigns/3fa85f64-5717-4562-b3fc-2c963f66afa6/wiki/entry-1")
+        == "/campaigns/3fa85f64-5717-4562-b3fc-2c963f66afa6/wiki/entry-1"
+    )
+    assert _safe_next("/dashboard") == "/dashboard"
+
+
 @pytest.mark.parametrize(
-    "hostile",
+    "hostile,rule",
     [
-        "//evil.example/join/x",
-        "https://evil.example/join/x",
-        "/join/x?redirect=https://evil.example",
-        "/join/../../admin",
-        "/dashboard",
-        "",
-        None,
+        ("dashboard", "must begin with a leading /"),
+        ("", "empty string is not a path"),
+        (None, "None is not a path"),
+        ("#section", "a bare fragment is not a path"),
+        ("//evil.example/join/x", "// is protocol-relative"),
+        ("/\\evil.example", "/\\ is protocol-relative in a browser"),
+        ("https://evil.example/join/x", "carries a scheme and an authority"),
+        ("/join/x\nSet-Cookie: evil=1", "carries a newline (header injection)"),
+        ("/join/x\ty", "carries a tab"),
+        ("/join/x\x00y", "carries a control character"),
+        ("/join\\x", "carries a backslash anywhere, not only after the leading /"),
     ],
 )
-def test_the_login_return_path_refuses_everything_else(hostile):
-    assert _safe_next(hostile) == ""
+def test_the_login_return_path_refuses_everything_unsafe(hostile, rule):
+    assert _safe_next(hostile) == "", rule
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # Resolves same-origin once a browser applies dot-segment removal to
+        # a Location header (RFC 3986 §5) — same property the two allowlisted
+        # shapes above rely on, just for an arbitrary path.
+        "/join/../../admin",
+        # The embedded "https://" is query *data* on our own origin, not a
+        # scheme or authority of the redirect target itself.
+        "/join/x?redirect=https://evil.example",
+    ],
+)
+def test_the_login_return_path_accepts_same_origin_paths_with_odd_looking_content(
+    value,
+):
+    """These used to be refused outright; #728 widened `_safe_next` to accept
+    any same-origin path, and neither actually leaves this origin, so they
+    now pass. Flagged to the coordinator rather than decided quietly — see
+    the PR report."""
+    assert _safe_next(value) == value

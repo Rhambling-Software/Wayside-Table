@@ -690,6 +690,12 @@ class SiteAbout:
     operator_name: str = ""
     contact_email: str = ""
     contact_url: str = ""
+    # The administrator's one-line description of their server — "for a few
+    # groups of friends" — shown on the front door (PUB-11). One line of the
+    # administrator's own words, like privacy_words: nothing derived, nothing
+    # about a campaign, and never a default the product speaks on an
+    # administrator's behalf (#728).
+    blurb: str = ""
     privacy_words: str = ""
     show_numbers: bool = True
 
@@ -699,6 +705,7 @@ class SiteAbout:
             "operator_name": self.operator_name,
             "contact_email": self.contact_email,
             "contact_url": self.contact_url,
+            "blurb": self.blurb,
             "privacy_words": self.privacy_words,
             "show_numbers": self.show_numbers,
         }
@@ -712,6 +719,7 @@ async def get_site_about(db: AsyncSession) -> SiteAbout:
         operator_name=str(value.get("operator_name") or "").strip(),
         contact_email=str(value.get("contact_email") or "").strip(),
         contact_url=str(value.get("contact_url") or "").strip(),
+        blurb=str(value.get("blurb") or "").strip(),
         privacy_words=str(value.get("privacy_words") or "").strip(),
         show_numbers=bool(value.get("show_numbers", True)),
     )

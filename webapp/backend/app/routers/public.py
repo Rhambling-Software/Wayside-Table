@@ -122,6 +122,7 @@ class PublicSiteResponse(BaseModel):
     operator_name: str | None
     contact_email: str | None
     contact_url: str | None
+    blurb: str | None
     numbers: SiteNumbersResponse | None
 
 
@@ -225,6 +226,7 @@ async def get_public_site(
         operator_name=about.operator_name or None,
         contact_email=about.contact_email or None,
         contact_url=about.contact_url or None,
+        blurb=about.blurb or None,
         numbers=numbers,
     )
 
