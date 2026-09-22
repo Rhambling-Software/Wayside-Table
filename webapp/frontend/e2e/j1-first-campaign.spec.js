@@ -6,7 +6,8 @@
 //
 // **As far as Home carries it.** Lane 1 (#727) built the two surfaces at the
 // front of this journey — the empty Home a first-time GM lands on, and New
-// campaign — so those are written here and assert for real. Everything from
+// campaign — and lane 2 (#728) built the two before those, the front door and
+// sign in, so all four are written here and assert for real. Everything from
 // the time zone onwards is lane 3's and is still the list of steps below, so
 // the lane that owns them fills in a list rather than inventing one.
 //
@@ -32,6 +33,35 @@ test.describe("J1 a GM's first campaign", () => {
     signInAs,
     axe,
   }) => {
+    // ── The way in (PUB-11, PUB-1; lane 2, #728) ────────────────────────────
+    //
+    // The journey starts where a GM who was sent a link starts: the bare
+    // address. It used to be no route at all — the catch-all sent a stranger
+    // to `/dashboard`, which bounced them to a sign-in button for an account
+    // they have not got — so the first thing to assert is that `/` is a page
+    // about Quest Board and stays one (D62).
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("heading", { name: "Play the game. Keep the story." }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { name: "How a night runs" })).toBeVisible();
+
+    // Sign in is the page behind it and not the provider, which is what keeps
+    // the states that page carries reachable (D62, IS-386). `.first()` is the
+    // one in the bar; the hero carries the same door, and `Front.test.jsx`
+    // holds both to the same address.
+    await axe();
+
+    const signIn = page.getByRole("link", { name: "Sign in" }).first();
+    await expect(signIn).toHaveAttribute("href", "/login");
+    await signIn.press("Enter");
+    await page.waitForURL(/\/login$/);
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await axe();
+
+    // …and from there the fake issuer and the product's own `/auth/login`,
+    // which is the only step of the sign-in path the harness stands in for.
     const wren = await signInAs("newcomer");
     expect(wren.name).toBe(people.newcomer.name);
     await expect(page).toHaveURL(/\/dashboard\b/);

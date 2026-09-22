@@ -23,6 +23,7 @@ vi.mock("./shell/AppFrame.jsx", () => ({
   default: () => <Outlet />,
 }));
 
+vi.mock("./pages/Front.jsx", () => ({ default: () => <div>Front door</div> }));
 vi.mock("./pages/Login.jsx", () => ({ default: () => <div>Login</div> }));
 vi.mock("./pages/AuthError.jsx", () => ({ default: () => <div>Auth Error</div> }));
 vi.mock("./pages/Home.jsx", () => ({ default: () => <div>Dashboard</div> }));
@@ -90,6 +91,16 @@ describe("App routes", () => {
     expect(await screen.findByText("Dashboard")).toBeInTheDocument();
   });
 
+  // Until lane 2 it was the catch-all that answered here, which sent a
+  // stranger who typed the bare address to a sign-in page for an account they
+  // have not got (PUB-11, D62).
+  it("answers the bare address with the front door, not a redirect", async () => {
+    const router = renderAt("/");
+
+    expect(await screen.findByText("Front door")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
+  });
+
   // The recording controls are a panel on the session page now (#386). The old
   // address is bookmarked and has gone out in Discord embeds, so it keeps
   // working and lands on the panel — the anchor is what RecordingPanel scrolls
@@ -128,10 +139,11 @@ describe("a page that throws", () => {
 
 describe("App", () => {
   // The route table above is exercised through a memory router, so this is the
-  // one check that the app's own browser router and its providers mount.
+  // one check that the app's own browser router and its providers mount. jsdom
+  // starts at `/`, which is the front door now.
   it("mounts the route table under the browser router", async () => {
     render(<App />);
 
-    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+    expect(await screen.findByText("Front door")).toBeInTheDocument();
   });
 });

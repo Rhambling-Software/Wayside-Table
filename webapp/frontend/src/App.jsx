@@ -32,6 +32,12 @@ import AppFrame from "./shell/AppFrame.jsx";
 // route-split, so the entry chunk no longer carries the admin panel and the
 // markdown toolchain for a player just opening the dashboard.
 import Login from "./pages/Login.jsx";
+// The front door, at `/` (lane 2, #728). Eager for the same reason Login is,
+// and more so: it is the landing point for everybody who types the bare
+// address, so a chunk round trip — and the loading screen that comes with it —
+// would sit in front of the first thing anyone sees of Quest Board. It shares
+// its frame with Login, which is already in the entry chunk.
+import Front from "./pages/Front.jsx";
 
 const AuthError = lazy(() => import("./pages/AuthError.jsx"));
 // Home, at `/dashboard` (lane 1, #727). The address does not change — paths
@@ -140,6 +146,13 @@ function RouteError() {
 export const routes = createRoutesFromElements(
   <Route element={<RootProviders />} errorElement={<RouteError />}>
     {/* Public */}
+    {/* The front door (PUB-11, D62): signed out, `/` is a page about Quest
+        Board rather than a redirect to a sign-in button for an account the
+        visitor has not got. Outside AuthGuard, and outside the shell — a
+        visitor with no session has no Contents, no bell and no campaigns.
+        The catch-all below is untouched: an address that does not exist
+        saying so is SH-009, later in this lane. */}
+    <Route path="/" element={<Front />} />
     <Route path="/login" element={<Login />} />
     <Route path="/auth-error" element={<AuthError />} />
     <Route path="/analytics/share/:token" element={<PublicAnalytics />} />

@@ -38,6 +38,12 @@
 .qb p {
   margin: 0 0 var(--sp-4);
 }
+/* This rule ties with every component rule that names a link's colour
+   (`a.btn--primary`, `.foot a`, `.appbar a`, `.toc--sub a`), and the
+   component is meant to win. It does because this whole file is imported into
+   a cascade layer — see the header of `index.css`, which is where that is
+   arranged and why. Do not rely on source order here: it used to be the only
+   guarantee, and chunking broke it (#728). */
 .qb a {
   color: var(--accent);
   text-underline-offset: 2px;

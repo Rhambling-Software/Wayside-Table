@@ -9,9 +9,16 @@
 .stop > .label {
   display: block;
 }
+/* `--serif`, not `--display`, and it is the one heading in the app that steps
+   out of the display face on purpose: `looks.css:157` puts every h1-h4 in
+   `--display`, and the drawing overrides exactly this line back —
+   `lane1c.html:181`, `.stop__voice { font: 700 var(--step-2)/1.15
+   var(--serif) }` — so the sentence the app speaks in the world's voice is
+   softer than the furniture around it. Lane 0's port flattened it; lane 2 is
+   the first lane to put `Stop` on a page anyone reaches (#728). */
 .stop__voice {
   margin: 0;
-  font: 700 var(--step-2) / 1.15 var(--display);
+  font: 700 var(--step-2) / 1.15 var(--serif);
 }
 .stop__plain {
   margin: 0;
