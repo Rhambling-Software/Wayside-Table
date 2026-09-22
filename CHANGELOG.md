@@ -12,6 +12,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The design system's controls, content and overlays** (#364, lane 0, second
+  PR): `Field`, `Select`, `Textarea`, `Toggle`, `Chip` and `ChipButton`, `Segmented`, `Tabs`,
+  `InlineError`, `AudiencePicker` (#593's five audiences as one control), `DateTime` (the
+  structured picker, a wall clock in the campaign's own time), `Card` and `Panel`, `List` and
+  `ListRow`, `Label`, `Meter`, `Fold`, `PersonDisc` and `Person`, `Doc`, `Section`, `KV`,
+  `StatRow`, `Table` (with a roll-table variant), `SaveState` (D40's four states), `Menu` with
+  `MenuGroup` and `MenuItem` (keyboard-complete), and `useOnClickOutside`. Every one with its
+  states on `/design` (26 components, 138 states) and a test (1,041 in all). The modal's typed
+  name now uses `Field`.
 - **[frontend] The design system's foundation** (#364, lane 0 of the v4.5.0 build):
   `src/ui/` with Lapis Table's tokens (light and dark, read by Tailwind through
   `@theme inline`), dark mode by `data-mode` on `<html>` (the old `dark` class kept in

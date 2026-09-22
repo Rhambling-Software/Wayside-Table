@@ -1,0 +1,14 @@
+/* From kit.css "D49: plan & billing". */
+.meter {
+  height: 8px;
+  border-radius: 8px;
+  background: var(--paper-sunk);
+  border: 1px solid var(--rule);
+  overflow: hidden;
+  max-width: 30rem;
+}
+.meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}

@@ -1,0 +1,40 @@
+/* From shell.css "Lists". */
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+.list > li {
+  background: var(--paper-raised);
+  padding: var(--sp-3) var(--sp-4);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.list__main {
+  min-width: 0;
+  flex: 1;
+}
+.list__title {
+  font-weight: 600;
+}
+.list__sub {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.list__end {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}

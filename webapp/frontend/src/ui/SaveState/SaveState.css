@@ -1,0 +1,25 @@
+/* From shell.css ".save" (the D40 block), with two things the kit's page did
+   not need:
+   - `margin: 0`, because this is a <p> inside `.qb`, which gives paragraphs a
+     bottom margin; the kit drew the line as a bare <span> in a header row.
+   - the gap is --sp-2 rather than the kit's --sp-1, because the kit has a
+     global `.qi { margin-right: .3em }` that the app's Icon.css deliberately
+     does not carry. --sp-1 + .3em is about --sp-2, so the drawing is the
+     same; the spacing has just moved from the icon to the line. */
+.save {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+/* Not colour alone: the warning states are also heavier, and carry the
+   warning icon. */
+.save--warn {
+  color: var(--ink);
+  font-weight: 600;
+}
+.save--warn .qi {
+  color: var(--warn);
+}

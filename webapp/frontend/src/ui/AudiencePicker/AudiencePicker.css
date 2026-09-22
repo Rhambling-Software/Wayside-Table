@@ -1,0 +1,9 @@
+/* The row itself. What each chip looks like is Chip.css's: the GM tint on the
+   audiences narrower than the table is the kit's `.chip.qbw-chip--gm`, which
+   is the same tint shell.css gives `.audpill--mine`, `--chosen` and `--gm`. */
+.audpick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+}

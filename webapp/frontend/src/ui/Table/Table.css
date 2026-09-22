@@ -1,0 +1,28 @@
+/* From kit.css (.scroll-x) and shell.css (.tbl). */
+.scroll-x {
+  overflow-x: auto;
+}
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.tbl th,
+.tbl td {
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+.tbl th {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+/* A roll table: the die result narrow and in the mono face (PR-127). Only
+   with `roll`; the kit applied it to every table's first column, which is
+   wrong for a table whose first column is a name. */
+.tbl--roll td:first-child {
+  width: 2.2rem;
+  font-family: var(--mono);
+  color: var(--ink-soft);
+}
