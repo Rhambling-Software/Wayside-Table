@@ -29,8 +29,8 @@ describe("AccountMenu", () => {
   it("keeps the identity block out of the menu role — it is a heading, not something to choose", async () => {
     render(<AccountMenu me={DANA} />);
     const menu = await open();
-    expect(within(menu).queryByText("Dana Okafor")).not.toBeInTheDocument();
-    expect(screen.getByText("Dana Okafor")).toBeInTheDocument();
+    expect(within(menu).queryByText("Dana Whitlock")).not.toBeInTheDocument();
+    expect(screen.getByText("Dana Whitlock")).toBeInTheDocument();
   });
 
   it("draws the kit's rows: Profile and Help, and Sign out last", async () => {
