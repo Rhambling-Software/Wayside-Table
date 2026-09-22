@@ -16,9 +16,10 @@
  * appear here, whatever they play.
  *
  * Theme is three choices, not a switch: a two-state toggle cannot say "follow
- * the system", which is the default and what most people want. It is a
- * `Segmented`, so it is one control with one answer rather than three loose
- * buttons.
+ * the system", which is the default and what most people want. It draws like
+ * `Segmented` (the strip's own classes), but is a `role="group"` of
+ * `menuitemradio`s rather than a `radiogroup` of `radio`s, because it lives
+ * inside this menu and a menu's own children have to be group/menuitem*.
  *
  * Open state is the component's own unless the page takes it (`open` +
  * `onOpen`/`onClose`): the app bar has three popovers and only one may be open
@@ -38,8 +39,12 @@
 import { useId, useState } from "react";
 import { Menu, MenuGroup, MenuItem } from "../Menu/index.jsx";
 import { PersonDisc } from "../PersonDisc/index.jsx";
-import { Segmented } from "../Segmented/index.jsx";
 import { Icon } from "../Icon/index.jsx";
+// The theme strip draws with the segmented strip's own classes (`.seg`,
+// `.seg__btn`) without being a `Segmented` (see below) — its stylesheet, not
+// its component, so the look is the kit's whether or not anything else on
+// the page pulls in `Segmented` too.
+import "../Segmented/Segmented.css";
 import "./AccountMenu.css";
 
 export const THEME_OPTIONS = [
@@ -57,15 +62,27 @@ const DEFAULT_ITEMS = [
 ];
 const BILLING = { label: "Plan & billing", icon: "owner", href: "/billing" };
 
-/* The theme strip is a radio group inside a menu, and both want the arrow
-   keys. The strip is the inner control, so it answers first and then stops the
-   key here — otherwise Menu's own Down would take focus out of the strip and
-   onto the first item, one press after the reader arrived. Escape and Tab are
-   left to carry on up: they belong to the panel. */
-const ARROWS = ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"];
-const keepArrows = (e) => {
-  if (ARROWS.includes(e.key)) e.stopPropagation();
-};
+/* The theme strip is a group of `menuitemradio`s, not a `Segmented`: a menu's
+   own children have to be group/menuitem* (#745), and inside a menu Up and
+   Down already belong to Menu, moving between rows with the strip as one of
+   them. So only Left/Right/Home/End move the roving focus here, and they stop
+   the press before it reaches Menu's own handler; Enter and Space are a
+   button's own click, needing nothing extra. Escape and Tab are left to carry
+   on up: they belong to the panel. */
+const STEP = { ArrowLeft: -1, ArrowRight: 1 };
+function onThemeKeyDown(e) {
+  const { key } = e;
+  if (!(key in STEP) && key !== "Home" && key !== "End") return;
+  e.preventDefault();
+  e.stopPropagation();
+  const btns = Array.from(e.currentTarget.parentElement.querySelectorAll('[role="menuitemradio"]'));
+  const here = btns.indexOf(e.currentTarget);
+  let next;
+  if (key === "Home") next = 0;
+  else if (key === "End") next = btns.length - 1;
+  else next = (here + STEP[key] + btns.length) % btns.length;
+  btns[next].focus();
+}
 
 /** One row: a link when it goes somewhere, a button when it does something. */
 function AccountRow({ item, onDone }) {
@@ -121,18 +138,16 @@ export function AccountMenu({
           <PersonDisc initial={me.initial} pc={me.pc} gm={me.gm} />
         </button>
       )}
-    >
-      {/* The kit pins the identity block and the theme with `flex: none`,
-          outside the scroller. Here they are inside it, because Menu owns the
-          panel's shape — which costs nothing: the menu is five rows and never
-          reaches the panel's height cap. */}
-      <div className="menu__me">
-        <PersonDisc initial={me.initial} pc={me.pc} gm={me.gm} />
-        <div>
-          <div className="menu__name">{me.name}</div>
-          {me.pronouns && <div className="menu__pron">{me.pronouns}</div>}
+      head={
+        <div className="menu__me">
+          <PersonDisc initial={me.initial} pc={me.pc} gm={me.gm} />
+          <div>
+            <div className="menu__name">{me.name}</div>
+            {me.pronouns && <div className="menu__pron">{me.pronouns}</div>}
+          </div>
         </div>
-      </div>
+      }
+    >
       <MenuGroup>
         {rows.map((item) => (
           <AccountRow key={item.label} item={item} onDone={closeIt} />
@@ -143,13 +158,21 @@ export function AccountMenu({
           <span className="label" id={themeLabelId}>
             <Icon name="theme" /> Theme
           </span>
-          <Segmented
-            options={THEME_OPTIONS}
-            value={theme.value}
-            onChange={theme.onChange}
-            aria-labelledby={themeLabelId}
-            onKeyDown={keepArrows}
-          />
+          <div role="group" aria-labelledby={themeLabelId} className="seg menu__theme-seg">
+            {THEME_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="menuitemradio"
+                className="seg__btn"
+                aria-checked={theme.value === o.value}
+                onClick={() => theme.onChange(o.value)}
+                onKeyDown={onThemeKeyDown}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <MenuGroup last>

@@ -46,6 +46,7 @@ import { useOnClickOutside } from "../useOnClickOutside.js";
 import "./Menu.css";
 
 const ITEM = '[role="menuitem"]';
+const RADIO = '[role="menuitemradio"]';
 
 /* How an item closes the menu it is in. Null outside a Menu, so a MenuItem is
    still drawable on its own (a still on /design). */
@@ -86,7 +87,7 @@ export function Menu({
     // still has to be somewhere focus can land, or Escape has nothing to
     // listen on and the reader is left on a control that has just gone.
     const panel = panelRef.current;
-    (panel?.querySelector(ITEM) ?? panel)?.focus();
+    (panel?.querySelector(`${ITEM}, ${RADIO}`) ?? panel)?.focus();
   }, [open]);
 
   const closeAndReturn = () => {
@@ -125,9 +126,31 @@ export function Menu({
     }
     // The panel is the event's currentTarget, so the items are read from the
     // DOM at the moment of the press rather than from a list kept in step.
-    const items = Array.from(e.currentTarget.querySelectorAll(ITEM));
+    // A `menuitemradio` group (the account menu's theme strip) is one stop
+    // here, not three — its own Left/Right/Home/End move the roving focus
+    // inside it and stop the press before it reaches here (so this only ever
+    // sees Up/Down/Home/End), and whichever of its radios last held focus
+    // still counts as "in" the group for the purposes of this list.
+    const items = [];
+    const seenGroups = new Set();
+    for (const el of e.currentTarget.querySelectorAll(`${ITEM}, ${RADIO}`)) {
+      const group = el.closest('[role="group"]');
+      if (!group) {
+        items.push(el);
+        continue;
+      }
+      if (seenGroups.has(group)) continue;
+      seenGroups.add(group);
+      // Represent the group by its checked option, so arrowing into it from
+      // outside lands where the reader would expect — on the current choice
+      // — rather than on whichever radio happens to be first in the DOM.
+      items.push(group.querySelector(`${RADIO}[aria-checked="true"]`) ?? el);
+    }
     if (!items.length) return;
-    const i = items.indexOf(document.activeElement);
+    const activeGroup = document.activeElement?.closest?.('[role="group"]');
+    const i = items.findIndex(
+      (el) => el === document.activeElement || (activeGroup && el.closest('[role="group"]') === activeGroup),
+    );
     let next;
     if (e.key === "ArrowDown") next = items[(i + 1) % items.length];
     else if (e.key === "ArrowUp") next = items[(i <= 0 ? items.length : i) - 1];
@@ -144,25 +167,34 @@ export function Menu({
     <span className={cx("anchor", className)} ref={anchorRef}>
       {trigger({ ref: triggerRef, props: triggerProps })}
       {open && (
-        <div
-          ref={panelRef}
-          id={panelId}
-          className={cx("menu", wide && "menu--wide", align === "left" && "menu--left")}
-          role="menu"
-          aria-label={label}
-          // -1, not 0: the panel is not in the tab order, but it is where the
-          // keys are heard, so it has to be able to hold focus when a menu has
-          // no items of its own to give it to.
-          tabIndex={-1}
-          onKeyDown={onPanelKeyDown}
-        >
+        <div className={cx("menu", wide && "menu--wide", align === "left" && "menu--left")}>
+          {/* Outside the role="menu" element below: a menu's only valid
+              owned elements are group/menuitem*, and the identity block an
+              AccountMenu passes here is neither — it is a heading, not
+              something to choose (#745). The panel's box (border, shadow,
+              the column layout) stays on this outer element so the look does
+              not change; `.menu__panel` below just carries the role and the
+              part of that layout head does not belong to. */}
           {head && <div className="menu__head">{head}</div>}
-          <div className="menu__scroll">
-            <MenuCtx.Provider value={closeAndReturn}>
-              {hasItems ? children : empty ? <p className="menu__empty">{empty}</p> : null}
-            </MenuCtx.Provider>
+          <div
+            ref={panelRef}
+            id={panelId}
+            className="menu__panel"
+            role="menu"
+            aria-label={label}
+            // -1, not 0: the panel is not in the tab order, but it is where the
+            // keys are heard, so it has to be able to hold focus when a menu has
+            // no items of its own to give it to.
+            tabIndex={-1}
+            onKeyDown={onPanelKeyDown}
+          >
+            <div className="menu__scroll">
+              <MenuCtx.Provider value={closeAndReturn}>
+                {hasItems ? children : empty ? <p className="menu__empty">{empty}</p> : null}
+              </MenuCtx.Provider>
+            </div>
+            {foot && <div className="menu__foot">{foot}</div>}
           </div>
-          {foot && <div className="menu__foot">{foot}</div>}
         </div>
       )}
     </span>

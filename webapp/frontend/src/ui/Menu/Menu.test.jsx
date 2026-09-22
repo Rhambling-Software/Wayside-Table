@@ -164,7 +164,9 @@ describe("Menu", () => {
     render(<Empty />);
     await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
     const panel = screen.getByRole("menu", { name: "Notifications" });
-    expect(panel).toHaveClass("menu--wide");
+    // `wide` is on the panel's box, one level out from role="menu" now that
+    // a `head` sits beside it rather than inside it (#745).
+    expect(panel.closest(".menu")).toHaveClass("menu--wide");
     expect(screen.getByText("Nothing waiting.")).toHaveClass("menu__empty");
     expect(screen.queryAllByRole("menuitem")).toHaveLength(0);
     expect(panel).toHaveFocus();

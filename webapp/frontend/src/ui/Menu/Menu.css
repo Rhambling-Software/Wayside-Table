@@ -26,10 +26,24 @@
   border-radius: var(--r-3);
   box-shadow: var(--shadow-lift);
   overflow: hidden;
+  /* The panel is painted on --paper-raised, but it sits inside `.appbar`,
+     which sets `color: var(--chrome-ink)` for the dark chrome. Anything in
+     here that does not name its own colour — the name, the pronouns —
+     inherited that instead, at 1.14:1 on white. */
+  color: var(--ink);
 }
 /* `display: flex` above would otherwise beat the UA's `[hidden]`. */
 .menu[hidden] {
   display: none;
+}
+/* The role="menu" element, one level in from `.menu` now that the head sits
+   outside it (#745) — it takes the rest of the column `.menu` laid out, and
+   lays out its own scroll and foot exactly as `.menu` used to. */
+.menu__panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 .menu__head,
 .menu__foot {

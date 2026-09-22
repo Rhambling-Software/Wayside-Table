@@ -338,8 +338,14 @@ describe("the account menu", () => {
 
     await user.click(await screen.findByRole("button", { name: "Your account" }));
     const menu = screen.getByRole("menu", { name: "Account" });
-    expect(within(menu).getByText("Dana Okafor")).toBeInTheDocument();
-    expect(within(menu).getByText("she/her")).toBeInTheDocument();
+    // The identity block sits outside the menu role (#745) — it is a
+    // heading, not something to choose — but still inside the account
+    // menu's own box (`menu`'s parent, not the dashboard's Contents rail,
+    // which happens to head itself with the same name).
+    const box = menu.parentElement;
+    expect(within(box).getByText("Dana Okafor")).toBeInTheDocument();
+    expect(within(box).getByText("she/her")).toBeInTheDocument();
+    expect(within(menu).queryByText("Dana Okafor")).not.toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
     expect(within(menu).getByRole("menuitem", { name: "Help" })).toHaveAttribute("href", "/help");
     expect(within(menu).getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/admin");
@@ -361,7 +367,7 @@ describe("the account menu", () => {
 
     await user.click(await screen.findByRole("button", { name: "Your account" }));
     const menu = screen.getByRole("menu", { name: "Account" });
-    await user.click(within(menu).getByRole("radio", { name: "Light" }));
+    await user.click(within(menu).getByRole("menuitemradio", { name: "Light" }));
     await waitFor(() => expect(document.documentElement).toHaveAttribute("data-mode", "light"));
   });
 });

@@ -27,14 +27,13 @@
   }
 }
 
-/* Who you are, at the top of the menu. */
+/* Who you are, at the top of the menu. The box — padding, the rule
+   underneath — is `.menu__head`'s now (Menu.css), the same one Bell's title
+   sits in; this only lays out the disc beside the name and pronouns (#745). */
 .menu__me {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  padding: var(--sp-4);
-  border-bottom: 1px solid var(--rule);
-  flex: none;
 }
 .menu__name {
   font: 600 var(--step-0) / 1.2 var(--sans);
