@@ -102,6 +102,9 @@ from app.models.reference_entry import (
 from app.models.campaign_ownership_offer import (
     CampaignOwnershipOffer as CampaignOwnershipOffer,
 )  # noqa: F401
+from app.models.session_feedback import (
+    SessionFeedback as SessionFeedback,
+)  # noqa: F401
 from app.models.notification import (
     CampaignMute as CampaignMute,
     Notification as Notification,

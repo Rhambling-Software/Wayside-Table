@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.campaign import AttendanceAutofillMode, MemberRole
 from app.services.campaign_character_service import normalise_heard_as
@@ -94,6 +94,31 @@ def _validate_transcript_retention_mode(v: str | None) -> str | None:
     return v
 
 
+class CampaignFromCampaign(BaseModel):
+    """``template: {"from_campaign_id": ...}`` — "the setup of one of yours".
+
+    Settings only. What copies and what pointedly does not is enumerated in
+    ``campaign_service.SETTINGS_COPIED_FROM_TEMPLATE``; the short version is
+    that nothing from the source campaign's *story* comes with it.
+    """
+
+    from_campaign_id: uuid.UUID
+
+
+class OneShotSpec(BaseModel):
+    """``one_shot`` — the preset behind "A one-shot" on New campaign (IS-223).
+
+    Both fields are optional and both may be null: "a one-shot with no date
+    yet" is a thing the form can produce, and it still creates the pencilled-in
+    session. ``when`` is a real datetime the client parsed; ``when_text`` is
+    what the person actually typed ("Sat 4 Oct, afternoon"), which is what the
+    drawing's field asks for and what is kept verbatim on the session.
+    """
+
+    when: datetime | None = None
+    when_text: str | None = Field(default=None, max_length=200)
+
+
 class CampaignCreate(BaseModel):
     name: str = Field(max_length=200)
     game_system: str | None = Field(default=None, max_length=100)
@@ -110,6 +135,13 @@ class CampaignCreate(BaseModel):
     journal_entry_enabled: bool | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
     transcription_language: str | None = Field(default=None, max_length=20)
+    # ── How the campaign starts (#727, lane 1) ────────────────────────────────
+    # Both absent is today's behaviour, exactly: a blank campaign with whatever
+    # settings the body carried. Anything a template sets can still be
+    # overridden by naming that field in the same request — the preset is a
+    # starting point, not a lock.
+    template: Literal["weekly", "biweekly_vote"] | CampaignFromCampaign | None = None
+    one_shot: OneShotSpec | None = None
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -137,6 +169,22 @@ class CampaignCreate(BaseModel):
         if v is not None and not v.isdigit():
             raise ValueError("must be a Discord snowflake ID (numeric string)")
         return v
+
+    @model_validator(mode="after")
+    def validate_start_choice(self) -> "CampaignCreate":
+        """One starting point, not two.
+
+        "How do you want to start?" is a set of radio buttons — blank, from a
+        template, a one-shot, import a file — so a body naming both a template
+        and the one-shot preset did not come from the form, and there is no
+        honest answer to "a one-shot from a weekly template". Refused here
+        rather than silently resolved by ordering.
+        """
+        if self.template is not None and self.one_shot is not None:
+            raise ValueError(
+                "Choose one starting point: 'template' or 'one_shot', not both"
+            )
+        return self
 
 
 class CampaignUpdate(BaseModel):
@@ -342,6 +390,9 @@ class CampaignSummary(BaseModel):
     description: str | None
     is_archived: bool = False
     archived_at: datetime | None = None
+    # In the summary as well as the detail response (#727): the dashboard's
+    # campaign card wants to say what this is without a second request.
+    is_one_shot: bool = False
     created_at: datetime
     my_role: MemberRole
 
@@ -383,9 +434,17 @@ class CampaignResponse(BaseModel):
     join_requires_approval: bool = False
     timezone: str | None
     reminder_offsets_minutes: list[int] | None
+    # What a new session in this campaign should default to — "vote",
+    # "direct", "tentative", or null for no preference (#727). Set by the
+    # campaign templates and **read by nothing in the backend yet**: it is
+    # returned so the New session form can offer the right default, and there
+    # is no way to change it on its own until that form exists.
+    default_scheduling_mode: str | None = None
     vote_notification_mode: str | None
     vote_auto_close_hours: int | None
     quorum_min_players: int | None = None
+    # True for a campaign created from the one-shot preset (IS-223).
+    is_one_shot: bool = False
     recap_email_enabled: bool
     journal_entry_enabled: bool
     players_can_add_loot: bool = False

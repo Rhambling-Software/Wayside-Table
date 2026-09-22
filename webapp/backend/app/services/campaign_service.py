@@ -5,7 +5,9 @@ HTTP concerns (status codes, HTTPException) are handled in the router layer.
 """
 
 import uuid
+from copy import deepcopy
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,14 +17,156 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignCreate,
+    CampaignFromCampaign,
     CampaignOwnerRef,
     CampaignResponse,
     CampaignSummary,
     CampaignUpdate,
     MemberResponse,
     MemberUpdate,
+    OneShotSpec,
 )
 from app.services import campaign_character_service, game_system_service
+
+
+# ── Starting a campaign from something (#727, lane 1) ─────────────────────────
+#
+# "How do you want to start?" on New campaign (IS-356) offers four answers, and
+# three of them land here: blank, from a template (IS-222), or the one-shot
+# preset (IS-223). Import is its own endpoint and always was.
+#
+# A template sets **settings only**. It never creates content, and — this is
+# the part worth being strict about — it never creates the *series* either. A
+# weekly campaign needs a day and a time to recur on, the New campaign form
+# asks for neither, and inventing "Thursdays at 8" would be a guess a GM then
+# has to find and undo. The template says how reminders and scheduling should
+# work; turning that into an actual recurrence is a step in Settings, against
+# the series form that already exists (#98).
+
+
+class TemplateCampaignNotFound(Exception):
+    """``from_campaign_id`` names no live campaign."""
+
+
+class TemplateCampaignForbidden(Exception):
+    """The caller may not read that campaign's settings."""
+
+
+#: "A couple of days" for a vote to sit open before it closes itself. The
+#: column's own default is NULL (never auto-close), which is right for a
+#: campaign nobody configured and wrong for a template whose whole pitch is
+#: "each session starts as a vote" — a vote that never closes is a vote that
+#: never becomes a session.
+VOTE_AUTO_CLOSE_DEFAULT_HOURS = 48
+
+#: The two named templates, and exactly what each one sets. Nothing else on the
+#: campaign is touched, so a field absent from a preset keeps its column
+#: default — which is what makes "no template" and "a template that does not
+#: mention this" the same thing.
+TEMPLATE_PRESETS: dict[str, dict[str, Any]] = {
+    # "The same night every week as a series; a reminder the day before and
+    # two hours before." The series is not created — see the note above.
+    "weekly": {
+        "reminder_offsets_minutes": [1440, 120],
+        "default_scheduling_mode": "direct",
+    },
+    # "Each session starts as a vote on two to five times; reminders the day
+    # before."
+    "biweekly_vote": {
+        "reminder_offsets_minutes": [1440],
+        "default_scheduling_mode": "vote",
+        "vote_auto_close_hours": VOTE_AUTO_CLOSE_DEFAULT_HOURS,
+    },
+}
+
+#: What ``one_shot`` sets on the campaign itself. The session it also creates
+#: is :func:`_create_one_shot_session`'s job.
+#:
+#: ``journal_entry_enabled`` is the "no arcs" of the drawing's copy: the
+#: journal is the running story a campaign accumulates between sessions, and a
+#: campaign with one session has no between. ``default_scheduling_mode`` is
+#: ``tentative`` to match the session the preset pencils in, so a second
+#: session — if the one-shot turns out not to be one — starts the same way.
+ONE_SHOT_PRESET: dict[str, Any] = {
+    "is_one_shot": True,
+    "reminder_offsets_minutes": [120],
+    "journal_entry_enabled": False,
+    "default_scheduling_mode": "tentative",
+}
+
+#: Every column copied by ``template: {"from_campaign_id": ...}`` — "Settings
+#: only, from one of yours. Nothing from its story comes with it."
+#:
+#: The list is exhaustive and is the specification, not a summary of one. What
+#: is **not** here matters as much as what is, so the categories are worth
+#: naming:
+#:
+#: * *Identity* — ``name``, ``description``, ``game_system``,
+#:   ``game_system_id``. The form asks for the name, and ``CampaignCreate``
+#:   already carries the game; copying either would overwrite what the person
+#:   just typed with what some other campaign is called.
+#: * *Story* — every child table (sessions, wiki, arcs, threads, NPCs, loot,
+#:   notes), plus ``next_session_title_suggestions``, which is generated from
+#:   one campaign's transcripts and means nothing in another.
+#: * *People* — members, invites, join requests, ``owner_id``,
+#:   ``join_requires_approval`` (an invite-flow setting, and invites do not
+#:   come along).
+#: * *Credentials and wiring* — ``discord_webhook_url``, ``guild_id``,
+#:   ``notification_channel_id``, ``discord_delivery_status``,
+#:   ``analytics_share_token``, and the campaign's ``CampaignAiSettings`` row.
+#:   The webhook and the share token are credentials (#671) and the AI row
+#:   holds encrypted third-party API keys; a "template" that silently pointed a
+#:   new campaign at another group's Discord channel, or spent their OpenAI
+#:   budget, would be a security bug wearing a convenience feature's clothes.
+#: * *Lifecycle* — ``is_archived``, ``archived_at``, ``deleted_at``,
+#:   ``created_at``, and ``is_one_shot``: a new campaign is new, and whether
+#:   the source was a one-shot is a fact about the source.
+#:
+#: There is no per-campaign wiki configuration to copy. Wiki behaviour is
+#: instance-level plus per-entry; if a column for it ever lands on ``campaigns``
+#: it belongs in this tuple.
+SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
+    "timezone",
+    "reminder_offsets_minutes",
+    "recap_in_reminder",
+    "default_scheduling_mode",
+    "vote_notification_mode",
+    "vote_auto_close_hours",
+    "quorum_min_players",
+    "recap_email_enabled",
+    "journal_entry_enabled",
+    "narrative_style",
+    "transcription_language",
+    "players_can_add_loot",
+    "highlights_max_quotes",
+    "highlights_in_discord",
+    "attendance_autofill",
+    "audio_retention_mode",
+    "audio_retention_days",
+    "transcript_retention_mode",
+    "transcript_retention_months",
+)
+
+#: The settings ``CampaignCreate`` declares. All ten are applied when the
+#: request names them; eight of them were declared, validated and then silently
+#: dropped on the floor until #743 — see :func:`create_campaign`.
+CREATE_SETTING_FIELDS: tuple[str, ...] = (
+    "timezone",
+    "reminder_offsets_minutes",
+    "guild_id",
+    "notification_channel_id",
+    "vote_notification_mode",
+    "vote_auto_close_hours",
+    "recap_email_enabled",
+    "journal_entry_enabled",
+    "narrative_style",
+    "transcription_language",
+)
+
+#: Of those, the ones whose columns are NOT NULL. An explicit ``null`` for one
+#: of these cannot mean "store null" — there is no such value — so it is read
+#: as "I did not choose" and falls through to the preset or the column default.
+_NOT_NULL_CREATE_SETTINGS = frozenset({"recap_email_enabled", "journal_entry_enabled"})
 
 
 async def viewer_holds_gm_role(
@@ -116,6 +260,10 @@ async def to_campaign_response(
         join_requires_approval=campaign.join_requires_approval,
         timezone=campaign.timezone,
         reminder_offsets_minutes=campaign.reminder_offsets_minutes,
+        # Set by the campaign templates (#727) and read by nothing in the
+        # backend; here so the New session form can offer the right default.
+        default_scheduling_mode=campaign.default_scheduling_mode,
+        is_one_shot=campaign.is_one_shot,
         vote_notification_mode=campaign.vote_notification_mode,
         vote_auto_close_hours=campaign.vote_auto_close_hours,
         quorum_min_players=campaign.quorum_min_players,
@@ -159,6 +307,85 @@ async def _reload_with_game_system(db: AsyncSession, campaign: Campaign) -> Camp
     return result.scalar_one()
 
 
+async def _settings_from_campaign(
+    db: AsyncSession, creator: User, ref: CampaignFromCampaign
+) -> dict[str, Any]:
+    """Read the settings of a campaign the caller is entitled to copy.
+
+    "From one of yours" is the whole authorisation rule: GM of it, or its
+    owner. Plain membership is not enough — a player has never been shown most
+    of these settings, and "I was in that game once" is not a claim on how it
+    was set up.
+
+    Raises :class:`TemplateCampaignNotFound` for a campaign that does not exist
+    or is in the trash, and :class:`TemplateCampaignForbidden` for one the
+    caller has no claim on. In that order, deliberately: ``get_campaign``
+    already treats a trashed campaign as absent everywhere else (#405), and
+    keeping "gone" ahead of "not yours" means a campaign in the bin answers
+    the same to its own GM as to a stranger.
+    """
+    source = await get_campaign(db, ref.from_campaign_id)
+    if source is None:
+        raise TemplateCampaignNotFound
+    is_owner = source.owner_id == creator.id
+    if not is_owner and not await viewer_holds_gm_role(db, source.id, creator):
+        raise TemplateCampaignForbidden
+    # Deep-copied for the same reason the presets are: `reminder_offsets_minutes`
+    # is a list, and sharing one object between two campaigns' JSONB columns
+    # means an in-place edit to one quietly edits the other.
+    return {
+        field: deepcopy(getattr(source, field))
+        for field in SETTINGS_COPIED_FROM_TEMPLATE
+    }
+
+
+async def _create_one_shot_session(
+    db: AsyncSession, campaign: Campaign, creator: User, spec: OneShotSpec
+) -> None:
+    """Pencil in the one-shot's single session, there and then.
+
+    A one-shot with no session is a campaign, not a one-shot — the point of the
+    preset is that the person leaves New campaign with the evening already on
+    the board. ``tentative`` in both branches, because "pencilled in, not
+    fixed: the table can still move it" is what the form promises: the session
+    is ``proposed`` and stays that way until a GM confirms it.
+
+    The two branches differ only in whether there is a time to hold:
+
+    * ``when`` parsed — one time slot at that moment.
+    * only ``when_text`` — no slot at all, and what the person typed is kept
+      verbatim on the description ("When, roughly: Sat 4 Oct, afternoon"). A
+      free-text date is not a date, and storing a guessed timestamp would put a
+      reminder on the calendar for a moment nobody chose. The GM fills the real
+      time in later with the ordinary ``proposed_times`` PATCH.
+
+    Routed through ``session_service.create_session`` rather than adding a
+    ``Session`` here, so this session is a session like any other: it notifies
+    the campaign, it is subject to the same reminder polling, and a future
+    change to what creating a session does applies to it for free.
+    """
+    from app.schemas.session import SessionCreate
+    from app.models.session import SchedulingMode
+    from app.services import session_service
+
+    description = (
+        f"When, roughly: {spec.when_text.strip()}"
+        if (spec.when_text or "").strip()
+        else None
+    )
+    await session_service.create_session(
+        db,
+        campaign.id,
+        creator,
+        SessionCreate(
+            title=campaign.name,
+            description=description,
+            scheduling_mode=SchedulingMode.tentative,
+            proposed_times=[spec.when] if spec.when is not None else [],
+        ),
+    )
+
+
 async def create_campaign(
     db: AsyncSession,
     creator: User,
@@ -166,10 +393,52 @@ async def create_campaign(
 ) -> Campaign:
     """Create a campaign with the creator as its owner and first GM (#644).
 
-    Raises ValueError if `data.game_system_id` is set but does not resolve to
-    a known, active game system.
+    With neither ``template`` nor ``one_shot`` in the body this is exactly what
+    it always was, with one fix: **every setting the request names is now
+    applied** (#743). ``CampaignCreate`` has declared ``guild_id``,
+    ``notification_channel_id``, ``vote_notification_mode``,
+    ``vote_auto_close_hours``, ``recap_email_enabled``,
+    ``journal_entry_enabled``, ``narrative_style`` and
+    ``transcription_language`` for a long time, and ran each one's validator on
+    the way in — and then built the ``Campaign`` from six fields and dropped the
+    other eight without a word. A GM who set the notification channel on the
+    create form watched it vanish and had to set it again in Settings. They are
+    honoured rather than removed because the validation was already there and
+    is already shared with ``PATCH``: the module-level ``_validate_*``
+    functions in ``app.schemas.campaign`` are the same objects on both models,
+    so there is nothing to duplicate and nothing that can drift.
+
+    With ``template`` or ``one_shot``, a preset is applied first and anything
+    the request names explicitly then overrides it. That order is the point: a
+    field you send is a field you get, which is the same principle as the #743
+    fix above. The two are mutually exclusive and the schema refuses both.
+
+    Raises ValueError if ``game_system_id`` does not resolve,
+    :class:`TemplateCampaignNotFound` / :class:`TemplateCampaignForbidden` for
+    a ``from_campaign_id`` the caller cannot use.
     """
     await game_system_service.validate_game_system_id(db, data.game_system_id)
+
+    settings: dict[str, Any] = {}
+    if isinstance(data.template, CampaignFromCampaign):
+        settings.update(await _settings_from_campaign(db, creator, data.template))
+    elif data.template is not None:
+        # Deep-copied, not referenced: the presets hold lists, and handing the
+        # module constant's own list to a JSONB column would make every
+        # campaign created from that template share one object — where an
+        # in-place edit to any of them silently rewrites the template.
+        settings.update(deepcopy(TEMPLATE_PRESETS[data.template]))
+    if data.one_shot is not None:
+        settings.update(deepcopy(ONE_SHOT_PRESET))
+
+    for field in CREATE_SETTING_FIELDS:
+        if field not in data.model_fields_set:
+            continue
+        value = getattr(data, field)
+        if value is None and field in _NOT_NULL_CREATE_SETTINGS:
+            continue
+        settings[field] = value
+
     campaign = Campaign(
         name=data.name,
         owner_id=creator.id,
@@ -177,8 +446,7 @@ async def create_campaign(
         game_system_id=data.game_system_id,
         description=data.description,
         discord_webhook_url=data.discord_webhook_url,
-        timezone=data.timezone,
-        reminder_offsets_minutes=data.reminder_offsets_minutes,
+        **settings,
     )
     db.add(campaign)
     await db.flush()  # populate campaign.id before creating the member row
@@ -192,6 +460,12 @@ async def create_campaign(
     )
     await db.commit()
     await db.refresh(campaign)
+
+    # After the member row, not before: creating a session notifies the
+    # campaign's members, and the creator has to already be one of them.
+    if data.one_shot is not None:
+        await _create_one_shot_session(db, campaign, creator, data.one_shot)
+
     return await _reload_with_game_system(db, campaign)
 
 
@@ -248,6 +522,7 @@ async def list_user_campaigns(
             description=campaign.description,
             is_archived=campaign.is_archived,
             archived_at=campaign.archived_at,
+            is_one_shot=campaign.is_one_shot,
             created_at=campaign.created_at,
             my_role=role,
         )

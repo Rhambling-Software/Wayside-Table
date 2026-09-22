@@ -25,6 +25,7 @@ from app.providers.registry import (
 )
 from app.schemas.attention import AttentionResponse
 from app.schemas.calendar import CalendarFeedResponse
+from app.schemas.session_feedback import StarWishResponse
 from app.schemas.user import UserResponse, UserUpdate
 from app.services.url_policy_service import (
     normalize_service_url,
@@ -37,6 +38,7 @@ from app.services import (
     audit_service,
     availability_service,
     platform_link_service,
+    session_feedback_service,
     settings_service,
     user_service,
 )
@@ -215,6 +217,28 @@ async def get_my_attention(
     """
     return AttentionResponse(
         items=await attention_service.get_attention_items(db, current_user.id)
+    )
+
+
+@router.get("/me/star-wish", response_model=StarWishResponse)
+async def get_my_star_wish(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StarWishResponse:
+    """The one session Home should ask about, or nothing (#727, IS-213).
+
+    *"Session 13, last night: one star, one wish?"* — the most recently
+    completed session in a campaign the signed-in person plays in, held within
+    the last 36 hours, that they have not already answered or waved away. Never
+    a session they ran: a GM is asked nothing about their own game.
+
+    `prompt: null` is the ordinary answer and is not an error — Home renders
+    nothing at all rather than an empty card. There is no second ask and no
+    notification: the prompt is gone tomorrow either way (IS-216), which is why
+    nothing here is dismissible-and-remembered beyond the row the POST writes.
+    """
+    return StarWishResponse(
+        prompt=await session_feedback_service.get_prompt(db, current_user.id)
     )
 
 

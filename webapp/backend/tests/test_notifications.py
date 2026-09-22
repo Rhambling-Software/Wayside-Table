@@ -116,13 +116,14 @@ def test_the_checks_in_the_migration_are_the_lists_in_the_model():
     assert _values(module.CHANNELS_SQL) == NOTIFICATION_CHANNELS
 
 
-def test_there_is_exactly_one_head():
-    """The tip of the chain, pinned here until the next migration lands.
+def test_this_migration_is_still_in_the_chain():
+    """Where this revision sits. The "exactly one head" test moved on with it.
 
-    The guarantee that matters is the *one*: a second head is how a deploy ends
-    up with half a schema, and Alembic reports it as a warning rather than an
-    error. It moved here from ``test_campaign_ownership`` when this migration
-    landed on top of that one, and it moves again with the next.
+    That test follows the newest migration by convention — it lived here while
+    ``f5a6b7c8d9eb`` was the tip and moved to ``test_campaign_templates`` when
+    ``a6b7c8d9ebfc`` landed on top. What stays here is the narrower fact this
+    file is responsible for: that the notifications migration is still where it
+    was put, on top of campaign ownership.
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -132,7 +133,6 @@ def test_there_is_exactly_one_head():
     config.set_main_option("script_location", str(backend_root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f5a6b7c8d9eb"]
     assert scripts.get_revision("f5a6b7c8d9eb").down_revision == "e4f5a6b7c8da"
 
 

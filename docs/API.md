@@ -295,6 +295,54 @@ An empty `items` is the ordinary answer, not an error.
 
 ---
 
+### `GET /api/me/star-wish`
+
+The one session Home should ask the signed-in person about, or nothing (#727,
+IS-213). *"Session 13, last night: one star, one wish? A line each, for Dana.
+Not required, and gone from here tomorrow either way."*
+
+**Response `200`:**
+```json
+{
+  "prompt": {
+    "session_id": "uuid",
+    "session_title": "string | null",
+    "campaign_id": "uuid",
+    "campaign_name": "string",
+    "gm_name": "string | null",
+    "completed_at": "datetime"
+  }
+}
+```
+
+`prompt` is `null` whenever there is nothing to ask, which is the ordinary
+answer — Home renders nothing at all rather than an empty card. At most one
+prompt is ever returned. A session qualifies when **all** of these hold:
+
+| Condition | Why |
+|-----------|-----|
+| `status = completed` | It has to have happened |
+| Held within the last **36 hours** | "Gone from here tomorrow either way" |
+| The person is a member of the campaign | |
+| The person is **not** a GM of it | A GM is asked nothing about their own session |
+| The campaign is neither archived nor trashed | A group that has stopped playing stops being prompted |
+| No `session_feedback` row from this person | Asked once (IS-216) — an answer *or* a decline ends it |
+
+"Held" is `end_time`, falling back to `confirmed_time`. There is no
+`completed_at` column and this is deliberately not `updated_at`: any unrelated
+edit moves that, so a GM fixing a typo a fortnight later would re-open a window
+that had closed. A completed session with no time at all is therefore never
+asked about.
+
+Newest first, so a group that played twice in a day is asked about the one they
+have just finished. `gm_name` is the longest-standing GM, and `null` for a
+campaign with no GM (#644) — never the owner, who may not have run anything.
+
+The prompt is never re-raised and has no notification kind: nothing chases it.
+Answering it is [`POST /api/sessions/{id}/feedback`](#post-apisessionssession_idfeedback).
+
+---
+
 ## Notifications
 
 The bell (#655). Not the same thing as `GET /api/me/attention`, and the two are
@@ -526,15 +574,92 @@ Creates a new campaign. The creator becomes its owner and is assigned the GM rol
   "vote_notification_mode": "each_vote | all_voted | null",
   "vote_auto_close_hours": "number | null",
   "guild_id": "string | null",
-  "notification_channel_id": "string | null"
+  "notification_channel_id": "string | null",
+  "recap_email_enabled": "boolean | null",
+  "journal_entry_enabled": "boolean | null",
+  "narrative_style": "string | null",
+  "transcription_language": "string | null",
+  "template": "weekly | biweekly_vote | {\"from_campaign_id\": \"uuid\"} | null",
+  "one_shot": "{\"when\": \"datetime | null\", \"when_text\": \"string | null\"} | null"
 }
 ```
 
 - `discord_webhook_url` must start with `https://discord.com/api/webhooks/` or the request will be rejected with `422`.
 - `guild_id` and `notification_channel_id` must be numeric Discord snowflake strings if provided.
 - `reminder_offsets_minutes` is an array of integers (minutes before session); up to 4 values.
+- **Every setting listed above is applied** (#743). Eight of them —
+  `guild_id`, `notification_channel_id`, `vote_notification_mode`,
+  `vote_auto_close_hours`, `recap_email_enabled`, `journal_entry_enabled`,
+  `narrative_style`, `transcription_language` — were accepted and validated but
+  silently dropped until this release, so a GM who set the notification channel
+  on the create form had to set it again in Settings. Each is validated by the
+  same rules `PATCH` uses. An explicit `null` for `recap_email_enabled` or
+  `journal_entry_enabled` means "I did not choose" (their columns are
+  `NOT NULL`), not "store nothing".
 
 **Response `201`:** Full `CampaignResponse` (see GET below).
+
+#### Starting from a template or the one-shot preset (#727)
+
+`template` and `one_shot` are optional and **mutually exclusive** (`422` if
+both are sent): "How do you want to start?" is a set of radio buttons, and
+there is no one-shot weekly campaign. With neither, creation behaves exactly
+as it always has.
+
+A preset is applied first and **anything the request names explicitly then
+overrides it** — a field you send is a field you get.
+
+| `template` | Sets |
+|-----------|------|
+| `"weekly"` | `reminder_offsets_minutes = [1440, 120]`, `default_scheduling_mode = "direct"` |
+| `"biweekly_vote"` | `reminder_offsets_minutes = [1440]`, `default_scheduling_mode = "vote"`, `vote_auto_close_hours = 48` |
+| `{"from_campaign_id": "uuid"}` | The source campaign's settings — see below |
+
+A template **never creates the recurring series**, even the weekly one. A
+series needs a day and a time, the New campaign form asks for neither, and
+inventing "Thursdays at 8" would be a guess the GM then has to find and undo.
+Setting up the recurrence is a step in Settings, against
+[`POST /api/campaigns/{campaign_id}/series`](#post-apicampaignscampaign_idseries).
+
+`{"from_campaign_id": …}` is **"settings only, from one of yours"**. The caller
+must hold the GM role in that campaign or own it (`403` otherwise); a campaign
+that does not exist or is in the trash is `404`. These columns copy, and
+nothing else does:
+
+> `timezone`, `reminder_offsets_minutes`, `recap_in_reminder`,
+> `default_scheduling_mode`, `vote_notification_mode`, `vote_auto_close_hours`,
+> `quorum_min_players`, `recap_email_enabled`, `journal_entry_enabled`,
+> `narrative_style`, `transcription_language`, `players_can_add_loot`,
+> `highlights_max_quotes`, `highlights_in_discord`, `attendance_autofill`,
+> `audio_retention_mode`, `audio_retention_days`,
+> `transcript_retention_mode`, `transcript_retention_months`
+
+Not copied, deliberately: the name, description and game system (the form asks
+for those); every piece of content — sessions, wiki, arcs, threads, NPCs, loot,
+notes, `next_session_title_suggestions`; members, invites, join requests,
+ownership and `join_requires_approval`; and every credential or piece of
+Discord wiring — `discord_webhook_url`, `guild_id`,
+`notification_channel_id`, `analytics_share_token` and the campaign's AI
+provider overrides. A "template" that silently pointed a new campaign at
+another group's Discord channel, or spent their API budget, would be a security
+bug wearing a convenience feature's clothes. `is_one_shot` and the archive /
+trash state are not copied either: a new campaign is new.
+
+`one_shot` is the preset behind "A one-shot". It sets `is_one_shot = true`,
+`reminder_offsets_minutes = [120]`, `journal_entry_enabled = false` ("no arcs")
+and `default_scheduling_mode = "tentative"` — **and creates one session
+immediately**, pencilled in:
+
+- `when` given → a `tentative` session holding that time.
+- otherwise → a `tentative` session with no time at all, and `when_text` kept
+  verbatim in its description as `"When, roughly: Sat 4 Oct, afternoon"`. A
+  free-text date is not a date, and storing a guessed timestamp would put a
+  reminder on the calendar for a moment nobody chose. The GM fills the real
+  time in later with the ordinary `proposed_times` PATCH.
+
+Either way the session is `proposed` — "pencilled in, not fixed: the table can
+still move it" — titled after the campaign, and created through the ordinary
+session path, so it notifies the campaign like any other.
 
 ---
 
@@ -561,9 +686,22 @@ Returns full details for a campaign. Requires campaign membership.
   "notification_channel_id": "string | null",
   "join_requires_approval": "boolean",
   "quorum_min_players": "integer | null",
+  "default_scheduling_mode": "vote | direct | tentative | null",
+  "is_one_shot": "boolean",
   "created_at": "datetime"
 }
 ```
+
+`is_one_shot` is true for a campaign created from the one-shot preset (#727).
+It is also on each row of `GET /api/campaigns`, so the dashboard can say what a
+campaign is without a second request.
+
+`default_scheduling_mode` is what a *new* session in this campaign should
+default to. Sessions carry their own `scheduling_mode` and always have — this
+is the campaign's preference, written by the templates above. `null` means "no
+preference", which is every campaign created before #727. **Nothing in the
+backend reads it yet**, and there is no way to set it on its own until the New
+session form does; it is returned so that form can.
 
 `owner` is the campaign's owner (#644), visible to every member. `is_owner` is
 relative to the caller. `has_gm` is `false` when nobody holds the GM role, which
@@ -581,10 +719,14 @@ expects for a session to go ahead; it drives the `at_risk` flag on
 
 Updates campaign fields. Requires GM role. Only supplied fields are changed (partial update).
 
-**Request body:** Same fields as `POST /api/campaigns`, all optional, plus:
+**Request body:** Same settings as `POST /api/campaigns`, all optional, plus:
 ```json
 { "quorum_min_players": "integer >= 1 | null" }
 ```
+
+`template` and `one_shot` are creation-time choices and are not accepted here —
+a campaign is started from something once. `default_scheduling_mode` is not
+settable here either; see `GET` above.
 
 **Response `200`:** Updated `CampaignResponse`.
 
@@ -1309,9 +1451,18 @@ Creates a new session. Requires GM role.
 
 **`proposed_times` constraints:**
 - `vote` mode: 2–5 datetime values
-- `direct` or `tentative` mode: exactly 1 datetime value
+- `direct` mode: exactly 1 datetime value
+- `tentative` mode: 0 or 1 datetime values
 
 For `direct` mode, the session is immediately `confirmed` and Discord notifications are scheduled. For `vote` mode on a bot-connected campaign, the bot is notified to post a vote message.
+
+`tentative` is the only mode that may be created with **no** time (#727): a
+one-shot pencilled in as "Sat 4 Oct, afternoon" has a description of a date and
+no date, and it still has to be a session on the board. It is `proposed` with
+no time slots; `POST …/confirm` refuses it until a time exists, and the GM adds
+one with the ordinary `proposed_times` PATCH. The other two modes cannot —
+`direct` confirms the session at `proposed_times[0]` as it creates it, and a
+vote with nothing to vote on is not a vote.
 
 **Response `201`:** Full `SessionResponse` object.
 
@@ -2062,6 +2213,85 @@ Players can only save `private` notes. GMs may set `visibility: "public"` to sha
 ```
 
 **Response `200`:** Updated `SessionNoteResponse`.
+
+---
+
+### `POST /api/sessions/{session_id}/feedback`
+
+Answers this session's star-and-wish prompt (#727, IS-213). Any member of the
+campaign, **once**. The prompt itself comes from
+[`GET /api/me/star-wish`](#get-apimestar-wish).
+
+**Request body:**
+```json
+{
+  "star": "string | null (<= 500 chars)",
+  "wish": "string | null (<= 500 chars)",
+  "signed": "boolean (default false)"
+}
+```
+
+- At least one of `star` / `wish` must be non-empty after trimming, or `422`.
+  An empty submission is not a refusal — `…/feedback/dismiss` is.
+- `signed` is what puts a name on it. It defaults to `false`: a client that
+  omits it has not opted in on the person's behalf.
+
+**Response `201`:** `{"ok": true}`
+
+`409` if the session is outside the 36-hour window (`"That session is no longer
+asking."`) or if this person has already answered or declined — including a
+second attempt after `…/dismiss`, because declining was an answer to the prompt
+and the prompt is asked once. `403` for a non-member.
+
+There is no `PATCH` and no `DELETE`. A star and a wish are a first reaction on
+the day after, not a document; and withdrawing a row would put the prompt back,
+which is the one thing IS-216 forbids.
+
+---
+
+### `POST /api/sessions/{session_id}/feedback/dismiss`
+
+"Not this time." Writes the row that stops the asking. Any member of the
+campaign.
+
+**Response `204 No Content`**
+
+Idempotent, and never an error: a second call, or one made after the 36 hours
+have run out, is still `204` and leaves any existing row exactly as it was.
+Saying no is not something to be told off for. The refusal is *stored* rather
+than forgotten because no row and a declined prompt would otherwise be
+indistinguishable, and the card would come back on the next page load.
+
+---
+
+### `GET /api/sessions/{session_id}/feedback`
+
+What the table said about this session. **GM of the campaign only** (`403`
+otherwise).
+
+**Response `200`:**
+```json
+{
+  "items": [
+    {
+      "star": "string | null",
+      "wish": "string | null",
+      "signed_by": "string | null",
+      "created_at": "datetime"
+    }
+  ],
+  "count": "integer"
+}
+```
+
+- `signed_by` is a display name **only** where the person set `signed: true`,
+  and `null` otherwise. The prompt promises "without names, unless you put
+  yours in", and that promise is kept here rather than left to the client.
+  There is deliberately no `user_id` in the shape: an unsigned line must not be
+  attributable by joining this response against the member list.
+- Dismissals are not listed. A refusal is feedback about the prompt, not about
+  the session.
+- Ordered by `created_at`.
 
 ---
 
