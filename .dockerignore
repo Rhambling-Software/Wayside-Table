@@ -24,6 +24,14 @@
 **/node_modules
 webapp/frontend/dist
 
+# The journeys harness's *output* (#726). The harness itself must stay in the
+# context — the `e2e-fakes` and `e2e-playwright` stages copy it in, because the
+# stack has to run with no host bind mount (see the Dockerfile's e2e section) —
+# but a failed run leaves traces, videos and Playwright's bundled HTML report
+# behind, and those are tens of megabytes of things no image wants.
+webapp/frontend/e2e/test-results
+webapp/frontend/e2e/playwright-report
+
 # Python — reinstalled by `pip install`
 **/__pycache__
 **/*.py[cod]

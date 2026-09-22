@@ -1,0 +1,499 @@
+# The journeys: Quest Board's end-to-end suite
+
+The brief's seven journeys are the acceptance bar for the redesign — "a build
+that makes one of them harder than today is a regression whatever else it
+improves" (`docs/design/v4.5.0-brief.md` §2). This directory is what makes them
+executable: Playwright driving a real browser against the real Docker stack,
+signing in through the product's own OIDC code, with an accessibility scan on
+every page it visits.
+
+Issue **#726**. Introduced with lane 1 of the v4.5.0 build plan; every lane after
+it keeps its journeys green.
+
+---
+
+## Run it
+
+```sh
+make journeys
+```
+
+That is the whole thing, and it is exactly what CI runs:
+
+1. tears down anything left from last time, volumes included;
+2. builds and starts the stack with the e2e overlay (see "The stack" below);
+3. seeds the fiction through the product's own API;
+4. runs every journey three times — desktop, an emulated Pixel 7, keyboard-only;
+5. tears it all down again.
+
+Useful variations:
+
+```sh
+make journeys ARGS="--project=phone"        # one project
+make journeys ARGS="--grep J0"              # one journey
+KEEP_STACK=1 make journeys                  # leave the stack up afterwards
+NO_BUILD=1 make journeys                    # skip the image build (specs only)
+QB_E2E_DEV=1 make journeys                  # edit specs/fakes without rebuilding
+sh scripts/journeys.sh --headed             # anything Playwright takes
+```
+
+### Nothing is mounted from the host
+
+The specs, the fakes and the seed are **copied into images**, not bind-mounted:
+`e2e-db`, `e2e-fakes` and `e2e-playwright` in the root `Dockerfile`. So is
+postgres's init script, and `./backups` is a named volume.
+
+That is not tidiness. The CI runner executes the job inside a container talking
+to the *host's* Docker daemon, so a `./webapp/...` source in a compose file
+names a path the daemon cannot see — and Docker creates an **empty directory**
+there instead of failing, which means the symptom surfaces later and elsewhere.
+The first run of the `journeys` job died exactly there: postgres exited 126,
+because `/docker-entrypoint-initdb.d/init.sh` was a directory. (The
+`synthetic-session` job bakes its checkout into an image for the same reason.)
+
+`webapp/backend/tests/test_e2e_stack_is_bind_mount_free.py` keeps it true: it
+fails if `docker-compose.e2e.yml` grows a host path, or if a service the *base*
+compose file mounts into is not restated with `volumes: !override`.
+
+The cost is a rebuild when you edit a spec, so there is an opt-in escape:
+
+```sh
+QB_E2E_DEV=1 make journeys
+```
+
+adds `docker-compose.e2e.dev.yml`, which mounts `e2e/` into the fakes and the
+seed and `webapp/frontend` into the runner, with `node_modules` in a named
+volume. **CI never sets it**, and the default is deliberately what CI runs.
+
+Because nothing is mounted, traces come back by `docker cp` from the stopped
+runner container — a stream from the daemon, needing no shared filesystem —
+which `scripts/journeys.sh` does on every path, pass or fail, before the
+teardown. They land in `e2e/test-results` and `e2e/playwright-report` as before.
+
+To keep the stack up and poke at it:
+
+```sh
+make journeys-up          # up + seeded, and left running
+make journeys-down
+```
+
+Ports published while the stack is up (nothing else is):
+
+| Port | What |
+|------|------|
+| 8099 | the app — the production nginx frontend, the same image CI builds |
+| 9000 | the fake OIDC issuer |
+| 8098 | the fake bot, including its request log at `/__e2e/requests` |
+| 8097 | the fake AI service, including `/__e2e/requests` |
+| 8096 | Mailpit's web UI — every email the stack has sent |
+
+### Signing in from your own browser
+
+`http://localhost:8099` serves the app and its signed-out pages, but **sign-in
+will not complete from the host by default**, and the reason is worth
+understanding rather than working around: `APP_URL` and the issuer are Compose
+service names (`http://frontend`, `http://oidc:9000`) because that is what makes
+the suite behave identically on Windows, on Linux and on a runner. Your host
+browser cannot resolve either.
+
+If you want the full flow in a real browser, make the host agree with the
+network. Add to your hosts file (`C:\Windows\System32\drivers\etc\hosts`, or
+`/etc/hosts`):
+
+```
+127.0.0.1 frontend oidc
+```
+
+and bring the stack up with the frontend on port 80, which is what `APP_URL`
+says:
+
+```sh
+FRONTEND_HTTP_PORT=80 make journeys-up
+# then: http://oidc:9000/pick?who=dana   (choose who you are)
+#       http://frontend/auth/login       (and sign in as them)
+```
+
+Most of the time you want the trace instead, which needs none of this:
+
+```sh
+npx playwright show-trace webapp/frontend/e2e/test-results/<test>/trace.zip
+```
+
+There is no `node` on the Windows work machine and none is needed: everything
+runs in containers. If you have to touch `package.json`, run npm in
+`node:24-alpine` with `node_modules` in a named volume, as
+`docs/` and the CI workflow do.
+
+---
+
+## The stack
+
+`docker-compose.e2e.yml` overlays the root `docker-compose.yml`. Read its header
+for the reasoning; in short:
+
+| Service | What it is |
+|---------|------------|
+| `redis`, `migrate`, `backend`, `worker`, `frontend` | the product, from the same production image targets CI builds, with `.env.e2e` for an environment |
+| `db` | postgres, built (`e2e-db`) so its init script is baked in rather than mounted |
+| `oidc` | **fake OIDC issuer** — the real sign-in code signs in against it |
+| `fakebot` | **fake Discord bot** — the bot's HTTP contract and its Redis stream, plus a log of everything |
+| `fake-ai` | **fake Whisper + LLM** — deterministic, instant, no GPU |
+| `mailpit` | a real SMTP server that keeps what it is sent |
+| `seed` | one-shot: creates the fiction through the API |
+| `playwright` | the suite, built (`e2e-playwright`) from the official image with the specs and `node_modules` in it |
+
+The three fakes and the seed all run the `e2e-fakes` image — the backend image
+plus this directory at `/e2e` — because it already carries fastapi, uvicorn,
+authlib, httpx and redis.
+
+`bot` and `beat` are **not started** — the real bot needs a Discord gateway and a
+guild; beat is a clock, and a journey that waits on a scheduled task is really a
+unit test. Both are kept in the file behind a profile nothing enables, so it is
+visible that they were a decision.
+
+The Playwright container is on the Compose network and reaches the app at
+`http://frontend`. That is deliberate: host-port juggling is where "works on my
+machine" lives, and this arrangement behaves the same on Windows, on Linux and
+on a CI runner.
+
+### Nothing in the product exists for these tests
+
+No test-only login endpoint, no seeded data in any image, no environment flag
+that changes application behaviour. The fakes are *configuration*: URLs an
+operator fills in anyway, pointed somewhere else. The one thing the harness
+needed from the repository outside this directory is a `.gitattributes` line
+keeping `*.sh` at LF, because a CRLF `webapp/postgres/init.sh` stops the
+database container from starting on a Windows checkout.
+
+---
+
+## The fakes
+
+### `fakes/oidc_issuer.py` — the identity provider
+
+Serves `/.well-known/openid-configuration`, `/jwks`, `/authorize`, `/token` and
+`/userinfo`, signing RS256 ID tokens with a key generated at start. Real PKCE
+S256 verification, single-use codes, client secret checked, `redirect_uri`
+checked, `state` echoed. The product's `app/auth/oidc.py` and
+`app/routers/auth.py` run unmodified against it.
+
+**Picking who signs in.** A real IdP would show a login form; this one keeps its
+own session cookie, set by `GET /pick?who=<identity>`:
+
+```js
+await signInAs("dana");     // in a spec — does both hops for you
+```
+
+```sh
+curl -s localhost:9000/identities | jq      # who this issuer can authenticate
+curl -s localhost:9000/health               # and that it is up
+```
+
+By hand in a browser: see "Signing in from your own browser" above.
+
+With no cookie and no `?login_hint=`, `/authorize` **refuses** rather than
+defaulting to somebody — a run that silently signed in as the wrong person would
+be worse than a red one.
+
+The people live in `identities.json`, which the issuer, the seed and the specs
+all read, so an ID token, a seed row and an assertion cannot disagree about who
+somebody is:
+
+| key | who | role |
+|-----|-----|------|
+| `dana` | Dana Whitlock (she/her) | GM of The Amberwake Accord, and the instance admin |
+| `priya` | Priya Raghunathan (she/her) | player, plays Ossian Vale |
+| `newcomer` | Wren Abiodun (they/them) | has never signed in — for journeys that need a stranger |
+
+Dana is first in the list on purpose: the backend makes the first non-system user
+it ever sees an admin, which is what lets the seed write the instance settings
+through the real admin API.
+
+### `fakes/fake_bot.py` — the Discord bot
+
+The same six routes the real bot serves (`/health`, `/notify`, `/test-channel`,
+`/record/status`, `/record/start`, `/record/stop`), the same `X-Bot-Key` check
+with `secrets.compare_digest`, the same response shapes — **and the same Redis
+stream consumer** — plus a record of everything it was asked.
+
+That last part matters more than it sounds. A notification for a campaign with a
+`guild_id` is published to the durable stream `qb:bot:events`
+(`app/services/bot_pubsub.publish_bot_event`) and consumed by the bot through a
+consumer group; HTTP `/notify` is a fast path only some tasks use. A fake
+listening on HTTP alone would see **nothing** for the ordinary case, and a
+journey asserting "the player was notified" would be asserting against silence.
+Stream events appear in the same log with `"method": "STREAM"` and
+`"path": "stream:qb:bot:events"`, so a spec filters them the same way.
+
+```js
+const events = await botRequests("stream:qb:bot:events");
+expect(events.at(-1).body.event_type).toBe("session_confirmed");
+
+const posted = await botRequests("/notify");   // the HTTP fast path
+```
+
+```sh
+curl -s localhost:8098/__e2e/requests | jq              # everything
+curl -s 'localhost:8098/__e2e/requests?path=/notify'    # one route
+curl -sX DELETE localhost:8098/__e2e/requests           # start again
+```
+
+The shared key is **never** recorded — only whether it was right
+(`"authorised": true`), so a CI artefact cannot leak it.
+
+To make the bot fail on purpose (a channel the bot cannot see, say):
+
+```sh
+curl -sX POST localhost:8098/__e2e/next-response -H 'content-type: application/json' \
+  -d '{"path":"/test-channel","body":{"ok":false,"reason":"not_found","message":"…"}}'
+```
+
+### `fakes/fake_ai.py` — Whisper and the LLM
+
+`GET /health` + `POST /transcribe` in the bundled WhisperX server's shape, and
+`POST /v1/chat/completions` in the OpenAI/llama.cpp shape. A request carrying a
+JSON schema gets a **minimal instance generated from that schema**, so the fake
+satisfies whichever of the product's structured calls it is serving without
+knowing which one it is; a request without one gets prose.
+
+Its header explains why this is a *server* rather than the `StubAsrProvider`
+adapter that already exists: registering that adapter would put back the
+foot-gun `app/providers/stub.py` deliberately removed, and `LlmProvider` is a
+capability declaration rather than a transport, so there is no LLM adapter to
+swap in at all. Faking the endpoint runs the real adapters instead, and needs no
+product change.
+
+`GET /__e2e/requests` records what it was asked, including which field the
+campaign's vocabulary arrived in (#577).
+
+### `mailpit` — the mail catcher
+
+The backend sends through `smtplib` to a real SMTP server
+(`app/notifications/email.py`), so this is a real one. The seed points the
+instance's SMTP settings at it with `use_tls: false` — Mailpit's listener is
+plain SMTP, and STARTTLS would fail the handshake and make every send a silent
+no-op.
+
+```js
+const messages = await mail();
+expect(messages[0].Subject).toContain("Session Confirmed");
+```
+
+Or read `http://localhost:8096` while the stack is up.
+
+---
+
+## The seed
+
+`seed/seed.py`, run by `docker compose run --rm seed`.
+
+It creates the fiction **through the product's own API, as the people
+themselves** — signing in through the fake issuer with a cookie jar, then doing
+what they would do in the UI. It does *not* use `app/cli.py` (which has three
+commands, none of which creates a campaign — adding seed commands to it would put
+code in the product that exists only for tests) and it does *not* write rows
+directly (which would skip every validator and service the product applies, and
+leave the journeys running against a database shape the app cannot produce).
+
+If a seed step starts failing, the product broke. That is the right signal.
+
+What it makes:
+
+- Dana signs in first and is therefore the instance admin;
+- Priya signs in, so she exists to be added;
+- instance settings: SMTP → Mailpit, bot → `fakebot`, ASR and LLM → `fake-ai`;
+- **The Amberwake Accord**, Pathfinder 2e (from the game-system registry if a
+  content pack has been loaded, free text otherwise), owned by Dana, with Priya
+  as a player, connected to a Discord guild that does not exist;
+- **Session 13: The Tidewright's Bargain**, a week in the past, completed;
+- **Session 14: The Amberwake Council**, a week ahead, confirmed.
+
+And it *asserts each fake is wired*, through the product's own buttons rather
+than by poking the fake: the admin bot ping, the LLM test, the Whisper test, the
+test email arriving in Mailpit, and the `session_confirmed` event reaching the
+fake bot over the stream. Each of those is one line and each turns a silent
+mis-wiring into a failure that names itself, instead of into a journey failing
+three lanes later for a reason nobody can see.
+
+The campaign has Discord connected because the prototype's does, and because
+that is what puts its notifications on the durable path. A journey that needs the
+no-Discord case — the brief's constraint 3, "a group that does not use Discord
+must be able to schedule by email" — creates a campaign of its own without a
+guild.
+
+It is deliberately not a reconciler: run against a stack whose volumes survived,
+it finds what exists and leaves it alone, but it will not repair a half-seeded
+one. `make journeys` starts from `down -v` every time, so that is the only case
+that matters.
+
+**Every test that mutates creates what it mutates, under a name unique to the
+run.** The seeded campaign and its two sessions are read-only scenery. A spec
+that renames Session 14 breaks every other spec, in an order-dependent way.
+
+---
+
+## Writing a journey
+
+```js
+import { test, expect, campaign } from "./fixtures.js";
+
+test.describe("J3 a GM preps", () => {
+  test("Dana writes notes and puts cards on the shelf", async ({
+    page, signInAs, axe,
+  }) => {
+    await signInAs("dana");
+    await page.getByRole("link", { name: campaign.name }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Prep" })).toBeVisible();
+    await axe();
+  });
+});
+```
+
+Rules, all of which have a reason:
+
+- **Roles and visible names, never CSS classes.** `getByRole("button", { name:
+  "Send my votes" })`. A spec written against a class is a spec that breaks when
+  a lane restyles something and passes when a lane breaks the label an assistive
+  technology reads out.
+- **`axe()` on every page the journey reaches.** That is the rule from #726 and
+  the reason the scan is a gate rather than an audit somebody does once.
+- **Create what you mutate**, under a unique name (`` `Session ${Date.now()}` ``
+  or similar). See the seed section above.
+- **Three projects, one spec.** Do not write a phone variant; write the journey
+  so it works on all three. If a step genuinely cannot be done by keyboard, that
+  is the bug — WCAG 2.2 AA, 2.1.1 Keyboard.
+- **Assert the invisible half.** "The player was notified" is `botRequests()` or
+  `mail()`, not a banner. The banner is what the GM sees; the notification is
+  what actually has to happen.
+
+### The fixtures
+
+| Fixture | What |
+|---------|------|
+| `signInAs(who)` | the two-hop real sign-in, for a key from `identities.json` |
+| `axe(options?)` | scan this page, fail on a WCAG 2.2 AA violation |
+| `openAccount()` | open whatever carries "you" here, and return that region |
+| `closeAccount()` | shut it again (Escape) |
+| `botRequests(path?, since?)` | what the backend asked the bot to do |
+| `mail()` | what Mailpit has caught |
+
+Also exported: `expect`, `people`, `campaign`, `fiction`, `signOut(page)`, and
+the origins (`FAKEBOT_ORIGIN`, `FAKE_AI_ORIGIN`, `MAILPIT_ORIGIN`).
+
+### The shell has two shapes, so ask by meaning
+
+Lane 1 (#727) put `src/shell/AppFrame.jsx` around every signed-in page, and two
+of its pieces are **different controls** depending on the width:
+
+| | wide (`desktop`, `keyboard`) | phone |
+|---|---|---|
+| who you are | the identity disc — a button named **"Your account"** opening a `role="menu"` named "Account" | no disc; the account rows ride inside the Contents sheet |
+| where you can go | the Contents **rail**, a `nav` named "Contents" | a button named **"Contents"** opening that sheet |
+| what is waiting | a button named **"Notifications"** (`, N unread` when there are any) | the same |
+
+It switches on a container query at 640px, not on a media query and not on the
+project's name. `openAccount()` therefore chooses by what is *visible* and hands
+back the region, so a spec that wants Profile, Admin, the theme or Sign out asks
+for the row and lets the helper find the door. It opens with Enter, so the same
+call works in the `keyboard` project.
+
+One wrinkle worth knowing: the two shapes expose the same rows with different
+roles — the popover is a `menu`, so its rows are `menuitem`s; the sheet is a
+`nav`, so its rows are ordinary links and buttons. `j0-smoke.spec.js` has a
+three-role `accountRow()` helper for exactly this. Both spellings are
+defensible, so it is a fact to work with rather than a bug to file.
+
+### The keyboard project is enforced, not requested
+
+In the `keyboard` project the `page` fixture is a proxy whose `click`, `dblclick`,
+`tap`, `hover`, `check`, `dragTo`, `mouse` and `touchscreen` **throw**, and the
+same applies to every locator derived from it. A journey that passes there passes
+without a pointer, as a matter of mechanism rather than of the author's
+discipline. Use `press("Enter")`, `keyboard.press("Tab")`, and assertions on
+`:focus`.
+
+### The accessibility baseline
+
+`a11y-baseline.js` lists what is already wrong, page by page, element by
+element, with who fixes it. Anything not on that list fails the run — including
+a new violation of the same rule on the same page, because a tolerated entry has
+to name every element the violation reports.
+
+Entries come in two kinds and the difference is the point:
+
+- **`legacy`** — a page the redesign has not reached. Expected to fail; the lane
+  that rebuilds it deletes the markup.
+- **`bug`** — a defect in code already built to the bar. Printed as `BUG` on
+  every run so it cannot quietly become furniture. There are two right now, both
+  found by this harness on its first run against lane 1's shell, both in lane 0's
+  `Menu`: `aria-required-children` on the account menu's panel, and the person's
+  own name in it at **1.14:1** (`.menu` sets a paper background and no `color`,
+  so it inherits `--chrome-ink` from the app bar it hangs off). See the file for
+  the diagnosis and the one-line fix.
+
+A count-based ceiling was tried instead of the element list, because axe's
+selectors churn when an ancestor changes. It hid the 1.14:1 bug within one run —
+with the menu open the "New Campaign" button is covered and drops out of the
+scan, so the count stayed under its ceiling while a real defect took the free
+slot. The list is the gate; re-reading it when markup moves is the price.
+
+The baseline exists because the harness lands *before* the lanes that rebuild
+the pages it walks. Making the scan advisory would have made the gate decorative
+on the day it was introduced; re-colouring markup that lane 1 deletes would have
+been churn decided by eye.
+
+Removing an entry is the deliverable. To see how far a page still has to go:
+
+```sh
+QB_E2E_STRICT_A11Y=1 make journeys ARGS="--grep J0"
+```
+
+The failure message carries axe's own sentence for each element — the measured
+ratio, the missing child role — so a red run is diagnosable from the log without
+re-running the scan by hand.
+
+---
+
+## Things that will bite
+
+- **The Playwright image tag and `@playwright/test` must match.** The image ships
+  the browsers that version expects. Both are pinned: `1.63.0` in
+  `webapp/frontend/package.json`, `v1.63.0-noble` in `docker-compose.e2e.yml`
+  and in the CI job's pull step. A Renovate bump of one needs the other two in
+  the same PR.
+- **`PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`** is set in the `frontend-dev`,
+  `frontend-builder` and `e2e-playwright` Dockerfile stages and in the CI
+  frontend job. Without it, every `npm ci` downloads ~400 MB of browsers — which
+  nothing in the frontend images can launch, and which `e2e-playwright` already
+  has at `/ms-playwright`.
+- **Never add a `volumes:` entry with a host path to `docker-compose.e2e.yml`.**
+  See "Nothing is mounted from the host" above; a test enforces it. If you want
+  one for a local loop, it belongs in `docker-compose.e2e.dev.yml`.
+- **`POST /api/campaigns` accepts eight fields and silently drops them.**
+  `CampaignCreate` declares `guild_id`, `notification_channel_id`,
+  `vote_notification_mode`, `vote_auto_close_hours`, `recap_email_enabled`,
+  `journal_entry_enabled`, `narrative_style` and `transcription_language`;
+  `campaign_service.create_campaign` copies only name, game system, description,
+  webhook, timezone and reminder offsets onto the row. A create that looks like
+  it connected Discord leaves the campaign with no guild. The seed therefore
+  creates and then `PATCH`es. Worth a product issue — the API should honour them
+  or refuse them.
+- **Sign-in is rate limited to 10/minute per client IP** (`app/limiter.py`), and
+  every Playwright worker in the container shares one IP. That is why the suite
+  runs one worker by default; raise `PLAYWRIGHT_WORKERS` deliberately.
+- **Git Bash rewrites a leading-slash argument** into a Windows path, so the
+  runner is invoked as `sh e2e/run-suite.sh` (relative), never
+  `sh /app/e2e/run-suite.sh`.
+- **`.env.e2e` is committed and contains nothing secret.** Read its header before
+  adding a line. It is un-ignored by exact name in `.gitignore`; a real `.env` is
+  still ignored, and this stack cannot read one — the overlay replaces every
+  service's `env_file` rather than appending to it.
+- **`npm ci` happens at image build time**, in the `e2e-playwright` stage, which
+  also writes the lockfile hash `run-suite.sh` checks — so the default run
+  installs nothing and starts the suite immediately. Under `QB_E2E_DEV=1` the
+  `node_modules` volume starts empty, `run-suite.sh` installs once, and every
+  run after that skips it because the hash matches. That volume **survives
+  `down -v`** (Compose does not consider volumes belonging only to a profiled
+  service, and `playwright` is in the `tools` profile), which is the behaviour
+  worth having: correctness is the hash, not the teardown. To force it:
+  `docker volume rm questboard-e2e_qb_e2e_modules`.

@@ -1,0 +1,348 @@
+// What every journey spec imports (#726).
+//
+//   import { test, expect } from "./fixtures.js";
+//
+//   test("…", async ({ page, signInAs, axe }) => {
+//     await signInAs("dana");
+//     await axe();
+//   });
+//
+// Three things live here and nothing else should: signing in, the accessibility
+// scan, and the pointer guard that makes the `keyboard` project mean what it
+// says. Anything a *journey* knows belongs in the journey.
+
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { test as base, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+import { splitViolations } from "./a11y-baseline.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** The fiction, read from the one file the issuer and the seed also read. */
+export const fiction = JSON.parse(
+  readFileSync(join(here, "identities.json"), "utf8"),
+);
+
+export const people = Object.fromEntries(
+  fiction.identities.map((person) => [person.key, person]),
+);
+
+export const campaign = fiction.campaign;
+
+const OIDC_ORIGIN = process.env.E2E_OIDC_ORIGIN || "http://oidc:9000";
+export const FAKEBOT_ORIGIN =
+  process.env.E2E_FAKEBOT_ORIGIN || "http://fakebot:8080";
+export const FAKE_AI_ORIGIN =
+  process.env.E2E_FAKE_AI_ORIGIN || "http://fake-ai:9100";
+export const MAILPIT_ORIGIN =
+  process.env.E2E_MAILPIT_ORIGIN || "http://mailpit:8025";
+
+// ── Signing in ────────────────────────────────────────────────────────────────
+
+/**
+ * Sign `who` in through the fake OIDC issuer and the product's real login.
+ *
+ * Two navigations, both of them real. The first tells the fake issuer who is at
+ * the keyboard — its stand-in for a login form, and the only step in the whole
+ * flow that is not the product's own code. The second is the app's own
+ * `/auth/login`, after which the browser is carried through `/authorize`, the
+ * token exchange, `/auth/callback` and on to the dashboard by ordinary HTTP
+ * redirects.
+ *
+ * There is deliberately no back door: no injected cookie, no test-only
+ * endpoint. The sign-in path is the most security-relevant code in the product
+ * and a shortcut here would quietly stop testing it.
+ */
+export async function signInAs(page, who) {
+  if (!people[who]) {
+    throw new Error(
+      `No such identity ${JSON.stringify(who)}. Known: ${Object.keys(people).join(", ")}. ` +
+        "Add one to webapp/frontend/e2e/identities.json.",
+    );
+  }
+  await page.goto(`${OIDC_ORIGIN}/pick?who=${encodeURIComponent(who)}`);
+  await page.goto("/auth/login");
+  await page.waitForURL(/\/(dashboard|campaigns|join)\b/, { timeout: 30_000 });
+  return people[who];
+}
+
+/** Sign out through the product, and forget the issuer's session too. */
+export async function signOut(page) {
+  await page.goto("/auth/logout");
+  await page.goto(`${OIDC_ORIGIN}/forget`);
+}
+
+// ── The shell (src/shell/AppFrame.jsx) ───────────────────────────────────────
+
+/**
+ * Open whatever carries "you" on this viewport, and return the region holding
+ * it.
+ *
+ * The shell has two shapes and they are not the same control (SH-4). On a wide
+ * viewport the app bar carries the identity disc — a button named "Your
+ * account" opening a `role="menu"` named "Account". On a phone the disc is gone
+ * and the account rows ride inside the Contents sheet instead, which the bar's
+ * "Contents" button opens; the region is then the sheet's `nav` named
+ * "Contents". A journey that wants to reach Profile, Admin, the theme or Sign
+ * out should ask for it by meaning and let this find the door.
+ *
+ * Chosen by what is *visible*, not by the project's name, so this asserts the
+ * real responsive behaviour rather than a guess about it: the shell switches on
+ * a container query (`@container app (max-width: 640px)`), which a project name
+ * only approximates.
+ *
+ * Opened with Enter rather than a click, so the same helper works in the
+ * keyboard project — where `click()` throws by design.
+ */
+export async function openAccount(page) {
+  const disc = page.getByRole("button", { name: "Your account" });
+  if (await disc.isVisible()) {
+    await disc.press("Enter");
+    const menu = page.getByRole("menu", { name: "Account" });
+    await expect(menu).toBeVisible();
+    // The popover is two things: the identity block (a heading, not something
+    // to choose, so it sits outside the menu role since #745) and the
+    // `role="menu"` panel of rows. "You" is the box that holds both, which is
+    // the menu's parent; the name and pronouns are in the head, the rows in
+    // the panel.
+    return menu.locator("..");
+  }
+  const contents = page.getByRole("button", { name: "Contents" });
+  await expect(
+    contents,
+    "with no identity disc the bar must offer Contents, or there is no way to reach your account at all",
+  ).toBeVisible();
+  await contents.press("Enter");
+  const sheet = page.getByRole("navigation", { name: "Contents" });
+  await expect(sheet).toBeVisible();
+  return sheet;
+}
+
+/** Close whichever of the two the viewport opened. Escape shuts both. */
+export async function closeAccount(page) {
+  await page.keyboard.press("Escape");
+}
+
+// ── Accessibility ─────────────────────────────────────────────────────────────
+
+/**
+ * The tag set for WCAG 2.2 AA (docs/design/v4.5.0-brief.md §5).
+ *
+ * All four levels below AA are included: 2.2 AA is cumulative, so a 2.0 level-A
+ * failure is a 2.2 AA failure. `best-practice` is deliberately absent — it is
+ * axe's opinion rather than the standard, and a gate that fails on opinions
+ * gets switched off.
+ */
+export const WCAG_22_AA_TAGS = [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22a",
+  "wcag22aa",
+];
+
+/**
+ * Scan the current page and fail on any WCAG 2.2 AA violation.
+ *
+ * Called on every page a journey visits — that is the rule from #726, and it is
+ * what makes the accessibility bar a gate rather than an audit somebody does
+ * once. The failure message names the rule, the impact, the help URL and the
+ * offending selectors, because a bare "1 violation" costs the next person a
+ * reproduction.
+ *
+ * `options.include` / `options.exclude` narrow the scan to a region; `disable`
+ * turns off a rule. Reach for the last one rarely and leave the issue number
+ * next to it: a disabled rule that outlives its reason is how a suite ends up
+ * certifying nothing.
+ *
+ * What is already wrong on the pages the redesign has not reached yet is in
+ * a11y-baseline.js, named node by node with the lane that removes it — read its
+ * header before adding to it. QB_E2E_STRICT_A11Y=1 ignores the baseline, which
+ * is how a lane asks "is my page clean now?".
+ */
+export async function axe(page, options = {}) {
+  const { include, exclude, disable = [], tags = WCAG_22_AA_TAGS } = options;
+
+  let builder = new AxeBuilder({ page }).withTags(tags);
+  if (include) builder = builder.include(include);
+  if (exclude) builder = builder.exclude(exclude);
+  if (disable.length) builder = builder.disableRules(disable);
+
+  const results = await builder.analyze();
+  const { pathname } = new URL(page.url());
+  const { failing, tolerated } = splitViolations(pathname, results.violations, {
+    strict: process.env.QB_E2E_STRICT_A11Y === "1",
+  });
+
+  if (tolerated.length) {
+    // Printed, never silent: a baseline nobody sees is a baseline nobody
+    // shortens.
+    console.warn(
+      `[a11y] ${pathname}: ${tolerated.length} known violation(s) still tolerated —\n` +
+        tolerated
+          .map(
+            (item) =>
+              `    ${item.kind === "bug" ? "BUG " : ""}${item.rule} ` +
+              `(${item.owner}): ${item.nodes.join(", ")}`,
+          )
+          .join("\n"),
+    );
+  }
+
+  const summary = failing.map((violation) => ({
+    rule: violation.id,
+    impact: violation.impact,
+    help: violation.help,
+    helpUrl: violation.helpUrl,
+    // Each offending element with axe's own sentence about it — the measured
+    // contrast ratio, the missing child role, whatever it is. Per node rather
+    // than one for the violation: a `color-contrast` failure covering four
+    // elements is four different numbers, and reporting only the first sends
+    // the next person back to re-run the scan by hand for the other three.
+    nodes: violation.nodes.map((node) => ({
+      target: node.target.join(" "),
+      why: (node.failureSummary || "").replace(/\s*\n\s*/g, " ").trim(),
+    })),
+  }));
+
+  expect(
+    summary,
+    `WCAG 2.2 AA violations on ${page.url()}:\n${JSON.stringify(summary, null, 2)}`,
+  ).toEqual([]);
+
+  return results;
+}
+
+// ── The keyboard-only project ────────────────────────────────────────────────
+
+/** Everything that moves or presses a pointer. */
+const POINTER_METHODS = new Set([
+  "click",
+  "dblclick",
+  "tap",
+  "hover",
+  "dragTo",
+  "dragAndDrop",
+  "check",
+  "uncheck",
+  "setChecked",
+]);
+
+/** Page methods that hand back a locator, which must stay guarded. */
+const LOCATOR_FACTORIES = new Set([
+  "locator",
+  "getByRole",
+  "getByText",
+  "getByLabel",
+  "getByPlaceholder",
+  "getByAltText",
+  "getByTitle",
+  "getByTestId",
+  "frameLocator",
+  "first",
+  "last",
+  "nth",
+  "filter",
+  "and",
+  "or",
+  "contentFrame",
+]);
+
+function refuse(name) {
+  return () => {
+    throw new Error(
+      `The keyboard project used ${name}(). This project exists to prove the ` +
+        "journey is completable with no pointer at all, so use keyboard.press " +
+        "(Tab, Shift+Tab, Enter, Space, the arrows) and focus assertions " +
+        "instead. If the step is genuinely impossible by keyboard, that is the " +
+        "bug — WCAG 2.2 AA, 2.1.1 Keyboard.",
+    );
+  };
+}
+
+function guard(target, label) {
+  return new Proxy(target, {
+    get(object, property, receiver) {
+      if (typeof property === "string" && POINTER_METHODS.has(property)) {
+        return refuse(`${label}.${property}`);
+      }
+      if (property === "mouse" || property === "touchscreen") {
+        return new Proxy(
+          {},
+          { get: (_unused, method) => refuse(`${label}.${property}.${String(method)}`) },
+        );
+      }
+      const value = Reflect.get(object, property, receiver);
+      if (typeof value === "function" && typeof property === "string") {
+        const bound = value.bind(object);
+        if (LOCATOR_FACTORIES.has(property)) {
+          return (...args) => guard(bound(...args), `${label}.${property}`);
+        }
+        return bound;
+      }
+      return value;
+    },
+  });
+}
+
+// ── The fixtures ──────────────────────────────────────────────────────────────
+
+export const test = base.extend({
+  // In the keyboard project the spec gets a page that cannot point at
+  // anything. Every other project gets Playwright's own page untouched.
+  page: async ({ page }, use, testInfo) => {
+    await use(testInfo.project.name === "keyboard" ? guard(page, "page") : page);
+  },
+
+  /** `await signInAs("dana")` — the page is already bound. */
+  signInAs: async ({ page }, use) => {
+    await use((who) => signInAs(page, who));
+  },
+
+  /** `await axe()` — scans the page this test is holding. */
+  axe: async ({ page }, use) => {
+    await use((options) => axe(page, options));
+  },
+
+  /** `const you = await openAccount()` — see the helper above. */
+  openAccount: async ({ page }, use) => {
+    await use(() => openAccount(page));
+  },
+
+  /** `await closeAccount()`. */
+  closeAccount: async ({ page }, use) => {
+    await use(() => closeAccount(page));
+  },
+
+  /**
+   * What the backend has asked the bot to do, newest last.
+   * `await botRequests("/notify")` filters by path.
+   */
+  botRequests: async ({ request }, use) => {
+    await use(async (path = "", since = 0) => {
+      const response = await request.get(`${FAKEBOT_ORIGIN}/__e2e/requests`, {
+        params: { path, since },
+      });
+      expect(response.ok(), "the fake bot's request log should be readable").toBe(
+        true,
+      );
+      return (await response.json()).requests;
+    });
+  },
+
+  /** Everything Mailpit has caught, newest first (its own ordering). */
+  mail: async ({ request }, use) => {
+    await use(async () => {
+      const response = await request.get(`${MAILPIT_ORIGIN}/api/v1/messages`);
+      expect(response.ok(), "Mailpit's message list should be readable").toBe(true);
+      return (await response.json()).messages ?? [];
+    });
+  },
+});
+
+export { expect };

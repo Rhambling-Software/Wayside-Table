@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AccountMenu } from "./index.jsx";
 
-const DANA = { name: "Dana Okafor", pronouns: "she/her", initial: "D", gm: true };
+const DANA = { name: "Dana Whitlock", pronouns: "she/her", initial: "D", gm: true };
 
 const trigger = () => screen.getByRole("button", { name: "Your account" });
 const open = async () => {
@@ -16,21 +16,21 @@ describe("AccountMenu", () => {
     expect(trigger()).toHaveAttribute("aria-haspopup", "menu");
     expect(trigger()).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.queryByText("Dana Okafor")).not.toBeInTheDocument();
+    expect(screen.queryByText("Dana Whitlock")).not.toBeInTheDocument();
   });
 
   it("names the person and their pronouns at the top", async () => {
     render(<AccountMenu me={DANA} />);
     await open();
-    expect(screen.getByText("Dana Okafor")).toBeInTheDocument();
+    expect(screen.getByText("Dana Whitlock")).toBeInTheDocument();
     expect(screen.getByText("she/her")).toBeInTheDocument();
   });
 
   it("keeps the identity block out of the menu role — it is a heading, not something to choose", async () => {
     render(<AccountMenu me={DANA} />);
     const menu = await open();
-    expect(within(menu).queryByText("Dana Okafor")).not.toBeInTheDocument();
-    expect(screen.getByText("Dana Okafor")).toBeInTheDocument();
+    expect(within(menu).queryByText("Dana Whitlock")).not.toBeInTheDocument();
+    expect(screen.getByText("Dana Whitlock")).toBeInTheDocument();
   });
 
   it("draws the kit's rows: Profile and Help, and Sign out last", async () => {

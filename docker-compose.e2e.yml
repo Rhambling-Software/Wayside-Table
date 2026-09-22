@@ -1,0 +1,312 @@
+# Quest Board — the end-to-end journeys stack (#726).
+#
+# An overlay on docker-compose.yml, never used alone:
+#
+#   docker compose -p questboard-e2e --env-file .env.e2e \
+#     -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
+#
+# `make journeys` runs that, the seed and the suite in one go; see
+# webapp/frontend/e2e/README.md for everything this file leaves unsaid.
+#
+# ── What it changes ───────────────────────────────────────────────────────────
+#
+# 1. **Its own environment.** Every service's `env_file` is replaced (`!override`,
+#    not appended) with `.env.e2e`, so the stack is not merely un-dependent on a
+#    developer's `.env` — it cannot read one. `--env-file .env.e2e` on the
+#    command line is what supplies Compose's *interpolation* of the base file;
+#    the two are different mechanisms and both are needed.
+#
+# 2. **No bot, no beat.** The Discord bot needs a gateway connection and a real
+#    guild, which no CI runner has; `fakebot` stands in for it and records what
+#    it was asked to do. `beat` is a clock, and a journey that waits for a
+#    scheduled task is a journey that is really a unit test. Both are put behind
+#    a profile nothing enables rather than deleted, so `docker compose ... ps`
+#    still shows the whole stack and it is obvious they were a decision.
+#
+# 3. **Four fakes**, all on the Compose network and none of them reachable from
+#    outside except on a debugging port: the OIDC issuer the real sign-in code
+#    talks to, the bot, the AI endpoints, and Mailpit.
+#
+# 4. **The runner is a service.** Playwright runs in `mcr.microsoft.com/playwright`
+#    on the same network, so it reaches `http://frontend` by name. That is the
+#    only arrangement that behaves identically on this Windows box, on a Linux
+#    developer machine and on a CI runner — host-port juggling is where "works
+#    on my machine" lives.
+#
+# 5. **Not one host bind mount.** Every path the base file mounts — postgres's
+#    init script, `./backups` on three services — and everything the harness
+#    used to mount is baked into an image instead (Dockerfile → `e2e-db`,
+#    `e2e-fakes`, `e2e-playwright`).
+#
+#    This is not neatness. The Forgejo runner executes the job inside a
+#    container that talks to the *host's* Docker daemon, so `./webapp/...` in a
+#    compose file names a path the daemon cannot see — and Docker creates an
+#    empty directory there rather than failing. The first CI run of the
+#    `journeys` job died on it: `db` exited 126 because
+#    `/docker-entrypoint-initdb.d/init.sh` was an empty directory. Every other
+#    mount would have failed a few seconds later.
+#
+#    `docker compose … config | grep "type: bind"` must stay empty for this
+#    overlay. `docker-compose.e2e.dev.yml` puts the mounts back for a local
+#    edit loop; CI never loads it.
+#
+# ── What it deliberately does not change ──────────────────────────────────────
+#
+# The images. `backend`, `worker` and `frontend` are the same production targets
+# CI already builds, with the production nginx config and its CSP. The frontend
+# is the built SPA, not the Vite dev server: a suite that passes against a dev
+# build proves less than the build time it saves.
+
+services:
+  # ── The product, unchanged but for its environment ────────────────────────
+
+  # The one service the base file bind-mounts a *file* into, and the one that
+  # broke CI: `./webapp/postgres/init.sh` does not exist on the runner's host,
+  # so Docker made an empty directory of it and postgres exited 126 with
+  # "bad interpreter"-shaped confusion. Built instead, with the script baked in
+  # (Dockerfile → `e2e-db`), and `image:` renamed so the build cannot be tagged
+  # over the official `postgres:16-alpine`.
+  db:
+    image: questboard-e2e-db:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-db
+    env_file: !override [.env.e2e]
+    volumes: !override
+      - postgres_data:/var/lib/postgresql/data
+
+  migrate:
+    env_file: !override [.env.e2e]
+    # `./backups` in the base file, which is a bind mount and therefore a
+    # directory the runner's daemon invents. Nothing in a journey takes a
+    # backup; a named volume keeps `migrate`'s chown and the backup service's
+    # `mkdir -p` working without touching the host.
+    volumes: !override
+      - backups:/app/backups
+
+  backend:
+    env_file: !override [.env.e2e]
+    volumes: !override
+      - audio_temp:/tmp/questboard-audio
+      - backups:/app/backups
+      - media:/app/media
+    # Faster than the base's 30s/20s while a suite is waiting to start, and no
+    # less honest: a backend that is not up in a minute here is broken.
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  worker:
+    env_file: !override [.env.e2e]
+    volumes: !override
+      - audio_temp:/tmp/questboard-audio
+      - backups:/app/backups
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      # The worker's outbound calls are all to fakes; starting before they exist
+      # only buys a retry storm in the log a developer then has to read past.
+      fakebot:
+        condition: service_started
+      fake-ai:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  frontend:
+    env_file: !override [.env.e2e]
+    # Published on FRONTEND_HTTP_PORT (8099 in .env.e2e) so a person can watch
+    # the stack in a real browser. The suite does not use it.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # ── Not started (see note 2 above) ────────────────────────────────────────
+
+  bot:
+    profiles: ["never-in-e2e"]
+    env_file: !override [.env.e2e]
+
+  beat:
+    profiles: ["never-in-e2e"]
+    env_file: !override [.env.e2e]
+
+  # ── The fakes ─────────────────────────────────────────────────────────────
+
+  # The identity provider the product's real OIDC code signs in against.
+  #
+  # `e2e-fakes` is the backend image — fastapi, uvicorn, authlib, httpx and
+  # redis are all already in it, so the fakes need no image of their own, and
+  # signing with the same authlib the backend verifies with is a property worth
+  # having — plus the e2e tree copied to /e2e. Copied and not mounted: see the
+  # Dockerfile's e2e section.
+  oidc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-fakes
+    env_file: !override [.env.e2e]
+    environment:
+      E2E_OIDC_ISSUER: http://oidc:9000
+      E2E_IDENTITIES_PATH: /e2e/identities.json
+    command: python /e2e/fakes/oidc_issuer.py
+    ports:
+      # Published on the same number it listens on, and only so the "browse the
+      # stack yourself" recipe in e2e/README.md can work: the issuer URL is
+      # `http://oidc:9000` everywhere, so a host browser needs `oidc` to resolve
+      # *and* the port to match.
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9000/health')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+    restart: "no"
+
+  # Stands in for bot/questboard_bot/main.py's HTTP server: same routes, same
+  # X-Bot-Key check, plus a log a test can read back.
+  fakebot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-fakes
+    env_file: !override [.env.e2e]
+    # It consumes the durable bot-event stream as well as serving HTTP, so it
+    # needs redis — see the module docstring for why HTTP alone would miss the
+    # notifications a journey actually cares about.
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: python /e2e/fakes/fake_bot.py
+    ports:
+      # Inspection only — `curl localhost:8098/__e2e/requests` while debugging.
+      # The suite reads it over the Compose network.
+      - "8098:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/health')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+    restart: "no"
+
+  # Whisper and the LLM, deterministically. See fakes/fake_ai.py for why this is
+  # a server rather than the stub provider adapters.
+  fake-ai:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-fakes
+    env_file: !override [.env.e2e]
+    command: python /e2e/fakes/fake_ai.py
+    ports:
+      - "8097:9100"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9100/health')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 3s
+    restart: "no"
+
+  # The mail catcher. Recap and reminder emails go through smtplib to a real
+  # SMTP server (app/notifications/email.py), so this is a real one — Mailpit
+  # accepts everything and exposes it at /api/v1/messages.
+  mailpit:
+    image: axllent/mailpit:v1.29
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+      MP_MAX_MESSAGES: "500"
+    ports:
+      # The web UI, for a human reading what the stack sent.
+      - "8096:8025"
+    restart: "no"
+
+  # ── The harness's own one-shot services ───────────────────────────────────
+  #
+  # Both are behind a profile so `up` does not start them; `docker compose run`
+  # enables a service's profile automatically, which is how the runner invokes
+  # them.
+
+  # Creates the fiction through the product's own API. See seed/seed.py.
+  seed:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-fakes
+    env_file: !override [.env.e2e]
+    environment:
+      E2E_IDENTITIES_PATH: /e2e/identities.json
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+      oidc:
+        condition: service_healthy
+    command: python /e2e/seed/seed.py
+    restart: "no"
+
+  # The suite. `baseURL` is http://frontend, resolved by Docker's DNS, so the
+  # browser reaches the app exactly as the seed and the backend do.
+  #
+  # Built rather than pulled: `e2e-playwright` is the official image plus the
+  # spec tree and a completed `npm ci`, so there is no bind mount and no
+  # node_modules volume to arrange. `scripts/journeys.sh` copies the traces and
+  # the report *out* of the stopped container afterwards (`docker cp`, which is
+  # a stream from the daemon and needs no shared filesystem), which is how the
+  # CI artefact steps still find them.
+  playwright:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: e2e-playwright
+    working_dir: /app
+    environment:
+      PLAYWRIGHT_BASE_URL: http://frontend
+      E2E_OIDC_ORIGIN: http://oidc:9000
+      E2E_FAKEBOT_ORIGIN: http://fakebot:8080
+      E2E_FAKE_AI_ORIGIN: http://fake-ai:9100
+      E2E_MAILPIT_ORIGIN: http://mailpit:8025
+      CI: ${CI:-}
+      QB_E2E_STRICT_A11Y: ${QB_E2E_STRICT_A11Y:-}
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+      oidc:
+        condition: service_healthy
+      fakebot:
+        condition: service_healthy
+    # `ipc: host` is Playwright's own recommendation for Chromium in Docker:
+    # the default 64 MB /dev/shm makes long pages crash the tab, which reads as
+    # a flaky test rather than as a container setting.
+    ipc: host
+    # Relative to working_dir, not absolute: Git Bash on Windows rewrites a
+    # leading-slash argument into a host path ("cannot open
+    # C:/Program Files/Git/app/e2e/run-suite.sh"), and this command is also
+    # typed by hand into `docker compose run`.
+    command: sh e2e/run-suite.sh
+    restart: "no"
+
+volumes:
+  # The base file's `./backups` bind mount, as a volume — nothing in a journey
+  # writes a backup, but `migrate` chowns the directory and the backup service
+  # would create it, and neither should touch the host.
+  backups:

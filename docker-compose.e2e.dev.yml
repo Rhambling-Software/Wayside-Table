@@ -1,0 +1,61 @@
+# Quest Board — the journeys stack's local edit loop (#726).
+#
+#   QB_E2E_DEV=1 make journeys
+#   QB_E2E_DEV=1 scripts/journeys.sh --grep J0
+#
+# A third overlay, loaded only when `QB_E2E_DEV=1` is set, that puts the host
+# bind mounts back. **CI never loads this file**, and must not: the whole point
+# of docker-compose.e2e.yml is that the stack has no bind mount, because the
+# runner's Docker daemon cannot see the runner's checkout (see that file's
+# header, note 5).
+#
+# What it buys is the difference between
+#
+#   edit a spec  →  re-run           (this file)
+#   edit a spec  →  rebuild  →  re-run
+#
+# for the three things worked on most: the specs, the fakes and the seed. It is
+# worth one small file, and it is safe because it is opt-in — a developer who
+# never sets QB_E2E_DEV runs exactly what CI runs, which is the right default.
+#
+# `db` is deliberately *not* given its bind mount back. Its init script runs
+# once on an empty data directory, so mounting it would save nothing, and the
+# image is what CI uses.
+
+services:
+  # The fakes and the seed read their code from /e2e. Mounted over the copy the
+  # image carries, so editing `fakes/fake_bot.py` and restarting the service is
+  # the whole loop.
+  oidc:
+    volumes:
+      - ./webapp/frontend/e2e:/e2e:ro
+
+  fakebot:
+    volumes:
+      - ./webapp/frontend/e2e:/e2e:ro
+
+  fake-ai:
+    volumes:
+      - ./webapp/frontend/e2e:/e2e:ro
+
+  seed:
+    volumes:
+      - ./webapp/frontend/e2e:/e2e:ro
+
+  playwright:
+    volumes:
+      # The whole frontend, not just e2e/: the suite's config and the specs live
+      # under it and `npm ci` needs package-lock.json beside them.
+      - ./webapp/frontend:/app
+      # node_modules in a named volume, never on the host tree: the host has no
+      # node, the tree comes off a Windows bind mount, and npm's symlinks under
+      # .bin do not survive that (the same thing that once broke `docker build`
+      # — see .dockerignore's header). `e2e/run-suite.sh` fills it on the first
+      # run and skips the install after that, keyed on the lockfile's hash.
+      - qb_e2e_modules:/app/node_modules
+    environment:
+      HOME: /tmp
+      npm_config_cache: /tmp/.npm
+
+volumes:
+  qb_e2e_modules:

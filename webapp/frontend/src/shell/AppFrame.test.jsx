@@ -88,7 +88,7 @@ const rail = () => screen.getAllByRole("navigation", { name: "Contents" })[0];
 const liveBar = () => document.querySelector(".livebar");
 
 beforeEach(() => {
-  api.user.value = { id: "u1", display_name: "Dana Okafor", effective_display_name: "Dana Okafor" };
+  api.user.value = { id: "u1", display_name: "Dana Whitlock", effective_display_name: "Dana Whitlock" };
   api.fetchCampaigns.mockResolvedValue([RUNS, PLAYS]);
   api.fetchAttention.mockResolvedValue({ items: [{ kind: "vote" }, { kind: "rsvp" }] });
   api.fetchMeta.mockResolvedValue({ version: "4.5.0" });
@@ -343,9 +343,9 @@ describe("the account menu", () => {
     // menu's own box (`menu`'s parent, not the dashboard's Contents rail,
     // which happens to head itself with the same name).
     const box = menu.parentElement;
-    expect(within(box).getByText("Dana Okafor")).toBeInTheDocument();
+    expect(within(box).getByText("Dana Whitlock")).toBeInTheDocument();
     expect(within(box).getByText("she/her")).toBeInTheDocument();
-    expect(within(menu).queryByText("Dana Okafor")).not.toBeInTheDocument();
+    expect(within(menu).queryByText("Dana Whitlock")).not.toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: "Profile" })).toHaveAttribute("href", "/profile");
     expect(within(menu).getByRole("menuitem", { name: "Help" })).toHaveAttribute("href", "/help");
     expect(within(menu).getByRole("menuitem", { name: "Admin" })).toHaveAttribute("href", "/admin");
@@ -452,7 +452,7 @@ describe("the phone's Contents sheet", () => {
     expect(within(sheet).getByRole("link", { name: "Sessions" })).toBeInTheDocument();
     // SH-4: there is no identity disc in the phone bar, so the sheet carries
     // the account menu instead.
-    expect(within(sheet).getByText("Dana Okafor")).toBeInTheDocument();
+    expect(within(sheet).getByText("Dana Whitlock")).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(within(sheet).getByRole("radiogroup")).toBeInTheDocument();
   });

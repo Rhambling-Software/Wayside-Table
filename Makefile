@@ -1,6 +1,6 @@
 # Quest Board — convenience targets for common operations
 
-.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions conformance conformance-live synthetic-session
+.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions conformance conformance-live synthetic-session journeys journeys-up journeys-down
 
 help:
 	@echo ""
@@ -17,6 +17,9 @@ help:
 	@echo "  make conformance             Run the provider conformance suite (fakes)"
 	@echo "  make conformance-live        Run it against the QB_CONFORMANCE_* providers"
 	@echo "  make synthetic-session       Run the transcription harness (#433, no GPU)"
+	@echo "  make journeys                Run the end-to-end journeys (#726, all 3 projects)"
+	@echo "  make journeys-up             Bring the e2e stack up and seed it, and leave it up"
+	@echo "  make journeys-down           Tear the e2e stack down"
 	@echo ""
 
 up:
@@ -77,6 +80,36 @@ synthetic-session:
 	              tests/test_synthetic_session_guards.py && \
 	    python -m evals --fixtures evals/fixtures/synthetic_session/eval \
 	              --provider stub'
+
+# The end-to-end journeys suite (#726). One command, and the same one CI runs:
+# the stack from scratch with the e2e overlay, the seed through the product's
+# own API, then Playwright in its own container on the same network — desktop,
+# an emulated phone and keyboard-only, with an axe scan on every page.
+#
+# Nothing is bind-mounted: the fakes, the seed and the specs are baked into
+# images, because the CI runner's Docker daemon cannot see the checkout. For a
+# local edit loop that skips the rebuild, `QB_E2E_DEV=1 make journeys` adds
+# docker-compose.e2e.dev.yml, which mounts them again.
+#
+# Pass Playwright arguments through ARGS:
+#   make journeys ARGS="--project=phone"
+#   make journeys ARGS="--grep J0"
+#
+# See webapp/frontend/e2e/README.md.
+journeys:
+	sh scripts/journeys.sh $(ARGS)
+
+# The same stack, seeded, left running — for building a journey with a real
+# browser on http://localhost:8099 and Mailpit on http://localhost:8096.
+journeys-up:
+	docker compose -p questboard-e2e --env-file .env.e2e \
+		-f docker-compose.yml -f docker-compose.e2e.yml up -d --build
+	docker compose -p questboard-e2e --env-file .env.e2e \
+		-f docker-compose.yml -f docker-compose.e2e.yml run --rm seed
+
+journeys-down:
+	docker compose -p questboard-e2e --env-file .env.e2e \
+		-f docker-compose.yml -f docker-compose.e2e.yml down -v --remove-orphans
 
 backup-now:
 	docker compose exec backend python -m app.cli backup_now

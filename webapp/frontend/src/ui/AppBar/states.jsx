@@ -24,7 +24,7 @@ const NOTES = [
   { id: "n2", kind: "vote", what: "Priya voted on Session 14", meta: "10 minutes ago", href: "#", unread: true },
   { id: "n3", kind: "question", what: "Marcus asked about the ferry", meta: "Yesterday", href: "#", unread: false },
 ];
-const DANA = { name: "Dana Okafor", pronouns: "she/her", initial: "D", gm: true };
+const DANA = { name: "Dana Whitlock", pronouns: "she/her", initial: "D", gm: true };
 const real = {
   search: <Search value="" onChange={() => {}} />,
   bell: <Bell items={NOTES} />,

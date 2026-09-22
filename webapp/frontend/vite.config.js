@@ -94,6 +94,13 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: "./src/test/setup.js",
+    // Only the unit suite. Without this, vitest's default glob also collects
+    // `e2e/*.spec.js` — the Playwright journeys (#726), which live under this
+    // directory because that is where their dependencies are declared, and
+    // which cannot run under vitest at all. They are run by
+    // `scripts/journeys.sh` against a real stack; `npm test` is the jsdom
+    // suite, and saying so here is what keeps the two from colliding.
+    include: ["src/**/*.{test,spec}.{js,jsx}"],
     // Headroom for heavy page renders under loaded CI runners. The suite grew
     // with the GM Workbench tests, and the 5s default intermittently timed out
     // slow pages (e.g. Profile) that pass comfortably in isolation.

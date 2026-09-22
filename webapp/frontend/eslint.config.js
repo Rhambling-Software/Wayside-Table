@@ -54,6 +54,15 @@ const vitestGlobals = {
 
 export default [
   {
+    // Global ignores. A failed journeys run (#726) leaves Playwright's HTML
+    // report and its traces under e2e/, and the report bundles a minified copy
+    // of Playwright's own trace viewer — thousands of `no-undef`s in a file
+    // nobody wrote. Both directories are gitignored, but flat config does not
+    // read .gitignore, so it has to be said here or `npm run lint` fails on the
+    // machine of whoever just had a red run.
+    ignores: ["e2e/playwright-report/**", "e2e/test-results/**"],
+  },
+  {
     files: ["src/**/*.{js,jsx}"],
     plugins: { "react-hooks": reactHooks },
     languageOptions: {
@@ -95,5 +104,24 @@ export default [
     languageOptions: {
       globals: { ...globals.browser, ...globals.node, ...vitestGlobals },
     },
+  },
+  {
+    // The end-to-end journeys suite (#726). It is Node, not the browser: the
+    // specs run in the Playwright *runner* and drive a browser over a protocol,
+    // so `document` and `window` are not in scope and `process` is.
+    //
+    // No Playwright globals to declare — `test` and `expect` are imported from
+    // ./fixtures.js rather than injected, which is Playwright's own convention
+    // and what lets `no-undef` stay an error here. The only thing this block
+    // adds over the browser blocks above is Node's globals and the recommended
+    // rules, so a typo in a spec is caught by the same lint job as a typo in a
+    // component.
+    files: ["e2e/**/*.js"],
+    languageOptions: {
+      ecmaVersion: "latest",
+      sourceType: "module",
+      globals: globals.node,
+    },
+    rules: js.configs.recommended.rules,
   },
 ];

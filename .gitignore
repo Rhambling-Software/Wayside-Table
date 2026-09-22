@@ -2,6 +2,12 @@
 .env
 .env.*
 !.env.example
+# The journeys harness's environment (#726), committed on purpose: it is a
+# throwaway stack's values, every one of them obviously fake, and the suite is
+# not runnable without it. It is un-ignored by exact name rather than by a
+# pattern so nothing else can slip through beside it — read its header before
+# adding a line to it.
+!.env.e2e
 secrets/
 *.secret
 *.token
@@ -40,6 +46,13 @@ htmlcov/
 node_modules/
 .vite/
 *.local
+
+# ── End-to-end journeys output (#726) ──────────────────────────────────────────
+# Traces, videos and screenshots of a failed run, and the HTML report built from
+# them. Kept as CI artefacts, never in the repository: they are screenshots of
+# the app with seeded data in it, and they are large.
+webapp/frontend/e2e/test-results/
+webapp/frontend/e2e/playwright-report/
 
 # ── Audio (never commit) ───────────────────────────────────────────────────────
 #
