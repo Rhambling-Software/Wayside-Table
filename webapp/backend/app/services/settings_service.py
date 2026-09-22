@@ -151,6 +151,11 @@ KEY_PLAN_PRICING = "plan_pricing"
 # form that writes it without those pages changing at all. Never encrypted —
 # it is public the moment it is set, so encrypting it would be theatre.
 KEY_SITE_ABOUT = "site_about"
+# First-run setup progress (#728, PUB-8, D70): which wizard steps are done,
+# which were skipped, and when "Ready" was reached. Never encrypted — it holds
+# step ids and a timestamp, nothing a step itself writes. See the section
+# below for why this is the *only* new setting the wizard needed.
+KEY_SETUP_STATE = "setup_state"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
@@ -1338,3 +1343,115 @@ async def get_discord_webhook_fallback(db: AsyncSession) -> str | None:
     if value and value.get("url"):
         return value["url"]
     return os.environ.get("DEFAULT_DISCORD_WEBHOOK_URL")
+
+
+# ── First-run setup state (#728, PUB-8, D70) ──────────────────────────────────
+#
+# The happy surprise, worth restating here rather than only in the design doc:
+# almost everything the wizard's seven steps write already exists. "You" is a
+# confirmation screen over the OIDC callback's own admin bootstrap. "Backups",
+# "What is kept" and "Discord" write through the existing admin settings
+# endpoints, which already validate, audit and encrypt. "The key" reads
+# secrets-health rather than showing SECRET_KEY back (a recorded departure —
+# see the lane-2 contract). "The models" drives Instance health's own test
+# buttons. None of that needed a new settings path.
+#
+# What none of it recorded is whether a server has been through the wizard at
+# all — so this is the one new setting: which steps are done, which were
+# deliberately skipped, and when "Ready" was reached.
+
+SETUP_STEPS: tuple[str, ...] = ("you", "backups", "key", "retention", "ai", "discord")
+
+_SETUP_OUTCOMES = frozenset({"done", "skipped"})
+
+
+@dataclass
+class SetupState:
+    """First-run setup progress. Holds no secrets — step ids and a timestamp."""
+
+    done: list[str]
+    """Step ids finished, in the order they were (most recently) finished."""
+
+    skipped: list[str]
+    """Step ids skipped. D70: the wizard reminds about these, never blocks —
+    and this list must be able to empty, or a skip becomes a nag nobody can
+    clear (see record_setup_step)."""
+
+    completed_at: str | None
+    """ISO-8601 UTC, set when "Ready" is reached. None while unfinished."""
+
+
+def _sanitised_setup_steps(raw, *, exclude: frozenset[str] = frozenset()) -> list[str]:
+    """Known step ids from *raw*, in order, deduplicated, without *exclude*.
+
+    Defensive against a hand-edited or older/newer row: an id outside
+    SETUP_STEPS is dropped rather than surfaced as a step the wizard has no
+    page for.
+    """
+    seen: list[str] = []
+    for item in raw or []:
+        if item in SETUP_STEPS and item not in exclude and item not in seen:
+            seen.append(item)
+    return seen
+
+
+async def get_setup_state(db: AsyncSession) -> SetupState:
+    """The wizard's own progress — nothing about what each step configured."""
+    value = await get_setting(db, KEY_SETUP_STATE) or {}
+    completed_at = value.get("completed_at")
+    return SetupState(
+        done=_sanitised_setup_steps(value.get("done")),
+        skipped=_sanitised_setup_steps(value.get("skipped")),
+        completed_at=completed_at if isinstance(completed_at, str) else None,
+    )
+
+
+async def record_setup_step(db: AsyncSession, step: str, outcome: str) -> SetupState:
+    """Record *step*'s outcome, replacing any earlier outcome for that step.
+
+    Writes nothing but this state. The step's actual settings go through its
+    own existing admin endpoint, which already validates, audits and encrypts
+    — a second path that wrote settings here would be a second set of rules to
+    keep in step with the first.
+
+    An administrator who returns and completes a step they had previously
+    skipped must see it leave ``skipped`` — that list has to be able to empty
+    (D70), so re-recording moves the step rather than appending a duplicate.
+
+    Raises ``ValueError`` for an unrecognised step id or outcome; routers turn
+    that into a 400 rather than a 500 or a silently-ignored write.
+    """
+    if step not in SETUP_STEPS:
+        raise ValueError(f"Unknown setup step: {step!r}")
+    if outcome not in _SETUP_OUTCOMES:
+        raise ValueError(f"outcome must be 'done' or 'skipped', got {outcome!r}")
+
+    state = await get_setup_state(db)
+    done = [s for s in state.done if s != step]
+    skipped = [s for s in state.skipped if s != step]
+    if outcome == "done":
+        done.append(step)
+    else:
+        skipped.append(step)
+
+    await set_setting(
+        db,
+        KEY_SETUP_STATE,
+        {"done": done, "skipped": skipped, "completed_at": state.completed_at},
+    )
+    return SetupState(done=done, skipped=skipped, completed_at=state.completed_at)
+
+
+async def finish_setup(db: AsyncSession) -> SetupState:
+    """Mark setup finished. Never refuses because something was skipped — D70:
+    an unfinished setup reminds, and never blocks."""
+    from datetime import datetime, timezone
+
+    state = await get_setup_state(db)
+    completed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    await set_setting(
+        db,
+        KEY_SETUP_STATE,
+        {"done": state.done, "skipped": state.skipped, "completed_at": completed_at},
+    )
+    return SetupState(done=state.done, skipped=state.skipped, completed_at=completed_at)

@@ -6,6 +6,12 @@ Covers:
   - The AI provider queue (#356)
   - The instance-wide campaign inventory, metadata only (#437)
   - Reassigning a campaign's owner, for recovery (#644)
+  - Backup config, run, logs, and a read-back with pg_restore --list (#728)
+
+First-run setup's own state (`GET/POST /api/setup/...`) lives in its own
+`app/routers/setup.py`, mounted beside this one — the wizard's steps write
+through the endpoints here, but the wizard's *progress* is not a backup
+concern.
 """
 
 import uuid
@@ -25,6 +31,7 @@ from app.models.user import User
 from app.schemas.campaign import AdminOwnerUpdate
 from app.services.audio_path_service import validate_audio_path
 from app.services.backup_path_service import (
+    get_backup_root,
     get_backup_root_display,
     normalize_backup_destination,
 )
@@ -566,6 +573,205 @@ async def trigger_backup(
 
     run_scheduled_backup.delay(force=True)
     return {"detail": "Backup queued."}
+
+
+# ── Backup archive read-back (#728, IS-252, D70) ──────────────────────────────
+#
+# This reads the archive; it does not restore it — a departure from the
+# drawing recorded on #728 before building, not a shortcut taken quietly.
+# A full restore rehearsal is a much larger and riskier thing to run from a
+# web request than reading a TOC, and is not what this PR builds.
+
+
+class BackupVerifyRequest(BaseModel):
+    # None = the newest successful backup. Set to check a specific one instead.
+    log_id: uuid.UUID | None = None
+
+
+class BackupVerifyResponse(BaseModel):
+    verified: bool
+    path: str | None  # only populated when verified — see the docstring below
+    size_bytes: int | None
+    entries: int | None
+    taken_at: datetime | None
+    detail: str | None  # one sentence; never pg_restore's raw stderr
+
+
+_PG_RESTORE_TIMEOUT_SECONDS = 30
+
+
+def _pg_restore_unavailable_response(
+    *, size_bytes: int | None, taken_at: datetime | None
+) -> BackupVerifyResponse:
+    return BackupVerifyResponse(
+        verified=False,
+        path=None,
+        size_bytes=size_bytes,
+        entries=None,
+        taken_at=taken_at,
+        detail=(
+            "pg_restore is not installed in this image, so the archive's "
+            "contents could not be checked."
+        ),
+    )
+
+
+@router.post("/admin/backup/verify", response_model=BackupVerifyResponse)
+async def verify_backup(
+    data: BackupVerifyRequest | None = None,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> BackupVerifyResponse:
+    """Read back the newest successful backup (or one by id) with `pg_restore --list`.
+
+    Reads only — see the section note above for why this does not restore.
+    ``verified: false`` always carries a one-sentence reason in ``detail``:
+    the file is missing, unreadable, truncated, or was written by a `pg_dump`
+    this server's `pg_restore` refuses (#429's failure, discovered here
+    instead of during an actual disaster).
+
+    Neither the archive's real filesystem path nor `pg_restore`'s raw stderr
+    is ever put in ``detail`` — both can carry more than an admin needs to
+    see, and stderr in particular can echo the path verbatim. `path` is only
+    populated in the `verified: true` response, matching what the drawing
+    shows on success.
+    """
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    from sqlalchemy import desc
+
+    from app.models.backup_log import BackupLog, BackupStatus
+    from app.services import audit_service
+
+    log_id = data.log_id if data is not None else None
+
+    stmt = select(BackupLog).where(BackupLog.status == BackupStatus.success)
+    if log_id is not None:
+        stmt = stmt.where(BackupLog.id == log_id)
+    stmt = stmt.order_by(desc(BackupLog.started_at)).limit(1)
+    row = (await db.execute(stmt)).scalar_one_or_none()
+
+    if row is None:
+        detail = (
+            "No successful backup has been recorded yet."
+            if log_id is None
+            else "No successful backup was found with that id."
+        )
+        return BackupVerifyResponse(
+            verified=False,
+            path=None,
+            size_bytes=None,
+            entries=None,
+            taken_at=None,
+            detail=detail,
+        )
+
+    taken_at = row.completed_at or row.started_at
+
+    # `BackupLog.destination` is the dump's local path only when the backup
+    # was never shipped off-host — once a remote is configured it holds the
+    # (already-redacted) rclone destination instead (#414), which is not a
+    # path on this filesystem at all. The local file is kept either way, but
+    # its exact name is not recoverable from this row once shipping has
+    # overwritten it, so a shipped backup is reported rather than guessed at.
+    archive_path: Path | None = None
+    if row.destination:
+        try:
+            candidate = Path(row.destination).resolve()
+            candidate.relative_to(get_backup_root())
+        except (OSError, ValueError):
+            candidate = None
+        if candidate is not None and candidate.is_file():
+            archive_path = candidate
+
+    if archive_path is None:
+        return BackupVerifyResponse(
+            verified=False,
+            path=None,
+            size_bytes=None,
+            entries=None,
+            taken_at=taken_at,
+            detail=(
+                "No local copy of this backup was found to read back — it may "
+                "have been shipped off-host, moved, or deleted."
+            ),
+        )
+
+    size_bytes = archive_path.stat().st_size
+
+    if shutil.which("pg_restore") is None:
+        return _pg_restore_unavailable_response(
+            size_bytes=size_bytes, taken_at=taken_at
+        )
+
+    try:
+        result = subprocess.run(
+            ["pg_restore", "--list", str(archive_path)],
+            capture_output=True,
+            timeout=_PG_RESTORE_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return BackupVerifyResponse(
+            verified=False,
+            path=None,
+            size_bytes=size_bytes,
+            entries=None,
+            taken_at=taken_at,
+            detail="Reading the archive timed out.",
+        )
+    except OSError:
+        return _pg_restore_unavailable_response(
+            size_bytes=size_bytes, taken_at=taken_at
+        )
+
+    if result.returncode != 0:
+        stderr = result.stderr.decode(errors="replace").lower()
+        if "unsupported version" in stderr:
+            detail = (
+                "This archive was written by a newer pg_dump than this "
+                "server's pg_restore can read (see #429)."
+            )
+        elif "unexpected end of file" in stderr or "corrupt" in stderr:
+            detail = "The backup archive appears truncated or corrupted."
+        elif "no such file" in stderr or "could not open" in stderr:
+            detail = "The backup archive could not be opened."
+        else:
+            detail = "The backup archive could not be read by pg_restore."
+        return BackupVerifyResponse(
+            verified=False,
+            path=None,
+            size_bytes=size_bytes,
+            entries=None,
+            taken_at=taken_at,
+            detail=detail,
+        )
+
+    entries = sum(
+        1
+        for line in result.stdout.decode(errors="replace").splitlines()
+        if line.strip() and not line.lstrip().startswith(";")
+    )
+
+    # Never the path or stderr — see the docstring. Entry count and size only.
+    await audit_service.log_event(
+        db,
+        event="admin.backup.verified",
+        description="Backup archive read back with pg_restore --list",
+        actor_id=current_user.id,
+        context={"entries": entries, "size_bytes": size_bytes},
+    )
+    await db.commit()
+
+    return BackupVerifyResponse(
+        verified=True,
+        path=str(archive_path),
+        size_bytes=size_bytes,
+        entries=entries,
+        taken_at=taken_at,
+        detail=None,
+    )
 
 
 # ── Lore pipeline mode ─────────────────────────────────────────────────────────
