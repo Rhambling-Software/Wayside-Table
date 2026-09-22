@@ -1,0 +1,109 @@
+/*
+ * The shared analytics page's own placement (PUB-4), ported from the drawing's
+ * stylesheet — lane1c.html lines 128-131 and 176-179 — with its class names.
+ * The frame these sit in is `src/shell/PublicPage.css`.
+ *
+ * Everything is under `.pubshare`, the class the page puts on its own card,
+ * and that is not tidiness. `.stats` and `.stat` are also the front door's
+ * (`Front.css`), the two pages are in different chunks, and which stylesheet
+ * the build links last is not something either page can know — the same shape
+ * of accident that made a primary link-button's label invisible in production
+ * one PR ago. One class deep, this page's rules win wherever the chunks land.
+ */
+
+/* The head's wordmark is a link here (SH-122), and a wordmark is not a link in
+   a sentence: the frame's underline rule for prose links is not for it. */
+.pubshare a.pbrand {
+  text-decoration: none;
+  color: inherit;
+}
+
+/* The four tiles. An `auto-fit` grid with a minimum, so they are four across
+   on a laptop and two on a phone with no second markup and no `phone` prop. */
+.pubshare .stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--sp-3);
+  margin-top: var(--sp-2);
+}
+.pubshare .stat {
+  padding: var(--sp-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  display: grid;
+  gap: 0.15rem;
+}
+.pubshare .stat b {
+  font: 700 var(--step-2) / 1.1 var(--serif);
+}
+.pubshare .stat span {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+
+/* Who was there. The table is allowed to be wider than the card on a narrow
+   window; the box around it scrolls rather than the page. It carries a tab
+   stop (the JSX), so the columns past the edge are reachable without a
+   pointer, and a tab stop must show where it is. */
+.pubshare .tscroll {
+  overflow-x: auto;
+  /* Without this the box would not scroll — it would grow.
+   *
+   * `.pub__body` is a grid, and a grid item's `min-width` is `auto`, which
+   * means "no narrower than my content". A table narrower than the card never
+   * shows it; one wider than the card — six long names on a 360 px phone —
+   * would push this track, the card and the page out instead of scrolling
+   * inside it, and the whole document would scroll sideways. `overflow-x` on
+   * its own does not prevent that. */
+  min-width: 0;
+}
+.pubshare .tscroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.pubshare .atbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.pubshare .atbl th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink-soft);
+  padding: 0 var(--sp-3) var(--sp-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.pubshare .atbl td {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+  border-top: 1px solid var(--rule);
+  white-space: nowrap;
+}
+/* A person's name is the row's header (`th scope="row"`), which is a fact
+   about the table and not about how it looks: it draws as the cell beside it. */
+.pubshare .atbl tbody th {
+  font-weight: inherit;
+  color: inherit;
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 0;
+}
+.pubshare .atbl tbody th .chip {
+  margin-left: var(--sp-2);
+}
+
+/* A rate. The colour is a band, and it is redundant every time: the cell
+   prints the percentage and the fraction beside it, and the one rate nobody
+   has is the words "never asked" rather than a grey dash (IS-295, #367). */
+.pubshare .rt {
+  font-weight: 600;
+}
+.pubshare .rt--good {
+  color: var(--good);
+}
+.pubshare .rt--warn {
+  color: var(--warn);
+}
+.pubshare .rt--bad {
+  color: var(--live);
+}

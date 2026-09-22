@@ -1,96 +1,123 @@
 /**
- * JoinCampaign — what a `/join/<code>` link lands on (#387, #643).
+ * The invitation — what a `/join/<code>` link lands on (PUB-3; #387, #643).
  *
- * Public on purpose, and outside the authenticated shell: the person most
- * likely to open one of these has no account yet, and bouncing them to a login
- * page that says only "Quest Board" tells them nothing about what they are
- * being asked to sign up for. So the campaign name and the GM's name are
- * fetched without a session (`GET /api/invites/{code}`, the code being the
- * secret), and the sign-in button carries a `next` that brings them back here
- * afterwards to finish the join.
+ * The one page of Quest Board a stranger meets first, so it is public and it
+ * is outside the authenticated shell: the person most likely to open one of
+ * these has no account yet, and bouncing them to a sign-in page that says only
+ * "Quest Board" tells them nothing about what they are being asked to join.
+ * The campaign's name, its system, its size and the GM's name come from
+ * `GET /api/invites/{code}` without a session — the code is the secret — and
+ * the sign-in button carries a `next` that brings them straight back here.
  *
  * The states, all of which a real link reaches:
  *
- *   loading → no longer valid → requested → already a member → signed out → join
+ *   looking it up → it does not work → asked → already in it → signed out → join
  *
- * **No longer valid** is one message for every dead link (#643): unknown,
- * revoked, expired, used up, or into a campaign that is archived or deleted.
- * The backend does not say which, so neither can this page — and a player can
- * do the same thing about all of them, which is ask the GM for a new one.
+ * Four things here are decisions rather than layout:
  *
- * **Requested** is a campaign whose GM approves new members. Using the link
- * queued a request rather than a membership, so there is no campaign to open
- * yet. It is reached two ways: pressing Join here, or signing up through the
- * link on an instance with `INVITE_CODE` set, where the callback redeems the
- * invite itself and sends the player back with `?requested=1`. That second
- * route is why the state does not depend on the preview: when the player took
- * the invite's last use, the preview now says the link is dead, and "your
- * request has been sent" is still the true answer.
+ * - **A dead link is a stop, not a failure** (D65, IS-393). It opens in the
+ *   world's voice — *This invitation has run its course* — and then says the
+ *   one plain line that covers all five reasons: unknown, revoked, expired,
+ *   used up, or a campaign that is gone. There is no retry, because there is
+ *   nothing to retry. The line under it says *why* it says no more, which is
+ *   the point of the state: without it the page looks evasive, and with it a
+ *   reader knows the silence is protecting somebody rather than hiding a bug.
+ * - **Where the campaign records, the invitation says so before anyone joins**
+ *   (IS-196). The consent is standing and the table already has it; what was
+ *   missing was that a newcomer found out afterwards. `records_sessions` is
+ *   the server's answer and it is read defensively — an older backend simply
+ *   does not draw the line.
+ * - **"Asked to join" does not depend on the preview.** It is reached two
+ *   ways: pressing Join here, or signing up through the link on an instance
+ *   with `INVITE_CODE` set, where the callback redeems the invite itself and
+ *   sends the player back with `?requested=1`. That second route is why the
+ *   state stands on its own: when the player took the invite's last use, the
+ *   preview now says the link is dead, and "the GM has been asked" is still
+ *   the true answer.
+ * - **Already a member is checked before the button is offered**, not only
+ *   handled after a join, because the most common re-click of an invite link
+ *   is by somebody who already used it, and "you are already in this, here it
+ *   is" is the answer they want. The join's own `already_member` outcome folds
+ *   into the same view, for the tab that raced another tab (SH-089).
  *
- * "Already a member" is checked before offering the button rather than only
- * handled after a join, because the most common re-click of an invite link is
- * by somebody who already used it, and "You're already in this campaign, here
- * it is" is the answer they want.
+ * A link pasted into Join on Home takes this same path — the same
+ * `POST /api/campaigns/join`, the same three outcomes — so what it says is the
+ * same both ways (IS-357, D46).
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Fragment, useEffect, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Banner, Busy, Button, Icon, InlineError, Stop, useAsync } from "../ui/index.js";
+import { PublicPage } from "../shell/PublicPage.jsx";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { fetchInvite } from "../api/invites.js";
 import { fetchCampaigns, joinCampaign } from "../api/campaigns.js";
-import { HOME } from "../vocabulary.js";
 
-/** Kept in step with the backend's `DEAD_INVITE_MESSAGE`. */
+/* ── The words ────────────────────────────────────────────────────────────── */
+
+/** D65's stop for every dead link there is. One sentence, five reasons. */
+export const DEAD_INVITE_VOICE = "This invitation has run its course.";
 export const DEAD_INVITE_TEXT =
-  "This invite link is no longer valid. Ask your GM for a new one.";
+  "It may have been used up, withdrawn, run out, or the campaign may be gone. " +
+  "Ask whoever sent it for another.";
+/** Why it says no more than that (D65's second half). */
+const DEAD_INVITE_WHY =
+  "It says no more than that on purpose: otherwise anyone could try codes and learn " +
+  "which ones are real.";
 
-function Shell({ children }) {
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 px-4 text-gray-900 dark:text-white">
-      <div className="w-full max-w-md rounded-2xl bg-gray-50 dark:bg-gray-900 p-8 shadow-xl">
-        {children}
-      </div>
-    </div>
-  );
-}
+/** IS-196, and only where the campaign actually records. */
+const RECORDS_TEXT =
+  "This table records its sessions and keeps the summaries. Everyone who plays here " +
+  "has said yes to that.";
 
-function HelpFooter() {
+/* ── Pieces ───────────────────────────────────────────────────────────────── */
+
+/**
+ * "Pathfinder 2e · 6 members · invited by Dana".
+ *
+ * Every part is drawn only when the server has one. `game_system` is null on a
+ * campaign that has never set one and on any backend older than this lane, so
+ * the line simply has one fewer part; the same is true of the GM's name, which
+ * a campaign whose GM left can lack.
+ */
+function Meta({ invite }) {
+  const parts = [];
+  if (invite.game_system) parts.push(invite.game_system);
+  if (Number.isFinite(invite.member_count)) {
+    parts.push(`${invite.member_count} member${invite.member_count === 1 ? "" : "s"}`);
+  }
+  if (invite.gm_display_name) {
+    parts.push(
+      <>
+        invited by <b>{invite.gm_display_name}</b>
+      </>,
+    );
+  }
+  if (parts.length === 0) return null;
   return (
-    // The reader most likely to be here has never used Quest Board (#390).
-    <p className="mt-6 text-center text-xs text-gray-500">
-      New to Quest Board?{" "}
-      <Link to="/help/player" className="text-indigo-500 hover:underline">
-        What joining a campaign gets you
-      </Link>
+    <p className="pub__lead">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && " · "}
+          {part}
+        </Fragment>
+      ))}
     </p>
   );
 }
 
-function Requested({ campaignName }) {
+/** The eyebrow, the campaign's name, and the line about it. */
+function Head({ name, invite }) {
   return (
-    <Shell>
-      <h1 className="text-xl font-bold">Request sent</h1>
-      <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-        {campaignName ? (
-          <>
-            The GM of <span className="font-medium">{campaignName}</span> approves new
-            members.
-          </>
-        ) : (
-          "This campaign's GM approves new members."
-        )}{" "}
-        You&apos;ll be able to open it from your dashboard once they let you in.
-      </p>
-      <Link
-        to="/dashboard"
-        className="mt-6 block w-full rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-center text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
-      >
-        {HOME}
-      </Link>
-      <HelpFooter />
-    </Shell>
+    <>
+      <span className="label">An invitation</span>
+      <h1>{name}</h1>
+      {invite && <Meta invite={invite} />}
+    </>
   );
 }
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
 
 export default function JoinCampaign() {
   const { code } = useParams();
@@ -99,17 +126,15 @@ export default function JoinCampaign() {
   const navigate = useNavigate();
 
   const [invite, setInvite] = useState(null);
-  // Which invite code the preview in hand describes. "Loading" is the
+  // Which invite code the preview in hand describes. "Looking it up" is the
   // comparison against the code in the URL rather than a flag the fetch has to
   // raise as it starts — and an aborted read no longer lowers it, which used
   // to blank the page for a beat when the code changed (#182).
   const [loadedFor, setLoadedFor] = useState(null);
-  const loading = loadedFor !== code;
-  const [error, setError] = useState(null);
+  const looking = loadedFor !== code;
+  const [dead, setDead] = useState(false);
   const [alreadyMember, setAlreadyMember] = useState(false);
   const [requested, setRequested] = useState(null);
-  const [joining, setJoining] = useState(false);
-  const [joinError, setJoinError] = useState(null);
 
   // Arrived back from a sign-up that already redeemed the invite (#643).
   const arrivedRequested = searchParams.get("requested") === "1" && Boolean(user);
@@ -119,12 +144,12 @@ export default function JoinCampaign() {
     fetchInvite(code, { signal: controller.signal })
       .then((data) => {
         setInvite(data);
-        setError(null);
+        setDead(false);
         setLoadedFor(code);
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
-        setError(e.message);
+        setDead(true);
         setLoadedFor(code);
       });
     return () => controller.abort();
@@ -132,10 +157,10 @@ export default function JoinCampaign() {
 
   // Membership is not part of the public preview — it would make the invite
   // code a way to ask "is this person in that campaign?". So it is answered
-  // from the signed-in user's own campaign list, which the nav bar has usually
+  // from the signed-in user's own campaign list, which the frame has usually
   // already fetched and the shared client de-dupes.
   useEffect(() => {
-    if (!user || !invite) return;
+    if (!user || !invite) return undefined;
     const controller = new AbortController();
     fetchCampaigns({ signal: controller.signal })
       .then((list) => {
@@ -146,106 +171,121 @@ export default function JoinCampaign() {
     return () => controller.abort();
   }, [user, invite]);
 
-  const handleJoin = useCallback(async () => {
-    setJoining(true);
-    setJoinError(null);
-    try {
-      const result = await joinCampaign(code);
-      if (result?.outcome === "requested") {
-        setRequested({ campaignName: result.campaign_name });
-      } else if (result?.outcome === "already_member") {
-        // Two clicks, two tabs, or a stale list: the join is the authority.
-        setAlreadyMember(true);
-      } else {
-        navigate(`/campaigns/${result.campaign_id}`);
-      }
-    } catch (e) {
-      setJoinError(e.message);
-    } finally {
-      setJoining(false);
+  const join = useAsync(async () => {
+    const result = await joinCampaign(code);
+    if (result?.outcome === "requested") {
+      setRequested({ campaignName: result.campaign_name });
+    } else if (result?.outcome === "already_member") {
+      // Two clicks, two tabs, or a stale list: the join is the authority.
+      setAlreadyMember(true);
+    } else {
+      navigate(`/campaigns/${result.campaign_id}`);
     }
-  }, [code, navigate]);
+    return result;
+  });
 
-  if (loading || authLoading) {
+  if (looking || authLoading) {
     return (
-      <Shell>
-        <p className="text-center text-sm text-gray-600 dark:text-gray-400">Loading…</p>
-      </Shell>
+      <PublicPage>
+        <Busy>Looking up the invitation…</Busy>
+      </PublicPage>
     );
   }
 
+  // Before the dead check: the request was made, so the invite being spent
+  // since is not news the reader needs (#643).
   if (requested || arrivedRequested) {
-    return <Requested campaignName={requested?.campaignName ?? invite?.campaign_name} />;
-  }
-
-  if (error || !invite) {
+    const name = requested?.campaignName ?? invite?.campaign_name ?? null;
+    const gm = invite?.gm_display_name;
     return (
-      <Shell>
-        <h1 className="text-xl font-bold">This invite link doesn&apos;t work</h1>
-        <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">{DEAD_INVITE_TEXT}</p>
-        <Link
-          to="/dashboard"
-          className="mt-6 block w-full rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-center text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
-        >
-          Go to Quest Board
-        </Link>
-      </Shell>
+      <PublicPage>
+        {name ? <Head name={name} invite={invite} /> : <span className="label">An invitation</span>}
+        <Banner kind="quiet" title={`${gm || "The GM"} has been asked`}>
+          This campaign lets its GM approve who joins. You will hear when they have.
+        </Banner>
+      </PublicPage>
     );
   }
 
-  const invitedBy = invite.gm_display_name ? ` by ${invite.gm_display_name}` : "";
+  if (dead || !invite) {
+    return (
+      <PublicPage>
+        <Stop voice={DEAD_INVITE_VOICE} plain={DEAD_INVITE_TEXT} />
+        <p className="pub__small">{DEAD_INVITE_WHY}</p>
+      </PublicPage>
+    );
+  }
+
+  const records = invite.records_sessions === true;
+  const failure = join.failed ? reasonFor(join.error) : null;
 
   return (
-    <Shell>
-      <p className="text-sm text-gray-600 dark:text-gray-400">
-        You&apos;ve been invited to
-      </p>
-      <h1 className="mt-1 text-2xl font-bold">{invite.campaign_name}</h1>
-      <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-        {`${invite.member_count} member${invite.member_count === 1 ? "" : "s"}${invitedBy}`}
-      </p>
+    <PublicPage>
+      <Head name={invite.campaign_name} invite={invite} />
 
       {alreadyMember ? (
         <>
-          <p className="mt-6 text-sm text-gray-700 dark:text-gray-300">
-            You&apos;re already in this campaign.
-          </p>
-          <Link
-            to={`/campaigns/${invite.campaign_id}`}
-            className="mt-3 block w-full rounded-lg bg-indigo-600 px-4 py-2 text-center font-semibold text-white hover:bg-indigo-500 transition"
-          >
-            Open {invite.campaign_name}
-          </Link>
-        </>
-      ) : user ? (
-        <>
-          {joinError && (
-            <p className="mt-4 text-sm text-red-500 dark:text-red-400">{joinError}</p>
-          )}
-          <button
-            type="button"
-            onClick={handleJoin}
-            disabled={joining}
-            className="mt-6 block w-full rounded-lg bg-indigo-600 px-4 py-2 text-center font-semibold text-white hover:bg-indigo-500 disabled:opacity-50 transition"
-          >
-            {joining ? "Joining…" : "Join campaign"}
-          </button>
+          <p>You are already in this campaign.</p>
+          <div className="row-wrap">
+            <Button variant="primary" href={`/campaigns/${invite.campaign_id}`}>
+              Open {invite.campaign_name}
+            </Button>
+          </div>
         </>
       ) : (
         <>
-          <a
-            href={`/auth/login?next=${encodeURIComponent(`/join/${code}`)}`}
-            className="mt-6 block w-full rounded-lg bg-indigo-600 px-4 py-2 text-center font-semibold text-white hover:bg-indigo-500 transition"
-          >
-            Sign in to join
-          </a>
-          <p className="mt-2 text-center text-xs text-gray-500">
-            You&apos;ll come straight back here afterwards.
-          </p>
+          {records && (
+            <p className="pub__small">
+              <Icon name="record" /> {RECORDS_TEXT}
+            </p>
+          )}
+          {user ? (
+            <>
+              <div className="row-wrap">
+                <Button variant="primary" busy={join.busy} onClick={() => join.run()}>
+                  {join.busy ? "Joining…" : "Join the campaign"}
+                </Button>
+              </div>
+              {failure && <InlineError>{failure}</InlineError>}
+              {join.status === "idle" && (
+                <p className="pub__small">
+                  New to Quest Board? Read <a href="/help/player">joining a campaign</a>.
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="row-wrap">
+                {/* The server's, not a route: it leaves for the provider. */}
+                <Button
+                  variant="primary"
+                  href={`/auth/login?next=${encodeURIComponent(`/join/${code}`)}`}
+                  rel="external"
+                >
+                  Sign in to join
+                </Button>
+              </div>
+              <p className="pub__small">You will come straight back here afterwards.</p>
+            </>
+          )}
         </>
       )}
-
-      <HelpFooter />
-    </Shell>
+    </PublicPage>
   );
+}
+
+/**
+ * What to say about a join that did not land.
+ *
+ * The server's own sentence when there is one — it is written for a reader and
+ * says something this page cannot know, such as the invite having been spent
+ * between the preview and the press. When the request never reached anybody
+ * there is no sentence to borrow, and the plain fact is the whole of it. Both
+ * end the same way, because the button above is still there and still works.
+ */
+export function reasonFor(error) {
+  const said = typeof error?.status === "number" ? error.message : null;
+  return said
+    ? `That did not go through. ${said} Nothing has changed — try again.`
+    : "That did not go through: the server did not answer. Nothing has changed — try again.";
 }

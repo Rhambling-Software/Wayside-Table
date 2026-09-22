@@ -1,3 +1,10 @@
+/**
+ * The invitation (PUB-3). Every state a real link reaches, including the two
+ * that are easy to skip: the dead link, which is a stop and not a failure to
+ * retry, and the recording line, which has to be there *before* anyone joins
+ * and absent on a table that does not record.
+ */
+
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -28,19 +35,35 @@ vi.mock("../api/campaigns.js", () => ({
   joinCampaign: vi.fn(),
 }));
 
+const meta = vi.hoisted(() => ({ fetchMeta: vi.fn() }));
+vi.mock("../api/meta.js", () => ({ fetchMeta: meta.fetchMeta }));
+
+/** The Amberwake Accord, as `GET /api/invites/{code}` answers for it. */
 const invite = (overrides = {}) => ({
   campaign_id: "campaign-1",
-  campaign_name: "The Lost Mine",
-  gm_display_name: "Ariadne",
-  member_count: 3,
+  campaign_name: "The Amberwake Accord",
+  gm_display_name: "Dana",
+  member_count: 6,
+  game_system: "Pathfinder 2e",
+  records_sessions: true,
   ...overrides,
 });
 
-const joined = (outcome = "joined") => ({
-  outcome,
+const outcome = (kind = "joined") => ({
+  outcome: kind,
   campaign_id: "campaign-1",
-  campaign_name: "The Lost Mine",
+  campaign_name: "The Amberwake Accord",
 });
+
+function refused(message, status = 400) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+const signedIn = () => {
+  mockAuth = { user: { id: "user-1" }, loading: false };
+};
 
 function renderPage(path = "/join/ABC123") {
   return render(
@@ -55,20 +78,25 @@ describe("JoinCampaign", () => {
     mockNavigate.mockReset();
     mockAuth = { user: null, loading: false };
     campaignsApi.fetchCampaigns.mockResolvedValue([]);
+    // The footer's version is the frame's business and is tested there.
+    meta.fetchMeta.mockReturnValue(new Promise(() => {}));
   });
 
   afterEach(() => {
     vi.clearAllMocks();
   });
 
-  it("names the campaign and the GM who invited you", async () => {
+  it("says what you have been invited to, and who by (SH-083)", async () => {
     invitesApi.fetchInvite.mockResolvedValue(invite());
 
     renderPage();
 
-    expect(await screen.findByRole("heading", { name: "The Lost Mine" })).toBeInTheDocument();
-    expect(screen.getByText("You've been invited to")).toBeInTheDocument();
-    expect(screen.getByText("3 members by Ariadne")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "The Amberwake Accord" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("An invitation")).toBeInTheDocument();
+    expect(screen.getByText(/Pathfinder 2e · 6 members · invited by/)).toBeInTheDocument();
+    expect(screen.getByText("Dana")).toBeInTheDocument();
   });
 
   it("resolves the code without a session", async () => {
@@ -76,11 +104,84 @@ describe("JoinCampaign", () => {
 
     renderPage();
 
-    await screen.findByRole("heading", { name: "The Lost Mine" });
+    await screen.findByRole("heading", { name: "The Amberwake Accord" });
     expect(invitesApi.fetchInvite).toHaveBeenCalledWith("ABC123", expect.anything());
   });
 
-  it("sends a signed-out visitor to sign in and back to the same link", async () => {
+  it("drops the parts the server has no answer for (SH-083)", async () => {
+    // A backend older than this lane sends neither new field; a campaign that
+    // has never set a system sends null. Both read the same here.
+    invitesApi.fetchInvite.mockResolvedValue(
+      invite({ game_system: null, gm_display_name: null, member_count: 1 }),
+    );
+
+    renderPage();
+
+    expect(await screen.findByText("1 member")).toBeInTheDocument();
+    expect(screen.queryByText(/Pathfinder/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/invited by/)).not.toBeInTheDocument();
+  });
+
+  it("says the table records before anyone joins (IS-196)", async () => {
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+
+    renderPage();
+
+    expect(await screen.findByText(/This table records its sessions/)).toBeInTheDocument();
+    expect(screen.getByText(/has said yes to that/)).toBeInTheDocument();
+  });
+
+  it("says nothing about recording where the campaign does not (IS-196)", async () => {
+    invitesApi.fetchInvite.mockResolvedValue(invite({ records_sessions: false }));
+
+    renderPage();
+
+    await screen.findByRole("heading", { name: "The Amberwake Accord" });
+    expect(screen.queryByText(/records its sessions/)).not.toBeInTheDocument();
+  });
+
+  it("omits the recording line on a backend that has not caught up (IS-196)", async () => {
+    const older = invite();
+    delete older.records_sessions;
+    delete older.game_system;
+    invitesApi.fetchInvite.mockResolvedValue(older);
+
+    renderPage();
+
+    await screen.findByRole("heading", { name: "The Amberwake Accord" });
+    expect(screen.queryByText(/records its sessions/)).not.toBeInTheDocument();
+    expect(screen.getByText(/6 members · invited by/)).toBeInTheDocument();
+  });
+
+  it("says it is looking the invitation up (SH-081)", () => {
+    invitesApi.fetchInvite.mockReturnValue(new Promise(() => {}));
+
+    renderPage();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Looking up the invitation…");
+  });
+
+  it("stops on a dead link without guessing why, and says why it says no more (SH-082, D65)", async () => {
+    invitesApi.fetchInvite.mockRejectedValue(new Error("This invite link is not valid."));
+
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "This invitation has run its course." }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/used up, withdrawn, run out, or the campaign may be gone/),
+    ).toBeInTheDocument();
+    // The sentence that is the point of the state: why one line covers five
+    // reasons.
+    expect(screen.getByText(/anyone could try codes/)).toBeInTheDocument();
+    // No reason offered — expired, used up, revoked and archived look alike.
+    expect(screen.queryByText(/archived|expired|revoked/i)).not.toBeInTheDocument();
+    // It is a stop, not a failure: there is nothing to retry.
+    expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
+  });
+
+  it("sends a signed-out visitor to sign in and back to the same link (SH-087)", async () => {
     invitesApi.fetchInvite.mockResolvedValue(invite());
 
     renderPage();
@@ -90,27 +191,42 @@ describe("JoinCampaign", () => {
       "href",
       `/auth/login?next=${encodeURIComponent("/join/ABC123")}`,
     );
+    // The provider's, not a route: the frame must not swallow the click.
+    expect(link).toHaveAttribute("rel", "external");
+    expect(screen.getByText("You will come straight back here afterwards.")).toBeInTheDocument();
   });
 
-  it("offers Join to a signed-in visitor who is not a member", async () => {
-    mockAuth = { user: { id: "user-1" }, loading: false };
+  it("offers Join to a signed-in visitor who is not a member (SH-083)", async () => {
+    signedIn();
     invitesApi.fetchInvite.mockResolvedValue(invite());
     campaignsApi.fetchCampaigns.mockResolvedValue([{ id: "other-campaign" }]);
 
     renderPage();
 
-    expect(await screen.findByRole("button", { name: "Join campaign" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Join the campaign" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Sign in to join" })).not.toBeInTheDocument();
   });
 
-  it("joins and goes to the campaign", async () => {
-    const user = userEvent.setup();
-    mockAuth = { user: { id: "user-1" }, loading: false };
+  it("points a newcomer at the player's guide (SH-091)", async () => {
+    signedIn();
     invitesApi.fetchInvite.mockResolvedValue(invite());
-    campaignsApi.joinCampaign.mockResolvedValue(joined());
 
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Join campaign" }));
+
+    expect(await screen.findByRole("link", { name: "joining a campaign" })).toHaveAttribute(
+      "href",
+      "/help/player",
+    );
+  });
+
+  it("joins and goes straight into the campaign (SH-090)", async () => {
+    const user = userEvent.setup();
+    signedIn();
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+    campaignsApi.joinCampaign.mockResolvedValue(outcome());
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
     expect(campaignsApi.joinCampaign).toHaveBeenCalledWith("ABC123");
     await waitFor(() => {
@@ -118,35 +234,78 @@ describe("JoinCampaign", () => {
     });
   });
 
-  it("says the request is waiting when the campaign needs approval (#643)", async () => {
+  it("says it is joining while it joins (SH-085)", async () => {
     const user = userEvent.setup();
-    mockAuth = { user: { id: "user-1" }, loading: false };
+    signedIn();
     invitesApi.fetchInvite.mockResolvedValue(invite());
-    campaignsApi.joinCampaign.mockResolvedValue(joined("requested"));
+    campaignsApi.joinCampaign.mockReturnValue(new Promise(() => {}));
 
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Join campaign" }));
+    await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
-    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
-    expect(screen.getByText("The Lost Mine")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
-      "href",
-      "/dashboard",
-    );
-    // Not a member yet, so there is no campaign to send them to.
-    expect(mockNavigate).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Join campaign" })).not.toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: /Joining/ });
+    expect(button).toHaveAttribute("aria-busy", "true");
   });
 
-  it("says the request is waiting after a sign-up that already made it, even if the link is now spent", async () => {
-    mockAuth = { user: { id: "user-1" }, loading: false };
+  it("keeps the page and the button when a join does not go through (SH-086)", async () => {
+    const user = userEvent.setup();
+    signedIn();
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+    campaignsApi.joinCampaign.mockRejectedValue(
+      refused("This invite link is no longer valid.", 404),
+    );
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
+
+    const said = await screen.findByRole("alert");
+    expect(said).toHaveTextContent("That did not go through.");
+    expect(said).toHaveTextContent("This invite link is no longer valid.");
+    expect(said).toHaveTextContent("Nothing has changed");
+    expect(screen.getByRole("button", { name: "Join the campaign" })).toBeEnabled();
+    expect(screen.getByRole("heading", { name: "The Amberwake Accord" })).toBeInTheDocument();
+  });
+
+  it("says plainly when the request never reached anybody (SH-086)", async () => {
+    const user = userEvent.setup();
+    signedIn();
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+    // A dropped connection has no sentence of the server's to borrow.
+    campaignsApi.joinCampaign.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That did not go through: the server did not answer. Nothing has changed — try again.",
+    );
+  });
+
+  it("names the GM who has been asked when a campaign approves joins (SH-088)", async () => {
+    const user = userEvent.setup();
+    signedIn();
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+    campaignsApi.joinCampaign.mockResolvedValue(outcome("requested"));
+
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
+
+    expect(await screen.findByText("Dana has been asked")).toBeInTheDocument();
+    expect(screen.getByText(/lets its GM approve who joins/)).toBeInTheDocument();
+    // Not a member yet, so there is no campaign to send them to.
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Join the campaign" })).not.toBeInTheDocument();
+  });
+
+  it("still says the request is waiting when the link is now spent (SH-088)", async () => {
+    signedIn();
     invitesApi.fetchInvite.mockRejectedValue(new Error("This invite link is not valid."));
 
     renderPage("/join/ABC123?requested=1");
 
-    expect(await screen.findByRole("heading", { name: "Request sent" })).toBeInTheDocument();
+    expect(await screen.findByText("The GM has been asked")).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "This invite link doesn't work" }),
+      screen.queryByRole("heading", { name: "This invitation has run its course." }),
     ).not.toBeInTheDocument();
     expect(campaignsApi.joinCampaign).not.toHaveBeenCalled();
   });
@@ -157,73 +316,51 @@ describe("JoinCampaign", () => {
     renderPage("/join/ABC123?requested=1");
 
     expect(await screen.findByRole("link", { name: "Sign in to join" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Request sent" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/has been asked/)).not.toBeInTheDocument();
   });
 
-  it("says so, with a way in, when you are already a member", async () => {
-    mockAuth = { user: { id: "user-1" }, loading: false };
+  it("says so, with a way in, when you are already a member (SH-084)", async () => {
+    signedIn();
     invitesApi.fetchInvite.mockResolvedValue(invite());
     campaignsApi.fetchCampaigns.mockResolvedValue([{ id: "campaign-1" }]);
 
     renderPage();
 
-    expect(await screen.findByText("You're already in this campaign.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open The Lost Mine" })).toHaveAttribute(
-      "href",
-      "/campaigns/campaign-1",
-    );
-    expect(screen.queryByRole("button", { name: "Join campaign" })).not.toBeInTheDocument();
+    expect(await screen.findByText("You are already in this campaign.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open The Amberwake Accord" }),
+    ).toHaveAttribute("href", "/campaigns/campaign-1");
+    expect(screen.queryByRole("button", { name: "Join the campaign" })).not.toBeInTheDocument();
+    // Nothing to consent to: they are in it already.
+    expect(screen.queryByText(/records its sessions/)).not.toBeInTheDocument();
   });
 
-  it("folds a stale list into the already-a-member answer", async () => {
+  it("folds a join that raced another tab into the same answer (SH-089)", async () => {
     const user = userEvent.setup();
-    mockAuth = { user: { id: "user-1" }, loading: false };
+    signedIn();
     invitesApi.fetchInvite.mockResolvedValue(invite());
-    campaignsApi.joinCampaign.mockResolvedValue(joined("already_member"));
+    campaignsApi.joinCampaign.mockResolvedValue(outcome("already_member"));
 
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Join campaign" }));
+    await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
-    expect(await screen.findByText("You're already in this campaign.")).toBeInTheDocument();
+    expect(await screen.findByText("You are already in this campaign.")).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it("surfaces a refused join without losing the page", async () => {
+  it("takes the same path a pasted link on Home takes (IS-357, D46)", async () => {
     const user = userEvent.setup();
-    mockAuth = { user: { id: "user-1" }, loading: false };
+    signedIn();
     invitesApi.fetchInvite.mockResolvedValue(invite());
-    campaignsApi.joinCampaign.mockRejectedValue(
-      new Error("This invite link is no longer valid. Ask your GM for a new one."),
-    );
+    campaignsApi.joinCampaign.mockResolvedValue(outcome("requested"));
 
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Join campaign" }));
+    await user.click(await screen.findByRole("button", { name: "Join the campaign" }));
 
-    expect(await screen.findByText(/no longer valid/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Join campaign" })).toBeInTheDocument();
-  });
-
-  it("says a dead link is dead without guessing why", async () => {
-    invitesApi.fetchInvite.mockRejectedValue(new Error("This invite link is not valid."));
-
-    renderPage();
-
-    expect(
-      await screen.findByRole("heading", { name: "This invite link doesn't work" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("This invite link is no longer valid. Ask your GM for a new one."),
-    ).toBeInTheDocument();
-    // No reason offered — expired, used up, revoked and archived all look alike.
-    expect(screen.queryByText(/archived|expired|replaced/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to Quest Board" })).toBeInTheDocument();
-  });
-
-  it("drops the 'by …' clause when the campaign has no GM to name", async () => {
-    invitesApi.fetchInvite.mockResolvedValue(invite({ gm_display_name: null, member_count: 1 }));
-
-    renderPage();
-
-    expect(await screen.findByText("1 member")).toBeInTheDocument();
+    // One call, the bare code, and the outcome — not the preview — decides
+    // what is said. Home's Join box calls the same function the same way.
+    expect(campaignsApi.joinCampaign).toHaveBeenCalledTimes(1);
+    expect(campaignsApi.joinCampaign).toHaveBeenCalledWith("ABC123");
+    expect(await screen.findByText("Dana has been asked")).toBeInTheDocument();
   });
 });

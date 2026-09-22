@@ -31,6 +31,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no bell, no search and no live bar. Its footer carries only the doors that exist —
   Accessibility, Privacy and Licences & notices arrive with their own pages later in
   this lane.
+- **[frontend] The invitation, the shared analytics page and Help** (#728, lane 2):
+  the three public pages a stranger is most likely to meet, rebuilt in that frame.
+  **The invitation** (`/join/<code>`) now says what the campaign plays, how many are
+  in it and who invited you on one line, and — where the campaign records its
+  sessions — says so **before** anyone joins rather than after (`IS-196`); the
+  consent was always standing, what was missing was that a newcomer found out
+  afterwards. A link that no longer works is a full-page stop in the world's voice
+  (D65) — *This invitation has run its course* — with the one line that covers all
+  five reasons and, new, the sentence saying why it says no more: otherwise anyone
+  could try codes and learn which ones are real. **The shared analytics page**
+  (`/analytics/share/<token>`) reads as sentences rather than a dashboard: four
+  counts, how often they play, and who was there as a real table whose every rate
+  carries its percentage *and* its fraction, so the colour band is never the only
+  thing saying it, and the rate nobody has says "never asked" in words instead of a
+  grey dash. Its wordmark points at `/`, which until this lane was not a route and
+  bounced a stranger holding a share link to a sign-in page for an account they have
+  not got; a failure to load is a banner with a way to try again rather than a line
+  of red text in an empty page. **Help** lists both guides with their sections, read
+  out of the guides' own markdown so an edited guide cannot leave a stale copy of
+  itself on the page in front of it, and says in one line that the administrator's
+  guide is not in the app but in the project's wiki (`IS-390`). A guide that does
+  not exist is the index saying so, not an error.
 
 **Fixed**
 
