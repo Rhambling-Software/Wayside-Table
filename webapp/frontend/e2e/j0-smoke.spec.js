@@ -41,34 +41,35 @@ test.describe("J0 the harness works", () => {
 
     // By role and visible name, never by class — the specs are written against
     // what a person sees and an assistive technology announces, so a lane may
-    // rebuild the markup underneath without touching a journey. Home itself is
-    // still the pre-redesign page inside the new frame (the build plan's
-    // rollout rule, §2); lane 1 replaced the navigation around it, not it.
-    // `.first()` because there are two `main` landmarks on this page, nested:
-    // lane 1's `AppShell` puts every page inside `<main class="book__main">`,
-    // and several pre-redesign pages — Home among them — still open a `<main>`
-    // of their own. Harmless to a sighted reader and not a WCAG failure (axe
-    // files duplicate landmarks under best-practice, which this gate
-    // deliberately does not run), but it is a real thing for a screen-reader
-    // user and it goes when the page is rebuilt. The outer one contains the
-    // inner, so scoping to it is scoping to the page either way.
+    // rebuild the markup underneath without touching a journey. Home is lane
+    // 1's own page now (#727); it was the pre-redesign `Dashboard.jsx` inside
+    // the new frame when this spec was written, which is why the campaign it
+    // names moved from a link to a card's heading.
+    //
+    // `.first()` is kept because it costs nothing and the Book's `<main>` is
+    // the outer one either way: several pre-redesign pages still open a
+    // `<main>` of their own, and a journey that walks into one should not
+    // break here.
     const main = page.getByRole("main").first();
     await expect(
-      main.getByRole("heading", { name: "Your Campaigns" }),
+      main.getByRole("heading", { name: "Your campaigns" }),
     ).toBeVisible();
 
     // The seeded fiction is on the page. Scoped to <main> because the campaign
-    // is now named twice — once on its card and once in the Contents — and an
+    // is named twice — once on its card and once in the Contents — and an
     // unscoped match resolves to both.
-    await expect(
-      main.getByRole("link", { name: new RegExp(`^${campaign.name}\\b`) }),
-    ).toBeVisible();
+    // `has:` is resolved *relative to each article*, so the inner locator is
+    // built from `page` and never from `main` — an inner locator that starts
+    // at `main` asks each card to contain a `main`, and matches nothing.
+    const card = main
+      .getByRole("article")
+      .filter({ has: page.getByRole("heading", { name: new RegExp(`^${campaign.name}\\b`) }) })
+      .first();
+    await expect(card).toBeVisible();
 
-    // And the seeded upcoming session, by its title. This is the assertion that
-    // the *seed* worked and not merely the sign-in.
-    await expect(
-      main.getByRole("link", { name: new RegExp(campaign.next_session_title) }),
-    ).toBeVisible();
+    // And the seeded upcoming session, by its title, in the card's "This week".
+    // This is the assertion that the *seed* worked and not merely the sign-in.
+    await expect(card).toContainText(campaign.next_session_title);
 
     // ── The shell ────────────────────────────────────────────────────────────
 

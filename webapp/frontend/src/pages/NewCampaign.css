@@ -2,6 +2,11 @@
  * New campaign's own placement. The controls are the library's.
  */
 
+/* The paper reaches the foot of the Book — see the same note in Home.css. */
+.qb-new {
+  flex: 1;
+}
+
 .qb-new__form {
   margin-top: var(--sp-5);
   max-width: 44rem;

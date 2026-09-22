@@ -480,7 +480,12 @@ re-running the scan by hand.
   or refuse them.
 - **Sign-in is rate limited to 10/minute per client IP** (`app/limiter.py`), and
   every Playwright worker in the container shares one IP. That is why the suite
-  runs one worker by default; raise `PLAYWRIGHT_WORKERS` deliberately.
+  runs one worker by default; raise `PLAYWRIGHT_WORKERS` deliberately. Since
+  lane 1 filled in J1 and J2 the suite signs somebody in twelve times a run
+  (four per journey file, three projects), which is over the limit, so
+  `signInAs` waits out a 429 and tries again rather than failing — **a journey
+  added to this suite costs three sign-ins, not one**. The limiter is real
+  product behaviour and is deliberately not turned off for the stack.
 - **Git Bash rewrites a leading-slash argument** into a Windows path, so the
   runner is invoked as `sh e2e/run-suite.sh` (relative), never
   `sh /app/e2e/run-suite.sh`.

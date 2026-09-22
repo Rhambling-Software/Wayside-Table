@@ -64,6 +64,13 @@ export const NOTE_ICON = {
   rsvp: "attendance",
   transcript: "recap",
   session: "sessions",
+  // The two the kit's mock-up had no row for, added in lane 1 (#727): the
+  // server sends twelve kinds and three of them are about people — somebody
+  // joined, and an ownership offer made or answered. Without these the badge
+  // counted them and the list dropped them, which reads as "3 unread ·
+  // nothing needs you" and is how the journeys found it.
+  members: "members",
+  owner: "owner",
 };
 
 function Row({ item, onRead }) {

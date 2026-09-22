@@ -64,6 +64,35 @@ import { HELP, PROFILE } from "../vocabulary.js";
 import "./AppFrame.css";
 
 const PROJECT_URL = "https://git.rhoving.com/rbrooks/Quest-Board";
+
+/**
+ * The server's twelve notification kinds (#655) against the eight the kit's
+ * bell draws (`NOTE_ICON`).
+ *
+ * The two vocabularies are different on purpose — one is "what happened", the
+ * other is "which icon" — but until this map existed the frame handed the
+ * server's words straight to a component that drops a kind it does not know,
+ * so every real notification vanished from the list while the badge, which is
+ * the server's own count, went on counting them: "2 unread" over "Nothing
+ * needs you". The journeys' J2 found it (#726).
+ *
+ * A kind that is not here still drops, which is the rule worth keeping: a
+ * server that learns a thirteenth shows nothing rather than a wrong icon.
+ */
+const NOTE_KIND = {
+  session_scheduled: "session",
+  session_confirmed: "session",
+  session_cancelled: "session",
+  calendar_invite: "session",
+  vote_opened: "vote",
+  rsvp_requested: "rsvp",
+  transcript_ready: "transcript",
+  summary_ready: "transcript",
+  wiki_suggestions: "suggestions",
+  member_joined: "members",
+  ownership_offer: "owner",
+  ownership_answered: "owner",
+};
 const UNREAD_EVERY = 60_000;
 const LIVE_EVERY = 30_000;
 const SEARCH_DEBOUNCE = 250;
@@ -142,7 +171,11 @@ function useNotifications() {
     setLoading(true);
     fetchNotifications({ limit: 20 })
       .then((d) => {
-        setItems(Array.isArray(d?.items) ? d.items : []);
+        setItems(
+          Array.isArray(d?.items)
+            ? d.items.map((n) => ({ ...n, kind: NOTE_KIND[n.kind] ?? n.kind }))
+            : [],
+        );
         if (d?.unread != null) setUnread(Number(d.unread) || 0);
         setFailed(false);
       })

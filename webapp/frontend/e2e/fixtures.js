@@ -65,7 +65,32 @@ export async function signInAs(page, who) {
     );
   }
   await page.goto(`${OIDC_ORIGIN}/pick?who=${encodeURIComponent(who)}`);
-  await page.goto("/auth/login");
+
+  // `/auth/login` and `/auth/callback` are rate limited to 10/minute per
+  // client IP (app/limiter.py), and every test in this container shares one —
+  // so a suite that signs somebody in more than ten times in a minute will
+  // meet its own product's limiter. That is real behaviour and not something
+  // to switch off for tests, so the suite waits for the window instead: a 429
+  // is the one answer here worth retrying, and the alternative is a spec that
+  // fails for a reason that has nothing to do with what it is testing.
+  //
+  // It is the third project that pays, which is what makes this worth saying
+  // out loud: a journey added to the suite costs three sign-ins, not one.
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await page.goto("/auth/login");
+    if (response?.status() !== 429) break;
+    if (attempt >= 3) {
+      throw new Error(
+        "Sign-in stayed rate limited after a minute of waiting. Either the " +
+          "suite has grown more sign-ins than 10/minute will carry even " +
+          "spread out, or PLAYWRIGHT_WORKERS is above 1 — see the note in " +
+          "playwright.config.js.",
+      );
+    }
+    const after = Number(response.headers()["retry-after"]);
+    await page.waitForTimeout((Number.isFinite(after) && after > 0 ? after : 20) * 1000);
+  }
+
   await page.waitForURL(/\/(dashboard|campaigns|join)\b/, { timeout: 30_000 });
   return people[who];
 }

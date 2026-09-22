@@ -334,6 +334,24 @@ describe("Home · your campaigns", () => {
     );
   });
 
+  it("does not offer a recap there is none of", async () => {
+    // A session played yesterday whose summary has not landed: the card names
+    // it, says the recap is not there yet, and does not offer a button that
+    // opens a page with nothing on it (D36).
+    api.fetchHome.mockResolvedValue({
+      ...EMPTY,
+      campaigns: [
+        { ...AMBERWAKE, last_time: { session_id: "s13", title: "Session 13", recap_line: null } },
+      ],
+    });
+    renderAt();
+
+    const card = await findCard();
+    expect(within(card).getByText("Session 13")).toBeInTheDocument();
+    expect(within(card).getByText("· no recap yet")).toBeInTheDocument();
+    expect(within(card).queryByRole("link", { name: "Read the last recap" })).toBeNull();
+  });
+
   it("offers Vote where a vote is open", async () => {
     api.fetchHome.mockResolvedValue({
       ...EMPTY,

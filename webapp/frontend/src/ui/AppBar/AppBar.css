@@ -32,6 +32,18 @@
 .appbar .btn--ghost {
   color: var(--chrome-ink);
 }
+/* …but not inside a popover hanging off the bar. Every panel up here (`.menu`
+   — the bell's, the account's, search's) is painted on paper, so the chrome's
+   ink lands on it at **1.07:1**: the same fault as #745's `.menu__name`, in
+   the two places the colour is *set* rather than inherited and `color:
+   var(--ink)` on `.menu` therefore cannot reach — the bell's "Notification
+   settings" and search's "All N in …". The menu rows keep their own colour,
+   which is set more specifically than this. Found by the journeys' axe scan
+   of the open bell (#726, lane 1). */
+.appbar .menu a,
+.appbar .menu .btn--ghost {
+  color: var(--accent);
+}
 
 /* The wordmark. `.appbar__word` is the tail of each word; the container query
    hides both, which leaves the mark. */

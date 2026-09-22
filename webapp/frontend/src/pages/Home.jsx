@@ -429,6 +429,14 @@ function campaignMeta(c, past = false) {
   );
 }
 
+/**
+ * Both links in "This week" are `.linkish` — underlined, as the drawing has
+ * them — and that is a requirement rather than a style. A link sitting inside a
+ * sentence has to be distinguishable from the text around it by something
+ * other than its colour (WCAG 1.4.1): the accent on the ink is 2.23:1 where
+ * 3:1 is the bar, so the underline is what carries it. The journeys' axe scan
+ * caught this one.
+ */
 function thisWeekText(c, now) {
   const week = c.this_week;
   if (!week) return "Nothing scheduled yet";
@@ -437,7 +445,9 @@ function thisWeekText(c, now) {
     return (
       <>
         {title} · <b>being played now</b> ·{" "}
-        <Link to={`/sessions/${week.session_id}/table`}>Join the table</Link>
+        <Link className="linkish" to={`/sessions/${week.session_id}/table`}>
+          Join the table
+        </Link>
       </>
     );
   }
@@ -449,19 +459,30 @@ function thisWeekText(c, now) {
   return (
     <>
       {`${title} · ${whenText(week.confirmed_time, week.timezone)} · `}
-      <Link to={`/sessions/${week.session_id}`}>{until ? `in ${until}` : "due now"}</Link>
+      <Link className="linkish" to={`/sessions/${week.session_id}`}>
+        {until ? `in ${until}` : "due now"}
+      </Link>
     </>
   );
 }
 
 function Campaign({ campaign, now, routed }) {
   const fresh = !campaign.this_week && !campaign.last_time;
+  const last = campaign.last_time;
   const week = [["This week", thisWeekText(campaign, now)]];
   if (!fresh) {
+    /* Three states, not two: a campaign that has played nothing, one whose
+       last session has no summary yet, and one with a recap to read. The
+       middle one is the ordinary case for a day or so after a session, and
+       saying only the title there would leave "Read the last recap" pointing
+       at a page with no recap on it. */
     week.push([
       "Last time",
-      campaign.last_time ? (
-        campaign.last_time.title || "A session"
+      last ? (
+        <>
+          {last.title || "A session"}
+          {!last.recap_line && <span className="faint"> · no recap yet</span>}
+        </>
       ) : (
         <span className="faint">No recap yet</span>
       ),
@@ -504,12 +525,8 @@ function Campaign({ campaign, now, routed }) {
               >
                 Vote
               </Button>
-            ) : campaign.last_time ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                {...routed(`/sessions/${campaign.last_time.session_id}`)}
-              >
+            ) : last?.recap_line ? (
+              <Button size="sm" variant="ghost" {...routed(`/sessions/${last.session_id}`)}>
                 Read the last recap
               </Button>
             ) : null}

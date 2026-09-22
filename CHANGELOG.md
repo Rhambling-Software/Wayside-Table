@@ -341,6 +341,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[frontend] The bell listed nothing while counting everything** (#727, found by the
+  journeys). The badge is the server's own unread count, and the panel drops a
+  notification whose kind it does not know — so a shell that handed
+  `/api/me/notifications`' twelve kinds straight to a component that knows eight drew
+  "3 unread" over "Nothing needs you". The frame maps them now, and two kinds the kit's
+  mock-up had no row for — somebody joined, an ownership offer — have icons.
+- **[frontend] The bell's "Notification settings" link was invisible** (#727, found by
+  the journeys). `.appbar a` colours the bar's links for the dark chrome, and a popover
+  hanging off the bar is a descendant of it: the link came out at **1.07:1** on the
+  panel's paper. The same fault as #745's `.menu__name`, in the places a colour is set
+  rather than inherited; search's "All N in …" had it too.
 - **[frontend] The account menu's identity block and theme strip are valid menu children, and
   its name is readable** (#745).
 - **[repo] The synthetic session harness's guard tests run 40% faster** (#684).
