@@ -279,6 +279,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[frontend] The account menu's identity block and theme strip are valid menu children, and
+  its name is readable** (#745).
 - **[repo] The synthetic session harness's guard tests run 40% faster** (#684).
   They were spending almost half their time asleep: one test makes every
   span of one track return 500, and the production span-retry backoff then

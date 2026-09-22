@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AccountMenu } from "./index.jsx";
 
@@ -24,6 +24,13 @@ describe("AccountMenu", () => {
     await open();
     expect(screen.getByText("Dana Okafor")).toBeInTheDocument();
     expect(screen.getByText("she/her")).toBeInTheDocument();
+  });
+
+  it("keeps the identity block out of the menu role — it is a heading, not something to choose", async () => {
+    render(<AccountMenu me={DANA} />);
+    const menu = await open();
+    expect(within(menu).queryByText("Dana Okafor")).not.toBeInTheDocument();
+    expect(screen.getByText("Dana Okafor")).toBeInTheDocument();
   });
 
   it("draws the kit's rows: Profile and Help, and Sign out last", async () => {
@@ -59,34 +66,43 @@ describe("AccountMenu", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("theme is three choices in one control, and says which one is on", async () => {
+  it("theme is three choices in one group, and says which one is on", async () => {
     const onChange = vi.fn();
     render(<AccountMenu me={DANA} theme={{ value: "auto", onChange }} />);
     await open();
-    const strip = screen.getByRole("radiogroup", { name: "Theme" });
+    const strip = screen.getByRole("group", { name: "Theme" });
     expect(strip).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Auto" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Light" })).not.toBeChecked();
-    await userEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(screen.getByRole("menuitemradio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("menuitemradio", { name: "Light" })).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
     expect(onChange).toHaveBeenCalledWith("dark");
   });
 
-  it("the arrow keys inside the theme strip stay in the strip", async () => {
+  it("Left and Right move focus within the strip without picking — Enter or Space does that", async () => {
     const onChange = vi.fn();
     render(<AccountMenu me={DANA} theme={{ value: "light", onChange }} />);
     await open();
-    screen.getByRole("radio", { name: "Light" }).focus();
+    screen.getByRole("menuitemradio", { name: "Light" }).focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(onChange).toHaveBeenCalledWith("dark");
-    // Not the first menu item: Menu's own Down would take focus out of the
-    // strip one press after the reader arrived in it.
-    expect(screen.getByRole("radio", { name: "Dark" })).toHaveFocus();
+    // Not the first menu item: the strip's own Right answers first and stops
+    // the press before it reaches Menu's Down.
+    expect(screen.getByRole("menuitemradio", { name: "Dark" })).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("Down from the strip moves to the next menu item (Sign out), as one stop", async () => {
+    const onSignOut = vi.fn();
+    render(<AccountMenu me={DANA} theme={{ value: "auto", onChange: () => {} }} onSignOut={onSignOut} />);
+    await open();
+    screen.getByRole("menuitemradio", { name: "Auto" }).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Sign out" })).toHaveFocus();
   });
 
   it("Escape still closes it from inside the theme strip", async () => {
     render(<AccountMenu me={DANA} theme={{ value: "auto", onChange: () => {} }} />);
     await open();
-    screen.getByRole("radio", { name: "Auto" }).focus();
+    screen.getByRole("menuitemradio", { name: "Auto" }).focus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(trigger()).toHaveFocus();
