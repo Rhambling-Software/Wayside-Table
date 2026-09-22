@@ -1,0 +1,28 @@
+# Line endings for the files that are *executed inside a Linux container*.
+#
+# Added with the journeys harness (#726), because that is where it bit: on a
+# Windows checkout with `core.autocrlf=true` — the default there — git writes
+# CRLF into every text file, and `webapp/postgres/init.sh` is bind mounted
+# straight into the postgres container, which then refuses it with
+#
+#     /docker-entrypoint-initdb.d/init.sh: /bin/bash^M: bad interpreter
+#
+# The db container exits 126, `migrate` and `backend` never start, and the
+# failure names an interpreter rather than a line ending. It is invisible in CI,
+# where the checkout is LF, so it is a defect only a Windows developer ever
+# meets and only while trying to run the stack locally.
+#
+# Deliberately narrow. `* text=auto eol=lf` would be the thorough version and
+# would also rewrite every source file in every Windows working tree on the next
+# checkout, for no benefit — nothing else in this repository is executed by a
+# shell that cannot cope. If you add a script a container runs, it is covered by
+# the `*.sh` line; if you add one with another extension, add it here.
+
+*.sh text eol=lf
+Makefile text eol=lf
+
+# The journeys harness's environment file. Compose does not strip a trailing
+# CR from a value, so `BOT_API_KEY=…\r` would be a key that compares unequal to
+# itself across two containers — the kind of failure that costs an afternoon.
+.env.e2e text eol=lf
+.env.example text eol=lf

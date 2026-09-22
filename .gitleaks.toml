@@ -30,3 +30,22 @@ minimum-entropy check accepts a well-formed key. It has never been a live
 credential anywhere.
 """
 paths = ['''webapp/backend/tests/test_config\.py''']
+
+[[allowlists]]
+description = """
+The journeys harness's environment file (#726).
+
+`.env.e2e` is the environment of a throwaway Docker stack that exists for the
+length of one test run, on a private Compose network. Every value in it is
+deliberately shaped to satisfy a validator and to be unmistakable as a
+credential — `e2e-not-a-secret-app`, `e2e-not-a-secret-bot-api-key`, a
+`SECRET_KEY` that is the words "e2e-not-a-secret" followed by zeros. None has
+ever authenticated anything, and none can: the stack they belong to is created
+and destroyed by `make journeys`.
+
+It is committed because the suite is not runnable without it, and it is named
+`.env.e2e` rather than `.env` so it cannot be mistaken for a deployment's own
+file. `.gitignore` un-ignores exactly this one name; a real `.env` stays
+ignored. Read the file's header before adding a line to it.
+"""
+paths = ['''^\.env\.e2e$''']

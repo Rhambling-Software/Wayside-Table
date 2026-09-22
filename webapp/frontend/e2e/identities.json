@@ -1,0 +1,66 @@
+{
+  "_comment": [
+    "The people the fake OIDC issuer will authenticate, and the one place their",
+    "names are written down. Read by the issuer (fakes/oidc_issuer.py), the seed",
+    "(seed/seed.py) and the Playwright fixtures (fixtures.js), so a spec, a seed",
+    "row and an ID token can never disagree about who somebody is.",
+    "",
+    "The fiction is the prototype's (docs/design/v4.5.0-brief.md and the lane",
+    "pages): Dana runs The Amberwake Accord, Priya plays Ossian Vale in it.",
+    "`newcomer` belongs to nobody yet — J1 needs an identity that has never",
+    "signed in, and a test that mutates must not mutate a seeded person.",
+    "",
+    "Order matters for exactly one reason: the backend makes the first non-system",
+    "user it ever sees an admin (app/routers/auth.py). Dana is first, so Dana is",
+    "the instance admin, which is what lets the seed write the SMTP and bot",
+    "settings through the real admin API rather than into the database behind it."
+  ],
+  "identities": [
+    {
+      "key": "dana",
+      "sub": "e2e-dana-okafor",
+      "name": "Dana Okafor",
+      "preferred_username": "dana",
+      "email": "dana@e2e.invalid",
+      "role": "gm",
+      "pronouns": "she/her"
+    },
+    {
+      "key": "priya",
+      "sub": "e2e-priya-raghunathan",
+      "name": "Priya Raghunathan",
+      "preferred_username": "priya",
+      "email": "priya@e2e.invalid",
+      "role": "player",
+      "pronouns": "she/her",
+      "character": "Ossian Vale"
+    },
+    {
+      "key": "newcomer",
+      "sub": "e2e-newcomer",
+      "name": "Wren Abiodun",
+      "preferred_username": "newcomer",
+      "email": "newcomer@e2e.invalid",
+      "role": "none",
+      "pronouns": "they/them"
+    }
+  ],
+  "campaign": {
+    "name": "The Amberwake Accord",
+    "game_system": "Pathfinder 2e",
+    "timezone": "Europe/London",
+    "past_session_title": "Session 13: The Tidewright's Bargain",
+    "next_session_title": "Session 14: The Amberwake Council",
+    "_discord_comment": [
+      "The seeded campaign is a Discord group, as the prototype's is. That is",
+      "what makes its notifications take the durable path — published to the",
+      "qb:bot:events Redis stream, which the fake bot consumes — rather than",
+      "falling back to email. A journey that needs the no-Discord case (the",
+      "brief's constraint 3) creates a campaign of its own without these.",
+      "Snowflake-shaped and obviously invented: no such guild exists, and",
+      "nothing in this stack talks to Discord."
+    ],
+    "guild_id": "900000000000000001",
+    "notification_channel_id": "900000000000000002"
+  }
+}

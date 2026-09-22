@@ -11,14 +11,19 @@ repos:
       - id: check-merge-conflict
       - id: detect-private-key
 
-  # ── Python linting/formatting (webapp backend) ──────────────────────────────
+  # ── Python linting/formatting ───────────────────────────────────────────────
+  # The paths must match the `lint-backend` CI job's `ruff check` / `ruff
+  # format --check` exactly, or the hook passes and the merge gate fails —
+  # which is the whole reason the ruff *version* here is pinned to CI's.
+  # scripts/ is repo tooling; webapp/frontend/e2e/ is the journeys harness's
+  # fakes and seed (#726), Python that happens to live under the frontend.
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.4.4
     hooks:
       - id: ruff
-        args: [--fix, webapp/backend/]
+        args: [--fix, webapp/backend/, scripts/, webapp/frontend/e2e/]
       - id: ruff-format
-        args: [webapp/backend/]
+        args: [webapp/backend/, scripts/, webapp/frontend/e2e/]
 
   # ── Security auditing ───────────────────────────────────────────────────────
   - repo: local

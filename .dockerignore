@@ -24,6 +24,13 @@
 **/node_modules
 webapp/frontend/dist
 
+# The journeys harness (#726). It lives under webapp/frontend/ because that is
+# where its dependencies are declared, but nothing in it belongs in an image:
+# the fakes and the seed are bind mounted into containers at run time, and the
+# specs run in the Playwright image. Excluding it keeps a run's traces and
+# videos out of the frontend build context as well.
+webapp/frontend/e2e
+
 # Python — reinstalled by `pip install`
 **/__pycache__
 **/*.py[cod]

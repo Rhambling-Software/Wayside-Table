@@ -102,6 +102,13 @@ FROM node:24-alpine AS frontend-dev
 
 WORKDIR /app
 
+# `@playwright/test` is a devDependency (the journeys harness, #726) and its
+# postinstall downloads ~400 MB of browsers. Neither frontend stage runs a
+# browser: the suite runs in mcr.microsoft.com/playwright, which ships them.
+# Without this, every frontend image build — and every `npm ci` in CI — pays for
+# three browsers nothing in the image can launch.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+
 COPY webapp/frontend/package*.json ./
 RUN npm ci
 
@@ -117,6 +124,9 @@ CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 FROM node:24-alpine AS frontend-builder
 
 WORKDIR /app
+
+# See frontend-dev above: the browsers belong to the Playwright image, not here.
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 
 COPY webapp/frontend/package*.json ./
 RUN npm ci

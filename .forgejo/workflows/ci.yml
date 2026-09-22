@@ -19,6 +19,15 @@ jobs:
     name: Frontend tests, audit, and build
     runs-on: ubuntu-latest
 
+    env:
+      # `@playwright/test` is a devDependency (the journeys harness, #726) and
+      # its postinstall fetches ~400 MB of browsers. This job runs vitest and
+      # vite, never a browser — the journeys run in the Playwright image, in the
+      # `journeys` job. Without this, every `npm ci` here pays for three
+      # browsers nothing in this job can launch. The same variable is set in the
+      # frontend stages of the root Dockerfile, for the same reason.
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
     steps:
       - name: Checkout
         uses: https://data.forgejo.org/actions/checkout@v7
@@ -238,15 +247,18 @@ jobs:
         run: pip install ruff==0.4.4
 
       # scripts/ is included so repo-level tooling (e.g. check_version_sync.py)
-      # is held to the same lint bar as application code.
+      # is held to the same lint bar as application code, and
+      # webapp/frontend/e2e/ so the journeys harness's fakes and seed (#726) —
+      # Python that runs in a container and is nobody's idea of frontend code —
+      # are held to it too.
       - name: Ruff check
-        run: ruff check webapp/backend/ scripts/
+        run: ruff check webapp/backend/ scripts/ webapp/frontend/e2e/
 
       # Formatting gate. The tree was reformatted with ruff 0.4.4 in #20; keep
       # this ruff version in lockstep with .pre-commit-config.yaml and
       # requirements-dev.txt so CI, the hook, and local runs never disagree.
       - name: Ruff format check
-        run: ruff format --check webapp/backend/ scripts/
+        run: ruff format --check webapp/backend/ scripts/ webapp/frontend/e2e/
 
   # tools/feedback-site is not part of Quest Board and shares no code with it,
   # but it is where the whole redesign is reviewed (#659) -- one page per lane,
@@ -431,3 +443,81 @@ jobs:
           docker run --rm --env-file .harness.env questboard-harness:ci python -m evals --fixtures evals/fixtures/synthetic_session/eval --provider stub
           --fail-under-coverage 0.5
           --fail-under-beat-validation 0.5
+
+  # The end-to-end journeys (#726). The brief's seven journeys are the
+  # acceptance bar for the redesign (docs/design/v4.5.0-brief.md §2); this is
+  # the job that makes them executable, and it is a merge gate — a journey that
+  # fails fails the PR.
+  #
+  # Three things worth knowing before reading the steps.
+  #
+  #  1. **It runs the real stack, not a mock of one.** db, redis, the
+  #     migrations, the backend, the Celery worker and the production nginx
+  #     frontend, from the same targets the `docker` job builds. What is faked
+  #     is only what cannot exist on a runner: the identity provider, the
+  #     Discord bot, Whisper and the LLM, and an SMTP server. The product itself
+  #     is unmodified — no test login endpoint, no seeded data in any image.
+  #
+  #  2. **One command, and the same command locally.** `scripts/journeys.sh` is
+  #     what `make journeys` runs on a developer's machine. A red job here is
+  #     reproduced by typing that, which is the whole reason it is a script and
+  #     not a dozen `run:` steps.
+  #
+  #  3. **`needs: docker`**, because there is no point standing a stack up from
+  #     images that do not build — and it keeps this job's failures about
+  #     journeys rather than about Dockerfiles.
+  journeys:
+    name: End-to-end journeys (desktop, phone, keyboard-only)
+    runs-on: ubuntu-latest
+    needs: docker
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v7
+
+      # Pulled explicitly and up front so a registry hiccup fails here, saying
+      # "pull", rather than three minutes later as "service failed to start".
+      # The tag must match `@playwright/test` in webapp/frontend/package.json —
+      # the runner image ships the browsers that version expects.
+      - name: Pull the Playwright image
+        run: docker pull mcr.microsoft.com/playwright:v1.63.0-noble
+
+      # Stack up from nothing with the e2e overlay, the fiction seeded through
+      # the product's own API, every journey in all three projects, then
+      # teardown. Traces, videos and screenshots are written by the Playwright
+      # container onto the runner's workspace through its bind mount, so they
+      # outlive the stack.
+      - name: Run the journeys
+        run: sh scripts/journeys.sh
+
+      # On failure only: a green run leaves nothing worth keeping, and these are
+      # videos and screenshots of a browser driving the app.
+      - name: Upload traces, videos and screenshots
+        if: failure()
+        uses: https://data.forgejo.org/actions/upload-artifact@v4
+        with:
+          name: journeys-test-results
+          path: webapp/frontend/e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: https://data.forgejo.org/actions/upload-artifact@v4
+        with:
+          name: journeys-report
+          path: webapp/frontend/e2e/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # scripts/journeys.sh tears the stack down in its own EXIT trap; this is
+      # the backstop for a cancelled run, where the trap never fires and the
+      # runner would otherwise keep seven containers and four volumes. Spelled
+      # out rather than `make journeys-down`, so it does not depend on `make`
+      # being in the runner image — the one step that must not itself fail.
+      - name: Tear the stack down
+        if: always()
+        run: >-
+          docker compose -p questboard-e2e --env-file .env.e2e
+          -f docker-compose.yml -f docker-compose.e2e.yml
+          down -v --remove-orphans || true
