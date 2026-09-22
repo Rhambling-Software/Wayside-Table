@@ -5,7 +5,7 @@ import logging
 import re
 import uuid
 from datetime import datetime, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, Query, Request
 from fastapi.responses import RedirectResponse, Response
@@ -48,10 +48,10 @@ def _client_ip(request: Request) -> str:
 
 _COOKIE_NAME = "qb_session"
 
-#: Where `?next=` may point after login.  An allowlist rather than a
-#: same-origin check, because the value is handed straight to
-#: `RedirectResponse` at the end of the callback: anything that is not a
-#: literal path we recognise is an open redirect waiting to happen.
+#: The one shape of `?next=` that also carries a campaign invite code
+#: (`_safe_next` handles the general same-origin case separately — see its
+#: docstring and `_is_safe_relative_path` — this pattern exists so the code
+#: can be lifted back out of an already-validated `next` below).
 #:
 #: `/auth/link?token=…` is the Discord linking round trip.  `/join/<code>` is
 #: the shareable invite link (#387) — a signed-out player opening one has to
@@ -84,13 +84,81 @@ _DEAD_INVITE_SIGNUP_MESSAGE = (
 )
 
 
+def _is_safe_relative_path(value: str) -> bool:
+    """Whether *value* is a same-origin path — the general case behind
+    `_safe_next` (#728, PUB-1/SH-032: "you will come back to where you were"
+    has to be true for an ordinary page, not only the two special-cased
+    shapes below).
+
+    Deliberately strict, since this is the only thing standing between a
+    crafted `?next=` and an open redirect:
+
+    * exactly one leading ``/`` — never ``//`` or ``/\\``, both of which a
+      browser resolves as protocol-relative and will happily follow off this
+      origin;
+    * no backslash anywhere, not only right after the leading slash;
+    * no control character, including newline and tab (a newline in
+      particular is a header-injection vector once this value reaches a
+      redirect's `Location` header);
+    * no scheme and no authority anywhere in the value. ``urlsplit`` can only
+      ever find either at the very start of a string, so this is otherwise
+      implied by the checks above — kept explicit because it is the actual
+      property being asserted, not an accident of how the leading-slash
+      checks happen to enforce it.
+    * no ``..`` path segment, even though one cannot actually leave this
+      origin: what makes that true is dot-segment removal performed by *the
+      browser* (RFC 3986 §5), not by us, and a non-browser client or an
+      intermediary is not guaranteed to resolve it the same way. A path that
+      says ``/join/...`` and lands on ``/admin`` is also a path that lies
+      about its destination — this function's job is to answer "would I
+      send someone here", and "yes, and somewhere other than it says" is a
+      worse answer than "no". Compared as whole path segments, so a
+      filename like ``..foo`` or ``x..y`` is not caught by accident.
+
+    The query string is deliberately not inspected beyond being syntactically
+    a query string — ``urlsplit`` already separates it into ``.query``, out
+    of reach of the scheme/authority/traversal checks above. This function's
+    guarantee is about the *destination*, never about what that destination
+    then does with its own parameters; a page reading and following a
+    `redirect=` value of its own would be that page's vulnerability, exactly
+    as exploitable from a link in an email as from here.
+
+    A bare fragment (``#section``) or an empty string fails the leading-``/``
+    check and is refused the same way, without needing a rule of its own.
+    """
+    if not value or value[0] != "/":
+        return False
+    if len(value) > 1 and value[1] in ("/", "\\"):
+        return False
+    if "\\" in value:
+        return False
+    if any(ord(ch) < 0x20 or ch == "\x7f" for ch in value):
+        return False
+    parsed = urlsplit(value)
+    if parsed.scheme or parsed.netloc:
+        return False
+    if ".." in parsed.path.split("/"):
+        return False
+    return True
+
+
 def _safe_next(next_url: str | None) -> str:
-    """Return *next_url* if it is a path we are willing to redirect to, else ""."""
+    """Return *next_url* if it is safe to redirect to after sign-in, else "".
+
+    Two shapes are allowlisted outright and keep their existing behaviour
+    unchanged: `/auth/...` (the Discord linking round trip) and
+    `_SAFE_NEXT_INVITE` (a shareable invite link). Everything else has to
+    pass `_is_safe_relative_path` — a general same-origin-path check, and
+    only that — added so the sign-in page's "you will come back to where you
+    were" is true for any page in the app, not only those two.
+    """
     if not next_url:
         return ""
     if next_url.startswith("/auth/"):
         return next_url
     if _SAFE_NEXT_INVITE.match(next_url):
+        return next_url
+    if _is_safe_relative_path(next_url):
         return next_url
     return ""
 

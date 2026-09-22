@@ -31,7 +31,7 @@ def test_the_expired_page_is_html_and_says_what_to_do():
     assert resp.status_code == 400
     assert resp.headers["content-type"].startswith("text/html")
     body = resp.body.decode()
-    assert "This link has expired" in body
+    assert "That link has run out" in body
     assert "/link" in body
 
 
@@ -42,7 +42,7 @@ def test_the_conflict_page_is_html_and_names_unlink():
     assert resp.status_code == 409
     assert resp.headers["content-type"].startswith("text/html")
     body = resp.body.decode()
-    assert "already linked" in body
+    assert "That Discord account is already linked" in body
     assert "/unlink" in body
 
 
@@ -84,7 +84,7 @@ async def test_an_expired_token_renders_a_page_not_json(
 
     assert resp.status_code == 400
     assert resp.headers["content-type"].startswith("text/html")
-    assert "This link has expired" in resp.text
+    assert "That link has run out" in resp.text
     # The bot is told too, so its poller stops waiting out the window.
     assert recorded["dead-token"] == "expired"
 

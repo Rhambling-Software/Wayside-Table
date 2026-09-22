@@ -194,6 +194,21 @@ def reset_llm_context_ratio_cache():
     reset_context_ratio_cache()
 
 
+@pytest.fixture(autouse=True)
+def reset_site_numbers_cache():
+    """Forget the front door's cached numbers between tests (#728).
+
+    Same cross-test-channel risk as the caches above: ``public.py`` caches the
+    three counted numbers for 60 seconds, process-wide, so a test that seeds a
+    specific set of campaigns/sessions must not inherit another test's answer.
+    """
+    from app.routers.public import reset_site_numbers_cache
+
+    reset_site_numbers_cache()
+    yield
+    reset_site_numbers_cache()
+
+
 # ── Session-scoped engine + schema ────────────────────────────────────────────
 
 

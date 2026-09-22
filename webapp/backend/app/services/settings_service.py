@@ -145,6 +145,12 @@ KEY_CONTENT_NOTICE_CONTACT = "content_notice_contact"
 # lane 7) writes it, the plan page (HOME-7) and the entitlements provider read
 # it. A self-hosted instance never reads it at all — there is nothing to pay.
 KEY_PLAN_PRICING = "plan_pricing"
+# "About this server" (ADMIN-15, D62/D63): the front door's identity, who runs
+# it, and the administrator's own words above the standard privacy text. Read
+# by the public pages (`app/routers/public.py`) so lane 9 can build the Admin
+# form that writes it without those pages changing at all. Never encrypted —
+# it is public the moment it is set, so encrypting it would be theatre.
+KEY_SITE_ABOUT = "site_about"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
@@ -666,6 +672,63 @@ async def set_content_notice_contact(
     """Publish (or, with an all-empty contact, withdraw) the notice contact."""
     await set_setting(db, KEY_CONTENT_NOTICE_CONTACT, contact.as_dict())
     return contact
+
+
+@dataclass
+class SiteAbout:
+    """About this server (ADMIN-15) — the front door's identity (D62) and the
+    administrator's own words above the standard privacy text (D63).
+
+    Every field defaults to empty (or, for ``show_numbers``, to on) so "never
+    configured" and "configured with nothing in it" are the same value. The
+    public pages draw each field's own "not set" state off that — a server
+    name of ``""`` becomes "unnamed", a contact of ``""`` becomes "not said
+    how to reach them yet" — rather than the caller special-casing ``None``.
+    """
+
+    server_name: str = ""
+    operator_name: str = ""
+    contact_email: str = ""
+    contact_url: str = ""
+    # The administrator's one-line description of their server — "for a few
+    # groups of friends" — shown on the front door (PUB-11). One line of the
+    # administrator's own words, like privacy_words: nothing derived, nothing
+    # about a campaign, and never a default the product speaks on an
+    # administrator's behalf (#728).
+    blurb: str = ""
+    privacy_words: str = ""
+    show_numbers: bool = True
+
+    def as_dict(self) -> dict:
+        return {
+            "server_name": self.server_name,
+            "operator_name": self.operator_name,
+            "contact_email": self.contact_email,
+            "contact_url": self.contact_url,
+            "blurb": self.blurb,
+            "privacy_words": self.privacy_words,
+            "show_numbers": self.show_numbers,
+        }
+
+
+async def get_site_about(db: AsyncSession) -> SiteAbout:
+    """The published "About this server" record; every string empty if unset."""
+    value = await get_setting(db, KEY_SITE_ABOUT) or {}
+    return SiteAbout(
+        server_name=str(value.get("server_name") or "").strip(),
+        operator_name=str(value.get("operator_name") or "").strip(),
+        contact_email=str(value.get("contact_email") or "").strip(),
+        contact_url=str(value.get("contact_url") or "").strip(),
+        blurb=str(value.get("blurb") or "").strip(),
+        privacy_words=str(value.get("privacy_words") or "").strip(),
+        show_numbers=bool(value.get("show_numbers", True)),
+    )
+
+
+async def set_site_about(db: AsyncSession, about: SiteAbout) -> None:
+    """Publish (or reset toward defaults with a fresh ``SiteAbout()``) the
+    "About this server" record."""
+    await set_setting(db, KEY_SITE_ABOUT, about.as_dict())
 
 
 async def _campaign_override(db: AsyncSession, campaign_id, side: str):
