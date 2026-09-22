@@ -534,7 +534,19 @@ const BINNED = {
   id: "b1",
   name: "The Lantern Road",
   deleted_at: new Date(Date.now() - 2 * 86400_000).toISOString(),
-  purge_at: new Date(Date.now() + 5 * 86400_000 + 3 * 3600_000).toISOString(),
+  // The half hour is what keeps the countdown assertion below honest rather
+  // than lucky. `purge_at` is fixed when this module loads; the page reads the
+  // clock *floored to the minute* (`useMinute`), and `gap()` floors again to
+  // whole hours. So an exact `+5d3h` reads "5 days, 3 hours" only while the
+  // render happens in the same minute this line ran — the moment the suite
+  // crosses a minute boundary on its way to this test, the gap becomes
+  // 5d 2h 59m and the text becomes "5 days, 2 hours". That is a real failure
+  // on a green tree, and it happened (#728's run 10209, on a backend-only PR).
+  // A 30-minute cushion makes the floored hour the same answer for any drift
+  // this suite could plausibly have, without loosening what is asserted.
+  purge_at: new Date(
+    Date.now() + 5 * 86400_000 + 3 * 3600_000 + 30 * 60_000,
+  ).toISOString(),
   can_restore: true,
   owner_name: "Dana",
 };
