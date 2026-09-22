@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import {
   createBrowserRouter,
   createRoutesFromElements,
@@ -18,8 +18,15 @@ import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
 import { CampaignProvider } from "./components/CampaignContext.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
-import { ErrorFallback } from "./components/ErrorBoundary.jsx";
 import LoadingScreen from "./components/LoadingScreen.jsx";
+// The crash screen (PUB-7). Eager, and it has to be: it is what is drawn when
+// a chunk could not be had, so it cannot be in one.
+import { Crashed } from "./pages/Crashed.jsx";
+import {
+  FETCHING_NEW_VERSION,
+  isFetchingNewVersion,
+  subscribeNewVersion,
+} from "./newVersion.js";
 // The shell every signed-in page renders inside (lane 1, #727). Eager, not
 // route-split: it is on every authenticated screen, so splitting it would only
 // add a round trip before anything at all can be drawn.
@@ -70,6 +77,13 @@ const JoinCampaign = lazy(() => import("./pages/JoinCampaign.jsx"));
 // WikiArticle is: the guides are read once, and the markdown toolchain should
 // not ride along in the entry chunk for everyone else.
 const HelpPage = lazy(() => import("./pages/HelpPage.jsx"));
+// The three public pages that are nowhere but the footer (lane 2, #728). Each
+// is read once, by somebody who went looking, so each is a chunk of its own.
+const Accessibility = lazy(() => import("./pages/Accessibility.jsx"));
+const Privacy = lazy(() => import("./pages/Privacy.jsx"));
+const Licences = lazy(() => import("./pages/Licences.jsx"));
+// An address that does not exist (PUB-7, `SH-009`).
+const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
 const SessionShelf = lazy(() => import("./pages/SessionShelf.jsx"));
@@ -104,6 +118,16 @@ function LegacyRecordingRedirect() {
  * auth) without adding a path segment or a second AuthGuard.
  */
 function RootProviders() {
+  // `SH-013`: a deploy landed while this tab was open, the chunk it just asked
+  // for is gone, and the reload to fetch the new build is already in flight.
+  // The page says so rather than blanking and coming back by itself, which
+  // reads as a fault. See `newVersion.js`.
+  const fetchingNew = useSyncExternalStore(
+    subscribeNewVersion,
+    isFetchingNewVersion,
+    isFetchingNewVersion,
+  );
+
   return (
     <AuthProvider>
       <CampaignProvider>
@@ -111,7 +135,7 @@ function RootProviders() {
             fetched when its route is matched, and AuthGuard still gates
             protected routes before their chunk is requested. */}
         <Suspense fallback={<LoadingScreen />}>
-          <Outlet />
+          {fetchingNew ? <LoadingScreen>{FETCHING_NEW_VERSION}</LoadingScreen> : <Outlet />}
         </Suspense>
       </CampaignProvider>
     </AuthProvider>
@@ -127,7 +151,7 @@ function RootProviders() {
  * fallback is an unstyled "Unexpected Application Error!" over a raw stack
  * trace, in production as much as in development, with nothing to click. So
  * the root route claims the error itself and renders the same screen as
- * before.
+ * the boundary above the router does (`pages/Crashed.jsx`).
  */
 function RouteError() {
   const error = useRouteError();
@@ -135,8 +159,9 @@ function RouteError() {
     ? `${error.status} ${error.statusText}`
     : error?.message ?? null;
   // The route that threw is still the matched route, so re-rendering it would
-  // only throw again. A reload is the only "try again" that means anything.
-  return <ErrorFallback message={message} onReset={() => window.location.reload()} />;
+  // only throw again. A reload is the only "try again" that means anything,
+  // which is why this screen's button says so and the boot one's does not.
+  return <Crashed said={message} onRetry={() => window.location.reload()} />;
 }
 
 /**
@@ -150,8 +175,7 @@ export const routes = createRoutesFromElements(
         Board rather than a redirect to a sign-in button for an account the
         visitor has not got. Outside AuthGuard, and outside the shell — a
         visitor with no session has no Contents, no bell and no campaigns.
-        The catch-all below is untouched: an address that does not exist
-        saying so is SH-009, later in this lane. */}
+        The catch-all at the foot of this table says so now (`SH-009`). */}
     <Route path="/" element={<Front />} />
     <Route path="/login" element={<Login />} />
     <Route path="/auth-error" element={<AuthError />} />
@@ -165,6 +189,14 @@ export const routes = createRoutesFromElements(
         to both. */}
     <Route path="/help" element={<HelpPage />} />
     <Route path="/help/:guide" element={<HelpPage />} />
+    {/* The three doors that are only in the footer (PUB-10, PUB-12, PUB-6).
+        Public: an accessibility statement and a privacy policy that can only
+        be read by somebody who already has an account are not statements of
+        anything, and the licences page is where a rightsholder who has never
+        heard of this server is told to write. */}
+    <Route path="/accessibility" element={<Accessibility />} />
+    <Route path="/privacy" element={<Privacy />} />
+    <Route path="/licences" element={<Licences />} />
 
     {/* Legacy URLs — outside the shell so no chrome paints for a route
         that immediately redirects. */}
@@ -214,8 +246,12 @@ export const routes = createRoutesFromElements(
 
     {DesignReference && <Route path="/design" element={<DesignReference />} />}
 
-    {/* Catch-all: send authenticated users to dashboard, others to login */}
-    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    {/* Catch-all: an address that does not exist says so (PUB-7, `SH-009`).
+        It used to be `<Navigate to="/dashboard">`, which made a mistyped link
+        and a dead session look identical — both bounced through Home to the
+        sign-in page. Outside AuthGuard on purpose: a signed-in person who
+        mistypes reads the same page rather than being silently redirected. */}
+    <Route path="*" element={<NotFound />} />
   </Route>
 );
 

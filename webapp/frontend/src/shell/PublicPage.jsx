@@ -25,6 +25,15 @@
  * card — which is what these pages want, since they are all links to other
  * pages of the app. A link that must be a real navigation says so with
  * `rel="external"`: `/auth/login` is the server's, not a route.
+ *
+ * **`PublicFrame` is the same card with no router in it** (PUB-7, `SH-012`).
+ * There is exactly one screen that needs that: the crash page, which is
+ * rendered by the boundary around `<App />` in `main.jsx` and therefore
+ * *above* `RouterProvider` — a `useNavigate` up there throws, and throwing
+ * inside the screen that catches a throw is a loop. It is not a lesser frame:
+ * every link in it is a real `<a href>` either way, and after a crash a real
+ * navigation is the better of the two anyway, because it starts the app
+ * again rather than routing inside a broken one.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -80,14 +89,18 @@ function Head({ head }) {
   return head;
 }
 
-export function PublicPage({ head = "brand", wide = false, footer = true, className, children }) {
-  const navigate = useNavigate();
-  const ref = useRef(null);
+export function PublicFrame({
+  head = "brand",
+  wide = false,
+  footer = true,
+  className,
+  bodyRef,
+  children,
+}) {
   const version = useVersion(footer);
-  useChromeLinks(ref, navigate);
 
   return (
-    <div className="qb pubpage" ref={ref}>
+    <div className="qb pubpage" ref={bodyRef}>
       <div className={cx("pub", wide && "pub--wide", className)}>
         <Head head={head} />
         <main className="pub__body">{children}</main>
@@ -95,4 +108,12 @@ export function PublicPage({ head = "brand", wide = false, footer = true, classN
       </div>
     </div>
   );
+}
+
+export function PublicPage(props) {
+  const navigate = useNavigate();
+  const ref = useRef(null);
+  useChromeLinks(ref, navigate);
+
+  return <PublicFrame {...props} bodyRef={ref} />;
 }

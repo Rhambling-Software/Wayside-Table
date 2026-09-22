@@ -155,15 +155,29 @@ describe("Home", () => {
     expect(screen.queryByText(/Quest Board 4\.5\.0/)).not.toBeInTheDocument();
   });
 
-  it("puts the version and the two doors in the footer", async () => {
+  // The same six the public pages carry, from the same array (lane 2): the
+  // accessibility statement and the privacy policy are one pair of pages, not
+  // two, and the footer is the only door either of them has.
+  it("puts the version and all six doors in the footer", async () => {
     renderAt("/dashboard");
 
     const foot = await screen.findByRole("contentinfo");
     expect(foot).toHaveTextContent("Quest Board 4.5.0");
+    expect(within(foot).getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "The project",
+      "Help",
+      "Accessibility",
+      "Privacy",
+      "Licences & notices",
+    ]);
     expect(within(foot).getByRole("link", { name: "Help" })).toHaveAttribute("href", "/help");
     expect(within(foot).getByRole("link", { name: "The project" })).toHaveAttribute(
       "href",
       "https://git.rhoving.com/rbrooks/Quest-Board",
+    );
+    expect(within(foot).getByRole("link", { name: "Privacy" })).toHaveAttribute(
+      "href",
+      "/privacy",
     );
   });
 });

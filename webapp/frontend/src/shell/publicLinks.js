@@ -1,20 +1,19 @@
 /**
- * The doors in the footer of every public page (D15, amended by D63).
+ * The doors in the footer of every page, public or not (D15, amended by D63).
  *
- * One list, in one file, because the footer is on all twelve of them and the
- * pages behind half of these links are built later in this lane. A later PR
- * adds a row here and every public page gains the door.
+ * One list, in one file, because the footer is on all twelve public pages and
+ * on every signed-in one as well: `AppFrame` draws this same array, so the two
+ * footers cannot drift apart.
  *
- * Today it carries only the doors that exist: the version (the frame fetches
- * it from `GET /api/meta`), **The project**, and **Help**. Accessibility,
- * Privacy and Licences & notices are in the drawing — the footer is six things
- * there — but their pages are PUB-10, PUB-12 and PUB-6, later in lane 2.
- * Adding the links now would ship three dead ones, and main is deployable
- * after every PR (build plan §2). `AppFrame.jsx` says the same about the
- * signed-in footer, for the same reason.
+ * Six things, in the order the drawing gives them — the version (the frame
+ * fetches it from `GET /api/meta`), **The project**, **Help**,
+ * **Accessibility**, **Privacy**, **Licences & notices**. The last three are
+ * the only doors their pages have: none of them belongs in the Contents, which
+ * is for the campaign you are reading, and none belongs in the account menu,
+ * which is for you. That is the whole case for having a footer (`ui/Footer`).
  */
 
-import { HELP } from "../vocabulary.js";
+import { ACCESSIBILITY, HELP, LICENCES_AND_NOTICES, PRIVACY } from "../vocabulary.js";
 
 /** Where Quest Board itself lives. The front door's "free software" too. */
 export const PROJECT_URL = "https://git.rhoving.com/rbrooks/Quest-Board";
@@ -29,4 +28,7 @@ export const PROJECT_WIKI_URL = `${PROJECT_URL}/wiki`;
 export const PUBLIC_LINKS = [
   { label: "The project", href: PROJECT_URL },
   { label: HELP, href: "/help" },
+  { label: ACCESSIBILITY, href: "/accessibility" },
+  { label: PRIVACY, href: "/privacy" },
+  { label: LICENCES_AND_NOTICES, href: "/licences" },
 ];

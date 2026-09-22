@@ -43,6 +43,16 @@ vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Art
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/PublicAnalytics.jsx", () => ({ default: () => <div>Public Analytics</div> }));
+// Lane 2's own four: the three footer doors, and the address that does not
+// exist. What each of them *says* is their own test's business; this file is
+// about which route draws which.
+vi.mock("./pages/Accessibility.jsx", () => ({ default: () => <div>Accessibility page</div> }));
+vi.mock("./pages/Privacy.jsx", () => ({ default: () => <div>Privacy page</div> }));
+vi.mock("./pages/Licences.jsx", () => ({ default: () => <div>Licences page</div> }));
+vi.mock("./pages/NotFound.jsx", () => ({ default: () => <div>Not found page</div> }));
+// The crash screen is not mocked — the error-element check below is about the
+// real one — so the version its footer asks for is.
+vi.mock("./api/meta.js", () => ({ fetchMeta: vi.fn().mockResolvedValue({ version: "4.5.0" }) }));
 
 /**
  * Mount the real route table at one address.
@@ -85,10 +95,25 @@ describe("App routes", () => {
     expect(await screen.findByText("Wiki Article edit")).toBeInTheDocument();
   });
 
-  it("sends an unknown address to the dashboard", async () => {
-    renderAt("/no/such/page");
+  // `SH-009`. Until lane 2 this was `<Navigate to="/dashboard">`, so an
+  // address that did not exist and a session that had run out were the same
+  // screen — both bounced through Home to the sign-in page.
+  it("answers an unknown address with a page saying so, not a redirect", async () => {
+    const router = renderAt("/no/such/page");
 
-    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+    expect(await screen.findByText("Not found page")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/no/such/page");
+    expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["/accessibility", "Accessibility page"],
+    ["/privacy", "Privacy page"],
+    ["/licences", "Licences page"],
+  ])("routes %s, publicly, outside the shell", async (path, text) => {
+    renderAt(path);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   // Until lane 2 it was the catch-all that answered here, which sent a
@@ -128,9 +153,15 @@ describe("a page that throws", () => {
 
     renderAt("/admin");
 
-    expect(await screen.findByText("Something went wrong.")).toBeInTheDocument();
-    expect(screen.getByText("the admin page fell over")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Home" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("The page tripped over its own feet."),
+    ).toBeInTheDocument();
+    // The detail is there, and it is behind the fold rather than above the
+    // line that says nothing is lost (`SH-010`).
+    const fold = screen.getByText("What it said").closest("details");
+    expect(fold).not.toHaveAttribute("open");
+    expect(fold).toHaveTextContent("the admin page fell over");
+    expect(screen.getByRole("link", { name: "Go to Home" })).toBeInTheDocument();
     expect(screen.queryByText(/Unexpected Application Error/)).not.toBeInTheDocument();
 
     console.error.mockRestore();

@@ -89,6 +89,17 @@
   display: grid;
   gap: var(--sp-1);
   font-size: var(--step--1);
+  /* Tailwind's preflight strips the marker from every `ul` and `ol` in the
+     document, and the drawing — which has no Tailwind under it — assumes the
+     browser's. Privacy and Accessibility are the first pages of this frame to
+     write a bulleted list in prose, so they are the first to find four
+     unmarked, indented paragraphs where the drawing has bullets. Said here
+     rather than on each page: the indent above is already the frame's, and a
+     list that keeps one without the other is nobody's intent. The lists that
+     are furniture rather than prose — the front door's `.gets`, Help's
+     `.glist`, the gaps on Accessibility — turn it off again at their own,
+     higher specificity. */
+  list-style: disc;
 }
 .qb .pub blockquote {
   margin: 0;

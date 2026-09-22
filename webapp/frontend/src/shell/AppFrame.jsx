@@ -68,9 +68,9 @@ import { useSectionInView } from "./useSectionInView.js";
 import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { HELP, PLAN_AND_BILLING, PROFILE } from "../vocabulary.js";
-// The same address the public pages' footer points at (lane 2, #728); one
-// copy, so the two footers cannot drift apart.
-import { PROJECT_URL } from "./publicLinks.js";
+// The same doors the public pages' footer carries (lane 2, #728); one copy, so
+// the two footers cannot drift apart.
+import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
@@ -554,15 +554,12 @@ export default function AppFrame() {
         </div>
       </Book>
 
-      <Footer
-        className="qb"
-        version={version}
-        // Accessibility, Privacy and Licences arrive with their pages (lane 2).
-        links={[
-          { label: HELP, href: "/help" },
-          { label: "The project", href: PROJECT_URL },
-        ]}
-      />
+      {/* The same six doors the public pages carry, from the same array
+          (`publicLinks.js`): the version, the project, Help, Accessibility,
+          Privacy and Licences & notices. Signed in or out, the accessibility
+          statement and the privacy policy are the same pages, and the footer
+          is the only door either of them has. */}
+      <Footer className="qb" version={version} links={PUBLIC_LINKS} />
 
       <ContentsSheet
         className="qb"

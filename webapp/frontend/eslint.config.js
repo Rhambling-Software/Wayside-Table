@@ -106,6 +106,15 @@ export default [
       "src/pages/JoinCampaign.jsx",
       "src/pages/PublicAnalytics.jsx",
       "src/pages/HelpPage.jsx",
+      "src/pages/Accessibility.jsx",
+      "src/pages/Privacy.jsx",
+      "src/pages/Licences.jsx",
+      "src/pages/NotFound.jsx",
+      "src/pages/Crashed.jsx",
+      // The two screens that are not routes but are rebuilt with the rest of
+      // PUB-7: the crash boundary and the wait.
+      "src/components/ErrorBoundary.jsx",
+      "src/components/LoadingScreen.jsx",
       "src/pages/Home.jsx",
       "src/pages/NewCampaign.jsx",
       "src/pages/Profile.jsx",

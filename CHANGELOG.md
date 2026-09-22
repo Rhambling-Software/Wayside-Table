@@ -53,6 +53,36 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   itself on the page in front of it, and says in one line that the administrator's
   guide is not in the app but in the project's wiki (`IS-390`). A guide that does
   not exist is the index saying so, not an error.
+- **[frontend] The full-page stops, and the four written pages** (#728, lane 2).
+  **There is a 404 now** (`SH-009`): an address that does not exist says so,
+  instead of the catch-all redirect to `/dashboard` that made a mistyped link and
+  a session that had run out look identical — both bounced through Home to the
+  sign-in page. A signed-in person who mistypes reads it too, rather than being
+  silently sent to Home; a signed-out one is pointed at the front door rather
+  than at a sign-in page for an account they have not got. **The two crash
+  screens** say what happened in the world's voice, what is safe — *nothing you
+  were doing is lost; it is still on the server* — and keep the stack behind a
+  fold, where it belongs: one for a page that could not be shown (`SH-010`), one
+  for a Quest Board that could not start (`SH-012`). **A deploy that lands while
+  a tab is open says so** (`SH-013`) rather than blanking and coming back by
+  itself. The waits stay plain (`SH-011`, `SH-030`) — D65 gives the world's voice
+  to stops only — and the session check now says which wait it is.
+  **Accessibility** (`/accessibility`, PUB-10, D4) states the target, WCAG 2.2
+  AA, what is done, and the **known gaps**: the board at the table, the map and
+  long transcripts, because a statement claiming nothing is wrong is worth
+  nothing. **Privacy** (`/privacy`, PUB-12, D63) is the standard text every
+  server starts from, the administrator's own words above it when they have
+  written any, and — the point of it — **the retention lines read from this
+  server's settings rather than typed** (`IS-387`), so the page cannot go on
+  describing a policy the server stopped following. It states that recording is
+  standing consent by joining a campaign, and adds no gate.
+  **Licences & notices** (`/licences`, PUB-6, D64) lists **nothing** this server
+  has loaded — what a table plays with could give its campaign away — and says
+  the three things that are true of every server: Quest Board packages no game
+  rules, groups add content they are licensed to use, and a rightsholder can ask
+  for something of theirs to be removed, at the published address or, when
+  nobody has published one, at whoever runs the server (`IS-388`). The footer
+  finally has its six doors on every page, signed in and out.
 
 **Fixed**
 

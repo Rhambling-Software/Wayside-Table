@@ -123,6 +123,21 @@ export const NOTIFICATIONS = "Notifications";
 /** The end-user guides (#390). */
 export const HELP = "Help";
 
+// ── The doors that are nowhere but the footer (lane 2) ────────────────────────
+//
+// Three pages with no place in the Contents — that is for the campaign you are
+// reading — and no place in the account menu either. They are reached from the
+// footer of every page, signed in or out, which is the reason the footer exists
+// at all (`ui/Footer`). The names are here so the footer, the pages and the
+// front door cannot each call them something slightly different.
+
+/** The accessibility statement (PUB-10, D4): the target, and the known gaps. */
+export const ACCESSIBILITY = "Accessibility";
+/** What this server keeps, for how long, and who can see it (PUB-12, D63). */
+export const PRIVACY = "Privacy";
+/** Where a rightsholder writes about content used here (PUB-6, D64). */
+export const LICENCES_AND_NOTICES = "Licences & notices";
+
 // ── The sheet (lane 11; `character-sheets-spec.md`) ───────────────────────────
 
 /** A character's numbers, as a document of its own (D73). */
