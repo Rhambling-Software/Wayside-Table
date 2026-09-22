@@ -12,6 +12,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The design system's shell** (#364, lane 0, third PR): `AppShell` and `Book` (the
+  frame; the Book owns the `<main>`), `AppBar` (one markup — the kit's container query on the
+  `.app` root makes it the phone bar, so there is no `phone` prop), `Contents` (the rail) and
+  `ContentsSheet` (the phone's sheet, with the You group), `Footer`, `LiveBar` (SH-6's three
+  states, each in its own words), `Banners` (SH-8: one at a time, worst first, the rest named
+  behind a fold), `AccountMenu`, `Bell` (a `role="dialog"` panel: its head and foot have
+  controls of their own), and `Search` (SH-9: results grouped by kind with the query marked,
+  D16's transcript switch, CA-095's second letter, "All N in Sessions"). Thirty-five components
+  and 160 states on `/design`, 1,127 tests; `/design` takes `?only=<component>` for a headless
+  render of one at a time, and the render check caught a link drawn as a primary button losing
+  its label to the page's link colour (fixed in `Button.css`). Nothing in the app uses the
+  library yet.
 - **[frontend] The design system's controls, content and overlays** (#364, lane 0, second
   PR): `Field`, `Select`, `Textarea`, `Toggle`, `Chip` and `ChipButton`, `Segmented`, `Tabs`,
   `InlineError`, `AudiencePicker` (#593's five audiences as one control), `DateTime` (the

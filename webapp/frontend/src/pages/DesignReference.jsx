@@ -27,9 +27,15 @@ function slug(s) {
 }
 
 export default function DesignReference() {
-  // `?mode=dark|light` and `?table=1` pick the starting state, so a headless
-  // browser can render the page both ways without clicking (the render check
-  // the prototype pages have).
+  // `?mode=dark|light` and `?table=1` pick the starting state, and `?only=`
+  // (a component's slug, or several with commas) narrows the page to it, so a
+  // headless browser can render one component both ways without clicking or
+  // scrolling (the render check the prototype pages have).
+  const [only] = useState(() => {
+    const q = new URLSearchParams(window.location.search).get("only");
+    return q ? q.split(",").filter(Boolean) : null;
+  });
+  const shown = only ? SPECS.filter((s) => only.includes(slug(s.title))) : SPECS;
   const [mode, setMode] = useState(() => {
     const q = new URLSearchParams(window.location.search).get("mode");
     return q === "dark" || q === "light" ? q : (currentMode() ?? resolveMode());
@@ -70,13 +76,17 @@ export default function DesignReference() {
           </a>
         ))}
       </nav>
-      {SPECS.map((s) => (
+      {shown.map((s) => (
         <section key={s.title} className="design__sec" id={slug(s.title)}>
           <h2>{s.title}</h2>
           {s.blurb && <p className="muted design__blurb">{s.blurb}</p>}
           <div className="design__states">
             {s.states.map((st) => (
-              <div key={st.name} className={cx("design__state", st.width === "phone" && "design__state--phone")}>
+              <div key={st.name} className={cx(
+                  "design__state",
+                  st.width === "phone" && "design__state--phone",
+                  st.width === "full" && "design__state--full",
+                )}>
                 <div className="design__cap">
                   <b>{st.name}</b>
                   {st.note && <span className="faint"> · {st.note}</span>}

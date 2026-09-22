@@ -46,6 +46,11 @@
 .design__state--phone {
   max-width: 390px;
 }
+/* A desktop frame (the shell's states) needs the whole row, or the container
+   query inside it would draw the phone form. */
+.design__state--full {
+  grid-column: 1 / -1;
+}
 .design__cap {
   font-size: var(--step--1);
   margin-bottom: var(--sp-2);

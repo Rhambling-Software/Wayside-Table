@@ -18,6 +18,13 @@ The component library the redesign is built on: lane 0 of the v4.5.0 build (#364
 - **Base type is scoped to `.qb`** (`base.css`), the class the new shell and the `/design` page
   put on their root, so the pages not yet rebuilt keep their own look until their lane replaces
   them.
+- **Phone and desktop are one markup.** `AppShell` is a container (`container-name: app`), and
+  the kit's `@container app (max-width: 640px)` decides what the bar, the Book and the Contents
+  look like — never a `phone` prop or a `matchMedia` branch. A component that must differ on a
+  phone renders both pieces and lets the query show one. `/design` draws the phone form by
+  putting a state in a 390 px `.app` box.
+- **The Book owns the `<main>`.** `Book` renders its children inside `<main class="book__main">`,
+  so a page never adds a second one.
 - **Accessibility is a rule, not a pass** (#367, WCAG 2.2 AA): roles and names on everything;
   a disabled control says why (`Button why`); busy work is announced (`Busy`, `SaveState`);
   status is never colour alone; focus is visible; touch targets are `--touch` (44 px) at

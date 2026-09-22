@@ -39,6 +39,22 @@
 .btn--danger:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--warn-soft);
 }
+/* A link drawn as a button (`href`). `.qb a` in base.css outweighs
+   `.btn--primary` on its own, which left a primary link-button's label in the
+   link colour on the accent — invisible. The link forms restate their colours
+   at a link's specificity. */
+a.btn {
+  color: var(--ink);
+}
+a.btn--primary {
+  color: var(--on-accent);
+}
+a.btn--ghost {
+  color: var(--accent);
+}
+a.btn--danger {
+  color: var(--warn);
+}
 .btn--lg {
   font-size: var(--step-1);
   padding: 0.85rem 1.25rem;

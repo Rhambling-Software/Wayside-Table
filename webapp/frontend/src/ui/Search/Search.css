@@ -1,0 +1,160 @@
+/* From shell.css's lane 1 block: `.appsearch` (SH-9, #667), `.sr` the results,
+   `.sr__mark`, and `.sr__tog` — D16's transcript switch in the panel's foot.
+   The popover around them is Menu.css. */
+
+.appsearch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 17rem;
+  min-width: 0;
+}
+/* The anchor is a flex item in the app bar, and has to be able to shrink with
+   the box inside it. Both classes are on the one element, so this is written
+   to outweigh `.anchor`'s own `display: inline-block` whatever order the two
+   stylesheets end up in. */
+.anchor.appsearch-anchor {
+  display: flex;
+  flex: 0 1 17rem;
+  min-width: 0;
+}
+.appsearch__icon {
+  position: absolute;
+  left: 0.55rem;
+  color: var(--ink-faint);
+  pointer-events: none;
+  margin: 0;
+}
+.appsearch__input {
+  width: 100%;
+  min-height: 34px;
+  padding: 0.32rem 0.6rem 0.32rem 2rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  font: 400 var(--step--1) / 1.3 var(--sans);
+  color: var(--ink);
+}
+.appsearch__input::placeholder {
+  color: var(--ink-faint);
+}
+.appsearch__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+.appsearch__input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .appsearch__input {
+    min-height: var(--touch);
+  }
+}
+
+/* The results. */
+.sr {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sr__group {
+  padding: var(--sp-3) 0 var(--sp-2);
+  border-bottom: 1px solid var(--rule);
+}
+.sr__group:last-of-type {
+  border-bottom: 0;
+}
+.sr__group > .label {
+  display: block;
+  padding: 0 var(--sp-4) var(--sp-1);
+}
+.sr__row button {
+  display: grid;
+  grid-template-columns: 1.2rem minmax(0, 1fr);
+  gap: var(--sp-2);
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0.4rem var(--sp-4);
+  cursor: pointer;
+  color: var(--ink);
+  font: 400 var(--step--1) / 1.4 var(--sans);
+}
+.sr__row button:hover {
+  background: var(--paper-sunk);
+}
+@media (pointer: coarse) {
+  .sr__row button {
+    min-height: var(--touch);
+  }
+}
+.sr__icon {
+  color: var(--ink-faint);
+  margin: 0.15em 0 0;
+}
+.sr__body {
+  min-width: 0;
+}
+.sr__title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  font: 600 var(--step--1) / 1.35 var(--sans);
+}
+.sr__title .chip {
+  font-weight: 500;
+}
+/* "Search is not answering." and its button, stacked. */
+.sr__err {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: start;
+}
+.sr__err p {
+  margin: 0;
+  color: var(--warn);
+}
+.sr__line {
+  display: block;
+  font-size: var(--step--2);
+  line-height: 1.4;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Where the query fell. The kit's underline rather than the browser's yellow,
+   which is not a token and is unreadable in the dark palette. */
+.sr__title mark,
+.sr__line mark {
+  background: var(--accent-soft);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.sr__all {
+  display: inline-flex;
+  margin: 0 var(--sp-1);
+}
+
+/* D16's switch. The kit draws the switch first and the words after it, which
+   is the other way round from a settings row, so the row is reversed rather
+   than rebuilt. */
+.sr__tog .tog {
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: 0;
+  border-top: 0;
+}
+.sr__tog .tog__body {
+  font-size: var(--step--1);
+  line-height: 1.4;
+}
+.sr__tog .tog__sw {
+  margin-top: 0.15rem;
+}
