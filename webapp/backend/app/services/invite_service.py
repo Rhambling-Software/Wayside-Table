@@ -196,6 +196,10 @@ async def redeem_invite(db: AsyncSession, code: str, user: User) -> Redemption:
                 campaign_id=campaign.id, user_id=user.id, role=MemberRole.player
             )
         )
+        await db.flush()
+        from app.services import notification_service
+
+        await notification_service.notify_member_joined(db, campaign.id, user.id)
     await db.flush()
     return Redemption(outcome=outcome, campaign=campaign)
 
@@ -329,11 +333,19 @@ async def get_join_request(
     return request
 
 
-async def approve_join_request(db: AsyncSession, request: CampaignJoinRequest) -> None:
+async def approve_join_request(
+    db: AsyncSession,
+    request: CampaignJoinRequest,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> None:
     """Let the requester in as a player. The caller commits.
 
     If they became a member some other way meanwhile (a GM added them from the
     member search), the request is simply cleared.
+
+    ``actor_id`` is whoever pressed Approve, and is only used to keep them out
+    of the "someone joined" notification they just caused (#655).
     """
     existing = await db.get(CampaignMember, (request.campaign_id, request.user_id))
     if existing is None:
@@ -343,6 +355,12 @@ async def approve_join_request(db: AsyncSession, request: CampaignJoinRequest) -
                 user_id=request.user_id,
                 role=MemberRole.player,
             )
+        )
+        await db.flush()
+        from app.services import notification_service
+
+        await notification_service.notify_member_joined(
+            db, request.campaign_id, request.user_id, actor_id=actor_id
         )
     await db.delete(request)
     await db.flush()

@@ -236,6 +236,80 @@ async def test_no_recap_email_is_sent_for_an_archived_campaign(engine):
         await _cleanup(*archived)
 
 
+# ── The recap reads the notification grid now, and nobody's mail changed (#655)
+
+
+async def _grid_row(user_id, category: str, channel: str, enabled: bool) -> None:
+    from app.models.notification import NotificationSetting
+
+    async with _pg_session() as db:
+        db.add(
+            NotificationSetting(
+                user_id=user_id,
+                category=category,
+                channel=channel,
+                enabled=enabled,
+            )
+        )
+        await db.commit()
+
+
+async def _mute(user_id, campaign_id) -> None:
+    from app.models.notification import CampaignMute
+
+    async with _pg_session() as db:
+        db.add(CampaignMute(user_id=user_id, campaign_id=campaign_id))
+        await db.commit()
+
+
+async def test_the_recap_still_reaches_somebody_who_only_has_the_old_opt_in(engine):
+    """The one that has to keep being true.
+
+    ``send_recap_email`` no longer filters on ``users.recap_email_opt_in``; it
+    asks ``notification_settings_service`` who wants session mail. This seeds
+    exactly what an instance looked like before #655 — the column set, no grid
+    row anywhere — and the email still goes out, because the column is that
+    cell's default.
+    """
+    seeded = await _seed_recap(
+        title="Session 14",
+        summary="They found the door.",
+        campaign_name="Unchanged",
+    )
+    try:
+        assert len(await _attempt_recap(seeded[0])) == 1
+    finally:
+        await _cleanup(*seeded)
+
+
+async def test_turning_session_email_off_in_the_grid_stops_the_recap(engine):
+    """And the grid is what actually decides, not the column it defaults from."""
+    session_id, campaign_id, user_id = await _seed_recap(
+        title="Session 15",
+        summary="They closed the door.",
+        campaign_name="Quieter Now",
+    )
+    try:
+        await _grid_row(user_id, "sessions", "email", False)
+        assert await _attempt_recap(session_id) == []
+    finally:
+        await _cleanup(session_id, campaign_id, user_id)
+
+
+async def test_muting_the_campaign_silences_its_recap(engine):
+    """Muting means nothing external, and the recap is external."""
+    session_id, campaign_id, user_id = await _seed_recap(
+        title="Session 16",
+        summary="They went back through the door.",
+        campaign_name="Muted",
+    )
+    try:
+        await _mute(user_id, campaign_id)
+        assert await _attempt_recap(session_id) == []
+    finally:
+        await _cleanup(session_id, campaign_id, user_id)
+
+
 # ── The recap's status is written down (#380) ─────────────────────────────────
 
 

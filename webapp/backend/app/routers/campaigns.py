@@ -41,7 +41,7 @@ from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.plot_thread import QuestStatus
-from app.models.session import Session
+from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignArchiveResponse,
@@ -64,10 +64,13 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberRoleUpdate,
     MemberUpdate,
+    CampaignLiveRecording,
+    CampaignLiveResponse,
+    CampaignLiveSession,
     OwnershipOfferCreate,
     OwnershipOfferResponse,
 )
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
@@ -1560,7 +1563,9 @@ async def approve_join_request(
     """Let a waiting person in as a player."""
     join_request = await _get_join_request_or_404(db, campaign.id, request_id)
     user_id = join_request.user_id
-    await invite_service.approve_join_request(db, join_request)
+    await invite_service.approve_join_request(
+        db, join_request, actor_id=current_user.id
+    )
     await audit_service.log_event(
         db,
         event="campaign.join_request.approved",
@@ -1965,6 +1970,7 @@ async def add_member(
     campaign_id: uuid.UUID,
     body: AddMemberRequest,
     _: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MemberResponse:
     """Add a user directly to this campaign as a player (GM or owner).
@@ -1974,7 +1980,9 @@ async def add_member(
     do one but not the other would only be sent round to the invite link.
     """
     try:
-        await campaign_service.add_member(db, campaign_id, body.user_id)
+        await campaign_service.add_member(
+            db, campaign_id, body.user_id, actor_id=current_user.id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     members = await campaign_service.list_members(db, campaign_id)
@@ -2481,6 +2489,101 @@ async def get_next_session(
 ) -> SessionListItem | None:
     """Return the next upcoming confirmed session for this campaign, or null."""
     return await session_service.get_next_confirmed_session(db, campaign_id)
+
+
+#: How old the bot's last word may be before the live bar stops believing it
+#: (SH-6). Generous next to the bot's two-second publish interval on purpose:
+#: the bar should not flicker because one tick was late.
+LIVE_STALE_AFTER_SECONDS = 90
+
+
+@router.get("/{campaign_id}/live", response_model=CampaignLiveResponse)
+async def get_campaign_live(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignLiveResponse:
+    """What is happening in this campaign right now (SH-6).
+
+    Two facts the live bar needs and nothing else: the session being played, if
+    one is, and whether the bot is recording.
+
+    **Cache only.** The recording state comes from the status the bot publishes
+    into Redis, never from a call to the bot — this endpoint is polled by every
+    member's browser, and a proxied HTTP request per poll would turn the live
+    bar into a load test. The GM-only
+    ``GET /api/sessions/{id}/record/live`` is the one that may fall back to the
+    bot itself.
+
+    The three states:
+
+    * ``recording`` — the bot said it was recording, within the last 90
+      seconds.
+    * ``stale`` — it said so, but longer ago than that.
+    * ``none`` — it is not recording, or has not said anything.
+
+    A caveat worth knowing: the bot caches its status with a 15-second TTL
+    (``bot_pubsub.RECORDING_STATUS_TTL_SECONDS``) and republishes every two
+    seconds, so a payload old enough to be ``stale`` has usually expired and
+    reads as ``none`` instead. The 90-second rule is implemented as specified
+    rather than tuned to that TTL, so lengthening the TTL is all it would take
+    to make the middle state appear; guessing at staleness from "a session is
+    in progress and the bot is quiet" was the alternative, and it would call
+    every in-person session with a Discord guild a lost recording.
+    """
+    session = await db.scalar(
+        sel(Session)
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.status == SessionStatus.in_progress,
+        )
+        .order_by(Session.confirmed_time.desc())
+        .limit(1)
+    )
+    live_session = (
+        CampaignLiveSession(
+            id=session.id,
+            # The app has no per-campaign session numbering — see the response
+            # model — so this is always null rather than an invented ordinal.
+            number=None,
+            title=session.title,
+            status=session.status.value,
+            # A session becomes in_progress when its confirmed time passes
+            # (``poll_session_lifecycle``), so the confirmed time *is* when it
+            # started.
+            started_at=session.confirmed_time,
+        )
+        if session is not None
+        else None
+    )
+
+    campaign = await db.get(Campaign, campaign_id)
+    recording = CampaignLiveRecording(state="none")
+    if campaign is not None and campaign.guild_id:
+        from app.services.bot_pubsub import get_cached_recording_status_with_age
+
+        try:
+            cached, age = await get_cached_recording_status_with_age(campaign.guild_id)
+        except Exception:
+            # Redis being unreachable is not a reason to fail the page; "we do
+            # not know" and "it is not recording" look the same to a reader.
+            cached, age = None, None
+        if cached and cached.get("active"):
+            now = datetime.now(timezone.utc)
+            last_heard = now - timedelta(seconds=age or 0.0)
+            elapsed = cached.get("elapsed_seconds")
+            recording = CampaignLiveRecording(
+                state="recording"
+                if (age or 0.0) <= LIVE_STALE_AFTER_SECONDS
+                else "stale",
+                since=(
+                    last_heard - timedelta(seconds=int(elapsed))
+                    if isinstance(elapsed, (int, float))
+                    else None
+                ),
+                last_heard_at=last_heard,
+            )
+    return CampaignLiveResponse(session=live_session, recording=recording)
 
 
 @router.get(

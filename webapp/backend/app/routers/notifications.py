@@ -1,0 +1,262 @@
+"""The bell and its settings — ``/api/me/notifications…`` (#655).
+
+Mounted on the ``users`` router's prefix (``/api``) because every path here is
+about the signed-in person, exactly like ``/api/me/attention``. The two are not
+the same thing and are not merged: *attention* is what is still waiting on you
+and disappears when you deal with it; a *notification* is a record that
+something happened and stays whether or not you act.
+
+Every sentence is built here, at read time, for the person asking — see
+``notification_service.render``.
+"""
+
+import dataclasses
+import uuid
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import get_current_user, require_campaign_member
+from app.database import get_db
+from app.models.campaign import Campaign, CampaignMember
+from app.models.notification import CampaignMute, Notification
+from app.models.user import User
+from app.schemas.notification import (
+    MarkedResponse,
+    NotificationItem,
+    NotificationPage,
+    NotificationSettings,
+    NotificationSettingsUpdate,
+    UnreadCount,
+)
+from app.services import notification_service, notification_settings_service
+
+router = APIRouter()
+
+MAX_PAGE = 50
+
+
+def _unread_query(user: User):
+    """The badge's count: unread rows the reader can still act on.
+
+    Two exclusions, both there so the number can always be got back to zero:
+
+    * muted campaigns — muting means "still record it, do not badge me";
+    * campaigns the reader has left or that have been trashed — a badge for
+      something unreachable would be a number nobody can clear by reading.
+
+    Deliberately *not* a full render: whether each row's subject still exists
+    is one query per row, and this is polled every sixty seconds. A row whose
+    session was deleted still counts until it is read. That is the cheap end of
+    the trade, and it is the right end for a badge.
+    """
+    muted = (
+        select(CampaignMute.user_id)
+        .where(
+            CampaignMute.user_id == user.id,
+            CampaignMute.campaign_id == Notification.campaign_id,
+        )
+        .correlate(Notification)
+        .exists()
+    )
+    still_in = (
+        select(CampaignMember.user_id)
+        .join(Campaign, Campaign.id == CampaignMember.campaign_id)
+        .where(
+            CampaignMember.user_id == user.id,
+            CampaignMember.campaign_id == Notification.campaign_id,
+            Campaign.deleted_at.is_(None),
+        )
+        .correlate(Notification)
+        .exists()
+    )
+    return (
+        select(func.count())
+        .select_from(Notification)
+        .where(
+            Notification.user_id == user.id,
+            Notification.read_at.is_(None),
+            ~muted,
+            or_(Notification.campaign_id.is_(None), still_in),
+        )
+    )
+
+
+@router.get("/me/notifications", response_model=NotificationPage)
+async def list_my_notifications(
+    limit: int = Query(default=20, ge=1, le=MAX_PAGE),
+    before: datetime | None = Query(
+        default=None,
+        description="Return rows older than this, for the next page.",
+    ),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> NotificationPage:
+    """A page of the reader's notifications, newest first.
+
+    Keyset pagination on ``created_at`` rather than an offset: the list grows
+    at the head while somebody scrolls it, and an offset would show them the
+    same row twice.
+    """
+    query = select(Notification).where(Notification.user_id == current_user.id)
+    if before is not None:
+        query = query.where(Notification.created_at < before)
+    rows = await db.execute(
+        query.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(
+            limit + 1
+        )
+    )
+    notifications = list(rows.scalars().all())
+    has_more = len(notifications) > limit
+    notifications = notifications[:limit]
+
+    rendered = await notification_service.render_many(db, notifications, current_user)
+    unread = await db.scalar(_unread_query(current_user)) or 0
+    return NotificationPage(
+        items=[NotificationItem(**dataclasses.asdict(r)) for r in rendered],
+        unread=unread,
+        next_before=notifications[-1].created_at if has_more else None,
+    )
+
+
+@router.get("/me/notifications/unread", response_model=UnreadCount)
+async def my_unread_count(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UnreadCount:
+    """Just the badge number. Polled, so it stays one indexed count."""
+    return UnreadCount(unread=await db.scalar(_unread_query(current_user)) or 0)
+
+
+@router.post("/me/notifications/read-all", response_model=MarkedResponse)
+async def mark_all_read(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MarkedResponse:
+    """Mark every unread row read, including ones the badge does not count.
+
+    Broader than the badge on purpose: "mark all read" that leaves rows unread
+    is the more surprising of the two behaviours.
+    """
+    result = await db.execute(
+        update(Notification)
+        .where(
+            Notification.user_id == current_user.id,
+            Notification.read_at.is_(None),
+        )
+        .values(read_at=func.now())
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return MarkedResponse(marked=result.rowcount or 0)
+
+
+@router.post("/me/notifications/{notification_id}/read", status_code=204)
+async def mark_read(
+    notification_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Mark one row read. Idempotent; 404 for somebody else's row."""
+    notification = await db.get(Notification, notification_id)
+    if notification is None or notification.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found"
+        )
+    if notification.read_at is None:
+        notification.read_at = datetime.now(timezone.utc)
+        await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ── Settings ──────────────────────────────────────────────────────────────────
+
+
+async def _settings_payload(db: AsyncSession, user: User) -> NotificationSettings:
+    return NotificationSettings(
+        categories=list(notification_settings_service.CATEGORIES),
+        channels=await notification_settings_service.channel_availability(db),
+        grid=await notification_settings_service.get_grid(db, user.id),
+        mutes=await notification_settings_service.listed_mutes(db, user.id),
+    )
+
+
+@router.get("/me/notification-settings", response_model=NotificationSettings)
+async def get_my_notification_settings(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> NotificationSettings:
+    """The whole page: the categories, what this instance can send, the grid
+    with every default resolved, and the campaigns this person has muted."""
+    return await _settings_payload(db, current_user)
+
+
+@router.put("/me/notification-settings", response_model=NotificationSettings)
+async def update_my_notification_settings(
+    data: NotificationSettingsUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> NotificationSettings:
+    """Change part of the grid. Only the cells present in the body are touched.
+
+    Turning on a channel this instance cannot use is refused with 400 and the
+    reason. Turning one *off* is always allowed, so a client that echoes the
+    whole grid back does not have to know which channels are live.
+    """
+    available = await notification_settings_service.available_channel_ids(db)
+    reasons = {
+        channel["id"]: channel["why"]
+        for channel in await notification_settings_service.channel_availability(db)
+    }
+
+    for category, channels in data.grid.items():
+        if category not in notification_settings_service.CATEGORIES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"'{category}' is not a notification category",
+            )
+        for channel, enabled in channels.items():
+            if channel not in notification_settings_service.CHANNELS:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"'{channel}' is not a notification channel",
+                )
+            if enabled and channel not in available:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=reasons.get(channel) or "That channel is unavailable",
+                )
+
+    await notification_settings_service.apply_grid(db, current_user, data.grid)
+    await db.commit()
+    return await _settings_payload(db, current_user)
+
+
+@router.put("/me/notification-settings/mutes/{campaign_id}", status_code=204)
+async def mute_campaign(
+    campaign_id: uuid.UUID,
+    _member: User = Depends(require_campaign_member),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Go quiet on one campaign. Members only, and idempotent."""
+    await notification_settings_service.mute_campaign(db, current_user.id, campaign_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/me/notification-settings/mutes/{campaign_id}", status_code=204)
+async def unmute_campaign(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Un-mute. Deliberately **not** membership-gated: somebody who has left a
+    campaign should still be able to tidy up a setting they left behind."""
+    await notification_settings_service.unmute_campaign(
+        db, current_user.id, campaign_id
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

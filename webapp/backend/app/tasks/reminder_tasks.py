@@ -572,20 +572,41 @@ def send_recap_email(self, session_id: str) -> None:
                         return await _skip(
                             "No mail server is configured for this instance."
                         )
-                    # Attendees who opted in and have an email address
+                    # Attendees who opted in and have an email address.
+                    #
+                    # The opt-in is read through
+                    # ``notification_settings_service`` rather than off
+                    # ``users.recap_email_opt_in`` directly (#655): the
+                    # (sessions, email) cell of the notification grid is now
+                    # the one truth about who wants session mail, and the
+                    # column is its default. Everyone who had opted in before
+                    # is still here — the migration wrote them an explicit row
+                    # and the service falls back to the column anyway — so
+                    # nobody's mail changes. What is new is that muting a
+                    # campaign silences its recap too, which is what muting
+                    # means.
                     att_result = await db.execute(
                         select(SessionAttendance, User)
                         .join(User, User.id == SessionAttendance.user_id)
                         .where(
                             SessionAttendance.session_id == session.id,
                             SessionAttendance.attended == True,  # noqa: E712
-                            User.recap_email_opt_in == True,  # noqa: E712
                             User.email.isnot(None),
                         )
                     )
+                    attendees = {row.User.id: row.User for row in att_result}
+                    from app.services import notification_settings_service
+
+                    wants = await notification_settings_service.enabled_user_ids(
+                        db, attendees.keys(), "sessions", "email"
+                    )
+                    wants = await notification_settings_service.filter_unmuted(
+                        db, wants, session.campaign_id
+                    )
                     recipients = [
-                        (row.User.email, row.User.effective_display_name)
-                        for row in att_result
+                        (user.email, user.effective_display_name)
+                        for uid, user in attendees.items()
+                        if uid in wants
                     ]
                     return {
                         "session_title": session.title or "Untitled Session",
@@ -3551,6 +3572,40 @@ def process_audio(
                 # ─────────────────────────────────────────────────────────────
 
                 await db.commit()
+
+                # The two in-app rows this moment produces (#655), written
+                # after the commit that made them true. Different audiences and
+                # different jobs: the GMs have a transcript to sign off, and
+                # everyone has a recap to read. Best-effort — the transcript is
+                # saved, and no notification is worth failing the task that
+                # saved it.
+                try:
+                    from app.models.notification import NotificationKind
+                    from app.services import notification_service
+
+                    await notification_service.notify_campaign(
+                        db,
+                        kind=NotificationKind.transcript_ready,
+                        campaign_id=session.campaign_id,
+                        subject_type="session",
+                        subject_id=session.id,
+                        gm_only=True,
+                    )
+                    await notification_service.notify_campaign(
+                        db,
+                        kind=NotificationKind.summary_ready,
+                        campaign_id=session.campaign_id,
+                        subject_type="session",
+                        subject_id=session.id,
+                    )
+                    await db.commit()
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "process_audio: could not record notifications for "
+                        "session=%s: %s",
+                        session_id_str,
+                        exc,
+                    )
 
                 # Single fan-out point for "summary is now available": recap
                 # email, storyline chapter, journal entry, and title

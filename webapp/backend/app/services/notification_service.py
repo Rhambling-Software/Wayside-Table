@@ -1,0 +1,616 @@
+"""Writing notifications, and building their sentences at read time (#655).
+
+Two halves that never meet in the database.
+
+``notify`` writes rows: recipient, kind, and a *reference* to the subject. It
+knows nothing about wording. ``render`` turns a row into one sentence for one
+reader, at the moment they read it, using that reader's permissions as they are
+*now*. That split is the whole design, and it is what lets a notification about
+a session in a campaign somebody has since left read "No longer available"
+instead of leaking a title. A rendered string in the table would freeze both the
+wording and the permission check; the permission check is the half that must not
+freeze.
+
+**The audience.** Recipients for a campaign event are that campaign's members,
+and for a GM-only kind its members with the ``gm`` role. Owning a campaign is
+not a role and grants no content access (#644), so an owner who plays gets
+exactly what a player gets. ``campaign_members`` is the only place that rule is
+written down, and ``test_notifications_audience`` is the proof that nothing
+reaches anyone outside it.
+
+**Never at the cost of the event.** A notification is a side effect of
+something that already happened. ``notify`` therefore does its inserts inside a
+SAVEPOINT: if anything goes wrong the savepoint rolls back, the caller's
+transaction is untouched, and the vote still opened. It is logged, not raised.
+
+**Delivery is somebody else's job.** ``notify`` queues
+``app.tasks.notifications.deliver_notification`` per row and stops caring.
+Nothing here sends an email.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_ownership_offer import CampaignOwnershipOffer
+from app.models.lore_entry import LoreEntry
+from app.models.notification import Notification, NotificationKind
+from app.models.session import Session
+from app.models.timeslot import TimeSlot
+from app.models.user import User
+from app.models.vote import Vote
+
+logger = logging.getLogger(__name__)
+
+#: Kinds only a GM may see. Not the same list as the ``gm_tasks`` *category*:
+#: an ownership offer is addressed to one person who may well be a player, and
+#: the category is a settings row, not an audience rule.
+GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
+    {
+        NotificationKind.transcript_ready,
+        NotificationKind.wiki_suggestions,
+        NotificationKind.member_joined,
+    }
+)
+
+
+@dataclass(frozen=True)
+class RenderedNotification:
+    """One notification as one reader sees it right now."""
+
+    id: uuid.UUID
+    kind: str
+    what: str
+    meta: str | None
+    href: str | None
+    unread: bool
+    unavailable: bool
+    created_at: datetime
+    campaign_id: uuid.UUID | None
+
+
+# ── The audience ──────────────────────────────────────────────────────────────
+
+
+async def campaign_members(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    *,
+    gm_only: bool = False,
+    exclude: Iterable[uuid.UUID] = (),
+) -> list[uuid.UUID]:
+    """Who may hear about something that happened in this campaign.
+
+    The only definition of a campaign notification's audience. ``gm_only``
+    narrows it to members holding the ``gm`` role — deliberately by role and
+    not by ownership, because an owner who plays sees what players see (#644).
+    """
+    query = select(CampaignMember.user_id).where(
+        CampaignMember.campaign_id == campaign_id
+    )
+    if gm_only:
+        query = query.where(CampaignMember.role == MemberRole.gm)
+    rows = await db.execute(query)
+    skip = set(exclude)
+    return [uid for uid in rows.scalars().all() if uid not in skip]
+
+
+async def members_yet_to_vote(
+    db: AsyncSession, session_id: uuid.UUID, campaign_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Members of the campaign with no vote on any of this session's slots."""
+    voted = await db.execute(
+        select(Vote.user_id)
+        .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
+        .where(TimeSlot.session_id == session_id)
+    )
+    return await campaign_members(db, campaign_id, exclude=set(voted.scalars().all()))
+
+
+# ── Writing ───────────────────────────────────────────────────────────────────
+
+
+async def notify(
+    db: AsyncSession,
+    *,
+    kind: NotificationKind | str,
+    subject_type: str,
+    subject_id: uuid.UUID,
+    recipients: Iterable[User | uuid.UUID],
+    campaign_id: uuid.UUID | None = None,
+    actor_id: uuid.UUID | None = None,
+) -> list[Notification]:
+    """Write one row per recipient and queue their external delivery.
+
+    The actor is dropped: nobody is told about their own action. Duplicate
+    recipients collapse, so one call is at most one row per person per
+    (kind, subject) however the caller assembled the list — a second, genuinely
+    separate event (a session rescheduled twice) is a second call and rightly a
+    second row.
+
+    Best-effort by construction: the inserts run in a SAVEPOINT, so a failure
+    here can never roll back the event that caused it. Returns the rows it
+    wrote, or ``[]`` if it wrote none.
+
+    The caller commits. Delivery is queued immediately, and
+    ``deliver_notification`` retries a row it cannot find yet — see that task
+    for why that is the right way round.
+    """
+    kind_value = NotificationKind(kind).value
+    wanted: list[uuid.UUID] = []
+    seen: set[uuid.UUID] = set()
+    for recipient in recipients:
+        rid = recipient.id if isinstance(recipient, User) else recipient
+        if rid is None or rid == actor_id or rid in seen:
+            continue
+        seen.add(rid)
+        wanted.append(rid)
+    if not wanted:
+        return []
+
+    rows = [
+        Notification(
+            user_id=rid,
+            campaign_id=campaign_id,
+            kind=kind_value,
+            subject_type=subject_type,
+            subject_id=subject_id,
+        )
+        for rid in wanted
+    ]
+    try:
+        async with db.begin_nested():
+            db.add_all(rows)
+            await db.flush()
+    except Exception:
+        logger.exception(
+            "Could not record %s notifications for subject %s", kind_value, subject_id
+        )
+        return []
+
+    for row in rows:
+        _queue_delivery(row.id)
+    return rows
+
+
+async def notify_campaign(
+    db: AsyncSession,
+    *,
+    kind: NotificationKind | str,
+    campaign_id: uuid.UUID,
+    subject_type: str,
+    subject_id: uuid.UUID,
+    gm_only: bool = False,
+    actor_id: uuid.UUID | None = None,
+    exclude: Iterable[uuid.UUID] = (),
+    recipients: Iterable[User | uuid.UUID] | None = None,
+) -> list[Notification]:
+    """``notify`` with the campaign's own audience worked out for you.
+
+    Pass ``recipients`` only for an audience narrower than "the members" that
+    the caller has already computed (who has not voted yet, the one person an
+    offer is addressed to).
+    """
+    if recipients is None:
+        recipients = await campaign_members(
+            db, campaign_id, gm_only=gm_only, exclude=exclude
+        )
+    return await notify(
+        db,
+        kind=kind,
+        subject_type=subject_type,
+        subject_id=subject_id,
+        recipients=recipients,
+        campaign_id=campaign_id,
+        actor_id=actor_id,
+    )
+
+
+async def notify_member_joined(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> list[Notification]:
+    """Tell the GMs somebody became a member. Three doors, one notification.
+
+    People arrive by redeeming an invite, by having a join request approved, or
+    by a GM adding them from the member search, and all three end in the same
+    ``CampaignMember`` row. Call this straight after that row is flushed, so
+    the arrival is already part of the audience it is announced to.
+
+    ``actor_id`` is whoever caused it — the joiner themselves, or the GM who
+    approved or added them. They are dropped from the recipients, which is what
+    stops anyone being told about their own click.
+    """
+    return await notify_campaign(
+        db,
+        kind=NotificationKind.member_joined,
+        campaign_id=campaign_id,
+        subject_type="membership",
+        subject_id=user_id,
+        gm_only=True,
+        actor_id=actor_id or user_id,
+    )
+
+
+def _queue_delivery(notification_id: uuid.UUID) -> None:
+    """Hand one row to the delivery task, logging a broker refusal rather than
+    raising it — the in-app row is already written and is the part that matters."""
+    try:
+        from app.tasks.notifications import deliver_notification
+
+        deliver_notification.delay(str(notification_id))
+    except Exception as exc:  # pragma: no cover — broker failure
+        logger.warning(
+            "Could not queue delivery for notification %s: %s", notification_id, exc
+        )
+
+
+# ── Reading ───────────────────────────────────────────────────────────────────
+
+
+def _zone(tz_name: str | None) -> ZoneInfo:
+    """The reader's zone, falling back to UTC for a missing or invalid name."""
+    try:
+        return ZoneInfo(tz_name or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def _ago(moment: datetime, now: datetime) -> str:
+    """ "2 hours ago", in the fewest words that are still true."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    seconds = (now - moment).total_seconds()
+    if seconds < 60:
+        return "just now"
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return f"{minutes} minute{'s' if minutes != 1 else ''} ago"
+    hours = minutes // 60
+    if hours < 24:
+        return f"{hours} hour{'s' if hours != 1 else ''} ago"
+    days = hours // 24
+    if days < 30:
+        return f"{days} day{'s' if days != 1 else ''} ago"
+    months = days // 30
+    if months < 12:
+        return f"{months} month{'s' if months != 1 else ''} ago"
+    years = days // 365
+    return f"{years} year{'s' if years != 1 else ''} ago"
+
+
+_MONTHS = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+)
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _day(moment: datetime, zone: ZoneInfo) -> str:
+    """ "Mon 22 Sep" in the reader's own time.
+
+    Built by hand rather than with ``strftime``: ``%-d`` is a GNU extension and
+    ``%b``/``%a`` follow the process locale, and a notification's wording should
+    not depend on either.
+    """
+    local = moment.astimezone(zone)
+    return f"{_DAYS[local.weekday()]} {local.day} {_MONTHS[local.month - 1]}"
+
+
+def _clock(moment: datetime, zone: ZoneInfo) -> str:
+    """ "8:00 PM" in the reader's own time."""
+    local = moment.astimezone(zone)
+    hour = local.hour % 12 or 12
+    meridiem = "AM" if local.hour < 12 else "PM"
+    return f"{hour}:{local.minute:02d} {meridiem}"
+
+
+def _title(session_title: str | None) -> str:
+    return session_title or "Untitled session"
+
+
+@dataclass
+class _Context:
+    """Everything ``render`` needs, fetched once for a whole page of rows."""
+
+    reader: User
+    now: datetime
+    zone: ZoneInfo
+    roles: dict[uuid.UUID, MemberRole]
+    campaigns: dict[uuid.UUID, Campaign]
+    sessions: dict[uuid.UUID, Session]
+    slot_counts: dict[uuid.UUID, int]
+    proposal_counts: dict[uuid.UUID, int]
+    people: dict[uuid.UUID, str]
+    offers: dict[uuid.UUID, CampaignOwnershipOffer]
+
+
+async def _build_context(
+    db: AsyncSession, notifications: Sequence[Notification], reader: User
+) -> _Context:
+    campaign_ids = {n.campaign_id for n in notifications if n.campaign_id}
+    session_ids = {n.subject_id for n in notifications if n.subject_type == "session"}
+    offer_ids = {
+        n.subject_id for n in notifications if n.subject_type == "ownership_offer"
+    }
+    person_ids = {n.subject_id for n in notifications if n.subject_type == "membership"}
+
+    roles: dict[uuid.UUID, MemberRole] = {}
+    campaigns: dict[uuid.UUID, Campaign] = {}
+    if campaign_ids:
+        rows = await db.execute(
+            select(CampaignMember.campaign_id, CampaignMember.role).where(
+                CampaignMember.user_id == reader.id,
+                CampaignMember.campaign_id.in_(campaign_ids),
+            )
+        )
+        roles = {r.campaign_id: r.role for r in rows}
+        found = await db.execute(select(Campaign).where(Campaign.id.in_(campaign_ids)))
+        campaigns = {c.id: c for c in found.scalars().all()}
+
+    sessions: dict[uuid.UUID, Session] = {}
+    slot_counts: dict[uuid.UUID, int] = {}
+    proposal_counts: dict[uuid.UUID, int] = {}
+    if session_ids:
+        found_sessions = await db.execute(
+            select(Session).where(Session.id.in_(session_ids))
+        )
+        sessions = {s.id: s for s in found_sessions.scalars().all()}
+        slot_rows = await db.execute(
+            select(TimeSlot.session_id, func.count())
+            .where(TimeSlot.session_id.in_(session_ids))
+            .group_by(TimeSlot.session_id)
+        )
+        slot_counts = {sid: count for sid, count in slot_rows}
+        proposal_rows = await db.execute(
+            select(LoreEntry.linked_session_id, func.count())
+            .where(
+                LoreEntry.linked_session_id.in_(session_ids),
+                LoreEntry.proposed_by_bot.is_(True),
+                LoreEntry.deleted_at.is_(None),
+            )
+            .group_by(LoreEntry.linked_session_id)
+        )
+        proposal_counts = {sid: count for sid, count in proposal_rows}
+
+    offers: dict[uuid.UUID, CampaignOwnershipOffer] = {}
+    if offer_ids:
+        found_offers = await db.execute(
+            select(CampaignOwnershipOffer).where(
+                CampaignOwnershipOffer.id.in_(offer_ids)
+            )
+        )
+        offers = {o.id: o for o in found_offers.scalars().all()}
+        person_ids |= {o.from_user_id for o in offers.values()}
+        person_ids |= {o.to_user_id for o in offers.values()}
+
+    people: dict[uuid.UUID, str] = {}
+    if person_ids:
+        found_people = await db.execute(select(User).where(User.id.in_(person_ids)))
+        people = {u.id: u.effective_display_name for u in found_people.scalars().all()}
+
+    return _Context(
+        reader=reader,
+        now=datetime.now(timezone.utc),
+        zone=_zone(reader.timezone),
+        roles=roles,
+        campaigns=campaigns,
+        sessions=sessions,
+        slot_counts=slot_counts,
+        proposal_counts=proposal_counts,
+        people=people,
+        offers=offers,
+    )
+
+
+def _still_visible(notification: Notification, ctx: _Context) -> bool:
+    """Whether *reader* may still see what this notification is about.
+
+    Four questions, all asked of the world as it is now: does the campaign
+    still exist, is the reader still in it, do they still hold the role the
+    kind requires, and is the subject still there.
+    """
+    kind = NotificationKind(notification.kind)
+    if notification.campaign_id is not None:
+        campaign = ctx.campaigns.get(notification.campaign_id)
+        if campaign is None or campaign.deleted_at is not None:
+            return False
+        role = ctx.roles.get(notification.campaign_id)
+        if role is None:
+            return False
+        if kind in GM_ONLY_KINDS and role != MemberRole.gm:
+            return False
+
+    if notification.subject_type == "session":
+        session = ctx.sessions.get(notification.subject_id)
+        if session is None:
+            return False
+        if (
+            notification.campaign_id is not None
+            and session.campaign_id != notification.campaign_id
+        ):
+            return False
+    elif notification.subject_type == "ownership_offer":
+        if notification.subject_id not in ctx.offers:
+            return False
+    elif notification.subject_type == "membership":
+        if notification.subject_id not in ctx.people:
+            return False
+    elif notification.subject_type == "campaign":
+        if notification.subject_id not in ctx.campaigns:
+            return False
+    return True
+
+
+def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | None]:
+    """The one sentence for this kind, and the app route it points at.
+
+    Fact first, short, ordinary words, no exclamation marks (D66). The reader's
+    own timezone decides what "Mon 22 Sep" means.
+    """
+    kind = NotificationKind(notification.kind)
+    session = ctx.sessions.get(notification.subject_id)
+    title = _title(session.title if session else None)
+    session_href = f"/sessions/{notification.subject_id}"
+    campaign_href = f"/campaigns/{notification.campaign_id}"
+
+    if kind is NotificationKind.session_scheduled:
+        return f"A new session: {title}", session_href
+
+    if kind is NotificationKind.session_confirmed:
+        when = session.confirmed_time if session else None
+        if when is None:
+            return f"{title} is on", session_href
+        return (
+            f"{title} is on: {_day(when, ctx.zone)}, {_clock(when, ctx.zone)}",
+            session_href,
+        )
+
+    if kind is NotificationKind.session_cancelled:
+        return f"{title} is cancelled", session_href
+
+    if kind is NotificationKind.vote_opened:
+        options = ctx.slot_counts.get(notification.subject_id, 0)
+        noun = "option" if options == 1 else "options"
+        return (
+            f"A time vote opened for {title} — {options} {noun}",
+            f"{session_href}#vote",
+        )
+
+    if kind is NotificationKind.rsvp_requested:
+        when = session.confirmed_time if session else None
+        if when is None:
+            return f"Are you in? {title}", f"{session_href}#rsvp"
+        return (
+            f"Are you in? {title}, {_day(when, ctx.zone)}",
+            f"{session_href}#rsvp",
+        )
+
+    if kind is NotificationKind.transcript_ready:
+        return f"A transcript to review · {title}", session_href
+
+    if kind is NotificationKind.summary_ready:
+        return f"{title}'s recap is ready", session_href
+
+    if kind is NotificationKind.wiki_suggestions:
+        count = ctx.proposal_counts.get(notification.subject_id, 0)
+        if count == 1:
+            what = f"1 wiki suggestion is waiting from {title}"
+        else:
+            what = f"{count} wiki suggestions are waiting from {title}"
+        return what, f"{campaign_href}/wiki/proposals"
+
+    if kind is NotificationKind.member_joined:
+        campaign = ctx.campaigns.get(notification.campaign_id)
+        who = ctx.people.get(notification.subject_id, "Someone")
+        where = campaign.name if campaign else "this campaign"
+        return f"{who} joined {where}", campaign_href
+
+    if kind is NotificationKind.ownership_offer:
+        offer = ctx.offers.get(notification.subject_id)
+        who = ctx.people.get(offer.from_user_id, "Someone") if offer else "Someone"
+        return f"{who} has offered you this campaign", campaign_href
+
+    if kind is NotificationKind.ownership_answered:
+        offer = ctx.offers.get(notification.subject_id)
+        who = ctx.people.get(offer.to_user_id, "Someone") if offer else "Someone"
+        outcome = offer.outcome if offer else None
+        if outcome == "accepted":
+            return f"{who} accepted this campaign", campaign_href
+        if outcome == "declined":
+            return f"{who} turned down this campaign", campaign_href
+        if outcome == "expired":
+            return f"The offer to {who} expired", campaign_href
+        return f"The offer to {who} was withdrawn", campaign_href
+
+    if kind is NotificationKind.calendar_invite:
+        return f"A calendar invite for {title}", session_href
+
+    # Unreachable while every kind is handled; a new kind lands here loudly
+    # rather than silently rendering nothing.
+    raise KeyError(f"No sentence is defined for notification kind {kind.value!r}")
+
+
+async def render_many(
+    db: AsyncSession, notifications: Sequence[Notification], reader: User
+) -> list[RenderedNotification]:
+    """Render a page of notifications in a fixed number of queries.
+
+    The bell asks for twenty at a time; rendering them one at a time would be
+    forty round trips for one panel. Everything the sentences need is loaded
+    up front by subject type instead.
+    """
+    if not notifications:
+        return []
+    ctx = await _build_context(db, notifications, reader)
+    rendered: list[RenderedNotification] = []
+    for notification in notifications:
+        campaign = (
+            ctx.campaigns.get(notification.campaign_id)
+            if notification.campaign_id
+            else None
+        )
+        campaign_name = (
+            campaign.name if campaign and campaign.deleted_at is None else None
+        )
+        if not _still_visible(notification, ctx):
+            rendered.append(
+                RenderedNotification(
+                    id=notification.id,
+                    kind=notification.kind,
+                    what="No longer available",
+                    meta=campaign_name,
+                    href=None,
+                    unread=notification.read_at is None,
+                    unavailable=True,
+                    created_at=notification.created_at,
+                    campaign_id=notification.campaign_id,
+                )
+            )
+            continue
+        what, href = _sentence(notification, ctx)
+        when = _ago(notification.created_at, ctx.now)
+        meta = f"{campaign_name} · {when}" if campaign_name else when
+        rendered.append(
+            RenderedNotification(
+                id=notification.id,
+                kind=notification.kind,
+                what=what,
+                meta=meta,
+                href=href,
+                unread=notification.read_at is None,
+                unavailable=False,
+                created_at=notification.created_at,
+                campaign_id=notification.campaign_id,
+            )
+        )
+    return rendered
+
+
+async def render(
+    db: AsyncSession, notification: Notification, reader: User
+) -> RenderedNotification:
+    """One notification, as *reader* sees it now. See ``render_many``."""
+    return (await render_many(db, [notification], reader))[0]

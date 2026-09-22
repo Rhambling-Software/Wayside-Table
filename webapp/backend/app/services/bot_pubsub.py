@@ -250,6 +250,43 @@ async def get_cached_recording_status(guild_id: str) -> dict | None:
         return None
 
 
+async def get_cached_recording_status_with_age(
+    guild_id: str,
+) -> tuple[dict | None, float | None]:
+    """The cached status and how many seconds ago the bot wrote it.
+
+    The bot's payload carries no timestamp, and adding one would be a contract
+    change on both sides for something Redis already knows: the key is written
+    with a fixed TTL, so what is left of that TTL *is* its age. One extra
+    round trip, pipelined with the read.
+
+    Age is ``None`` when there is nothing cached, and is clamped at zero — a
+    key whose TTL was somehow raised should read as "just now" rather than
+    negative.
+    """
+    client = redis_pool.client()
+    key = recording_status_key(guild_id)
+    pipe = client.pipeline()
+    pipe.get(key)
+    pipe.pttl(key)
+    raw, pttl = await pipe.execute()
+    if not raw:
+        return None, None
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning(
+            "Ignoring malformed cached recording status for guild %s.", guild_id
+        )
+        return None, None
+    if not isinstance(pttl, int) or pttl < 0:
+        # No TTL on the key (or Redis could not say): treat it as just written
+        # rather than inventing an age the caller would act on.
+        return payload, 0.0
+    age = RECORDING_STATUS_TTL_SECONDS - (pttl / 1000.0)
+    return payload, max(0.0, age)
+
+
 async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
     """Yield live recording-status payloads published for a guild."""
     redis_client = redis_pool.client()

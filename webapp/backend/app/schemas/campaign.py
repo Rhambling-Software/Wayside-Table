@@ -543,3 +543,37 @@ class SessionCharacterOverrideUpdate(BaseModel):
     """
 
     character_id: uuid.UUID | None = None
+
+
+# ── What is live in a campaign (SH-6) ──────────────────────────────────────────
+
+
+class CampaignLiveSession(BaseModel):
+    """The session being played right now, if one is."""
+
+    id: uuid.UUID
+    # Always null today. Quest Board has no per-campaign session numbering —
+    # nothing in the schema, the API or the frontend numbers a session — and an
+    # ordinal computed here (the nth by date) would be a second identity that
+    # changed whenever a session was cancelled. The field is in the shape so
+    # that adding real numbering later is additive.
+    number: int | None = None
+    title: str | None = None
+    status: str
+    started_at: datetime | None = None
+
+
+class CampaignLiveRecording(BaseModel):
+    """Whether the bot is recording, as far as the backend has heard."""
+
+    state: Literal["recording", "stale", "none"] = "none"
+    # When the recording started, and when the bot last said anything.
+    since: datetime | None = None
+    last_heard_at: datetime | None = None
+
+
+class CampaignLiveResponse(BaseModel):
+    """``GET /api/campaigns/{id}/live``. Always both keys; both may be empty."""
+
+    session: CampaignLiveSession | None = None
+    recording: CampaignLiveRecording = Field(default_factory=CampaignLiveRecording)

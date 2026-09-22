@@ -139,6 +139,43 @@ class EmailNotificationBackend:
 
         self._deliver(cfg, to_address, msg, context="Calendar invite")
 
+    def send_notification(
+        self,
+        *,
+        to_address: str,
+        subject: str,
+        line: str,
+        url: str,
+    ) -> None:
+        """Email one notification: a short line and a link, never the content.
+
+        Deliberately the thinnest message this codebase sends (#655). A
+        notification email exists to get somebody back to the app; putting the
+        summary, the transcript excerpt or the wiki suggestion in it would put
+        campaign content into a mailbox nobody chose as a place to keep it, and
+        into whatever backups and search indexes that mailbox has. The line is
+        the same sentence the bell shows, which is already written to be
+        readable without its subject.
+
+        No-ops silently when SMTP is unconfigured, like every other send_*.
+        """
+        cfg = self._load_config()
+        if cfg is None:
+            return
+        line_safe = html.escape(line)
+        url_safe = html.escape(url, quote=True)
+        body = (
+            f"<p>{line_safe}</p>"
+            f"<p><a href='{url_safe}'>Open it in Quest Board</a></p>"
+            f"<hr><p style='color:#888;font-size:12px;'>"
+            f"Sent by Quest Board. Change what you are emailed about in "
+            f"Settings → Notifications.</p>"
+        )
+        # Header-injection guard: a CR/LF in a campaign or session title would
+        # split the headers.
+        safe_subject = subject.replace("\r", " ").replace("\n", " ")
+        self._send(cfg, safe_subject, body, to_override=to_address)
+
     def send_test(self, *, to_address: str) -> None:
         """Send a test email to verify SMTP config (called from admin panel)."""
         cfg = self._load_config()

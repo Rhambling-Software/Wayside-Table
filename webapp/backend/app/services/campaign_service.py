@@ -481,8 +481,14 @@ async def add_member(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> None:
-    """Add a user to a campaign as a player (GM-initiated).  Raises ValueError for invalid states."""
+    """Add a user to a campaign as a player (GM-initiated).  Raises ValueError for invalid states.
+
+    ``actor_id`` is whoever did the adding; it only keeps them out of the
+    "someone joined" notification their own click produced (#655).
+    """
     existing = await db.execute(
         select(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -504,6 +510,12 @@ async def add_member(
     from app.services import invite_service
 
     await invite_service.clear_join_request(db, campaign_id, user_id)
+    await db.flush()
+    from app.services import notification_service
+
+    await notification_service.notify_member_joined(
+        db, campaign_id, user_id, actor_id=actor_id
+    )
     await db.commit()
 
 

@@ -1,0 +1,237 @@
+"""ORM models for in-app notifications and their delivery settings (#655).
+
+Four tables, one idea: **the row is the record, the sentence is not.**
+
+A ``Notification`` stores who it is for, what kind of thing happened, and a
+*reference* to the subject — never rendered text. The sentence a person reads
+is built at read time by ``notification_service.render`` with that reader's
+current permissions, so a notification about a session the reader has since
+lost access to says "No longer available" instead of leaking the title it had
+when the event fired. Storing the sentence would freeze both the wording and
+the permission check at write time, and the permission check is the part that
+must not be frozen.
+
+``NotificationSetting`` is the per-user grid: one row per
+(category, channel) the user has decided about. **An absent row is not
+"unset" but "the default"**, and the default is off — except for
+``(sessions, email)``, whose default is the user's older
+``users.recap_email_opt_in`` column. That fallback is what carries today's
+recap-email subscribers into the new grid without a second source of truth:
+migration ``f5a6b7c8d9eb`` writes an explicit row for everyone who had opted in,
+and ``notification_settings_service`` falls back to the column anyway, so a
+database built by ``create_all`` (the test harness) behaves the same as a
+migrated one.
+
+``CampaignMute`` is "this campaign, quietly": rows are still written (the
+history is the truth and a muted campaign's page still shows what happened),
+but nothing leaves the instance for it and its unread rows do not raise the
+bell's badge. Muting is not unsubscribing.
+
+``NotificationDelivery`` is the idempotency guard for the external channels: a
+Celery retry that has already sent an email finds its row and stops. One row
+per (notification, channel).
+
+TEXT + CHECK rather than PG enums for ``kind``, ``category`` and ``channel``,
+per the house rule — see :mod:`app.models.content_pack`. Adding a kind is a
+migration that widens the CHECK (#654's discussion kinds will be exactly that),
+never a free-text column.
+"""
+
+from __future__ import annotations
+
+import enum
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+from app.models.content_pack import _in_list, utcnow
+
+
+class NotificationKind(str, enum.Enum):
+    """What happened. One kind per sentence ``render()`` knows how to build."""
+
+    session_scheduled = "session_scheduled"
+    session_confirmed = "session_confirmed"
+    session_cancelled = "session_cancelled"
+    vote_opened = "vote_opened"
+    rsvp_requested = "rsvp_requested"
+    transcript_ready = "transcript_ready"
+    summary_ready = "summary_ready"
+    wiki_suggestions = "wiki_suggestions"
+    member_joined = "member_joined"
+    ownership_offer = "ownership_offer"
+    ownership_answered = "ownership_answered"
+    calendar_invite = "calendar_invite"
+
+
+class NotificationCategory(str, enum.Enum):
+    """The row of the settings grid a kind belongs to."""
+
+    sessions = "sessions"
+    discussions = "discussions"  # #654 fills this in; no kind maps here yet
+    wiki = "wiki"
+    gm_tasks = "gm_tasks"
+
+
+class NotificationChannel(str, enum.Enum):
+    """Where a notification can go *besides* the app itself.
+
+    In-app is deliberately not a channel: every notification writes its row,
+    and there is no setting that can turn that off. Only what leaves the
+    instance is configurable.
+    """
+
+    email = "email"
+    discord_dm = "discord_dm"
+
+
+#: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
+NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
+NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
+NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)
+
+#: What ``subject_id`` points at. Not a foreign key: one column referencing five
+#: tables cannot be one, and a dangling reference is a *wanted* outcome here —
+#: it is how ``render()`` learns the subject is gone and says so.
+SUBJECT_TYPES: tuple[str, ...] = (
+    "session",
+    "campaign",
+    "wiki_proposal_batch",
+    "ownership_offer",
+    "membership",
+)
+
+
+class Notification(Base):
+    """One thing that happened, addressed to one person."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            _in_list("kind", NOTIFICATION_KINDS), name="ck_notifications_kind"
+        ),
+        CheckConstraint(
+            _in_list("subject_type", SUBJECT_TYPES),
+            name="ck_notifications_subject_type",
+        ),
+        # The bell's only query: this user's rows, newest first. Both columns in
+        # one index is what keeps "unread count" and "the first page" off a sort
+        # of the whole table. Ascending rather than ``created_at DESC`` because
+        # a btree scans backwards just as cheaply, and keeping the DDL plain is
+        # what lets ``create_all`` (the test harness) and the migration agree.
+        Index("ix_notifications_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # NULL for an account-level event that belongs to no campaign. Every kind
+    # defined today has one; the column is nullable so the first account-level
+    # kind does not need a migration.
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_type: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class NotificationSetting(Base):
+    """One decision: this user, this category, this channel, on or off."""
+
+    __tablename__ = "notification_settings"
+    __table_args__ = (
+        CheckConstraint(
+            _in_list("category", NOTIFICATION_CATEGORIES),
+            name="ck_notification_settings_category",
+        ),
+        CheckConstraint(
+            _in_list("channel", NOTIFICATION_CHANNELS),
+            name="ck_notification_settings_channel",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    category: Mapped[str] = mapped_column(Text, primary_key=True)
+    channel: Mapped[str] = mapped_column(Text, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class CampaignMute(Base):
+    """This user hears nothing from this campaign, and it does not badge."""
+
+    __tablename__ = "campaign_mutes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    muted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class NotificationDelivery(Base):
+    """Proof that one notification already went out on one channel."""
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        CheckConstraint(
+            _in_list("channel", NOTIFICATION_CHANNELS),
+            name="ck_notification_deliveries_channel",
+        ),
+    )
+
+    notification_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("notifications.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    channel: Mapped[str] = mapped_column(Text, primary_key=True)
+    sent_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )

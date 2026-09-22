@@ -1,0 +1,82 @@
+"""Pydantic schemas for the bell and the notification settings page (#655)."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class NotificationItem(BaseModel):
+    """One notification, already rendered for the reader who asked.
+
+    ``what`` and ``meta`` are finished sentences rather than parts, because the
+    sentence depends on what the reader may see and only the server knows that
+    — the opposite of ``/api/me/attention``, which hands the client a subject
+    and lets the vocabulary module name the kind. A client that wants to
+    re-render the relative time in ``meta`` has ``created_at`` to do it from.
+
+    ``unavailable`` means the subject is gone or out of reach: ``what`` is then
+    "No longer available" and ``href`` is null.
+    """
+
+    id: uuid.UUID
+    kind: str
+    what: str
+    meta: str | None = None
+    href: str | None = None
+    unread: bool
+    unavailable: bool = False
+    created_at: datetime
+    campaign_id: uuid.UUID | None = None
+
+
+class NotificationPage(BaseModel):
+    """A page of the bell, newest first."""
+
+    items: list[NotificationItem] = Field(default_factory=list)
+    # The badge number, which is not ``len([i for i in items if i.unread])``:
+    # it counts every unread row this user has, and leaves out the ones in
+    # campaigns they have muted.
+    unread: int = 0
+    # Pass back as ``before`` for the next page. Null means this was the last.
+    next_before: datetime | None = None
+
+
+class UnreadCount(BaseModel):
+    """The cheap poll the shell makes while the tab is visible."""
+
+    unread: int = 0
+
+
+class MarkedResponse(BaseModel):
+    marked: int = 0
+
+
+class ChannelInfo(BaseModel):
+    """A channel, and whether this instance can actually use it."""
+
+    id: str
+    available: bool
+    # Why not, when it is not. A disabled toggle with no reason is a bug report.
+    why: str | None = None
+
+
+class MutedCampaign(BaseModel):
+    campaign_id: uuid.UUID
+    campaign_name: str
+
+
+class NotificationSettings(BaseModel):
+    """The whole settings page in one response."""
+
+    categories: list[str] = Field(default_factory=list)
+    channels: list[ChannelInfo] = Field(default_factory=list)
+    # category -> channel -> on/off, every cell filled in, defaults resolved.
+    grid: dict[str, dict[str, bool]] = Field(default_factory=dict)
+    mutes: list[MutedCampaign] = Field(default_factory=list)
+
+
+class NotificationSettingsUpdate(BaseModel):
+    """A partial grid: only the cells present are changed."""
+
+    grid: dict[str, dict[str, bool]] = Field(default_factory=dict)
