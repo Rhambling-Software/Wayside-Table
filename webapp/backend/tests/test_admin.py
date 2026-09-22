@@ -514,6 +514,219 @@ async def test_admin_set_backup_config_rejects_traversal(admin_client: AsyncClie
     assert "traversal" in resp.json()["detail"]
 
 
+# ── Backup read-back (#728, IS-252): pg_restore --list, never a restore ───────
+
+
+async def _make_backup_log(
+    db: AsyncSession,
+    *,
+    destination: str,
+    status=None,
+    size_bytes: int = 123,
+):
+    from app.models.backup_log import BackupLog, BackupStatus
+
+    log = BackupLog(
+        status=status or BackupStatus.success,
+        destination=destination,
+        size_bytes=size_bytes,
+    )
+    db.add(log)
+    await db.flush()
+    await db.refresh(log)
+    return log
+
+
+async def test_admin_backup_verify_requires_admin(gm_client: AsyncClient):
+    resp = await gm_client.post("/api/admin/backup/verify")
+    assert resp.status_code == 403
+
+
+async def test_admin_backup_verify_requires_auth(anon_client: AsyncClient):
+    resp = await anon_client.post("/api/admin/backup/verify")
+    assert resp.status_code == 401
+
+
+async def test_admin_backup_verify_no_backups_recorded(admin_client: AsyncClient):
+    resp = await admin_client.post("/api/admin/backup/verify")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is False
+    assert data["path"] is None
+    assert "No successful backup" in data["detail"]
+
+
+async def test_admin_backup_verify_missing_file(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The row exists but the archive it points to does not — reported, not raised."""
+    from app.services.backup_path_service import get_backup_root
+
+    missing_path = get_backup_root() / "unit-tests-verify" / "does-not-exist.dump"
+    await _make_backup_log(db, destination=str(missing_path))
+
+    resp = await admin_client.post("/api/admin/backup/verify")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is False
+    assert data["path"] is None
+    assert "No local copy" in data["detail"]
+
+
+async def test_admin_backup_verify_shipped_off_host_has_no_local_copy(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """When a remote is configured, `destination` holds the rclone spec, not a
+    filesystem path (#414) — this must be reported cleanly, not raised."""
+    await _make_backup_log(db, destination="s3-backups:my-bucket/questboard")
+
+    resp = await admin_client.post("/api/admin/backup/verify")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is False
+    assert data["path"] is None
+
+
+async def test_admin_backup_verify_pg_restore_not_installed(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    real_path = real_dir / "present.dump"
+    real_path.write_bytes(b"not-a-real-archive")
+    await _make_backup_log(db, destination=str(real_path))
+
+    with patch("shutil.which", return_value=None):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is False
+    assert data["path"] is None
+    assert data["size_bytes"] == len(b"not-a-real-archive")
+    assert "not installed" in data["detail"]
+
+
+async def test_admin_backup_verify_reports_truncated_archive(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    real_path = real_dir / "truncated.dump"
+    real_path.write_bytes(b"truncated-archive-bytes")
+    await _make_backup_log(db, destination=str(real_path))
+
+    class Result:
+        returncode = 1
+        stdout = b""
+        stderr = b"pg_restore: error: unexpected end of file"
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=Result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is False
+    assert data["path"] is None
+    assert "truncated" in data["detail"] or "corrupted" in data["detail"]
+    # Never the raw stderr, and never the real path, in the response.
+    assert "unexpected end of file" not in data["detail"]
+    assert str(real_path) not in (data["detail"] or "")
+
+
+async def test_admin_backup_verify_reports_unsupported_version(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    real_path = real_dir / "future-version.dump"
+    real_path.write_bytes(b"archive-from-a-newer-pg-dump")
+    await _make_backup_log(db, destination=str(real_path))
+
+    class Result:
+        returncode = 1
+        stdout = b""
+        stderr = b"pg_restore: error: unsupported version (1.16) in file header"
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=Result()),
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is False
+    assert "newer pg_dump" in data["detail"]
+
+
+async def test_admin_backup_verify_success(admin_client: AsyncClient, db: AsyncSession):
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    real_path = real_dir / "good.dump"
+    real_path.write_bytes(b"a-perfectly-good-archive")
+    log = await _make_backup_log(db, destination=str(real_path))
+
+    class Result:
+        returncode = 0
+        stdout = (
+            b";\n"
+            b"; Archive created at 2026-09-22 14:02:11 UTC\n"
+            b";     dbname: questboard\n"
+            b";\n"
+            b"111; 1259 24576 TABLE public campaigns postgres\n"
+            b"112; 1259 24577 TABLE public sessions postgres\n"
+        )
+        stderr = b""
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=Result()) as mock_run,
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+        # Explicit log_id also resolves to the same row (still patched: this
+        # only checks the lookup, not a second real pg_restore call).
+        resp2 = await admin_client.post(
+            "/api/admin/backup/verify", json={"log_id": str(log.id)}
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["path"] == str(real_path)
+    assert data["size_bytes"] == len(b"a-perfectly-good-archive")
+    assert data["entries"] == 2
+    assert data["detail"] is None
+
+    # No shell, and pg_restore --list against the exact archive path.
+    called_cmd = mock_run.call_args.args[0]
+    assert called_cmd == ["pg_restore", "--list", str(real_path)]
+    assert mock_run.call_args.kwargs.get("timeout")
+
+    assert resp2.json()["verified"] is True
+
+
+async def test_admin_backup_verify_unknown_log_id(admin_client: AsyncClient):
+    resp = await admin_client.post(
+        "/api/admin/backup/verify", json={"log_id": str(uuid.uuid4())}
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is False
+    assert "that id" in data["detail"]
+
+
 # ── Summarisation mode: the one-release rollback lever (#334) ────────────────
 
 
