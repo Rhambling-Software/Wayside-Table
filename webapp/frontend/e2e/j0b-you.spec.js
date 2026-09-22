@@ -120,12 +120,14 @@ test.describe("J0b you", () => {
     } else {
       await expect(alwaysOnce).toBeVisible();
     }
-    // The seeded instance has SMTP, so Email is a column; Dana's Discord is
-    // not linked through the bot in the seed, so Discord DM is not (D36).
+    // The seeded instance has SMTP, so Email is a column. Discord DM is not:
+    // nothing delivers one until lane 10 (#736), and D36 says a switch exists
+    // only when it can work, so the server lists the channel as unavailable
+    // with that reason whatever the person's link says.
     await expect(grid.getByRole("columnheader", { name: "Email" })).toBeVisible();
     await expect(grid.getByRole("columnheader", { name: "Discord DM" })).toHaveCount(0);
     await expect(
-      grid.getByText(/Discord DMs become a choice here once your Discord is linked/),
+      grid.getByText("Discord DMs arrive with a later release."),
     ).toBeVisible();
 
     await axe();
