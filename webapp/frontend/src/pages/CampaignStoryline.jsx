@@ -200,22 +200,28 @@ export default function CampaignStoryline() {
   const { id: campaignId } = useParams();
   const { gm } = useIsGm(campaignId);
 
-  const story = useAsync(
-    async () => {
-      try {
-        return await fetchStoryline(campaignId);
-      } catch (e) {
-        // A missing story is "No story yet", not a failure (WK-028).
-        if (e?.status === 404) return null;
-        throw e;
-      }
-    },
-    { immediate: true },
-  );
-
-  const timeline = useAsync(() => fetchTimeline(campaignId, { kinds: "session,milestone,wiki" }), {
-    immediate: true,
+  const story = useAsync(async () => {
+    try {
+      return await fetchStoryline(campaignId);
+    } catch (e) {
+      // A missing story is "No story yet", not a failure (WK-028).
+      if (e?.status === 404) return null;
+      throw e;
+    }
   });
+
+  const timeline = useAsync(() => fetchTimeline(campaignId, { kinds: "session,milestone,wiki" }));
+
+  /* Both halves are read on the campaign in the address, not once on mount:
+     the route keeps this component alive when the id under it changes, so an
+     `immediate` run would leave one campaign's story over another's. `run` is
+     stable and reads the latest function, so it picks up the new id. */
+  const { run: loadStory } = story;
+  const { run: loadTimeline } = timeline;
+  useEffect(() => {
+    loadStory();
+    loadTimeline();
+  }, [loadStory, loadTimeline, campaignId]);
 
   /* The campaign, for the voice the story is written in
      (`campaigns.narrative_style`). Its failure is silent: the voice is one

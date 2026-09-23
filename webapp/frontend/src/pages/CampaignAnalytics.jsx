@@ -257,19 +257,25 @@ export default function CampaignAnalytics() {
   const { gm } = useIsGm(campaignId);
   const [token, setToken] = useState(null);
 
-  const load = useAsync(
-    async () => {
-      const [campaign, analytics] = await Promise.all([
-        fetchCampaign(campaignId),
-        fetchCampaignAnalytics(campaignId),
-      ]);
-      // GM-only on the server: a player is told whether a link exists, never
-      // what it is (#671).
-      setToken(campaign?.analytics_share_token ?? null);
-      return analytics;
-    },
-    { immediate: true },
-  );
+  const load = useAsync(async () => {
+    const [campaign, analytics] = await Promise.all([
+      fetchCampaign(campaignId),
+      fetchCampaignAnalytics(campaignId),
+    ]);
+    // GM-only on the server: a player is told whether a link exists, never
+    // what it is (#671).
+    setToken(campaign?.analytics_share_token ?? null);
+    return analytics;
+  });
+
+  /* Read on the campaign in the address, not once on mount: the route keeps
+     this component alive when the id under it changes, so an `immediate` run
+     would leave one campaign's numbers over another's. `run` is stable and
+     reads the latest function, so it picks up the new id. */
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run, campaignId]);
 
   const a = load.status === "done" ? load.result : null;
   const members = Array.isArray(a?.members) ? a.members : [];

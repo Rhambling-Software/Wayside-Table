@@ -9,7 +9,8 @@
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import CampaignStoryline, { chapters, dateInstant, rowSub } from "./CampaignStoryline.jsx";
 import { campaignContents } from "../shell/useContents.js";
 import { routes } from "../App.jsx";
@@ -643,6 +644,21 @@ describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
 /* ── Where it is ──────────────────────────────────────────────────────────── */
 
 describe("Storyline · its address", () => {
+  it("reads the campaign in the address, not the one it was opened on", async () => {
+    const router = createMemoryRouter(
+      [{ path: "/campaigns/:id/storyline", element: <CampaignStoryline /> }],
+      { initialEntries: [`/campaigns/${CAMPAIGN}/storyline`] },
+    );
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(api.fetchStoryline).toHaveBeenCalledWith(CAMPAIGN));
+
+    await router.navigate("/campaigns/c2/storyline");
+    await waitFor(() => expect(api.fetchStoryline).toHaveBeenLastCalledWith("c2"));
+    expect(api.fetchTimeline).toHaveBeenLastCalledWith("c2", {
+      kinds: "session,milestone,wiki",
+    });
+  });
+
   const paths = (list, prefix = "") =>
     list.flatMap((r) => {
       const here = r.path ? `${prefix}/${r.path}`.replace(/\/+/g, "/") : prefix;
