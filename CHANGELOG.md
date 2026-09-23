@@ -775,6 +775,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[frontend] Settings → Discord no longer wipes what you typed when you test the
+  channel** (#729): a test re-read the campaign by going back through the page's
+  loading state, which took the form down and drew a fresh one from what was stored —
+  so a test of values not yet saved erased them, and its verdict never appeared. The
+  same thing made "Saved" vanish the moment it showed, on Discord and on Recording,
+  retention & AI. A section that changed the campaign now re-reads it quietly, keeping
+  the form on screen.
+- **[webapp] The sessions list says how many times a vote is choosing between**
+  (#729): it said "0 times" under every open vote, because the list's rows never
+  carried the count. `GET /api/campaigns/{id}/sessions` now returns
+  `time_slot_count`, counted for votes in one query; "1 time" is no longer "1 times".
 - **[frontend] Players can reach the quest log, the loot ledger and an ownership offer
   again** (#729): since lane 3 moved the old campaign page to `/campaigns/:id/manage`,
   its only door had become a row inside Settings, which is the GM's — so a player
