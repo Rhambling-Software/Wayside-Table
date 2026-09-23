@@ -1344,6 +1344,8 @@ function aboutDoc(o) {
         <div class="form__row"><label class="form__lab" for="sn">Its name</label><input class="field" id="sn" value="${fresh ? 'Quest Board' : 'Amberwake'}"><div class="form__hint">On the front door, in the browser tab, and at the foot of every email.</div></div>
         <div class="form__two"><div class="form__row"><label class="form__lab" for="sr">Run by</label><input class="field" id="sr" value="${fresh ? '' : 'Dana'}" placeholder="A name people can write to"></div>
           <div class="form__row"><label class="form__lab" for="sc">How to reach them</label><input class="field" id="sc" value="${fresh ? '' : 'dana@amberwake.example'}" placeholder="An email address, or a link"></div></div>
+        <div class="form__row"><label class="form__lab" for="sb">What it is for</label><input class="field" id="sb" value="${fresh ? '' : 'for a few groups of friends'}" placeholder="for a few groups of friends">
+          <div class="form__hint">Optional, and one line. It finishes the sentence on the front door: &ldquo;<b>${fresh ? 'Quest Board' : 'Amberwake'}</b> is run by ${fresh ? 'you' : 'Dana'}<span class="faint">, &hellip;</span>&rdquo;. Left empty, the sentence simply ends after who runs it (<code>IS-438</code>).</div></div>
         ${fresh ? `<p class="form__hint">${ic('warning')} <b>No contact yet.</b> The front door, the privacy page and Licences &amp; notices say so until there is one.</p>` : ''}
         ${tog('Show this server&rsquo;s numbers on the front door', 'Campaigns running, sessions played, and how long it has run. Never a campaign&rsquo;s name or a person&rsquo;s.', !o.numsOff)}
       </form></section>
