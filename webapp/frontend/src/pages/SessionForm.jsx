@@ -43,7 +43,7 @@
  *   as itself.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   Busy,
@@ -71,6 +71,17 @@ import { createSeries } from "../api/series.js";
 import { browserZone, zonedNaiveToUtcIso } from "../utils/datetime.js";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 import TitleIdeas from "../components/TitleIdeas.jsx";
+/* The same words the series says everywhere else it is read (CAMP-4). A rule
+   a GM writes here and a rule they read on the sessions list are one rule, so
+   "Every other Monday" has one spelling and one source. */
+import {
+  DURATIONS,
+  WEEKDAYS,
+  durationLabel,
+  lowerFirst,
+  ruleLine,
+  ruleZoneLabel,
+} from "../components/seriesText.js";
 import { SESSIONS } from "../vocabulary.js";
 import "./SessionForm.css";
 
@@ -95,33 +106,17 @@ const CADENCES = [
   { value: "monthly_by_weekday", label: "Every month, same weekday" },
 ];
 
-/** 0 = Monday, as the series API counts them. */
-const WEEKDAYS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
-
-const DURATIONS = [60, 90, 120, 150, 180, 210, 240, 300, 360];
-
-/** "3 hours", "2 hours 30 minutes", "45 minutes". */
-export function durationLabel(minutes) {
-  const n = Number(minutes);
-  if (!Number.isFinite(n) || n <= 0) return "";
-  const h = Math.floor(n / 60);
-  const m = n % 60;
-  const hours = h ? `${h} hour${h === 1 ? "" : "s"}` : "";
-  const mins = m ? `${m} minute${m === 1 ? "" : "s"}` : "";
-  return [hours, mins].filter(Boolean).join(" ");
-}
-
 /** The most sessions a vote may offer, and the fewest. The server says so too. */
 const MAX_TIMES = 5;
 const MIN_VOTE_TIMES = 2;
+
+/**
+ * `SE-019`. The same sentence a session says when it goes back to voting from
+ * its own page — the drawing puts the two side by side deliberately, because
+ * they are one rule said in two places. `pages/SessionDetail.jsx` writes it out
+ * rather than importing it; see the note there.
+ */
+export const TOO_FEW_TIMES = "Offer at least two times, or choose “I know the time”.";
 
 /**
  * Why a minute looks odd (`CA-215`).
@@ -145,6 +140,9 @@ export function offGridNote(value) {
 /** What a session is called when it has no title. There is no numbering (#760). */
 const titleOf = (session) => session?.title || null;
 
+/** No answer about who can make these times, and no times it was about. */
+const NO_CLASHES = { about: "", byIndex: {} };
+
 /* ── The times ────────────────────────────────────────────────────────────── */
 
 /**
@@ -158,10 +156,14 @@ const titleOf = (session) => session?.title || null;
 function TimeSlot({ index, total, value, label, clash, onChange, onRemove, hint }) {
   const note = hint ?? offGridNote(value);
   return (
-    <div className="slot">
-      <span className="slot__n" aria-hidden="true">
-        {total > 1 ? index + 1 : ""}
-      </span>
+    /* One time has no number: there is nothing to tell it apart from, and an
+       empty gutter left the row and its hint indented under nothing. */
+    <div className={total > 1 ? "slot" : "slot slot--one"}>
+      {total > 1 && (
+        <span className="slot__n" aria-hidden="true">
+          {index + 1}
+        </span>
+      )}
       <DateTime
         className="slot__dt"
         label={label}
@@ -192,10 +194,14 @@ export default function SessionForm({ editing = false }) {
   const reuseId = params.get("reuse");
 
   /* What the form holds. `times` are naive `YYYY-MM-DDTHH:MM` wall-clock
-     strings in the campaign's zone, never instants — see the file's note. */
+     strings in the campaign's zone, never instants — see the file's note.
+
+     `modePicked` is the GM's own answer and starts as "they have not said" —
+     not as "vote" — so that the campaign's own preference can be the default
+     without an effect writing it into state after the fact. */
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [mode, setMode] = useState("vote");
+  const [modePicked, setModePicked] = useState(null);
   const [times, setTimes] = useState(["", ""]);
   const [recurring, setRecurring] = useState(false);
   const [cadence, setCadence] = useState("biweekly");
@@ -207,7 +213,10 @@ export default function SessionForm({ editing = false }) {
   const [count, setCount] = useState("12");
   const [said, setSaid] = useState(null);
   const [touched, setTouched] = useState(false);
-  const [clashes, setClashes] = useState({});
+  /* Who cannot make which time, and the times that answer was about. Kept
+     together so a stale answer cannot be drawn against a time it was never
+     asked about — the moment the times change, the warnings go. */
+  const [clashes, setClashes] = useState(NO_CLASHES);
 
   /* What the form is editing, or the campaign it is making one in. */
   const session = useAsync(async (sessionId) => {
@@ -263,28 +272,40 @@ export default function SessionForm({ editing = false }) {
   const isGm = mine.status === "done" && mine.result?.my_role === "gm";
 
   /* The campaign's own preference for a new session, which the templates set
-     and nothing else reads yet (#727, `IS-223`). Applied once, and only to a
-     form that nobody has touched. */
+     and nothing else reads yet (#727, `IS-223`). Read rather than written:
+     what the control shows is the GM's answer if they have given one, and the
+     campaign's otherwise. An effect that copied it into state would have to
+     decide when it is too late to apply, and would be wrong about a campaign
+     that answered after the form had opened. */
   const preferred = campaign.result?.default_scheduling_mode;
-  useEffect(() => {
-    if (editing || touched || !preferred) return;
-    if (!MODES.some((m) => m.value === preferred)) return;
-    setMode(preferred);
-    setTimes(preferred === "vote" ? ["", ""] : [""]);
-  }, [editing, touched, preferred]);
+  const mode =
+    modePicked ?? (MODES.some((m) => m.value === preferred) ? preferred : "vote");
+
+  /* The rows the form actually has, which the mode decides: a vote is two to
+     five times, and the other two are one. Derived rather than reshaped on
+     every change of mode, so switching to "I know the time" and back does not
+     throw away a second time somebody had already chosen. */
+  const slots = useMemo(() => {
+    if (mode !== "vote") return [times[0] ?? ""];
+    return times.length >= MIN_VOTE_TIMES
+      ? times
+      : [...times, ...Array(MIN_VOTE_TIMES - times.length).fill("")];
+  }, [mode, times]);
 
   /* ── Conflict hints (`CA-133`) ─────────────────────────────────────────── */
   /* The warnings come from the standing availability people set on their
      profile; they are a nudge, not a block, so a failure to read them costs
      the nudge and never the form. */
-  const filled = times.filter(Boolean).join("|");
+  const filled = slots.filter(Boolean).join("|");
+  const asking = !editing && !recurring && campaignId && filled;
   useEffect(() => {
-    if (editing || recurring || !campaignId || !filled) {
-      setClashes({});
-      return undefined;
-    }
+    if (!asking) return undefined;
     const at = filled.split("|");
-    const indexes = times.map((t, i) => (t ? i : null)).filter((i) => i !== null);
+    /* Which row each answer belongs to: the request carries only the times
+       that have been filled in, and row 2 may be empty while row 3 is not. */
+    const indexes = filled
+      ? slots.map((t, i) => (t ? i : null)).filter((i) => i !== null)
+      : [];
     const controller = new AbortController();
     fetchCampaignAvailability(
       campaignId,
@@ -299,18 +320,19 @@ export default function SessionForm({ editing = false }) {
             .map((m) => m.display_name);
           if (who.length > 0) byIndex[slot] = who;
         });
-        setClashes(byIndex);
+        setClashes({ about: filled, byIndex });
       })
-      .catch(() => setClashes({}));
+      .catch(() => setClashes(NO_CLASHES));
     return () => controller.abort();
-    // `filled` is the times that matter; `times` itself changes identity on
+    // `filled` is the times that matter; `slots` itself changes identity on
     // every keystroke in a field this does not read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaignId, editing, recurring, filled, timezone]);
+  }, [asking, campaignId, filled, timezone]);
+  const shownClashes = clashes.about === filled ? clashes.byIndex : NO_CLASHES.byIndex;
 
   /* ── Writing ───────────────────────────────────────────────────────────── */
 
-  const startDate = (times[0] || "").slice(0, 10);
+  const startDate = (slots[0] || "").slice(0, 10);
   const autoWeekday = useMemo(() => {
     if (!startDate) return 0;
     const d = new Date(`${startDate}T12:00:00`);
@@ -337,7 +359,7 @@ export default function SessionForm({ editing = false }) {
         // A wall clock in the campaign's zone, straight from the picker and
         // deliberately not converted: a series that was stored as an instant
         // would drift an hour twice a year.
-        time_of_day: times[0].slice(11, 16),
+        time_of_day: slots[0].slice(11, 16),
         start_date: startDate,
         until_date: endMode === "until" ? untilDate || null : null,
         count: endMode === "count" ? Number(count) || null : null,
@@ -357,7 +379,7 @@ export default function SessionForm({ editing = false }) {
       title: title.trim() || null,
       description: description.trim() || null,
       scheduling_mode: mode,
-      proposed_times: times
+      proposed_times: slots
         .filter(Boolean)
         .map((t) => zonedNaiveToUtcIso(t, timezone)),
     });
@@ -370,15 +392,13 @@ export default function SessionForm({ editing = false }) {
   const check = () => {
     if (editing) return null;
     if (recurring) {
-      if (!startDate || times[0].length < 16) return "Choose a day and a time for the first one.";
+      if (!startDate || slots[0].length < 16) return "Choose a day and a time for the first one.";
       if (endMode === "until" && !untilDate) return "Choose the day it ends on.";
       if (endMode === "count" && !(Number(count) > 0)) return "Say how many sessions it runs for.";
       return null;
     }
-    const given = times.filter(Boolean).length;
-    if (mode === "vote" && given < MIN_VOTE_TIMES) {
-      return "Offer at least two times, or choose “I know the time”.";
-    }
+    const given = slots.filter(Boolean).length;
+    if (mode === "vote" && given < MIN_VOTE_TIMES) return TOO_FEW_TIMES;
     if (mode === "direct" && given < 1) return "Choose a time, or let the table vote on a few.";
     return null;
   };
@@ -400,7 +420,7 @@ export default function SessionForm({ editing = false }) {
     (editing
       ? title.trim() !== (session.result?.title ?? "") ||
         description.trim() !== (session.result?.description ?? "")
-      : touched && (title.trim() !== "" || description.trim() !== "" || times.some(Boolean)));
+      : touched && (title.trim() !== "" || description.trim() !== "" || slots.some(Boolean)));
   useLeaveGuard(dirty);
 
   const mark =
@@ -422,24 +442,23 @@ export default function SessionForm({ editing = false }) {
     },
   });
 
+  /* A row the mode added is not in `times` until something is written into
+     it, so writing into row 2 of a one-row list has to make room first. */
   const setTime = (i, v) =>
     setTimes((prev) => {
       const next = [...prev];
+      while (next.length <= i) next.push("");
       next[i] = v;
       return next;
     });
 
   const pickMode = (next) => {
     setTouched(true);
-    setMode(next);
+    setModePicked(next);
     /* The series belongs to "I know the time" and goes with it, in front of
        the GM — the whole block disappears with the mode they just changed.
        That is the difference from today's hidden flag. */
     if (next !== "direct") setRecurring(false);
-    setTimes((prev) => {
-      if (next === "vote") return prev.length >= MIN_VOTE_TIMES ? prev : [...prev, ""];
-      return [prev[0] ?? ""];
-    });
   };
 
   /* ── What is drawn ─────────────────────────────────────────────────────── */
@@ -494,7 +513,7 @@ export default function SessionForm({ editing = false }) {
         <Stop
           label={SESSIONS}
           voice="You have strayed from the path"
-          plain="Putting a session up is the GM's: it is how the table is told when to come."
+          plain="Putting a session up is the GM’s: it is how the table is told when to come."
           actions={
             <>
               <Button variant="primary" {...routed(`/campaigns/${campaignId}/sessions`)}>
@@ -512,10 +531,27 @@ export default function SessionForm({ editing = false }) {
 
   const series = recurring && mode === "direct";
   const back = editing ? `/sessions/${id}` : `/campaigns/${campaignId}/sessions`;
-  const cadenceWord = CADENCES.find((c) => c.value === cadence)?.label ?? "";
+  /* "Every other Monday" — the rule in the words it will be read in. */
+  const ruleWords = ruleLine({ cadence, weekday: seriesWeekday });
   const zone = timezone || browserZone();
+  /* `CA-137`: a recurrence rule is a wall clock in a named zone, so the
+     abbreviation is the campaign zone's *at the first occurrence* rather than
+     at "now" — the same anchor `seriesSummary` prints it against. */
+  const ruleZone =
+    ruleZoneLabel(
+      { start_date: startDate, time_of_day: (slots[0] || "").slice(11, 16) },
+      timezone,
+    ) || null;
 
-  const whenLabel = mode === "vote" ? "The times they choose between" : "When";
+  /* What the row of pickers is called, and it is the same string the picker
+     inside it is named by — the visible words and the words read out have to
+     be one string (WCAG 2.5.3). A series' one picker is its *first* evening
+     rather than its time, which is why it says so (`CA-139`). */
+  const whenLabel = series
+    ? "Starting"
+    : mode === "vote"
+      ? "The times they choose between"
+      : "When";
   const whenZone = timezone ? (
     <span className="faint qb-sform__zone"> · {timezone}, the campaign’s own clock</span>
   ) : (
@@ -538,7 +574,11 @@ export default function SessionForm({ editing = false }) {
   return (
     <Doc
       className="qb qb-sform"
-      label={editing ? SESSIONS : `${SESSIONS} · New`}
+      label={
+        editing
+          ? `${SESSIONS} · ${titleOf(session.result) ?? "this session"}`
+          : `${SESSIONS} · New`
+      }
       title={
         editing
           ? titleOf(session.result)
@@ -619,7 +659,7 @@ export default function SessionForm({ editing = false }) {
               <Toggle
                 className="qb-sform__series"
                 label="Make this a recurring series"
-                hint={`${cadenceWord} on a ${WEEKDAYS[seriesWeekday]}, until you stop it. Sessions appear on their own.`}
+                hint={`${ruleWords}, until you stop it. Sessions appear on their own.`}
                 checked={recurring}
                 onChange={mark(setRecurring)}
               />
@@ -666,35 +706,36 @@ export default function SessionForm({ editing = false }) {
                 {whenLabel}
                 {whenZone}
               </span>
+              {/* Add and Remove work on the rows *on screen*, not on what has
+                  been written into them: a vote's second row exists whether or
+                  not anybody has filled it in. */}
               <div className="slots">
-                {times.map((t, i) => (
+                {slots.map((t, i) => (
                   <TimeSlot
                     key={i}
                     index={i}
-                    total={times.length}
+                    total={slots.length}
                     value={t}
                     label={
-                      times.length > 1 ? `${whenLabel}, number ${i + 1}` : series ? "Starting" : whenLabel
+                      slots.length > 1 ? `${whenLabel}, number ${i + 1}` : whenLabel
                     }
-                    clash={clashes[i]}
+                    clash={shownClashes[i]}
                     onChange={mark((v) => setTime(i, v))}
-                    onRemove={mark(() =>
-                      setTimes((prev) => prev.filter((_, k) => k !== i)),
-                    )}
+                    onRemove={mark(() => setTimes(slots.filter((_, k) => k !== i)))}
                     hint={
                       series && !offGridNote(t)
-                        ? `The first one. The rest follow ${cadenceWord.toLowerCase()}, on a ${WEEKDAYS[seriesWeekday]}.`
+                        ? `The first one. The rest follow ${lowerFirst(ruleWords)}.`
                         : undefined
                     }
                   />
                 ))}
               </div>
-              {mode === "vote" && times.length < MAX_TIMES && (
+              {mode === "vote" && slots.length < MAX_TIMES && (
                 <Button
                   variant="ghost"
                   size="sm"
                   className="qb-sform__add"
-                  onClick={mark(() => setTimes((prev) => [...prev, ""]))}
+                  onClick={mark(() => setTimes([...slots, ""]))}
                 >
                   + Add another time (up to {MAX_TIMES})
                 </Button>
@@ -703,6 +744,21 @@ export default function SessionForm({ editing = false }) {
                 <p className="form__hint">
                   The warnings come from the standing availability people set on their profile.
                   They are a nudge, not a block.
+                </p>
+              )}
+              {/* `CA-137`. A single session is an instant, and its reader will
+                  be shown it on their own clock (D17). A *rule* is not: it is
+                  eight o'clock in the campaign's evening whatever the clocks
+                  do in March, and saying so here is the difference between a
+                  schedule and a timestamp. */}
+              {/* Only once there is an abbreviation to say, which is once a
+                  first evening has been chosen: the row above already names
+                  the zone, and repeating it two lines down is the same
+                  sentence twice. What this line adds is the *abbreviation* —
+                  CDT — and with it the promise that the rule keeps it. */}
+              {series && ruleZone && (
+                <p className="form__hint">
+                  In the campaign’s time, {ruleZone}, whatever the clocks do.
                 </p>
               )}
               {!timezone && (

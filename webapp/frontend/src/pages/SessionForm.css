@@ -71,7 +71,11 @@
 .slot__hint {
   flex-basis: 100%;
   margin: 0;
+  /* Under the picker, not under the number beside it. */
   padding-left: calc(1.5rem + var(--sp-3));
+}
+.slot--one .slot__hint {
+  padding-left: 0;
 }
 /* The picker keeps its accessible name — "The times they choose between,
    number 2" — and loses the visible one: the row above already says it once,

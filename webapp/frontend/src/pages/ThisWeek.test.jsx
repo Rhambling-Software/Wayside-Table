@@ -706,9 +706,11 @@ describe("This week · nothing scheduled", () => {
     expect(screen.getByRole("link", { name: "Get the invite link" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Connect Discord" })).toBeInTheDocument();
     // Two ways to the same place: the checklist item and the section below it.
+    // The form is a page of its own now (CAMP-3, `CA-123`), so both go to it
+    // rather than to a panel on the old campaign page.
     expect(screen.getAllByRole("link", { name: /New session/ })[0]).toHaveAttribute(
       "href",
-      "/campaigns/campaign-1/manage?open=session",
+      "/campaigns/campaign-1/sessions/new",
     );
     // It cannot promise a day, because nothing is scheduled.
     expect(screen.getByText(/Nothing is scheduled yet\./)).toBeInTheDocument();

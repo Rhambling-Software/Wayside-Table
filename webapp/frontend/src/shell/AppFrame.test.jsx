@@ -61,6 +61,19 @@ vi.mock("../pages/NewCampaign.jsx", () => page("New campaign page"));
 // the parts lane 3 has not reached, at `…/manage`.
 vi.mock("../pages/ThisWeek.jsx", () => page("This week page"));
 vi.mock("../pages/Sessions.jsx", () => page("Sessions page"));
+/* The session form at `/sessions/:id/edit` is the one page here whose address
+   carries no campaign id, so the stub declares one the way the real page does
+   — that declaration is what keeps the Contents from emptying on the way in,
+   and it is what the crumb below is drawn from. */
+vi.mock("../pages/SessionForm.jsx", async () => {
+  const { useDeclareCampaign } = await vi.importActual("../components/CampaignContext.jsx");
+  return {
+    default: function SessionFormStub() {
+      useDeclareCampaign("c1");
+      return <div>Session form</div>;
+    },
+  };
+});
 vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
@@ -257,6 +270,21 @@ describe("inside a campaign", () => {
       "/campaigns/c1",
     );
     expect(within(crumb).getByText("Sessions")).toHaveAttribute("aria-current", "page");
+  });
+
+  // CAMP-3 is reached from the list and Cancel goes back to it, so it is not
+  // a Contents entry of its own — a person filling the form in is still
+  // inside Sessions, and the rail and the crumb both say so.
+  it("keeps the new-session form inside Sessions, in the rail and in the crumb", async () => {
+    renderAt("/campaigns/c1/sessions/new");
+
+    expect(await screen.findByText("Session form")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-current="page"]')).toHaveTextContent("Sessions");
+    });
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByText("Sessions")).toHaveAttribute("aria-current", "page");
+    expect(within(rail()).queryByRole("link", { name: /New session/ })).not.toBeInTheDocument();
   });
 
   it("says what the campaign is and what you are to it", async () => {
@@ -630,6 +658,21 @@ describe("the pages inside it", () => {
     expect(within(rail()).getByRole("link", { name: /Needs you/ })).toBeInTheDocument();
     expect(api.fetchCampaignLive).not.toHaveBeenCalled();
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  // Editing one is a page of its own (`SE-011`), so it is a step of its own in
+  // the trail. The session is still "Session" until it has a number to show
+  // (#760 / D86, lane 4).
+  it("gives editing a session its own step in the trail", async () => {
+    renderAt("/sessions/s-14/edit");
+
+    expect(await screen.findByText("Session form")).toBeInTheDocument();
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByRole("link", { name: "Session" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14",
+    );
+    expect(within(crumb).getByText("Editing it")).toHaveAttribute("aria-current", "page");
   });
 
   it("keeps every route under the frame working", async () => {

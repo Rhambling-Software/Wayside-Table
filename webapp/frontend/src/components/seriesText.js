@@ -47,6 +47,16 @@ export function durationLabel(minutes) {
     .join(" ");
 }
 
+/**
+ * The same sentence set inside another one: "Session 14 · every other Monday",
+ * "The rest follow every other Monday."
+ *
+ * Only the first letter, and not `toLowerCase()` — the weekday is a proper
+ * noun and stays capital wherever the sentence starts.
+ */
+export const lowerFirst = (s) =>
+  typeof s === "string" && s ? s.charAt(0).toLowerCase() + s.slice(1) : "";
+
 /** "Every other Monday" — the sentence a row of the sessions list borrows. */
 export function ruleLine(series) {
   if (!series) return "";
@@ -66,21 +76,43 @@ export function timeOfDayLabel(hhmm) {
   return `${h12}:${m.slice(0, 2)} ${h24 >= 12 ? "PM" : "AM"}`;
 }
 
-/** A calendar date in the campaign's own reckoning — "Mon 22 Sep", unshifted. */
+/**
+ * A calendar date in the campaign's own reckoning — "Mon 22 Sep", unshifted.
+ *
+ * Formatted at noon UTC and read back in UTC, because this is a *date* and not
+ * an instant: "2026-09-21" is the twenty-first wherever the reader is, and
+ * anything that put it through a zone would show half the world the twentieth.
+ *
+ * The order is the reader's locale's ("Mon 21 Sep" here, "Mon, Sep 21" in the
+ * United States) and the commas are dropped, because this phrase is read
+ * inside a sentence that has its own — "from Mon, Sep 21, no end" is three
+ * commas doing two jobs.
+ */
 export function dateLabel(isoDate) {
   if (typeof isoDate !== "string" || isoDate.length < 10) return "";
   const at = new Date(`${isoDate.slice(0, 10)}T12:00:00Z`);
   if (Number.isNaN(at.getTime())) return "";
-  return at.toLocaleDateString(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
+  return at
+    .toLocaleDateString(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    })
+    .replace(/,/g, "");
 }
 
-/** The zone's abbreviation at the series' first occurrence (see the file note). */
+/**
+ * The zone's abbreviation at the series' first occurrence (see the file note).
+ *
+ * Empty for a campaign that has set no zone, and deliberately: `zoneShortLabel`
+ * falls back to the *reader's* zone, and printing "8:00 PM BST" against a rule
+ * that is in no named zone would assert something untrue of it — the very
+ * confusion `CA-137` exists to prevent. A rule with no zone has no
+ * abbreviation, and the line says "8:00 PM" and stops.
+ */
 export function ruleZoneLabel(series, timezone) {
+  if (!timezone) return "";
   if (!series?.start_date || !series?.time_of_day) return "";
   const at = zonedNaiveToUtcIso(
     `${series.start_date}T${String(series.time_of_day).slice(0, 5)}`,

@@ -61,7 +61,7 @@ import {
   upsertMyNote,
 } from "../api/sessions.js";
 import SeriesManager, { useCampaignSeries } from "../components/SeriesManager.jsx";
-import { ruleLine } from "../components/seriesText.js";
+import { lowerFirst, ruleLine } from "../components/seriesText.js";
 import { dayText, useMinute, whenText } from "../utils/when.js";
 import { PREP, SESSIONS } from "../vocabulary.js";
 import "./Sessions.css";
@@ -197,7 +197,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
           {series && (
             <span className="faint slist__rule">
               {" · "}
-              {ruleLine(series).toLowerCase()}
+              {lowerFirst(ruleLine(series))}
             </span>
           )}
           {tag && (

@@ -125,7 +125,7 @@ const endModeOf = (series) => (series.until_date ? "until" : series.count ? "cou
  * deliberately leaves alone the ones a GM moved by hand. Nothing else on the
  * page can say which those are, so each choice names them.
  */
-function SeriesEdit({ series, occurrences, timezone, onDone, onStop }) {
+function SeriesEdit({ series, occurrences, timezone, onSaved, onCancel, onStop }) {
   const now = useMinute();
   const [time, setTime] = useState(String(series.time_of_day ?? "").slice(0, 5));
   const [duration, setDuration] = useState(series.default_duration_minutes);
@@ -142,7 +142,7 @@ function SeriesEdit({ series, occurrences, timezone, onDone, onStop }) {
       count: endMode === "count" ? Number(count) || null : null,
       scope,
     });
-    await onDone();
+    await onSaved();
   });
 
   const could = reachable(occurrences, now);
@@ -153,12 +153,17 @@ function SeriesEdit({ series, occurrences, timezone, onDone, onStop }) {
     could.length === 0
       ? "Nothing it has already made changes."
       : `${names(could)} stay${could.length === 1 ? "s" : ""} as ${could.length === 1 ? "it is" : "they are"}.`;
+  /* Both halves agree in number with what they are about: one occurrence moved
+     by hand is "stays as you left it", and several are "stay as you left
+     them". The sentence names them because nothing else on the page can —
+     which is the whole of what this choice is for. */
+  const leftAlone = kept.length
+    ? ` ${names(kept)} ${kept.length === 1 ? "stays as you left it" : "stay as you left them"}.`
+    : "";
   const moveSome =
     moves.length === 0
       ? "There is nothing upcoming left for it to move."
-      : `${names(moves)} move${moves.length === 1 ? "s" : ""} too.${
-          kept.length ? ` ${names(kept)} stay as you left them.` : ""
-        }`;
+      : `${names(moves)} move${moves.length === 1 ? "s" : ""} too.${leftAlone}`;
 
   const lengths = DURATIONS.includes(Number(duration))
     ? DURATIONS
@@ -243,7 +248,9 @@ function SeriesEdit({ series, occurrences, timezone, onDone, onStop }) {
         <Button type="submit" variant="primary" busy={save.busy}>
           {save.busy ? "Saving…" : "Save"}
         </Button>
-        <Button variant="ghost" onClick={onDone} disabled={save.busy}>
+        {/* Cancel closes the form and asks the server for nothing: a change
+            that was never saved is not a change to reload. */}
+        <Button variant="ghost" onClick={onCancel} disabled={save.busy}>
           Cancel
         </Button>
         <span className="grow" />
@@ -365,10 +372,11 @@ function SeriesCard({ series, occurrences, timezone, open, onToggle, onChanged }
           series={series}
           occurrences={occurrences}
           timezone={timezone}
-          onDone={async () => {
+          onSaved={async () => {
             await onChanged();
             onToggle();
           }}
+          onCancel={onToggle}
           onStop={() => setStopping(true)}
         />
       )}
@@ -465,17 +473,25 @@ export function SeriesUnderTitle({ session, isGm, onChanged, routed }) {
 
   return (
     <p className="qb-series__under-title">
-      {ruleLine(series)}
+      {/* Each phrase keeps its own separator and does not break inside itself.
+          The column a session's page gives this line is narrow, and without
+          that the dots strand at line ends and "Manage the series" comes apart
+          across two of them. */}
+      <span className="nb">{ruleLine(series)}</span>
       {isGm && (
         <>
-          {" · "}
-          <a className="linkish" {...(routed ? routed(manage) : { href: manage })}>
-            Manage the series
-          </a>
-          {" · "}
-          <button type="button" className="linkish" onClick={() => setTaking(true)}>
-            Take it out of the series
-          </button>
+          <span className="nb">
+            {" · "}
+            <a className="linkish" {...(routed ? routed(manage) : { href: manage })}>
+              Manage the series
+            </a>
+          </span>
+          <span className="nb">
+            {" · "}
+            <button type="button" className="linkish" onClick={() => setTaking(true)}>
+              Take it out of the series
+            </button>
+          </span>
         </>
       )}
       {taking && (
