@@ -305,3 +305,161 @@
 .qb-set .qb-set__to .field {
   max-width: 24rem;
 }
+
+/* ── CAMP-12 · Discord ──────────────────────────────────────────────────── */
+
+/* The test button and its verdict, pulled up under the field's own hint so
+   they read as part of that row rather than as a stray button between two
+   fields. */
+.qb-set .qb-set__test {
+  margin: calc(-1 * var(--sp-2)) 0 var(--sp-4);
+}
+.qb-set .qb-set__verdict {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+  max-width: 52ch;
+}
+/* Status by a word as well as a colour: this is the tint, and the warning
+   icon beside it is the part that survives a monochrome screen. */
+.qb-set .bad {
+  color: var(--warn);
+}
+/* "· optional, and only if you are not using the bot" is part of the label,
+   so it must not inherit the label's weight. */
+.qb-set .qb-set__opt {
+  font-weight: 400;
+}
+/* A banner above a form sits in the form's own column and keeps its distance
+   from the first label — otherwise it reads as that field's error. */
+.qb-set .qb-set__lead {
+  max-width: 46rem;
+  margin-bottom: var(--sp-4);
+}
+
+/* ── CAMP-13 · Recording, retention & AI ────────────────────────────────── */
+
+/* A section's rows keep the form's own rhythm.
+   `.form`'s grid gap falls between *its* children, and on this page those are
+   the sections — so the rows inside one would otherwise sit flush against each
+   other, a hint running straight into the next label. The one caught by
+   looking at the built page rather than at the markup. */
+.qb-set .qb-set__rows {
+  display: grid;
+  gap: var(--sp-4);
+  max-width: 46rem;
+}
+
+/* One retention setting: what it is, the choices, and the line naming the
+   instance's default and its cap (IS-312). The two are separated by the rows'
+   own gap; the pair is one decision each, not a list.
+
+   The strip sits beside a number, so it takes the width its labels need
+   rather than whatever a flex row leaves it: squeezed, "Bin it once
+   transcribed" wraps to two lines and "The instance's" to a column of one
+   word each, which is what the built page showed. */
+.qb-set .ret__pick .seg {
+  flex: 0 1 auto;
+}
+.qb-set .ret__pick .seg__btn {
+  flex: 0 0 auto;
+  padding-inline: var(--sp-3);
+  white-space: nowrap;
+}
+.qb-set .ret__h {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-2);
+}
+.qb-set .ret__pick {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+/* The number belongs to "Keep for" and follows the strip rather than sitting
+   inside it: the strip is one radio group, and an input in the middle of one
+   is not something a radio group can contain. */
+.qb-set .ret__n {
+  max-width: 5.5rem;
+}
+.qb-set .ret .form__hint {
+  max-width: 68ch;
+  margin-top: var(--sp-2);
+}
+
+/* Which sessions a shortening would catch, under the sentence counting them. */
+.qb-set .qb-set__which {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  margin: calc(-1 * var(--sp-2)) 0 var(--sp-3);
+}
+/* D12's "take a copy first", inside the question itself. */
+.qb-set .modal__take {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  margin-top: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+}
+.qb-set .modal__take .form__hint {
+  display: block;
+}
+
+/* The operator-grade half, in a panel of its own so the eye can skip it. */
+.qb-set .aipanel {
+  padding: var(--sp-4);
+  margin-top: var(--sp-4);
+}
+.qb-set .aipanel > h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-3);
+}
+.qb-set .aipanel > .banner,
+.qb-set .aipanel > .spread {
+  margin-bottom: var(--sp-3);
+}
+.qb-set .aipanel--off {
+  background: var(--paper-sunk);
+}
+.qb-set .aisec {
+  margin-top: var(--sp-5);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--rule);
+}
+.qb-set .aisec h4 {
+  margin: 0;
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+/* The rows of one half: `.form`'s own column, without a second <form> inside
+   the one the panel already is. */
+.qb-set .qb-set__aiform {
+  display: grid;
+  gap: var(--sp-4);
+  margin-top: var(--sp-3);
+}
+/* "Clear both" is the odd one out in the foot — it undoes the whole panel, so
+   it sits away from Save and Cancel rather than beside them. */
+.qb-set .qb-set__clear {
+  margin-left: auto;
+}
+/* A probe that answered but cannot do everything names each gap, because "two
+   capability gaps" leaves a GM to guess which half of the evening is broken. */
+.qb-set .qb-set__gaps {
+  display: block;
+}
+.qb-set .qb-set__gaps ul {
+  margin: var(--sp-2) 0 0;
+  padding-left: var(--sp-4);
+  display: grid;
+  gap: var(--sp-2);
+}

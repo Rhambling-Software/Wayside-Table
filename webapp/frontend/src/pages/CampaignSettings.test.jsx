@@ -76,7 +76,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     asGm();
     renderIndex();
     expect(
-      await screen.findByText("Three sections. Each says whose it is, so nobody has to find out by clicking."),
+      await screen.findByText("Five sections. Each says whose it is, so nobody has to find out by clicking."),
     ).toBeInTheDocument();
   });
 
@@ -87,7 +87,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
 
     await screen.findByText("General");
     expect(screen.queryByText("Ownership")).toBeNull();
-    expect(screen.getByText(/Two sections\./)).toBeInTheDocument();
+    expect(screen.getByText(/Four sections\./)).toBeInTheDocument();
   });
 
   it("gives a plain player no sections and says whose it is", async () => {
@@ -214,14 +214,16 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
     const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
 
     expect(entry).toMatchObject({ label: "Settings", href: `/campaigns/${CAMPAIGN}/settings`, current: true });
-    // The built sections, and one row for the six that are still on the old
-    // campaign page — which has no address per section, so without it Discord,
-    // AI, content packs and archive-and-delete would leave the navigation
-    // altogether the day Settings arrived. It goes with the last of them.
+    // The built sections, and one row for the four that are still on the old
+    // campaign page — which has no address per section, so without it the
+    // wiki's rules, content packs, Foundry and archive-and-delete would leave
+    // the navigation altogether. It goes with the last of them.
     expect(entry.sub.map((s) => s.label)).toEqual([
       "General",
       "Invites & joining",
       "Ownership",
+      "Discord",
+      "Recording, retention & AI",
       "Everything else",
     ]);
     expect(entry.sub.find((s) => s.id === "rest")).toMatchObject({
@@ -282,8 +284,10 @@ describe("Settings · its addresses", () => {
     expect(all).toContain("/campaigns/:id/settings/general");
     expect(all).toContain("/campaigns/:id/settings/invites");
     expect(all).toContain("/campaigns/:id/settings/ownership");
-    // The six not yet rebuilt are not mounted: an address that does not exist
+    expect(all).toContain("/campaigns/:id/settings/discord");
+    expect(all).toContain("/campaigns/:id/settings/recording");
+    // The four not yet rebuilt are not mounted: an address that does not exist
     // says so rather than drawing an empty page.
-    expect(all).not.toContain("/campaigns/:id/settings/discord");
+    expect(all).not.toContain("/campaigns/:id/settings/foundry");
   });
 });
