@@ -348,10 +348,48 @@ async def _settings_from_campaign(
     # Deep-copied for the same reason the presets are: `reminder_offsets_minutes`
     # is a list, and sharing one object between two campaigns' JSONB columns
     # means an in-place edit to one quietly edits the other.
-    return {
+    copied = {
         field: deepcopy(getattr(source, field))
         for field in SETTINGS_COPIED_FROM_TEMPLATE
     }
+    # The four retention fields come through this path without meeting the check
+    # `update_campaign` applies, so a source that predates the cap — or that was
+    # capped after it was set — would hand its over-cap numbers to the new
+    # campaign. Nothing would be *kept* longer, because the clamp is on the read
+    # (`settings_service.get_effective_retention`), but the new campaign's
+    # Settings form would show a span this server will not honour, which is the
+    # very confusion D24 exists to end. So the copy arrives already clamped
+    # (D24, #729).
+    await _clamp_copied_retention(db, copied)
+    return copied
+
+
+async def _clamp_copied_retention(db: AsyncSession, copied: dict) -> None:
+    """Narrow a template's retention fields to the instance's cap, in place."""
+    policy = await settings_service.get_retention_defaults(db)
+    audio_mode, audio_days = settings_service.clamp_audio_retention(
+        copied.get("audio_retention_mode") or policy.audio_mode,
+        copied.get("audio_retention_days") or policy.audio_days,
+        policy.max_audio_mode,
+        policy.max_audio_days,
+    )
+    transcript_mode, transcript_months = settings_service.clamp_transcript_retention(
+        copied.get("transcript_retention_mode") or policy.transcript_mode,
+        copied.get("transcript_retention_months") or policy.transcript_months,
+        policy.max_transcript_mode,
+        policy.max_transcript_months,
+    )
+    # Only where the source actually set one: a null still means "inherit", and
+    # writing the cap into a field that was inheriting would turn an inheriting
+    # campaign into an overriding one the day the cap moves.
+    if copied.get("audio_retention_mode") is not None:
+        copied["audio_retention_mode"] = audio_mode
+    if copied.get("audio_retention_days") is not None:
+        copied["audio_retention_days"] = audio_days
+    if copied.get("transcript_retention_mode") is not None:
+        copied["transcript_retention_mode"] = transcript_mode
+    if copied.get("transcript_retention_months") is not None:
+        copied["transcript_retention_months"] = transcript_months
 
 
 async def _create_one_shot_session(
