@@ -534,6 +534,41 @@ async def test_list_members(
     assert roles == {"gm", "player"}
 
 
+async def test_list_members_carries_the_persons_own_pronouns(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    player_user: User,
+):
+    """`IS-230`, #653: the *person's* pronouns, beside their name.
+
+    Members & characters draws the person and the character on separate lines,
+    each with its own pronouns, and the whole point of the page is that one can
+    never be read as the other. The character's have always been on the wire;
+    the person's were not, so the page had nothing to print but the
+    character's — which is precisely the mistake the page exists to prevent.
+    """
+    player_user.pronouns = "she/her"
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
+
+    assert resp.status_code == 200
+    by_id = {m["user_id"]: m for m in resp.json()}
+    assert by_id[str(player_user.id)]["pronouns"] == "she/her"
+
+
+async def test_list_members_says_nothing_when_a_person_has_not_said(
+    gm_client: AsyncClient, campaign_with_player: Campaign, player_user: User
+):
+    """Null, never a guess: nothing is inferred from a display name, and the
+    character's pronouns are not borrowed for the person."""
+    resp = await gm_client.get(f"/api/campaigns/{campaign_with_player.id}/members")
+
+    assert resp.status_code == 200
+    assert {m["pronouns"] for m in resp.json()} == {None}
+
+
 async def test_remove_member(
     gm_client: AsyncClient,
     campaign_with_player: Campaign,

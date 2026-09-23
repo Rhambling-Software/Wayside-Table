@@ -102,13 +102,17 @@ export const TABLE_RULES = "Table rules & safety";
 /** The campaign's people and who they play (CAMP-8). */
 export const MEMBERS = "Members & characters";
 /**
- * What is left of the old campaign page while lane 3 takes it apart: Members &
- * characters (CAMP-8) and the nine Settings sections (CAMP-9…17), which are
- * still one page at `/campaigns/:id/manage`. One entry for two surfaces, and
- * deliberately temporary — it goes the day the second of them is built, and
- * this constant with it.
+ * The campaign's cupboard: one Contents entry, nine sections behind it (D21).
+ *
+ * It points at the old campaign page (`/campaigns/:id/manage`) until the PR
+ * that builds the sections lands, because that is where they still are — lane
+ * 3 is taking that page apart a surface at a time and Members & characters is
+ * the first half out of it. The new-session form and the milestone timeline
+ * are behind the same door and are deliberately not named by it: the sessions
+ * list and This week reach them directly, and a rail entry naming three things
+ * would describe the page's history rather than what a person wants from it.
  */
-export const MEMBERS_AND_SETTINGS = "Members & settings";
+export const SETTINGS = "Settings";
 /** The signed-out front page (D62). `Sign in` is the page behind it. */
 export const FRONT_DOOR = "The front door";
 /** The way in. Never "Login" or "Log in" to a person. */

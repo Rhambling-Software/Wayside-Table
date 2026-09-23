@@ -12,6 +12,35 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Members & characters** (#729, lane 3; CAMP-8, D56, D57, D20, `IS-200`,
+  `IS-230`, `IS-382`, `IS-383`): the campaign's people, as a page every member opens
+  rather than a panel only the GM could reach (#656). `/campaigns/:id/members`, with an
+  entry in the Contents. A row is a person — their name, their own pronouns, their role,
+  the owner's mark — and their characters hang under it with *their* pronouns, because
+  the two are different facts about different people and this is the page where
+  confusing them costs the most (#653). Adding somebody by name says what it can find
+  before anything is typed, because the instance decides whether that is anyone on the
+  server or only people you have played with, and that changes what "no account found"
+  means (D56); when nobody is found it offers the invite link instead, which is the one
+  thing the search can never reach. **The owner can step down as GM and keep the
+  campaign** — but only while somebody else is GM, and with no other GM the control is
+  absent rather than greyed on their own row on every visit (D57). Nothing guards the
+  *last* GM: a campaign with no GM is a legitimate state, so the last GM may leave and
+  the owner may take the role away (#644). Erasing a member's recordings is D12's
+  typed-name tier and says what it reaches before it asks. Roles, characters, the wiki
+  link a GM sets on somebody else's character, imported members waiting for an account,
+  and leaving are all here, each control inline on the row it affects, and one banner at
+  the top says what did not happen when something fails. `GET /campaigns/{id}/members`
+  now carries each member's **own** pronouns (`IS-230`), which nothing on the wire had —
+  the page had only the character's to print, which is exactly the mistake it exists to
+  prevent. What the drawing shows and this does not: **the Foundry panel** (`IS-272` to
+  `IS-275` — an actor looked up by name, its AC/HP/Perception, "Synced 2 hours ago",
+  Refresh), because nothing in the backend fetches a Foundry actor and D36 says a target
+  is drawn only when it can work; a character's class and level, which is nowhere on the
+  wire; and the counts inside the erase confirmation ("named in four approved
+  summaries"), which are not either. The old campaign page (`/campaigns/:id`) is
+  untouched, member list and all — it is the holding pen for the parts of itself this
+  lane has not replaced yet, and it goes with the last of them.
 - **[frontend] This week, and the sessions list** (#729, lane 3; CAMP-1, CAMP-2):
   the two pages a campaign is actually used through, rebuilt in the new shell.
   `/campaigns/:id` is **This week** now — the address does not change, only what

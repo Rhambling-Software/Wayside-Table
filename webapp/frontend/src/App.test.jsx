@@ -43,6 +43,7 @@ vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Art
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/WikiFront.jsx", () => ({ default: () => <div>Wiki Front</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
+vi.mock("./pages/Members.jsx", () => ({ default: () => <div>Members and characters</div> }));
 vi.mock("./pages/PublicAnalytics.jsx", () => ({ default: () => <div>Public Analytics</div> }));
 // Lane 2's own four: the three footer doors, and the address that does not
 // exist. What each of them *says* is their own test's business; this file is
@@ -88,6 +89,14 @@ describe("App routes", () => {
     renderAt("/campaigns/campaign-1/wiki/new");
 
     expect(await screen.findByText("Wiki New Entry")).toBeInTheDocument();
+  });
+
+  // CAMP-8 is a page of its own, not a panel inside Settings (#656): every
+  // member opens it, and the address is what the Contents points at.
+  it("routes /members to Members & characters", async () => {
+    renderAt("/campaigns/campaign-1/members");
+
+    expect(await screen.findByText("Members and characters")).toBeInTheDocument();
   });
 
   it("routes article edit URLs to wiki article edit mode", async () => {
