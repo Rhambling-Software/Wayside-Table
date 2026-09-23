@@ -1862,17 +1862,37 @@ async def search_non_members(
     campaign_id: uuid.UUID,
     q: str = Query(default="", min_length=1),
     _: Campaign = Depends(require_membership_manager),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    """Search for users not yet in this campaign (GM or owner). Used by the add-member UI."""
-    users = await campaign_service.search_non_members(db, campaign_id, q)
+    """Search for users not yet in this campaign (GM or owner). Used by both
+    the add-member UI and the unlinked-member "Attach to an account" search
+    (D56, #729) — both follow the same instance-configured scope, since this
+    is the one endpoint each calls.
+
+    *current_user* is the searcher, whose own campaigns decide the
+    `played_with` scope and each result's `shared_campaign`.
+    """
+    results = await campaign_service.search_non_members(
+        db, campaign_id, q, current_user.id
+    )
     return [
         {
-            "user_id": str(u.id),
-            "display_name": u.effective_display_name,
-            "avatar_url": u.avatar_url,
+            "user_id": str(r.user.id),
+            "display_name": r.user.effective_display_name,
+            "avatar_url": r.user.avatar_url,
+            "shared_campaign": (
+                {
+                    "id": str(r.shared_campaign.id),
+                    "name": r.shared_campaign.name,
+                    "is_one_shot": r.shared_campaign.is_one_shot,
+                    "is_archived": r.shared_campaign.is_archived,
+                }
+                if r.shared_campaign is not None
+                else None
+            ),
         }
-        for u in users
+        for r in results
     ]
 
 

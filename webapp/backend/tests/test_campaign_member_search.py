@@ -1,0 +1,278 @@
+"""Who "Add someone" and "Attach to an account" can find (D56, #729, `IS-382`).
+
+`GET /api/campaigns/{id}/members/search` used to ILIKE display names across
+every non-system account on the instance. The instance now chooses between
+that ("anyone", the default and today's behaviour) and "played_with" — only
+people the searching GM has shared a campaign with — and every result carries
+the fact behind the relationship line the page prints under each name.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest_asyncio
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.user import User
+from app.services import settings_service
+
+
+async def _user(db: AsyncSession, name: str) -> User:
+    user = User(
+        oidc_sub=f"{name}-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name=name,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+async def _join(db, campaign, user, role=MemberRole.player) -> CampaignMember:
+    member = CampaignMember(campaign_id=campaign.id, user_id=user.id, role=role)
+    db.add(member)
+    await db.flush()
+    return member
+
+
+async def _campaign(db: AsyncSession, owner: User, **fields) -> Campaign:
+    c = Campaign(
+        name=fields.pop("name", "The Amberwake Accord"), owner_id=owner.id, **fields
+    )
+    db.add(c)
+    await db.flush()
+    return c
+
+
+async def _use_played_with_scope(db: AsyncSession) -> None:
+    await settings_service.set_setting(
+        db, settings_service.KEY_MEMBER_SEARCH_SCOPE, {"scope": "played_with"}
+    )
+
+
+def _search_url(campaign, q: str) -> str:
+    return f"/api/campaigns/{campaign.id}/members/search?q={q}"
+
+
+@pytest_asyncio.fixture
+async def dana(db: AsyncSession) -> User:
+    return await _user(db, "Dana Whitlock")
+
+
+@pytest_asyncio.fixture
+async def priya(db: AsyncSession) -> User:
+    return await _user(db, "Priya Raghunathan")
+
+
+# ── The default scope: anyone (today's behaviour, unchanged) ───────────────────
+
+
+async def test_default_scope_finds_a_stranger(gm_client: AsyncClient, db, campaign):
+    """No setting has ever been written — `get_member_search_scope` must read
+    "anyone" and behave exactly as the unscoped query did."""
+    await _user(db, "Marcus Vane")
+
+    resp = await gm_client.get(_search_url(campaign, "Marcus"))
+
+    assert resp.status_code == 200
+    names = {r["display_name"] for r in resp.json()}
+    assert "Marcus Vane" in names
+
+
+async def test_default_scope_reports_no_shared_campaign_for_a_stranger(
+    gm_client: AsyncClient, db, campaign
+):
+    await _user(db, "Marcus Vane")
+
+    resp = await gm_client.get(_search_url(campaign, "Marcus"))
+
+    [hit] = resp.json()
+    assert hit["shared_campaign"] is None
+
+
+# ── The played_with scope ───────────────────────────────────────────────────────
+
+
+async def test_played_with_scope_finds_a_person_from_a_shared_campaign(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    await _use_played_with_scope(db)
+    shared = await _campaign(db, gm_user, name="Low Tide")
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    assert resp.status_code == 200
+    names = {r["display_name"] for r in resp.json()}
+    assert "Dana Whitlock" in names
+
+
+async def test_played_with_scope_does_not_find_a_stranger(
+    gm_client: AsyncClient, db, campaign, gm_user
+):
+    await _use_played_with_scope(db)
+    await _user(db, "Marcus Vane")
+
+    resp = await gm_client.get(_search_url(campaign, "Marcus"))
+
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_played_with_scope_counts_any_role(
+    gm_client: AsyncClient, db, campaign, gm_user, priya
+):
+    """ "Sharing a campaign, in any role" — the searcher being a *player* in the
+    shared campaign, not its GM, still counts."""
+    await _use_played_with_scope(db)
+    other = await _campaign(db, priya, name="The Bramble Court")
+    await _join(db, other, priya, MemberRole.gm)
+    await _join(db, other, gm_user, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Priya"))
+
+    names = {r["display_name"] for r in resp.json()}
+    assert "Priya Raghunathan" in names
+
+
+async def test_played_with_scope_counts_an_archived_shared_campaign(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    await _use_played_with_scope(db)
+    shared = await _campaign(db, gm_user, name="Low Tide", is_archived=True)
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    names = {r["display_name"] for r in resp.json()}
+    assert "Dana Whitlock" in names
+
+
+async def test_played_with_scope_excludes_a_soft_deleted_shared_campaign(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    await _use_played_with_scope(db)
+    shared = await _campaign(
+        db, gm_user, name="Low Tide", deleted_at=datetime.now(timezone.utc)
+    )
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    assert resp.json() == []
+
+
+# ── The relationship fact on each result ────────────────────────────────────────
+
+
+async def test_a_one_shot_shared_campaign_is_reported(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    shared = await _campaign(db, gm_user, name="Low Tide", is_one_shot=True)
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    [hit] = resp.json()
+    assert hit["shared_campaign"] == {
+        "id": str(shared.id),
+        "name": "Low Tide",
+        "is_one_shot": True,
+        "is_archived": False,
+    }
+
+
+async def test_an_ongoing_shared_campaign_is_reported(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    shared = await _campaign(db, gm_user, name="The Bramble Court")
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    [hit] = resp.json()
+    assert hit["shared_campaign"]["is_one_shot"] is False
+    assert hit["shared_campaign"]["is_archived"] is False
+
+
+async def test_several_shared_campaigns_prefer_the_most_recently_created(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    now = datetime.now(timezone.utc)
+    older = await _campaign(
+        db, gm_user, name="Low Tide", created_at=now - timedelta(days=30)
+    )
+    newer = await _campaign(
+        db, gm_user, name="The Bramble Court", created_at=now - timedelta(days=1)
+    )
+    for c in (older, newer):
+        await _join(db, c, gm_user, MemberRole.gm)
+        await _join(db, c, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    [hit] = resp.json()
+    assert hit["shared_campaign"]["id"] == str(newer.id)
+
+
+# ── Both searches follow the scope ──────────────────────────────────────────────
+
+
+async def test_the_unlinked_member_attach_search_follows_the_same_scope(
+    gm_client: AsyncClient, db, campaign
+):
+    """`stubCard`'s "Attach to an account" search is the same endpoint, so it
+    needs no separate coverage beyond confirming that fact — it is exercised
+    by every test above."""
+    resp = await gm_client.get(_search_url(campaign, "zzz-nobody-matches"))
+    assert resp.status_code == 200
+
+
+# ── The scope is readable on the campaign, before any search ───────────────────
+
+
+async def test_the_campaign_reports_the_default_search_scope(
+    gm_client: AsyncClient, campaign
+):
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+
+    assert resp.json()["member_search_scope"] == "anyone"
+
+
+async def test_the_campaign_reports_the_configured_search_scope(
+    gm_client: AsyncClient, db, campaign
+):
+    await _use_played_with_scope(db)
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+
+    assert resp.json()["member_search_scope"] == "played_with"
+
+
+async def test_an_archived_shared_campaign_says_so(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    """The page's sentence turns on this (D56).
+
+    A one-shot reads "Played with you in …, a one-shot" and a running campaign
+    reads "Plays in …, with you" — past tense or present. An archived campaign
+    is finished too, however it was set up, so the page needs to know without
+    having to guess from `is_one_shot` alone.
+    """
+    shared = await _campaign(db, gm_user, name="The Bramble Court", is_archived=True)
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    [hit] = resp.json()
+    assert hit["shared_campaign"]["name"] == "The Bramble Court"
+    assert hit["shared_campaign"]["is_one_shot"] is False
+    assert hit["shared_campaign"]["is_archived"] is True

@@ -368,17 +368,73 @@ async def test_the_last_gm_can_leave_and_the_owner_can_appoint_another(
     assert body["has_gm"] is True
 
 
-async def test_the_last_gm_can_be_demoted(
+async def test_the_last_gm_can_be_demoted_by_someone_else(
+    player_client: AsyncClient, db, player_owned, gm_user
+):
+    """#644's rule, unchanged by D57: demoting *someone else* still allows a
+    campaign to end up with no GM — the owner just cannot do it to *themselves*
+    solo (see the "Stepping down as GM" section below)."""
+    resp = await player_client.put(
+        f"/api/campaigns/{player_owned.id}/members/{gm_user.id}/role",
+        json={"role": "player"},
+    )
+
+    assert resp.status_code == 200
+    assert await ownership_service.campaign_has_gm(db, player_owned.id) is False
+
+
+# ── Stepping down as GM (D57, #729, `IS-383`) ───────────────────────────────────
+#
+# The owner may step down as GM and keep the campaign, but only while another
+# member is GM. This guards exactly one path — the owner changing their own
+# role, away from GM, with no other GM — and #644's wider point still stands
+# everywhere else: a campaign with no GM is a legitimate state. Each of the
+# three behaviours #644 introduced is still exercised elsewhere in this file
+# and must keep passing unchanged:
+#   * the last GM can leave — test_the_last_gm_can_leave_and_the_owner_can_appoint_another
+#   * the owner may remove the last GM — test_the_owner_can_remove_a_gm_even_the_last_one
+#   * demoting someone else is unguarded — test_the_last_gm_can_be_demoted_by_someone_else
+#     and test_an_owner_who_is_a_player_can_set_roles_and_offer_ownership
+
+
+async def test_the_owner_cannot_step_down_as_the_only_gm(
     gm_client: AsyncClient, db, campaign, gm_user
 ):
-    """The owner stepping down to player leaves the campaign with no GM, allowed."""
     resp = await gm_client.put(
         f"/api/campaigns/{campaign.id}/members/{gm_user.id}/role",
         json={"role": "player"},
     )
 
-    assert resp.status_code == 200
-    assert await ownership_service.campaign_has_gm(db, campaign.id) is False
+    assert resp.status_code == 400
+    assert "GM" in resp.json()["detail"]
+    member = await db.get(CampaignMember, (campaign.id, gm_user.id))
+    assert member.role == MemberRole.gm
+    assert await ownership_service.campaign_has_gm(db, campaign.id) is True
+
+
+async def test_the_owner_can_step_down_while_another_gm_exists(
+    player_client: AsyncClient, db, player_owned, gm_user, player_user
+):
+    """`player_owned`'s owner (`player_user`) is a plain player; `gm_user` is
+    its only GM. Making the owner a co-GM first, then stepping back down,
+    leaves `gm_user` still running the table — the case D57 exists for."""
+    promoted = await player_client.put(
+        f"/api/campaigns/{player_owned.id}/members/{player_user.id}/role",
+        json={"role": "gm"},
+    )
+    assert promoted.status_code == 200
+
+    stepped_down = await player_client.put(
+        f"/api/campaigns/{player_owned.id}/members/{player_user.id}/role",
+        json={"role": "player"},
+    )
+
+    assert stepped_down.status_code == 200
+    member = await db.get(CampaignMember, (player_owned.id, player_user.id))
+    assert member.role == MemberRole.player
+    assert await ownership_service.campaign_has_gm(db, player_owned.id) is True
+    other_gm = await db.get(CampaignMember, (player_owned.id, gm_user.id))
+    assert other_gm.role == MemberRole.gm
 
 
 # ── Leaving and removing ──────────────────────────────────────────────────────

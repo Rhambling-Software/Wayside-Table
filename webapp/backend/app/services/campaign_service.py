@@ -6,6 +6,7 @@ HTTP concerns (status codes, HTTPException) are handled in the router layer.
 
 import uuid
 from copy import deepcopy
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -246,6 +247,11 @@ async def to_campaign_response(
     # name the room a GM has before they use it. One extra settings read per
     # response, alongside the owner and has_gm queries already here.
     retention = await settings_service.get_retention_defaults(db)
+    # D56 (#729): the add-member box's "line under the box" has to be
+    # readable before a search happens, so it rides on the campaign payload
+    # the page already has rather than the (empty, until typed into) search
+    # response.
+    member_search_scope = await settings_service.get_member_search_scope(db)
     return CampaignResponse(
         id=campaign.id,
         name=campaign.name,
@@ -298,6 +304,7 @@ async def to_campaign_response(
             transcript_mode=retention.max_transcript_mode,
             transcript_months=retention.max_transcript_months,
         ),
+        member_search_scope=member_search_scope,
         # GM-only, with the bare fact of a link kept for everyone (#671).
         analytics_share_token=campaign.analytics_share_token if viewer_is_gm else None,
         analytics_share_link_exists=campaign.analytics_share_token is not None,
@@ -921,37 +928,143 @@ async def add_member(
     await db.commit()
 
 
+@dataclass
+class SharedCampaignRef:
+    """The one campaign a search result's relationship to the searcher is
+    drawn from (D56, #729) — the fact, not the sentence the page prints under
+    a name ("Played with you in …" / "Plays in …, with you").
+    """
+
+    id: uuid.UUID
+    name: str
+    is_one_shot: bool
+    is_archived: bool
+
+
+@dataclass
+class MemberSearchResult:
+    """One `search_non_members` hit: a candidate, plus how they relate to the
+    searcher — `None` when they share no campaign with the searcher at all,
+    which is only reachable under the `anyone` scope."""
+
+    user: User
+    shared_campaign: SharedCampaignRef | None
+
+
+async def _find_shared_campaign(
+    db: AsyncSession, searcher_id: uuid.UUID, candidate_id: uuid.UUID
+) -> SharedCampaignRef | None:
+    """The campaign to report as the searcher's link to *candidate_id* (D56).
+
+    "Sharing a campaign" means both hold a `CampaignMember` row for it right
+    now — the model keeps no record of a campaign either of them has left, so
+    every match this finds is one both are still in. An **archived** campaign
+    still counts (you did play together); a **soft-deleted** one does not,
+    matching #405 everywhere else. With every match already "currently in",
+    the tie-break reduces to the most recently created.
+
+    `is_one_shot` and `is_archived` are here because they are what the page's
+    sentence turns on, and the drawing makes that explicit: a one-shot reads
+    *"Played with you in 'Low Tide', a one-shot"* and a running campaign reads
+    *"Plays in 'The Bramble Court', with you"*. Past tense or present, in
+    other words — and an archived campaign is finished too, however it was
+    set up. Deliberately **not** a "currently a member" flag: there is no
+    history table, so such a field could never be false, and a field that
+    cannot be false invites somebody to branch on it.
+    """
+    searcher_campaign_ids = select(CampaignMember.campaign_id).where(
+        CampaignMember.user_id == searcher_id
+    )
+    candidate_campaign_ids = select(CampaignMember.campaign_id).where(
+        CampaignMember.user_id == candidate_id
+    )
+    campaign = await db.scalar(
+        select(Campaign)
+        .where(
+            Campaign.id.in_(searcher_campaign_ids),
+            Campaign.id.in_(candidate_campaign_ids),
+            Campaign.deleted_at.is_(None),
+        )
+        .order_by(Campaign.created_at.desc())
+        .limit(1)
+    )
+    if campaign is None:
+        return None
+    return SharedCampaignRef(
+        id=campaign.id,
+        name=campaign.name,
+        is_one_shot=campaign.is_one_shot,
+        is_archived=campaign.is_archived,
+    )
+
+
 async def search_non_members(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     query: str,
+    searcher_id: uuid.UUID,
     limit: int = 10,
-) -> list[User]:
-    """Return users whose display name matches *query* and who are NOT already in the campaign."""
+) -> list[MemberSearchResult]:
+    """Users whose display name matches *query*, not already in the campaign.
+
+    *searcher_id* is whoever is searching — the GM or owner doing "Add
+    someone" or "Attach to an account" — and drives two things (D56, #729):
+
+    * the **scope**, `settings_service.get_member_search_scope`: `anyone` (the
+      default, and today's unscoped behaviour) searches every non-system
+      account on the instance; `played_with` narrows to accounts sharing at
+      least one **current** campaign with the searcher, in any role, so a GM
+      cannot use this to enumerate strangers on a hosted instance.
+    * the **relationship** on each result — see `_find_shared_campaign`.
+    """
     from sqlalchemy import not_, or_
 
+    scope = await settings_service.get_member_search_scope(db)
     pattern = f"%{query}%"
-    result = await db.execute(
-        select(User)
-        .where(
-            or_(
-                User.display_name_override.ilike(pattern),
-                User.display_name.ilike(pattern),
-            ),
-            # Never surface the reserved "Deleted user" tombstone (#117).
-            User.is_system.is_(False),
-            not_(
-                User.id.in_(
-                    select(CampaignMember.user_id).where(
-                        CampaignMember.campaign_id == campaign_id
-                    )
+    conditions = [
+        or_(
+            User.display_name_override.ilike(pattern),
+            User.display_name.ilike(pattern),
+        ),
+        # Never surface the reserved "Deleted user" tombstone (#117).
+        User.is_system.is_(False),
+        not_(
+            User.id.in_(
+                select(CampaignMember.user_id).where(
+                    CampaignMember.campaign_id == campaign_id
                 )
-            ),
+            )
+        ),
+    ]
+    if scope == settings_service.MEMBER_SEARCH_SCOPE_PLAYED_WITH:
+        searchers_campaign_ids = (
+            select(CampaignMember.campaign_id)
+            .join(Campaign, Campaign.id == CampaignMember.campaign_id)
+            .where(
+                CampaignMember.user_id == searcher_id,
+                # Archived counts; trashed does not (#405) — see
+                # _find_shared_campaign for the same rule on the same table.
+                Campaign.deleted_at.is_(None),
+            )
         )
-        .order_by(User.display_name)
-        .limit(limit)
+        conditions.append(
+            User.id.in_(
+                select(CampaignMember.user_id).where(
+                    CampaignMember.campaign_id.in_(searchers_campaign_ids)
+                )
+            )
+        )
+    result = await db.execute(
+        select(User).where(*conditions).order_by(User.display_name).limit(limit)
     )
-    return list(result.scalars().all())
+    users = list(result.scalars().all())
+    return [
+        MemberSearchResult(
+            user=user,
+            shared_campaign=await _find_shared_campaign(db, searcher_id, user.id),
+        )
+        for user in users
+    ]
 
 
 async def list_members(

@@ -156,6 +156,18 @@ KEY_SITE_ABOUT = "site_about"
 # step ids and a timestamp, nothing a step itself writes. See the section
 # below for why this is the *only* new setting the wizard needed.
 KEY_SETUP_STATE = "setup_state"
+# Who "Add someone" and "Attach to an account" can find (D56, #729, `IS-382`):
+# "anyone" with an account on this server, or only "played_with" — people the
+# searching GM has shared a campaign with. Never encrypted — it names a policy,
+# not a secret.
+#
+# **Default is "anyone"**, which is today's behaviour, deliberately — the same
+# rule D24's retention cap followed one PR ago: a setting that appears must not
+# change behaviour until somebody sets it. Defaulting to "played_with" would
+# silently narrow what every existing self-hosted GM can find, on upgrade day,
+# with nothing said. The admin control that writes this is lane 9 (ADMIN); this
+# module only needs the getter.
+KEY_MEMBER_SEARCH_SCOPE = "member_search_scope"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
@@ -933,6 +945,24 @@ async def set_site_about(db: AsyncSession, about: SiteAbout) -> None:
     """Publish (or reset toward defaults with a fresh ``SiteAbout()``) the
     "About this server" record."""
     await set_setting(db, KEY_SITE_ABOUT, about.as_dict())
+
+
+# D56 (#729, `IS-382`): who a GM's "Add someone" / "Attach to an account"
+# search can find.
+MEMBER_SEARCH_SCOPE_ANYONE = "anyone"
+MEMBER_SEARCH_SCOPE_PLAYED_WITH = "played_with"
+
+
+async def get_member_search_scope(db: AsyncSession) -> str:
+    """ "anyone" or "played_with" (D56); "anyone" — today's behaviour — if
+    never configured. There is deliberately no setter here yet: the admin
+    control that writes this is lane 9 (ADMIN), out of scope for #729.
+    """
+    value = await get_setting(db, KEY_MEMBER_SEARCH_SCOPE) or {}
+    scope = value.get("scope")
+    if scope == MEMBER_SEARCH_SCOPE_PLAYED_WITH:
+        return MEMBER_SEARCH_SCOPE_PLAYED_WITH
+    return MEMBER_SEARCH_SCOPE_ANYONE
 
 
 async def _campaign_override(db: AsyncSession, campaign_id, side: str):
