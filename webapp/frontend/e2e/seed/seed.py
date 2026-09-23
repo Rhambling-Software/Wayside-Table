@@ -334,41 +334,71 @@ def seed_campaign(dana: httpx.Client, priya_user_id: str) -> dict:
     return campaign
 
 
-def seed_sessions(dana: httpx.Client, campaign_id: str) -> bool:
-    """Session 13 in the past and completed, Session 14 a week out, confirmed.
+def seed_sessions(
+    dana: httpx.Client, campaign_id: str
+) -> tuple[dict[str, dict], bool]:
+    """Sessions 12 and 13 played, Session 14 a week out, confirmed.
 
-    Both are created in ``direct`` mode — one proposed time, confirmed on
-    creation — because neither is what J2 votes on. A journey that needs a
+    All three are created in ``direct`` mode — one proposed time, confirmed on
+    creation — because none of them is what J2 votes on. A journey that needs a
     session with an open vote creates its own, under its own name.
+
+    **Two played sessions rather than one**, which is J6's (#729). Everything
+    that journey reads is a grouping or an ordering — lines gathered under the
+    session they were said in, a timeline that merges three kinds — and one
+    group is always correctly grouped, so a single played session cannot fail
+    the page the way a real campaign would.
+
+    Returns the three sessions by the key ``canon`` refers to them by, and
+    whether Session 14 was created on this run.
     """
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     existing = {
-        item.get("title")
+        item.get("title"): item
         for item in expect(dana.get(f"{APP}/api/campaigns/{campaign_id}/sessions"), 200)
     }
 
-    past_title = CAMPAIGN["past_session_title"]
-    if past_title not in existing:
-        past = expect(
+    def played(key: str, title: str, description: str, days_ago: int) -> dict:
+        if title in existing:
+            return existing[title]
+        session = expect(
             dana.post(
                 f"{APP}/api/campaigns/{campaign_id}/sessions",
                 json={
-                    "title": past_title,
-                    "description": (
-                        "The party bought passage from a tidewright who wanted "
-                        "something other than money."
-                    ),
+                    "title": title,
+                    "description": description,
                     "scheduling_mode": "direct",
-                    "proposed_times": [(now - timedelta(days=7)).isoformat()],
+                    "proposed_times": [(now - timedelta(days=days_ago)).isoformat()],
                 },
             ),
             201,
         )
-        expect(dana.post(f"{APP}/api/sessions/{past['id']}/complete"), 200)
-        log(f"created and completed {past_title!r}")
+        expect(dana.post(f"{APP}/api/sessions/{session['id']}/complete"), 200)
+        log(f"created and completed {title!r} ({key})")
+        return session
 
+    sessions = {
+        "earlier": played(
+            "earlier",
+            CAMPAIGN["earlier_session_title"],
+            "A harbour officer with a ledger, a missing barge, and eleven "
+            "years of quiet arithmetic.",
+            14,
+        ),
+        "past": played(
+            "past",
+            CAMPAIGN["past_session_title"],
+            "The party bought passage from a tidewright who wanted something "
+            "other than money.",
+            7,
+        ),
+    }
+
+    created_upcoming = False
     next_title = CAMPAIGN["next_session_title"]
-    if next_title not in existing:
+    if next_title in existing:
+        sessions["next"] = existing[next_title]
+    else:
         upcoming = expect(
             dana.post(
                 f"{APP}/api/campaigns/{campaign_id}/sessions",
@@ -385,8 +415,160 @@ def seed_sessions(dana: httpx.Client, campaign_id: str) -> bool:
             201,
         )
         log(f"created {next_title!r} for {upcoming.get('confirmed_time')}")
-        return True
-    return False
+        sessions["next"] = upcoming
+        created_upcoming = True
+
+    return sessions, created_upcoming
+
+
+# ── What the campaign has kept (J6) ───────────────────────────────────────────
+
+
+def seed_canon(dana: httpx.Client, campaign_id: str, sessions: dict[str, dict]) -> None:
+    """The recaps, the highlights, the milestone and the wiki's own dates.
+
+    J6 is "a player finds out what happened", and it mutates nothing: what it
+    reads is scenery, so it is written here — as Dana, through the GM's own
+    endpoints, in the order she would. Nothing below is a test-only route.
+
+    Two things about it are the product's shape rather than this file's:
+
+    * **A highlight is published by approving the session**, not by a flag on
+      the highlight. ``PATCH /sessions/{id}/highlights/{id}`` has no
+      ``approved`` field at all; ``POST /sessions/{id}/approve`` is the GM
+      deciding the summary is trustworthy, and it publishes every highlight on
+      that session in one statement (#116). So the order is: summary, then the
+      lines, then approval — and a line added after approval would stay a
+      draft, which is exactly what a player must not see.
+    * **The story writes itself.** Setting a summary fans out to
+      ``update_campaign_storyline``, which rebuilds the body from every
+      summarised session — one chapter each, deterministically, with no model
+      involved. So this waits for it rather than writing one: a hand-written
+      storyline would set ``manually_edited_at`` and take that whole path out
+      of the run.
+    """
+    canon = FICTION["canon"]
+
+    for key in ("earlier", "past"):
+        session = sessions[key]
+        if session.get("has_summary"):
+            log(f"{session['title']!r} already has its recap — leaving it alone")
+            continue
+        expect(
+            dana.patch(
+                f"{APP}/api/sessions/{session['id']}",
+                json={"summary": canon["recaps"][key]},
+            ),
+            200,
+        )
+        for line in canon["highlights"]:
+            if line["session"] != key:
+                continue
+            expect(
+                dana.post(
+                    f"{APP}/api/sessions/{session['id']}/highlights",
+                    json={
+                        "kind": "quote",
+                        "speaker": line["speaker"],
+                        "text": line["text"],
+                    },
+                ),
+                201,
+            )
+        expect(dana.post(f"{APP}/api/sessions/{session['id']}/approve"), 200)
+        kept = sum(1 for line in canon["highlights"] if line["session"] == key)
+        log(f"{session['title']!r}: recap written, {kept} line(s) approved")
+
+    # The GM's own milestone, against the session it happened in. It has no
+    # date of its own, so the timeline places it on that session's evening.
+    milestone = canon["milestone"]
+    titles = {
+        item.get("title")
+        for item in expect(dana.get(f"{APP}/api/campaigns/{campaign_id}/milestones"), 200)
+    }
+    if milestone["title"] not in titles:
+        expect(
+            dana.post(
+                f"{APP}/api/campaigns/{campaign_id}/milestones",
+                json={
+                    "title": milestone["title"],
+                    "description": milestone["line"],
+                    "session_id": sessions[milestone["session"]]["id"],
+                    "icon": milestone["mark"],
+                },
+            ),
+            201,
+        )
+        log(f"milestone {milestone['title']!r}")
+
+    # One wiki entry carrying four timeline events, two of which a player must
+    # never be handed. The server filters them by the reader through the wiki's
+    # own predicate (``lore_service.visible_timeline_events``); seeding them is
+    # what lets J6 prove that, and a fixture with only public events would
+    # prove nothing at all.
+    wiki = canon["wiki"]
+    entries = expect(dana.get(f"{APP}/api/campaigns/{campaign_id}/lore"), 200)
+    if not any(entry.get("title") == wiki["title"] for entry in entries):
+        expect(
+            dana.post(
+                f"{APP}/api/campaigns/{campaign_id}/lore",
+                json={
+                    "entry_type": wiki["entry_type"],
+                    "title": wiki["title"],
+                    "pronouns": wiki["pronouns"],
+                    "body": wiki["body"],
+                    "timeline_events": [
+                        {
+                            "title": event["title"],
+                            "details": event["details"],
+                            "visibility": event["visibility"],
+                            "session_id": sessions[event["session"]]["id"],
+                        }
+                        for event in wiki["events"]
+                    ],
+                },
+            ),
+            201,
+        )
+        shown = sum(1 for e in wiki["events"] if e["visibility"] == "public")
+        log(
+            f"wiki entry {wiki['title']!r} with {len(wiki['events'])} timeline "
+            f"events ({shown} public, the rest for the GM alone)"
+        )
+
+    wait_for_storyline(
+        dana,
+        campaign_id,
+        [CAMPAIGN["earlier_session_title"], CAMPAIGN["past_session_title"]],
+    )
+
+
+def wait_for_storyline(
+    dana: httpx.Client, campaign_id: str, titles: list[str], timeout_seconds: float = 90.0
+) -> None:
+    """Block until the worker has written a chapter for every played session.
+
+    ``update_campaign_storyline`` fires once per summary and rebuilds the whole
+    body each time, so the two runs converge whichever order they land in —
+    what is worth waiting for is the last of them. Asserting it here turns a
+    worker that never ran into a seed failure that says so, instead of into J6
+    reading "No story yet" and blaming the page.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    body = ""
+    while time.monotonic() < deadline:
+        response = dana.get(f"{APP}/api/campaigns/{campaign_id}/storyline")
+        if response.status_code == 200:
+            body = response.json().get("body") or ""
+            if all(title in body for title in titles):
+                log(f"the story has {body.count('Chapter')} chapter(s)")
+                return
+        time.sleep(0.5)
+    fail(
+        "the storyline was never written from the recaps within "
+        f"{timeout_seconds}s — the worker or the broker is not running. "
+        f"Body so far: {body[:200]!r}"
+    )
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
@@ -426,7 +608,8 @@ def main() -> None:
     configure_instance(dana)
 
     campaign = seed_campaign(dana, priya_id)
-    created_upcoming = seed_sessions(dana, campaign["id"])
+    sessions, created_upcoming = seed_sessions(dana, campaign["id"])
+    seed_canon(dana, campaign["id"], sessions)
 
     if created_upcoming:
         # Confirming Session 14 published a `session_confirmed` event, and the

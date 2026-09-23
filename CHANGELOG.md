@@ -12,6 +12,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] J6, the journey a player takes to find out what happened** (#726, #729):
+  the brief's sixth journey is executable now, and it is lane 3's acceptance gate.
+  Priya signs in once and reads her way through a week she missed — the "Previously
+  on" recap on This week and the whole of it on the session, the Highlights grouped
+  under the evenings they were said in, the story and the timeline, and the wiki —
+  on a desktop, on an emulated Pixel 7 and with no pointer at all, with an axe scan
+  on every page. It mutates nothing: what it reads is seeded as scenery, because the
+  three projects share one database and run one after another. The seed gained a
+  second played session (one group is always correctly grouped, so grouping and
+  ordering are not testable against one), two recaps, four approved highlights, a
+  milestone and a wiki entry carrying four timeline events — **two of which are
+  seeded so that they can be absent**: a `gm` event and a `player_private` one, which
+  the journey proves a player is handed neither on the page nor in the answer behind
+  it. The shell's Contents gained a fixture of its own (`openContents`, `goVia`),
+  since it is a rail on a desktop and a sheet behind a button on a phone and every
+  lane from here on has to walk it.
 - **[webapp] Members & characters** (#729, lane 3; CAMP-8, D56, D57, D20, `IS-200`,
   `IS-230`, `IS-382`, `IS-383`): the campaign's people, as a page every member opens
   rather than a panel only the GM could reach (#656). `/campaigns/:id/members`, with an
@@ -609,6 +625,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+- **[frontend] The wiki front page's "Last updated" line is readable** (#726):
+  it was #99a1af on white at 12px — 2.6:1, where WCAG 2.2 AA asks for 4.5:1 —
+  and about the same in dark. Found by J6's accessibility scan, which is the
+  first thing ever to put a generated story in front of that line. The rest of
+  the page is lane 8's to rebuild; this was one class on one paragraph and a
+  page every member of a campaign reads.
 - **[frontend] A session's time is the reader's own again** (#729, lane 3; D17,
   which supersedes `IS-003`). Lane 1 printed it in the *campaign's* zone, and
   #762 then moved Home's "Needs you" rows onto the campaign's zone so the two

@@ -1,0 +1,419 @@
+// J6 — a player finds out what happened: recap, wiki, highlights (#726).
+//
+// docs/design/v4.5.0-brief.md §2, and lane 3's (#729) acceptance gate: "J1 and
+// J6 pass on desktop, on a phone and keyboard-only, with the axe scan clean".
+//
+// It is a **player's** journey and it is deliberately read-only. Priya plays
+// Ossian Vale in The Amberwake Accord; Dana runs it. Everything this walks is
+// something the campaign has already kept, so it is seeded as scenery (`canon`
+// in identities.json) rather than made here: the three projects share one
+// database and run one after another, and a spec that approved a recap or
+// filed a quote would take that state away from the two that follow it.
+//
+// Three acts in the order a player meets them, and a seam:
+//
+//   1. **The recap.** This week (`/campaigns/:id`, CAMP-1) carries "Previously
+//      on" (SE-006) — what happened last session, on the page the campaign is
+//      opened on, with no URL to know.
+//   2. **Highlights** (CAMP-5) — the lines people remember, under the session
+//      they were said in, dated from *that* session and filterable by who said
+//      them.
+//   3. **Storyline** (CAMP-6, D47) — two things and not four: the story, and
+//      the timeline. The timeline is where a player must not be handed a GM's
+//      wiki event, which is a leak rather than a nicety.
+//   4. **The wiki**, which is lane 8's — walked against what exists today,
+//      and marked as a seam where it is. See the note at act 4.
+//
+// **Nothing here reads the wall clock.** The recap, a highlight's session date
+// and the timeline's order are all dates, and all three come from the seed:
+// what is asserted is that they *differ from each other and from today* in the
+// ways the pages promise, never a literal date. The one place "today" is used
+// is as the value a date must **not** be — the day a quote was kept, which is
+// exactly the bug the Highlights page exists not to have.
+
+import { test, expect, campaign, canon, people } from "./fixtures.js";
+
+/**
+ * The first sentence, as `home_service.first_sentence` cuts it — the line a
+ * card shows where the whole recap will not fit. Written out rather than
+ * imported because the server's copy is Python, and kept this naive on
+ * purpose: the fiction in `canon` is written so that the server's rule and an
+ * honest reading of it cannot come apart.
+ */
+const firstLine = (recap) => `${recap.split(". ")[0]}.`;
+
+/** The last sentence of a recap — visible only where the *whole* one is. */
+const lastLine = (recap) => recap.split(". ").at(-1);
+
+/**
+ * The section a heading belongs to.
+ *
+ * `Doc`'s `Section` is a `<section>` with its title as the `<h2>` directly
+ * inside it, and a `<section>` with no accessible name of its own has no role
+ * to ask for — so the heading is found by role and name, as every other
+ * locator in this suite is, and the block it titles is its parent. The
+ * alternative is a class selector, which is the thing the suite does not do.
+ */
+const sectionOf = (page, name) =>
+  page.getByRole("heading", { level: 2, name }).locator("..");
+
+test.describe("J6 a player finds out what happened", () => {
+  test("Priya reads the recap, the highlights and the storyline", async ({
+    page,
+    signInAs,
+    goVia,
+    axe,
+  }) => {
+    // One sign-in for the whole journey, and that is not tidiness: sign-in is
+    // rate limited to 10/minute per client IP and every worker in the
+    // container shares one, so a journey costs three sign-ins — one per
+    // project — and a four-test journey would cost twelve (see fixtures.js).
+    const priya = await signInAs("priya");
+    expect(priya.name).toBe(people.priya.name);
+    await expect(page).toHaveURL(/\/dashboard\b/);
+
+    const main = page.getByRole("main").first();
+
+    /* ── 1. The recap ────────────────────────────────────────────────────── */
+
+    // Home already says what happened, in one line, before she has opened
+    // anything: the card's Last time carries the session and the first
+    // sentence of its recap. That is the promise this act follows through.
+    const card = main
+      .getByRole("article")
+      .filter({
+        has: page.getByRole("heading", { name: new RegExp(`^${campaign.name}\\b`) }),
+      })
+      .first();
+    await expect(card.getByText("Last time")).toBeVisible();
+    await expect(card).toContainText(campaign.past_session_title);
+    await expect(card).toContainText(firstLine(canon.recaps.past));
+
+    // Scanned here as well as in J2, which also starts on Home: the rule is a
+    // scan on every page a journey *reaches*, not on every page somebody has
+    // scanned once, and a journey that leant on another one's coverage would
+    // go quiet the day that journey stopped looking.
+    await axe();
+
+    // And into the campaign by the card's own door, not by an address. The
+    // whole point of the act is that a player who was not at the table last
+    // week can find out what happened without being told where to look.
+    await card.getByRole("link", { name: "Open", exact: true }).press("Enter");
+    await page.waitForURL(/\/campaigns\/[^/]+$/);
+    const campaignId = new URL(page.url()).pathname.split("/")[2];
+
+    // This week is the session that is coming, and under it the one that has
+    // been. The heading is the session's title: there is no numbering (#760).
+    await expect(
+      page.getByRole("heading", { level: 1, name: campaign.next_session_title }),
+    ).toBeVisible();
+
+    const previously = sectionOf(page, "Previously on");
+    await expect(previously).toBeVisible();
+    // The *whole* recap, not the card's line: its last sentence is here too,
+    // which is the difference between the section and the summary above it.
+    await expect(previously).toContainText(canon.recaps.past);
+    await expect(previously).toContainText(lastLine(canon.recaps.past));
+
+    // …and the way to the rest of it. The aside's Last time is the same
+    // session by a second door; a page that offered two doors to two different
+    // evenings would be worse than one that offered none.
+    const full = previously.getByRole("link", { name: "Read the full recap" });
+    const recapHref = await full.getAttribute("href");
+    expect(recapHref).toMatch(/^\/sessions\/[0-9a-f-]{36}$/);
+    await expect(page.getByText("Last time")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Read the recap" })).toHaveAttribute(
+      "href",
+      recapHref,
+    );
+
+    await axe();
+
+    // The recap is its own request and therefore its own failure (SE-006's
+    // second state). Failing it for real is the only way to see in a browser
+    // what a section boundary is *for*: the recap says so and offers a retry,
+    // and every other thing on the page is still there. (The third state —
+    // absent, because there is nothing to recap — renders nothing at all, so
+    // there is no surface to walk: it is held by ThisWeek.test.jsx, which can
+    // put a campaign with no played session on the page. Reaching it here
+    // would mean a second campaign that exists only to have no history.)
+    await page.route("**/api/sessions/*/shelf/cold-open", (route) => route.abort("failed"));
+    await page.reload();
+    await expect(page.getByText(/recap would not load/)).toBeVisible();
+    await expect(page.getByText("The rest of this page is fine.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    // Hiding an error is not hiding the recap, so Hide is not offered here.
+    await expect(page.getByRole("button", { name: "Hide this" })).toHaveCount(0);
+    // And the page carried on: the session, and the campaign at the foot of it.
+    await expect(
+      page.getByRole("heading", { level: 1, name: campaign.next_session_title }),
+    ).toBeVisible();
+    await expect(page.getByText("About the campaign")).toBeVisible();
+    await axe();
+    await page.unroute("**/api/sessions/*/shelf/cold-open");
+    await page.reload();
+    await expect(previously).toContainText(canon.recaps.past);
+
+    // And the whole of it, where the recap said it was. The session page is
+    // lane 4's and lane 5's (`SessionDetail.jsx`, pre-redesign markup) and
+    // they will rebuild it — what is asserted here is the act rather than the
+    // page: the door named the right evening, and a player may read what the
+    // GM approved of it.
+    await full.press("Enter");
+    await page.waitForURL(recapHref);
+    await expect(page.getByText(campaign.past_session_title).first()).toBeVisible();
+    await expect(page.getByText(canon.recaps.past)).toBeVisible();
+    await axe();
+
+    /* ── 2. Highlights ───────────────────────────────────────────────────── */
+
+    // From the session, straight on — the Contents follows a reader into a
+    // session and stays the campaign's (SH-2), which is what makes the next
+    // line work from here rather than only from a `/campaigns/:id/*` address.
+    await goVia("Highlights", /\/highlights$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Highlights" })).toBeVisible();
+
+    // A group per session, each headed by the session's own title.
+    const earlier = sectionOf(page, campaign.earlier_session_title);
+    const past = sectionOf(page, campaign.past_session_title);
+    await expect(earlier).toBeVisible();
+    await expect(past).toBeVisible();
+
+    // Each line under the evening it was said in, and nowhere else.
+    for (const line of canon.highlights) {
+      const group = line.session === "earlier" ? earlier : past;
+      const other = line.session === "earlier" ? past : earlier;
+      await expect(group.getByText(line.text)).toBeVisible();
+      await expect(other.getByText(line.text)).toHaveCount(0);
+      await expect(group.getByText(line.speaker).first()).toBeVisible();
+    }
+
+    // **The date is the session's, not the day the line was kept.** The quotes
+    // were filed by the seed minutes ago and the sessions were played one and
+    // two weeks back, so printing `created_at` — the mistake the page exists
+    // not to make — would say today under both headings, and say the same
+    // thing under both. Asked of the browser, because this is the reader's own
+    // locale rendering the reader's own zone and Node's need not agree. (A run
+    // that straddles midnight would weaken this one comparison rather than
+    // break it; the two headings differing from *each other* does not care.)
+    const today = await page.evaluate(() =>
+      new Date().toLocaleDateString(undefined, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      }),
+    );
+    const dateUnder = async (title) => {
+      const heading = page.getByRole("heading", { level: 2, name: title });
+      const whole = ((await heading.textContent()) ?? "").replace(/\s+/g, " ").trim();
+      return whole.replace(title, "").trim();
+    };
+    const pastDay = await dateUnder(campaign.past_session_title);
+    const earlierDay = await dateUnder(campaign.earlier_session_title);
+    expect(pastDay, "the session's date is drawn under its heading").not.toBe("");
+    expect(pastDay, "a group is dated from its session, not from when the line was kept").not.toBe(today);
+    expect(earlierDay).not.toBe(today);
+    expect(earlierDay, "two sessions a week apart are two different days").not.toBe(pastDay);
+
+    // The filter's choices come from the *unfiltered* answer (CA-228) — Anyone
+    // and everybody who has ever said anything here.
+    const saidBy = page.getByRole("combobox", { name: "Said by" });
+    const speakers = [...new Set(canon.highlights.map((line) => line.speaker))];
+    await expect(saidBy.getByRole("option")).toHaveCount(speakers.length + 1);
+
+    // Ossian spoke in both evenings, so filtering by him must leave **both**
+    // groups standing: the grouping is the page and a filter that flattened it
+    // into a list would have lost the thing it is for.
+    await saidBy.selectOption("Ossian Vale");
+    await expect(sectionOf(page, campaign.earlier_session_title)).toBeVisible();
+    await expect(sectionOf(page, campaign.past_session_title)).toBeVisible();
+    for (const line of canon.highlights) {
+      const shown = line.speaker === "Ossian Vale";
+      await expect(page.getByText(line.text)).toHaveCount(shown ? 1 : 0);
+    }
+    // …and the choices did not shrink to the answer in hand. Filtering by the
+    // thing you are filtering with is the classic way to lose it: Sister Quill
+    // said nothing in the evening Ossian is still in, and she must still be
+    // there to be picked.
+    await expect(saidBy.getByRole("option")).toHaveCount(speakers.length + 1);
+
+    // One speaker, one evening: the group that has nothing of hers goes rather
+    // than standing empty.
+    await saidBy.selectOption("Sister Quill");
+    await expect(sectionOf(page, campaign.earlier_session_title)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: campaign.past_session_title }),
+    ).toHaveCount(0);
+
+    await saidBy.selectOption("");
+    await expect(sectionOf(page, campaign.past_session_title)).toBeVisible();
+
+    await axe();
+
+    /* ── 3. Storyline ────────────────────────────────────────────────────── */
+
+    await goVia("Storyline", /\/storyline$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Storyline" })).toBeVisible();
+
+    // D47 in one assertion: **two** things, not four. The generated story and
+    // the milestone rail used to share this page with a journal of everyone's
+    // notes and a Wiki tab; the journal has gone to the sessions and the wiki
+    // pieces went back to the wiki.
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(2);
+    const story = sectionOf(page, "The story");
+    const timeline = sectionOf(page, "The timeline");
+
+    // The story is written from the recaps, a chapter to a session, and it
+    // says so at the foot rather than claiming to be anybody's prose.
+    await expect(story.getByRole("heading", { level: 3 })).toHaveCount(2);
+    await expect(story).toContainText(campaign.earlier_session_title);
+    await expect(story).toContainText(campaign.past_session_title);
+    await expect(story).toContainText(canon.recaps.earlier);
+    await expect(story).toContainText(canon.recaps.past);
+    await expect(story).toContainText("Written from the recaps");
+
+    // Nothing on this page is a player's to write, and D36 says a target is
+    // drawn only where it would work — so none of the GM's three is drawn.
+    for (const gmOnly of ["Edit", "Add a chapter", "Rewrite it all…", "Add a milestone"]) {
+      await expect(page.getByRole("button", { name: gmOnly })).toHaveCount(0);
+    }
+
+    // The timeline is one read of three kinds of thing: the evenings, the
+    // GM's milestone, and the wiki's own dates.
+    const rows = timeline.getByRole("listitem");
+    const publicEvents = canon.wiki.events.filter((e) => e.visibility === "public");
+    const hidden = canon.wiki.events.filter((e) => e.visibility !== "public");
+    await expect(rows).toHaveCount(2 + 1 + publicEvents.length);
+
+    // Newest first, and the ordering is the seed's rather than the clock's:
+    // Session 13 was played a week after Session 12, so it is above it.
+    await expect(rows.first()).toContainText(campaign.past_session_title);
+    await expect(rows.filter({ hasText: campaign.earlier_session_title })).toHaveCount(1);
+    // The same date the Highlights page printed under the same session — two
+    // surfaces agreeing about one evening. They would disagree if either had
+    // reached for the row's own `created_at` instead.
+    await expect(rows.first()).toContainText(pastDay);
+
+    await expect(rows.filter({ hasText: canon.milestone.title })).toHaveCount(1);
+    for (const event of publicEvents) {
+      const row = rows.filter({ hasText: event.title });
+      await expect(row).toHaveCount(1);
+      // A wiki line says which page it came from and which chapter that page
+      // is in — "From Sister Quill's page, People" (the apostrophe is the
+      // typographic one the product prints, hence the pattern).
+      await expect(row).toContainText(
+        new RegExp(`From ${canon.wiki.title}.s page, People`),
+      );
+    }
+
+    // **The leak.** A timeline event carries a visibility and the server
+    // filters it by the reader. Priya is a player and owns nothing here, so
+    // neither the GM's event nor the entry's private one may reach her — and
+    // "may not reach her" is a statement about the answer, not about the page,
+    // so it is asserted against both.
+    for (const event of hidden) {
+      await expect(
+        page.getByText(event.title),
+        `a ${event.visibility} timeline event was drawn to a player`,
+      ).toHaveCount(0);
+      await expect(page.getByText(event.details)).toHaveCount(0);
+    }
+    const answer = await page.request.get(
+      `/api/campaigns/${campaignId}/timeline?kinds=session,milestone,wiki`,
+    );
+    expect(answer.ok(), "a member may read her campaign's timeline").toBe(true);
+    const served = await answer.text();
+    for (const event of hidden) {
+      expect(
+        served,
+        `a ${event.visibility} timeline event was served to a player — this is the leak, ` +
+          "not the page drawing it",
+      ).not.toContain(event.title);
+    }
+    for (const event of publicEvents) {
+      expect(served).toContain(event.title);
+    }
+
+    // Four buttons, four views of one answer: the whole list is fetched once
+    // and narrowed in the browser, so pressing one cannot fail and cannot
+    // lose the rest.
+    const show = page.getByRole("group", { name: "Show" });
+    await expect(show.getByRole("button", { name: "Everything", pressed: true })).toBeVisible();
+
+    await show.getByRole("button", { name: "Milestones" }).press("Enter");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText(canon.milestone.title);
+
+    await show.getByRole("button", { name: "From the wiki" }).press("Enter");
+    await expect(rows).toHaveCount(publicEvents.length);
+
+    await show.getByRole("button", { name: "Sessions" }).press("Enter");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText(campaign.past_session_title);
+
+    await show.getByRole("button", { name: "Everything" }).press("Enter");
+    await expect(rows).toHaveCount(2 + 1 + publicEvents.length);
+
+    // A player's timeline is read-only all the way down: `editable` is the
+    // server's answer and every row here is false, so no row grew a control.
+    await expect(timeline.getByRole("button", { name: "Remove" })).toHaveCount(0);
+    await expect(timeline.getByRole("button", { name: "Edit" })).toHaveCount(0);
+
+    await axe();
+
+    /* ── 4. The wiki — lane 8's, walked against what is there today ──────── */
+    //
+    // The brief's J6 is "recap, wiki, highlights", and the wiki front is still
+    // `WikiFront.jsx`: pre-redesign markup that lane 8 replaces outright
+    // (WIKI-1, WIKI-2, WIKI-10). It is walked rather than stubbed, because a
+    // journey that does not walk a path cannot tell anyone the path broke —
+    // and lane 8's job is to keep these four assertions true while replacing
+    // everything underneath them. What they say is only what the act needs: a
+    // player reaches the wiki from the Contents, finds an entry, and reads it.
+    //
+    // It is scanned like every other page, and the first run of this journey
+    // is what found the one thing on it that failed: seeding a story made the
+    // front page print its "Last updated" line for the first time in this
+    // stack, at 2.6:1 (WCAG 2.2 AA 1.4.3). That is fixed in `WikiFront.jsx`
+    // rather than tolerated, because `a11y-baseline.js` could not have
+    // tolerated it anyway — its keys are exact pathnames and every address
+    // inside a campaign carries a UUID that changes with the run, so the only
+    // key that would have matched is `"*"`, which quietens a rule everywhere.
+
+    await goVia("Front page & search", /\/wiki$/);
+
+    // Search rather than the category rail, and the reason is worth saying:
+    // the rail is `hidden md:flex`, so below 768px it is not there at all.
+    // Search is in the main column and is the only way in that all three
+    // projects share.
+    const search = page.getByRole("searchbox", { name: "Search the wiki" });
+    await expect(search).toBeVisible();
+    await axe();
+    await search.fill(canon.wiki.title);
+    const hit = page.getByRole("link", { name: canon.wiki.title, exact: true });
+    await expect(hit).toBeVisible();
+    await hit.press("Enter");
+    await page.waitForURL(/\/wiki\/[0-9a-f-]{36}$/);
+
+    // The entry, as a player reads it.
+    await expect(
+      page.getByRole("heading", { level: 1, name: canon.wiki.title }),
+    ).toBeVisible();
+    await expect(page.getByText(canon.wiki.body)).toBeVisible();
+
+    // And the same rule as the timeline, on the page the events belong to:
+    // the article draws its own timeline from `timeline_events`, filtered by
+    // the same predicate, so the GM's line is not here either.
+    for (const event of publicEvents) {
+      await expect(page.getByText(event.title)).toBeVisible();
+    }
+    for (const event of hidden) {
+      await expect(
+        page.getByText(event.title),
+        `a ${event.visibility} event was drawn on the article a player is reading`,
+      ).toHaveCount(0);
+    }
+
+    await axe();
+  });
+});
