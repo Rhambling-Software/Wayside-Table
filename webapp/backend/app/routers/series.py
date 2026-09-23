@@ -23,7 +23,12 @@ from app.models.campaign import CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.session_series import SessionSeries
 from app.models.user import User
-from app.schemas.series import SeriesCreate, SeriesResponse, SeriesUpdate
+from app.schemas.series import (
+    SeriesCreate,
+    SeriesResponse,
+    SeriesSessionItem,
+    SeriesUpdate,
+)
 from app.services import series_service
 
 router = APIRouter()
@@ -55,6 +60,38 @@ async def get_series_for_gm(
     return series
 
 
+async def get_series_for_member(
+    series_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SessionSeries:
+    """Return the series if the caller is a member of its campaign, else 403/404.
+
+    The same campaign resolution as :func:`get_series_for_gm` without the GM
+    filter. Reading which sessions a series produced is a member's (#729,
+    ``IS-368``): a player sees those sessions one by one on the Sessions list
+    already, and being told they are one series is less than they can work out
+    from the list. Everything that *changes* a series stays the GM's.
+    """
+    series = await series_service.get_series(db, series_id)
+    if series is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Series not found"
+        )
+    member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == series.campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of this campaign",
+        )
+    return series
+
+
 @router.post(
     "/campaigns/{campaign_id}/series",
     response_model=SeriesResponse,
@@ -81,6 +118,22 @@ async def list_series(
 ) -> list[SeriesResponse]:
     series = await series_service.list_series(db, campaign_id)
     return [SeriesResponse.model_validate(s) for s in series]
+
+
+@router.get("/series/{series_id}/sessions", response_model=list[SeriesSessionItem])
+async def list_series_sessions(
+    series: SessionSeries = Depends(get_series_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[SeriesSessionItem]:
+    """The sessions this series has made, newest first (``IS-368``).
+
+    The router could say what the rule is and never which evenings came out of
+    it, so CAMP-4 — the series managed from the Sessions list — had nothing to
+    list. Each occurrence says whether it was individually rescheduled, because
+    that is what a GM editing the rule cannot otherwise see: those are the ones
+    ``scope=future_all`` will not touch.
+    """
+    return await series_service.list_series_sessions(db, series)
 
 
 @router.patch("/series/{series_id}", response_model=SeriesResponse)

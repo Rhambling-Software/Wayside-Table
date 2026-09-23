@@ -221,6 +221,61 @@ def _can_view_structured_item(
     return is_gm or owner_role == LoreEntryOwnerRole.primary
 
 
+def visible_timeline_events(
+    entry: LoreEntry,
+    *,
+    is_gm: bool,
+    viewer_user_id: uuid.UUID | None,
+) -> list[dict]:
+    """The timeline events on *entry* that this reader is allowed to see.
+
+    The public door onto :func:`_can_view_structured_item`, for the campaign
+    timeline (#729), which merges these events with sessions and milestones on
+    a page every member of the campaign reads. ``gm`` events must never reach a
+    player, and the only way to be sure of that is for both surfaces to ask the
+    same function rather than each implementing the three-way rule.
+
+    Requires ``entry.owners`` to be loaded: ``player_private`` turns on whether
+    this reader is the entry's *primary* owner.
+    """
+    owner_role = _owner_role_for(entry, viewer_user_id)
+    return [
+        event
+        for event in entry.timeline_events or []
+        if _can_view_structured_item(event, is_gm=is_gm, owner_role=owner_role)
+    ]
+
+
+#: Which chapter of the wiki each entry type sorts into. The grouping the wiki
+#: is drawn with (lane 6b, ``TYPE_GROUP``); it lives here because it is a fact
+#: about the type, and the campaign timeline needs it to say "From her page,
+#: People" without a second, drifting copy.
+WIKI_CHAPTERS: dict[LoreType, str] = {
+    LoreType.player_character: "People",
+    LoreType.npc: "People",
+    LoreType.deity: "People",
+    LoreType.settlement: "Places",
+    LoreType.country: "Places",
+    LoreType.geography: "Places",
+    LoreType.organization: "Groups",
+    LoreType.business: "Groups",
+    LoreType.artifact: "Things",
+    LoreType.historical_event: "Events",
+    LoreType.creature: "Lore",
+    LoreType.concept: "Lore",
+    LoreType.document: "Lore",
+}
+
+
+def chapter_for(entry_type: LoreType) -> str:
+    """The wiki chapter *entry_type* belongs to.
+
+    Falls back to ``Lore``, the catch-all chapter, so a type added to
+    :class:`LoreType` without a chapter is filed rather than dropped.
+    """
+    return WIKI_CHAPTERS.get(entry_type, "Lore")
+
+
 def _visible_structured_text(
     entry: LoreEntry,
     *,
