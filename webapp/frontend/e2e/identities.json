@@ -18,7 +18,7 @@
   "identities": [
     {
       "key": "dana",
-      "sub": "e2e-dana-okafor",
+      "sub": "e2e-dana-whitlock",
       "name": "Dana Whitlock",
       "preferred_username": "dana",
       "email": "dana@e2e.invalid",
@@ -49,6 +49,18 @@
     "name": "The Amberwake Accord",
     "game_system": "Pathfinder 2e",
     "timezone": "Europe/London",
+    "_sessions_comment": [
+      "Three sessions, and the earliest is J6's doing. The pages J6 reads are",
+      "about *grouping*: Highlights gathers lines under the session they were",
+      "said in and dates each group from that session rather than from the day",
+      "the quote was kept, and the timeline orders sessions against milestones",
+      "and wiki events. Neither is testable against a single played session —",
+      "one group is always correctly grouped and always correctly ordered.",
+      "",
+      "The titles carry an ordinal because the GM typed one. Quest Board has no",
+      "session numbering (#760) and no surface derives these from a column."
+    ],
+    "earlier_session_title": "Session 12: The Salt Marshal",
     "past_session_title": "Session 13: The Tidewright's Bargain",
     "next_session_title": "Session 14: The Amberwake Council",
     "_discord_comment": [
@@ -62,5 +74,99 @@
     ],
     "guild_id": "900000000000000001",
     "notification_channel_id": "900000000000000002"
+  },
+  "canon": {
+    "_comment": [
+      "What the campaign has kept: the recaps, the lines people remember, and",
+      "the wiki's own dates. J6 is the journey that reads it (the brief's",
+      "\"a player finds out what happened: recap, wiki, highlights\"), and J6",
+      "mutates nothing — so this is scenery the seed writes as Dana, through",
+      "the GM's own endpoints, exactly as she would.",
+      "",
+      "The strings are here rather than in the spec because the seed writes",
+      "them and the spec asserts them, and a fixture whose two halves keep",
+      "their own copies of a sentence is a fixture that drifts.",
+      "",
+      "Every line is invented for this fixture. Nothing is taken from a real",
+      "table, and nothing here is a real person: the speakers are characters",
+      "and the GM.",
+      "",
+      "**The `gm` and `player_private` wiki events are here to be absent.** A",
+      "timeline event carries a visibility and the server filters it by the",
+      "reader; a player handed a GM's event is a leak, on a surface every",
+      "member of the campaign reads. They are seeded so J6 can prove Priya",
+      "cannot see them — on the page and in the answer behind it."
+    ],
+    "recaps": {
+      "earlier": "The Salt Marshal's ledger did not add up, and she knew it before the party did. Ossian talked her out of burning it, and Sister Quill read the missing pages aloud in the customs house at Cortal while three cities' clerks wrote nothing down. They left with a barge they had not paid for.",
+      "past": "The tidewright wanted a name, not coin, and he would not say whose. Ossian Vale gave him one that was not his own, and the party bought passage on the evening tide. Sister Quill was not with them when the barge left Cortal."
+    },
+    "_highlights_comment": [
+      "Three speakers over two sessions, and the overlap is the point: Ossian",
+      "Vale spoke in both, so filtering by him must leave *two* groups — the",
+      "grouping surviving the filter is the assertion. The other two spoke in",
+      "one session each, so the choices the filter offers are only still",
+      "complete if they were built from the unfiltered answer (CA-228)."
+    ],
+    "highlights": [
+      {
+        "session": "earlier",
+        "speaker": "Ossian Vale",
+        "text": "Burn the ledger and you burn the only proof you were ever honest."
+      },
+      {
+        "session": "earlier",
+        "speaker": "Sister Quill",
+        "text": "Four cities signed it. Three of them can still read."
+      },
+      {
+        "session": "past",
+        "speaker": "Ossian Vale",
+        "text": "A name is only worth what the person hearing it thinks it is."
+      },
+      {
+        "session": "past",
+        "speaker": "Dana Whitlock",
+        "text": "The tide does not wait for you to finish arguing."
+      }
+    ],
+    "milestone": {
+      "session": "past",
+      "title": "Passage bought on the evening tide",
+      "line": "The party left Cortal owing a tidewright a name.",
+      "mark": "good"
+    },
+    "wiki": {
+      "title": "Sister Quill",
+      "entry_type": "npc",
+      "pronouns": "she/her",
+      "body": "A reader of ledgers for the customs house at Cortal, and the only person in four cities who has read the Amberwake Accord from end to end. She keeps the missing pages somewhere nobody has thought to look.",
+      "events": [
+        {
+          "session": "earlier",
+          "visibility": "public",
+          "title": "Sister Quill reads the missing pages",
+          "details": "In the customs house at Cortal, in front of three cities' clerks."
+        },
+        {
+          "session": "past",
+          "visibility": "public",
+          "title": "Sister Quill stays behind at Cortal",
+          "details": "She was not on the barge when it left on the evening tide."
+        },
+        {
+          "session": "past",
+          "visibility": "gm",
+          "title": "Sister Quill answers to the thing under the Amberwake",
+          "details": "She has done since the accord was signed. Nobody at the table knows."
+        },
+        {
+          "session": "past",
+          "visibility": "player_private",
+          "title": "A letter for a name Ossian does not use",
+          "details": "Left at the customs house, addressed to eleven years ago."
+        }
+      ]
+    }
   }
 }
