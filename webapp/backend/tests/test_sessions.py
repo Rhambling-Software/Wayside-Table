@@ -160,6 +160,25 @@ async def test_list_sessions(
     assert len(resp.json()) == 1
 
 
+async def test_list_sessions_counts_a_votes_times(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+    confirmed_session: Session,
+):
+    """A vote in the list says how many times it offers (#729).
+
+    The list does not load slots, and the sessions page read a `time_slots`
+    the list never carried — so every open vote said "0 times" (J1 found it).
+    A session that is not a vote is not counted at all.
+    """
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/sessions")
+    assert resp.status_code == 200
+    by_id = {row["id"]: row for row in resp.json()}
+    assert by_id[str(vote_session.id)]["time_slot_count"] == 2
+    assert by_id[str(confirmed_session.id)]["time_slot_count"] == 0
+
+
 async def test_list_sessions_non_member_forbidden(
     player_client: AsyncClient, campaign: Campaign
 ):

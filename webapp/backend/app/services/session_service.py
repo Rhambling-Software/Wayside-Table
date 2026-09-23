@@ -405,6 +405,25 @@ async def count_campaign_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> i
     )
 
 
+async def count_time_slots(
+    db: AsyncSession, session_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """How many times each of *session_ids* offers, in one query.
+
+    For lists, which do not load the slots themselves: a vote in a list is
+    "3 times", and loading every slot of every session to say so would be the
+    N+1 the list exists to avoid. A session with none is simply absent.
+    """
+    if not session_ids:
+        return {}
+    rows = await db.execute(
+        select(TimeSlot.session_id, func.count().label("n"))
+        .where(TimeSlot.session_id.in_(session_ids))
+        .group_by(TimeSlot.session_id)
+    )
+    return {row.session_id: int(row.n) for row in rows}
+
+
 async def update_session(
     db: AsyncSession,
     session: Session,

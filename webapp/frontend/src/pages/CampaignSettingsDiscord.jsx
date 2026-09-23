@@ -398,7 +398,7 @@ export default function CampaignSettingsDiscord() {
         key={access.campaign?.id}
         campaignId={campaignId}
         campaign={access.campaign}
-        onChanged={access.reload}
+        onChanged={access.refresh}
       />
     </SettingsSection>
   );

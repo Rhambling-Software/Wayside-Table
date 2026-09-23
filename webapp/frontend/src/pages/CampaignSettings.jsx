@@ -31,7 +31,7 @@
  * its address and finds their own sections on it.
  */
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, Icon, Stop, useAsync } from "../ui/index.js";
 import { useIsGm } from "../hooks/useCampaignRole.js";
@@ -57,6 +57,16 @@ const count = (n) => `${WORDS[n] ?? n} section${n === 1 ? "" : "s"}`;
  * be a GM **and** nobody is known not to be (`useIsGm`), so a page that drew
  * "Not for you" in that gap would show the wrong answer to the person it
  * belongs to. Nothing here waits on an answer it does not need.
+ *
+ * **Two ways to read it again, and they are not the same.** `reload` is the
+ * retry after a failure: there is nothing on screen to keep, so it goes back
+ * through loading. `refresh` is a section telling the rest of the page that
+ * the campaign changed under it — after a save, after a Discord test — and it
+ * must keep the campaign it has on screen while it asks. Going back through
+ * loading there takes the section's form down with it and draws a fresh one:
+ * a Discord test run on values not yet saved wiped them and never showed its
+ * verdict, and a save's "Saved" vanished the moment it appeared (J1 found
+ * both, #729).
  */
 export function useSettingsAccess(campaignId) {
   const { gm, known } = useIsGm(campaignId);
@@ -69,7 +79,23 @@ export function useSettingsAccess(campaignId) {
     run();
   }, [run, campaignId]);
 
-  const campaign = load.status === "done" ? load.result : null;
+  const loaded = load.status === "done" ? load.result : null;
+
+  // A quiet re-read, and which load it was a re-read *of*: once the address
+  // (or a retry) loads the campaign afresh, an older re-read is not newer
+  // than it, so it is only honoured over the load it was made against.
+  const [reread, setReread] = useState(null);
+  const refresh = useCallback(async () => {
+    try {
+      const campaign = await fetchCampaign(campaignId);
+      setReread({ over: loaded, campaign });
+    } catch {
+      // The campaign on screen is still the last one the server gave; the
+      // section that asked has said what it did in its own words already.
+    }
+  }, [campaignId, loaded]);
+
+  const campaign = reread && loaded && reread.over === loaded ? reread.campaign : loaded;
   return {
     campaign,
     gm,
@@ -78,6 +104,7 @@ export function useSettingsAccess(campaignId) {
     ownerKnown: Boolean(campaign),
     gmKnown: known,
     reload: load.retry,
+    refresh,
     failed: load.failed,
   };
 }

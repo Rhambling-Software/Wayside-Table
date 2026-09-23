@@ -62,7 +62,7 @@ import {
 } from "../api/sessions.js";
 import SeriesManager, { useCampaignSeries } from "../components/SeriesManager.jsx";
 import { lowerFirst, ruleLine } from "../components/seriesText.js";
-import { dayText, useMinute, whenText } from "../utils/when.js";
+import { dayText, plural, useMinute, whenText } from "../utils/when.js";
 import { PREP, SESSIONS } from "../vocabulary.js";
 import "./Sessions.css";
 
@@ -114,7 +114,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
       ? dayText(session.confirmed_time, now)
       : whenText(session.confirmed_time)
     : session.scheduling_mode === "vote"
-      ? `${session.time_slots?.length ?? 0} times`
+      ? plural(session.time_slot_count ?? 0, "time")
       : "No time yet";
 
   const line = cancelled ? (

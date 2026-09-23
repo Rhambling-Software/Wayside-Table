@@ -1321,7 +1321,7 @@ export default function CampaignSettingsRecording() {
         key={access.campaign?.id}
         campaignId={campaignId}
         campaign={access.campaign}
-        onSaved={access.reload}
+        onSaved={access.refresh}
       />
       <SectionBoundary name="The models that do the work">
         <Section title={<><Icon name="settings" /> The models that do the work</>}>

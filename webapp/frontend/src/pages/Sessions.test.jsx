@@ -68,7 +68,7 @@ const s = (o) => ({
   status: "confirmed",
   confirmed_time: null,
   summary: null,
-  time_slots: [],
+  time_slot_count: 0,
   ...o,
 });
 
@@ -82,7 +82,7 @@ const VOTING = s({
   id: "s-15",
   status: "proposed",
   scheduling_mode: "vote",
-  time_slots: [{ id: "t1" }, { id: "t2" }, { id: "t3" }],
+  time_slot_count: 3,
 });
 const PENCILLED = s({
   id: "s-16",

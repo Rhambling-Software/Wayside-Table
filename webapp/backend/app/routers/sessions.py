@@ -131,7 +131,11 @@ async def list_sessions(
     sessions = await session_service.list_campaign_sessions(
         db, campaign_id, limit=page.limit, offset=page.offset
     )
-    return [SessionListItem.from_session(s) for s in sessions]
+    # Only a vote is described by its count, so only votes are counted.
+    slots = await session_service.count_time_slots(
+        db, [s.id for s in sessions if s.scheduling_mode == SchedulingMode.vote]
+    )
+    return [SessionListItem.from_session(s, slots.get(s.id, 0)) for s in sessions]
 
 
 @router.post(
