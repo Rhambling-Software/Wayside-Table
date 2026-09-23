@@ -43,11 +43,13 @@ import {
   Footer,
   LiveBar,
   Search,
+  SkipLink,
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useTheme } from "../hooks/useTheme.jsx";
 import { useActiveCampaignId } from "../components/CampaignContext.jsx";
-import { fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
+import { changesCampaignList, fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
+import { onApiWrite } from "../api/client.js";
 import { fetchAttention } from "../api/users.js";
 import { fetchMeta } from "../api/meta.js";
 import { fetchMyPlan } from "../api/plan.js";
@@ -67,6 +69,7 @@ import {
 import { useSectionInView } from "./useSectionInView.js";
 import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
+import { useRouteFocus } from "./useRouteFocus.js";
 import { HELP, PLAN_AND_BILLING, PROFILE } from "../vocabulary.js";
 // The same doors the public pages' footer carries (lane 2, #728); one copy, so
 // the two footers cannot drift apart.
@@ -103,6 +106,8 @@ const NOTE_KIND = {
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
+/** The page's `<main>`, which the skip link names. One frame, so one id. */
+const MAIN_ID = "main";
 const UNREAD_EVERY = 60_000;
 const LIVE_EVERY = 30_000;
 const SEARCH_DEBOUNCE = 250;
@@ -110,20 +115,43 @@ const SEARCH_DEBOUNCE = 250;
 /* ── The things the frame knows ───────────────────────────────────────────── */
 
 /**
- * The campaign list, fetched once per app load rather than once per page: the
- * frame outlives every navigation, and the shared client de-dupes this against
- * the dashboard's own call. A failure leaves the Contents without its list,
- * never a banner.
+ * The campaign list, read again on every navigation and after every write
+ * that can change it (B11).
+ *
+ * It used to be read once per app load, because the frame outlives every
+ * navigation — and so a campaign made, joined, left or renamed in this tab was
+ * missing from the Contents, or wrong in it, until a reload. Reading it per
+ * page costs little: the shared client answers an identical GET from its
+ * 15-second cache and de-dupes it against the page's own call, and any
+ * successful write empties that cache first (`api/client.js`), so the read
+ * after a create is a real one. A write that changes the list *without* a
+ * navigation — a rename in Settings, stepping down on Members, restoring from
+ * Home — is heard through `onApiWrite`, filtered to the writes that can
+ * matter (`changesCampaignList`).
+ *
+ * The old list stays on screen while the new one is asked for, so the rail
+ * never blinks empty between pages; a failure keeps it too, and is never a
+ * banner.
  */
-function useCampaigns() {
+function useCampaigns(pathname) {
   const [campaigns, setCampaigns] = useState([]);
+  const [writes, setWrites] = useState(0);
+
+  useEffect(
+    () =>
+      onApiWrite(({ path }) => {
+        if (changesCampaignList(path)) setWrites((n) => n + 1);
+      }),
+    [],
+  );
+
   useEffect(() => {
     const ctrl = new AbortController();
     fetchCampaigns({ signal: ctrl.signal })
       .then((list) => setCampaigns(Array.isArray(list) ? list : []))
       .catch(() => {});
     return () => ctrl.abort();
-  }, []);
+  }, [pathname, writes]);
   return campaigns;
 }
 
@@ -374,7 +402,7 @@ export default function AppFrame() {
   const { user } = useAuth();
   const { mode, setMode } = useTheme();
   const campaignId = useActiveCampaignId();
-  const campaigns = useCampaigns();
+  const campaigns = useCampaigns(pathname);
   const needs = useNeedsCount();
   const version = useVersion();
   const hosted = useHostedPlan();
@@ -386,6 +414,10 @@ export default function AppFrame() {
   const [popover, setPopover] = useState(null);
   const closePopover = useCallback(() => setPopover(null), []);
   const shellRef = useRef(null);
+  // The page's region: where the skip link lands, and where focus goes after
+  // a change of page (#780, `IS-292`, `IS-296`).
+  const mainRef = useRef(null);
+  useRouteFocus(mainRef, pathname, hash);
 
   /**
    * Following a door in the chrome closes whatever it was opened from.
@@ -503,6 +535,9 @@ export default function AppFrame() {
 
   return (
     <AppShell className="qb-frame" ref={shellRef}>
+      {/* First in the document, so it is the first Tab on every page (SH-7,
+          `IS-292`): past the bar and the Contents in one keystroke. */}
+      <SkipLink className="qb" target={MAIN_ID} />
       <AppBar
         className="qb"
         crumb={bar.crumb}
@@ -541,6 +576,8 @@ export default function AppFrame() {
       {liveProps && <LiveBar className="qb" {...liveProps} />}
 
       <Book
+        mainId={MAIN_ID}
+        mainRef={mainRef}
         rail={
           <Contents
             className="qb"

@@ -264,8 +264,10 @@ export const routes = createRoutesFromElements(
 
     {/* Protected: one AuthGuard and one shell for the whole signed-in app.
         It is a layout route, so the frame survives navigation — which is why
-        it can hold the campaign list and the notification count in state and
-        fetch them once per app load rather than once per page. */}
+        it can hold the campaign list and the notification count in state
+        rather than start from nothing on every page. (The campaign list is
+        still asked again per page, from the client's cache, so the Contents
+        keeps up with this tab: B11.) */}
     <Route
       element={
         <AuthGuard>

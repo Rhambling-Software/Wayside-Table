@@ -395,6 +395,11 @@ class CampaignSummary(BaseModel):
     is_one_shot: bool = False
     created_at: datetime
     my_role: MemberRole
+    # Relative to the caller, as on the detail response (#644, D93). The owner
+    # may hold the Player role and Settings' Ownership and Archive sections are
+    # still theirs; the shell's Contents reads this row rather than the detail,
+    # so without it an owner who only plays had no door to either.
+    is_owner: bool = False
 
 
 class RetentionCaps(BaseModel):

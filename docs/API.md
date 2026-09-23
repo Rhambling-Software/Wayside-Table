@@ -801,10 +801,15 @@ Lists all campaigns the authenticated user belongs to.
     "game_system": "string | null",
     "description": "string | null",
     "created_at": "datetime",
-    "my_role": "gm | player"
+    "my_role": "gm | player",
+    "is_owner": "boolean"
   }
 ]
 ```
+
+`is_owner` is relative to the caller, as on the detail response. Ownership and the GM
+role are orthogonal (#644), so an owner may be a `player` here; the shell's Contents
+reads the pair to decide which Settings sections to list (D93).
 
 ---
 

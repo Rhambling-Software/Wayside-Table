@@ -1,4 +1,5 @@
-import { AppShell, Book } from "./index.jsx";
+import { useId } from "react";
+import { AppShell, Book, SkipLink } from "./index.jsx";
 import { AppBar } from "../AppBar/index.jsx";
 import { Contents } from "../Contents/index.jsx";
 import { Footer } from "../Footer/index.jsx";
@@ -44,6 +45,19 @@ const bar = (
   />
 );
 
+/* Its own id per still: /design draws every state once per theme, and two
+   `<main>`s answering to one id would leave the link going to the first. */
+function SkipStill() {
+  const id = useId();
+  return (
+    <AppShell style={{ height: 260 }}>
+      <SkipLink target={id} shown />
+      {bar}
+      <Book mainId={id}>{page}</Book>
+    </AppShell>
+  );
+}
+
 export default {
   title: "AppShell",
   blurb:
@@ -85,6 +99,12 @@ export default {
           <Book>{page}</Book>
         </AppShell>
       ),
+    },
+    {
+      name: "Skip to the page, focused",
+      note: "The first thing a keyboard reaches on every page (IS-292). Out of sight until then, and over the app bar when it arrives.",
+      width: "full",
+      render: () => <SkipStill />,
     },
   ],
 };

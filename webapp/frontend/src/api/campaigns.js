@@ -13,6 +13,23 @@ const BASE = "/api/campaigns";
 export const fetchCampaigns = (options = {}) => request(BASE, options);
 
 /**
+ * The writes that can change what `fetchCampaigns` returns for the person
+ * making them: making, importing or joining one; renaming or deleting one;
+ * archiving, restoring or undeleting it; leaving it; a role changing (the
+ * owner stepping down to Player is their own row); and taking ownership.
+ *
+ * The shell's Contents reads the list again after any of these (B11). Named
+ * rather than "anything under `/api/campaigns`", because a wiki edit or a
+ * note's autosave is a write under that prefix too, and asking for the whole
+ * list after each of them would be a request for nothing.
+ */
+const LIST_WRITE =
+  /^\/api\/campaigns(?:\/(?:join|import)|\/[^/?]+(?:\/(?:archive|restore|undelete|ownership\/accept|members\/me|members\/[^/?]+\/role))?)?(?:\?.*)?$/;
+
+/** Whether a successful write to `path` can have changed the campaign list. */
+export const changesCampaignList = (path) => LIST_WRITE.test(path);
+
+/**
  * Import a campaign from a Quest Board export zip.
  * Returns { id, name, unlinked_member_count }.
  */

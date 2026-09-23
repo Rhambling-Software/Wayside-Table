@@ -8,6 +8,7 @@
 
 import { request } from "./client.js";
 import {
+  changesCampaignList,
   eraseMemberRecordings,
   fetchSessionTitleSuggestions,
   regenerateSessionTitleSuggestions,
@@ -141,5 +142,42 @@ describe("campaigns API client — erase member recordings (#118)", () => {
         body: JSON.stringify({ regenerate_summaries: true }),
       }
     );
+  });
+});
+
+// ── Which writes change the campaign list (B11) ─────────────────────────────
+//
+// The shell reads the list again after these writes and no others. A write it
+// misses leaves the Contents wrong until the next page; one it matches for
+// nothing is a request after every wiki edit.
+
+describe("changesCampaignList", () => {
+  it.each([
+    "/api/campaigns",
+    "/api/campaigns/import",
+    "/api/campaigns/join",
+    "/api/campaigns/c1",
+    "/api/campaigns/c1?confirm_name=The%20Amberwake%20Accord",
+    "/api/campaigns/c1/archive",
+    "/api/campaigns/c1/restore",
+    "/api/campaigns/c1/undelete",
+    "/api/campaigns/c1/members/me",
+    "/api/campaigns/c1/members/u1/role",
+    "/api/campaigns/c1/ownership/accept",
+  ])("hears %s", (path) => {
+    expect(changesCampaignList(path)).toBe(true);
+  });
+
+  it.each([
+    "/api/campaigns/c1/lore",
+    "/api/campaigns/c1/lore/e1",
+    "/api/campaigns/c1/members/u2",
+    "/api/campaigns/c1/ownership/offer",
+    "/api/campaigns/c1/milestones",
+    "/api/campaigns/c1/discord-test",
+    "/api/sessions/s1",
+    "/api/campaignsx",
+  ])("ignores %s", (path) => {
+    expect(changesCampaignList(path)).toBe(false);
   });
 });
