@@ -31,6 +31,18 @@ export const deactivateSeries = (seriesId, cancelFuture, options = {}) =>
     method: "DELETE",
   });
 
+/**
+ * Which sessions a series has made, newest first (#765, `IS-368`).
+ *
+ * Member-readable, like the rule itself: the Sessions list marks every row a
+ * series made, and a player reads that list. Each item carries `rescheduled`
+ * — the occurrence whose time no longer matches the rule, which is the one
+ * `scope=future_all` deliberately will not touch, and therefore the whole of
+ * what CAMP-4's "Change which sessions?" has to say.
+ */
+export const fetchSeriesSessions = (seriesId, options = {}) =>
+  request(`/api/series/${seriesId}/sessions`, options);
+
 export const detachSeriesFromSession = (sessionId, options = {}) =>
   request(`/api/sessions/${sessionId}/detach-series`, {
     ...options,

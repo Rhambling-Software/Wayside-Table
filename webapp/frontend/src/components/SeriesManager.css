@@ -1,0 +1,43 @@
+/*
+ * The series' own placement (CAMP-4). Everything it draws is the library's,
+ * with the library's class names and the library's tokens.
+ */
+
+.qb-series {
+  display: grid;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+.qb-series__head {
+  align-items: baseline;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.qb-series__head b {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.qb-series__line {
+  font-size: var(--step--1);
+}
+.qb-series__form {
+  max-width: none;
+  margin-top: var(--sp-2);
+}
+/* The date or the count that goes with an "Ends" choice. It sits under the
+   set rather than inside the chosen row: a text box inside a `<label>` joins
+   that radio's accessible name, so "After a number of sessions" would be read
+   out as "After a number of sessions 12". Indented, so it still reads as
+   belonging to the choice above it. */
+.qb-series__under {
+  margin-left: var(--sp-4);
+  max-width: 16rem;
+}
+/* One line under a session's title, where a series is also managed from
+   (IS-368). */
+.qb-series__under-title {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

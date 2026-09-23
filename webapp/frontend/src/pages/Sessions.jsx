@@ -24,6 +24,10 @@
  *   all of them.
  * - **No session numbering** (#760). A row is its title; a session with none
  *   says so rather than being given an ordinal the product does not have.
+ * - **A recurring series is managed here** (`IS-368`, CAMP-4), above the
+ *   sessions it made, and a row it made says which rule made it. The card is
+ *   the GM's; the row hint is everyone's, and with no series at all it goes
+ *   (D20). See `components/SeriesManager.jsx`.
  *
  * Two of the drawing's row lines are not built, because building them would
  * cost a request per row: a confirmed row's RSVP tally and a voting row's
@@ -31,7 +35,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   Banner,
   Busy,
@@ -47,7 +51,7 @@ import {
   SectionBoundary,
   useAsync,
 } from "../ui/index.js";
-import { fetchCampaigns } from "../api/campaigns.js";
+import { fetchCampaign, fetchCampaigns } from "../api/campaigns.js";
 import {
   completeSession,
   fetchMyNotes,
@@ -56,6 +60,8 @@ import {
   uncompleteSession,
   upsertMyNote,
 } from "../api/sessions.js";
+import SeriesManager, { useCampaignSeries } from "../components/SeriesManager.jsx";
+import { ruleLine } from "../components/seriesText.js";
 import { dayText, useMinute, whenText } from "../utils/when.js";
 import { PREP, SESSIONS } from "../vocabulary.js";
 import "./Sessions.css";
@@ -95,7 +101,7 @@ const statusLabel = (s) =>
  * A session, as a line. The GM's actions live on the row rather than behind a
  * hover, because a phone has no hover and this is a page players read on one.
  */
-function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct }) {
+function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, series }) {
   const name = titleOf(session);
   const tag = statusLabel(session);
   const cancelled = session.status === "cancelled";
@@ -160,7 +166,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct }) {
   } else if (isGm && cancelled) {
     acts.push(
       <Button key="reuse" variant="ghost" size="sm" {...routed(
-        `/campaigns/${campaignId}/manage?open=session&reuse=${session.id}`,
+        `/campaigns/${campaignId}/sessions/new?reuse=${session.id}`,
       )}>
         Reuse
       </Button>,
@@ -186,6 +192,14 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct }) {
           <a {...routed(`/sessions/${session.id}`)}>
             {name ?? "Untitled session"}
           </a>
+          {/* Which rule put it there (`IS-368`). Not a link: the rule is one
+              thing and is managed in one place, above this list. */}
+          {series && (
+            <span className="faint slist__rule">
+              {" · "}
+              {ruleLine(series).toLowerCase()}
+            </span>
+          )}
           {tag && (
             <Chip kind={live ? "live" : "default"} icon={live ? "live" : session.scheduling_mode === "tentative" ? "maybe" : "vote"}>
               {tag}
@@ -315,7 +329,13 @@ const EMPTY = {
 export default function Sessions() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
   const now = useMinute();
+  /* A session's page links here with its series already open (`IS-368`), and
+     the form that just made one says so once (`CA-124`). */
+  const seriesParam = params.get("series");
+  const seriesMade = Boolean(location.state?.seriesMade);
 
   const [tab, setTab] = useState("upcoming");
   const [q, setQ] = useState("");
@@ -340,19 +360,28 @@ export default function Sessions() {
      read, shared with the frame's own. Every GM action here is gated on the
      server as well; this only decides what is drawn.
 
-     The campaign itself is *not* read: the only thing this page ever wanted
-     from it was the zone, and a session's time is the reader's own (D17). */
+     A session's time is the reader's own (D17), so the campaign's zone is not
+     read for *that*. It is read for the one thing on this page that is not an
+     instant: the abbreviation a recurrence rule keeps (`CA-137`, CAMP-4). */
   const mine = useAsync(async (campaignId) => {
     const all = await fetchCampaigns();
     return all?.find?.((c) => c.id === campaignId) ?? null;
   });
+  const campaign = useAsync(async (campaignId) => fetchCampaign(campaignId));
 
   const { run: runList } = list;
   const { run: runMine } = mine;
+  const { run: runCampaign } = campaign;
   useEffect(() => {
     runList(id);
     runMine(id);
-  }, [id, runList, runMine]);
+    runCampaign(id);
+  }, [id, runList, runMine, runCampaign]);
+
+  /* The series that made these sessions (`IS-368`, CAMP-4). Read for everyone,
+     because a row says which rule put it there; the card that changes one is
+     the GM's. */
+  const series = useCampaignSeries(id);
 
   const routed = useCallback(
     (href) => ({
@@ -445,7 +474,7 @@ export default function Sessions() {
     <div className="spread qb-sessions__head">
       <h1>{SESSIONS}</h1>
       {isGm && (
-        <Button variant="primary" size="sm" {...routed(`/campaigns/${id}/manage?open=session`)}>
+        <Button variant="primary" size="sm" {...routed(`/campaigns/${id}/sessions/new`)}>
           <Icon name="add" />
           New session
         </Button>
@@ -487,6 +516,27 @@ export default function Sessions() {
             }}
           />
           <TabPanel idPrefix="qbs-" id={active} active className="qb-sessions__panel">
+            {/* What is coming, and the rule that is putting it there. Above
+                the list because it is above the list in kind: one line that
+                explains several rows (`IS-368`). A stopped series stays here,
+                marked, until the last session it made is past. */}
+            {active === "upcoming" && isGm && (
+              <SeriesManager
+                state={series}
+                timezone={campaign.result?.timezone ?? null}
+                openId={seriesParam}
+              />
+            )}
+
+            {/* `CA-124`, said once, where the sessions it makes will appear.
+                Carried in the navigation rather than the address, because it
+                is a thing said once and not a state of this list. */}
+            {seriesMade && (
+              <Banner kind="quiet" title="Series made">
+                Its sessions appear here by themselves, two ahead at a time.
+              </Banner>
+            )}
+
             {shown.length > 0 && (
               <div className="row-wrap qb-sessions__filter">
                 <input
@@ -529,6 +579,7 @@ export default function Sessions() {
                   <SessionRow
                     key={s.id}
                     session={s}
+                    series={series.bySession.get(s.id)?.series ?? null}
                     now={now}
                     isGm={isGm}
                     campaignId={id}

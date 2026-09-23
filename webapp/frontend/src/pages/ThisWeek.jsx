@@ -749,7 +749,16 @@ function Checklist({ campaign, members, hasAnySession, first, routed }) {
             {item.done ? (
               <span className="faint qb-week__hint">Done</span>
             ) : (
-              <Button size="sm" {...routed(`/campaigns/${campaign.id}/manage?open=${item.id}`)}>
+              <Button
+                size="sm"
+                {...routed(
+                  /* Three of the four still open a panel on the old campaign
+                     page; the fourth has a page of its own now (CAMP-3). */
+                  item.id === "session"
+                    ? `/campaigns/${campaign.id}/sessions/new`
+                    : `/campaigns/${campaign.id}/manage?open=${item.id}`,
+                )}
+              >
                 {item.action}
               </Button>
             )}
@@ -990,7 +999,7 @@ export default function ThisWeek() {
             who is coming, and what still needs doing before you play.
           </p>
           {isGm && (
-            <Button variant="primary" {...routed(`/campaigns/${id}/manage?open=session`)}>
+            <Button variant="primary" {...routed(`/campaigns/${id}/sessions/new`)}>
               <Icon name="add" />
               New session
             </Button>

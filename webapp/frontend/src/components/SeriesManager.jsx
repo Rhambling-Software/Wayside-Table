@@ -1,362 +1,493 @@
 /**
- * SeriesManager — GM panel for managing a campaign's recurring session
- * series (#98).
+ * A recurring series (CAMP-4; #729, lane 3) — read, managed and stopped where
+ * its sessions are.
  *
- * `time_of_day` is a campaign-zone wall-clock string ("HH:MM") with no
- * timezone conversion involved — it round-trips straight to/from the
- * `<input type="time">` control, unlike absolute instants elsewhere in the
- * app (see utils/datetime.js).
+ * `IS-368`: a series is managed **from the Sessions list and from any session
+ * it made**, and nowhere else. There is no series page, because a series is
+ * not a thing anybody goes to look at; it is the reason the next two evenings
+ * are already on the board. This file holds one hook and two pieces:
+ *
+ *   useCampaignSeries   the rules, and which session each one made
+ *   SeriesManager       the card at the top of the Sessions list (the GM's)
+ *   SeriesUnderTitle    the one line under a session's title, and Take it out
+ *
+ * **The card is the GM's alone** (`CA-152`). A player sees the sessions and
+ * never the machine that makes them — and with no series at all the row hint
+ * goes too, rather than leaving "every other Monday" on a list nothing recurs
+ * on (D20).
+ *
+ * What a rule *says* is `seriesText.js`, including the reason its clock is not
+ * D17's clock.
  */
 
-import { useEffect, useState } from "react";
-import { deactivateSeries, fetchCampaignSeries, updateSeries } from "../api/series.js";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Busy,
+  Button,
+  Card,
+  Check,
+  Choices,
+  Chip,
+  Field,
+  Form,
+  FormActions,
+  FormTwo,
+  Icon,
+  Modal,
+  Select,
+  useAsync,
+} from "../ui/index.js";
+import {
+  deactivateSeries,
+  detachSeriesFromSession,
+  fetchCampaignSeries,
+  fetchSeriesSessions,
+  updateSeries,
+} from "../api/series.js";
+import { useMinute } from "../utils/when.js";
+import {
+  DURATIONS,
+  durationLabel,
+  names,
+  occurrenceName,
+  reachable,
+  ruleLine,
+  ruleZoneLabel,
+  seriesSummary,
+} from "./seriesText.js";
+import "./SeriesManager.css";
 
-const WEEKDAY_LABELS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/**
+ * Every series in a campaign, and the sessions each one made.
+ *
+ * Both reads are member-readable, and deliberately: the *card* is the GM's,
+ * but the sessions list marks every row a series made and a player reads that
+ * list. One request for the rules and one per rule for its occurrences — a
+ * campaign has one series, or none.
+ */
+export function useCampaignSeries(campaignId) {
+  const [list, setList] = useState([]);
+  const [bySession, setBySession] = useState(() => new Map());
 
-const CADENCE_LABELS = {
-  weekly: "Weekly",
-  biweekly: "Every other week",
-  monthly_by_weekday: "Monthly (same weekday)",
-};
-
-/** "19:00" -> "7:00 PM". No timezone math — the value is already a
- *  campaign-zone wall-clock string. */
-function formatTimeOfDay(hhmm) {
-  if (!hhmm) return "";
-  const [hStr, mStr] = hhmm.split(":");
-  let h = parseInt(hStr, 10);
-  const ampm = h >= 12 ? "PM" : "AM";
-  h = h % 12;
-  if (h === 0) h = 12;
-  return `${h}:${mStr} ${ampm}`;
-}
-
-function formatDuration(minutes) {
-  if (!minutes) return "";
-  if (minutes % 60 === 0) return `${minutes / 60}h`;
-  if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-function endConditionLabel(series) {
-  if (series.until_date) return `until ${series.until_date}`;
-  if (series.count) return `for ${series.count} occurrence${series.count === 1 ? "" : "s"}`;
-  return "open-ended";
-}
-
-function summarizeSeries(series) {
-  const day = WEEKDAY_LABELS[series.weekday] ?? `day ${series.weekday}`;
-  const time = formatTimeOfDay(series.time_of_day);
-  const cadence = CADENCE_LABELS[series.cadence] ?? series.cadence;
-  return `${cadence} on ${day}s at ${time}, ${formatDuration(series.default_duration_minutes)} — ${endConditionLabel(series)}`;
-}
-
-function endModeFromSeries(series) {
-  if (series.until_date) return "until";
-  if (series.count) return "count";
-  return "open";
-}
-
-function buildEditForm(series) {
-  return {
-    time_of_day: series.time_of_day,
-    default_duration_minutes: series.default_duration_minutes,
-    endMode: endModeFromSeries(series),
-    until_date: series.until_date ?? "",
-    count: series.count ?? 1,
-    scope: "future_unmaterialized",
-  };
-}
-
-export default function SeriesManager({ campaignId, isGm, timezone }) {
-  const [series, setSeries] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [actionError, setActionError] = useState(null);
-
-  const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({});
-  const [editSaving, setEditSaving] = useState(false);
-  const [editError, setEditError] = useState(null);
-
-  const [deactivatingId, setDeactivatingId] = useState(null);
-  const [cancelFuture, setCancelFuture] = useState(false);
-  const [deactivateBusy, setDeactivateBusy] = useState(false);
-
-  // Nothing is fetched for a player, and nothing is rendered for one either
-  // (the early return below), so there is no loading flag to clear here — the
-  // one this used to write was never read.
-  useEffect(() => {
-    if (!isGm) return undefined;
-    const controller = new AbortController();
-    fetchCampaignSeries(campaignId, { signal: controller.signal })
-      .then(setSeries)
-      .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
-      })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, [campaignId, isGm]);
-
-  if (!isGm) return null;
-
-  const startEdit = (s) => {
-    setEditingId(s.id);
-    setEditForm(buildEditForm(s));
-    setEditError(null);
-  };
-
-  const cancelEdit = () => {
-    setEditingId(null);
-    setEditError(null);
-  };
-
-  const handleSaveEdit = async (e, seriesId) => {
-    e.preventDefault();
-    setEditSaving(true);
-    setEditError(null);
-    try {
-      const payload = {
-        time_of_day: editForm.time_of_day,
-        default_duration_minutes: parseInt(editForm.default_duration_minutes, 10),
-        scope: editForm.scope,
-      };
-      if (editForm.endMode === "until") {
-        payload.until_date = editForm.until_date || null;
-        payload.count = null;
-      } else if (editForm.endMode === "count") {
-        payload.count = parseInt(editForm.count, 10) || null;
-        payload.until_date = null;
-      } else {
-        payload.until_date = null;
-        payload.count = null;
-      }
-      const updated = await updateSeries(seriesId, payload);
-      setSeries((prev) => prev.map((s) => (s.id === seriesId ? updated : s)));
-      setEditingId(null);
-    } catch (err) {
-      setEditError(err.message);
-    } finally {
-      setEditSaving(false);
-    }
-  };
-
-  const startDeactivate = (seriesId) => {
-    setDeactivatingId(seriesId);
-    setCancelFuture(false);
-    setActionError(null);
-  };
-
-  const cancelDeactivate = () => setDeactivatingId(null);
-
-  const handleDeactivate = async (seriesId) => {
-    setDeactivateBusy(true);
-    setActionError(null);
-    try {
-      await deactivateSeries(seriesId, cancelFuture);
-      const refreshed = await fetchCampaignSeries(campaignId);
-      setSeries(refreshed);
-      setDeactivatingId(null);
-    } catch (err) {
-      setActionError(err.message);
-    } finally {
-      setDeactivateBusy(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4">
-        <p className="text-sm text-gray-500">Loading recurring series…</p>
-      </section>
+  const read = useAsync(async (id) => {
+    const all = await fetchCampaignSeries(id);
+    const rules = Array.isArray(all) ? all : [];
+    const made = await Promise.all(
+      rules.map((rule) =>
+        fetchSeriesSessions(rule.id)
+          .then((items) => [rule, Array.isArray(items) ? items : []])
+          /* A rule whose occurrences would not load still draws: the row hint
+             is a nicety, the card is not. */
+          .catch(() => [rule, []]),
+      ),
     );
-  }
+    const map = new Map();
+    for (const [rule, items] of made) {
+      for (const item of items) map.set(item.id, { series: rule, occurrence: item });
+    }
+    setList(rules);
+    setBySession(map);
+    return rules;
+  });
+
+  const { run } = read;
+  useEffect(() => {
+    if (campaignId) run(campaignId);
+  }, [campaignId, run]);
+
+  const reload = useCallback(() => run(campaignId), [campaignId, run]);
+  const occurrencesOf = useCallback(
+    (seriesId) =>
+      [...bySession.values()].filter((v) => v.series.id === seriesId).map((v) => v.occurrence),
+    [bySession],
+  );
+
+  return {
+    list,
+    bySession,
+    occurrencesOf,
+    reload,
+    status: read.status,
+    busy: read.status === "idle" || read.busy,
+    failed: read.failed,
+  };
+}
+
+const endModeOf = (series) => (series.until_date ? "until" : series.count ? "count" : "open");
+
+/* ── Managing one (`CA-154`) ──────────────────────────────────────────────── */
+
+/**
+ * The rule's editable half, and the question that is easy to get wrong.
+ *
+ * "Change which sessions?" is the distinction `scope` makes on the server:
+ * `future_all` recomputes the occurrences that still match the rule and
+ * deliberately leaves alone the ones a GM moved by hand. Nothing else on the
+ * page can say which those are, so each choice names them.
+ */
+function SeriesEdit({ series, occurrences, timezone, onDone, onStop }) {
+  const now = useMinute();
+  const [time, setTime] = useState(String(series.time_of_day ?? "").slice(0, 5));
+  const [duration, setDuration] = useState(series.default_duration_minutes);
+  const [endMode, setEndMode] = useState(() => endModeOf(series));
+  const [untilDate, setUntilDate] = useState(series.until_date ?? "");
+  const [count, setCount] = useState(String(series.count ?? 12));
+  const [scope, setScope] = useState("future_unmaterialized");
+
+  const save = useAsync(async () => {
+    await updateSeries(series.id, {
+      time_of_day: time,
+      default_duration_minutes: Number(duration),
+      until_date: endMode === "until" ? untilDate || null : null,
+      count: endMode === "count" ? Number(count) || null : null,
+      scope,
+    });
+    await onDone();
+  });
+
+  const could = reachable(occurrences, now);
+  const moves = could.filter((o) => !o.rescheduled);
+  const kept = could.filter((o) => o.rescheduled);
+
+  const keepAll =
+    could.length === 0
+      ? "Nothing it has already made changes."
+      : `${names(could)} stay${could.length === 1 ? "s" : ""} as ${could.length === 1 ? "it is" : "they are"}.`;
+  const moveSome =
+    moves.length === 0
+      ? "There is nothing upcoming left for it to move."
+      : `${names(moves)} move${moves.length === 1 ? "s" : ""} too.${
+          kept.length ? ` ${names(kept)} stay as you left them.` : ""
+        }`;
+
+  const lengths = DURATIONS.includes(Number(duration))
+    ? DURATIONS
+    : [...DURATIONS, Number(duration)].sort((a, b) => a - b);
 
   return (
-    <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
-      <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">
-        Recurring Series
-      </h3>
-      {error && <p className="text-sm text-red-400">{error}</p>}
-      {actionError && <p className="text-sm text-red-400">{actionError}</p>}
-      {series.length === 0 && !error && (
-        <p className="text-sm text-gray-500 dark:text-gray-600">
-          No recurring series yet. Check "Make this a recurring series" when creating a session to set one up.
+    <Form className="qb-series__form" onSubmit={() => save.run()}>
+      <FormTwo>
+        <Field
+          label="Time"
+          type="time"
+          value={time}
+          onChange={(e) => setTime(e.target.value)}
+          hint={
+            timezone
+              ? `In the campaign’s time, ${ruleZoneLabel({ ...series, time_of_day: time }, timezone) || timezone}, whatever the clocks do.`
+              : "In UTC — this campaign has set no timezone, so that is the clock the series keeps."
+          }
+        />
+        <Select
+          label="How long"
+          value={String(duration)}
+          onChange={(e) => setDuration(Number(e.target.value))}
+          options={lengths.map((m) => ({ value: String(m), label: durationLabel(m) }))}
+        />
+      </FormTwo>
+
+      <Choices
+        legend="Ends"
+        name={`qb-series-end-${series.id}`}
+        value={endMode}
+        onChange={setEndMode}
+        options={[
+          { value: "open", title: "Never" },
+          { value: "until", title: "On a date" },
+          { value: "count", title: "After a number of sessions" },
+        ]}
+      />
+      {endMode === "until" && (
+        <Field
+          className="qb-series__under"
+          label="The last day it may fall on"
+          type="date"
+          value={untilDate}
+          onChange={(e) => setUntilDate(e.target.value)}
+        />
+      )}
+      {endMode === "count" && (
+        <Field
+          className="qb-series__under"
+          label="How many sessions"
+          type="number"
+          min="1"
+          value={count}
+          onChange={(e) => setCount(e.target.value)}
+        />
+      )}
+
+      <Choices
+        legend="Change which sessions?"
+        name={`qb-series-scope-${series.id}`}
+        value={scope}
+        onChange={setScope}
+        options={[
+          { value: "future_unmaterialized", title: "Only ones not made yet", description: keepAll },
+          {
+            value: "future_all",
+            title: "Every upcoming one you have not changed by hand",
+            description: moveSome,
+          },
+        ]}
+      />
+
+      {save.failed && (
+        <p className="form__err" role="alert">
+          <Icon name="warning" /> The change was not saved —{" "}
+          {save.error?.message ?? "the server did not answer"}. The series is as it was.
         </p>
       )}
-      <ul className="space-y-2">
-        {series.map((s) => (
-          <li key={s.id} className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 p-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="min-w-0">
-                <p className="text-sm">
-                  {summarizeSeries(s)}
-                  {!s.active && (
-                    <span className="ml-2 rounded-full bg-gray-200 dark:bg-gray-800 px-2 py-0.5 text-xs text-gray-600 dark:text-gray-400">
-                      inactive
-                    </span>
-                  )}
-                </p>
-                {s.title_template && (
-                  <p className="text-xs text-gray-500 mt-0.5">Title: {s.title_template}</p>
-                )}
-              </div>
-              {s.active && editingId !== s.id && deactivatingId !== s.id && (
-                <div className="flex items-center gap-2 shrink-0">
-                  <button type="button" onClick={() => startEdit(s)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">
-                    Edit
-                  </button>
-                  <button type="button" onClick={() => startDeactivate(s.id)} className="text-xs text-red-400 hover:text-red-300 transition">
-                    Deactivate
-                  </button>
-                </div>
-              )}
-            </div>
 
-            {editingId === s.id && (
-              <form onSubmit={(e) => handleSaveEdit(e, s.id)} className="mt-3 space-y-2 border-t border-gray-200 dark:border-gray-800 pt-3">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <label htmlFor={`series-time-${s.id}`} className="text-xs text-gray-600 dark:text-gray-400">
-                    Time
-                    <span className="ml-1 text-gray-500">
-                      (campaign time{timezone ? ` — ${timezone}` : ""})
-                    </span>
-                  </label>
-                  <input
-                    id={`series-time-${s.id}`}
-                    type="time"
-                    value={editForm.time_of_day}
-                    onChange={(e) => setEditForm((f) => ({ ...f, time_of_day: e.target.value }))}
-                    className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <label htmlFor={`series-duration-${s.id}`} className="text-xs text-gray-600 dark:text-gray-400">
-                    Duration (minutes)
-                  </label>
-                  <input
-                    id={`series-duration-${s.id}`}
-                    type="number"
-                    min="1"
-                    value={editForm.default_duration_minutes}
-                    onChange={(e) => setEditForm((f) => ({ ...f, default_duration_minutes: e.target.value }))}
-                    className="w-24 rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Ends</label>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {[
-                      { value: "open", label: "Open-ended" },
-                      { value: "until", label: "On a date" },
-                      { value: "count", label: "After N occurrences" },
-                    ].map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setEditForm((f) => ({ ...f, endMode: opt.value }))}
-                        className={`rounded-lg px-3 py-1 text-xs transition ${
-                          editForm.endMode === opt.value
-                            ? "bg-indigo-600 text-white"
-                            : "border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                  {editForm.endMode === "until" && (
-                    <input
-                      type="date"
-                      value={editForm.until_date}
-                      onChange={(e) => setEditForm((f) => ({ ...f, until_date: e.target.value }))}
-                      className="mt-2 rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  )}
-                  {editForm.endMode === "count" && (
-                    <input
-                      type="number"
-                      min="1"
-                      value={editForm.count}
-                      onChange={(e) => setEditForm((f) => ({ ...f, count: e.target.value }))}
-                      className="mt-2 w-24 rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  )}
-                </div>
-                <div>
-                  <label htmlFor={`series-scope-${s.id}`} className="text-xs text-gray-600 dark:text-gray-400 block mb-1">
-                    Apply to
-                  </label>
-                  <select
-                    id={`series-scope-${s.id}`}
-                    value={editForm.scope}
-                    onChange={(e) => setEditForm((f) => ({ ...f, scope: e.target.value }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="future_unmaterialized">Only future sessions not yet created</option>
-                    <option value="future_all">Also update upcoming unmodified sessions</option>
-                  </select>
-                  <p className="mt-1 text-xs text-gray-500">
-                    "Not yet created" leaves sessions the series already generated alone; "Also update" reaches into
-                    those upcoming sessions too, as long as a GM hasn't since edited them by hand.
-                  </p>
-                </div>
-                {editError && <p className="text-sm text-red-400">{editError}</p>}
-                <div className="flex gap-2 justify-end">
-                  <button
-                    type="button"
-                    onClick={cancelEdit}
-                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={editSaving}
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                  >
-                    {editSaving ? "Saving…" : "Save"}
-                  </button>
-                </div>
-              </form>
-            )}
+      <FormActions>
+        <Button type="submit" variant="primary" busy={save.busy}>
+          {save.busy ? "Saving…" : "Save"}
+        </Button>
+        <Button variant="ghost" onClick={onDone} disabled={save.busy}>
+          Cancel
+        </Button>
+        <span className="grow" />
+        <Button variant="ghost" onClick={onStop} disabled={save.busy}>
+          Stop the series…
+        </Button>
+      </FormActions>
+    </Form>
+  );
+}
 
-            {deactivatingId === s.id && (
-              <div className="mt-3 space-y-2 border-t border-gray-200 dark:border-gray-800 pt-3">
-                <p className="text-sm text-amber-300">
-                  Deactivate this series? It stops generating new sessions; existing ones are kept.
-                </p>
-                <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
-                  <input
-                    type="checkbox"
-                    checked={cancelFuture}
-                    onChange={(e) => setCancelFuture(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
-                  />
-                  Also cancel upcoming sessions
-                </label>
-                <div className="flex gap-2 justify-end">
-                  <button
-                    type="button"
-                    onClick={cancelDeactivate}
-                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeactivate(s.id)}
-                    disabled={deactivateBusy}
-                    className="rounded-lg border border-red-900 px-3 py-1.5 text-sm text-red-400 hover:border-red-700 disabled:opacity-50 transition"
-                  >
-                    {deactivateBusy ? "Deactivating…" : "Confirm Deactivate"}
-                  </button>
-                </div>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+/* ── Stopping one (`CA-155`), and taking one out (`SE-024`) ───────────────── */
+
+/**
+ * D12's middle tier: a question that says what happens. Stopping a series
+ * stops it making more; the evenings it already made are on people's calendars
+ * and stay there unless the GM says otherwise, which is the checkbox.
+ */
+function StopSeries({ series, occurrences, onClose, onDone }) {
+  const now = useMinute();
+  const [alsoCancel, setAlsoCancel] = useState(false);
+  const could = reachable(occurrences, now);
+
+  const stop = useAsync(async () => {
+    await deactivateSeries(series.id, alsoCancel);
+    await onDone();
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Stop the series?"
+      actions={
+        <>
+          <Button onClick={onClose} disabled={stop.busy}>
+            Keep it going
+          </Button>
+          <Button variant="primary" busy={stop.busy} onClick={() => stop.run()}>
+            {stop.busy ? "Stopping…" : "Stop the series"}
+          </Button>
+        </>
+      }
+    >
+      <p>No more sessions will be made. The ones already made stay, unless you say otherwise.</p>
+      {could.length > 0 && (
+        <Check
+          label={`Also cancel the upcoming sessions it made (${names(could)})`}
+          checked={alsoCancel}
+          disabled={stop.busy}
+          onChange={setAlsoCancel}
+        />
+      )}
+      {stop.failed && (
+        <p className="form__err" role="alert">
+          <Icon name="warning" /> It did not stop —{" "}
+          {stop.error?.message ?? "the server did not answer"}. The series is still running.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+/** `SE-024`. It keeps its place on the calendar; it stops following the rule. */
+function TakeOut({ session, onClose, onDone }) {
+  const take = useAsync(async () => {
+    await detachSeriesFromSession(session.id);
+    await onDone();
+  });
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Take ${occurrenceName(session)} out of the series?`}
+      actions={
+        <>
+          <Button onClick={onClose} disabled={take.busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" busy={take.busy} onClick={() => take.run()}>
+            {take.busy ? "Taking it out…" : "Take it out"}
+          </Button>
+        </>
+      }
+    >
+      <p>
+        It stays on the calendar as it is, but the series will no longer move it, retitle it, or
+        cancel it.
+      </p>
+      {take.failed && (
+        <p className="form__err" role="alert">
+          <Icon name="warning" /> It was not taken out —{" "}
+          {take.error?.message ?? "the server did not answer"}. It is still in the series.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+/* ── The card on the Sessions list ────────────────────────────────────────── */
+
+/** One rule: what it does in a line, and the way into changing it. */
+function SeriesCard({ series, occurrences, timezone, open, onToggle, onChanged }) {
+  const [stopping, setStopping] = useState(false);
+  return (
+    <Card className="qb-series">
+      <div className="spread qb-series__head">
+        <b>
+          <Icon name="sessions" /> A series{" "}
+          {!series.active && <Chip icon="no">Stopped</Chip>}
+        </b>
+        <Button variant="ghost" size="sm" onClick={onToggle}>
+          {open ? "Close" : "Manage the series"}
+        </Button>
+      </div>
+      <span className="muted qb-series__line">{seriesSummary(series, timezone)}</span>
+      {open && (
+        <SeriesEdit
+          series={series}
+          occurrences={occurrences}
+          timezone={timezone}
+          onDone={async () => {
+            await onChanged();
+            onToggle();
+          }}
+          onStop={() => setStopping(true)}
+        />
+      )}
+      {stopping && (
+        <StopSeries
+          series={series}
+          occurrences={occurrences}
+          onClose={() => setStopping(false)}
+          onDone={async () => {
+            setStopping(false);
+            await onChanged();
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
+/**
+ * The GM's series, above the sessions they made (`CA-152`, `CA-153`).
+ *
+ * `state` is `useCampaignSeries`'s, passed in rather than fetched again: the
+ * list around this card needs the same answer to mark its rows, and two reads
+ * of one fact are two chances to disagree about it.
+ *
+ * A stopped series stays listed, marked, because its last sessions are still
+ * ahead — it is only gone when there is nothing of it left on the board.
+ */
+export default function SeriesManager({ state, timezone, openId }) {
+  /* `openId` is where it *starts* open — a session page links here with the
+     card already unfolded — and not a control, or Close would not close. */
+  const [open, setOpen] = useState(openId ?? null);
+
+  if (state.busy) {
+    return (
+      <Card className="qb-series">
+        <Busy>Loading the series…</Busy>
+      </Card>
+    );
+  }
+  /* A rule that would not load leaves the sessions alone: the list under this
+     is the page, and the card is a thing on top of it. */
+  if (state.failed || state.list.length === 0) return null;
+
+  const toggle = (id) => setOpen((was) => (was === id ? null : id));
+
+  return (
+    <>
+      {state.list.map((series) => (
+        <SeriesCard
+          key={series.id}
+          series={series}
+          occurrences={state.occurrencesOf(series.id)}
+          timezone={timezone}
+          open={open === series.id}
+          onToggle={() => toggle(series.id)}
+          onChanged={state.reload}
+        />
+      ))}
+    </>
+  );
+}
+
+/* ── Under a session's title (`IS-368`, `SE-024`) ─────────────────────────── */
+
+/**
+ * "Every other Monday · Manage the series · Take it out of the series".
+ *
+ * One line, on the page of a session the series made. Managing it goes to the
+ * Sessions list with that card already open, because that is where a series is
+ * managed and a second copy of the form would be a second place to get the
+ * scope question wrong.
+ *
+ * Renders nothing at all for a session no series made, and nothing but the
+ * rule for anyone who is not its GM.
+ */
+export function SeriesUnderTitle({ session, isGm, onChanged, routed }) {
+  const [taking, setTaking] = useState(false);
+  const read = useAsync(async (campaignId) => {
+    const all = await fetchCampaignSeries(campaignId);
+    return (Array.isArray(all) ? all : []).find((s) => s.id === session.series_id) ?? null;
+  });
+
+  const { run } = read;
+  useEffect(() => {
+    if (session?.series_id && session?.campaign_id) run(session.campaign_id);
+  }, [session?.series_id, session?.campaign_id, run]);
+
+  if (!session?.series_id) return null;
+  const series = read.result;
+  if (!series) return null;
+
+  const manage = `/campaigns/${session.campaign_id}/sessions?series=${series.id}`;
+
+  return (
+    <p className="qb-series__under-title">
+      {ruleLine(series)}
+      {isGm && (
+        <>
+          {" · "}
+          <a className="linkish" {...(routed ? routed(manage) : { href: manage })}>
+            Manage the series
+          </a>
+          {" · "}
+          <button type="button" className="linkish" onClick={() => setTaking(true)}>
+            Take it out of the series
+          </button>
+        </>
+      )}
+      {taking && (
+        <TakeOut
+          session={session}
+          onClose={() => setTaking(false)}
+          onDone={async () => {
+            setTaking(false);
+            await onChanged?.();
+          }}
+        />
+      )}
+    </p>
   );
 }

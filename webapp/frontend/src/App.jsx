@@ -56,6 +56,9 @@ const NewCampaign = lazy(() => import("./pages/NewCampaign.jsx"));
 // first time.
 const ThisWeek = lazy(() => import("./pages/ThisWeek.jsx"));
 const Sessions = lazy(() => import("./pages/Sessions.jsx"));
+// The session form (CAMP-3, lane 3), at two addresses and in one chunk: it is
+// a page and not a dialog, which is what makes Cancel the way back.
+const SessionForm = lazy(() => import("./pages/SessionForm.jsx"));
 // What is left of the old campaign page: members and characters, settings,
 // the milestone timeline, the new-session form, the notes and wiki tabs. Its
 // parts are CAMP-3, CAMP-8 and CAMP-9…17, none of which is built yet, so it
@@ -257,6 +260,11 @@ export const routes = createRoutesFromElements(
           only what is read there. */}
       <Route path="/campaigns/:id" element={<ThisWeek />} />
       <Route path="/campaigns/:id/sessions" element={<Sessions />} />
+      {/* Before `/campaigns/:id/sessions`'s siblings for the same reason
+          `/campaigns/new` is: "new" is a page, not an id. Reached from the
+          list's "New session" and its "Reuse", and from This week's
+          checklist. */}
+      <Route path="/campaigns/:id/sessions/new" element={<SessionForm />} />
       {/* Everything on the old campaign page that lane 3 has not replaced
           yet — members and characters (CAMP-8), the nine settings sections
           (CAMP-9…17), the new-session form (CAMP-3) and the milestone
@@ -266,6 +274,10 @@ export const routes = createRoutesFromElements(
           and the sessions list reach the parts they point at. */}
       <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
       <Route path="/sessions/:id" element={<SessionDetail />} />
+      {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
+          address rather than the campaign's, because a session is reached from
+          its own page and not from a list of its campaign's. */}
+      <Route path="/sessions/:id/edit" element={<SessionForm editing />} />
       <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
       {/* The players' side of the shelf — any campaign member, not just
           the GM, so this is the one session surface a player can open

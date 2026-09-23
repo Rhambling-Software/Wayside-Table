@@ -1470,17 +1470,6 @@ export default function SessionDetail() {
     }
   };
 
-  const handleDetachSeries = async () => {
-    if (!confirm("Detach this session from its series? It stays on the calendar but the series will no longer follow or update it.")) return;
-    setActionError(null);
-    try {
-      await detachSeriesFromSession(id);
-      setSession((prev) => (prev ? { ...prev, series_id: null } : prev));
-    } catch (e) {
-      setActionError(e.message);
-    }
-  };
-
   const handleComplete = async () => {
     if (!confirm("Mark this session as completed?")) return;
     setActionError(null);
@@ -1956,15 +1945,11 @@ export default function SessionDetail() {
                           Cancel Session
                         </button>
                       )}
-                      {session.series_id && (
-                        <button
-                          onClick={handleDetachSeries}
-                          title="Keep this session but stop it following the series"
-                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 transition"
-                        >
-                          Detach from series
-                        </button>
-                      )}
+                      {/* Taking a session out of its series is one line under
+                          the title now, beside managing the series itself
+                          (`IS-368`, `SE-024`) — and asks with a dialog that
+                          says what happens rather than with the browser's
+                          `confirm`. */}
                     </div>
                   )}
                 </>
