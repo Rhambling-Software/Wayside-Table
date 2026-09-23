@@ -1,99 +1,213 @@
-import { render, screen, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import CampaignHighlights from "./CampaignHighlights.jsx";
-import * as campaignsApi from "../api/campaigns.js";
-import * as highlightsApi from "../api/highlights.js";
+/**
+ * Highlights (CAMP-5), with the server stubbed.
+ *
+ * The page is a reading surface with one control on it, so most of what it
+ * promises is about states nobody photographs: nothing yet, still loading, and
+ * a read that failed. Those are the rows an audit finds missing, so they are
+ * here first.
+ */
 
-vi.mock("react-router", async () => {
-  const actual = await vi.importActual("react-router");
-  return {
-    ...actual,
-    useParams: () => ({ id: "campaign-1" }),
-  };
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import CampaignHighlights, { bySession } from "./CampaignHighlights.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchCampaignQuotes: vi.fn(),
+  fetchTimeline: vi.fn(),
+  fetchCampaigns: vi.fn(),
+}));
+
+vi.mock("../api/highlights.js", () => ({ fetchCampaignQuotes: api.fetchCampaignQuotes }));
+vi.mock("../api/campaigns.js", () => ({
+  fetchTimeline: api.fetchTimeline,
+  fetchCampaigns: api.fetchCampaigns,
+}));
+
+const CAMPAIGN = "c1";
+
+const quote = (over = {}) => ({
+  id: "q1",
+  session_id: "s13",
+  session_title: "The Drowned Halls",
+  speaker: "Nix Tallow",
+  text: "I’m not saying it’s a conspiracy. I’m saying it’s a filing system.",
+  timestamp_ref: null,
+  created_at: "2026-09-09T14:00:00Z",
+  ...over,
 });
 
-vi.mock("../api/campaigns.js", () => ({
-  fetchCampaign: vi.fn(),
-}));
+const LINES = [
+  quote(),
+  quote({ id: "q2", speaker: "Ossian Vale", text: "The rope was my idea. The falling was collaborative." }),
+  quote({
+    id: "q3",
+    session_id: "s12",
+    session_title: "Low Tide at Sallow Reach",
+    speaker: "Wren Halloway",
+    text: "The water is not deep. The water is fast. Those are different problems.",
+  }),
+];
 
-vi.mock("../api/highlights.js", () => ({
-  fetchCampaignQuotes: vi.fn(),
-}));
+const SESSIONS = [
+  { kind: "session", id: "s13", title: "The Drowned Halls", session_id: "s13", at: "2026-09-08T01:00:00Z" },
+  { kind: "session", id: "s12", title: "Low Tide at Sallow Reach", session_id: "s12", at: "2026-08-25T01:00:00Z" },
+];
 
-function buildQuote(overrides = {}) {
-  return {
-    id: "quote-1",
-    session_id: "session-1",
-    session_title: "The Sunken Crypt",
-    speaker: "Rogue",
-    text: "I roll to disbelieve.",
-    timestamp_ref: "1:02:03",
-    created_at: "2026-05-01T00:00:00Z",
-    ...overrides,
-  };
-}
+/** The same words the page builds its dates from, so the test is not British. */
+const day = (iso) =>
+  new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
-async function renderPage(quotes = []) {
-  campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", name: "Campaign One" });
-  highlightsApi.fetchCampaignQuotes.mockResolvedValue(quotes);
-
+function renderPage() {
   render(
-    <MemoryRouter>
-      <CampaignHighlights />
-    </MemoryRouter>
+    <MemoryRouter initialEntries={[`/campaigns/${CAMPAIGN}/highlights`]}>
+      <Routes>
+        <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
+      </Routes>
+    </MemoryRouter>,
   );
-
-  await screen.findByText("Highlights");
 }
 
-describe("CampaignHighlights", () => {
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
+beforeEach(() => {
+  api.fetchCampaignQuotes.mockResolvedValue(LINES);
+  api.fetchTimeline.mockResolvedValue(SESSIONS);
+  api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "player" }]);
+});
 
-  it("shows an empty state when there are no approved quotes yet", async () => {
-    await renderPage([]);
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
-    expect(await screen.findByText("No approved quotes yet.")).toBeInTheDocument();
-  });
+describe("Highlights · the lines (CA-229)", () => {
+  it("groups them under the session they were said in, with its date and a way to it", async () => {
+    renderPage();
 
-  it("renders approved quotes with speaker and a link to the session", async () => {
-    await renderPage([buildQuote()]);
-
-    const item = (await screen.findByText(/I roll to disbelieve\./)).closest("li");
-    expect(within(item).getByText(/Rogue/)).toBeInTheDocument();
-    const link = within(item).getByRole("link", { name: "The Sunken Crypt" });
-    expect(link).toHaveAttribute("href", "/sessions/session-1");
-  });
-
-  it("fetches unfiltered quotes on initial load", async () => {
-    await renderPage([buildQuote()]);
-
-    expect(highlightsApi.fetchCampaignQuotes).toHaveBeenCalledWith(
-      "campaign-1",
-      { speaker: undefined },
-      expect.objectContaining({ signal: expect.anything() })
+    const head = await screen.findByRole("heading", { name: /Low Tide at Sallow Reach/ });
+    const group = head.closest("section");
+    expect(within(group).getByRole("link", { name: "Low Tide at Sallow Reach" })).toHaveAttribute(
+      "href",
+      "/sessions/s12",
     );
+    expect(within(head).getByText(day("2026-08-25T01:00:00Z"))).toBeInTheDocument();
+
+    const line = within(group).getByText(/The water is not deep/);
+    expect(line.tagName).toBe("BLOCKQUOTE");
+    expect(within(line).getByText("Wren Halloway")).toBeInTheDocument();
   });
 
-  it("re-queries with the selected speaker filter", async () => {
+  it("keeps the server's order, newest first", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: /The Drowned Halls/ });
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings[0]).toMatch(/The Drowned Halls/);
+    expect(headings[1]).toMatch(/Low Tide at Sallow Reach/);
+  });
+
+  it("reads a session with no title as one, rather than as nothing", async () => {
+    api.fetchCampaignQuotes.mockResolvedValue([quote({ session_title: null })]);
+    renderPage();
+    expect(await screen.findByRole("link", { name: "A session" })).toBeInTheDocument();
+  });
+
+  it("says nothing about a date the timeline could not give it", async () => {
+    api.fetchTimeline.mockRejectedValue(new Error("nope"));
+    renderPage();
+    // The lines are all there; only the dates are missing, and no banner says so.
+    expect(await screen.findByText(/The water is not deep/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("gathers a session's lines together wherever they arrive (bySession)", () => {
+    const groups = bySession([
+      quote({ id: "a", session_id: "s1" }),
+      quote({ id: "b", session_id: "s2" }),
+      quote({ id: "c", session_id: "s1" }),
+    ]);
+    expect(groups.map((g) => g.sessionId)).toEqual(["s1", "s2"]);
+    expect(groups[0].quotes).toHaveLength(2);
+  });
+});
+
+describe("Highlights · said by (CA-228)", () => {
+  it("offers every speaker in the whole list, and asks again when one is picked", async () => {
     const user = userEvent.setup();
-    highlightsApi.fetchCampaignQuotes
-      .mockResolvedValueOnce([buildQuote(), buildQuote({ id: "quote-2", speaker: "Bard", text: "A tale begins." })])
-      .mockResolvedValueOnce([buildQuote({ id: "quote-2", speaker: "Bard", text: "A song of victory." })]);
+    renderPage();
 
-    await renderPage();
+    const said = await screen.findByLabelText("Said by");
+    expect(within(said).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Anyone",
+      "Nix Tallow",
+      "Ossian Vale",
+      "Wren Halloway",
+    ]);
 
-    await screen.findByText(/I roll to disbelieve\./);
+    api.fetchCampaignQuotes.mockResolvedValue([LINES[0]]);
+    await user.selectOptions(said, "Nix Tallow");
 
-    await user.selectOptions(screen.getByLabelText("Speaker"), "Bard");
-
-    expect(await screen.findByText(/A song of victory\./)).toBeInTheDocument();
-    expect(highlightsApi.fetchCampaignQuotes).toHaveBeenLastCalledWith(
-      "campaign-1",
-      { speaker: "Bard" },
-      expect.objectContaining({ signal: expect.anything() })
+    await waitFor(() =>
+      expect(api.fetchCampaignQuotes).toHaveBeenLastCalledWith(CAMPAIGN, { speaker: "Nix Tallow" }),
     );
+    expect(await screen.findByText(/filing system/)).toBeInTheDocument();
+  });
+
+  it("does not shrink its own choices once one is picked", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const said = await screen.findByLabelText("Said by");
+    api.fetchCampaignQuotes.mockResolvedValue([LINES[0]]);
+    await user.selectOptions(said, "Nix Tallow");
+    await waitFor(() => expect(screen.queryByText(/The water is not deep/)).toBeNull());
+
+    expect(within(screen.getByLabelText("Said by")).getAllByRole("option")).toHaveLength(4);
+  });
+
+  it("is not offered before there is anything to choose between", async () => {
+    api.fetchCampaignQuotes.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText(/No highlights yet/);
+    expect(screen.queryByLabelText("Said by")).toBeNull();
+  });
+});
+
+describe("Highlights · nothing, waiting, and a read that failed", () => {
+  it("says where lines come from, to the person who can add them (CA-230)", async () => {
+    api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
+    api.fetchCampaignQuotes.mockResolvedValue([]);
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        /No highlights yet\. Lines are added from a session’s transcript, after it is played\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("tells a player only that there are none", async () => {
+    api.fetchCampaignQuotes.mockResolvedValue([]);
+    renderPage();
+
+    const empty = await screen.findByText(/No highlights yet/);
+    expect(empty).toHaveTextContent(/^No highlights yet\.$/);
+  });
+
+  it("says what it is waiting for", async () => {
+    api.fetchCampaignQuotes.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByText("Loading the highlights…")).toBeInTheDocument();
+  });
+
+  it("offers Try again rather than a way out when it will not load (CA-231, IS-370)", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaignQuotes.mockRejectedValueOnce(new Error("500"));
+    renderPage();
+
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent("The highlights could not be loaded");
+    expect(banner).toHaveTextContent("Nothing in them has been lost.");
+
+    api.fetchCampaignQuotes.mockResolvedValue(LINES);
+    await user.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/The water is not deep/)).toBeInTheDocument();
   });
 });

@@ -68,6 +68,10 @@ const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // them keeps micromark/mdast out of the entry chunk.
 const WikiArticle = lazy(() => import("./pages/WikiArticle.jsx"));
 const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
+// The wiki landing, which lane 8 replaces (WIKI-1). It was `CampaignStoryline`
+// until D47 gave the story and the timeline a page of their own.
+const WikiFront = lazy(() => import("./pages/WikiFront.jsx"));
+// Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
 const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
@@ -253,7 +257,12 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
       <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
-      <Route path="/campaigns/:id/wiki" element={<CampaignStoryline />} />
+      {/* D47 split the old `/wiki` page in two: the story and the timeline are
+          Storyline, at an address of their own, and the wiki keeps its
+          landing page until lane 8 rebuilds it. `/wiki` is unchanged — it is
+          in people's history and in the Contents. */}
+      <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
+      <Route path="/campaigns/:id/wiki" element={<WikiFront />} />
       <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
       <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />

@@ -1,157 +1,190 @@
 /**
- * CampaignHighlights — a campaign's Highlights (#116).
+ * Highlights — the lines the table flagged and the GM approved (CAMP-5, #729).
  *
- * Shows approved quotes (moments excluded — those are session-only) across
- * every session in the campaign, newest first. Open to any campaign member;
- * write access lives on the session detail page (GM only).
+ * Every member reads it and nobody edits it here: a line is added and approved
+ * from the session it was said in (SESS-3, SESS-4, lane 4). So the page is a
+ * reading surface with one control on it, and three things about it are
+ * decisions rather than layout:
+ *
+ * - **The speaker's choices come from the whole list** (CA-228). The options
+ *   are built from the *unfiltered* answer and kept, so picking Nix never
+ *   shrinks the list of people you can pick next. Filtering by the thing you
+ *   are filtering with is the classic way to lose it.
+ * - **A session's date is the session's.** The quote carries when it was
+ *   *kept*, which is the morning after at best, so the date under a heading
+ *   comes from the timeline (`?kinds=session`) — one small read whose failure
+ *   costs the dates and nothing else. Printing `created_at` there would say
+ *   the wrong day on a page whose whole job is to say which night a line came
+ *   from.
+ * - **No session numbering** (#760). The drawing's headings read "Session 13 ·
+ *   The Drowned Halls"; a session has no ordinal in Quest Board, so the
+ *   heading is the title the GM gave it.
+ *
+ * It would not load says so with Try again rather than a way out (CA-231,
+ * IS-370): the reader is inside the campaign and has the Contents beside them.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
-import { fetchCampaign } from "../api/campaigns.js";
+import { Banner, Busy, Button, Doc, Section, SectionBoundary, Select, useAsync } from "../ui/index.js";
+import { useIsGm } from "../hooks/useCampaignRole.js";
+import { fetchTimeline } from "../api/campaigns.js";
 import { fetchCampaignQuotes } from "../api/highlights.js";
-import { HIGHLIGHTS, HOME } from "../vocabulary.js";
+import { HIGHLIGHTS } from "../vocabulary.js";
+import "./CampaignHighlights.css";
 
-function fmtDate(iso) {
+/** "Mon 8 Sep" — the weekday and the date, in the reader's own order. */
+export function dayText(iso) {
   if (!iso) return null;
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: "short", day: "numeric", year: "numeric",
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
   });
+}
+
+/**
+ * The quotes, in the order they arrived, gathered under the session each was
+ * said in. The server sorts newest-kept first and that order is the page's
+ * ("Newest first"), so a group takes its place from its first line rather than
+ * from a second sort nobody asked for.
+ */
+export function bySession(quotes) {
+  const groups = [];
+  const at = new Map();
+  for (const quote of quotes) {
+    let group = at.get(quote.session_id);
+    if (!group) {
+      group = { sessionId: quote.session_id, title: quote.session_title, quotes: [] };
+      at.set(quote.session_id, group);
+      groups.push(group);
+    }
+    group.quotes.push(quote);
+  }
+  return groups;
 }
 
 export default function CampaignHighlights() {
   const { id: campaignId } = useParams();
+  const { gm } = useIsGm(campaignId);
+  const [speaker, setSpeaker] = useState("");
+  /* Kept rather than derived: they are the choices the *unfiltered* answer
+     offered, and the answer in hand is not that one once a name is picked. */
+  const [speakers, setSpeakers] = useState([]);
 
-  const [campaign, setCampaign] = useState(null);
-  const [quotes, setQuotes] = useState([]);
-  const [allSpeakers, setAllSpeakers] = useState([]);
-  const [speakerFilter, setSpeakerFilter] = useState("");
-  // Which query the quotes in hand answer. "Loading" is the comparison against
-  // the query being asked now, rather than a flag the fetch effect has to
-  // raise on its way past (#182).
-  const quotesQuery = `${campaignId}|${speakerFilter}`;
-  const [loadedFor, setLoadedFor] = useState(null);
-  const loading = loadedFor !== quotesQuery;
-  const [error, setError] = useState(null);
+  const load = useAsync(
+    useCallback(
+      async (who) => {
+        const rows = (await fetchCampaignQuotes(campaignId, { speaker: who || undefined })) ?? [];
+        if (!who) {
+          setSpeakers([...new Set(rows.map((r) => r.speaker).filter(Boolean))].sort());
+        }
+        return rows;
+      },
+      [campaignId],
+    ),
+  );
 
+  const { run } = load;
   useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    fetchCampaign(campaignId, { signal })
-      .then(setCampaign)
-      .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
-      });
-    return () => controller.abort();
+    run(speaker);
+  }, [run, speaker]);
+
+  /* The dates, and only the dates. A campaign whose timeline will not load
+     still gets its highlights, without a second banner about it. */
+  const [dates, setDates] = useState({});
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchTimeline(campaignId, { kinds: "session" }, { signal: ctrl.signal })
+      .then((entries) => {
+        const map = {};
+        for (const entry of entries ?? []) {
+          if (entry.session_id) map[entry.session_id] = entry.at;
+        }
+        setDates(map);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
   }, [campaignId]);
 
-  // Re-queries whenever the speaker filter changes (including the initial,
-  // unfiltered load). The speaker option list is (re)derived from an
-  // unfiltered response only, so picking a speaker never shrinks the list of
-  // choices offered.
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    fetchCampaignQuotes(campaignId, { speaker: speakerFilter || undefined }, { signal })
-      .then((q) => {
-        setQuotes(q ?? []);
-        if (!speakerFilter) {
-          const speakers = [...new Set((q ?? []).map((row) => row.speaker).filter(Boolean))].sort();
-          setAllSpeakers(speakers);
-        }
-        setLoadedFor(quotesQuery);
-      })
-      .catch((e) => {
-        if (e.name === "AbortError") return;
-        setError(e.message);
-        setLoadedFor(quotesQuery);
-      });
-    return () => controller.abort();
-  }, [campaignId, speakerFilter, quotesQuery]);
-
-  if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-white dark:bg-gray-950">
-        <p className="text-gray-500">Loading…</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4">
-        <p className="text-red-400">{error}</p>
-        <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">
-          {HOME}
-        </Link>
-      </div>
-    );
-  }
+  const quotes = load.status === "done" ? load.result : null;
+  const groups = useMemo(() => bySession(quotes ?? []), [quotes]);
+  // Drawn once the first answer has been in: before that there is nothing to
+  // choose between, and after it the box must not vanish under the reader.
+  const filterable = speakers.length > 0;
 
   return (
-    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link to={`/campaigns/${campaignId}`} className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">
-            ← {campaign?.name ?? "Campaign"}
-          </Link>
-          <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">{HIGHLIGHTS}</span>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-3xl px-6 py-8">
-        <div className="flex items-center justify-between flex-wrap gap-3 mb-6">
-          <p className="text-sm text-gray-500 dark:text-gray-500">
-            Approved quotes from every session, newest first.
-          </p>
-          <div className="flex items-center gap-2">
-            <label htmlFor="speaker-filter" className="text-xs text-gray-500">Speaker</label>
-            <select
-              id="speaker-filter"
-              value={speakerFilter}
-              onChange={(e) => setSpeakerFilter(e.target.value)}
-              className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">All speakers</option>
-              {allSpeakers.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+    <Doc
+      className="qb qb-hl"
+      label={HIGHLIGHTS}
+      title={HIGHLIGHTS}
+      lead="Lines the table flagged and the GM approved. Newest first."
+    >
+      <SectionBoundary name={HIGHLIGHTS}>
+        {filterable && (
+          <div className="qb-hl__said">
+            <Select
+              label="Said by"
+              value={speaker}
+              onChange={(e) => setSpeaker(e.target.value)}
+              options={[
+                { value: "", label: "Anyone" },
+                ...speakers.map((s) => ({ value: s, label: s })),
+              ]}
+            />
           </div>
-        </div>
-
-        {quotes.length === 0 ? (
-          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-8 text-center">
-            <p className="text-gray-500 text-sm">No approved quotes yet.</p>
-            <p className="text-gray-500 dark:text-gray-600 text-xs mt-2">
-              GMs can add quotes from the Highlights panel on each session.
-            </p>
-          </div>
-        ) : (
-          <ul className="space-y-4">
-            {quotes.map((quote) => (
-              <li
-                key={quote.id}
-                className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5"
-              >
-                <p className="text-base">
-                  “{quote.text}”{quote.speaker && <span className="text-gray-500"> — {quote.speaker}</span>}
-                </p>
-                <div className="mt-3 flex items-center justify-between text-xs text-gray-500">
-                  <Link
-                    to={`/sessions/${quote.session_id}`}
-                    className="text-indigo-400 hover:text-indigo-300 transition"
-                  >
-                    {quote.session_title ?? "Session"}
-                  </Link>
-                  {quote.created_at && <span>{fmtDate(quote.created_at)}</span>}
-                </div>
-              </li>
-            ))}
-          </ul>
         )}
-      </main>
-    </div>
+
+        {(load.busy || load.status === "idle") && <Busy>Loading the highlights…</Busy>}
+
+        {load.failed && (
+          <Banner
+            kind="warn"
+            title="The highlights could not be loaded"
+            actions={
+              <Button size="sm" onClick={load.retry}>
+                Try again
+              </Button>
+            }
+          >
+            Nothing in them has been lost.
+          </Banner>
+        )}
+
+        {quotes && quotes.length === 0 && (
+          <p className="muted">
+            No highlights yet.
+            {gm && " Lines are added from a session’s transcript, after it is played."}
+          </p>
+        )}
+
+        {groups.map((group) => (
+          <Section
+            key={group.sessionId}
+            /* Every group, not only the top one: the drawing has no rule
+               between sessions — the headings do that work — and a rule above
+               the first would also cut it off from the box that filters it. */
+            first
+            title={
+              <>
+                <Link className="linkish" to={`/sessions/${group.sessionId}`}>
+                  {group.title || "A session"}
+                </Link>{" "}
+                <span className="faint qb-hl__when">{dayText(dates[group.sessionId])}</span>
+              </>
+            }
+          >
+            {group.quotes.map((quote) => (
+              <blockquote className="quote" key={quote.id}>
+                {`“${quote.text}”`}
+                {quote.speaker && <cite>{quote.speaker}</cite>}
+              </blockquote>
+            ))}
+          </Section>
+        ))}
+      </SectionBoundary>
+    </Doc>
   );
 }

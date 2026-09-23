@@ -29,6 +29,7 @@ import {
   PREP,
   PROFILE,
   SESSIONS,
+  STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
   THE_SHELF,
@@ -217,7 +218,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * A campaign's Contents.
  *
  * Three groups and the way out. What is *not* here is the point: This week,
- * Storyline, Members & characters, Table rules & safety and Settings (lane 3),
+ * Members & characters, Table rules & safety and Settings (lane 3),
  * Discussions (lane 7), and the wiki's six type groups and Wiki health (lane
  * 8) are all drawn, and none of them has a page yet.
  */
@@ -232,9 +233,12 @@ export function campaignContents({ campaign, campaignId, pathname }) {
         // lane 3 adds This week above this, and the campaign's landing role
         // moves to it.
         { id: "sessions", label: SESSIONS, href: at() },
-        // lane 7 adds Discussions here; lane 3 adds Storyline, Members &
-        // characters, Table rules & safety and Settings.
+        // lane 7 adds Discussions here; lane 3 adds Members & characters,
+        // Table rules & safety and Settings.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
+        // The story and the timeline (D47, CAMP-6). Its own address since the
+        // split: the wiki keeps `/wiki`.
+        { id: "storyline", label: STORYLINE, href: at("/storyline") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
       ],
     },

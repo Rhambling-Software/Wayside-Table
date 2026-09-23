@@ -1,0 +1,99 @@
+/*
+ * Storyline's own placement (CAMP-6), ported from the drawing's stylesheet —
+ * `shared/shell.css` lines 1144 and 1146 for the filter row and a row's
+ * actions — with its class names.
+ *
+ * Everything is under `.qb-story`, the class the page puts on its own
+ * document. One class deep, so a page in another chunk cannot win the cascade
+ * by being linked later, which is the accident `PublicAnalytics.css` records.
+ */
+
+/* The paper reaches the foot of the Book (lane 1, `Home.css`).
+ *
+ * `AppFrame` still wraps the Outlet in a flex column painted `bg-white` for
+ * the pages it has not rebuilt yet (`.qb-legacy`), and a document shorter than
+ * the scroller leaves a white band under it — which a phone never shows and a
+ * laptop always does. Claiming the space is the page's business while that
+ * wrapper exists; it goes when the last old page does. */
+.qb-story {
+  flex: 1;
+}
+
+/* The story reads at the document's measure, and is edited at the same one:
+   writing in a box the width of the page and reading it back at sixty
+   characters is how a paragraph comes out a different shape than it looked. */
+.qb-story__prose {
+  max-width: 64ch;
+}
+.qb-story__prose h3 {
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+.qb-story__prose h3:first-child {
+  margin-top: 0;
+}
+.qb-story__prose p {
+  margin: 0;
+}
+.qb-story .form {
+  max-width: 64ch;
+}
+.qb-story__none {
+  max-width: 60ch;
+}
+.qb-story__foot {
+  font-size: var(--step--1);
+  margin-top: var(--sp-3);
+}
+/* Why Add a chapter is off (WK-014). It belongs to the head above it, not to
+   the chapter below, so it keeps a gap on that side. */
+.qb-story__reason {
+  margin-bottom: var(--sp-4);
+}
+
+/* The voice is a short answer — "Epic fantasy prose" — beside a long one. */
+.qb-story__voice {
+  max-width: 24rem;
+}
+/* The mono face marks the box as the story's source: chapter headings are
+   lines of text here, not headings, and a proportional face hides that. */
+.qb-story__edit .field {
+  font-family: var(--mono);
+  font-size: var(--step--1);
+}
+
+/* The timeline's filter row, and the two controls on a milestone's line. */
+.qb-story .filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin: var(--sp-3) 0;
+}
+.qb-story .hist__acts {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.qb-tl__add {
+  display: grid;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+/* Inside a card or inside a row, the form is as wide as what holds it: the
+   `.form` column's own measure is for a page, and these are neither. */
+.qb-story .qb-tl__form {
+  max-width: none;
+  gap: var(--sp-3);
+}
+.qb-tl__opt {
+  font-weight: 400;
+}
+.qb-tl__undo {
+  margin-top: var(--sp-3);
+}
+/* A row being edited holds a form rather than a line, so it stops pretending
+   to be one line tall. */
+.qb-story .list > li:has(.qb-tl__form) {
+  align-items: stretch;
+}

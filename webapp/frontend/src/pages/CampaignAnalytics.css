@@ -1,0 +1,122 @@
+/*
+ * Analytics' own placement (CAMP-7), ported from the drawing's stylesheet —
+ * `shared/shell.css` lines 1206-1207 for a rate — with its class names, and
+ * from `PublicAnalytics.css` for the table, which is the same table read by
+ * somebody without an account.
+ *
+ * Everything is under `.qb-an`, the class the page puts on its own document.
+ * One class deep, so a page in another chunk cannot win the cascade by being
+ * linked later, which is the accident `PublicAnalytics.css` records.
+ *
+ * The drawing's table carries `.ngrid`, which in this build is the
+ * notification grid's class (`ui/NotifyGrid`) and comes with a container query
+ * of its own. This one is `.atbl`, the name the public share page already
+ * gave the same table.
+ */
+
+/* The paper reaches the foot of the Book (lane 1, `Home.css`).
+ *
+ * `AppFrame` still wraps the Outlet in a flex column painted `bg-white` for
+ * the pages it has not rebuilt yet (`.qb-legacy`), and a document shorter than
+ * the scroller leaves a white band under it — which a phone never shows and a
+ * laptop always does. Claiming the space is the page's business while that
+ * wrapper exists; it goes when the last old page does. */
+.qb-an {
+  flex: 1;
+}
+
+.qb-an__top {
+  margin-top: var(--sp-3);
+}
+.qb-an__how {
+  margin-top: var(--sp-4);
+  margin-bottom: var(--sp-2);
+}
+
+/* Who comes. The table may be wider than the document on a narrow window; the
+   box around it scrolls rather than the page. It carries a tab stop (the JSX),
+   so the columns past the edge are reachable without a pointer, and a tab stop
+   must show where it is. */
+.qb-an .tscroll {
+  overflow-x: auto;
+  /* Without this the box would grow rather than scroll: a grid or flex item's
+     `min-width` is `auto`, which means "no narrower than my content". */
+  min-width: 0;
+}
+.qb-an .tscroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.qb-an .atbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.qb-an .atbl th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink-soft);
+  padding: 0 var(--sp-3) var(--sp-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.qb-an .atbl td {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+  border-top: 1px solid var(--rule);
+  white-space: nowrap;
+}
+/* A person's name is the row's header (`th scope="row"`), which is a fact
+   about the table and not about how it looks: it draws as the cell beside it. */
+.qb-an .atbl tbody th {
+  font-weight: inherit;
+  color: inherit;
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 0;
+}
+.qb-an .atbl tbody th .chip {
+  margin-left: var(--sp-2);
+}
+
+/* A rate. The colour is a band, and it is redundant every time: the cell
+   prints the percentage and the fraction beside it (IS-295, #367). */
+.qb-an .rate {
+  font-weight: 600;
+}
+.qb-an .rate--hi {
+  color: var(--good);
+}
+.qb-an .rate--mid {
+  color: var(--warn);
+}
+.qb-an .rate--lo {
+  color: var(--live);
+}
+
+/* Sharing. The link is the secret, so it is shown whole rather than elided,
+   in the mono face where a stray character is visible. */
+.qb-an__share {
+  margin: 0 0 var(--sp-3);
+  max-width: 64ch;
+}
+.qb-an__link {
+  max-width: 44rem;
+}
+.qb-an__link .field {
+  flex: 1;
+  /* The link is the secret, so the box that holds it claims the row before
+     the buttons do: a share address is long in the wild, and a Copy button
+     beside an elided one leaves nothing to check by eye. */
+  min-width: 20rem;
+  font-family: var(--mono);
+  font-size: var(--step--1);
+}
+/* "Copied", where the Copy button was: the same line as the kit's `.save`,
+   which this page does not otherwise import. */
+.qb-an__copied {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}

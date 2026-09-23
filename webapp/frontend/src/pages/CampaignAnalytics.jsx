@@ -1,260 +1,352 @@
 /**
- * CampaignAnalytics — session frequency, attendance, and vote participation
- * stats for a campaign.  Accessible to all campaign members.
+ * Analytics — numbers about the table, not the story (CAMP-7, #729).
+ *
+ * Every member may open it. **D14** decides what they get: the campaign-wide
+ * numbers are everybody's, and the table of who comes is the GM's — a player
+ * sees their own line and nothing else. The share link is the GM's too, and
+ * what it opens is the GM's view, which is more than a player sees in the app,
+ * so its panel says so rather than leaving that to be discovered.
+ *
+ * Two things here are rules rather than layout:
+ *
+ * - **A rate is never the colour alone** (IS-295, #367). Every cell prints the
+ *   percentage *and* the fraction it came from, so the number is there whether
+ *   or not the green is; the colour is redundant with text already in the
+ *   cell. The public share page settled this shape first
+ *   (`PublicAnalytics.jsx`) and this page follows it, because the two are the
+ *   same table read by different people. The one cell where a number would be
+ *   a lie is the one nobody has a rate for, and it stays the drawing's dash —
+ *   with the words behind it, so it is a fact to a screen reader and not a
+ *   punctuation mark.
+ * - **A destructive share action asks first** (D12). Making a new link and
+ *   turning the link off each break an address somebody may already be
+ *   holding, so each states what happens and waits. Making the first link
+ *   breaks nothing and asks nothing.
+ *
+ * What the drawing has and this does not: "3 h 38 m a session, on average".
+ * `GET /api/campaigns/{id}/analytics` does not report an average session
+ * length and nothing else on the page can be made to stand in for one, so the
+ * stat is absent rather than invented. It wants a server change.
  */
 
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router";
-import { fetchCampaign, fetchCampaignAnalytics, generateAnalyticsShareToken, revokeAnalyticsShareToken } from "../api/campaigns.js";
+import { useParams } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  Doc,
+  Icon,
+  InlineError,
+  Modal,
+  Section,
+  SectionBoundary,
+  StatRow,
+  useAsync,
+} from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useIsGm } from "../hooks/useCampaignRole.js";
+import {
+  fetchCampaign,
+  fetchCampaignAnalytics,
+  generateAnalyticsShareToken,
+  revokeAnalyticsShareToken,
+} from "../api/campaigns.js";
+import "./CampaignAnalytics.css";
 
-function pct(rate) {
-  if (rate === null || rate === undefined) return "—";
-  return `${Math.round(rate * 100)}%`;
+const ANALYTICS = "Analytics";
+/** How long "Copied" stays before the button says Copy again. */
+const COPIED_FOR = 2000;
+
+/* ── A rate ───────────────────────────────────────────────────────────────── */
+
+/**
+ * ≥80 good, ≥50 warn, below that bad — and the number beside it, always.
+ *
+ * The fraction is the point: it is what makes the band redundant, and it is
+ * also the answer to "four of what?", which a percentage on its own never
+ * gives. Nobody's rate is the drawing's dash with its meaning said in words
+ * behind it: a person who has been eligible for nothing has not attended
+ * nought sessions.
+ */
+export function Rate({ rate, done, eligible }) {
+  if (rate === null || rate === undefined) {
+    return (
+      <>
+        <span className="faint" aria-hidden="true">
+          —
+        </span>
+        <span className="sr-only">Nothing counted yet</span>
+      </>
+    );
+  }
+  const pct = Math.round(rate * 100);
+  const band = pct >= 80 ? "hi" : pct >= 50 ? "mid" : "lo";
+  return (
+    <>
+      <span className={`rate rate--${band} tnum`}>{pct}%</span>{" "}
+      <span className="faint tnum">
+        {done ?? 0} of {eligible ?? 0}
+      </span>
+    </>
+  );
 }
 
-function StatCard({ label, value, sub }) {
+/**
+ * Who comes, as a table.
+ *
+ * A real `<table>` with real scopes: the two column names are `th scope="col"`
+ * and each person's name is the `th scope="row"` of their own line, so a
+ * reader moving cell by cell is told whose 91% they are on. The sideways
+ * scroll is a labelled region with a tab stop, because a box that scrolls and
+ * cannot be focused is content a keyboard simply cannot reach (WCAG 2.1.1).
+ */
+function WhoComes({ members, label }) {
   return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4">
-      <p className="text-2xl font-bold">{value}</p>
-      <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">{label}</p>
-      {sub && <p className="text-xs text-gray-500 dark:text-gray-600 mt-1">{sub}</p>}
+    // The rule is right about a tab stop on something inert; it does not know
+    // about the one shape that needs one — see above.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="tscroll" role="region" aria-label={label} tabIndex={0}>
+      <table className="atbl">
+        <thead>
+          <tr>
+            <th scope="col">Who</th>
+            <th scope="col">Came</th>
+            <th scope="col">Voted on times</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((m) => (
+            <tr key={m.user_id}>
+              <th scope="row">
+                <b>{m.display_name}</b>
+                {m.role === "gm" && <Chip>GM</Chip>}
+              </th>
+              <td>
+                <Rate
+                  rate={m.attendance_rate}
+                  done={m.sessions_attended}
+                  eligible={m.sessions_eligible}
+                />
+              </td>
+              <td>
+                <Rate
+                  rate={m.vote_participation_rate}
+                  done={m.vote_sessions_participated}
+                  eligible={m.vote_sessions_eligible}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
+
+/* ── Sharing the numbers ──────────────────────────────────────────────────── */
+
+function Share({ campaignId, token, setToken }) {
+  const [asking, setAsking] = useState(null);
+  const [copied, setCopied] = useState(false);
+
+  const make = useAsync(async () => {
+    const result = await generateAnalyticsShareToken(campaignId);
+    setToken(result?.share_token ?? null);
+    setAsking(null);
+  });
+  const turnOff = useAsync(async () => {
+    await revokeAnalyticsShareToken(campaignId);
+    setToken(null);
+    setAsking(null);
+  });
+  const copy = useAsync(async (url) => {
+    await navigator.clipboard.writeText(url);
+    setCopied(true);
+  });
+
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), COPIED_FOR);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  const url = token ? `${window.location.origin}/analytics/share/${token}` : null;
+
+  return (
+    <Section title="Share these numbers">
+      {!url ? (
+        <>
+          <p className="muted qb-an__share">
+            No link yet. Anyone with a link can see this page without signing in — the whole
+            table, as you see it here, not the player’s view.
+          </p>
+          <Button busy={make.busy} onClick={() => make.run()}>
+            {make.busy ? "Making it…" : "Make a link"}
+          </Button>
+          {make.failed && (
+            <InlineError onRetry={make.retry}>The link was not made.</InlineError>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="muted qb-an__share">
+            Anyone with this link can see this page without signing in — the whole table, as you
+            see it here, which is more than a player sees in Quest Board.
+          </p>
+          <div className="row-wrap qb-an__link">
+            <input className="field" readOnly value={url} aria-label="The share link" />
+            {copied ? (
+              <span className="qb-an__copied" role="status">
+                <Icon name="good" />
+                Copied
+              </span>
+            ) : (
+              <Button busy={copy.busy} onClick={() => copy.run(url)}>
+                Copy
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => setAsking("rotate")}>
+              Make a new link…
+            </Button>
+            <Button variant="ghost" onClick={() => setAsking("revoke")}>
+              Turn it off…
+            </Button>
+          </div>
+          {copy.failed && (
+            <InlineError>Select the link above and copy it yourself.</InlineError>
+          )}
+          {turnOff.failed && (
+            <InlineError onRetry={turnOff.retry}>
+              The link was not turned off. It still works.
+            </InlineError>
+          )}
+        </>
+      )}
+
+      <Modal
+        open={asking === "rotate"}
+        onClose={() => setAsking(null)}
+        tier="confirm"
+        title="Make a new link?"
+        consequence="The current link stops working at once. Anyone who had it needs the new one."
+        confirmLabel="Make a new link"
+        busy={make.busy}
+        onConfirm={() => make.run()}
+      />
+      <Modal
+        open={asking === "revoke"}
+        onClose={() => setAsking(null)}
+        tier="confirm"
+        title="Turn off the link?"
+        consequence="Anyone with the current link loses access at once. You can make another later."
+        confirmLabel="Turn it off"
+        busy={turnOff.busy}
+        onConfirm={() => turnOff.run()}
+      />
+    </Section>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
 
 export default function CampaignAnalytics() {
   const { id: campaignId } = useParams();
   const { user } = useAuth();
+  const { gm } = useIsGm(campaignId);
+  const [token, setToken] = useState(null);
 
-  const [campaign, setCampaign] = useState(null);
-  const [analytics, setAnalytics] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [shareToken, setShareToken] = useState(null);
-  const [shareWorking, setShareWorking] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const load = useAsync(
+    async () => {
+      const [campaign, analytics] = await Promise.all([
+        fetchCampaign(campaignId),
+        fetchCampaignAnalytics(campaignId),
+      ]);
+      // GM-only on the server: a player is told whether a link exists, never
+      // what it is (#671).
+      setToken(campaign?.analytics_share_token ?? null);
+      return analytics;
+    },
+    { immediate: true },
+  );
 
-  useEffect(() => {
-    Promise.all([fetchCampaign(campaignId), fetchCampaignAnalytics(campaignId)])
-      .then(([c, a]) => {
-        setCampaign(c);
-        setAnalytics(a);
-        setShareToken(c.analytics_share_token ?? null);
-      })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [campaignId]);
-
-  const isGm = analytics?.members?.some(
-    (m) => m.user_id === user?.id && m.role === "gm"
-  ) ?? false;
-  const shareUrl = shareToken ? `${window.location.origin}/analytics/share/${shareToken}` : null;
-
-  const handleGenerate = async () => {
-    setShareWorking(true);
-    try {
-      const result = await generateAnalyticsShareToken(campaignId);
-      setShareToken(result.share_token);
-    } finally {
-      setShareWorking(false);
-    }
-  };
-
-  const handleRevoke = async () => {
-    if (!confirm("Revoke the share link? Anyone with the current link will immediately lose access.")) return;
-    setShareWorking(true);
-    try {
-      await revokeAnalyticsShareToken(campaignId);
-      setShareToken(null);
-    } finally {
-      setShareWorking(false);
-    }
-  };
-
-  const handleCopy = () => {
-    if (!shareUrl) return;
-    navigator.clipboard.writeText(shareUrl).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
-        <p className="text-gray-500">Loading analytics…</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
-        <p className="text-red-400">{error}</p>
-      </div>
-    );
-  }
-
-  const a = analytics;
+  const a = load.status === "done" ? load.result : null;
+  const members = Array.isArray(a?.members) ? a.members : [];
+  const mine = members.filter((m) => m.user_id === user?.id);
+  const played = Number(a?.completed_sessions) || 0;
+  const gap = Number.isFinite(a?.average_gap_days) ? Math.round(a.average_gap_days) : null;
 
   return (
-    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link to={`/campaigns/${campaignId}`} className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">
-            ← {campaign?.name ?? "Campaign"}
-          </Link>
-          <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">Analytics</span>
-        </div>
-      </header>
+    <Doc
+      className="qb qb-an"
+      label={ANALYTICS}
+      title={ANALYTICS}
+      lead="Numbers about the table, not the story."
+    >
+      {(load.status === "idle" || load.busy) && <Busy>Loading the numbers…</Busy>}
 
-      <main className="mx-auto max-w-3xl px-6 py-8 space-y-8">
+      {load.failed && (
+        <Banner
+          kind="warn"
+          title="The numbers could not be loaded"
+          actions={
+            <Button size="sm" onClick={load.retry}>
+              Try again
+            </Button>
+          }
+        >
+          Try again in a moment.
+        </Banner>
+      )}
 
-        {/* Share link panel — GMs only */}
-        {isGm && (
-          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4">
-            <div className="flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-1">
-                  Public share link
+      {a && (
+        <>
+          <SectionBoundary name="The numbers">
+            <StatRow
+              className="qb-an__top"
+              stats={[
+                { value: a.total_sessions ?? 0, label: "sessions" },
+                { value: played, label: "played" },
+                { value: a.confirmed_sessions ?? 0, label: "coming up" },
+                { value: a.cancelled_sessions ?? 0, label: "cancelled" },
+              ]}
+            />
+            <StatRow
+              className="qb-an__how"
+              stats={[
+                {
+                  value: gap === null ? "—" : `${gap} ${gap === 1 ? "day" : "days"}`,
+                  label: gap === null ? "between sessions" : "between sessions, on average",
+                },
+                { value: a.sessions_last_30_days ?? 0, label: "played in the last 30 days" },
+              ]}
+            />
+            {played < 2 && (
+              <p className="form__hint">The gap between sessions needs at least two played.</p>
+            )}
+          </SectionBoundary>
+
+          <SectionBoundary name={gm ? "Who comes" : "You"}>
+            <Section title={gm ? "Who comes" : "You"}>
+              {(gm ? members : mine).length === 0 ? (
+                <p className="muted">
+                  {gm ? "Nobody has been in a session yet." : "You have not been counted yet."}
                 </p>
-                {shareUrl ? (
-                  <p className="text-sm text-gray-700 dark:text-gray-300 font-mono truncate">{shareUrl}</p>
-                ) : (
-                  <p className="text-sm text-gray-500 dark:text-gray-600">No link generated — anyone with the link can view these stats without logging in.</p>
-                )}
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {shareUrl ? (
-                  <>
-                    <button
-                      onClick={handleCopy}
-                      disabled={shareWorking}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                    >
-                      {copied ? "Copied!" : "Copy"}
-                    </button>
-                    <button
-                      onClick={handleGenerate}
-                      disabled={shareWorking}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                      title="Generate a new link (old link stops working)"
-                    >
-                      Rotate
-                    </button>
-                    <button
-                      onClick={handleRevoke}
-                      disabled={shareWorking}
-                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-red-400 hover:text-red-300 transition"
-                    >
-                      Revoke
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    onClick={handleGenerate}
-                    disabled={shareWorking}
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                  >
-                    {shareWorking ? "Generating…" : "Generate link"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
+              ) : (
+                <WhoComes members={gm ? members : mine} label={gm ? "Who comes" : "You"} />
+              )}
+              <p className="form__hint">Only sessions after each person joined count.</p>
+            </Section>
+          </SectionBoundary>
 
-        {/* Session overview */}
-        <section>
-          <h2 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Sessions</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <StatCard label="Total" value={a.total_sessions} />
-            <StatCard label="Completed" value={a.completed_sessions} />
-            <StatCard label="Upcoming" value={a.confirmed_sessions} />
-            <StatCard label="Cancelled" value={a.cancelled_sessions} />
-          </div>
-        </section>
-
-        {/* Frequency */}
-        <section>
-          <h2 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Frequency</h2>
-          <div className="grid grid-cols-2 gap-3">
-            <StatCard
-              label="Avg. gap between sessions"
-              value={a.average_gap_days !== null ? `${a.average_gap_days}d` : "—"}
-              sub={a.completed_sessions < 2 ? "Need at least 2 completed sessions" : null}
-            />
-            <StatCard
-              label="Completed in last 30 days"
-              value={a.sessions_last_30_days}
-            />
-          </div>
-        </section>
-
-        {/* Member stats */}
-        <section>
-          <h2 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Members</h2>
-          {a.members.length === 0 ? (
-            <p className="text-sm text-gray-500">No members found.</p>
-          ) : (
-            <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-500 text-xs uppercase">
-                    <th className="px-4 py-3 text-left font-medium">Member</th>
-                    <th className="px-4 py-3 text-center font-medium">Attendance</th>
-                    <th className="px-4 py-3 text-center font-medium">Vote participation</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {a.members.map((m, i) => (
-                    <tr
-                      key={m.user_id}
-                      className={i < a.members.length - 1 ? "border-b border-gray-200 dark:border-gray-800" : ""}
-                    >
-                      <td className="px-4 py-3">
-                        <span className="font-medium">{m.display_name}</span>
-                        {m.role === "gm" && (
-                          <span className="ml-2 text-xs text-indigo-400">GM</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={getRateClass(m.attendance_rate)}>
-                          {pct(m.attendance_rate)}
-                        </span>
-                        <span className="block text-xs text-gray-500 dark:text-gray-600">
-                          {m.sessions_attended}/{m.sessions_eligible}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={getRateClass(m.vote_participation_rate)}>
-                          {pct(m.vote_participation_rate)}
-                        </span>
-                        <span className="block text-xs text-gray-500 dark:text-gray-600">
-                          {m.vote_sessions_participated}/{m.vote_sessions_eligible}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {gm && (
+            <SectionBoundary name="Share these numbers">
+              <Share campaignId={campaignId} token={token} setToken={setToken} />
+            </SectionBoundary>
           )}
-          <p className="mt-2 text-xs text-gray-500 dark:text-gray-600">
-            Attendance and vote participation only count sessions created after each member joined.
-          </p>
-        </section>
-
-      </main>
-    </div>
+        </>
+      )}
+    </Doc>
   );
-}
-
-function getRateClass(rate) {
-  if (rate === null || rate === undefined) return "text-gray-500";
-  if (rate >= 0.8) return "text-green-400";
-  if (rate >= 0.5) return "text-yellow-400";
-  return "text-red-400";
 }

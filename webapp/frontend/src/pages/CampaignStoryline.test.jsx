@@ -1,265 +1,669 @@
 /**
- * Tests for the wiki's front page.
+ * Storyline (CAMP-6, D47), with the server stubbed.
  *
- * #375 — the only route to the suggestions queue was inside a `hidden md:flex`
- * rail, so a phone could not reach it; and a failed read of the queue rendered
- * identically to an empty queue.
- * #395 — a failed "Load more" replaced the whole storyline with a red string,
- * and "Full regenerate" rewrote the campaign story with no confirmation.
+ * Two halves, and each has a state that only a test will ever see: a story
+ * that is missing (which is not an error) against one that would not load
+ * (which is), and a timeline that is empty against one a filter has emptied.
+ * Those come first, because they are the rows an audit finds missing.
  */
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import CampaignStoryline from "./CampaignStoryline.jsx";
-import * as campaignsApi from "../api/campaigns.js";
-import * as sessionsApi from "../api/sessions.js";
+import { MemoryRouter, Route, Routes } from "react-router";
+import CampaignStoryline, { chapters, dateInstant, rowSub } from "./CampaignStoryline.jsx";
+import { campaignContents } from "../shell/useContents.js";
+import { routes } from "../App.jsx";
 
-let mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
-
-vi.mock("react-router", async () => {
-  const actual = await vi.importActual("react-router");
-  return { ...actual, useParams: () => ({ id: "campaign-1" }) };
-});
-
-vi.mock("../hooks/useAuth.jsx", () => ({
-  useAuth: () => ({ user: mockUser }),
-}));
-
-vi.mock("../api/sessions.js", () => ({
-  fetchSessions: vi.fn(),
-}));
-
-vi.mock("../api/campaigns.js", () => ({
+const api = vi.hoisted(() => ({
   fetchCampaign: vi.fn(),
-  fetchMembers: vi.fn(),
-  fetchLoreEntriesPage: vi.fn(),
+  fetchCampaigns: vi.fn(),
   fetchStoryline: vi.fn(),
+  fetchTimeline: vi.fn(),
   updateStoryline: vi.fn(),
+  updateCampaign: vi.fn(),
   regenerateStoryline: vi.fn(),
   appendStorylineChapter: vi.fn(),
-  fetchLoreProposals: vi.fn(),
-  fetchRelationshipProposals: vi.fn(),
+  createMilestone: vi.fn(),
+  updateMilestone: vi.fn(),
+  deleteMilestone: vi.fn(),
 }));
 
-const GM = [{ user_id: "user-1", role: "gm", display_name: "GM" }];
+vi.mock("../api/campaigns.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  ...api,
+}));
 
-/**
- * True when `el` sits inside something Tailwind hides at the default (mobile)
- * breakpoint. This is the whole of #375's complaint about this page, so it is
- * asserted rather than eyeballed.
- */
-function hiddenOnMobile(el) {
-  for (let node = el; node && node !== document.body; node = node.parentElement) {
-    if (node.classList?.contains("hidden")) return true;
-  }
-  return false;
-}
+const CAMPAIGN = "c1";
 
-async function renderStoryline({
-  members = GM,
-  entriesPage = { items: [], total: 0 },
-  storyline = { body: "Chapter 1 — The Road\n\nThey set out.", generated_at: null },
-  sessions = [{ id: "s-1", status: "completed", has_summary: true }],
-  proposals = [],
-  relProposals = [],
-  proposalsFail = false,
-} = {}) {
-  campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", name: "Campaign One" });
-  campaignsApi.fetchMembers.mockResolvedValue(members);
-  campaignsApi.fetchLoreEntriesPage.mockResolvedValue(entriesPage);
-  campaignsApi.fetchStoryline.mockResolvedValue(storyline);
-  sessionsApi.fetchSessions.mockResolvedValue(sessions);
-  if (proposalsFail) {
-    campaignsApi.fetchLoreProposals.mockRejectedValue(new Error("network down"));
-    campaignsApi.fetchRelationshipProposals.mockRejectedValue(new Error("network down"));
-  } else {
-    campaignsApi.fetchLoreProposals.mockResolvedValue(proposals);
-    campaignsApi.fetchRelationshipProposals.mockResolvedValue(relProposals);
-  }
+const STORY = [
+  "Chapter 1 — A ledger nobody asked for",
+  "Five strangers met over a crate that should have been empty.",
+  "Chapter 2 — The Accord",
+  "The Amberwake Accord was read aloud in full.",
+  "Chapter 3 — Kettlebridge weighs in",
+  "Kettlebridge weighed what they had found.",
+  "Chapter 4 — Low tide",
+  "A ferryman would not take their coin.",
+].join("\n\n");
 
+const storyline = (over = {}) => ({
+  id: "sl1",
+  campaign_id: CAMPAIGN,
+  body: STORY,
+  last_updated_session_id: "s13",
+  generated_at: "2026-09-09T02:00:00Z",
+  manually_edited_at: null,
+  updated_at: "2026-09-09T02:00:00Z",
+  ...over,
+});
+
+const S13 = {
+  kind: "session",
+  id: "s13",
+  title: "The Drowned Halls",
+  line: "Flooded passage, an abandoned camp, and a ledger with a wren on it.",
+  session_id: "s13",
+  at: "2026-09-08T01:00:00Z",
+  editable: false,
+};
+const S12 = {
+  kind: "session",
+  id: "s12",
+  title: "Low Tide at Sallow Reach",
+  line: "A ferryman who would not take coin.",
+  session_id: "s12",
+  at: "2026-08-25T01:00:00Z",
+  editable: false,
+};
+const MILESTONE = {
+  kind: "milestone",
+  id: "m1",
+  title: "The split key turns up",
+  line: "Half a brass key, and a mark Nix recognised.",
+  session_id: "s13",
+  at: "2026-09-08T01:00:00Z",
+  mark: "good",
+  editable: true,
+};
+const WIKI = {
+  kind: "wiki",
+  id: "e1:ev1",
+  title: "Odile Marsh first appears",
+  line: null,
+  session_id: "s12",
+  at: "2026-08-25T01:00:00Z",
+  editable: false,
+  source: { entry_id: "e1", entry_title: "Odile Marsh", chapter: "People" },
+};
+const GENERATED = {
+  kind: "milestone",
+  id: "npc:n1:s12",
+  title: "Odile Marsh reappeared",
+  line: null,
+  session_id: "s12",
+  at: "2026-08-25T01:00:00Z",
+  mark: null,
+  editable: false,
+};
+
+/* Two answers, because `editable` is the *reader's*: the server hands a
+   player the same lines with every one of them read-only, and a fixture that
+   forgot would let a test pass on a page that draws a player an Edit. */
+const TIMELINE = [S13, MILESTONE, WIKI, S12, GENERATED];
+const AS_PLAYER = TIMELINE.map((e) => ({ ...e, editable: false }));
+
+const missing = () => Object.assign(new Error("No storyline yet."), { status: 404 });
+const broke = () => Object.assign(new Error("Server error"), { status: 500 });
+
+/** The same words the page builds its dates from, so the test is not British. */
+const day = (iso) =>
+  new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+
+function renderPage() {
   render(
-    <MemoryRouter>
-      <CampaignStoryline />
-    </MemoryRouter>
+    <MemoryRouter initialEntries={[`/campaigns/${CAMPAIGN}/storyline`]}>
+      <Routes>
+        <Route path="/campaigns/:id/storyline" element={<CampaignStoryline />} />
+      </Routes>
+    </MemoryRouter>,
   );
-  await screen.findByRole("heading", { name: "Wiki" });
 }
 
+const asGm = () => {
+  api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
+  api.fetchTimeline.mockResolvedValue(TIMELINE);
+};
 
-describe("CampaignStoryline — reaching the suggestions queue (#375)", () => {
-  beforeEach(() => {
-    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
-  });
-  afterEach(() => vi.clearAllMocks());
+/** The story's own controls, as against the timeline's Edit on a milestone. */
+const inTheStory = () =>
+  within(screen.getByRole("heading", { name: "The story" }).closest("section"));
 
-  it("offers a route to the queue that is not hidden on a phone", async () => {
-    await renderStoryline({ proposals: [{ id: "p-1" }] });
+beforeEach(() => {
+  api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "player" }]);
+  api.fetchCampaign.mockResolvedValue({ id: CAMPAIGN, narrative_style: "Epic fantasy prose" });
+  api.fetchStoryline.mockResolvedValue(storyline());
+  api.fetchTimeline.mockResolvedValue(AS_PLAYER);
+  api.updateStoryline.mockResolvedValue(storyline());
+  api.updateCampaign.mockResolvedValue({});
+  api.regenerateStoryline.mockResolvedValue({ detail: "queued" });
+  api.appendStorylineChapter.mockResolvedValue({ detail: "queued" });
+  api.createMilestone.mockResolvedValue({});
+  api.updateMilestone.mockResolvedValue({});
+  api.deleteMilestone.mockResolvedValue(undefined);
+});
 
-    const links = await screen.findAllByRole("link", { name: /suggested wiki updates/i });
-    const reachable = links.filter((l) => !hiddenOnMobile(l));
-    expect(reachable.length).toBeGreaterThan(0);
-    expect(reachable[0]).toHaveAttribute("href", "/campaigns/campaign-1/wiki/proposals");
-  });
+afterEach(() => {
+  vi.clearAllMocks();
+});
 
-  it("counts relationship suggestions in the badge, not just entries", async () => {
-    await renderStoryline({
-      proposals: [{ id: "p-1" }, { id: "p-2" }],
-      relProposals: [{ id: "r-1" }],
-    });
+/* ── The story ────────────────────────────────────────────────────────────── */
 
-    // The link renders before both suggestion counts have arrived, so wait for
-    // the badge itself — re-querying the link each time, in case the render
-    // that adds the count replaces the element (#604: flaked on a slow runner).
-    await waitFor(() => {
-      const links = screen.getAllByRole("link", { name: /suggested wiki updates/i });
-      const reachable = links.find((l) => !hiddenOnMobile(l));
-      expect(within(reachable).getByText("3")).toBeInTheDocument();
-    });
-  });
-
-  it("says the suggestions could not be read instead of showing no badge", async () => {
-    await renderStoryline({ proposalsFail: true });
-
+describe("Storyline · the story (WK-021, WK-025)", () => {
+  it("draws each Chapter line as a heading over its paragraph", async () => {
+    renderPage();
     expect(
-      await screen.findByText("Couldn't load suggested wiki updates.")
+      await screen.findByRole("heading", { name: "Chapter 1 — A ledger nobody asked for" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Five strangers met over a crate/)).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(4);
+  });
+
+  it("names the session it was last written from, not a number it has not got (#760)", async () => {
+    renderPage();
+    expect(
+      await screen.findByText("Written from the recaps · last updated after The Drowned Halls"),
     ).toBeInTheDocument();
   });
 
-  it("shows no suggestions link at all to a player", async () => {
-    await renderStoryline({
-      members: [{ user_id: "user-1", role: "player", display_name: "Player" }],
-    });
+  it("splits a body into headings and paragraphs (chapters)", () => {
+    expect(chapters("Chapter 2 — The Accord\n\nIt was read aloud.")).toEqual([
+      { heading: true, text: "Chapter 2 — The Accord" },
+      { heading: false, text: "It was read aloud." },
+    ]);
+  });
+
+  it("gives a player the story and none of the controls", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: /Chapter 1/ });
+    expect(screen.queryByRole("button", { name: "Add a chapter" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rewrite it all…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add a milestone/ })).toBeNull();
+  });
+
+  it("gives the GM all three (WK-013)", async () => {
+    asGm();
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Rewrite it all…" })).toBeInTheDocument();
+    expect(inTheStory().getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a chapter" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rewrite it all…" })).toBeInTheDocument();
+  });
+});
+
+describe("Storyline · no story yet, three ways (WK-022, WK-023, WK-024)", () => {
+  it("offers the GM the write when there are recaps to write from", async () => {
+    asGm();
+    api.fetchStoryline.mockRejectedValue(missing());
+    api.fetchTimeline.mockResolvedValue(
+      Array.from({ length: 11 }, (_, i) => ({ ...S13, id: `s${i}`, session_id: `s${i}` })),
+    );
+    renderPage();
 
     expect(
-      screen.queryByRole("link", { name: /suggested wiki updates/i })
-    ).not.toBeInTheDocument();
+      await screen.findByText(
+        "No story yet. Eleven sessions have been summarised, so it can be written from them now.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Write it from the recaps" })).toBeInTheDocument();
+  });
+
+  it("tells the GM there is nothing to write from yet", async () => {
+    asGm();
+    api.fetchStoryline.mockRejectedValue(missing());
+    api.fetchTimeline.mockResolvedValue([{ ...S13, line: null }]);
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "No story yet. It is written from summarised sessions, and none has been played and summarised yet.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Write it from the recaps" })).toBeNull();
+  });
+
+  it("tells a player when to come back", async () => {
+    api.fetchStoryline.mockRejectedValue(missing());
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "No story yet. It starts after the first session has been played and summarised.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says so while it is being written, and stops asking when it arrives", async () => {
+    const user = userEvent.setup();
+    asGm();
+    api.fetchStoryline.mockRejectedValue(missing());
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Write it from the recaps" }));
+    expect(api.regenerateStoryline).toHaveBeenCalledWith(CAMPAIGN);
+    expect(
+      await screen.findByText(/It is being written from the recaps/),
+    ).toBeInTheDocument();
   });
 });
 
-describe("CampaignStoryline — failures stay local, destruction asks first (#395)", () => {
-  beforeEach(() => {
-    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
-  });
-  afterEach(() => vi.clearAllMocks());
+describe("Storyline · it would not load (WK-028)", () => {
+  it("is an error when it is not a 404, and the timeline is untouched", async () => {
+    api.fetchStoryline.mockRejectedValue(broke());
+    renderPage();
 
-  it("keeps the story on screen when 'Load more' fails", async () => {
-    await renderStoryline({
-      entriesPage: { items: [{ id: "entry-1", entry_type: "npc", title: "Mira" }], total: 5 },
-    });
-
-    campaignsApi.fetchLoreEntriesPage.mockRejectedValueOnce(new Error("500"));
-    await userEvent.click(screen.getByRole("button", { name: /load more/i }));
-
-    expect(await screen.findByText(/couldn't load more articles/i)).toBeInTheDocument();
-    expect(screen.getByText("They set out.")).toBeInTheDocument();
+    const banner = await screen.findByText("The storyline could not be loaded");
+    expect(banner.closest(".banner")).toHaveTextContent("Nothing in it has been lost.");
+    expect(screen.queryByText(/No story yet/)).toBeNull();
+    // An error in one half never takes the other with it.
+    expect(await screen.findByText("The split key turns up")).toBeInTheDocument();
   });
 
-  it("asks before a full regenerate, and does nothing if the GM says no", async () => {
-    await renderStoryline();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("asks again", async () => {
+    const user = userEvent.setup();
+    api.fetchStoryline.mockRejectedValueOnce(broke()).mockResolvedValue(storyline());
+    renderPage();
 
-    await userEvent.click(screen.getByRole("button", { name: "Full regenerate" }));
-
-    expect(confirmSpy).toHaveBeenCalled();
-    expect(campaignsApi.regenerateStoryline).not.toHaveBeenCalled();
-    confirmSpy.mockRestore();
+    const banner = (await screen.findByText("The storyline could not be loaded")).closest(".banner");
+    await user.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
   });
 
-  it("regenerates once the GM confirms", async () => {
-    campaignsApi.regenerateStoryline.mockResolvedValue({});
-    await renderStoryline();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("says what it is waiting for", async () => {
+    api.fetchStoryline.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByText("Loading the story…")).toBeInTheDocument();
+  });
+});
 
-    await userEvent.click(screen.getByRole("button", { name: "Full regenerate" }));
+describe("Storyline · editing it (WK-019, WK-020, CA-072)", () => {
+  const openEditor = async (user) => {
+    asGm();
+    renderPage();
+    await screen.findByRole("button", { name: "Rewrite it all…" });
+    await user.click(inTheStory().getByRole("button", { name: "Edit" }));
+  };
+
+  it("holds the whole story in one box, and the voice above it", async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    expect(screen.getByLabelText("The story")).toHaveValue(STORY);
+    expect(screen.getByLabelText("Voice")).toHaveValue("Epic fantasy prose");
+    expect(
+      screen.getByText("Or: a neutral chronicle, an in-world historian, a bard, a news report."),
+    ).toBeInTheDocument();
+    expect(document.querySelectorAll("datalist option")).toHaveLength(5);
+  });
+
+  it("saves the words and the voice together", async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    await user.clear(screen.getByLabelText("Voice"));
+    await user.type(screen.getByLabelText("Voice"), "A bard");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.updateStoryline).toHaveBeenCalledWith(CAMPAIGN, { body: STORY }));
+    expect(api.updateCampaign).toHaveBeenCalledWith(CAMPAIGN, { narrative_style: "A bard" });
+  });
+
+  it("leaves the voice alone when it was not touched", async () => {
+    const user = userEvent.setup();
+    await openEditor(user);
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateStoryline).toHaveBeenCalled());
+    expect(api.updateCampaign).not.toHaveBeenCalled();
+  });
+
+  it("says it is saving", async () => {
+    const user = userEvent.setup();
+    api.updateStoryline.mockReturnValue(new Promise(() => {}));
+    await openEditor(user);
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("button", { name: /Saving…/ })).toBeInTheDocument();
+  });
+
+  it("keeps what was written when the save fails, and offers it again", async () => {
+    const user = userEvent.setup();
+    api.updateStoryline.mockRejectedValue(broke());
+    await openEditor(user);
+
+    await user.type(screen.getByLabelText("The story"), " And then.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("The story was not saved")).toBeInTheDocument();
+    expect(screen.getByLabelText("The story")).toHaveValue(`${STORY} And then.`);
+    expect(screen.getByRole("button", { name: "Save again" })).toBeInTheDocument();
+  });
+});
+
+describe("Storyline · adding to it (WK-014, WK-015, WK-018)", () => {
+  it("says which chapter is being written, and from what", async () => {
+    const user = userEvent.setup();
+    asGm();
+    api.fetchStoryline.mockResolvedValue(storyline({ last_updated_session_id: "s12" }));
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Add a chapter" }));
+    expect(api.appendStorylineChapter).toHaveBeenCalledWith(CAMPAIGN);
+    expect(
+      await screen.findByText(
+        "Writing Chapter 5 from The Drowned Halls… it appears here when it is done.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says so when it could not be written", async () => {
+    const user = userEvent.setup();
+    asGm();
+    api.fetchStoryline.mockResolvedValue(storyline({ last_updated_session_id: "s12" }));
+    api.appendStorylineChapter.mockRejectedValue(broke());
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Add a chapter" }));
+    const banner = (await screen.findByText("Chapter 5 could not be written")).closest(".banner");
+    expect(banner).toHaveTextContent("The story is as it was.");
+  });
+
+  it("puts the reason on the page when there is nothing new to add", async () => {
+    asGm();
+    renderPage();
+
+    const add = await screen.findByRole("button", { name: "Add a chapter" });
+    expect(add).toBeDisabled();
+    // On the page, under the head, not in a tooltip (WK-014) — and named by
+    // the button, so the two are joined.
+    const reason = screen.getByText(
+      "Nothing new to add: every played session is in the story already.",
+    );
+    expect(add).toHaveAttribute("aria-describedby", reason.id);
+  });
+
+  it("asks before a rewrite replaces the GM's own words", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Rewrite it all…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Rewrite the whole story?")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      "It is written again from every recap, and your edits to it are replaced.",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "Rewrite it" }));
+    await waitFor(() => expect(api.regenerateStoryline).toHaveBeenCalledWith(CAMPAIGN));
+  });
+});
+
+/* ── The timeline ─────────────────────────────────────────────────────────── */
+
+describe("Storyline · the timeline (IS-094, IS-359, CA-191)", () => {
+  it("says what each line is, when it was, and where it came from", async () => {
+    renderPage();
+
+    const milestone = (await screen.findByText("The split key turns up")).closest("li");
+    expect(milestone).toHaveTextContent(
+      `Milestone · ${day(MILESTONE.at)} · Half a brass key, and a mark Nix recognised.`,
+    );
+
+    const wiki = screen.getByText("Odile Marsh first appears").closest("li");
+    expect(wiki).toHaveTextContent(
+      `From the wiki · ${day(WIKI.at)} · From Odile Marsh’s page, People`,
+    );
+
+    const session = screen.getByText("The Drowned Halls").closest("li");
+    expect(session).toHaveTextContent(`Session · ${day(S13.at)} ·`);
+  });
+
+  it("builds a line's words from what the entry has (rowSub)", () => {
+    expect(rowSub({ kind: "session", at: null, line: null })).toBe("Session");
+  });
+
+  it("draws Edit and Remove only where the server says they would work (D36)", async () => {
+    asGm();
+    renderPage();
+
+    const milestone = (await screen.findByText("The split key turns up")).closest("li");
+    expect(within(milestone).getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(within(milestone).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+
+    for (const title of ["Odile Marsh first appears", "Odile Marsh reappeared", "The Drowned Halls"]) {
+      const row = screen.getByText(title).closest("li");
+      expect(within(row).queryByRole("button", { name: "Remove" })).toBeNull();
+    }
+  });
+
+  it("narrows to one kind and back, without asking the server again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("The split key turns up");
+    expect(api.fetchTimeline).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Milestones" }));
+    expect(screen.queryByText("The Drowned Halls")).toBeNull();
+    expect(screen.getByText("The split key turns up")).toBeInTheDocument();
+    expect(api.fetchTimeline).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Everything" }));
+    expect(screen.getByText("The Drowned Halls")).toBeInTheDocument();
+  });
+
+  it("says so when a filter leaves nothing", async () => {
+    const user = userEvent.setup();
+    api.fetchTimeline.mockResolvedValue([S13, S12]);
+    renderPage();
+    await screen.findByText("The Drowned Halls");
+
+    await user.click(screen.getByRole("button", { name: "From the wiki" }));
+    expect(screen.getByText("Nothing on the timeline of that kind yet.")).toBeInTheDocument();
+  });
+});
+
+describe("Storyline · the timeline, empty and unwell (CA-189)", () => {
+  it("tells the GM that milestones are theirs to add", async () => {
+    asGm();
+    api.fetchTimeline.mockResolvedValue([]);
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "Nothing on the timeline yet. Sessions arrive here as they are played; milestones are yours to add.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("tells a player it fills as sessions are played", async () => {
+    api.fetchTimeline.mockResolvedValue([]);
+    renderPage();
+
+    expect(
+      await screen.findByText("Nothing on the timeline yet. It fills as sessions are played."),
+    ).toBeInTheDocument();
+  });
+
+  it("says what it is waiting for", async () => {
+    api.fetchTimeline.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByText("Loading the timeline…")).toBeInTheDocument();
+  });
+
+  it("offers Try again when it will not load, and keeps the story", async () => {
+    const user = userEvent.setup();
+    api.fetchTimeline.mockRejectedValueOnce(broke()).mockResolvedValue(TIMELINE);
+    renderPage();
+
+    const banner = (await screen.findByText("The timeline could not be loaded")).closest(".banner");
+    expect(banner).toHaveTextContent("Nothing on it has been lost.");
+    expect(screen.getByRole("heading", { name: /Chapter 1/ })).toBeInTheDocument();
+
+    await user.click(within(banner).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The split key turns up")).toBeInTheDocument();
+  });
+});
+
+describe("Storyline · a milestone (CA-187, CA-188, CA-192, CA-193)", () => {
+  it("asks for a name, a session, a date, a mark and a line", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: /Add a milestone/ }));
+    await user.type(screen.getByLabelText("Milestone"), "They reach Kettlebridge");
+    await user.selectOptions(screen.getByLabelText("Session"), "s13");
+    await user.type(screen.getByLabelText("Date"), "2026-09-22");
+    await user.click(screen.getByRole("button", { name: "Map" }));
+    await user.type(screen.getByLabelText(/A line about it/), "The assay office, at last.");
+    await user.click(screen.getByRole("button", { name: "Add it" }));
 
     await waitFor(() =>
-      expect(campaignsApi.regenerateStoryline).toHaveBeenCalledWith("campaign-1")
+      expect(api.createMilestone).toHaveBeenCalledWith(CAMPAIGN, {
+        title: "They reach Kettlebridge",
+        description: "The assay office, at last.",
+        session_id: "s13",
+        milestone_date: dateInstant("2026-09-22"),
+        icon: "map",
+      }),
     );
-    confirmSpy.mockRestore();
   });
 
-  it("does not ask before appending a chapter, which only adds", async () => {
-    campaignsApi.appendStorylineChapter.mockResolvedValue({});
-    await renderStoryline();
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("offers the eight marks the server will take", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
 
-    await userEvent.click(screen.getByRole("button", { name: "Append chapter" }));
+    await user.click(await screen.findByRole("button", { name: /Add a milestone/ }));
+    const marks = screen.getByRole("group", { name: "Mark" });
+    expect(within(marks).getAllByRole("button")).toHaveLength(8);
+    expect(within(marks).getByRole("button", { name: "Lore" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
 
-    await waitFor(() => expect(campaignsApi.appendStorylineChapter).toHaveBeenCalled());
-    expect(confirmSpy).not.toHaveBeenCalled();
-    confirmSpy.mockRestore();
+  it("will not add one with no name, and says why", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: /Add a milestone/ }));
+    expect(screen.getByRole("button", { name: "Add it" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("Give the milestone a name first.")).toBeInTheDocument();
+  });
+
+  it("keeps what was typed when adding it fails", async () => {
+    const user = userEvent.setup();
+    asGm();
+    api.createMilestone.mockRejectedValue(broke());
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: /Add a milestone/ }));
+    await user.type(screen.getByLabelText("Milestone"), "They reach Kettlebridge");
+    await user.click(screen.getByRole("button", { name: "Add it" }));
+
+    expect(await screen.findByText("The milestone was not added")).toBeInTheDocument();
+    expect(screen.getByLabelText("Milestone")).toHaveValue("They reach Kettlebridge");
+  });
+
+  it("edits one in its own line, with the fields it was made from", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+
+    const row = (await screen.findByText("The split key turns up")).closest("li");
+    await user.click(within(row).getByRole("button", { name: "Edit" }));
+
+    expect(screen.getByLabelText("Milestone")).toHaveValue("The split key turns up");
+    expect(screen.getByRole("button", { name: "Good" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.clear(screen.getByLabelText("Milestone"));
+    await user.type(screen.getByLabelText("Milestone"), "The split key");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(api.updateMilestone).toHaveBeenCalledWith(
+        CAMPAIGN,
+        "m1",
+        expect.objectContaining({ title: "The split key", icon: "good", session_id: "s13" }),
+      ),
+    );
+  });
+
+  it("removes one without asking, and offers the way back (D12's lightest tier)", async () => {
+    const user = userEvent.setup();
+    asGm();
+    renderPage();
+
+    const row = (await screen.findByText("The split key turns up")).closest("li");
+    await user.click(within(row).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(api.deleteMilestone).toHaveBeenCalledWith(CAMPAIGN, "m1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const undone = await screen.findByText("Removed “The split key turns up”");
+
+    await user.click(within(undone.closest(".banner")).getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(api.createMilestone).toHaveBeenCalledWith(CAMPAIGN, {
+        title: "The split key turns up",
+        description: "Half a brass key, and a mark Nix recognised.",
+        session_id: "s13",
+        milestone_date: MILESTONE.at,
+        icon: "good",
+      }),
+    );
+  });
+
+  it("says so when the removal itself fails", async () => {
+    const user = userEvent.setup();
+    asGm();
+    api.deleteMilestone.mockRejectedValue(broke());
+    renderPage();
+
+    const row = (await screen.findByText("The split key turns up")).closest("li");
+    await user.click(within(row).getByRole("button", { name: "Remove" }));
+
+    const banner = (await screen.findByText("The milestone was not removed")).closest(".banner");
+    expect(banner).toHaveTextContent("It is still on the timeline.");
   });
 });
 
-describe("CampaignStoryline — search and the complete tree (#396)", () => {
-  beforeEach(() => {
-    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
-  });
-  afterEach(() => vi.clearAllMocks());
+/* ── Where it is ──────────────────────────────────────────────────────────── */
 
-  it("searches the whole wiki, not just the page the rail has loaded", async () => {
-    await renderStoryline({
-      entriesPage: { items: [{ id: "entry-1", entry_type: "npc", title: "Mira" }], total: 1 },
+describe("Storyline · its address", () => {
+  const paths = (list, prefix = "") =>
+    list.flatMap((r) => {
+      const here = r.path ? `${prefix}/${r.path}`.replace(/\/+/g, "/") : prefix;
+      return [here, ...paths(r.children ?? [], here)];
     });
 
-    campaignsApi.fetchLoreEntriesPage.mockResolvedValue({
-      items: [{ id: "entry-999", entry_type: "settlement", title: "Karrowmoor" }],
-      total: 1,
+  it("is a page of its own, and the wiki keeps its own address", () => {
+    const all = paths(routes);
+    expect(all).toContain("/campaigns/:id/storyline");
+    expect(all).toContain("/campaigns/:id/wiki");
+  });
+
+  it("is in the campaign's Contents, and lights up when you are on it", () => {
+    const { groups } = campaignContents({
+      campaign: { name: "The Amberwake Accord", my_role: "player" },
+      campaignId: CAMPAIGN,
+      pathname: `/campaigns/${CAMPAIGN}/storyline`,
     });
-    await userEvent.type(screen.getByRole("searchbox", { name: /search the wiki/i }), "karrow");
-
-    const hit = await screen.findByRole("link", { name: "Karrowmoor" });
-    expect(hit).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-999");
-    expect(campaignsApi.fetchLoreEntriesPage).toHaveBeenLastCalledWith(
-      "campaign-1",
-      expect.objectContaining({ search: "karrow" }),
-    );
+    const entry = groups
+      .flatMap((g) => g.items)
+      .find((i) => i.href === `/campaigns/${CAMPAIGN}/storyline`);
+    expect(entry).toMatchObject({ label: "Storyline", current: true });
   });
-
-  it("says so when a search matches nothing", async () => {
-    await renderStoryline({
-      entriesPage: { items: [{ id: "entry-1", entry_type: "npc", title: "Mira" }], total: 1 },
-    });
-
-    campaignsApi.fetchLoreEntriesPage.mockResolvedValue({ items: [], total: 0 });
-    await userEvent.type(screen.getByRole("searchbox", { name: /search the wiki/i }), "zzzz");
-
-    expect(await screen.findByText(/no articles match/i)).toBeInTheDocument();
-  });
-
-  it("does not search on a single character", async () => {
-    await renderStoryline();
-    campaignsApi.fetchLoreEntriesPage.mockClear();
-
-    await userEvent.type(screen.getByRole("searchbox", { name: /search the wiki/i }), "k");
-
-    await new Promise((r) => setTimeout(r, 400));
-    expect(campaignsApi.fetchLoreEntriesPage).not.toHaveBeenCalled();
-  });
-
-  it("shows every article past the backend's 200-entry page", async () => {
-    // 30s, not the 15s default: this renders 250 entries and drives a real
-    // userEvent click, and the CI runner is roughly 4x slower than a dev
-    // machine (#684). It timed out under contention on a docs-only PR, which
-    // is a flake rather than a signal. Same override WikiDraftReview uses.
-    const page = (start, count) =>
-      Array.from({ length: count }, (_, i) => ({
-        id: `entry-${start + i}`,
-        entry_type: "npc",
-        title: `NPC ${String(start + i).padStart(3, "0")}`,
-      }));
-
-    await renderStoryline({ entriesPage: { items: page(0, 200), total: 250 } });
-    expect(screen.queryByRole("link", { name: "NPC 230" })).not.toBeInTheDocument();
-
-    campaignsApi.fetchLoreEntriesPage.mockResolvedValueOnce({ items: page(200, 50), total: 250 });
-    await userEvent.click(screen.getByRole("button", { name: "Load more (200 of 250)" }));
-
-    expect(await screen.findByRole("link", { name: "NPC 230" })).toBeInTheDocument();
-    expect(campaignsApi.fetchLoreEntriesPage).toHaveBeenLastCalledWith(
-      "campaign-1",
-      expect.objectContaining({ offset: 200 }),
-    );
-  }, 30000);
 });
