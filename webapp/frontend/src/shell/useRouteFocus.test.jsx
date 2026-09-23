@@ -36,15 +36,40 @@ function Frame() {
   );
 }
 
-/** A beat after the page, as a page's data arrives. */
+/**
+ * The page's data, arriving when the test says so — never on a timer.
+ *
+ * These tests assert an in-between state ("still loading, and the top of the
+ * page holds focus"). A 30ms timer decided how long that state lasted, and
+ * `findByText` polls about every 50ms, so on a loaded CI runner the data had
+ * sometimes arrived before the test looked, and it asserted a state that had
+ * already passed. Now the loading state lasts until `arrive()`.
+ */
+const data = { arrived: false, waiting: new Set() };
+
+function arrive() {
+  act(() => {
+    data.arrived = true;
+    data.waiting.forEach((wake) => wake());
+  });
+}
+
 function useReady() {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(data.arrived);
+  // `useState(data.arrived)` covers data that is already here; the tests only
+  // call `arrive()` once the page is showing, so subscribing is enough.
   useEffect(() => {
-    const t = setTimeout(() => setReady(true), 30);
-    return () => clearTimeout(t);
+    const wake = () => setReady(true);
+    data.waiting.add(wake);
+    return () => data.waiting.delete(wake);
   }, []);
   return ready;
 }
+
+beforeEach(() => {
+  data.arrived = false;
+  data.waiting.clear();
+});
 
 /** A page whose heading arrives with its data. */
 function Slow() {
@@ -201,7 +226,9 @@ describe("focus after a change of page", () => {
     await user.click(screen.getByRole("link", { name: "To slow" }));
 
     await screen.findByText("Loading…");
-    expect(screen.getByTestId("main")).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId("main")).toHaveFocus());
+
+    arrive();
     const heading = await screen.findByRole("heading", { name: "Slow page" });
     await waitFor(() => expect(heading).toHaveFocus());
   });
@@ -213,6 +240,10 @@ describe("focus after a change of page", () => {
 
     // The loading heading takes focus first and is then removed, which drops
     // focus on the body; without the watch, that is where it would stay.
+    const loading = await screen.findByRole("heading", { name: "Loading page" });
+    await waitFor(() => expect(loading).toHaveFocus());
+
+    arrive();
     const loaded = await screen.findByRole("heading", { name: "Loaded page" });
     await waitFor(() => expect(loaded).toHaveFocus());
   });
@@ -224,7 +255,9 @@ describe("focus after a change of page", () => {
     await screen.findByText("Loading…");
 
     const elsewhere = screen.getByRole("link", { name: "To A" });
-    elsewhere.focus();
+    act(() => elsewhere.focus());
+
+    arrive();
     await screen.findByRole("heading", { name: "Slow page" });
     expect(elsewhere).toHaveFocus();
   });
