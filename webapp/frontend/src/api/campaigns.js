@@ -188,6 +188,32 @@ export const fetchNextSession = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/next-session`, options);
 
 /**
+ * This week, in one read (CAMP-1, #729).
+ *
+ *   GET /api/campaigns/{id}/this-week
+ *     → { session, roster, at_risk, last_time, gm }
+ *
+ * The page's three questions — when, who is coming, and what still needs doing
+ * — answered together, where drawing them from what existed was five or six
+ * requests before the page could say anything.
+ *
+ * Three things are deliberately *not* on it, and the page must not work around
+ * their absence (`app/schemas/this_week.py` says why):
+ *
+ * - **The tally, the member count and your own answer.** All three are the
+ *   roster read one way; two copies of a fact can disagree and one cannot.
+ * - **Whether the bot is recording.** `fetchCampaignLive` owns that and is
+ *   polled; a second answer to the same question would be stale half the time.
+ * - **The campaign itself** — its name, system, description and zone are
+ *   `fetchCampaign`, which this page asks for anyway.
+ *
+ * `gm` is null for a player rather than an empty object, so `Boolean(gm)` is
+ * the role test this page uses.
+ */
+export const fetchThisWeek = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/this-week`, options);
+
+/**
  * Whether anything is happening right now, for the shell's live bar (SH-6).
  *
  *   GET /api/campaigns/{id}/live

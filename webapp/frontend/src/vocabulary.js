@@ -25,7 +25,9 @@
 
 // ── Destinations ──────────────────────────────────────────────────────────────
 
-/** The campaign page — which is the session list. */
+/** Every session a campaign has had or will have, at `/campaigns/:id/sessions`
+ * (CAMP-2, lane 3). It was the campaign page itself until This week took that
+ * address. */
 export const SESSIONS = "Sessions";
 /** The GM prep workspace, at `/campaigns/:id/planning`. Per session (D41). */
 export const PREP = "Prep";
@@ -99,6 +101,14 @@ export const TALK = "Talk";
 export const TABLE_RULES = "Table rules & safety";
 /** The campaign's people and who they play (CAMP-8). */
 export const MEMBERS = "Members & characters";
+/**
+ * What is left of the old campaign page while lane 3 takes it apart: Members &
+ * characters (CAMP-8) and the nine Settings sections (CAMP-9…17), which are
+ * still one page at `/campaigns/:id/manage`. One entry for two surfaces, and
+ * deliberately temporary — it goes the day the second of them is built, and
+ * this constant with it.
+ */
+export const MEMBERS_AND_SETTINGS = "Members & settings";
 /** The signed-out front page (D62). `Sign in` is the page behind it. */
 export const FRONT_DOOR = "The front door";
 /** The way in. Never "Login" or "Log in" to a person. */

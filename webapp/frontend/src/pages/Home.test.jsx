@@ -46,6 +46,11 @@ vi.mock("../hooks/useAuth.jsx", () => ({
 }));
 vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
 
+/* A session's time is the reader's own (D17), so this file has to know where
+   the reader is. London, and the fiction's table is in Chicago, so the two are
+   never accidentally the same answer. */
+process.env.TZ = "Europe/London";
+
 vi.mock("../api/users.js", () => ({
   fetchHome: api.fetchHome,
   fetchAttention: api.fetchAttention,
@@ -191,9 +196,13 @@ describe("Home · Needs you", () => {
     );
   });
 
-  it("renders a Needs you row's time in the campaign's zone, not the reader's (#727)", async () => {
-    // 2026-04-21T20:00:00Z = 3:00 PM CDT in America/Chicago, whatever zone
-    // the test runner itself happens to be in.
+  it("renders a Needs you row's time in the reader's own zone, with its abbreviation (D17)", async () => {
+    // 2026-04-21T20:00:00Z is 3:00 PM CDT where the table is and 9:00 PM BST
+    // where this reader is. D17 says the reader's, always carrying the
+    // abbreviation — it is what tells a traveller their device has moved.
+    // This assertion used to be the other way round (#727, then #762); the
+    // campaign's zone is still on the payload, to be reconciled to on This
+    // week, and is deliberately not drawn here.
     api.fetchAttention.mockResolvedValue({
       items: [
         {
@@ -211,8 +220,33 @@ describe("Home · Needs you", () => {
     renderAt();
 
     const row = (await screen.findByText("Are you in?")).closest("li");
-    expect(row).toHaveTextContent(/3:00\s?PM/);
-    expect(row).toHaveTextContent(/CDT/);
+    expect(row).toHaveTextContent(/9:00\s?PM/);
+    expect(row).not.toHaveTextContent(/CDT/);
+    // A marker for the zone, always — that is the whole reason D17 keeps it.
+    // Whether it reads "BST" or "GMT+1" is the reader's locale data's
+    // business: CLDR names British Summer Time under en-GB and not en-US.
+    expect(row).toHaveTextContent(/BST|GMT\+1/);
+  });
+
+  it("says when a session being played started, on the reader's clock", async () => {
+    api.fetchAttention.mockResolvedValue({
+      items: [
+        {
+          kind: "in_progress",
+          campaign_id: "c1",
+          campaign_name: "The Amberwake Accord",
+          session_id: "s14",
+          title: "Session 14",
+          href: "/campaigns/c1",
+          when: "2026-04-21T20:00:00Z",
+          timezone: "America/Chicago",
+        },
+      ],
+    });
+    renderAt();
+
+    const row = (await screen.findByText("Being played now")).closest("li");
+    expect(row).toHaveTextContent(/started 9:00\s?PM (BST|GMT\+1)/);
   });
 
   it("still renders a Needs you row when its campaign has no zone set", async () => {

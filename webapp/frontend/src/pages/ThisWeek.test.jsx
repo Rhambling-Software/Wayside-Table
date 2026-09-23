@@ -1,0 +1,846 @@
+/**
+ * This week (CAMP-1). Every state the page has to survive, including the three
+ * that are easiest to skip: the recap that would not load, the campaign that
+ * has nothing scheduled, and the campaign that has been put away.
+ *
+ * The fiction is the prototype's: Dana Whitlock runs The Amberwake Accord;
+ * Priya Raghunathan plays Ossian Vale.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import ThisWeek from "./ThisWeek.jsx";
+import * as campaignsApi from "../api/campaigns.js";
+import * as sessionsApi from "../api/sessions.js";
+import * as shelfApi from "../api/shelf.js";
+
+const mockNavigate = vi.fn();
+let mockUser = { id: "u-dana", is_admin: false, display_name: "Dana Whitlock" };
+
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual("react-router");
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+    useParams: () => ({ id: "campaign-1" }),
+  };
+});
+
+vi.mock("../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
+
+/* A session's time is the reader's own (D17), and the reconciling line appears
+   only when the reader's *day* is not the table's — so the file pins a zone
+   instead of inheriting whatever the runner is in. The default is the table's
+   own, which is the ordinary case; the tests that need a traveller flip it and
+   put it back. */
+process.env.TZ = "America/Chicago";
+
+/** London's zone, as whatever locale data the runner has will name it. */
+const ZONE_MARK = /BST|GMT\+1/;
+
+vi.mock("../api/campaigns.js", () => ({
+  fetchCampaign: vi.fn(),
+  fetchCampaignLive: vi.fn(),
+  fetchThisWeek: vi.fn(),
+  restoreCampaign: vi.fn(),
+}));
+vi.mock("../api/sessions.js", () => ({ setMyRsvp: vi.fn() }));
+vi.mock("../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn() }));
+
+/* ── The campaign, and who is at the table ────────────────────────────────── */
+
+const campaign = (o = {}) => ({
+  id: "campaign-1",
+  name: "The Amberwake Accord",
+  game_system: "Pathfinder 2e",
+  description: "A chartered company, a drowned road, and five people who should not have opened that ledger.",
+  timezone: "America/Chicago",
+  guild_id: "123456789012345678",
+  notification_channel_id: "987654321098765432",
+  is_archived: false,
+  is_owner: true,
+  has_gm: true,
+  owner: { id: "u-dana", display_name: "Dana Whitlock" },
+  discord_delivery_status: null,
+  ...o,
+});
+
+const ROSTER = [
+  {
+    user_id: "u-dana",
+    display_name: "Dana Whitlock",
+    pronouns: "she/her",
+    role: "gm",
+    character_name: null,
+    character_pronouns: null,
+    status: "yes",
+  },
+  {
+    user_id: "u-priya",
+    display_name: "Priya Raghunathan",
+    pronouns: "she/her",
+    role: "player",
+    character_name: "Ossian Vale",
+    character_pronouns: "he/him",
+    status: "yes",
+  },
+  {
+    user_id: "u-marcus",
+    display_name: "Marcus",
+    pronouns: "he/him",
+    role: "player",
+    character_name: "Wren Halloway",
+    character_pronouns: "she/her",
+    status: "yes",
+  },
+  {
+    user_id: "u-tomas",
+    display_name: "Tomás",
+    pronouns: "he/him",
+    role: "player",
+    character_name: "Bastian Crowe",
+    character_pronouns: "he/him",
+    status: null,
+  },
+  {
+    user_id: "u-ines",
+    display_name: "Ines",
+    pronouns: "she/her",
+    role: "player",
+    character_name: "Nix Tallow",
+    character_pronouns: "they/them",
+    status: "maybe",
+  },
+  {
+    user_id: "u-ade",
+    display_name: "Ade",
+    pronouns: "he/him",
+    role: "player",
+    character_name: "Sister Quill",
+    character_pronouns: "she/her",
+    status: "no",
+  },
+];
+
+/** 2026-09-22T01:00:00Z is Monday 21 September, 8:00 PM CDT in Chicago. */
+const MONDAY = "2026-09-22T01:00:00Z";
+
+const session = (o = {}) => ({
+  id: "s-14",
+  title: "The Coast Road",
+  status: "confirmed",
+  scheduling_mode: "direct",
+  confirmed_time: MONDAY,
+  end_time: null,
+  timezone: "America/Chicago",
+  live: false,
+  vote: null,
+  ...o,
+});
+
+const GM_BLOCK = {
+  title_suggestions: 4,
+  prep: { has_beat_notes: true, generation_results: 3, shelf_cards: 5 },
+  has_any_session: true,
+};
+
+const week = (o = {}) => ({
+  session: session(),
+  roster: ROSTER,
+  at_risk: null,
+  last_time: {
+    session_id: "s-13",
+    title: "The Drowned Halls",
+    recap_line: "Flooded passage, an abandoned camp, and a ledger with a wren on it.",
+  },
+  gm: GM_BLOCK,
+  ...o,
+});
+
+const COLD_OPEN = {
+  previously_on: {
+    session_id: "s-13",
+    title: "The Drowned Halls",
+    confirmed_time: "2026-09-15T01:00:00Z",
+    summary:
+      "Sister Quill was not with them, which is the only reason nobody said the obvious thing out loud.",
+    truncated: false,
+  },
+  open_loops: [],
+  carried_count: 0,
+};
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ThisWeek />
+    </MemoryRouter>,
+  );
+}
+
+/** The page, as against anything the kit puts around it. */
+const doc = () => document.querySelector(".qb-week");
+
+beforeEach(() => {
+  mockNavigate.mockReset();
+  mockUser = { id: "u-dana", is_admin: false, display_name: "Dana Whitlock" };
+  localStorage.clear();
+  campaignsApi.fetchCampaign.mockResolvedValue(campaign());
+  campaignsApi.fetchThisWeek.mockResolvedValue(week());
+  campaignsApi.fetchCampaignLive.mockResolvedValue({
+    session: null,
+    recording: { state: "none" },
+  });
+  shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD_OPEN);
+  sessionsApi.setMyRsvp.mockResolvedValue({ status: "maybe" });
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+/* ── When (D17) ───────────────────────────────────────────────────────────── */
+
+describe("This week · when", () => {
+  it("prints one time, in the reader's own zone, with the zone named (D17)", async () => {
+    renderPage();
+
+    const hero = await waitFor(() => {
+      const el = doc().querySelector(".hero__when");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    // This reader is in the table's zone, so their own reading of it is the
+    // same one — and there is therefore nothing to reconcile.
+    expect(hero).toHaveTextContent(/8:00\s?PM/);
+    expect(hero).toHaveTextContent(/CDT/);
+    expect(screen.queryByText(/The table calls this/)).not.toBeInTheDocument();
+  });
+
+  it("is the reader's clock, not the table's, when the two differ", async () => {
+    // Ines in London: 8pm Central is 2am the next morning for her.
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      renderPage();
+      const hero = await waitFor(() => {
+        const el = doc().querySelector(".hero__when");
+        expect(el.textContent).toMatch(/2:00\s?AM/);
+        return el;
+      });
+      expect(hero).toHaveTextContent(/Tue/);
+      expect(hero).not.toHaveTextContent(/CDT/);
+      // A marker for the zone, always — which is the whole reason D17 keeps
+      // it. Whether it reads "BST" or "GMT+1" is the reader's locale data's
+      // business: CLDR has a short name for British Summer Time under en-GB
+      // and not under en-US, and both say the same thing to a traveller.
+      expect(hero).toHaveTextContent(ZONE_MARK);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("reconciles to the table's day, and says how far off the reader is", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      renderPage();
+      const line = await screen.findByText(/The table calls this/);
+      expect(line).toHaveTextContent("The table calls this Monday’s session");
+      expect(line).toHaveTextContent("you are 6 hours ahead");
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("draws no reconciling line when the reader's day is the table's", async () => {
+    // Three hours apart, same date: there is nothing to reconcile, and a line
+    // saying so on every visit is furniture.
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      renderPage();
+      await waitFor(() => expect(doc().querySelector(".hero__when")).toBeTruthy());
+      expect(screen.queryByText(/The table calls this/)).not.toBeInTheDocument();
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("still draws the time when the campaign has set no zone", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue(campaign({ timezone: null }));
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({ session: session({ timezone: null }) }),
+    );
+    renderPage();
+
+    const hero = await waitFor(() => {
+      const el = doc().querySelector(".hero__when");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(hero).toHaveTextContent(/8:00\s?PM/);
+    expect(hero).toHaveTextContent(/CDT/);
+    // Nothing to reconcile *to*, so no line — not a half-written one.
+    expect(screen.queryByText(/The table calls this/)).not.toBeInTheDocument();
+  });
+
+  it("says a session has no title rather than giving it a number (#760)", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(week({ session: session({ title: null }) }));
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "This week’s session", level: 1 }),
+    ).toBeInTheDocument();
+    expect(doc().textContent).not.toMatch(/Session 1\d/);
+    // The GM is told, once, where there is something to do about it.
+    expect(screen.getByText("No title yet")).toBeInTheDocument();
+    expect(screen.getByText("4 ideas are waiting")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Name it" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14",
+    );
+  });
+
+  it("gives the GM a way to change the time and everybody the session", async () => {
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "Change the time" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14",
+    );
+    expect(screen.getByRole("link", { name: "Open the session" })).toBeInTheDocument();
+  });
+});
+
+/* ── Who is coming ────────────────────────────────────────────────────────── */
+
+describe("This week · who is coming", () => {
+  it("counts the answers rather than being told the tally", async () => {
+    renderPage();
+
+    // 5 of 6 have answered; Tomás has not.
+    expect(await screen.findByText("5 of 6 have answered.")).toBeInTheDocument();
+    expect(doc().querySelector(".doc__meta")).toHaveTextContent("3 in · 1 maybe · 1 out");
+  });
+
+  it("draws a character's pronouns for a player and a person's for the GM (IS-231)", async () => {
+    renderPage();
+
+    const ossian = (await screen.findByText("Ossian Vale")).closest("li");
+    // Ossian is he/him; Priya is she/her, and the row names her underneath.
+    expect(within(ossian).getByText("he/him")).toBeInTheDocument();
+    expect(ossian).toHaveTextContent("Priya Raghunathan");
+
+    const dana = screen.getByText("Dana Whitlock").closest("li");
+    expect(within(dana).getByText("she/her")).toBeInTheDocument();
+    expect(dana).toHaveTextContent("runs the table");
+  });
+
+  it("tells not answering apart from saying no", async () => {
+    renderPage();
+
+    const silent = (await screen.findByText("Bastian Crowe")).closest("li");
+    expect(silent).toHaveTextContent("No answer");
+    const out = screen.getByText("Sister Quill").closest("li");
+    expect(out).toHaveTextContent("Out");
+  });
+
+  it("names who is still deciding, counting the silent with the maybes", async () => {
+    renderPage();
+
+    const row = (await screen.findByText("2 still deciding")).closest("li");
+    expect(row).toHaveTextContent("Bastian Crowe has not answered");
+    expect(row).toHaveTextContent("Nix Tallow said maybe");
+  });
+});
+
+/* ── Answering (SE-025) ───────────────────────────────────────────────────── */
+
+describe("This week · answering", () => {
+  const asPriya = () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchThisWeek.mockResolvedValue(week({ gm: null }));
+  };
+
+  it("shows the answer the server has, and saves a new one", async () => {
+    const user = userEvent.setup();
+    asPriya();
+    renderPage();
+
+    const yes = await screen.findByRole("button", { name: "Yes" });
+    expect(yes).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/Saved — you are in\./)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Maybe" }));
+
+    expect(sessionsApi.setMyRsvp).toHaveBeenCalledWith("s-14", "maybe");
+    expect(await screen.findByText(/Saved — a maybe\./)).toBeInTheDocument();
+  });
+
+  it("says it is saving while it saves", async () => {
+    const user = userEvent.setup();
+    asPriya();
+    let release;
+    sessionsApi.setMyRsvp.mockImplementation(
+      () => new Promise((resolve) => { release = resolve; }),
+    );
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "No" }));
+
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    release({});
+  });
+
+  it("says it did not save, and leaves the answer the server still has", async () => {
+    const user = userEvent.setup();
+    asPriya();
+    sessionsApi.setMyRsvp.mockRejectedValue(new Error("network down"));
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Maybe" }));
+
+    expect(await screen.findByText("That did not save")).toBeInTheDocument();
+    expect(screen.getByText(/It still says what it said before\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Yes" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("does not offer an answer where answering means nothing", async () => {
+    // A vote-mode session: the vote *is* the RSVP, and the server refuses both.
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({
+        session: session({
+          status: "proposed",
+          scheduling_mode: "vote",
+          confirmed_time: null,
+          vote: { options: 3, closes_at: null },
+        }),
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Are you in?" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Maybe" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Vote on a time" })).toBeInTheDocument();
+    expect(screen.getByText(/voting on 3 times/i)).toBeInTheDocument();
+  });
+});
+
+/* ── At risk (SE-017) ─────────────────────────────────────────────────────── */
+
+describe("This week · at risk", () => {
+  it("says nothing has been cancelled and nobody has to act", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({ at_risk: { likely_attendance: 3, quorum_min_players: 4 } }),
+    );
+    renderPage();
+
+    const banner = await screen.findByText(/At risk — below the quorum you set/);
+    expect(banner).toBeInTheDocument();
+    expect(
+      screen.getByText(/It has not been cancelled; nobody has to do anything yet\./),
+    ).toBeInTheDocument();
+  });
+
+  it("says it in a player's words, not the GM's", async () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({ gm: null, at_risk: { likely_attendance: 3, quorum_min_players: 4 } }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByText(/At risk — below the minimum the campaign needs/),
+    ).toBeInTheDocument();
+  });
+
+  it("is absent when the campaign has set no quorum", async () => {
+    renderPage();
+
+    await screen.findByText("5 of 6 have answered.");
+    expect(screen.queryByText(/At risk/)).not.toBeInTheDocument();
+  });
+});
+
+/* ── Previously on (IS-006, SE-006) ───────────────────────────────────────── */
+
+describe("This week · previously on", () => {
+  it("reads the last session's recap, with a way to the whole of it", async () => {
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: /Previously on/ })).toBeInTheDocument();
+    expect(screen.getByText(/Sister Quill was not with them/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Read the full recap" })).toHaveAttribute(
+      "href",
+      "/sessions/s-13",
+    );
+  });
+
+  it("says so, with a retry, when it would not load — and the page carries on", async () => {
+    shelfApi.fetchShelfColdOpen.mockRejectedValue(new Error("network down"));
+    renderPage();
+
+    expect(await screen.findByText("Last time’s recap would not load")).toBeInTheDocument();
+    expect(screen.getByText("The rest of this page is fine.")).toBeInTheDocument();
+    // No Hide on a failure: hiding an error is not hiding the recap.
+    expect(screen.queryByRole("button", { name: "Hide this" })).not.toBeInTheDocument();
+    expect(screen.getByText("5 of 6 have answered.")).toBeInTheDocument();
+  });
+
+  it("is not there at all when there is nothing to recap", async () => {
+    shelfApi.fetchShelfColdOpen.mockResolvedValue({
+      previously_on: null,
+      open_loops: [],
+      carried_count: 0,
+    });
+    renderPage();
+
+    await screen.findByText("5 of 6 have answered.");
+    expect(screen.queryByRole("heading", { name: /Previously on/ })).not.toBeInTheDocument();
+  });
+
+  it("stays hidden for that recap once it is hidden, and no other", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Hide this" }));
+
+    expect(screen.queryByRole("heading", { name: /Previously on/ })).not.toBeInTheDocument();
+    expect(localStorage.getItem("qb:thisweek:recapHidden:s-13")).toBe("1");
+    expect(localStorage.getItem("qb:thisweek:recapHidden:s-14")).toBeNull();
+  });
+});
+
+/* ── The right-hand column ────────────────────────────────────────────────── */
+
+describe("This week · the doing", () => {
+  it("gives the GM the state of the prep sheet, and one way into it", async () => {
+    renderPage();
+
+    const prep = (await screen.findByText("Prep sheet in progress")).closest("li");
+    expect(prep).toHaveTextContent("beat notes written · 3 generated · 5 cards on the shelf");
+    expect(within(prep).getByRole("link", { name: "Continue" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/planning?tool=session_prep&session=s-14",
+    );
+    // One way in, not two: the drawing's second "Open the prep sheet" card
+    // carried a line about the session that no endpoint has.
+    expect(
+      doc().querySelectorAll('a[href*="tool=session_prep"]'),
+    ).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Open the table/ })).toHaveAttribute(
+      "href",
+      "/sessions/s-14/table",
+    );
+  });
+
+  it("says when the prep sheet has nothing on it yet", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({
+        gm: {
+          title_suggestions: 0,
+          prep: { has_beat_notes: false, generation_results: 0, shelf_cards: 0 },
+          has_any_session: true,
+        },
+      }),
+    );
+    renderPage();
+
+    const prep = (await screen.findByText("Nothing prepped yet")).closest("li");
+    expect(prep).toHaveTextContent("The sheet is empty");
+    expect(within(prep).getByRole("link", { name: "Start" })).toBeInTheDocument();
+  });
+
+  it("counts down beside the chip rather than under the time", async () => {
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({
+        session: session({
+          confirmed_time: new Date(Date.now() + 5 * 86400_000 + 3600_000).toISOString(),
+        }),
+      }),
+    );
+    renderPage();
+
+    const meta = await waitFor(() => {
+      const el = doc().querySelector(".doc__meta");
+      expect(el.textContent).toMatch(/in 5 days/);
+      return el;
+    });
+    expect(meta).toHaveTextContent("3 in · 1 maybe · 1 out");
+    // …and not a second time, under the hero's one time.
+    expect(doc().querySelector(".hero").textContent).not.toMatch(/5 days/);
+  });
+
+  it("gives a player none of the GM's half of it", async () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchThisWeek.mockResolvedValue(week({ gm: null }));
+    renderPage();
+
+    await screen.findByText("5 of 6 have answered.");
+    expect(screen.queryByText("Prep sheet in progress")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Name it" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Change the time" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /prep/i })).not.toBeInTheDocument();
+    // Everything else is the same page, which is the point.
+    expect(screen.getByText("2 still deciding")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the table/ })).toBeInTheDocument();
+  });
+
+  it("offers both calendars, and no note about either (D20)", async () => {
+    renderPage();
+
+    const google = await screen.findByRole("link", { name: "Google Calendar" });
+    expect(google.getAttribute("href")).toMatch(/^https:\/\/calendar\.google\.com/);
+    expect(screen.getByRole("link", { name: "Download .ics" })).toHaveAttribute(
+      "href",
+      "/api/sessions/s-14/calendar.ics",
+    );
+    expect(screen.queryByText(/Apple Calendar/)).not.toBeInTheDocument();
+  });
+
+  it("reads the campaign to every member, at the foot of the column (D45)", async () => {
+    renderPage();
+
+    const about = await waitFor(() => {
+      const el = doc().querySelector(".about");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(about).toHaveTextContent("The Amberwake Accord");
+    expect(about).toHaveTextContent("Pathfinder 2e · run by Dana Whitlock · 6 at the table");
+    expect(about).toHaveTextContent(/A chartered company, a drowned road/);
+  });
+
+  it("points at the last session's recap", async () => {
+    renderPage();
+
+    const last = (await screen.findByText("The Drowned Halls.")).closest("div");
+    expect(last).toHaveTextContent("Flooded passage, an abandoned camp");
+    expect(within(last).getByRole("link", { name: /Read the recap/ })).toHaveAttribute(
+      "href",
+      "/sessions/s-13",
+    );
+  });
+});
+
+/* ── Monday night ─────────────────────────────────────────────────────────── */
+
+describe("This week · being played now", () => {
+  const live = () =>
+    campaignsApi.fetchThisWeek.mockResolvedValue({
+      ...week(),
+      session: session({ status: "in_progress", live: true }),
+    });
+
+  it("drops the answer buttons, the prep card and the calendar", async () => {
+    live();
+    renderPage();
+
+    expect(await screen.findByText("Being played now")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Are you in?" })).not.toBeInTheDocument();
+    expect(screen.queryByText("2 still deciding")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Google Calendar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Continue/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Back to the table/ })).toHaveAttribute(
+      "href",
+      "/sessions/s-14/table",
+    );
+  });
+
+  it("says it is being recorded only when the bot says so (IS-306)", async () => {
+    live();
+    campaignsApi.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s-14", status: "in_progress" },
+      recording: { state: "recording", since: MONDAY },
+    });
+    renderPage();
+
+    expect(
+      await screen.findByText("The Coast Road is being recorded right now."),
+    ).toBeInTheDocument();
+  });
+
+  it("does not claim a recording when there is none", async () => {
+    live();
+    renderPage();
+
+    expect(
+      await screen.findByText("The Coast Road is in progress. Nothing is being recorded."),
+    ).toBeInTheDocument();
+  });
+});
+
+/* ── A campaign with nothing scheduled (CA-010 … CA-015) ──────────────────── */
+
+describe("This week · nothing scheduled", () => {
+  const fresh = (o = {}) =>
+    campaignsApi.fetchThisWeek.mockResolvedValue({
+      session: null,
+      roster: [ROSTER[0]],
+      at_risk: null,
+      last_time: null,
+      gm: { title_suggestions: 0, prep: null, has_any_session: false },
+      ...o,
+    });
+
+  it("becomes the checklist, with what is left on it", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue(
+      campaign({ timezone: null, guild_id: null, notification_channel_id: null }),
+    );
+    fresh();
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Nothing scheduled yet", level: 1 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Getting this campaign going/ })).toHaveTextContent(
+      "4 left",
+    );
+    expect(screen.getByRole("link", { name: "Set timezone" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/manage?open=timezone",
+    );
+    expect(screen.getByRole("link", { name: "Get the invite link" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Connect Discord" })).toBeInTheDocument();
+    // Two ways to the same place: the checklist item and the section below it.
+    expect(screen.getAllByRole("link", { name: /New session/ })[0]).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/manage?open=session",
+    );
+    // It cannot promise a day, because nothing is scheduled.
+    expect(screen.getByText(/Nothing is scheduled yet\./)).toBeInTheDocument();
+    expect(doc().textContent).not.toMatch(/before Monday/);
+  });
+
+  it("ticks off what the campaign already has", async () => {
+    fresh();
+    renderPage();
+
+    // The zone and Discord are set on the fixture; two of the four remain.
+    expect(
+      await screen.findByRole("heading", { name: /Getting this campaign going/ }),
+    ).toHaveTextContent("2 left");
+    expect(screen.queryByRole("link", { name: "Set timezone" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Done")).toHaveLength(2);
+  });
+
+  it("goes when it is hidden, and stays gone", async () => {
+    const user = userEvent.setup();
+    fresh();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Hide this" }));
+
+    expect(
+      screen.queryByRole("heading", { name: /Getting this campaign going/ }),
+    ).not.toBeInTheDocument();
+    expect(localStorage.getItem("qb:firstRunDismissed:campaign-1")).toBe("1");
+    // The page says what it will become either way.
+    expect(screen.getByRole("heading", { name: /Your first session/ })).toBeInTheDocument();
+  });
+
+  it("is not shown to a player, who has nothing on it to do", async () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    fresh({ gm: null });
+    renderPage();
+
+    await screen.findByRole("heading", { name: "Nothing scheduled yet", level: 1 });
+    expect(
+      screen.queryByRole("heading", { name: /Getting this campaign going/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /New session/ })).not.toBeInTheDocument();
+  });
+});
+
+/* ── Put away ─────────────────────────────────────────────────────────────── */
+
+describe("This week · an archived campaign", () => {
+  beforeEach(() => {
+    campaignsApi.fetchCampaign.mockResolvedValue(campaign({ is_archived: true }));
+    campaignsApi.fetchThisWeek.mockResolvedValue(week({ session: null, gm: null }));
+  });
+
+  it("keeps its page: what happened last, and what the campaign is", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Nothing this week", level: 1 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/nothing can be scheduled/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /The last session/ })).toBeInTheDocument();
+    expect(screen.getByText("The Drowned Halls.")).toBeInTheDocument();
+    expect(doc().querySelector(".about")).toHaveTextContent("The Amberwake Accord");
+    // Nothing to answer, nothing to prep, no checklist.
+    expect(screen.queryByRole("heading", { name: "Are you in?" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: /Getting this campaign going/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says why, and gives the owner the way back", async () => {
+    const user = userEvent.setup();
+    campaignsApi.restoreCampaign.mockResolvedValue({});
+    renderPage();
+
+    expect(await screen.findByText("This campaign is archived")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Restore campaign" }));
+    expect(campaignsApi.restoreCampaign).toHaveBeenCalledWith("campaign-1");
+  });
+
+  it("names who can undo it, for everybody who cannot", async () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchCampaign.mockResolvedValue(
+      campaign({ is_archived: true, is_owner: false }),
+    );
+    renderPage();
+
+    expect(await screen.findByText(/Restoring it takes Dana Whitlock/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore campaign" })).not.toBeInTheDocument();
+  });
+});
+
+/* ── When the page itself cannot be drawn ─────────────────────────────────── */
+
+describe("This week · when it will not load", () => {
+  it("says so and offers a way to try again", async () => {
+    const user = userEvent.setup();
+    campaignsApi.fetchThisWeek.mockRejectedValue(new Error("network down"));
+    renderPage();
+
+    expect(await screen.findByText("This campaign could not be loaded")).toBeInTheDocument();
+    expect(screen.getByText("Nothing in it has changed.")).toBeInTheDocument();
+
+    campaignsApi.fetchThisWeek.mockResolvedValue(week());
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("5 of 6 have answered.")).toBeInTheDocument();
+  });
+
+  it("says what it is doing while it does it", async () => {
+    campaignsApi.fetchThisWeek.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+
+    expect(await screen.findByText("Loading this week…")).toBeInTheDocument();
+  });
+
+  it("says when a campaign has no GM, to everybody", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue(campaign({ has_gm: false }));
+    renderPage();
+
+    expect(await screen.findByText("Nobody is GM")).toBeInTheDocument();
+  });
+
+  it("says when Discord has stopped delivering, to everybody", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue(
+      campaign({
+        discord_delivery_status: { state: "failing", message: "Unknown channel." },
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Discord is not receiving notices")).toBeInTheDocument();
+    expect(screen.getByText("Unknown channel.")).toBeInTheDocument();
+  });
+});
