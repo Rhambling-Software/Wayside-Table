@@ -96,7 +96,7 @@ describe("Ownership · as it stands (CA-040)", () => {
   it("says where a person's role is changed, rather than changing it here (D26)", async () => {
     renderPage();
     const link = await screen.findByRole("link", { name: "Members & characters" });
-    expect(link).toHaveAttribute("href", `/campaigns/${CAMPAIGN}`);
+    expect(link).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/members`);
     expect(
       screen.getByText(/where the rest of what you can do to someone already is/),
     ).toBeInTheDocument();

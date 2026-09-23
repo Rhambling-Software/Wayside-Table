@@ -170,10 +170,8 @@ function Ownership({ campaignId, campaign }) {
               />
               <p className="form__hint">
                 Who runs the table is set beside each person on{" "}
-                {/* Today's member list; Members & characters (CAMP-8) takes
-                    this over when that page lands in this lane. */}
-                <Link to={`/campaigns/${campaignId}`}>{MEMBERS}</Link>, where the rest of what you
-                can do to someone already is.
+                <Link to={`/campaigns/${campaignId}/members`}>{MEMBERS}</Link>, where the rest of
+                what you can do to someone already is.
                 {canStepDown && (
                   <>
                     {" "}

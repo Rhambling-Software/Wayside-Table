@@ -57,10 +57,15 @@ vi.mock("../api/plan.js", () => ({ fetchMyPlan: api.fetchMyPlan }));
 const page = (name) => ({ default: () => <div>{name}</div> });
 vi.mock("../pages/Home.jsx", () => page("Home page"));
 vi.mock("../pages/NewCampaign.jsx", () => page("New campaign page"));
+// The campaign's landing page is This week now (lane 3); the old page keeps
+// the parts lane 3 has not reached, at `…/manage`.
+vi.mock("../pages/ThisWeek.jsx", () => page("This week page"));
+vi.mock("../pages/Sessions.jsx", () => page("Sessions page"));
 vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
+vi.mock("../pages/Members.jsx", () => page("Members page"));
 vi.mock("../pages/CampaignSettings.jsx", () => page("Settings page"));
 vi.mock("../pages/CampaignSettingsInvites.jsx", () => page("Invites page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
@@ -189,16 +194,30 @@ describe("inside a campaign", () => {
   it("lists the campaign's chapters, and only the ones that have a page", async () => {
     renderAt("/campaigns/c1");
 
-    expect(await screen.findByText("Campaign page")).toBeInTheDocument();
+    expect(await screen.findByText("This week page")).toBeInTheDocument();
     const toc = await waitFor(() => {
       const nav = rail();
-      within(nav).getByRole("link", { name: "Sessions" });
+      within(nav).getByRole("link", { name: "This week" });
       return nav;
     });
-    expect(within(toc).getByRole("link", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
+    // The campaign's landing page is This week (lane 3), so it is the entry
+    // that is current at the campaign's own address.
+    expect(within(toc).getByRole("link", { name: "This week" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(toc).getByRole("link", { name: "Sessions" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/sessions",
+    );
     expect(within(toc).getByRole("link", { name: "Highlights" })).toHaveAttribute(
       "href",
       "/campaigns/c1/highlights",
+    );
+    // CAMP-8, built: every member has a door to who is at this table.
+    expect(within(toc).getByRole("link", { name: "Members & characters" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/members",
     );
     expect(within(toc).getByRole("link", { name: "Front page & search" })).toHaveAttribute(
       "href",
@@ -208,14 +227,22 @@ describe("inside a campaign", () => {
       "href",
       "/dashboard",
     );
+    // Storyline has a door of its own since #766 (D47, CAMP-6), between
+    // Highlights and Members & characters.
+    expect(within(toc).getByRole("link", { name: "Storyline" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/storyline",
+    );
     // Settings is the GM's cupboard, and this is the GM's campaign (D45).
     expect(within(toc).getByRole("link", { name: "Settings" })).toHaveAttribute(
       "href",
       "/campaigns/c1/settings",
     );
     // Drawn, but not built yet: a door that leads nowhere is worse than none.
-    expect(within(toc).queryByRole("link", { name: "This week" })).not.toBeInTheDocument();
     expect(within(toc).queryByRole("link", { name: "Discussions" })).not.toBeInTheDocument();
+    expect(
+      within(toc).queryByRole("link", { name: "Table rules & safety" }),
+    ).not.toBeInTheDocument();
   });
 
   // The whole cupboard, not a greyed row: D45 moved what a member reads of a
@@ -229,6 +256,21 @@ describe("inside a campaign", () => {
       return nav;
     });
     expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
+  it("gives the sessions list a page of its own, and says so in the crumb", async () => {
+    renderAt("/campaigns/c1/sessions");
+
+    expect(await screen.findByText("Sessions page")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(rail().querySelector('[aria-current="page"]')).toHaveTextContent("Sessions");
+    });
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumb).getByRole("link", { name: "The Amberwake Accord" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1",
+    );
+    expect(within(crumb).getByText("Sessions")).toHaveAttribute("aria-current", "page");
   });
 
   it("says what the campaign is and what you are to it", async () => {
@@ -533,7 +575,7 @@ describe("the live bar", () => {
   it("is not there when nothing is happening", async () => {
     renderAt("/campaigns/c1");
 
-    expect(await screen.findByText("Campaign page")).toBeInTheDocument();
+    expect(await screen.findByText("This week page")).toBeInTheDocument();
     await waitFor(() => expect(api.fetchCampaignLive).toHaveBeenCalled());
     expect(liveBar()).toBeNull();
   });
@@ -554,7 +596,7 @@ describe("the live bar", () => {
     api.fetchCampaignLive.mockImplementation(notFound);
     renderAt("/campaigns/c1");
 
-    expect(await screen.findByText("Campaign page")).toBeInTheDocument();
+    expect(await screen.findByText("This week page")).toBeInTheDocument();
     expect(liveBar()).toBeNull();
   });
 });

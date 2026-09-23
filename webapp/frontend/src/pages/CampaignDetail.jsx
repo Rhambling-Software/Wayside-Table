@@ -1,13 +1,30 @@
 ﻿/**
- * CampaignDetail — detail page for a single campaign.
+ * CampaignDetail — what is left of the old campaign page, at
+ * `/campaigns/:id/manage` (lane 3, #729).
+ *
+ * This was `/campaigns/:id`. That address is This week now (CAMP-1,
+ * `ThisWeek.jsx`), and the session list it also carried is the Sessions page
+ * (CAMP-2, `Sessions.jsx`). What is here is the four surfaces lane 3 has not
+ * reached yet, sharing one page the way they always have:
+ *
+ *   CAMP-8        members and characters, the invite panel, join requests
+ *   CAMP-9…17     the campaign's settings, in one form rather than nine pages
+ *   CAMP-3        the new-session form (and the recurring series builder)
+ *   CAMP-6/D47    the milestone timeline, and the notes/wiki launcher
+ *
+ * It is in the Contents as "Members & settings" — one honest door into an
+ * unsplit page — and `?open=timezone|invite|discord|session` opens one of its
+ * panels, which is how This week's first-run checklist and the Sessions page's
+ * "New session" and "Reuse" reach the controls that are still here. **This
+ * file is deleted, not refactored, when the last of those four is built.**
  *
  * Two-column layout on large screens (single column on mobile):
- *   Left  — campaign info + members, tabbed sessions, tabbed notes/wiki
+ *   Left  — campaign info + members, the new-session form, notes/wiki
  *   Right — milestone timeline
  */
 
-import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { HIGHLIGHTS, HOME, PREP, SESSION_NOTES, SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
 import {
@@ -19,7 +36,6 @@ import {
   addMember,
   assignUnlinkedMember,
   searchNonMembers,
-  searchSessionMemory,
   startLoreDraft,
   archiveCampaign,
   createCharacter,
@@ -49,7 +65,7 @@ import {
   updateCharacter,
   updateMilestone,
 } from "../api/campaigns.js";
-import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, uncancelSession, uncompleteSession, upsertMyNote } from "../api/sessions.js";
+import { createSession, fetchSessionsPage } from "../api/sessions.js";
 import { fetchCampaignAvailability } from "../api/availability.js";
 import { createSeries } from "../api/series.js";
 import { fetchInstanceSettings } from "../api/users.js";
@@ -62,12 +78,10 @@ import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import GameSystemSelect from "../components/GameSystemSelect.jsx";
 import CampaignAiSettings from "../components/CampaignAiSettings.jsx";
 import ContentPacks from "../components/ContentPacks.jsx";
-import FirstRunChecklist from "../components/FirstRunChecklist.jsx";
 import InvitePanel from "../components/InvitePanel.jsx";
 import { OwnershipNotices, TransferOwnership } from "../components/CampaignOwnership.jsx";
 import { approveJoinRequest, declineJoinRequest, listJoinRequests } from "../api/invites.js";
 import {
-  formatSessionTime,
   formatZoned,
   formatFloatingDate,
   floatingDateToUtcIso,
@@ -91,20 +105,6 @@ const ALL_TIMEZONES =
   typeof Intl.supportedValuesOf === "function"
     ? Intl.supportedValuesOf("timeZone")
     : COMMON_TIMEZONES;
-
-const STATUS_CLASSES = {
-  proposed:    "bg-blue-900/50 text-blue-300",
-  confirmed:   "bg-green-900/50 text-green-300",
-  in_progress: "bg-amber-900/50 text-amber-300",
-  completed:   "bg-gray-800 text-gray-400",
-  cancelled:   "bg-red-900/40 text-red-400",
-};
-
-const MODE_LABELS = {
-  vote: "Pending vote",
-  direct: "Direct",
-  tentative: "Tentative",
-};
 
 // Series weekday: 0=Monday .. 6=Sunday (matches the backend contract).
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -151,39 +151,11 @@ function remindersToMinutes(rows) {
     .sort((a, b) => b - a);
 }
 
-/** Session time in the campaign zone, with a zone label (#95). */
-function fmt(iso, timeZone) {
-  return formatSessionTime(iso, timeZone);
-}
-
 /** Session date in the campaign zone (date only, no label). */
 function fmtDate(iso, timeZone) {
   if (!iso) return null;
   return formatZoned(iso, timeZone, {
     month: "short", day: "numeric", year: "numeric",
-  });
-}
-
-function renderSearchSnippet(snippet) {
-  const parts = String(snippet ?? "").split(/(@@QB_HIT_START@@|@@QB_HIT_END@@)/g);
-  let highlighted = false;
-  return parts.map((part, index) => {
-    if (part === "@@QB_HIT_START@@") {
-      highlighted = true;
-      return null;
-    }
-    if (part === "@@QB_HIT_END@@") {
-      highlighted = false;
-      return null;
-    }
-    if (!part) return null;
-    return highlighted ? (
-      <mark key={index} className="rounded bg-amber-300 px-0.5 text-gray-950">
-        {part}
-      </mark>
-    ) : (
-      <React.Fragment key={index}>{part}</React.Fragment>
-    );
   });
 }
 
@@ -283,6 +255,7 @@ function DiscordTestRow({ label, busy, disabled, result, onTest }) {
 
 export default function CampaignDetail() {
   const { id } = useParams();
+  const { search } = useLocation();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -299,9 +272,9 @@ export default function CampaignDetail() {
   const [stubAssignResults, setStubAssignResults] = useState([]);
   const [stubAssignLoading, setStubAssignLoading] = useState(false);
   const [stubAssignSaving, setStubAssignSaving] = useState(false);
+  // The first page of sessions, for the milestone pickers and the merge
+  // target list. The list itself is the Sessions page's now (CAMP-2).
   const [sessions, setSessions]   = useState([]);
-  const [sessionsTotal, setSessionsTotal] = useState(0);
-  const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
   const [milestones, setMilestones] = useState([]);
   const [notes, setNotes]         = useState([]);
   const [loreEntries, setLoreEntries] = useState([]);
@@ -334,7 +307,6 @@ export default function CampaignDetail() {
   const [aiOverridesAllowed, setAiOverridesAllowed] = useState(false);
 
   // ── UI state ───────────────────────────────────────────────────────────────
-  const [sessionTab, setSessionTab]   = useState("upcoming"); // upcoming | completed | cancelled
   const [showInvite, setShowInvite]   = useState(false);
   // The first-run checklist deep-links into controls that live inside collapsed
   // forms further down the page (#387) — a checklist item that only scrolls you
@@ -415,14 +387,6 @@ export default function CampaignDetail() {
   const [eraseError, setEraseError]                 = useState(null);
   const [eraseSuccess, setEraseSuccess]             = useState(null);
 
-  // ── Merge cancelled session notes ──────────────────────────────────────────
-  const [mergeSource, setMergeSource]       = useState(null);  // cancelled session obj
-  const [mergeContent, setMergeContent]     = useState("");    // editable note text
-  const [mergeTargetId, setMergeTargetId]   = useState("");    // target session id
-  const [mergeLoading, setMergeLoading]     = useState(false);
-  const [mergeSaving, setMergeSaving]       = useState(false);
-  const [mergeError, setMergeError]         = useState(null);
-
   // ── Sessions ───────────────────────────────────────────────────────────────
   const [showNewSession, setShowNewSession] = useState(false);
   const [sessionForm, setSessionForm] = useState({
@@ -445,12 +409,6 @@ export default function CampaignDetail() {
     default_duration_minutes: 180,
   });
   const [seriesSuccess, setSeriesSuccess] = useState(null);
-  const [sessionSearchQuery, setSessionSearchQuery] = useState("");
-  const [sessionSearchResults, setSessionSearchResults] = useState([]);
-  const [sessionSearchLoading, setSessionSearchLoading] = useState(false);
-  const [sessionSearchError, setSessionSearchError] = useState(null);
-  const [sessionSearchHasRun, setSessionSearchHasRun] = useState(false);
-  const [includeTranscriptSearch, setIncludeTranscriptSearch] = useState(false);
 
   // ── Milestones ─────────────────────────────────────────────────────────────
   const [showNewMilestone, setShowNewMilestone] = useState(false);
@@ -485,7 +443,6 @@ export default function CampaignDetail() {
         setCampaign(c);
         setMembers(m);
         setSessions(s.items);
-        setSessionsTotal(s.total);
         setMilestones(ms ?? []);
         setNotes(n ?? []);
         setLoreEntries(le ?? []);
@@ -546,6 +503,28 @@ export default function CampaignDetail() {
     return () => controller.abort();
   }, [id, isGm]);
 
+  /**
+   * `?open=timezone|invite|discord|session` — the four doors This week's
+   * checklist (CAMP-1) and the Sessions page (CAMP-2) point at, now that they
+   * are pages of their own. Acted on once the campaign has loaded, because
+   * three of the four targets are inside forms that do not exist before then,
+   * and once per visit, so re-rendering does not re-open a panel somebody has
+   * just closed.
+   */
+  const openedPanel = useRef(false);
+  useEffect(() => {
+    if (loading || !campaign || openedPanel.current) return;
+    const params = new URLSearchParams(search);
+    const what = params.get("open");
+    if (!what) return;
+    openedPanel.current = true;
+    handleFirstRunAction(what, params.get("reuse"));
+    // `handleFirstRunAction` is re-made every render and is deliberately not a
+    // dependency: this runs on the first render that has the campaign, and the
+    // ref above is what keeps it to one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, campaign, search]);
+
   const pendingSuggestions = loreProposals.length + relProposals.length;
 
   // Only a GM sees the settings form, so only a GM needs the language list.
@@ -575,7 +554,6 @@ export default function CampaignDetail() {
   useEffect(() => {
     if (!isGm) {
       setUnlinkedMembers([]);
-      setIncludeTranscriptSearch(false);
       return;
     }
     const controller = new AbortController();
@@ -803,7 +781,17 @@ export default function CampaignDetail() {
     }, 0);
   };
 
-  const handleFirstRunAction = (itemId) => {
+  /**
+   * Open one of this page's panels, by name.
+   *
+   * It used to be called only by the first-run checklist, which was on this
+   * page. The checklist is This week's now (CAMP-1), and "Reuse" is the
+   * Sessions page's (CAMP-2), so the four names arrive as `?open=` instead —
+   * the same four, reaching the same controls, from a page away. `?reuse=`
+   * carries the cancelled session whose title and description the new one
+   * starts from.
+   */
+  const handleFirstRunAction = (itemId, reuseId) => {
     if (itemId === "timezone") {
       setEditing(true);
       revealAfterRender(timezoneSelectRef);
@@ -813,7 +801,15 @@ export default function CampaignDetail() {
     } else if (itemId === "discord") {
       handleGoToChannelField();
     } else if (itemId === "session") {
-      setSessionTab("upcoming");
+      const from = reuseId ? sessions.find((s) => s.id === reuseId) : null;
+      if (from) {
+        setSessionForm({
+          title: from.title ?? "",
+          description: from.description ?? "",
+          scheduling_mode: "vote",
+          times: ["", ""],
+        });
+      }
       setShowNewSession(true);
       revealAfterRender(newSessionRef);
     }
@@ -1390,105 +1386,6 @@ export default function CampaignDetail() {
   const removeTimeSlot = (idx) =>
     setSessionForm((f) => ({ ...f, times: f.times.filter((_, i) => i !== idx) }));
 
-  const reuseAsNewSession = (s) => {
-    setSessionForm({
-      title: s.title ?? "",
-      description: s.description ?? "",
-      scheduling_mode: "vote",
-      times: ["", ""],
-    });
-    setShowNewSession(true);
-    setSessionTab("upcoming");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const handleEndSession = async (sessionId) => {
-    if (!confirm("Mark this session as completed?")) return;
-    try {
-      const updated = await completeSession(sessionId);
-      setSessions((prev) => prev.map((s) => s.id === updated.id ? updated : s));
-    } catch (e) {
-      setActionError(e.message);
-    }
-  };
-
-  // Reversible transitions (#416) — undo a completed/cancelled session the
-  // GM closed out too early. Same list-refresh pattern as handleEndSession.
-  const handleUncompleteSession = async (sessionId) => {
-    if (!confirm("Undo completion and reopen this session?")) return;
-    try {
-      const updated = await uncompleteSession(sessionId);
-      setSessions((prev) => prev.map((s) => s.id === updated.id ? updated : s));
-    } catch (e) {
-      setActionError(e.message);
-    }
-  };
-
-  const handleUncancelSession = async (sessionId) => {
-    if (!confirm("Reinstate this cancelled session?")) return;
-    try {
-      const updated = await uncancelSession(sessionId);
-      setSessions((prev) => prev.map((s) => s.id === updated.id ? updated : s));
-    } catch (e) {
-      setActionError(e.message);
-    }
-  };
-
-  const handleSessionSearch = async (e) => {
-    e.preventDefault();
-    const query = sessionSearchQuery.trim();
-    if (query.length < 2) {
-      setSessionSearchResults([]);
-      setSessionSearchHasRun(false);
-      return;
-    }
-    setSessionSearchLoading(true);
-    setSessionSearchError(null);
-    try {
-      const results = await searchSessionMemory(id, query, {
-        includeTranscripts: isGm && includeTranscriptSearch,
-      });
-      setSessionSearchResults(results);
-      setSessionSearchHasRun(true);
-    } catch (err) {
-      setSessionSearchError(err.message);
-    } finally {
-      setSessionSearchLoading(false);
-    }
-  };
-
-  const handleOpenMergeNotes = async (cancelledSession) => {
-    setMergeSource(cancelledSession);
-    setMergeTargetId("");
-    setMergeContent("");
-    setMergeError(null);
-    setMergeLoading(true);
-    try {
-      const notes = await fetchMyNotes(cancelledSession.id);
-      const pub = notes.find((n) => n.visibility === "public");
-      setMergeContent(pub?.content ?? "");
-    } catch {
-      setMergeContent("");
-    } finally {
-      setMergeLoading(false);
-    }
-  };
-
-  const handleMergeNotes = async (e) => {
-    e.preventDefault();
-    if (!mergeTargetId || !mergeContent.trim()) return;
-    setMergeSaving(true);
-    setMergeError(null);
-    try {
-      await upsertMyNote(mergeTargetId, mergeContent.trim(), "public");
-      setMergeSource(null);
-    } catch (err) {
-      setMergeError(err.message);
-    } finally {
-      setMergeSaving(false);
-    }
-  };
-
   // ── Loading / error states ─────────────────────────────────────────────────
   if (loading) {
     return (
@@ -1507,23 +1404,7 @@ export default function CampaignDetail() {
     );
   }
 
-  async function loadMoreSessions() {
-    setLoadingMoreSessions(true);
-    try {
-      const { items, total } = await fetchSessionsPage(id, { offset: sessions.length });
-      setSessions((prev) => [...prev, ...items]);
-      setSessionsTotal(total);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoadingMoreSessions(false);
-    }
-  }
-
   // ── Derived ────────────────────────────────────────────────────────────────
-  const upcomingSessions  = sessions.filter((s) => s.status === "proposed" || s.status === "confirmed" || s.status === "in_progress");
-  const completedSessions = sessions.filter((s) => s.status === "completed");
-  const cancelledSessions = sessions.filter((s) => s.status === "cancelled");
   // Un-archiving is the owner's, and an instance admin keeps it for recovery (#644).
   const canRestoreArchivedCampaign = Boolean((isOwner || user?.is_admin) && campaign.is_archived);
   const playerCharacterEntries = loreEntries
@@ -1645,24 +1526,6 @@ export default function CampaignDetail() {
               )}
             </div>
           </section>
-        )}
-
-        {/* What a brand-new campaign still needs (#387). GM only — every item
-            is a GM action — and never on an archived campaign, where "schedule
-            your first session" is not advice. Renders nothing once the four
-            are done, or once dismissed on this device. */}
-        {isGm && !campaign.is_archived && (
-          <FirstRunChecklist
-            // Keyed by campaign: this page is not remounted when the route
-            // param changes, and the dismissal is read once into state, so
-            // without this the checklist would carry one campaign's "dismissed"
-            // over to the next one you switch to.
-            key={campaign.id}
-            campaign={campaign}
-            memberCount={members.length}
-            sessionCount={sessionsTotal || sessions.length}
-            onAction={handleFirstRunAction}
-          />
         )}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px] items-start">
@@ -2681,91 +2544,6 @@ export default function CampaignDetail() {
               <CampaignAiSettings campaignId={id} enabled={aiOverridesAllowed} />
             )}
 
-            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">
-                  Session Search
-                </h3>
-                {sessionSearchResults.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSessionSearchQuery("");
-                      setSessionSearchResults([]);
-                      setSessionSearchError(null);
-                      setSessionSearchHasRun(false);
-                    }}
-                    className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-              <form onSubmit={handleSessionSearch} className="space-y-2">
-                <input
-                  type="search"
-                  minLength={2}
-                  value={sessionSearchQuery}
-                  onChange={(e) => setSessionSearchQuery(e.target.value)}
-                  placeholder="Search summaries"
-                  className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-                <div className="flex items-center justify-between gap-3">
-                  {isGm ? (
-                    <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
-                      <input
-                        type="checkbox"
-                        checked={includeTranscriptSearch}
-                        onChange={(e) => setIncludeTranscriptSearch(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
-                      />
-                      Include transcripts
-                    </label>
-                  ) : (
-                    <span className="text-xs text-gray-500">Summaries only</span>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={sessionSearchLoading || sessionSearchQuery.trim().length < 2}
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                  >
-                    {sessionSearchLoading ? "Searching..." : "Search"}
-                  </button>
-                </div>
-              </form>
-              {sessionSearchError && (
-                <p className="text-xs text-red-400">{sessionSearchError}</p>
-              )}
-              {sessionSearchResults.length > 0 && (
-                <div className="space-y-2">
-                  {sessionSearchResults.map((result) => (
-                    <Link
-                      key={result.session_id}
-                      to={`/sessions/${result.session_id}`}
-                      className="block rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 px-3 py-2 hover:border-indigo-500/70 transition"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-medium">
-                          {result.session_title || "Untitled Session"}
-                        </p>
-                        {result.occurred_at && (
-                          <span className="shrink-0 text-xs text-gray-500">
-                            {fmtDate(result.occurred_at, campaign?.timezone)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
-                        {renderSearchSnippet(result.snippet)}
-                      </p>
-                    </Link>
-                  ))}
-                </div>
-              )}
-              {!sessionSearchLoading && sessionSearchHasRun && sessionSearchResults.length === 0 && (
-                <p className="text-xs text-gray-500">No matching sessions.</p>
-              )}
-            </section>
-
             {/* ── Stat conversion wizard (#145) — GM-only, linked systems ────── */}
             {isGm && campaign.game_system_ref && (
               <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
@@ -2832,31 +2610,33 @@ export default function CampaignDetail() {
           {/* ══ MAIN COLUMN: Sessions + notes/Wiki ══════════════════════════ */}
           <div className="min-w-0 space-y-5">
 
-            {/* ── Panel 2: Sessions (tabbed) ─────────────────────────────────── */}
+            {/* ── Panel 2: the new-session form ─────────────────────────────────
+                What is left of the sessions panel. The list, its three tabs,
+                its filter and its per-row actions are the Sessions page now
+                (CAMP-2, `pages/Sessions.jsx`); the form stays here until
+                CAMP-3 makes it a page of its own, and the Sessions page's
+                "New session" and "Reuse" open it with `?open=session`. */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
-              {/* Tab bar + new session button */}
-              <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-4">
-                <div className="flex">
-                  <TabBtn active={sessionTab === "upcoming"} onClick={() => setSessionTab("upcoming")}>
-                    Upcoming ({upcomingSessions.length})
-                  </TabBtn>
-                  <TabBtn active={sessionTab === "completed"} onClick={() => setSessionTab("completed")}>
-                    Completed ({completedSessions.length})
-                  </TabBtn>
+              <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-4 py-2">
+                <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">
+                  Sessions
+                </h3>
+                <div className="flex items-center gap-2">
+                  <Link
+                    to={`/campaigns/${id}/sessions`}
+                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                  >
+                    Every session
+                  </Link>
                   {isGm && (
-                    <TabBtn active={sessionTab === "cancelled"} onClick={() => setSessionTab("cancelled")}>
-                      Cancelled ({cancelledSessions.length})
-                    </TabBtn>
+                    <button
+                      onClick={() => { setShowNewSession((v) => !v); setSeriesSuccess(null); }}
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition my-2"
+                    >
+                      {showNewSession ? "Cancel" : "+ New Session"}
+                    </button>
                   )}
                 </div>
-                {isGm && (
-                  <button
-                    onClick={() => { setShowNewSession((v) => !v); setSessionTab("upcoming"); setSeriesSuccess(null); }}
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition my-2"
-                  >
-                    {showNewSession ? "Cancel" : "+ New Session"}
-                  </button>
-                )}
               </div>
 
               <div className="p-4 space-y-3">
@@ -2865,8 +2645,20 @@ export default function CampaignDetail() {
                     {seriesSuccess}
                   </p>
                 )}
+                {!showNewSession && (
+                  <p className="text-sm text-gray-500 dark:text-gray-600 py-2">
+                    Every session this campaign has had or will have is on{" "}
+                    <Link
+                      to={`/campaigns/${id}/sessions`}
+                      className="text-indigo-400 hover:text-indigo-300 transition"
+                    >
+                      its own page
+                    </Link>
+                    .
+                  </p>
+                )}
                 {/* New-session form */}
-                {showNewSession && sessionTab === "upcoming" && (
+                {showNewSession && (
                   <form
                     ref={newSessionRef}
                     onSubmit={makeRecurring ? handleCreateSeries : handleCreateSession}
@@ -3063,117 +2855,6 @@ export default function CampaignDetail() {
                   </form>
                 )}
 
-                {/* Session list */}
-                {(() => {
-                  const list = sessionTab === "upcoming" ? upcomingSessions
-                    : sessionTab === "completed" ? completedSessions
-                    : cancelledSessions;
-                  if (list.length === 0 && !showNewSession) {
-                    return (
-                      <p className="text-sm text-gray-500 dark:text-gray-600 py-4 text-center">
-                        {sessionTab === "upcoming"
-                          ? isGm ? "No upcoming sessions. Create one above." : "No upcoming sessions."
-                          : sessionTab === "completed" ? "No completed sessions yet."
-                          : "No cancelled sessions."}
-                      </p>
-                    );
-                  }
-                  return (
-                    <ul className="space-y-2">
-                      {list.map((s) => (
-                        <li key={s.id} className="flex items-center gap-2">
-                          <Link
-                            to={`/sessions/${s.id}`}
-                            className="flex-1 flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 hover:border-gray-300 dark:hover:border-gray-700 transition min-w-0"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-medium text-sm truncate">{s.title ?? "Untitled Session"}</p>
-                              {s.confirmed_time ? (
-                                <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{fmt(s.confirmed_time, campaign?.timezone)}</p>
-                              ) : (
-                                <p className="text-xs text-gray-500 mt-0.5">{MODE_LABELS[s.scheduling_mode] ?? s.scheduling_mode}</p>
-                              )}
-                            </div>
-                            <span className={`ml-3 shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CLASSES[s.status] ?? "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"}`}>
-                              {s.status === "in_progress" ? "In Progress" : s.status}
-                            </span>
-                          </Link>
-                          {/* Prep, carrying the session with it (#374). The
-                              campaign-level Prep link opened a picker that had
-                              already chosen a session, usually the wrong one. */}
-                          {sessionTab === "upcoming" && isGm && (
-                            <Link
-                              to={`/campaigns/${id}/planning?tool=session_prep&session=${s.id}`}
-                              title="Open Prep for this session"
-                              // Named per row, so a screen reader (and a test)
-                              // can tell these apart from each other and from
-                              // the campaign-wide Prep link above.
-                              aria-label={`Prep ${s.title ?? "this session"}`}
-                              className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 transition shrink-0"
-                            >
-                              Prep
-                            </Link>
-                          )}
-                          {sessionTab === "upcoming" && isGm && s.status === "in_progress" && (
-                            <button
-                              onClick={() => handleEndSession(s.id)}
-                              title="Mark this session as completed"
-                              className="rounded-lg border border-amber-700 px-2.5 py-1.5 text-xs text-amber-400 hover:bg-amber-900/40 transition shrink-0"
-                            >
-                              End session
-                            </button>
-                          )}
-                          {sessionTab === "completed" && isGm && (
-                            <button
-                              onClick={() => handleUncompleteSession(s.id)}
-                              title="Reopen this session — undoes marking it completed"
-                              className="text-xs text-gray-500 hover:text-gray-300 transition shrink-0"
-                            >
-                              Undo complete
-                            </button>
-                          )}
-                          {sessionTab === "cancelled" && isGm && (
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                onClick={() => reuseAsNewSession(s)}
-                                title="Pre-fill a new session with this session's title and description"
-                                className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition"
-                              >
-                                Reuse
-                              </button>
-                              <button
-                                onClick={() => handleOpenMergeNotes(s)}
-                                title="Copy GM notes from this cancelled session into another session"
-                                className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition"
-                              >
-                                Merge notes
-                              </button>
-                              <button
-                                onClick={() => handleUncancelSession(s.id)}
-                                title="Reinstate this session — undoes cancelling it"
-                                className="text-xs text-gray-500 hover:text-gray-300 transition"
-                              >
-                                Reinstate
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  );
-                })()}
-                {sessions.length < sessionsTotal && (
-                  <div className="mt-3 text-center">
-                    <button
-                      type="button"
-                      onClick={loadMoreSessions}
-                      disabled={loadingMoreSessions}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition disabled:opacity-50"
-                    >
-                      {loadingMoreSessions ? "Loading…" : `Load more (${sessions.length} of ${sessionsTotal})`}
-                    </button>
-                  </div>
-                )}
               </div>
             </section>
 
@@ -3562,78 +3243,6 @@ export default function CampaignDetail() {
 
         </div>
       </main>
-
-      {/* ── Merge notes modal ────────────────────────────────────────────────── */}
-      {mergeSource && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl p-6 space-y-5">
-            <div>
-              <h2 className="text-base font-semibold mb-1">Merge notes into another session</h2>
-              <p className="text-xs text-gray-500 dark:text-gray-500">
-                Copy the GM public note from <span className="font-medium text-gray-700 dark:text-gray-300">{mergeSource.title || "Untitled Session"}</span> into a different session. Edit the text below before saving.
-              </p>
-            </div>
-
-            {mergeLoading ? (
-              <p className="text-sm text-gray-500">Loading note…</p>
-            ) : (
-              <form onSubmit={handleMergeNotes} className="space-y-4">
-                <div>
-                  <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Target session</label>
-                  <select
-                    value={mergeTargetId}
-                    onChange={(e) => setMergeTargetId(e.target.value)}
-                    required
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="">— Select a session —</option>
-                    {[...upcomingSessions, ...completedSessions].map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.title || "Untitled Session"} ({s.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Note content</label>
-                  <textarea
-                    value={mergeContent}
-                    onChange={(e) => setMergeContent(e.target.value)}
-                    rows={6}
-                    placeholder="No GM public note on this cancelled session."
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
-                  />
-                  <p className="text-xs text-gray-500 dark:text-gray-600 mt-1">
-                    This will replace the target session's GM public note. Edit freely before saving.
-                  </p>
-                </div>
-
-                {mergeError && (
-                  <p className="text-sm text-red-400">{mergeError}</p>
-                )}
-
-                <div className="flex justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setMergeSource(null)}
-                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={mergeSaving || !mergeTargetId || !mergeContent.trim()}
-                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                  >
-                    {mergeSaving ? "Saving…" : "Save to session"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* ── Delete campaign modal (#405) ─────────────────────────────────────── */}
       {deleteModalOpen && campaign && (

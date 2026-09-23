@@ -120,6 +120,8 @@ export default [
       "src/pages/Profile.jsx",
       "src/pages/Notifications.jsx",
       "src/pages/Plan.jsx",
+      "src/pages/ThisWeek.jsx",
+      "src/pages/Sessions.jsx",
     ],
     rules: jsxA11y.flatConfigs.recommended.rules,
   },

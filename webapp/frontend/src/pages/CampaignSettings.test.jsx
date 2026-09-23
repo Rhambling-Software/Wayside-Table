@@ -214,7 +214,19 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
     const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
 
     expect(entry).toMatchObject({ label: "Settings", href: `/campaigns/${CAMPAIGN}/settings`, current: true });
-    expect(entry.sub.map((s) => s.label)).toEqual(["General", "Invites & joining", "Ownership"]);
+    // The built sections, and one row for the six that are still on the old
+    // campaign page — which has no address per section, so without it Discord,
+    // AI, content packs and archive-and-delete would leave the navigation
+    // altogether the day Settings arrived. It goes with the last of them.
+    expect(entry.sub.map((s) => s.label)).toEqual([
+      "General",
+      "Invites & joining",
+      "Ownership",
+      "Everything else",
+    ]);
+    expect(entry.sub.find((s) => s.id === "rest")).toMatchObject({
+      href: `/campaigns/${CAMPAIGN}/manage`,
+    });
     expect(entry.sub.find((s) => s.id === "invites")).toMatchObject({
       href: `/campaigns/${CAMPAIGN}/settings/invites`,
       current: true,

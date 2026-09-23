@@ -51,6 +51,15 @@ const AuthError = lazy(() => import("./pages/AuthError.jsx"));
 // are contracts (build plan §2.4) — only what a person reads does.
 const Home = lazy(() => import("./pages/Home.jsx"));
 const NewCampaign = lazy(() => import("./pages/NewCampaign.jsx"));
+// A campaign's two most-used pages (lane 3, #729). This week is what
+// `/campaigns/:id` now is; the sessions list is a page of its own for the
+// first time.
+const ThisWeek = lazy(() => import("./pages/ThisWeek.jsx"));
+const Sessions = lazy(() => import("./pages/Sessions.jsx"));
+// What is left of the old campaign page: members and characters, settings,
+// the milestone timeline, the new-session form, the notes and wiki tabs. Its
+// parts are CAMP-3, CAMP-8 and CAMP-9…17, none of which is built yet, so it
+// keeps working at an address of its own until they are and then it goes.
 const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
 const SessionDetail = lazy(() => import("./pages/SessionDetail.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
@@ -83,6 +92,9 @@ const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
 const WikiFront = lazy(() => import("./pages/WikiFront.jsx"));
 // Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
+// Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
+// only the GM could reach it; it is a page every member opens.
+const Members = lazy(() => import("./pages/Members.jsx"));
 const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
 const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
@@ -253,7 +265,19 @@ export const routes = createRoutesFromElements(
           here is for whoever reads it. `useActiveCampaignId` knows the same
           thing, or the frame would go looking for a campaign called "new". */}
       <Route path="/campaigns/new" element={<NewCampaign />} />
-      <Route path="/campaigns/:id" element={<CampaignDetail />} />
+      {/* The campaign's landing page is This week (CAMP-1, lane 3). The
+          address does not change — paths are contracts (build plan §2.4) —
+          only what is read there. */}
+      <Route path="/campaigns/:id" element={<ThisWeek />} />
+      <Route path="/campaigns/:id/sessions" element={<Sessions />} />
+      {/* Everything on the old campaign page that lane 3 has not replaced
+          yet — members and characters (CAMP-8), the nine settings sections
+          (CAMP-9…17), the new-session form (CAMP-3) and the milestone
+          timeline. One address for four unbuilt surfaces, so none of them
+          stops working while they are built; deleted with the last of them.
+          `?open=` opens one of its panels, which is how This week's checklist
+          and the sessions list reach the parts they point at. */}
+      <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
       <Route path="/sessions/:id" element={<SessionDetail />} />
       <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
       {/* The players' side of the shelf — any campaign member, not just
@@ -267,6 +291,9 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
       <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
+      {/* Every member reads it; the GM's and the owner's controls are inline
+          on the rows they affect (CAMP-8, #656). */}
+      <Route path="/campaigns/:id/members" element={<Members />} />
       <Route path="/campaigns/:id/settings" element={<CampaignSettings />} />
       <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
       <Route path="/campaigns/:id/settings/invites" element={<CampaignSettingsInvites />} />

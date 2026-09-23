@@ -569,6 +569,14 @@ class CharacterResponse(BaseModel):
 class MemberResponse(BaseModel):
     user_id: uuid.UUID
     display_name: str
+    # The *person's* pronouns, which are not their character's (`IS-230`,
+    # #653). Members & characters (CAMP-8) prints both, on separate lines, and
+    # the whole point of that page is that the two can never be mistaken for
+    # each other — so the person's have to come from the person's account and
+    # never be inferred from a name or borrowed from the character below.
+    # Null for somebody who has not said; nothing is guessed in its place.
+    # `ThisWeekRsvp` carries the same field for the same reason.
+    pronouns: str | None = None
     email: str | None
     avatar_url: str | None
     role: MemberRole

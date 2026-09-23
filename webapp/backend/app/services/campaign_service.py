@@ -1091,6 +1091,7 @@ async def list_members(
         MemberResponse(
             user_id=row.CampaignMember.user_id,
             display_name=row.User.effective_display_name,
+            pronouns=row.User.pronouns,
             email=row.User.email,
             avatar_url=row.User.avatar_url,
             role=row.CampaignMember.role,

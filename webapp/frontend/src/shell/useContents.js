@@ -22,6 +22,7 @@ import {
   ALL_CAMPAIGNS,
   HIGHLIGHTS,
   HOME,
+  MEMBERS,
   NEEDS_YOU,
   NEW_CAMPAIGN,
   NOTIFICATIONS,
@@ -34,6 +35,7 @@ import {
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
   THE_SHELF,
+  THIS_WEEK,
   WIKI,
   WIKI_FRONT,
   YOU,
@@ -219,18 +221,20 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: This week,
- * Members & characters and Table rules & safety (lane 3), Discussions (lane
- * 7), and the wiki's six type groups and Wiki health (lane 8) are all drawn,
- * and none of them has a page yet.
+ * Three groups and the way out. What is *not* here is the point: Table rules
+ * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
+ * Wiki health (lane 8) are all drawn, and none of them has a page yet.
  *
  * **Settings is the GM's** and is absent for a player — the whole cupboard,
  * not a greyed row (D45 moved what a member reads of it to This week). It is
- * the one entry that opens into sections of its own (D21, `IS-310`): the nine
- * arrive as a sub-list under it, and `Contents` draws a `sub` only while its
- * entry is current, so the rail carries nine extra rows only while you are in
- * Settings. `section` is which of them you are on, and it comes from the
- * address rather than from a scroll position — these are pages.
+ * the one entry that opens into sections of its own (D21, `IS-310`): its
+ * sections arrive as a sub-list under it, and `Contents` draws a `sub` only
+ * while its entry is current, so the rail carries the extra rows only while
+ * you are in Settings. `section` is which of them you are on, and it comes
+ * from the address rather than from a scroll position — these are pages. Only
+ * the sections that exist are listed, which is `settingsSections.js`'s `built`
+ * flag; the rest are still on the old campaign page at `…/manage`, which
+ * lane 3 is taking apart a surface at a time.
  */
 export function campaignContents({ campaign, campaignId, pathname, section }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
@@ -240,15 +244,17 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
     {
       label: "Contents",
       items: [
-        // lane 3 adds This week above this, and the campaign's landing role
-        // moves to it.
-        { id: "sessions", label: SESSIONS, href: at() },
-        // lane 7 adds Discussions here; lane 3 adds Members & characters and
-        // Table rules & safety.
+        { id: "thisweek", label: THIS_WEEK, href: at() },
+        { id: "sessions", label: SESSIONS, href: at("/sessions") },
+        // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
         { id: "storyline", label: STORYLINE, href: at("/storyline") },
+        // Who is at this table and who they play (CAMP-8). The key is not in
+        // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
+        // uses — so the entry names its own, as the kit's own list does.
+        { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
         ...(gm
           ? [
@@ -261,11 +267,23 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
                 prefix: true,
                 // No `subHead`: the row one line above already says Settings,
                 // and a heading repeating the word under it is furniture.
-                sub: BUILT_SETTINGS_SECTIONS.map((s) => ({
-                  id: s.id,
-                  label: s.label,
-                  href: at(`/settings/${s.id}`),
-                })),
+                sub: [
+                  ...BUILT_SETTINGS_SECTIONS.map((s) => ({
+                    id: s.id,
+                    label: s.label,
+                    href: at(`/settings/${s.id}`),
+                  })),
+                  // The sections lane 3 has not rebuilt yet — Discord, AI &
+                  // recording, the wiki's rules, content packs, Foundry, and
+                  // archive, export & delete — are all still on the old
+                  // campaign page, which has no address per section: it shows
+                  // them inline and `?open=` only takes the first-run
+                  // actions. Without this row they would leave the navigation
+                  // the day Settings arrives, and deleting a campaign is not
+                  // something to reach only by typing an address. One door,
+                  // and it goes with the last of them.
+                  { id: "rest", label: "Everything else", href: at("/manage") },
+                ],
               },
             ]
           : []),
@@ -296,8 +314,11 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
   return {
     title: campaign?.name ?? "Campaign",
     // Two lines, as the rail draws it: what you are playing, then what you are
-    // to it. The character's name would be a second request for one word, so a
-    // player is just a player until Members & characters is in hand (lane 3).
+    // to it. The drawing's player line names their character ("You play
+    // Ossian"); the frame reads `GET /api/campaigns`, which does not carry
+    // one, so that would be a second request on every screen for one word. A
+    // player is a player here, and Members & characters is where the answer
+    // is (CAMP-8).
     metaLines: [campaign?.game_system, gm ? "You run it" : "You're a player"].filter(Boolean),
     groups: toGroups(defs, pathname, section),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
@@ -386,9 +407,12 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
   }
 
   const root = { label: campaign?.name ?? "Campaign", href: `/campaigns/${campaignId}` };
+  // The fallback is the campaign's landing page, which is This week (lane 3):
+  // an address inside a campaign that no entry claims is still somewhere in
+  // this week's campaign rather than nowhere.
   const trail =
     sessionTrail(pathname) ??
-    settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? SESSIONS }];
+    settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,

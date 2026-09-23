@@ -42,6 +42,60 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   days) and an **Undo** on removing a dead link (revoking has no inverse). Six sections —
   Discord, Recording, Wiki, Content packs, Foundry, and Archive, export & delete — are
   settled in the index's list but not yet built, and so are neither linked nor routed.
+- **[webapp] Members & characters** (#729, lane 3; CAMP-8, D56, D57, D20, `IS-200`,
+  `IS-230`, `IS-382`, `IS-383`): the campaign's people, as a page every member opens
+  rather than a panel only the GM could reach (#656). `/campaigns/:id/members`, with an
+  entry in the Contents. A row is a person — their name, their own pronouns, their role,
+  the owner's mark — and their characters hang under it with *their* pronouns, because
+  the two are different facts about different people and this is the page where
+  confusing them costs the most (#653). Adding somebody by name says what it can find
+  before anything is typed, because the instance decides whether that is anyone on the
+  server or only people you have played with, and that changes what "no account found"
+  means (D56); when nobody is found it offers the invite link instead, which is the one
+  thing the search can never reach. **The owner can step down as GM and keep the
+  campaign** — but only while somebody else is GM, and with no other GM the control is
+  absent rather than greyed on their own row on every visit (D57). Nothing guards the
+  *last* GM: a campaign with no GM is a legitimate state, so the last GM may leave and
+  the owner may take the role away (#644). Erasing a member's recordings is D12's
+  typed-name tier and says what it reaches before it asks. Roles, characters, the wiki
+  link a GM sets on somebody else's character, imported members waiting for an account,
+  and leaving are all here, each control inline on the row it affects, and one banner at
+  the top says what did not happen when something fails. `GET /campaigns/{id}/members`
+  now carries each member's **own** pronouns (`IS-230`), which nothing on the wire had —
+  the page had only the character's to print, which is exactly the mistake it exists to
+  prevent. What the drawing shows and this does not: **the Foundry panel** (`IS-272` to
+  `IS-275` — an actor looked up by name, its AC/HP/Perception, "Synced 2 hours ago",
+  Refresh), because nothing in the backend fetches a Foundry actor and D36 says a target
+  is drawn only when it can work; a character's class and level, which is nowhere on the
+  wire; and the counts inside the erase confirmation ("named in four approved
+  summaries"), which are not either. The old campaign page (`/campaigns/:id`) is
+  untouched, member list and all — it is the holding pen for the parts of itself this
+  lane has not replaced yet, and it goes with the last of them.
+- **[frontend] This week, and the sessions list** (#729, lane 3; CAMP-1, CAMP-2):
+  the two pages a campaign is actually used through, rebuilt in the new shell.
+  `/campaigns/:id` is **This week** now — the address does not change, only what
+  is read there: when the session is, who is coming, and what still needs doing,
+  in that order and in one request (`GET /api/campaigns/{id}/this-week`). The
+  tally, the member count and your own answer are read off the roster rather
+  than asked for again, so they cannot disagree with it; the time is printed
+  once, **in the reader's own zone and always carrying its abbreviation**, with
+  a line reconciling it to the table's — "the table calls this Monday's session"
+  — only when the two fall on different days (D17). Not
+  answering is drawn differently from saying no, and a roster row carries the
+  *character's* pronouns for a player and the *person's* for whoever runs the
+  table (`IS-231`). Once the session starts, the answer buttons, the roster, the
+  prep row and the calendar all go. A campaign with nothing scheduled becomes
+  the four-item getting-started checklist (`CA-010`–`CA-015`), an archived one
+  keeps its page and says who can bring it back, and every member reads the
+  campaign's name, system and description at the foot of the column (D45).
+  The sessions list is a page of its own at `/campaigns/:id/sessions`, with the
+  three tabs, a row per status, the GM's per-row actions and the merge-notes
+  modal — and a **filter** rather than a second search box, because searching a
+  campaign is the app bar's (D16). There is no session numbering: a row is its
+  title (#760). What lane 3 has not reached yet — members and characters, the
+  nine settings sections, the new-session form and the milestone timeline — is
+  still one page, now at `/campaigns/:id/manage` and in the Contents as
+  "Members & settings" until its own PRs split it up.
 - **[frontend] The campaign's three reading surfaces** (#729, lane 3; CAMP-5, CAMP-6,
   CAMP-7, D14, D47): Highlights, Storyline and Analytics, rebuilt in the new frame.
   **Storyline is D47's reduction made real** — it was four things (a generated story,
@@ -585,6 +639,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+- **[frontend] A session's time is the reader's own again** (#729, lane 3; D17,
+  which supersedes `IS-003`). Lane 1 printed it in the *campaign's* zone, and
+  #762 then moved Home's "Needs you" rows onto the campaign's zone so the two
+  would agree — the disagreement was real, but it was settled in the direction
+  D17 rules out. D17 is **one time, always the reader's own, always carrying
+  its abbreviation**: two times make the reader work out which one is theirs,
+  and the abbreviation is what tells a traveller their device has moved. The
+  campaign's zone is still carried on every payload with a session time on it,
+  and is still needed — to be reconciled *to*, not displayed. Home's campaign
+  cards, Home's Needs you rows, This week and the sessions list all print the
+  reader's clock now, and This week draws D17's reconciling line — "the table
+  calls this Monday's session — you are 6 hours ahead" — when, and only when,
+  the reader's *day* is not the table's.
 - **[frontend] Section eyebrows are sentence case, as the look decided** (#728):
   every small heading in the app — *On this server*, *An invitation*, *Campaign
   analytics*, the Contents rail's groups, every field name in a definition list —

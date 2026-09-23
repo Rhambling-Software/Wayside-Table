@@ -310,10 +310,8 @@ function Invites({ campaignId, campaign }) {
             onChange={(next) => approve.run(next)}
           />
           {waiting > 0 && (
-            /* The link goes to today's member list; Members & characters
-               (CAMP-8) takes it over when that page lands in this lane. */
             <p className="tog__link">
-              <Link to={`/campaigns/${campaignId}`}>
+              <Link to={`/campaigns/${campaignId}/members`}>
                 <Icon name="needs-you" />{" "}
                 {waiting === 1 ? "1 person is waiting now" : `${waiting} people are waiting now`}
               </Link>

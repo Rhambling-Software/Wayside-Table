@@ -25,7 +25,9 @@
 
 // ── Destinations ──────────────────────────────────────────────────────────────
 
-/** The campaign page — which is the session list. */
+/** Every session a campaign has had or will have, at `/campaigns/:id/sessions`
+ * (CAMP-2, lane 3). It was the campaign page itself until This week took that
+ * address. */
 export const SESSIONS = "Sessions";
 /** The GM prep workspace, at `/campaigns/:id/planning`. Per session (D41). */
 export const PREP = "Prep";
@@ -102,7 +104,8 @@ export const MEMBERS = "Members & characters";
 /**
  * The campaign's cupboard: one Contents entry, nine sections behind it (D21).
  * The sections' own names live in `shell/settingsSections.js`, where the index
- * and the Contents both read them.
+ * and the Contents both read them, and where each one carries the `built` flag
+ * that keeps an unbuilt section out of the rail.
  */
 export const SETTINGS = "Settings";
 /** The signed-out front page (D62). `Sign in` is the page behind it. */

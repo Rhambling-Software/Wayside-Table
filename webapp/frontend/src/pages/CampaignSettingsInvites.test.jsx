@@ -343,7 +343,7 @@ describe("Invites · who may join (CA-218, CA-032)", () => {
     renderPage();
 
     const link = await screen.findByRole("link", { name: /2 people are waiting now/ });
-    expect(link).toHaveAttribute("href", `/campaigns/${CAMPAIGN}`);
+    expect(link).toHaveAttribute("href", `/campaigns/${CAMPAIGN}/members`);
   });
 
   it("says nothing about a queue nobody is in", async () => {
