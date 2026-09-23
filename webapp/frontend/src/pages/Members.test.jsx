@@ -182,7 +182,9 @@ const STUB = {
   role: "player",
   character_name: "Halvard Crane",
   character_pronouns: "he/him",
-  character_lore_entry_id: null,
+  // The import gave the character a wiki page, and attaching the stub to an
+  // account carries it across (CA-048).
+  character_lore_entry_id: "e-halvard",
   owner_assignments: [
     { lore_entry_id: "e-house", lore_entry_title: "House Crane", owner_role: "player" },
   ],
@@ -852,12 +854,16 @@ describe("Members · imported, with nobody attached (CA-047 to CA-050)", () => {
     api.fetchUnlinkedMembers.mockResolvedValue([STUB]);
   });
 
-  it("names what the file said was theirs", async () => {
+  it("names what the file said was theirs, and links the page it named", async () => {
     renderPage();
     expect(
       await screen.findByRole("heading", { name: "Imported, with nobody attached · 1" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Player owner of “House Crane”")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Halvard Crane" })).toHaveAttribute(
+      "href",
+      `/campaigns/${CAMPAIGN}/wiki/e-halvard`,
+    );
   });
 
   it("attaches the stub to an account through the same search", async () => {
