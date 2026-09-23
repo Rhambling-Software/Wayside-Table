@@ -76,7 +76,7 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     asGm();
     renderIndex();
     expect(
-      await screen.findByText("Five sections. Each says whose it is, so nobody has to find out by clicking."),
+      await screen.findByText("Seven sections. Each says whose it is, so nobody has to find out by clicking."),
     ).toBeInTheDocument();
   });
 
@@ -87,7 +87,9 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
 
     await screen.findByText("General");
     expect(screen.queryByText("Ownership")).toBeNull();
-    expect(screen.getByText(/Four sections\./)).toBeInTheDocument();
+    // Archive, export & delete stays: its export is any GM's.
+    expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
+    expect(screen.getByText(/Six sections\./)).toBeInTheDocument();
   });
 
   it("gives a plain player no sections and says whose it is", async () => {
@@ -105,13 +107,16 @@ describe("Settings · the index says whose each section is (IS-199)", () => {
     );
   });
 
-  it("gives an owner who does not run the table their own section and nothing else", async () => {
-    // #644: the owner may be a plain player, and Ownership is still theirs.
+  it("gives an owner who does not run the table their own sections and nothing else", async () => {
+    // #644: the owner may be a plain player, and Ownership is still theirs —
+    // so is archiving and deleting, which is half of CAMP-17.
     renderIndex();
 
     expect(await screen.findByText("Ownership")).toBeInTheDocument();
+    expect(screen.getByText("Archive, export & delete")).toBeInTheDocument();
     expect(screen.queryByText("General")).toBeNull();
-    expect(screen.getByText(/One section\./)).toBeInTheDocument();
+    expect(screen.queryByText("Content packs")).toBeNull();
+    expect(screen.getByText(/Two sections\./)).toBeInTheDocument();
   });
 });
 
@@ -193,6 +198,39 @@ describe("Settings · the way back out (IS-310)", () => {
     expect(screen.queryByText("The form")).toBeNull();
   });
 
+  it("opens the section that is either's to the owner who is not a GM, and to the GM who is not the owner", () => {
+    const archive = (access) =>
+      render(
+        <MemoryRouter>
+          <SettingsSection campaignId={CAMPAIGN} section={settingsSection("archive")} access={access} lead="A lead.">
+            <p>The form</p>
+          </SettingsSection>
+        </MemoryRouter>,
+      );
+    const { unmount } = archive({ ...ready, gm: false });
+    expect(screen.getByText("The form")).toBeInTheDocument();
+    unmount();
+    archive({ ...ready, owner: false });
+    expect(screen.getByText("The form")).toBeInTheDocument();
+  });
+
+  it("opens it the moment one answer says yes, and stops a player only once both say no", () => {
+    const archive = (access) =>
+      render(
+        <MemoryRouter>
+          <SettingsSection campaignId={CAMPAIGN} section={settingsSection("archive")} access={access} lead="A lead.">
+            <p>The form</p>
+          </SettingsSection>
+        </MemoryRouter>,
+      );
+    const { unmount } = archive({ ...ready, gm: false, owner: false, ownerKnown: false });
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    unmount();
+    archive({ ...ready, gm: false, owner: false });
+    expect(screen.getByText("The GM keeps this one behind the screen.")).toBeInTheDocument();
+    expect(screen.queryByText("The form")).toBeNull();
+  });
+
   it("waits rather than guessing while the answer that governs it is still out", () => {
     renderSection({ ...ready, gmKnown: false });
     expect(screen.getByText("Loading…")).toBeInTheDocument();
@@ -214,21 +252,18 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
     const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
 
     expect(entry).toMatchObject({ label: "Settings", href: `/campaigns/${CAMPAIGN}/settings`, current: true });
-    // The built sections, and one row for the four that are still on the old
-    // campaign page — which has no address per section, so without it the
-    // wiki's rules, content packs, Foundry and archive-and-delete would leave
-    // the navigation altogether. It goes with the last of them.
+    // The built sections only. What is left on the old campaign page is not
+    // the GM's to reach through Settings: it is the quest log and the loot
+    // ledger, which players read, so its door is a Contents entry of its own.
     expect(entry.sub.map((s) => s.label)).toEqual([
       "General",
       "Invites & joining",
       "Ownership",
       "Discord",
       "Recording, retention & AI",
-      "Everything else",
+      "Content packs",
+      "Archive, export & delete",
     ]);
-    expect(entry.sub.find((s) => s.id === "rest")).toMatchObject({
-      href: `/campaigns/${CAMPAIGN}/manage`,
-    });
     expect(entry.sub.find((s) => s.id === "invites")).toMatchObject({
       href: `/campaigns/${CAMPAIGN}/settings/invites`,
       current: true,
@@ -286,8 +321,11 @@ describe("Settings · its addresses", () => {
     expect(all).toContain("/campaigns/:id/settings/ownership");
     expect(all).toContain("/campaigns/:id/settings/discord");
     expect(all).toContain("/campaigns/:id/settings/recording");
-    // The four not yet rebuilt are not mounted: an address that does not exist
-    // says so rather than drawing an empty page.
+    expect(all).toContain("/campaigns/:id/settings/packs");
+    expect(all).toContain("/campaigns/:id/settings/archive");
+    // The two with no server behind them are not mounted: an address that does
+    // not exist says so rather than drawing an empty page.
+    expect(all).not.toContain("/campaigns/:id/settings/wiki");
     expect(all).not.toContain("/campaigns/:id/settings/foundry");
   });
 });

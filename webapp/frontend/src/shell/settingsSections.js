@@ -81,6 +81,11 @@ export const SETTINGS_SECTIONS = [
     icon: "wiki",
     summary: "Who may edit the campaign’s pages, and how reputation is counted.",
     who: "GM",
+    // Not built, and not for want of a page: neither of its two rows has a
+    // server. Who may edit (`IS-053`, #593) is today a rule in code — a GM
+    // edits anything, a player their own character — with no setting behind
+    // it, and reputation's levels (`IS-088`) are stored nowhere. A form that
+    // saved neither would be D36's dead control twice over.
     built: false,
   },
   {
@@ -89,7 +94,7 @@ export const SETTINGS_SECTIONS = [
     icon: "rules",
     summary: "Rules and bestiary content loaded for this campaign only.",
     who: "GM",
-    built: false,
+    built: true,
   },
   {
     id: "foundry",
@@ -97,6 +102,9 @@ export const SETTINGS_SECTIONS = [
     icon: "table",
     summary: "The Foundry server this campaign talks to.",
     who: "GM",
+    // Deliberately not built (CAMP-16): no Foundry fields on the campaign, no
+    // Foundry router, and scenes are not yet things a map could be paired
+    // with (#689, D33). D36: a Foundry action is never a dead button.
     built: false,
   },
   {
@@ -105,7 +113,12 @@ export const SETTINGS_SECTIONS = [
     icon: "lock",
     summary: "Take a copy, put it away, or end it.",
     who: "GM exports · owner archives and deletes",
-    built: false,
+    // Split down the middle, so it is open to either: a GM who is not the
+    // owner finds the export, and an owner who is not a GM (#644) finds
+    // archiving and deleting. Inside, each half is absent to whoever it is not
+    // for — the endpoints' own guards (`require_gm`, `require_owner`).
+    alsoOwner: true,
+    built: true,
   },
 ];
 
@@ -125,4 +138,8 @@ export const settingsSection = (id) => SETTINGS_SECTIONS.find((s) => s.id === id
  * never greyed.
  */
 export const settingsFor = ({ gm = false, owner = false } = {}) =>
-  BUILT_SETTINGS_SECTIONS.filter((s) => (s.owner ? owner : gm));
+  BUILT_SETTINGS_SECTIONS.filter((s) => mayOpen(s, { gm, owner }));
+
+/** Whether one section is this reader's: the owner's, the GM's, or either's. */
+export const mayOpen = (s, { gm = false, owner = false } = {}) =>
+  s.owner ? owner : s.alsoOwner ? gm || owner : gm;

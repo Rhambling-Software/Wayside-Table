@@ -188,7 +188,7 @@ export function NotificationsSection({ state }) {
 
   const save = useAsync((body) => saveNotificationSettings(body));
 
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, "your notifications");
 
   const rows = useMemo(() => {
     if (!draft) return [];

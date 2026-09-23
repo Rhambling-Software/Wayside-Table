@@ -114,6 +114,7 @@ import {
 // with tests of their own and one wording between the two pages is the point.
 import { describeExpiry, describeUses, inviteUrl } from "../components/InvitePanel.jsx";
 import "./Members.css";
+import { plainError } from "../utils/plainError.js";
 
 /* ── Saying it in words ───────────────────────────────────────────────────── */
 
@@ -539,7 +540,7 @@ function CharacterForm({ fields, setFields, entries, own, whose, existing, save,
             </>
           )
         )}
-        {save.failed && <InlineError>{save.error?.message ?? "It did not save."}</InlineError>}
+        {save.failed && <InlineError>{plainError(save.error, "It did not save.")}</InlineError>}
         <FormActions>
           <Button type="submit" variant="primary" busy={save.busy}>
             {save.busy ? "Saving…" : "Save"}
@@ -629,7 +630,7 @@ export default function Members() {
   const anotherGm = members.some((m) => m.role === "gm" && m.user_id !== user?.id);
 
   const dirty = Boolean(editing) && JSON.stringify(fields) !== JSON.stringify(opened);
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, editing?.characterId ? "this character" : "the new character");
 
   /* ── What each control does ─────────────────────────────────────────────── */
 
@@ -1040,7 +1041,7 @@ export default function Members() {
                 They have a week to accept, and nothing changes until they do.
               </p>
               {offer.failed && (
-                <InlineError>{offer.error?.message ?? "The offer was not made."}</InlineError>
+                <InlineError>{plainError(offer.error, "The offer was not made.")}</InlineError>
               )}
               <FormActions>
                 <Button
@@ -1376,7 +1377,7 @@ export default function Members() {
                 </p>
                 {leave.failed && (
                   <InlineError onRetry={leave.retry}>
-                    {leave.error?.message ?? "You are still in this campaign."}
+                    {plainError(leave.error, "You are still in this campaign.")}
                   </InlineError>
                 )}
                 <Button size="sm" onClick={() => setAsking({ kind: "leave" })}>
@@ -1417,7 +1418,7 @@ export default function Members() {
           you like.
         </p>
         {stepDown.failed && (
-          <InlineError>{stepDown.error?.message ?? "You are still GM."}</InlineError>
+          <InlineError>{plainError(stepDown.error, "You are still GM.")}</InlineError>
         )}
       </Modal>
       )}
@@ -1452,7 +1453,7 @@ export default function Members() {
         onConfirm={() => drop.run(asking.member, asking.character)}
       >
         {drop.failed && (
-          <InlineError>{drop.error?.message ?? "The character was not deleted."}</InlineError>
+          <InlineError>{plainError(drop.error, "The character was not deleted.")}</InlineError>
         )}
       </Modal>
       )}
@@ -1502,7 +1503,7 @@ export default function Members() {
         />
         {erase.failed && (
           <InlineError>
-            {erase.error?.message ?? "The erasure did not start. Nothing has been changed — try again."}
+            {plainError(erase.error, "The erasure did not start. Nothing has been changed — try again.")}
           </InlineError>
         )}
       </Modal>

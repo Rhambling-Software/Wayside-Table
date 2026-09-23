@@ -42,6 +42,7 @@ const ZONE_MARK = /BST|GMT\+1/;
 vi.mock("../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
+  fetchOwnershipOffer: vi.fn(),
   fetchThisWeek: vi.fn(),
   restoreCampaign: vi.fn(),
 }));
@@ -188,6 +189,8 @@ beforeEach(() => {
   localStorage.clear();
   campaignsApi.fetchCampaign.mockResolvedValue(campaign());
   campaignsApi.fetchThisWeek.mockResolvedValue(week());
+  // Nobody has offered this campaign to anybody: the ordinary case.
+  campaignsApi.fetchOwnershipOffer.mockResolvedValue(null);
   campaignsApi.fetchCampaignLive.mockResolvedValue({
     session: null,
     recording: { state: "none" },
@@ -701,10 +704,17 @@ describe("This week · nothing scheduled", () => {
     );
     expect(screen.getByRole("link", { name: "Set timezone" })).toHaveAttribute(
       "href",
-      "/campaigns/campaign-1/manage?open=timezone",
+      "/campaigns/campaign-1/settings/general",
     );
-    expect(screen.getByRole("link", { name: "Get the invite link" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Connect Discord" })).toBeInTheDocument();
+    // Each goes to its own Settings section now, not to a panel on the old page.
+    expect(screen.getByRole("link", { name: "Get the invite link" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/settings/invites",
+    );
+    expect(screen.getByRole("link", { name: "Connect Discord" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/settings/discord",
+    );
     // Two ways to the same place: the checklist item and the section below it.
     // The form is a page of its own now (CAMP-3, `CA-123`), so both go to it
     // rather than to a panel on the old campaign page.
@@ -844,5 +854,62 @@ describe("This week · when it will not load", () => {
 
     expect(await screen.findByText("Discord is not receiving notices")).toBeInTheDocument();
     expect(screen.getByText("Unknown channel.")).toBeInTheDocument();
+  });
+});
+
+/* -- An ownership offer to the reader ---------------------------------------- */
+
+describe("This week - an ownership offer addressed to you", () => {
+  const OFFER = {
+    id: "offer-1",
+    campaign_id: "campaign-1",
+    from_user: { id: "u-dana", display_name: "Dana Whitlock" },
+    to_user: { id: "u-priya", display_name: "Priya Raghunathan" },
+    created_at: "2026-09-20T12:00:00Z",
+    expires_at: "2026-10-04T12:00:00Z",
+  };
+
+  /** The page has drawn, and the offer request has answered and been drawn. */
+  async function settled() {
+    await waitFor(() => expect(doc().querySelector(".hero__when")).toBeTruthy());
+    await waitFor(() => expect(campaignsApi.fetchOwnershipOffer).toHaveBeenCalledWith("campaign-1"));
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  it("says so, and leads to where it can be answered", async () => {
+    // The bell's "has offered you this campaign" links to this page, and a
+    // player has no other door to the page that can accept it. Before this
+    // banner an offer made to a player could not be answered at all (#729).
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchOwnershipOffer.mockResolvedValue(OFFER);
+    renderPage();
+
+    expect(
+      await screen.findByText("Dana Whitlock has offered you this campaign"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Answer" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/manage",
+    );
+  });
+
+  it("is not shown to anybody but the person it is addressed to", async () => {
+    mockUser = { id: "u-marcus", is_admin: false, display_name: "Marcus" };
+    campaignsApi.fetchOwnershipOffer.mockResolvedValue(OFFER);
+    renderPage();
+    await settled();
+
+    expect(screen.queryByText(/has offered you this campaign/)).not.toBeInTheDocument();
+  });
+
+  it("costs nothing when the offer cannot be read", async () => {
+    mockUser = { id: "u-priya", is_admin: false, display_name: "Priya Raghunathan" };
+    campaignsApi.fetchOwnershipOffer.mockRejectedValue(new Error("Failed to fetch"));
+    renderPage();
+    await settled();
+
+    expect(screen.queryByText(/has offered you this campaign/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
+    expect(doc().querySelector(".hero__when")).toBeTruthy();
   });
 });

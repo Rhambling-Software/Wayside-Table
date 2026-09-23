@@ -55,6 +55,7 @@ import {
 } from "../ui/index.js";
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
+import { plainError } from "../utils/plainError.js";
 import { testCampaignDiscord, updateCampaign } from "../api/campaigns.js";
 
 const SECTION = settingsSection("discord");
@@ -153,7 +154,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
   const [testing, setTesting] = useState(null);
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(start), [form, start]);
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, SECTION.label);
 
   const set = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
 
@@ -364,7 +365,7 @@ function DiscordForm({ campaignId, campaign, onChanged }) {
         )}
         {save.failed && (
           <InlineError>
-            Not saved — {save.error?.message || "the server did not answer."} Your changes are still
+            Not saved — {plainError(save.error, "the server did not answer.")} Your changes are still
             here; try again.
           </InlineError>
         )}
