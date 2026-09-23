@@ -388,20 +388,81 @@ async def test_an_undecryptable_key_does_not_borrow_the_instances(
 # ── Authorisation ─────────────────────────────────────────────────────────────
 
 
-async def test_the_instance_toggle_gates_the_read_too(db, campaign, gm_client):
+async def test_the_read_survives_the_instance_toggle_but_the_write_does_not(
+    db, campaign, gm_client
+):
+    """#777: a GM may read their own campaign's AI settings while the instance
+    switch is off. Writes stay refused — this is the test that protects that
+    half of the decision, so it must not be skipped."""
+    await _enable_overrides(db, enabled=False)
+
+    read = await gm_client.get(f"/api/campaigns/{campaign.id}/ai-settings")
+    assert read.status_code == 200, read.text
+    assert read.json()["overrides_allowed"] is False
+
+    write = await gm_client.put(
+        f"/api/campaigns/{campaign.id}/ai-settings",
+        json={"llm_endpoint_url": CAMPAIGN_LLM_URL},
+    )
+    assert write.status_code == 403
+    # The detail has to name who can fix it; a GM cannot.
+    assert "admin" in write.json()["detail"].lower()
+
+
+async def test_reading_stored_overrides_while_switched_off(db, campaign, gm_client):
+    """The case #777 is for: set up while on, then an admin switches it off.
+    The GM must still see what is stored, distinguishable from "never set up"
+    only by ``overrides_allowed`` — the fields alone look the same as a
+    campaign that never had overrides, so both are asserted here."""
+    await _enable_overrides(db, enabled=True)
+    await _write_override(
+        db,
+        campaign.id,
+        llm_endpoint_url=CAMPAIGN_LLM_URL,
+        llm_api_key=campaign_ai_service.encode_api_key(CAMPAIGN_LLM_KEY),
+        llm_model="gpt-4o",
+    )
     await _enable_overrides(db, enabled=False)
 
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/ai-settings")
 
-    assert resp.status_code == 403
-    # The detail has to name who can fix it; a GM cannot.
-    assert "admin" in resp.json()["detail"].lower()
+    assert resp.status_code == 200, resp.text
+    assert CAMPAIGN_LLM_KEY not in resp.text
+    body = resp.json()
+    assert body["overrides_allowed"] is False
+    assert body["llm_endpoint_url"] == CAMPAIGN_LLM_URL
+    assert body["llm_model"] == "gpt-4o"
+    assert body["llm_api_key_set"] is True
+    assert "llm_api_key" not in body
+
+
+async def test_overrides_allowed_is_true_when_the_switch_is_on(db, campaign, gm_client):
+    await _enable_overrides(db, enabled=True)
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/ai-settings")
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["overrides_allowed"] is True
 
 
 async def test_a_player_may_not_read_the_settings(
     db, campaign_with_player, player_client
 ):
     await _enable_overrides(db)
+
+    resp = await player_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/ai-settings"
+    )
+
+    assert resp.status_code == 403
+
+
+async def test_a_player_may_not_read_the_settings_even_while_the_switch_is_off(
+    db, campaign_with_player, player_client
+):
+    """The read relaxation in #777 is for the GM only — ``require_gm`` still
+    gates a player out regardless of the instance switch."""
+    await _enable_overrides(db, enabled=False)
 
     resp = await player_client.get(
         f"/api/campaigns/{campaign_with_player.id}/ai-settings"
