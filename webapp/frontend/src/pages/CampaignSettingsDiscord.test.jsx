@@ -432,7 +432,9 @@ describe("Discord · saving (CA-061)", () => {
     await user.type(field, "999888777666555444");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText(/Not saved — Server error/)).toBeInTheDocument();
+    // A 500's own words never reach the page (SH-7, CA-003); the plain sentence does.
+    expect(await screen.findByText(/Not saved — the server did not answer\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Server error/)).toBeNull();
     expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
   });
 

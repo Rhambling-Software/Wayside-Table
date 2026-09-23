@@ -183,7 +183,7 @@ function YouSection({ user, refreshUser }) {
   const [form, setForm] = useState(initial);
 
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, "your profile");
 
   const save = useAsync(async () => {
     await updateMe({

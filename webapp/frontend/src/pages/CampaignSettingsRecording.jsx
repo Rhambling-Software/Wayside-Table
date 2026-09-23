@@ -87,6 +87,7 @@ import {
 } from "../ui/index.js";
 import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
 import { settingsSection } from "../shell/settingsSections.js";
+import { plainError } from "../utils/plainError.js";
 import {
   clearCampaignAiSettings,
   exportCampaign,
@@ -590,7 +591,7 @@ function AiPanel({ campaignId, loaded, wasOff }) {
   const [noted, setNoted] = useState(wasOff);
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(start), [form, start]);
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, SECTION.label);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
   const ownLlm = form.llm_endpoint_url.trim() !== "";
@@ -633,7 +634,10 @@ function AiPanel({ campaignId, loaded, wasOff }) {
       const result = side === "llm" ? await testCampaignLlm(campaignId) : await testCampaignAsr(campaignId);
       setProbe((p) => ({ ...p, [side]: result }));
     } catch (e) {
-      setProbe((p) => ({ ...p, [side]: { ok: false, error: e.message } }));
+      setProbe((p) => ({
+        ...p,
+        [side]: { ok: false, error: plainError(e, "The test could not run — the server did not answer.") },
+      }));
     } finally {
       setTesting(null);
     }
@@ -994,7 +998,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   const [nothingWent, setNothingWent] = useState(false);
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(start), [form, start]);
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, SECTION.label);
   const set = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
 
   const languages = useAsync(fetchTranscriptionLanguages, { immediate: true });
@@ -1199,7 +1203,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
 
         {save.failed && (
           <InlineError>
-            Not saved — {save.error?.message || "the server did not answer."} Your changes are
+            Not saved — {plainError(save.error, "the server did not answer.")} Your changes are
             still here; try again.
           </InlineError>
         )}

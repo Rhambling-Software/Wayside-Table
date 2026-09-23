@@ -276,15 +276,13 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
                     label: s.label,
                     href: at(`/settings/${s.id}`),
                   })),
-                  // The sections lane 3 has not rebuilt yet — the wiki's
-                  // rules, content packs, Foundry, and archive, export &
-                  // delete — are all still on the old
-                  // campaign page, which has no address per section: it shows
-                  // them inline and `?open=` only takes the first-run
-                  // actions. Without this row they would leave the navigation
-                  // the day Settings arrives, and deleting a campaign is not
-                  // something to reach only by typing an address. One door,
-                  // and it goes with the last of them.
+                  // What is still only on the old campaign page. Not a
+                  // settings section any more — the two unbuilt sections, the
+                  // wiki's rules and Foundry, have no server and so nothing
+                  // there either — but the quest log, the loot ledger and
+                  // answering an ownership offer (`OwnershipNotices`) are
+                  // nowhere else yet, and this is the one door to them. It
+                  // goes when they have homes of their own.
                   { id: "rest", label: "Everything else", href: at("/manage") },
                 ],
               },

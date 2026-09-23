@@ -429,9 +429,14 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
 describe("Recording · the server refuses an over-cap override (D24)", () => {
   it("shows the refusal, naming the cap, rather than clamping it away", async () => {
     const user = userEvent.setup();
+    // A 400, as `update_campaign` sends it: the server's own sentence for a
+    // person, which is shown (a 500's would not be — SH-7, CA-003).
     api.updateCampaign.mockRejectedValue(
-      broke(
-        "A campaign cannot keep recordings longer than this instance allows: it keeps them for 180 days. An administrator can raise that.",
+      Object.assign(
+        new Error(
+          "A campaign cannot keep recordings longer than this instance allows: it keeps them for 180 days. An administrator can raise that.",
+        ),
+        { status: 400 },
       ),
     );
     renderPage();

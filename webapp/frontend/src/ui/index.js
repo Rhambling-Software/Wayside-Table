@@ -49,6 +49,7 @@ export { NotifyGrid, EMAIL_CHOICES } from "./NotifyGrid/index.jsx";
 
 // Overlays
 export { Modal } from "./Modal/index.jsx";
+export { LeavePrompt } from "./LeavePrompt/index.jsx";
 export { Menu, MenuGroup, MenuItem } from "./Menu/index.jsx";
 
 // The shell
