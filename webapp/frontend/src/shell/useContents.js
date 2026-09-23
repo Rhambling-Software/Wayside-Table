@@ -22,7 +22,7 @@ import {
   ALL_CAMPAIGNS,
   HIGHLIGHTS,
   HOME,
-  MEMBERS_AND_SETTINGS,
+  MEMBERS,
   NEEDS_YOU,
   NEW_CAMPAIGN,
   NOTIFICATIONS,
@@ -30,6 +30,7 @@ import {
   PREP,
   PROFILE,
   SESSIONS,
+  SETTINGS,
   STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
@@ -223,13 +224,13 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
  * Wiki health (lane 8) are all drawn, and none of them has a page yet.
  *
- * **Members & settings is one entry for two surfaces**, and temporarily so.
- * Members & characters (CAMP-8) and the nine Settings sections (CAMP-9…17) are
- * both still the old campaign page, which lane 3 has moved aside to
- * `…/manage` now that This week owns the campaign's address. One honest door
- * into what is there beats two doors that both lead to the same unsplit page —
- * and beats no door at all, which would take inviting players, characters and
- * every campaign setting out of the navigation until their PRs land.
+ * **Settings is a door to the old campaign page, and temporarily so.** Lane 3
+ * moved that page aside to `…/manage` when This week took the campaign's
+ * address, and has been taking it apart a surface at a time; Members &
+ * characters (CAMP-8) is the first half to come out. What is left behind that
+ * door is the nine Settings sections (CAMP-9…17), so that is what it is
+ * called. A door to a page that exists beats no door at all, which would take
+ * every campaign setting out of the navigation until its PRs land.
  */
 export function campaignContents({ campaign, campaignId, pathname }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
@@ -241,16 +242,23 @@ export function campaignContents({ campaign, campaignId, pathname }) {
       items: [
         { id: "thisweek", label: THIS_WEEK, href: at() },
         { id: "sessions", label: SESSIONS, href: at("/sessions") },
-        // lane 7 adds Discussions here; lane 3 adds Table rules & safety, and
-        // splits Members & settings into its two halves.
+        // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
         { id: "storyline", label: STORYLINE, href: at("/storyline") },
-        // Its own icon: the kit's key map has no "members" entry, and an item
-        // with no icon in a rail where every other one has is a gap the eye
-        // reads as a mistake.
-        { id: "members", label: MEMBERS_AND_SETTINGS, icon: "members", href: at("/manage") },
+        // Who is at this table and who they play (CAMP-8). The key is not in
+        // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
+        // uses — so the entry names its own, as the kit's own list does.
+        { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
+        // What is still on the old campaign page now that its member half has
+        // a page of its own: the nine Settings sections (CAMP-9…17). The
+        // new-session form and the milestone timeline are there too, but
+        // neither wants a door in the rail — the sessions list and This week
+        // reach them directly — so this entry is named for the one thing a
+        // person would come looking here for. Temporary, and re-pointed at
+        // `/settings` by the PR that builds it.
+        { id: "settings", label: SETTINGS, href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
       ],
     },
@@ -279,8 +287,11 @@ export function campaignContents({ campaign, campaignId, pathname }) {
   return {
     title: campaign?.name ?? "Campaign",
     // Two lines, as the rail draws it: what you are playing, then what you are
-    // to it. The character's name would be a second request for one word, so a
-    // player is just a player until Members & characters is in hand (lane 3).
+    // to it. The drawing's player line names their character ("You play
+    // Ossian"); the frame reads `GET /api/campaigns`, which does not carry
+    // one, so that would be a second request on every screen for one word. A
+    // player is a player here, and Members & characters is where the answer
+    // is (CAMP-8).
     metaLines: [campaign?.game_system, gm ? "You run it" : "You're a player"].filter(Boolean),
     groups: toGroups(defs, pathname),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },

@@ -65,6 +65,7 @@ vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
+vi.mock("../pages/Members.jsx", () => page("Members page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
 vi.mock("../pages/SessionTable.jsx", () => page("Table page"));
 vi.mock("../pages/Profile.jsx", () => page("Profile page"));
@@ -211,9 +212,14 @@ describe("inside a campaign", () => {
       "href",
       "/campaigns/c1/highlights",
     );
-    // One door into what is left of the old page, until CAMP-8 and CAMP-9…17
-    // split it in two.
-    expect(within(toc).getByRole("link", { name: "Members & settings" })).toHaveAttribute(
+    // CAMP-8, built: every member has a door to who is at this table.
+    expect(within(toc).getByRole("link", { name: "Members & characters" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/members",
+    );
+    // And a second door to what is left of the old page — the nine Settings
+    // sections — until the PR that builds them lands.
+    expect(within(toc).getByRole("link", { name: "Settings" })).toHaveAttribute(
       "href",
       "/campaigns/c1/manage",
     );
@@ -233,7 +239,9 @@ describe("inside a campaign", () => {
     );
     // Drawn, but not built yet: a door that leads nowhere is worse than none.
     expect(within(toc).queryByRole("link", { name: "Discussions" })).not.toBeInTheDocument();
-    expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+    expect(
+      within(toc).queryByRole("link", { name: "Table rules & safety" }),
+    ).not.toBeInTheDocument();
   });
 
   it("gives the sessions list a page of its own, and says so in the crumb", async () => {
