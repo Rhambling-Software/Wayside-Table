@@ -1,523 +1,870 @@
 /**
- * CampaignStoryline — the wiki's front page, whose body is the living campaign
- * narrative.
+ * Storyline — the story, and the timeline (CAMP-6, D47, #729).
  *
- * To a GM this page is called **Wiki**, nothing else (#379): it used to be
- * "Wiki" in every breadcrumb and "Campaign Story" in its own heading, which
- * read as two different places. The file keeps its name — the storyline is what
- * it *renders*, and renaming it would touch imports for no user-visible gain.
+ * D47 is a reduction and this page is the shape of it. Storyline used to be
+ * four things: a generated story, milestones on a rail, a "journal" of
+ * everyone's session notes, and a Wiki tab with a suggested-updates row. It is
+ * two now. The journal has gone — each session keeps its own notes (D30) — and
+ * the wiki pieces went back to the wiki, which is why this file is no longer
+ * the wiki's front page (`WikiFront.jsx` is; the address `/wiki` is unchanged).
  *
- * Layout mirrors WikiArticle: left category sidebar, main prose area.
+ * What is left is worth saying plainly, because each half has its own rules:
  *
- * URL: /campaigns/:id/wiki  (the default wiki landing)
+ * **The story** is prose in chapters, written from the recaps and editable by
+ * the GM. A missing story is not an error — it is "No story yet", in one of
+ * three wordings — and *anything else* is (WK-028). The server says so with a
+ * 404, and collapsing that into the failure case is the one mistake this page
+ * is most likely to make.
+ *
+ * **The timeline** is sessions, milestones and the wiki's own events on one
+ * line each (`IS-094`, `IS-358`, `IS-359`). Three things about it come from
+ * the server and are not re-derived here:
+ *
+ * - `editable` decides whether a row has Edit and Remove. It is true only for
+ *   a GM and only for a milestone with a row behind it, so a generated NPC
+ *   reappearance and every wiki line are read-only without this page having to
+ *   know why — D36, a target appears only when it can work.
+ * - `id` is a string and sometimes composite (`npc:…`, `{entry}:{event}`). It
+ *   is a React key. What may be written to is `editable`.
+ * - Visibility is filtered by the reader on the server, through the wiki's own
+ *   predicate. Nothing that arrives here wants hiding again.
+ *
+ * The whole list is fetched once and the filter row narrows it in the browser.
+ * `?kinds=` exists and is used where a caller wants one kind
+ * (`CampaignHighlights` asks for `session`); here the four buttons are four
+ * views of one answer, so pressing one is instant and cannot fail.
+ *
+ * **No session numbering** (#760). The drawing's rows read "S13" and its
+ * footer "last updated after Session 13". A session has no ordinal in Quest
+ * Board — `session_number` on the timeline is deliberately always null — so a
+ * row is its date, and the footer names the session by its title.
  */
 
-import { useEffect, useState, useCallback } from "react";
-import { Link, useParams } from "react-router";
-import { useAuth } from "../hooks/useAuth.jsx";
-import { SUGGESTED_WIKI_UPDATES, WIKI, WIKI_HOME } from "../vocabulary.js";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router";
 import {
-  ENTRY_TYPES as LORE_TYPES,
-  ENTRY_TYPE_LABELS as TYPE_LABELS,
-} from "../entryTypes.js";
+  Banner,
+  Busy,
+  Button,
+  Card,
+  ChipButton,
+  Doc,
+  Field,
+  Form,
+  FormActions,
+  FormTwo,
+  Icon,
+  List,
+  ListRow,
+  Modal,
+  Section,
+  SectionBoundary,
+  Select,
+  Textarea,
+  useAsync,
+  useLeaveGuard,
+} from "../ui/index.js";
+import { useIsGm } from "../hooks/useCampaignRole.js";
 import {
-  fetchCampaign,
-  fetchMembers,
-  fetchLoreEntriesPage,
-  fetchStoryline,
-  updateStoryline,
-  regenerateStoryline,
   appendStorylineChapter,
-  fetchLoreProposals,
-  fetchRelationshipProposals,
+  createMilestone,
+  deleteMilestone,
+  fetchCampaign,
+  fetchStoryline,
+  fetchTimeline,
+  regenerateStoryline,
+  updateCampaign,
+  updateMilestone,
+  updateStoryline,
 } from "../api/campaigns.js";
-import { fetchSessions } from "../api/sessions.js";
-import WikiSearch from "../components/WikiSearch.jsx";
+import { STORYLINE, THE_STORY, THE_TIMELINE } from "../vocabulary.js";
+import "./CampaignStoryline.css";
 
-// ── Constants (shared with WikiArticle) ───────────────────────────────────────
+/* ── Words for things ─────────────────────────────────────────────────────── */
+
+/** "Mon 8 Sep" — the weekday and the date, in the reader's own order. */
+export function dayText(iso) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+}
+
+const NUMBERS = [
+  "No", "One", "Two", "Three", "Four", "Five", "Six",
+  "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
+];
+
+/** A small number in words, capitalised, as the rest of the product says it. */
+export function count(n) {
+  return NUMBERS[n] ?? String(n);
+}
+
+/** `YYYY-MM-DD` for a date input, in the reader's own zone. */
+export function dateValue(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (v) => String(v).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
 /**
- * Shown when the suggestions read fails, so "we could not ask" never renders
- * as "there is nothing" (#375). The same sentence appears on CampaignDetail.
+ * A date the GM picked, as the instant the server stores.
+ *
+ * Noon rather than midnight on purpose: a milestone is a day, not a moment,
+ * and midnight local lands on the day before in half the world's zones once it
+ * has been through UTC. Noon is the hour that survives the round trip
+ * everywhere.
  */
-const PROPOSALS_ERROR = "Couldn't load suggested wiki updates.";
+export function dateInstant(value) {
+  if (!value) return null;
+  const [y, m, d] = value.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d, 12, 0, 0).toISOString();
+}
 
-// ── Sidebar section (same as WikiArticle) ─────────────────────────────────────
+/** The story, as the paragraphs and chapter headings it is written in. */
+const CHAPTER = /^Chapter\s+\d+\s*[—–-]/i;
 
-function SidebarSection({ type, entries, campaignId, isOpen, onToggle }) {
+export function chapters(body) {
+  return (body ?? "")
+    .split(/\n{2,}/)
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .map((text) => ({ heading: CHAPTER.test(text), text }));
+}
+
+/** The eight marks a milestone may wear, and what each is called aloud. */
+const MARKS = [
+  ["xp", "XP"],
+  ["good", "Good"],
+  ["map", "Map"],
+  ["quests", "Quests"],
+  ["people", "People"],
+  ["places", "Places"],
+  ["loot", "Loot"],
+  ["lore", "Lore"],
+];
+
+/** The five voices offered. The field is free text; these are suggestions. */
+const VOICES = [
+  "Epic fantasy prose",
+  "A neutral chronicle",
+  "An in-world historian",
+  "A bard",
+  "A news report",
+];
+
+/* ── Waiting for something a worker writes ────────────────────────────────── */
+
+/**
+ * Writing the story, or one chapter of it.
+ *
+ * Both are queued work the page cannot wait on — the server answers 202 and a
+ * worker does the writing — so the page says what is happening and asks again
+ * until the answer changes (`WK-018`, `IS-369`: a line where the action was
+ * taken, never a banner that vanishes). It gives up after a few minutes rather
+ * than asking for ever; the chapter is still written, and a reload shows it.
+ */
+const ASK_EVERY = 5000;
+const GIVE_UP_AFTER = 3 * 60 * 1000;
+
+function useWriting(onCheck) {
+  const [writing, setWriting] = useState(null);
+  const check = useRef(onCheck);
+  useEffect(() => {
+    check.current = onCheck;
+  });
+
+  useEffect(() => {
+    if (!writing) return undefined;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started > GIVE_UP_AFTER) setWriting(null);
+      else check.current?.();
+    }, ASK_EVERY);
+    return () => clearInterval(timer);
+  }, [writing]);
+
+  return [writing, setWriting];
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function CampaignStoryline() {
+  const { id: campaignId } = useParams();
+  const { gm } = useIsGm(campaignId);
+
+  const story = useAsync(async () => {
+    try {
+      return await fetchStoryline(campaignId);
+    } catch (e) {
+      // A missing story is "No story yet", not a failure (WK-028).
+      if (e?.status === 404) return null;
+      throw e;
+    }
+  });
+
+  const timeline = useAsync(() => fetchTimeline(campaignId, { kinds: "session,milestone,wiki" }));
+
+  /* Both halves are read on the campaign in the address, not once on mount:
+     the route keeps this component alive when the id under it changes, so an
+     `immediate` run would leave one campaign's story over another's. `run` is
+     stable and reads the latest function, so it picks up the new id. */
+  const { run: loadStory } = story;
+  const { run: loadTimeline } = timeline;
+  useEffect(() => {
+    loadStory();
+    loadTimeline();
+  }, [loadStory, loadTimeline, campaignId]);
+
+  /* The campaign, for the voice the story is written in
+     (`campaigns.narrative_style`). Its failure is silent: the voice is one
+     field inside an editor nobody has opened, and the page has nothing else to
+     say about it. */
+  const [voice, setVoice] = useState("");
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchCampaign(campaignId, { signal: ctrl.signal })
+      .then((c) => setVoice(c?.narrative_style ?? ""))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [campaignId]);
+
+  const storyline = story.status === "done" ? story.result : undefined;
+  const entries = useMemo(
+    () => (timeline.status === "done" && Array.isArray(timeline.result) ? timeline.result : []),
+    [timeline.status, timeline.result],
+  );
+  const sessions = useMemo(() => entries.filter((e) => e.kind === "session"), [entries]);
+  /* "Summarised" is the server's own answer: a session's `line` is the first
+     sentence of its summary, so a session with one has been written up and a
+     session without has not. */
+  const summarised = useMemo(() => sessions.filter((s) => s.line), [sessions]);
+
+  const body = storyline?.body?.trim() ? storyline.body : null;
+  const lastSession = sessions.find((s) => s.session_id === storyline?.last_updated_session_id);
+  const newest = summarised[0];
+  const nothingNew =
+    summarised.length === 0 || newest?.session_id === storyline?.last_updated_session_id;
+
   return (
-    <div>
-      <button
-        onClick={onToggle}
-        className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
-      >
-        <span className="font-medium">{TYPE_LABELS[type] ?? type}</span>
-        <span className="text-xs text-gray-500">{isOpen ? "▴" : "▾"} {entries.length}</span>
-      </button>
-      {isOpen && (
-        <ul className="mt-0.5 ml-2 space-y-0.5">
-          {entries.map((e) => (
-            <li key={e.id}>
-              <Link
-                to={`/campaigns/${campaignId}/wiki/${e.id}`}
-                className="block rounded px-2 py-1 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white truncate transition"
-              >
-                {e.title}
-              </Link>
-            </li>
-          ))}
-        </ul>
+    <Doc className="qb qb-story" label={STORYLINE} title={STORYLINE}>
+      <SectionBoundary name={THE_STORY}>
+        <StoryPart
+          campaignId={campaignId}
+          gm={gm}
+          story={story}
+          storyline={storyline}
+          body={body}
+          voice={voice}
+          setVoice={setVoice}
+          summarised={summarised.length}
+          newest={newest}
+          nothingNew={nothingNew}
+          lastSession={lastSession}
+        />
+      </SectionBoundary>
+      <SectionBoundary name={THE_TIMELINE}>
+        <TimelinePart
+          campaignId={campaignId}
+          gm={gm}
+          timeline={timeline}
+          entries={entries}
+          sessions={sessions}
+        />
+      </SectionBoundary>
+    </Doc>
+  );
+}
+
+/* ── The story ────────────────────────────────────────────────────────────── */
+
+function Prose({ body }) {
+  return (
+    <div className="prose qb-story__prose">
+      {chapters(body).map((part, i) =>
+        part.heading ? <h3 key={i}>{part.text}</h3> : <p key={i}>{part.text}</p>,
       )}
     </div>
   );
 }
 
-// ── Main page ─────────────────────────────────────────────────────────────────
-
-export default function CampaignStoryline() {
-  const { id: campaignId } = useParams();
-  const { user } = useAuth();
-
-  const [campaign, setCampaign] = useState(null);
-  const [members, setMembers] = useState([]);
-  const [allEntries, setAllEntries] = useState([]);
-  const [entriesTotal, setEntriesTotal] = useState(0);
-  const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
-  // #395 — a failed "Load more" used to go through the page-level `setError`,
-  // which replaces the whole storyline with one red line. The story is fine;
-  // the next page of the category list is what failed.
-  const [loadMoreError, setLoadMoreError] = useState(null);
-  const [sessions, setSessions] = useState([]);
-  const [storyline, setStoryline] = useState(null); // null = not found yet
-  // Which campaign the page in hand was built from. "Loading" is that
-  // comparison rather than a flag the fetch effect raises before it starts,
-  // which is what let it be raised from inside an effect at all (#182).
-  const [loadedFor, setLoadedFor] = useState(null);
-  const loading = loadedFor !== campaignId;
-  const [error, setError] = useState(null);
-
-  // Edit mode state
+function StoryPart({
+  campaignId,
+  gm,
+  story,
+  storyline,
+  body,
+  voice,
+  setVoice,
+  summarised,
+  newest,
+  nothingNew,
+  lastSession,
+}) {
   const [editing, setEditing] = useState(false);
-  const [editBody, setEditBody] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState(null);
+  const [draft, setDraft] = useState("");
+  const [draftVoice, setDraftVoice] = useState("");
+  const [asking, setAsking] = useState(false);
+  const voiceList = useId();
+  const reasonId = useId();
 
-  // Action feedback
-  const [actionMsg, setActionMsg] = useState(null);
-  const [actionBusy, setActionBusy] = useState(false);
+  const { run: reload } = story;
+  const [writing, setWriting] = useWriting(reload);
 
-  // Proposals (GM only)
-  const [proposals, setProposals] = useState([]);
-  const [relProposals, setRelProposals] = useState([]);
-  // An empty queue and a queue we could not read are different facts, and this
-  // used to render both as "no badge" (#375). A GM who cannot see the count
-  // should at least be told the count is missing.
-  const [proposalsError, setProposalsError] = useState(null);
-
-  // Sidebar
-  const [openSections, setOpenSections] = useState(() => {
-    try {
-      const stored = sessionStorage.getItem("wikiSidebarOpen");
-      return stored ? new Set(JSON.parse(stored)) : new Set(LORE_TYPES);
-    } catch {
-      return new Set(LORE_TYPES);
+  const save = useAsync(async () => {
+    await updateStoryline(campaignId, { body: draft });
+    if (draftVoice !== voice) {
+      await updateCampaign(campaignId, { narrative_style: draftVoice });
+      setVoice(draftVoice);
     }
+    await reload();
+    setEditing(false);
   });
 
-  function toggleSection(type) {
-    setOpenSections((prev) => {
-      const next = new Set(prev);
-      next.has(type) ? next.delete(type) : next.add(type);
-      try { sessionStorage.setItem("wikiSidebarOpen", JSON.stringify([...next])); } catch { /* ignore: sessionStorage may be unavailable (e.g. private browsing quota) */ }
-      return next;
-    });
-  }
+  const write = useAsync(async (what) => {
+    if (what === "append") await appendStorylineChapter(campaignId);
+    else await regenerateStoryline(campaignId);
+    setWriting(what);
+  });
 
+  /* The written story arriving is what ends the wait. */
+  const generatedAt = storyline?.generated_at;
   useEffect(() => {
-    Promise.all([
-      fetchCampaign(campaignId),
-      fetchMembers(campaignId),
-      fetchLoreEntriesPage(campaignId),
-      fetchSessions(campaignId),
-      fetchStoryline(campaignId).catch((e) => {
-        // 404 = no storyline yet; anything else is a real error
-        if (e.message?.includes("404") || e.message?.includes("No storyline")) return null;
-        throw e;
-      }),
-    ])
-      .then(([c, m, entries, sess, sl]) => {
-        setCampaign(c);
-        setMembers(m);
-        setAllEntries(entries.items);
-        setEntriesTotal(entries.total);
-        setSessions(sess ?? []);
-        setStoryline(sl);
-        setError(null);
-      })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoadedFor(campaignId));
-  }, [campaignId]);
+    if (generatedAt) setWriting(null);
+    // `setWriting` is a setState and stable; the two facts above are the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [generatedAt, storyline?.body]);
 
-  const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+  const dirty = editing && (draft !== (storyline?.body ?? "") || draftVoice !== voice);
+  useLeaveGuard(dirty);
 
-  useEffect(() => {
-    if (!isGm) return;
-    Promise.all([
-      fetchLoreProposals(campaignId),
-      fetchRelationshipProposals(campaignId),
-    ])
-      .then(([entryProposals, relationshipProposals]) => {
-        setProposals(entryProposals ?? []);
-        setRelProposals(relationshipProposals ?? []);
-        // Cleared by the read that succeeded rather than by the one about to
-        // start, so a re-read does not blank the badge on its way (#182).
-        setProposalsError(null);
-      })
-      .catch(() => setProposalsError(PROPOSALS_ERROR));
-  }, [campaignId, isGm]);
-
-  // Entries and relationships are both "suggested wiki updates" (vocabulary.js),
-  // so the badge counts both rather than only the half this page used to fetch.
-  const proposalCount = proposals.length + relProposals.length;
-
-
-  // Can only generate if there's at least one completed session with a summary.
-  const hasGeneratableSessions = sessions.some(
-    (s) => s.status === "completed" && s.has_summary
-  );
-
-  async function loadMoreEntries() {
-    setLoadingMoreEntries(true);
-    setLoadMoreError(null);
-    try {
-      const { items, total } = await fetchLoreEntriesPage(campaignId, {
-        offset: allEntries.length,
-      });
-      setAllEntries((prev) => [...prev, ...items]);
-      setEntriesTotal(total);
-    } catch (e) {
-      setLoadMoreError(`Couldn't load more articles: ${e.message}`);
-    } finally {
-      setLoadingMoreEntries(false);
-    }
-  }
-
-  // Group entries by type for sidebar
-  const byType = {};
-  for (const e of allEntries) {
-    if (!byType[e.entry_type]) byType[e.entry_type] = [];
-    byType[e.entry_type].push(e);
-  }
-  for (const type of LORE_TYPES) {
-    if (byType[type]) byType[type].sort((a, b) => a.title.localeCompare(b.title));
-  }
-
-  function openEdit() {
-    setEditBody(storyline?.body ?? "");
-    setSaveError(null);
+  const open = () => {
+    setDraft(storyline?.body ?? "");
+    setDraftVoice(voice);
+    save.reset();
     setEditing(true);
-  }
+  };
 
-  async function handleSave(e) {
-    e.preventDefault();
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const updated = await updateStoryline(campaignId, {
-        body: editBody,
-      });
-      setStoryline(updated);
-      setEditing(false);
-    } catch (err) {
-      setSaveError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const doAction = useCallback(async (fn, successMsg) => {
-    setActionBusy(true);
-    setActionMsg(null);
-    try {
-      await fn();
-      setActionMsg({ type: "ok", text: successMsg });
-    } catch (err) {
-      setActionMsg({ type: "err", text: err.message });
-    } finally {
-      setActionBusy(false);
-    }
-  }, []);
-
-  // ── Loading / error ────────────────────────────────────────────────────────
-
-  if (loading) {
+  if (story.status === "idle" || story.busy) {
     return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center">
-        <p className="text-gray-500">Loading storyline…</p>
-      </div>
+      <Section title={THE_STORY} first>
+        <Busy>Loading the story…</Busy>
+      </Section>
     );
   }
 
-  if (error) {
+  if (story.failed) {
     return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center">
-        <p className="text-red-400">{error}</p>
-      </div>
+      <Section title={THE_STORY} first>
+        <Banner
+          kind="warn"
+          title="The storyline could not be loaded"
+          actions={
+            <Button size="sm" onClick={story.retry}>
+              Try again
+            </Button>
+          }
+        >
+          Nothing in it has been lost.
+        </Banner>
+      </Section>
     );
   }
 
-  // ── Render ─────────────────────────────────────────────────────────────────
+  if (editing) {
+    return (
+      <Section title={THE_STORY} first>
+        <Form onSubmit={() => save.run()}>
+          <Field
+            label="Voice"
+            className="qb-story__voice"
+            list={voiceList}
+            value={draftVoice}
+            onChange={(e) => setDraftVoice(e.target.value)}
+            hint="Or: a neutral chronicle, an in-world historian, a bard, a news report."
+          />
+          {/* The five offered (CA-072). Each option is its own text rather
+              than a `value` with an empty body: in a datalist the text *is*
+              the suggestion, and one of the two is what a reader is read. */}
+          <datalist id={voiceList}>
+            {VOICES.map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </datalist>
+          <Textarea
+            label={THE_STORY}
+            className="qb-story__edit"
+            rows={10}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          {save.failed && (
+            <Banner kind="warn" title="The story was not saved">
+              Something went wrong on our side. What you wrote is still here — save again.
+            </Banner>
+          )}
+          <FormActions>
+            <Button type="submit" variant="primary" busy={save.busy}>
+              {save.busy ? "Saving…" : save.failed ? "Save again" : "Save"}
+            </Button>
+            <Button variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </FormActions>
+        </Form>
+      </Section>
+    );
+  }
+
+  if (!body) {
+    /* Three wordings, and which one depends on who is reading and on whether
+       there is anything to write from (WK-022, WK-023, WK-024). */
+    const ready = gm && summarised > 0;
+    const one = summarised === 1;
+    return (
+      <Section title={THE_STORY} first>
+        <p className="muted qb-story__none">
+          {!gm
+            ? "No story yet. It starts after the first session has been played and summarised."
+            : ready
+              ? `No story yet. ${count(summarised)} ${one ? "session has" : "sessions have"} been summarised, so it can be written from ${one ? "it" : "them"} now.`
+              : "No story yet. It is written from summarised sessions, and none has been played and summarised yet."}
+        </p>
+        {ready && (
+          <div className="row-wrap">
+            <Button variant="primary" busy={write.busy} onClick={() => write.run("all")}>
+              Write it from the recaps
+            </Button>
+          </div>
+        )}
+        {writing && (
+          <Busy>It is being written from the recaps… it appears here when it is done.</Busy>
+        )}
+        {write.failed && (
+          <Banner
+            kind="warn"
+            title="The story could not be written"
+            actions={
+              <Button size="sm" onClick={write.retry}>
+                Try again
+              </Button>
+            }
+          >
+            Nothing has changed.
+          </Banner>
+        )}
+      </Section>
+    );
+  }
+
+  const nextChapter = chapters(body).filter((p) => p.heading).length + 1;
 
   return (
-    <div className="flex flex-1 flex-col bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <Section
+      title={THE_STORY}
+      first
+      head={
+        gm ? (
+          <span className="row-wrap">
+            {/* `disabled` rather than the kit's `why`, which is the one case
+                `Button` allows it in: the reason is on the page already, under
+                the head, where WK-014 puts it — "the reason is on the page,
+                not in a tooltip". Said in the head instead, it is a sentence
+                between three buttons. */}
+            <Button
+              size="sm"
+              busy={write.busy || Boolean(writing)}
+              disabled={nothingNew}
+              aria-describedby={nothingNew ? reasonId : undefined}
+              onClick={() => write.run("append")}
+            >
+              Add a chapter
+            </Button>
+            <Button size="sm" variant="ghost" onClick={open}>
+              Edit
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
+              Rewrite it all…
+            </Button>
+          </span>
+        ) : undefined
+      }
+    >
+      {nothingNew && !writing && (
+        <p className="form__hint qb-story__reason" id={reasonId}>
+          Nothing new to add: every played session is in the story already.
+        </p>
+      )}
+      {writing === "append" && (
+        <Busy>
+          {`Writing Chapter ${nextChapter} from ${newest?.title || "the last session"}… it appears here when it is done.`}
+        </Busy>
+      )}
+      {writing === "all" && (
+        <Busy>It is being written again from every recap… it appears here when it is done.</Busy>
+      )}
+      {write.failed && (
+        <Banner
+          kind="warn"
+          title={`Chapter ${nextChapter} could not be written`}
+          actions={
+            <Button size="sm" onClick={write.retry}>
+              Try again
+            </Button>
+          }
+        >
+          The story is as it was.
+        </Banner>
+      )}
 
-      {/* Header */}
-      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-sm flex-wrap">
-          <Link
-            to={`/campaigns/${campaignId}`}
-            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-          >
-            {campaign?.name ?? "Campaign"}
-          </Link>
-          <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">{WIKI}</span>
-        </div>
-      </header>
+      <Prose body={body} />
 
-      <div className="flex flex-1">
+      <p className="faint qb-story__foot">
+        {lastSession?.title
+          ? `Written from the recaps · last updated after ${lastSession.title}`
+          : "Written from the recaps"}
+      </p>
 
-        {/* Left sidebar */}
-        <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">{WIKI}</p>
+      <Modal
+        open={asking}
+        onClose={() => setAsking(false)}
+        tier="confirm"
+        title="Rewrite the whole story?"
+        consequence="It is written again from every recap, and your edits to it are replaced."
+        confirmLabel="Rewrite it"
+        onConfirm={() => {
+          setAsking(false);
+          write.run("all");
+        }}
+      />
+    </Section>
+  );
+}
 
-          {/* The wiki front page — where we already are. */}
-          <div className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 mb-1 cursor-default">
-            <span>{WIKI_HOME}</span>
-          </div>
+/* ── The timeline ─────────────────────────────────────────────────────────── */
 
-          {/* GM wiki actions */}
-          {isGm && (
-            <>
-              <Link
-                to={`/campaigns/${campaignId}/wiki/new`}
-                className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
-              >
-                <span>New article</span>
-                <span className="text-xs text-gray-500">+</span>
-              </Link>
-              <Link
-                to={`/campaigns/${campaignId}/wiki/proposals`}
-                className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
-              >
-                <span>{SUGGESTED_WIKI_UPDATES}</span>
-                {proposalCount > 0 && (
-                  <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
-                    {proposalCount}
-                  </span>
-                )}
-              </Link>
-            </>
-          )}
+const KINDS = [
+  ["", "Everything"],
+  ["session", "Sessions"],
+  ["milestone", "Milestones"],
+  ["wiki", "From the wiki"],
+];
 
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
-          {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
-            <SidebarSection
-              key={t}
-              type={t}
-              entries={byType[t]}
-              campaignId={campaignId}
-              isOpen={openSections.has(t)}
-              onToggle={() => toggleSection(t)}
+const KIND_WORD = { session: "Session", milestone: "Milestone", wiki: "From the wiki" };
+/* The drawing's own three (lane2c, `timelinePart`): a milestone wears its
+   mark when it has one, and the kind's glyph when it has not. */
+const KIND_ICON = { session: "sessions", wiki: "wiki", milestone: "xp" };
+
+/** What a row says under its title: what it is, when it was, and the line. */
+export function rowSub(entry) {
+  const source = entry.source
+    ? `From ${entry.source.entry_title}’s page, ${entry.source.chapter}`
+    : null;
+  return [KIND_WORD[entry.kind], dayText(entry.at), entry.line, source]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** A milestone's fields, as the form holds them. */
+function fieldsFrom(entry) {
+  return {
+    title: entry?.title ?? "",
+    description: entry?.line ?? "",
+    session_id: entry?.session_id ?? "",
+    date: dateValue(entry?.at),
+    icon: entry?.mark ?? "",
+  };
+}
+
+/** Those fields, as the server takes them. */
+function toBody(fields) {
+  return {
+    title: fields.title.trim(),
+    description: fields.description.trim() || null,
+    session_id: fields.session_id || null,
+    milestone_date: dateInstant(fields.date),
+    icon: fields.icon || null,
+  };
+}
+
+function MilestoneForm({ fields, setFields, sessions, busy, submitLabel, onSubmit, onCancel }) {
+  const markId = useId();
+  const set = (key) => (e) => setFields({ ...fields, [key]: e.target.value });
+
+  return (
+    <Form className="qb-tl__form" onSubmit={onSubmit}>
+      <Field label="Milestone" value={fields.title} onChange={set("title")} />
+      <FormTwo>
+        <Select
+          label="Session"
+          value={fields.session_id}
+          onChange={set("session_id")}
+          options={[
+            { value: "", label: "No session" },
+            ...sessions.map((s) => ({ value: s.session_id, label: s.title || "A session" })),
+          ]}
+        />
+        <Field label="Date" type="date" value={fields.date} onChange={set("date")} />
+      </FormTwo>
+      <div className="form__row">
+        <span className="form__lab" id={markId}>
+          Mark
+        </span>
+        <div className="row-wrap" role="group" aria-labelledby={markId}>
+          {MARKS.map(([name, label]) => (
+            <ChipButton
+              key={name}
+              icon={name}
+              aria-label={label}
+              pressed={fields.icon === name}
+              onClick={() => setFields({ ...fields, icon: fields.icon === name ? "" : name })}
             />
           ))}
-          {allEntries.length < entriesTotal && (
-            <button
-              type="button"
-              onClick={loadMoreEntries}
-              disabled={loadingMoreEntries}
-              className="mt-2 w-full rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition disabled:opacity-50"
-            >
-              {loadingMoreEntries ? "Loading…" : `Load more (${allEntries.length} of ${entriesTotal})`}
-            </button>
-          )}
-          {loadMoreError && (
-            <p className="mt-1 px-2 text-xs text-red-400">{loadMoreError}</p>
-          )}
-        </aside>
-
-        {/* Main content */}
-        <main className="flex-1 min-w-0 px-6 py-8 max-w-4xl mx-auto">
-
-          {/* Title + controls */}
-          <div className="border-b border-gray-200 dark:border-gray-700 pb-4 mb-6 flex items-start justify-between gap-4 flex-wrap">
-            <div>
-              <h1 className="text-2xl font-bold">{WIKI}</h1>
-            </div>
-
-            {isGm && (
-              <div className="flex flex-wrap gap-2 shrink-0">
-                {!editing && (
-                  <>
-                    <Link
-                      to={`/campaigns/${campaignId}/wiki/new`}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                    >
-                      New article
-                    </Link>
-                    {/* The only way into the suggestions queue used to be the
-                        category rail, which is `hidden md:flex` — so on a phone
-                        there was no route to it at all (#375). It lives beside
-                        "New article" now, in the main column, which every
-                        screen size renders. */}
-                    <Link
-                      to={`/campaigns/${campaignId}/wiki/proposals`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700 text-amber-600 dark:text-amber-300 px-3 py-1.5 text-xs hover:bg-amber-50 dark:hover:bg-amber-950/30 transition"
-                    >
-                      {SUGGESTED_WIKI_UPDATES}
-                      {proposalCount > 0 && (
-                        <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] leading-none text-white">
-                          {proposalCount}
-                        </span>
-                      )}
-                    </Link>
-                    <button
-                      onClick={openEdit}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      disabled={actionBusy || !hasGeneratableSessions}
-                      title={!hasGeneratableSessions ? "No completed sessions with summaries yet" : undefined}
-                      onClick={() => doAction(() => appendStorylineChapter(campaignId), "Chapter append queued — refresh in a moment.")}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition"
-                    >
-                      {actionBusy ? "Working…" : "Append chapter"}
-                    </button>
-                    {/* The one destructive action on this page, and the only
-                        one that had no confirm — "Discard draft", "Discard
-                        this suggestion" and "Restore to version" all ask
-                        (#395). Appending a chapter only adds, so it does not. */}
-                    <button
-                      disabled={actionBusy || !hasGeneratableSessions}
-                      title={!hasGeneratableSessions ? "No completed sessions with summaries yet" : undefined}
-                      onClick={() => {
-                        if (!confirm("Regenerate the whole story from scratch? The story as it stands now will be replaced.")) return;
-                        doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.");
-                      }}
-                      className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 disabled:cursor-not-allowed transition"
-                    >
-                      {actionBusy ? "Working…" : "Full regenerate"}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Search lives in the main column, not the rail, so it is reachable
-              at every screen size and there is exactly one of it per page
-              (#396). The article page puts its copy in the rail, which is that
-              page's only navigation surface. */}
-          <WikiSearch campaignId={campaignId} className="mb-6 max-w-md" />
-
-          {/* The suggestions read failed — say so beside the link it belongs
-              to, rather than leaving the badge silently absent (#375). */}
-          {isGm && proposalsError && (
-            <p className="mb-4 text-xs text-amber-600 dark:text-amber-400">{proposalsError}</p>
-          )}
-
-          {/* Action feedback */}
-          {actionMsg && (
-            <div className={`mb-4 rounded-lg px-4 py-2 text-sm ${actionMsg.type === "ok" ? "bg-green-950/30 text-green-400" : "bg-red-950/30 text-red-400"}`}>
-              {actionMsg.text}
-            </div>
-          )}
-
-          {/* Edit form */}
-          {editing && (
-            <form onSubmit={handleSave} className="mb-8 space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs text-gray-500 font-medium">Narrative text</label>
-                <textarea
-                  value={editBody}
-                  onChange={(e) => setEditBody(e.target.value)}
-                  rows={20}
-                  className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
-                  placeholder="The story begins…"
-                />
-              </div>
-              {saveError && <p className="text-xs text-red-400">{saveError}</p>}
-              <div className="flex gap-3 justify-end">
-                <button
-                  type="button"
-                  onClick={() => setEditing(false)}
-                  className="text-sm text-gray-500 hover:text-gray-300 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-1.5 text-sm font-medium transition"
-                >
-                  {saving ? "Saving…" : "Save"}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Storyline body or placeholder */}
-          {!editing && (
-            storyline?.body ? (
-              <div className="prose prose-sm dark:prose-invert max-w-none">
-                {storyline.body.split("\n\n").map((para, i) => {
-                  const trimmed = para.trim();
-                  if (!trimmed) return null;
-                  const isChapter = /^Chapter\s+\d+\s+[—–-]/i.test(trimmed);
-                  return isChapter ? (
-                    <h2 key={i} className="text-lg font-semibold text-gray-900 dark:text-gray-100 mt-8 mb-3 first:mt-0">
-                      {trimmed}
-                    </h2>
-                  ) : (
-                    <p key={i} className="text-base text-gray-800 dark:text-gray-200 leading-loose mb-5 whitespace-pre-wrap">
-                      {trimmed}
-                    </p>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 px-8 py-12 text-center">
-                <p className="text-gray-500 mb-2">No story yet.</p>
-                {isGm ? (
-                  hasGeneratableSessions ? (
-                    <p className="text-sm text-gray-400">
-                      Use <span className="font-medium">Append chapter</span> or <span className="font-medium">Full regenerate</span> above to generate the first chapter,
-                      or complete a session and it will be generated automatically.
-                    </p>
-                  ) : (
-                    <p className="text-sm text-gray-400">
-                      The story is generated from session summaries. Complete a session recording first —
-                      once a summary is available, the story will generate automatically.
-                    </p>
-                  )
-                ) : (
-                  <p className="text-sm text-gray-400">Check back after the first session is completed.</p>
-                )}
-              </div>
-            )
-          )}
-
-          {/* Metadata footer */}
-          {storyline?.generated_at && !editing && (
-            <p className="mt-8 text-xs text-gray-400 dark:text-gray-600">
-              Last updated {new Date(storyline.generated_at).toLocaleString()}
-            </p>
-          )}
-
-        </main>
+        </div>
       </div>
-    </div>
+      <Field
+        label={
+          <>
+            A line about it <span className="faint qb-tl__opt">· optional</span>
+          </>
+        }
+        value={fields.description}
+        onChange={set("description")}
+      />
+      <FormActions>
+        <Button
+          type="submit"
+          variant="primary"
+          busy={busy}
+          why={fields.title.trim() ? undefined : "Give the milestone a name first."}
+        >
+          {busy ? "Saving…" : submitLabel}
+        </Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </FormActions>
+    </Form>
+  );
+}
+
+function TimelinePart({ campaignId, gm, timeline, entries, sessions }) {
+  const [only, setOnly] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [fields, setFields] = useState(() => fieldsFrom(null));
+  const [going, setGoing] = useState(null);
+  /* What was just removed, and everything needed to put it back. D12's
+     lightest tier: it happens, and the way back is beside where it happened. */
+  const [removed, setRemoved] = useState(null);
+
+  const { run: reload } = timeline;
+
+  const add = useAsync(async () => {
+    await createMilestone(campaignId, toBody(fields));
+    await reload();
+    setAdding(false);
+  });
+
+  const edit = useAsync(async (milestoneId) => {
+    await updateMilestone(campaignId, milestoneId, toBody(fields));
+    await reload();
+    setEditingId(null);
+  });
+
+  const remove = useAsync(async (entry) => {
+    setGoing(entry.id);
+    await deleteMilestone(campaignId, entry.id);
+    await reload();
+    setRemoved(entry);
+    setGoing(null);
+  });
+
+  const undo = useAsync(async (entry) => {
+    /* Put back where it was, to the instant: the timeline places a milestone
+       by its own date first, so writing `at` back as the date restores the
+       row's place whether it had a date of its own before or took the
+       session's. */
+    await createMilestone(campaignId, {
+      title: entry.title,
+      description: entry.line || null,
+      session_id: entry.session_id || null,
+      milestone_date: entry.at,
+      icon: entry.mark || null,
+    });
+    await reload();
+    setRemoved(null);
+  });
+
+  const rows = only ? entries.filter((e) => e.kind === only) : entries;
+  const loading = timeline.status === "idle" || timeline.busy;
+
+  const startAdd = () => {
+    setFields(fieldsFrom(null));
+    setEditingId(null);
+    add.reset();
+    setAdding(true);
+  };
+  const startEdit = (entry) => {
+    setFields(fieldsFrom(entry));
+    setAdding(false);
+    edit.reset();
+    setEditingId(entry.id);
+  };
+
+  return (
+    <Section
+      title={THE_TIMELINE}
+      head={
+        gm ? (
+          <Button size="sm" onClick={startAdd}>
+            <Icon name="add" />
+            Add a milestone
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="filters" role="group" aria-label="Show">
+        {KINDS.map(([kind, label]) => (
+          <ChipButton key={kind || "all"} pressed={only === kind} onClick={() => setOnly(kind)}>
+            {label}
+          </ChipButton>
+        ))}
+      </div>
+
+      {adding && (
+        <Card className="qb-tl__add">
+          {add.failed && (
+            <Banner kind="warn" title="The milestone was not added">
+              Something went wrong on our side. What you typed is still here — add it again.
+            </Banner>
+          )}
+          <MilestoneForm
+            fields={fields}
+            setFields={setFields}
+            sessions={sessions}
+            busy={add.busy}
+            submitLabel="Add it"
+            onSubmit={() => add.run()}
+            onCancel={() => setAdding(false)}
+          />
+        </Card>
+      )}
+
+      {loading && <Busy>Loading the timeline…</Busy>}
+
+      {timeline.failed && (
+        <Banner
+          kind="warn"
+          title="The timeline could not be loaded"
+          actions={
+            <Button size="sm" onClick={timeline.retry}>
+              Try again
+            </Button>
+          }
+        >
+          Nothing on it has been lost.
+        </Banner>
+      )}
+
+      {timeline.status === "done" && entries.length === 0 && (
+        <p className="muted">
+          {gm
+            ? "Nothing on the timeline yet. Sessions arrive here as they are played; milestones are yours to add."
+            : "Nothing on the timeline yet. It fills as sessions are played."}
+        </p>
+      )}
+
+      {timeline.status === "done" && entries.length > 0 && rows.length === 0 && (
+        <p className="muted">Nothing on the timeline of that kind yet.</p>
+      )}
+
+      {rows.length > 0 && (
+        <List>
+          {rows.map((entry) =>
+            entry.id === editingId ? (
+              <li key={entry.id}>
+                <div className="list__main">
+                  {edit.failed && (
+                    <Banner kind="warn" title="The milestone was not saved">
+                      Something went wrong on our side. What you typed is still here — save again.
+                    </Banner>
+                  )}
+                  <MilestoneForm
+                    fields={fields}
+                    setFields={setFields}
+                    sessions={sessions}
+                    busy={edit.busy}
+                    submitLabel="Save"
+                    onSubmit={() => edit.run(entry.id)}
+                    onCancel={() => setEditingId(null)}
+                  />
+                </div>
+              </li>
+            ) : (
+              <ListRow
+                key={entry.id}
+                leading={<Icon name={entry.mark || KIND_ICON[entry.kind]} />}
+                title={entry.title || "Untitled"}
+                sub={rowSub(entry)}
+                end={
+                  entry.editable ? (
+                    <span className="hist__acts">
+                      <Button size="sm" variant="ghost" onClick={() => startEdit(entry)}>
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        busy={remove.busy && going === entry.id}
+                        onClick={() => remove.run(entry)}
+                      >
+                        Remove
+                      </Button>
+                    </span>
+                  ) : undefined
+                }
+              />
+            ),
+          )}
+        </List>
+      )}
+
+      {remove.failed && (
+        <Banner
+          kind="warn"
+          title="The milestone was not removed"
+          actions={
+            <Button size="sm" onClick={remove.retry}>
+              Try again
+            </Button>
+          }
+        >
+          It is still on the timeline.
+        </Banner>
+      )}
+
+      {removed && (
+        <Banner
+          kind="quiet"
+          className="qb-tl__undo"
+          title={`Removed “${removed.title}”`}
+          actions={
+            <Button size="sm" busy={undo.busy} onClick={() => undo.run(removed)}>
+              Undo
+            </Button>
+          }
+        >
+          {undo.failed ? "It could not be put back. Try again." : null}
+        </Banner>
+      )}
+    </Section>
   );
 }

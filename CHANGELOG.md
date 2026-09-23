@@ -12,6 +12,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The campaign's three reading surfaces** (#729, lane 3; CAMP-5, CAMP-6,
+  CAMP-7, D14, D47): Highlights, Storyline and Analytics, rebuilt in the new frame.
+  **Storyline is D47's reduction made real** — it was four things (a generated story,
+  milestones on a rail, a journal of everyone's notes, and a Wiki tab), and it is two:
+  the story, and the timeline. The journal has gone; each session keeps its own notes
+  (D30). The wiki pieces stay with the wiki, so the page that used to be both is split
+  in two: `WikiFront.jsx` keeps the wiki's landing at the unchanged `/campaigns/:id/wiki`
+  until lane 8 rebuilds it, and Storyline has an address of its own
+  (`/campaigns/:id/storyline`) and an entry in the Contents. The timeline is sessions,
+  milestones and the wiki's own events on one line each, filterable in the browser over
+  one read (`GET /campaigns/{id}/timeline`), with a milestone's Edit and Remove drawn
+  only where the server's `editable` says they would work (D36) — so a generated NPC
+  reappearance and every wiki line are read-only without the page deciding that for
+  itself. Removing one is D12's lightest tier: it happens, and an Undo sits where it
+  happened. The story keeps the distinction it is most likely to lose: a **missing**
+  story is "No story yet" in one of three wordings, and any other failure is an error
+  that says so with a way to try again. **Analytics** follows D14 — a player reads the
+  campaign-wide numbers and their own line, and the whole table and the public share
+  link are the GM's — and every rate prints the percentage *and* the fraction it came
+  from, so the colour band is never the only thing saying it (IS-295). **Highlights**
+  groups the lines under the session they were said in, with that session's own date
+  rather than the day the quote was kept, and builds the speaker filter's choices from
+  the unfiltered answer so they never shrink as it filters. No page invents a session
+  number (#760): where the drawing reads "S13" or "after Session 13", the build reads
+  the session's title. Two things the drawing shows are **not** built, for want of a
+  server that reports them: Analytics' "3 h 38 m a session, on average" (there is no
+  average session length in `GET /campaigns/{id}/analytics`), and the Highlights count
+  on the Contents entry.
 - **[frontend] Setting up a new server** (#728, lane 2; PUB-8, `IS-251`–`IS-258`, D70):
   a self-hoster who has just brought Quest Board up now has somewhere to be taken.
   `/setup` walks the seven screens the drawing draws — you, backups, the key, what

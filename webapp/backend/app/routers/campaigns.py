@@ -2766,11 +2766,24 @@ async def get_campaign_notes(
 @router.get("/{campaign_id}/analytics", response_model=CampaignAnalyticsResponse)
 async def get_analytics(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_campaign_member),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> CampaignAnalyticsResponse:
-    """Return aggregated analytics for a campaign (any member)."""
+    """Return aggregated analytics for a campaign.
+
+    The campaign-wide figures are every member's; **the table of who turns up
+    is the GM's** (D14). A player gets their own row and nobody else's.
+
+    That filtering is here rather than in the page. CAMP-7 draws a player only
+    their own row, and lane 3 built it that way — but a page that hides a row
+    the server sent is not a rule, it is a decoration, and the whole league
+    table would have been one look at the network tab away. D14's words are
+    that a league table of who turns up is not a player's business; the
+    endpoint has to be what makes that true.
+    """
     data = await analytics_service.get_campaign_analytics(db, campaign_id)
+    if not await campaign_service.viewer_holds_gm_role(db, campaign_id, current_user):
+        data.members = [m for m in data.members if m.user_id == current_user.id]
     return CampaignAnalyticsResponse(
         total_sessions=data.total_sessions,
         proposed_sessions=data.proposed_sessions,
