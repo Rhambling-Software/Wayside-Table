@@ -22,6 +22,7 @@ import {
   ALL_CAMPAIGNS,
   HIGHLIGHTS,
   HOME,
+  MEMBERS,
   NEEDS_YOU,
   NEW_CAMPAIGN,
   NOTIFICATIONS,
@@ -218,9 +219,9 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * A campaign's Contents.
  *
  * Three groups and the way out. What is *not* here is the point: This week,
- * Members & characters, Table rules & safety and Settings (lane 3),
- * Discussions (lane 7), and the wiki's six type groups and Wiki health (lane
- * 8) are all drawn, and none of them has a page yet.
+ * Table rules & safety and Settings (lane 3), Discussions (lane 7), and the
+ * wiki's six type groups and Wiki health (lane 8) are all drawn, and none of
+ * them has a page yet.
  */
 export function campaignContents({ campaign, campaignId, pathname }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
@@ -233,12 +234,16 @@ export function campaignContents({ campaign, campaignId, pathname }) {
         // lane 3 adds This week above this, and the campaign's landing role
         // moves to it.
         { id: "sessions", label: SESSIONS, href: at() },
-        // lane 7 adds Discussions here; lane 3 adds Members & characters,
-        // Table rules & safety and Settings.
+        // lane 7 adds Discussions here; lane 3 adds Table rules & safety and
+        // Settings.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
         { id: "storyline", label: STORYLINE, href: at("/storyline") },
+        // Who is at this table and who they play (CAMP-8). The key is not in
+        // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
+        // uses — so the entry names its own, as the kit's own list does.
+        { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
       ],
     },
@@ -267,8 +272,11 @@ export function campaignContents({ campaign, campaignId, pathname }) {
   return {
     title: campaign?.name ?? "Campaign",
     // Two lines, as the rail draws it: what you are playing, then what you are
-    // to it. The character's name would be a second request for one word, so a
-    // player is just a player until Members & characters is in hand (lane 3).
+    // to it. The drawing's player line names their character ("You play
+    // Ossian"); the frame reads `GET /api/campaigns`, which does not carry
+    // one, so that would be a second request on every screen for one word. A
+    // player is a player here, and Members & characters is where the answer
+    // is (CAMP-8).
     metaLines: [campaign?.game_system, gm ? "You run it" : "You're a player"].filter(Boolean),
     groups: toGroups(defs, pathname),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },

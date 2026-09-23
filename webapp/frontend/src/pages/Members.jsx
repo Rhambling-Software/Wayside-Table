@@ -1,0 +1,1512 @@
+/**
+ * Members & characters — who is at this table, and who they play (CAMP-8, #729).
+ *
+ * #656 took this out of Settings, where only the GM could reach it, and made
+ * it a page every member opens. It is the page you look at to remember who
+ * plays whom, which is why nothing on it is a settings panel.
+ *
+ * It is also where **#653** bites hardest. A person and their character are
+ * two different people with two different sets of pronouns, and this page
+ * prints both — the person on the row, the character beneath it, each with its
+ * own. Nothing here ever infers a pronoun from a name, and the character's are
+ * never borrowed for the person: `MemberResponse.pronouns` is the person's and
+ * `CharacterResponse.pronouns` is the character's, and a member who has said
+ * nothing gets nothing rather than a guess (`IS-230`).
+ *
+ * The rules that shape the controls, rather than the layout:
+ *
+ * - **D57** — the owner may step down as GM and keep the campaign, but only
+ *   while another member is GM. With no other GM the control is *absent*, not
+ *   greyed: it would otherwise sit on the owner's own row, permanently dead,
+ *   on every visit. The server refuses it too (`PUT …/members/{id}/role`), and
+ *   that refusal is surfaced through the page's one failure banner if the two
+ *   ever disagree.
+ * - **#644** — a campaign with no GM is a legitimate state. The last GM may
+ *   leave and the owner may remove the last GM; neither is guarded here, and
+ *   re-adding a guard would be the bug. Only the owner's *own* step-down is
+ *   conditional, because that is the one case where nobody asked for the
+ *   campaign to be left unrun.
+ * - **D56** — who "Add someone" and "Attach to an account" can find is the
+ *   instance's choice, and the line under the box says which is in force,
+ *   because it changes what "no account found" means.
+ * - **D20** — this is a much-visited page, so the roster carries no paragraph
+ *   explaining roles and no pointer at Settings. The character *editor* is a
+ *   form and keeps its field help, which D20 exempts; so do the one-off flows
+ *   (an unfinished import, leaving, erasing a member's recordings).
+ * - **D12** — the erase is the typed-name tier, because it reaches every
+ *   session this campaign has ever recorded and cannot be undone. Deleting a
+ *   character and leaving the campaign are the stated-consequence tier.
+ *
+ * What the drawing has and this does not, because the server has not got it:
+ *
+ * - **A character's class and level** ("Rogue 6"). `CharacterResponse` is a
+ *   name, pronouns, a wiki link, a sheet URL, notes and the heard-as list;
+ *   there is nowhere for a class to come from, so the line reads pronouns and
+ *   heard-as and stops. Lane 11's sheet is where that fact will live.
+ * - **The Foundry panel** (`IS-272` to `IS-275`): looking an actor up by name,
+ *   its AC/HP/Perception, "Synced 2 hours ago", Refresh. Nothing in the
+ *   backend fetches a Foundry actor — the only Foundry code here imports
+ *   *reference* content — so by D36 the target is not drawn at all rather than
+ *   drawn dead. `IS-276`, the typed sheet link that is its fallback, is built.
+ * - **The counts inside the erase confirmation** ("named in four approved
+ *   summaries", "all 11 recorded sessions"). Neither is on the wire, and an
+ *   invented number in a confirmation is worse than none.
+ */
+
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import {
+  Banner,
+  Banners,
+  Busy,
+  Button,
+  Chip,
+  Doc,
+  Field,
+  Form,
+  FormActions,
+  FormTwo,
+  Icon,
+  InlineError,
+  List,
+  ListRow,
+  Modal,
+  PersonDisc,
+  Section,
+  SectionBoundary,
+  Select,
+  Textarea,
+  Toggle,
+  useAsync,
+  useLeaveGuard,
+} from "../ui/index.js";
+import { useAuth } from "../hooks/useAuth.jsx";
+import { MEMBERS } from "../vocabulary.js";
+import {
+  activateCharacter,
+  addMember,
+  assignUnlinkedMember,
+  cancelOwnershipOffer,
+  createCharacter,
+  deleteCharacter,
+  eraseMemberRecordings,
+  fetchCampaign,
+  fetchLoreEntries,
+  fetchMembers,
+  fetchOwnershipOffer,
+  fetchUnlinkedMembers,
+  leaveCampaign,
+  offerOwnership,
+  removeMember,
+  searchNonMembers,
+  setMemberRole,
+  updateCharacter,
+} from "../api/campaigns.js";
+import {
+  approveJoinRequest,
+  createCampaignInvite,
+  declineJoinRequest,
+  listCampaignInvites,
+  listJoinRequests,
+} from "../api/invites.js";
+// The three helpers, not the panel: `InvitePanel` is the old page's Tailwind
+// component and CAMP-10 (lane 2b) replaces it, but these are plain functions
+// with tests of their own and one wording between the two pages is the point.
+import { describeExpiry, describeUses, inviteUrl } from "../components/InvitePanel.jsx";
+import "./Members.css";
+
+/* ── Saying it in words ───────────────────────────────────────────────────── */
+
+const WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const say = (n) => WORDS[n - 1] ?? String(n);
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * The lead: what this table is, counted rather than explained (D20).
+ *
+ * The drawing's second sentence — "a person's pronouns and their character's
+ * are separate facts, and this page keeps them apart" — explains the page to
+ * itself on the surface a player opens most often, which is exactly what D20
+ * rules out. The page demonstrates it instead; the lead is only the count.
+ */
+export function leadFor({ total, playing, past, alone }) {
+  if (alone) {
+    return "Just you so far. Invite the people you play with, or add someone who already has an account.";
+  }
+  const parts = [`${cap(say(total))} ${total === 1 ? "person" : "people"}`];
+  if (playing > 0) parts.push(`${say(playing)} of them playing a character`);
+  else parts.push("none of them playing a character yet");
+  if (past > 0) {
+    parts.push(
+      `and ${say(past)} character${past === 1 ? "" : "s"} ${past === 1 ? "who is" : "who are"} no longer played`,
+    );
+  }
+  return `${parts.join(", ")}.`;
+}
+
+const MINUTE = 60_000;
+
+/**
+ * "2 hours ago", "yesterday" — how long a request has been waiting.
+ *
+ * Not `whenText`: D17 is about a *session's* time, which is an instant in a
+ * zone and needs its abbreviation. How long something has been sitting there
+ * has no zone in it, and the reader is asking "is this stale?", not "when".
+ * `now` is a parameter so a test can fix it rather than race the clock.
+ */
+export function agoText(iso, now = Date.now()) {
+  if (!iso) return null;
+  const ms = now - new Date(iso).getTime();
+  if (ms < MINUTE) return "just now";
+  const minutes = Math.floor(ms / MINUTE);
+  if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days} days ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** "23 September" — when an ownership offer runs out. */
+function dateText(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+}
+
+/**
+ * What a search result is to you, under their name (D56, #764).
+ *
+ * The field is `is_archived`, not "current": a member row is hard-deleted, so
+ * "are they still in it" was always true and said nothing. What the sentence
+ * turns on is whether the campaign you share is finished.
+ */
+export function relationship(shared) {
+  if (!shared) return "Not in any of your campaigns";
+  const kind = shared.is_one_shot ? ", a one-shot" : "";
+  if (shared.is_archived) return `Played with you in “${shared.name}”${kind}`;
+  return `Plays in “${shared.name}”, with you${kind}`;
+}
+
+/** The scope line under an empty search box (D56, `IS-382`). */
+export function scopeLine(scope) {
+  return scope === "played_with"
+    ? "Finds people you have played with in another campaign. Anyone else joins with a link."
+    : "Finds anyone with an account on this server.";
+}
+
+const initialOf = (name) => (name ?? "?").trim().charAt(0).toUpperCase() || "?";
+
+/* ── The invite link, as this page needs it ───────────────────────────────── */
+
+/**
+ * The newest live link, ready to copy — the one thing a GM who pressed
+ * "Invite players" came for (CA-026, CA-031, CA-012). Every other link, and
+ * the joining rules, are Settings → Invites, which lane 2b builds; until it
+ * exists there is no door to it here, because a door that leads nowhere is
+ * worse than none (build plan §2).
+ *
+ * `compact` is the same thing inside the "nobody found" branch of the search
+ * (CA-225): the link, and nothing else to read.
+ */
+function InviteLink({ campaignId, approval, compact = false }) {
+  const [invites, setInvites] = useState(null);
+  const [copied, setCopied] = useState(false);
+
+  const load = useAsync(async () => {
+    const rows = await listCampaignInvites(campaignId);
+    setInvites(rows ?? []);
+  });
+  const make = useAsync(async () => {
+    const invite = await createCampaignInvite(campaignId, {
+      expires_in_days: 7,
+      max_uses: null,
+      label: null,
+    });
+    setInvites((prev) => [invite, ...(prev ?? [])]);
+  });
+  const copy = useAsync(async (url) => {
+    await navigator.clipboard.writeText(url);
+    setCopied(true);
+  });
+
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run, campaignId]);
+
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+
+  if (invites === null) {
+    return load.failed ? (
+      <InlineError onRetry={load.retry}>The invite links could not be read.</InlineError>
+    ) : (
+      <Busy>Fetching the invite links…</Busy>
+    );
+  }
+
+  const newest = invites.filter((i) => i.is_live)[0];
+  const url = newest ? inviteUrl(newest.code) : null;
+
+  const link = url ? (
+    <div className="invp__link">
+      <span className="invp__url" data-testid="invite-link">
+        {url}
+      </span>
+      {copied ? (
+        <span className="qb-mem__copied" role="status">
+          <Icon name="good" />
+          Copied
+        </span>
+      ) : (
+        <Button variant="primary" size="sm" busy={copy.busy} onClick={() => copy.run(url)}>
+          Copy
+        </Button>
+      )}
+    </div>
+  ) : (
+    <Button size="sm" busy={make.busy} onClick={() => make.run()}>
+      {make.busy ? "Making it…" : "Create an invite link"}
+    </Button>
+  );
+
+  if (compact) {
+    return (
+      <>
+        {link}
+        {copy.failed && <InlineError>Select the link above and copy it yourself.</InlineError>}
+        {make.failed && <InlineError onRetry={make.retry}>The link was not made.</InlineError>}
+      </>
+    );
+  }
+
+  return (
+    <div className="invp">
+      <div className="spread qb-mem__invhead">
+        <b>
+          <Icon name="invite" /> The newest invite link
+        </b>
+        {newest && (
+          <span className="faint qb-mem__invmeta">
+            {[newest.label && `“${newest.label}”`, describeUses(newest), describeExpiry(newest.expires_at)]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        )}
+      </div>
+      {link}
+      <p className="form__hint qb-mem__flat">
+        {approval
+          ? "Anyone with it can ask to join. You approve each person before they see anything."
+          : "Anyone with it joins straight away."}
+      </p>
+      {copy.failed && <InlineError>Select the link above and copy it yourself.</InlineError>}
+      {make.failed && <InlineError onRetry={make.retry}>The link was not made.</InlineError>}
+      {url && (
+        <div className="row-wrap">
+          <Button size="sm" busy={make.busy} onClick={() => make.run()}>
+            {make.busy ? "Making it…" : "Make a new link"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Finding somebody who already has an account ──────────────────────────── */
+
+/**
+ * The name search, in its four states (CA-033): what the scope line says,
+ * Looking, the results with what each person is to you, and nobody found —
+ * which offers the link instead, because the one thing this search can never
+ * find is a player who has no account yet (CA-225).
+ *
+ * The same component attaches an imported member to an account (CA-050),
+ * against the same endpoint and therefore the same instance rule (D56).
+ */
+function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty, invite }) {
+  const [q, setQ] = useState("");
+  const search = useAsync(async (text) => searchNonMembers(campaignId, text));
+  const { run, reset } = search;
+
+  const typed = q.trim();
+  const results = search.status === "done" && Array.isArray(search.result) ? search.result : [];
+  const nothing = search.status === "done" && typed && results.length === 0;
+
+  return (
+    <div className="invp">
+      <Field
+        label={label}
+        type="search"
+        value={q}
+        hint={hint}
+        autoComplete="off"
+        onChange={(e) => {
+          const text = e.target.value;
+          setQ(text);
+          if (text.trim()) run(text.trim());
+          else reset();
+        }}
+      />
+      {search.busy && <p className="faint qb-mem__flat">Looking…</p>}
+      {search.failed && (
+        <InlineError onRetry={search.retry}>The search did not answer.</InlineError>
+      )}
+      {results.length > 0 && (
+        <List>
+          {results.map((r) => (
+            <ListRow
+              key={r.user_id}
+              leading={<PersonDisc initial={initialOf(r.display_name)} />}
+              title={r.display_name}
+              sub={relationship(r.shared_campaign)}
+              end={
+                <Button
+                  size="sm"
+                  busy={busyFor === r.user_id}
+                  onClick={() => onPick(r.user_id, r.display_name)}
+                >
+                  {addLabel}
+                </Button>
+              }
+            />
+          ))}
+        </List>
+      )}
+      {nothing && (
+        <>
+          <p className="muted qb-mem__flat">{empty(typed)}</p>
+          {invite}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ── A character ──────────────────────────────────────────────────────────── */
+
+const emptyCharacter = { name: "", pronouns: "", heard_as: "", sheet_url: "", sheet_notes: "", lore_entry_id: "" };
+
+const fieldsFrom = (c) => ({
+  name: c.name ?? "",
+  pronouns: c.pronouns ?? "",
+  heard_as: (c.heard_as ?? []).join(", "),
+  sheet_url: c.sheet_url ?? "",
+  sheet_notes: c.sheet_notes ?? "",
+  lore_entry_id: c.lore_entry_id ?? "",
+});
+
+/**
+ * One character's line (CA-037, CA-038).
+ *
+ * The name is a link to its wiki page when there is one to link to, and plain
+ * text otherwise — a resolvable entry, not merely a stored id, because a link
+ * to a page that has been deleted is a dead end with a character's name on it.
+ */
+function CharacterLine({ character, several, canEdit, onEdit, onPlay, playing }) {
+  const past = character.is_active === false;
+  const aka = character.heard_as?.length ? `also heard as ${character.heard_as.join(", ")}` : null;
+  const meta = [character.pronouns, aka].filter(Boolean).join(" · ");
+
+  return (
+    <div className={`char${past ? " char--off" : ""}`}>
+      {character.wikiHref ? (
+        <a className="char__name char__name--link" href={character.wikiHref}>
+          {character.name}
+        </a>
+      ) : (
+        <span className="char__name">{character.name}</span>
+      )}
+      {past ? <Chip>Past character</Chip> : several ? <Chip kind="on">Playing now</Chip> : null}
+      {meta && <span className="char__meta">{meta}</span>}
+      {/* IS-276: a typed sheet link, which in a Foundry campaign would give
+          way to the actor — see the head of this file for why it does not. */}
+      {character.sheet_url && !past && (
+        <a
+          className="char__sheet"
+          href={character.sheet_url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Sheet ↗
+        </a>
+      )}
+      {canEdit && (
+        <span className="char__acts">
+          {past && (
+            <Button size="sm" variant="ghost" busy={playing} onClick={onPlay}>
+              {playing ? "Switching…" : "Play this one"}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={onEdit}>
+            Edit
+          </Button>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The form under the character it edits (CA-043 to CA-046).
+ *
+ * A player sets their own sheet link and notes; a GM editing somebody else's
+ * character gets the wiki-page choice instead and is told whose the rest is,
+ * because the server discards a sheet URL sent by anyone but its owner and a
+ * field that is quietly thrown away is worse than a field that is not there.
+ */
+function CharacterForm({ fields, setFields, entries, own, whose, existing, save, onCancel, onDelete }) {
+  const idFor = (k) => `ch-${k}`;
+  const first = (fields.name || "this character").split(" ")[0];
+
+  const pickEntry = (entryId) => {
+    const entry = entries.find((e) => e.id === entryId);
+    setFields((prev) => ({
+      ...prev,
+      lore_entry_id: entryId,
+      ...(entry ? { name: entry.title ?? prev.name, pronouns: entry.pronouns ?? prev.pronouns } : {}),
+    }));
+  };
+
+  return (
+    <div className="mem__form">
+      <Form onSubmit={save.run}>
+        <FormTwo>
+          <Field
+            id={idFor("name")}
+            label="Character’s name"
+            value={fields.name}
+            required
+            onChange={(e) => setFields((p) => ({ ...p, name: e.target.value }))}
+          />
+          <Field
+            id={idFor("pron")}
+            label="The character’s pronouns"
+            value={fields.pronouns}
+            onChange={(e) => setFields((p) => ({ ...p, pronouns: e.target.value }))}
+          />
+        </FormTwo>
+        <Field
+          id={idFor("aka")}
+          label="Also heard as"
+          value={fields.heard_as}
+          hint={`Other names people use for ${first} at the table, separated by commas. The transcript counts them as ${first}, rather than as somebody new.`}
+          onChange={(e) => setFields((p) => ({ ...p, heard_as: e.target.value }))}
+        />
+        {own ? (
+          <>
+            <Field
+              id={idFor("sheet")}
+              label="Character sheet"
+              type="url"
+              value={fields.sheet_url}
+              hint="A link, optional. Everyone at the table can follow it from this page."
+              onChange={(e) => setFields((p) => ({ ...p, sheet_url: e.target.value }))}
+            />
+            <Textarea
+              id={idFor("notes")}
+              label="Notes"
+              rows={2}
+              value={fields.sheet_notes}
+              hint="Optional, and yours."
+              onChange={(e) => setFields((p) => ({ ...p, sheet_notes: e.target.value }))}
+            />
+          </>
+        ) : (
+          existing && (
+            <>
+              <Select
+                id={idFor("wiki")}
+                label="Wiki page"
+                value={fields.lore_entry_id}
+                hint="Picking a page fills in the name and pronouns from it."
+                onChange={(e) => pickEntry(e.target.value)}
+              >
+                <option value="">Match or create one from the name</option>
+                {entries.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.title} — player character
+                  </option>
+                ))}
+              </Select>
+              <p className="form__hint qb-mem__flat">
+                The sheet link and notes are {whose}’s to set.
+              </p>
+            </>
+          )
+        )}
+        {save.failed && <InlineError>{save.error?.message ?? "It did not save."}</InlineError>}
+        <FormActions>
+          <Button type="submit" variant="primary" busy={save.busy}>
+            {save.busy ? "Saving…" : "Save"}
+          </Button>
+          <Button variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          {existing && (
+            <span className="qb-mem__end">
+              <Button variant="danger" onClick={onDelete}>
+                Delete character
+              </Button>
+            </span>
+          )}
+        </FormActions>
+      </Form>
+    </div>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function Members() {
+  const { id: campaignId } = useParams();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [data, setData] = useState(null);
+  const [panel, setPanel] = useState(null); // "invite" | "add" | null
+  const [editing, setEditing] = useState(null); // { userId, characterId }
+  const [fields, setFields] = useState(emptyCharacter);
+  const [opened, setOpened] = useState(emptyCharacter);
+  const [transfer, setTransfer] = useState(false);
+  const [recipient, setRecipient] = useState("");
+  const [asking, setAsking] = useState(null); // a modal: what is being asked
+  const [regenerate, setRegenerate] = useState(true);
+  const [failure, setFailure] = useState(null);
+  const [queued, setQueued] = useState(null);
+  const [rowBusy, setRowBusy] = useState(null); // { userId, what }
+
+  const load = useAsync(async () => {
+    const [campaign, members] = await Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId)]);
+    const mine = (members ?? []).find((m) => m.user_id === user?.id);
+    const manage = mine?.role === "gm" || Boolean(campaign?.is_owner);
+    const [offer, requests, stubs, entries] = await Promise.all([
+      manage ? fetchOwnershipOffer(campaignId).catch(() => null) : null,
+      manage ? listJoinRequests(campaignId).catch(() => []) : [],
+      mine?.role === "gm" ? fetchUnlinkedMembers(campaignId).catch(() => []) : [],
+      fetchLoreEntries(campaignId, { entryType: "player_character" }).catch(() => []),
+    ]);
+    setData({
+      campaign,
+      members: members ?? [],
+      offer: offer ?? null,
+      requests: requests ?? [],
+      stubs: stubs ?? [],
+      entries: entries ?? [],
+    });
+  });
+
+  /* Read on the campaign in the address, not once on mount: the route keeps
+     this component alive when the id under it changes. */
+  const { run } = load;
+  useEffect(() => {
+    run();
+  }, [run, campaignId]);
+
+  const patch = (change) => setData((prev) => (prev ? { ...prev, ...change } : prev));
+  const patchMembers = (fn) => setData((prev) => (prev ? { ...prev, members: fn(prev.members) } : prev));
+
+  const campaign = data?.campaign ?? null;
+  const members = data?.members ?? [];
+  const entries = data?.entries ?? [];
+  const mine = members.find((m) => m.user_id === user?.id) ?? null;
+  const isGm = mine?.role === "gm";
+  const isOwner = Boolean(campaign?.is_owner);
+  const ownerId = campaign?.owner?.id ?? null;
+  const canManage = isGm || isOwner;
+  const scope = campaign?.member_search_scope ?? "anyone";
+  // A handful of player-character entries, rebuilt per render rather than
+  // memoised: `entries` is a fresh array every time `data` is null, so a
+  // useMemo over it would recompute anyway and only look as though it did not.
+  const entryById = Object.fromEntries(entries.map((e) => [e.id, e]));
+
+  // D57: another member is GM, so the owner has somebody to leave the table
+  // to. Without one the control is not drawn at all.
+  const anotherGm = members.some((m) => m.role === "gm" && m.user_id !== user?.id);
+
+  const dirty = Boolean(editing) && JSON.stringify(fields) !== JSON.stringify(opened);
+  useLeaveGuard(dirty);
+
+  /* ── What each control does ─────────────────────────────────────────────── */
+
+  const fail = (said, e) => setFailure({ said, detail: e?.message ?? null });
+
+  const act = async (userId, what, fn, said) => {
+    setFailure(null);
+    setRowBusy({ userId, what });
+    try {
+      return await fn();
+    } catch (e) {
+      fail(said, e);
+      return undefined;
+    } finally {
+      setRowBusy(null);
+    }
+  };
+
+  const busyOn = (userId, what) => rowBusy?.userId === userId && rowBusy?.what === what;
+
+  const changeRole = (member, role) =>
+    act(
+      member.user_id,
+      "role",
+      async () => {
+        const updated = await setMemberRole(campaignId, member.user_id, role);
+        patchMembers((list) =>
+          list.map((m) => (m.user_id === member.user_id ? { ...m, ...(updated ?? { role }) } : m)),
+        );
+      },
+      role === "gm"
+        ? `${member.display_name} was not made GM`
+        : `${member.display_name} is still GM`,
+    );
+
+  const remove = (member) =>
+    act(
+      member.user_id,
+      "remove",
+      async () => {
+        await removeMember(campaignId, member.user_id);
+        patchMembers((list) => list.filter((m) => m.user_id !== member.user_id));
+      },
+      `${member.display_name} was not removed`,
+    );
+
+  const answer = (request, approve) =>
+    act(
+      request.id,
+      "request",
+      async () => {
+        if (approve) {
+          await approveJoinRequest(campaignId, request.id);
+          // Re-read rather than inventing the row: it carries a role and a
+          // character list the request has not got.
+          patch({ members: await fetchMembers(campaignId) });
+        } else {
+          await declineJoinRequest(campaignId, request.id);
+        }
+        setData((prev) =>
+          prev ? { ...prev, requests: prev.requests.filter((r) => r.id !== request.id) } : prev,
+        );
+      },
+      approve
+        ? `${request.display_name} was not approved`
+        : `${request.display_name} was not declined`,
+    );
+
+  const add = (userId, displayName) =>
+    act(
+      userId,
+      "add",
+      async () => {
+        const member = await addMember(campaignId, userId);
+        patchMembers((list) => [...list, member]);
+        setPanel(null);
+      },
+      `${displayName} was not added`,
+    );
+
+  const attach = (stub, userId, displayName) =>
+    act(
+      userId,
+      "attach",
+      async () => {
+        const member = await assignUnlinkedMember(campaignId, stub.id, userId);
+        setData((prev) =>
+          prev
+            ? { ...prev, members: [...prev.members, member], stubs: prev.stubs.filter((s) => s.id !== stub.id) }
+            : prev,
+        );
+        setAsking(null);
+      },
+      `${stub.display_name} was not attached to ${displayName}`,
+    );
+
+  const startEdit = (member, character) => {
+    const next = character ? fieldsFrom(character) : emptyCharacter;
+    setFields(next);
+    setOpened(next);
+    save.reset();
+    setEditing({ userId: member.user_id, characterId: character?.id ?? null });
+  };
+
+  const save = useAsync(async () => {
+    const { userId, characterId } = editing;
+    const forSomebodyElse = isGm && userId !== user?.id;
+    const payload = {
+      name: fields.name.trim(),
+      pronouns: fields.pronouns.trim() || null,
+      // Always a list (#579): an empty box is `[]`, which is how the list is
+      // cleared; null would read as "not changing this".
+      heard_as: fields.heard_as.split(",").map((a) => a.trim()).filter(Boolean),
+    };
+    if (!forSomebodyElse) {
+      payload.sheet_url = fields.sheet_url.trim() || null;
+      payload.sheet_notes = fields.sheet_notes.trim() || null;
+    }
+    if (characterId) {
+      if (forSomebodyElse) payload.lore_entry_id = fields.lore_entry_id || null;
+      const saved = await updateCharacter(campaignId, userId, characterId, payload);
+      patchMembers((list) =>
+        list.map((m) =>
+          m.user_id === userId
+            ? { ...m, characters: (m.characters ?? []).map((c) => (c.id === saved.id ? saved : c)) }
+            : m,
+        ),
+      );
+    } else {
+      const saved = await createCharacter(campaignId, userId, payload);
+      patchMembers((list) =>
+        list.map((m) => {
+          if (m.user_id !== userId) return m;
+          const existing = m.characters ?? [];
+          return {
+            ...m,
+            characters: saved.is_active
+              ? [...existing.map((c) => ({ ...c, is_active: false })), saved]
+              : [...existing, saved],
+          };
+        }),
+      );
+    }
+    setEditing(null);
+  });
+
+  const drop = useAsync(async (member, character) => {
+    await deleteCharacter(campaignId, member.user_id, character.id);
+    patchMembers((list) =>
+      list.map((m) => {
+        if (m.user_id !== member.user_id) return m;
+        const left = (m.characters ?? []).filter((c) => c.id !== character.id);
+        // The backend promotes the lowest `position` when the active one goes.
+        if (character.is_active && left.length > 0) {
+          const next = left.reduce((min, c) => (c.position < min.position ? c : min));
+          return { ...m, characters: left.map((c) => ({ ...c, is_active: c.id === next.id })) };
+        }
+        return { ...m, characters: left };
+      }),
+    );
+    setEditing(null);
+    setAsking(null);
+  });
+
+  const play = (member, character) =>
+    act(
+      character.id,
+      "play",
+      async () => {
+        const active = await activateCharacter(campaignId, member.user_id, character.id);
+        patchMembers((list) =>
+          list.map((m) =>
+            m.user_id === member.user_id
+              ? { ...m, characters: (m.characters ?? []).map((c) => ({ ...c, is_active: c.id === active.id })) }
+              : m,
+          ),
+        );
+      },
+      `${character.name} is not the one being played`,
+    );
+
+  const stepDown = useAsync(async () => {
+    const updated = await setMemberRole(campaignId, user.id, "player");
+    patchMembers((list) =>
+      list.map((m) => (m.user_id === user.id ? { ...m, ...(updated ?? { role: "player" }) } : m)),
+    );
+    setAsking(null);
+  });
+
+  const offer = useAsync(async () => {
+    const created = await offerOwnership(campaignId, recipient);
+    patch({ offer: created });
+    setTransfer(false);
+    setRecipient("");
+  });
+
+  const cancelOffer = useAsync(async () => {
+    await cancelOwnershipOffer(campaignId);
+    patch({ offer: null });
+  });
+
+  const erase = useAsync(async (member) => {
+    await eraseMemberRecordings(campaignId, member.user_id, { regenerate_summaries: regenerate });
+    setAsking(null);
+    setQueued(member.display_name);
+  });
+
+  const leave = useAsync(async () => {
+    await leaveCampaign(campaignId);
+    navigate("/dashboard");
+  });
+
+  /* ── Drawing it ─────────────────────────────────────────────────────────── */
+
+  const askErase = (member) => {
+    // CA-004: the banner stays until the next erase is opened, not on a timer
+    // — it is still there if the GM looks away and comes back.
+    setQueued(null);
+    setRegenerate(true);
+    erase.reset();
+    setAsking({ kind: "erase", member });
+  };
+
+  const characterLines = (member) => {
+    const list = [...(member.characters ?? [])].sort((a, b) => a.position - b.position);
+    return list.map((c) => ({
+      ...c,
+      wikiHref:
+        c.lore_entry_id && entryById[c.lore_entry_id]
+          ? `/campaigns/${campaignId}/wiki/${c.lore_entry_id}`
+          : null,
+    }));
+  };
+
+  const memberRow = (member, index) => {
+    const you = member.user_id === user?.id;
+    const gm = member.role === "gm";
+    const owns = member.user_id === ownerId;
+    const canEdit = isGm || you;
+    const chars = characterLines(member);
+    const editingHere = editing?.userId === member.user_id;
+
+    const acts = [];
+    if (canManage && !you) {
+      if (isOwner) {
+        acts.push(
+          <Button
+            key="role"
+            size="sm"
+            variant="ghost"
+            busy={busyOn(member.user_id, "role")}
+            onClick={() => changeRole(member, gm ? "player" : "gm")}
+          >
+            {busyOn(member.user_id, "role")
+              ? gm
+                ? "Removing GM…"
+                : "Making GM…"
+              : gm
+                ? "Remove GM"
+                : "Make GM"}
+          </Button>,
+        );
+      }
+      // Erasing is the GM's, as the server has it — an owner who is only a
+      // player cannot reach the recordings either.
+      if (isGm) {
+        acts.push(
+          <Button key="erase" size="sm" variant="ghost" onClick={() => askErase(member)}>
+            Erase recordings
+          </Button>,
+        );
+      }
+      // #644: nobody removes the owner; a GM who is not the owner removes
+      // players only, because removing a GM also takes their role away and
+      // roles are the owner's. The last GM is *not* protected — see the head.
+      if (!owns && (isOwner || !gm)) {
+        acts.push(
+          <Button
+            key="remove"
+            size="sm"
+            variant="ghost"
+            busy={busyOn(member.user_id, "remove")}
+            onClick={() => setAsking({ kind: "remove", member })}
+          >
+            Remove
+          </Button>,
+        );
+      }
+    }
+    if (you && isOwner) {
+      // D57. Absent, not greyed, when nobody else is GM.
+      if (gm && anotherGm) {
+        acts.push(
+          <Button key="step" size="sm" variant="ghost" onClick={() => setAsking({ kind: "step" })}>
+            Step down as GM
+          </Button>,
+        );
+      }
+      if (!data?.offer && !transfer) {
+        const alone = members.length < 2;
+        acts.push(
+          <Button
+            key="hand"
+            size="sm"
+            variant="ghost"
+            why={alone ? "Add another member first" : undefined}
+            onClick={() => setTransfer(true)}
+          >
+            Hand over ownership…
+          </Button>,
+        );
+      }
+    }
+
+    return (
+      <div className="mem" key={member.user_id}>
+        <div className="mem__top">
+          <div className="mem__who">
+            <PersonDisc initial={initialOf(member.display_name)} gm={gm} pc={(index % 6) + 1} />
+            <div>
+              <div className="mem__name">
+                <span className="qb-mem__person">{member.display_name}</span>
+                {you && <span className="faint qb-mem__you">(you)</span>}
+                {/* IS-230: the person's own, never the character's. */}
+                {member.pronouns && <span className="mem__pron">{member.pronouns}</span>}
+                {gm ? <Chip icon="gm">GM</Chip> : <Chip>Player</Chip>}
+                {owns && <Chip icon="owner">Owner</Chip>}
+              </div>
+            </div>
+          </div>
+          {acts.length > 0 && <div className="mem__acts">{acts}</div>}
+        </div>
+
+        <div className="chars">
+          {chars.length === 0 && !editingHere && (
+            <div className="char">
+              <span className="char__meta">
+                {gm ? "Runs the table. No character." : "No character yet."}
+              </span>
+            </div>
+          )}
+          {chars.map((c) => (
+            <div key={c.id}>
+              <CharacterLine
+                character={c}
+                several={chars.length > 1}
+                canEdit={canEdit && editing?.characterId !== c.id}
+                playing={busyOn(c.id, "play")}
+                onPlay={() => play(member, c)}
+                onEdit={() => startEdit(member, c)}
+              />
+              {editing?.userId === member.user_id && editing?.characterId === c.id && (
+                <CharacterForm
+                  fields={fields}
+                  setFields={setFields}
+                  entries={entries}
+                  own={you}
+                  whose={member.display_name}
+                  existing
+                  save={save}
+                  onCancel={() => setEditing(null)}
+                  onDelete={() => setAsking({ kind: "drop", member, character: c })}
+                />
+              )}
+            </div>
+          ))}
+          {editingHere && editing.characterId === null && (
+            <CharacterForm
+              fields={fields}
+              setFields={setFields}
+              entries={entries}
+              own={you}
+              whose={member.display_name}
+              existing={false}
+              save={save}
+              onCancel={() => setEditing(null)}
+            />
+          )}
+          {canEdit && !editingHere && (
+            <div>
+              <Button variant="ghost" size="sm" className="qb-mem__flush" onClick={() => startEdit(member, null)}>
+                + Add a character
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {transfer && you && isOwner && (
+          <div className="mem__form">
+            <Form onSubmit={offer.run}>
+              <Select
+                label="Offer the campaign to"
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+              >
+                <option value="">Choose someone at this table</option>
+                {members
+                  .filter((m) => m.user_id !== ownerId)
+                  .map((m) => (
+                    <option key={m.user_id} value={m.user_id}>
+                      {m.display_name}
+                    </option>
+                  ))}
+              </Select>
+              <p className="form__hint qb-mem__flat">
+                Owning it means archiving, deleting and handing it on, and choosing who is GM. It
+                does not change who runs the table: you stay GM unless the new owner changes that.
+                They have a week to accept, and nothing changes until they do.
+              </p>
+              {offer.failed && (
+                <InlineError>{offer.error?.message ?? "The offer was not made."}</InlineError>
+              )}
+              <FormActions>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  busy={offer.busy}
+                  why={!recipient ? "Choose someone first" : undefined}
+                >
+                  {offer.busy ? "Offering…" : "Offer ownership"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setTransfer(false);
+                    setRecipient("");
+                  }}
+                >
+                  Cancel
+                </Button>
+              </FormActions>
+            </Form>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const total = members.length;
+  const playing = members.filter((m) => (m.characters ?? []).some((c) => c.is_active !== false)).length;
+  const past = members.reduce(
+    (n, m) => n + (m.characters ?? []).filter((c) => c.is_active === false).length,
+    0,
+  );
+
+  const banners = [];
+  if (queued) {
+    banners.push({
+      id: "queued",
+      kind: "quiet",
+      title: "Erasure queued",
+      desc: `${queued}’s voice is being removed from every recorded session. It carries on if you leave this page.`,
+    });
+  }
+  if (failure) {
+    banners.push({
+      id: "failure",
+      kind: "warn",
+      title: failure.said,
+      desc: failure.detail ?? "Nothing has changed, so it is safe to try again.",
+      actions: (
+        <Button size="sm" variant="ghost" onClick={() => setFailure(null)}>
+          Dismiss
+        </Button>
+      ),
+    });
+  }
+  if (isOwner && data?.offer) {
+    banners.push({
+      id: "offer",
+      kind: "gm",
+      icon: "owner",
+      title: `You have offered this campaign to ${data.offer.to_user?.display_name ?? "another member"}`,
+      desc: `Waiting for them to accept. The offer expires on ${dateText(data.offer.expires_at)}.`,
+      actions: (
+        <Button size="sm" busy={cancelOffer.busy} onClick={() => cancelOffer.run()}>
+          Cancel offer
+        </Button>
+      ),
+    });
+  }
+
+  const asked = asking?.kind;
+
+  return (
+    <Doc className="qb qb-mem" label={MEMBERS}>
+      {/* The head is written out rather than handed to `Doc`'s `title`/`lead`
+          props, because the drawing puts the two controls on the heading's own
+          line and `Doc`'s meta row sits under the lead. Same classes, so the
+          kit still owns how it looks. */}
+      <div className="spread qb-mem__top">
+        <h1>{MEMBERS}</h1>
+        {canManage && data && (
+          <div className="row-wrap">
+            <Button
+              size="sm"
+              aria-pressed={panel === "add"}
+              aria-label={panel === "add" ? "Close adding someone" : undefined}
+              onClick={() => setPanel(panel === "add" ? null : "add")}
+            >
+              {panel === "add" ? (
+                "Close"
+              ) : (
+                <>
+                  <Icon name="add" /> Add someone
+                </>
+              )}
+            </Button>
+            <Button
+              size="sm"
+              variant={panel === "invite" ? "default" : "primary"}
+              aria-pressed={panel === "invite"}
+              onClick={() => setPanel(panel === "invite" ? null : "invite")}
+            >
+              {panel === "invite" ? (
+                "Hide invite"
+              ) : (
+                <>
+                  <Icon name="invite" /> Invite players
+                </>
+              )}
+            </Button>
+          </div>
+        )}
+      </div>
+      {data && (
+        <p className="doc__lead">
+          {leadFor({ total, playing, past, alone: total === 1 && Boolean(mine) })}
+        </p>
+      )}
+
+      {(load.status === "idle" || load.busy) && <Busy>Reading who is at this table…</Busy>}
+
+      {load.failed && (
+        <Banner
+          kind="warn"
+          title="The table could not be read"
+          actions={
+            <Button size="sm" onClick={load.retry}>
+              Try again
+            </Button>
+          }
+        >
+          Try again in a moment.
+        </Banner>
+      )}
+
+      {banners.length > 0 && <Banners items={banners} className="qb-mem__banners" />}
+
+      {data && (
+        <>
+          {panel === "invite" && (
+            <SectionBoundary name="The invite link">
+              <InviteLink campaignId={campaignId} approval={campaign?.join_requires_approval} />
+            </SectionBoundary>
+          )}
+
+          {panel === "add" && (
+            <SectionBoundary name="Add someone">
+              <FindSomeone
+                campaignId={campaignId}
+                label="Add someone who already has an account"
+                hint={scopeLine(scope)}
+                addLabel="Add"
+                busyFor={rowBusy?.what === "add" ? rowBusy.userId : null}
+                onPick={add}
+                empty={(q) =>
+                  `No account found for “${q}”. Send the link instead — an account can be made when it is opened.`
+                }
+                invite={<InviteLink campaignId={campaignId} compact />}
+              />
+            </SectionBoundary>
+          )}
+
+          {canManage && data.requests.length > 0 && (
+            <SectionBoundary name="Waiting for you to approve">
+              <Section
+                first
+                title={
+                  <>
+                    <Icon name="needs-you" /> Waiting for you to approve{" "}
+                    <span className="faint qb-mem__n">· {data.requests.length}</span>
+                  </>
+                }
+              >
+                <List>
+                  {data.requests.map((r) => (
+                    <ListRow
+                      key={r.id}
+                      leading={<PersonDisc initial={initialOf(r.display_name)} />}
+                      title={r.display_name}
+                      sub={[
+                        r.invite_label ? `Used the link labelled “${r.invite_label}”` : "Used an invite link",
+                        agoText(r.requested_at),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      end={
+                        <span className="row-wrap">
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            busy={busyOn(r.id, "request")}
+                            onClick={() => answer(r, true)}
+                          >
+                            {busyOn(r.id, "request") ? "Approving…" : "Approve"}
+                          </Button>
+                          <Button size="sm" disabled={busyOn(r.id, "request")} onClick={() => answer(r, false)}>
+                            Decline
+                          </Button>
+                        </span>
+                      }
+                    />
+                  ))}
+                </List>
+                <p className="faint qb-mem__note">
+                  They are not members until you say so, and they cannot see anything in the
+                  campaign meanwhile.
+                </p>
+              </Section>
+            </SectionBoundary>
+          )}
+
+          <SectionBoundary name="At this table">
+            <Section
+              first={!(canManage && data.requests.length > 0)}
+              title={
+                <>
+                  <Icon name="members" /> At this table{" "}
+                  <span className="faint qb-mem__n">· {total}</span>
+                </>
+              }
+            >
+              <div className="mlist">{members.map(memberRow)}</div>
+            </Section>
+          </SectionBoundary>
+
+          {isGm && data.stubs.length > 0 && (
+            <SectionBoundary name="Imported, with nobody attached">
+              <Section
+                title={
+                  <>
+                    <Icon name="warning" /> Imported, with nobody attached{" "}
+                    <span className="faint qb-mem__n">· {data.stubs.length}</span>
+                  </>
+                }
+              >
+                {/* An unfinished import is a one-off flow, which D20 exempts. */}
+                <p className="muted qb-mem__wide">
+                  This came in with the campaign file. It is a character and a name, with no account
+                  behind it — attach it to someone and it becomes an ordinary member, keeping the
+                  wiki pages the file said were theirs.
+                </p>
+                <div className="mlist">
+                  {data.stubs.map((stub) => (
+                    <div className="mem" key={stub.id}>
+                      <div className="mem__top">
+                        <div className="mem__who">
+                          <PersonDisc initial={initialOf(stub.display_name)} off />
+                          <div>
+                            <div className="mem__name">
+                              <span className="qb-mem__person">{stub.display_name}</span>
+                              {stub.role === "gm" ? <Chip icon="gm">GM</Chip> : <Chip>Player</Chip>}
+                            </div>
+                          </div>
+                        </div>
+                        {asking?.kind !== "attach" || asking.stub.id !== stub.id ? (
+                          <div className="mem__acts">
+                            <Button size="sm" onClick={() => setAsking({ kind: "attach", stub })}>
+                              Attach to an account
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="chars">
+                        {stub.character_name && (
+                          <div className="char">
+                            {stub.character_lore_entry_id ? (
+                              <a
+                                className="char__name char__name--link"
+                                href={`/campaigns/${campaignId}/wiki/${stub.character_lore_entry_id}`}
+                              >
+                                {stub.character_name}
+                              </a>
+                            ) : (
+                              <span className="char__name">{stub.character_name}</span>
+                            )}
+                            {stub.character_pronouns && (
+                              <span className="char__meta">{stub.character_pronouns}</span>
+                            )}
+                          </div>
+                        )}
+                        {stub.owner_assignments?.length > 0 && (
+                          <div className="row-wrap">
+                            {stub.owner_assignments.map((a) => (
+                              <Chip key={`${a.lore_entry_id}-${a.owner_role}`} icon="owner">
+                                {cap(a.owner_role)} owner of “{a.lore_entry_title}”
+                              </Chip>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {asking?.kind === "attach" && asking.stub.id === stub.id && (
+                        <div className="mem__form">
+                          <FindSomeone
+                            campaignId={campaignId}
+                            label={`Whose account is ${stub.display_name}?`}
+                            hint={`${scopeLine(scope)} Only people who are not at this table yet.`}
+                            addLabel="Attach"
+                            busyFor={rowBusy?.what === "attach" ? rowBusy.userId : null}
+                            onPick={(userId, name) => attach(stub, userId, name)}
+                            empty={() =>
+                              "Nobody by that name who is not already at this table. They may need an invite first."
+                            }
+                          />
+                          <div className="row-wrap qb-mem__note">
+                            <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </Section>
+            </SectionBoundary>
+          )}
+
+          {/* #644: anyone but the owner may leave, the last GM included. The
+              owner hands the campaign over first. */}
+          {mine && !isOwner && (
+            <SectionBoundary name="Leaving">
+              <Section
+                title={
+                  <>
+                    <Icon name="leave" /> Leaving
+                  </>
+                }
+              >
+                <p className="muted qb-mem__wide">
+                  You can leave this campaign at any time. You would need a new invite to come back,
+                  and what you have written stays.
+                </p>
+                {leave.failed && (
+                  <InlineError onRetry={leave.retry}>
+                    {leave.error?.message ?? "You are still in this campaign."}
+                  </InlineError>
+                )}
+                <Button size="sm" onClick={() => setAsking({ kind: "leave" })}>
+                  Leave the campaign
+                </Button>
+              </Section>
+            </SectionBoundary>
+          )}
+        </>
+      )}
+
+      {/* ── What the page stops for ──────────────────────────────────────────
+          Each is mounted only while it is being asked, rather than kept in the
+          document with `open` false: four of the five are *about* somebody,
+          and a dialog holding a half-written title for nobody is a sentence
+          waiting to be read out by mistake. */}
+
+      {asked === "step" && (
+      <Modal
+        open
+        onClose={() => setAsking(null)}
+        title="Step down as GM?"
+        actions={
+          <>
+            <Button onClick={() => setAsking(null)}>Stay GM</Button>
+            <Button variant="primary" busy={stepDown.busy} onClick={() => stepDown.run()}>
+              Step down
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {members
+            .filter((m) => m.role === "gm" && m.user_id !== user?.id)
+            .map((m) => m.display_name)
+            .join(" and ") || "The other GM"}{" "}
+          stays GM and runs the table. You stay the owner, and can make yourself GM again whenever
+          you like.
+        </p>
+        {stepDown.failed && (
+          <InlineError>{stepDown.error?.message ?? "You are still GM."}</InlineError>
+        )}
+      </Modal>
+      )}
+
+      {asked === "remove" && (
+      <Modal
+        open
+        onClose={() => setAsking(null)}
+        tier="confirm"
+        title={`Remove ${asking.member.display_name}?`}
+        consequence="They lose access to this campaign at once, and would need a new invite to come back. What they have written stays."
+        confirmLabel="Remove them"
+        confirmVariant="danger"
+        onConfirm={async () => {
+          const member = asking.member;
+          setAsking(null);
+          await remove(member);
+        }}
+      />
+      )}
+
+      {asked === "drop" && (
+      <Modal
+        open
+        onClose={() => setAsking(null)}
+        tier="confirm"
+        title={`Delete ${asking.character.name}?`}
+        consequence={`${asking.character.name} comes off ${asking.member.display_name}’s list, and the wiki page is no longer linked to them. The page itself stays, and so does every transcript that names ${asking.character.name}.`}
+        confirmLabel={drop.busy ? "Deleting…" : "Delete the character"}
+        confirmVariant="danger"
+        busy={drop.busy}
+        onConfirm={() => drop.run(asking.member, asking.character)}
+      >
+        {drop.failed && (
+          <InlineError>{drop.error?.message ?? "The character was not deleted."}</InlineError>
+        )}
+      </Modal>
+      )}
+
+      {asked === "leave" && (
+      <Modal
+        open
+        onClose={() => setAsking(null)}
+        tier="confirm"
+        title={`Leave “${campaign?.name ?? "this campaign"}”?`}
+        consequence="You would need a new invite to come back. What you have written stays."
+        confirmLabel="Leave the campaign"
+        confirmVariant="danger"
+        busy={leave.busy}
+        onConfirm={() => leave.run()}
+      />
+      )}
+
+      {/* CA-203 to CA-206. The typed-name tier (D12): it reaches every session
+          this campaign has recorded and it cannot be undone. */}
+      {asked === "erase" && (
+      <Modal
+        open
+        onClose={() => setAsking(null)}
+        tier="typed"
+        typedName={asking.member.display_name}
+        title={`Erase ${asking.member.display_name}’s recordings`}
+        confirmLabel={erase.busy ? "Erasing…" : "Erase the recordings"}
+        confirmVariant="danger"
+        busy={erase.busy}
+        onConfirm={() => erase.run(asking.member)}
+      >
+        <p>
+          This removes {asking.member.display_name}’s voice from every recording this campaign
+          holds, redacts their lines from every transcript, and deletes any quote attributed to
+          them.{" "}
+          <b className="modal__danger">
+            It cannot be undone, and it runs across every session this campaign has recorded.
+          </b>
+        </p>
+        <Toggle
+          label="Rewrite the summaries afterwards"
+          hint="Any summary that names them is written again. That will change wording you have already read and approved."
+          checked={regenerate}
+          disabled={erase.busy}
+          onChange={setRegenerate}
+        />
+        {erase.failed && (
+          <InlineError>
+            {erase.error?.message ?? "The erasure did not start. Nothing has been changed — try again."}
+          </InlineError>
+        )}
+      </Modal>
+      )}
+    </Doc>
+  );
+}

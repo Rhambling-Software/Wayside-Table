@@ -61,6 +61,7 @@ vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
+vi.mock("../pages/Members.jsx", () => page("Members page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
 vi.mock("../pages/SessionTable.jsx", () => page("Table page"));
 vi.mock("../pages/Profile.jsx", () => page("Profile page"));
@@ -197,6 +198,11 @@ describe("inside a campaign", () => {
     expect(within(toc).getByRole("link", { name: "Highlights" })).toHaveAttribute(
       "href",
       "/campaigns/c1/highlights",
+    );
+    // CAMP-8, built: every member has a door to who is at this table.
+    expect(within(toc).getByRole("link", { name: "Members & characters" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/members",
     );
     expect(within(toc).getByRole("link", { name: "Front page & search" })).toHaveAttribute(
       "href",

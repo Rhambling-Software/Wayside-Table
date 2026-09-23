@@ -73,6 +73,9 @@ const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
 const WikiFront = lazy(() => import("./pages/WikiFront.jsx"));
 // Storyline: the story and the timeline (D47, CAMP-6, lane 3).
 const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
+// Members & characters (CAMP-8, lane 3). #656 took it out of Settings, where
+// only the GM could reach it; it is a page every member opens.
+const Members = lazy(() => import("./pages/Members.jsx"));
 const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
 const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
@@ -257,6 +260,9 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
       <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
       <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
+      {/* Every member reads it; the GM's and the owner's controls are inline
+          on the rows they affect (CAMP-8, #656). */}
+      <Route path="/campaigns/:id/members" element={<Members />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
           Storyline, at an address of their own, and the wiki keeps its
           landing page until lane 8 rebuilds it. `/wiki` is unchanged — it is
