@@ -74,6 +74,12 @@
   margin-left: var(--sp-1);
   vertical-align: middle;
 }
+/* Which rule put a row on the list (IS-368). Faint and beside the title,
+   because it is context for the row and not part of its name. */
+.slist__rule {
+  font-weight: 400;
+  font-size: var(--step-0);
+}
 .slist__line {
   display: block;
   font: var(--step-0) / 1.5 var(--serif);

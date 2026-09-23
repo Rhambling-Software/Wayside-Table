@@ -49,6 +49,11 @@ vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry<
 vi.mock("./pages/WikiFront.jsx", () => ({ default: () => <div>Wiki Front</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/Members.jsx", () => ({ default: () => <div>Members and characters</div> }));
+// One page at two addresses (CAMP-3). The `editing` prop is what tells them
+// apart, so the stub prints it rather than being two stubs.
+vi.mock("./pages/SessionForm.jsx", () => ({
+  default: ({ editing }) => <div>Session form {editing ? "editing" : "new"}</div>,
+}));
 vi.mock("./pages/PublicAnalytics.jsx", () => ({ default: () => <div>Public Analytics</div> }));
 // Lane 2's own four: the three footer doors, and the address that does not
 // exist. What each of them *says* is their own test's business; this file is
@@ -102,6 +107,21 @@ describe("App routes", () => {
     renderAt("/campaigns/campaign-1/members");
 
     expect(await screen.findByText("Members and characters")).toBeInTheDocument();
+  });
+
+  // CAMP-3 is a page and not a dialog (`CA-123`), which is what makes Cancel
+  // the way back. "new" has to outrank the dynamic sibling beside it, the same
+  // way `/campaigns/new` does.
+  it("routes /sessions/new to the session form, not to a session called new", async () => {
+    renderAt("/campaigns/campaign-1/sessions/new");
+
+    expect(await screen.findByText("Session form new")).toBeInTheDocument();
+  });
+
+  it("routes /sessions/:id/edit to the same form, editing one (SE-011)", async () => {
+    renderAt("/sessions/session-1/edit");
+
+    expect(await screen.findByText("Session form editing")).toBeInTheDocument();
   });
 
   it("routes article edit URLs to wiki article edit mode", async () => {
