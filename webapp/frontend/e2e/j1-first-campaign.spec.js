@@ -4,13 +4,13 @@
 // Kept green by lanes 2 (setup, sign in), 1 (Home), 3 (create, time zone,
 // invite, Discord) and 9 (Admin's part); see the build plan's table.
 //
-// **As far as Home carries it.** Lane 1 (#727) built the two surfaces at the
-// front of this journey — the empty Home a first-time GM lands on, and New
-// campaign — and lane 2 (#728) built the three before those: the front door,
-// sign in, and setting the server up (PUB-8). All five are written here and
-// assert for real. Everything from the time zone onwards is lane 3's and is
-// still the list of steps below, so the lane that owns them fills in a list
-// rather than inventing one.
+// **The whole of it.** Lane 1 (#727) built the two surfaces at the front of
+// this journey — the empty Home a first-time GM lands on, and New campaign —
+// and lane 2 (#728) built the three before those: the front door, sign in, and
+// setting the server up (PUB-8). Lane 3 (#729) built everything from the time
+// zone onwards — Settings' General, Invites and Discord, the session form, the
+// invitation a player opens, and This week — and the third test below walks
+// them. All of it asserts for real.
 //
 // **What the setup steps below cannot walk, and why.** The journey's true
 // first moment is a server nobody has set up: Home sends an administrator
@@ -35,14 +35,80 @@
 //     so "a person with no campaigns" is single-use. Wren (`newcomer`) is
 //     therefore only *looked* at — they stay campaign-less for lane 3's "a
 //     person arrives on an invite" step, which is the other thing nobody has
-//     signed in as yet is for.
+//     signed in as yet is for. **And that step gives it back:** Wren joins
+//     Dana's new campaign by its invite and then leaves it again, through
+//     Members' own Leave, because the next project's first test needs them
+//     in nothing. A run that fails between the two takes Wren out through the
+//     same endpoint on its way down, so one red test does not become three.
 //   - Creating is done as Dana, under a name unique to the run, which is the
 //     harness's rule for anything that mutates (see README, "The seed").
 
-import { test, expect, campaign, people } from "./fixtures.js";
+import {
+  test,
+  expect,
+  campaign,
+  people,
+  signOut,
+  FAKEBOT_ORIGIN,
+  OIDC_ORIGIN,
+} from "./fixtures.js";
 
 /** A name no other run and no other project can collide with. */
 const unique = () => `The Tidewater ${Date.now().toString(36)} Accord`;
+
+/* ── The two clocks (D17) ───────────────────────────────────────────────────
+ *
+ * The table plays on Tokyo's clock and Dana reads from Chicago's. Chosen so
+ * that the two can never agree about the day of the session: a ten o'clock
+ * morning in Tokyo is one in the morning UTC, which is the evening *before* in
+ * Chicago whether Chicago is on summer time or not. So the reconciling line is
+ * owed on every run, whatever the date.
+ *
+ * The reader's zone is Playwright's `timezoneId` — `TZ=` never reaches a
+ * headless browser — and it is set only on the test that needs it, so no other
+ * journey's dates move. The table's zone is the campaign's, and is set the way
+ * a GM sets it: in Settings.
+ */
+const TABLE_ZONE = "Asia/Tokyo";
+const READER_ZONE = "America/Chicago";
+/** The hour the table meets, on its own clock. See above for why a morning. */
+const TABLE_HOUR = 10;
+
+/** The table's calendar day `days` from now, as a date input takes it. */
+function tableDay(days) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: TABLE_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(Date.now() + days * 86_400_000));
+}
+
+/**
+ * Fill one of the session form's time pickers (`ui/DateTime`): a day, then
+ * the hour, the minute and AM/PM, each its own native control — so the same
+ * calls work on a phone and from the keyboard.
+ */
+async function pickTime(page, name, day) {
+  const picker = page.getByRole("group", { name, exact: true });
+  await picker.getByLabel("Day").fill(day);
+  await picker.getByRole("combobox", { name: "Hour" }).selectOption(String(TABLE_HOUR % 12 || 12));
+  await picker.getByRole("combobox", { name: "Minute" }).selectOption("00");
+  await picker.getByRole("combobox", { name: "AM or PM" }).selectOption(TABLE_HOUR < 12 ? "AM" : "PM");
+}
+
+/**
+ * A stored reminder offset as General's form draws it: the largest whole
+ * unit. The form's own rule, restated, because what is checked below is that
+ * the rows on the page *are the campaign's stored minutes* — and that needs the
+ * minutes turned into what a row shows. (The page module is JSX, which the
+ * suite does not import.)
+ */
+function asRow(minutes) {
+  if (minutes % 1440 === 0) return { value: String(minutes / 1440), unit: "days" };
+  if (minutes % 60 === 0) return { value: String(minutes / 60), unit: "hours" };
+  return { value: String(minutes), unit: "minutes" };
+}
 
 test.describe("J1 a GM's first campaign", () => {
   test("a first-time GM is offered the two ways in, and nothing else", async ({
@@ -235,32 +301,529 @@ test.describe("J1 a GM's first campaign", () => {
     await axe();
   });
 
-  test.skip("Dana sets the campaign up and schedules its first session", async () => {
-    // TODO (lane 3 — #729), carrying on from the test above:
-    //
-    //  1. Set the campaign's **time zone**, and check that every time shown
-    //     afterwards is in it — this is the step the brief calls out by name,
-    //     and the one that is silently wrong when it is missed.
-    //  2. Set the reminder offsets. Never assert hardcoded timings: read them
-    //     from the campaign (repo CLAUDE.md).
-    //  3. Invite a player: create an invite link, then, as `newcomer`, open it
-    //     signed out, sign in through the fake issuer, and be admitted to the
-    //     campaign rather than dropped on Home. (Wren is deliberately left
-    //     campaign-less by the first test above so this step has somebody.)
-    //  4. Connect Discord: set the guild and notification channel, press the
-    //     GM's "Send test message" button, and assert against the fake bot's
-    //     log (`botRequests("/test-channel")`) that the bot was actually asked
-    //     — and that the page reports what the bot answered, not what it
-    //     hoped. Then queue a failure on the fake (`POST /__e2e/next-response`)
-    //     and assert the campaign shows the delivery banner (#369).
-    //  5. Schedule the first session, in vote mode, with candidate times.
-    //     Assert the vote notification reached the bot.
-    //  6. `axe()` on: campaign settings, the invite page as the invited player,
-    //     the Discord panel, and the new session.
-    //
-    // Three projects for free, but two of them need thought: on `phone` the
-    // settings flow is one thumb in the dark, and on `keyboard` every step
-    // above has to be reachable by Tab/Enter/Space/arrows — `page.click`
-    // throws there (see fixtures.js), which is the point.
+  // ── Lane 3 (#729): the campaign set up, and its first session ─────────────
+  //
+  // The steps are the ones lane 1 left here as a list, walked in the order a
+  // new campaign's own checklist on This week offers them: the time zone and
+  // the reminders (Settings → General), a link to invite somebody (Settings →
+  // Invites & joining), Discord (Settings → Discord), and the first session
+  // (the session form). Then the invitation from the other side: Wren opens
+  // the link signed out, signs in through its own door and is admitted to the
+  // campaign — and then leaves it again, which is Members' Leave and is also
+  // what hands Wren back campaign-less to the next project (see the header).
+  //
+  // **Step 1 is D17's, not the TODO's.** The list lane 1 wrote said "check
+  // that every time shown afterwards is in [the campaign's zone]". D17 retired
+  // that: a time is shown once, **in the reader's own zone**, always with its
+  // zone marker, and the campaign's zone is what a line reconciles it *to* —
+  // only when the two fall on different days. The campaign's zone is where a
+  // time is *set*: "ten o'clock" typed into the session form means ten on the
+  // table's clock. So the step asserts both halves — a session authored on the
+  // table's clock is stored as that instant, and is read back on the reader's
+  // clock with the reader's marker and the reconciling line — with the two
+  // zones chosen so that neither could pass by coincidence.
+  //
+  // **Why there is a second session.** The first one is a vote, as the brief
+  // has it, and a vote has no time: This week says "No time agreed yet" and
+  // the sessions list says "2 times". The candidate times are only drawn on the
+  // session's own page, which is lane 4's and not yet built to the bar (J6's
+  // note on it), and confirming one is J2's. So D17 is checked on a session the
+  // GM books directly through the same form — "I know the time" — which is
+  // the other half of what that form is for.
+  test.describe("with the table on another clock", () => {
+    test.use({ timezoneId: READER_ZONE });
+
+    test("Dana sets the campaign up and schedules its first session", async ({
+      page,
+      request,
+      signInAs,
+      goVia,
+      botRequests,
+      axe,
+    }) => {
+      // The whole of lane 3 in one breath, with two sign-ins in it that the
+      // limiter may make wait (fixtures.js). The config's minute is for a
+      // page; this is a journey.
+      test.setTimeout(240_000);
+
+      const name = unique();
+      const run = Date.now().toString(36);
+      const thisWeek = /\/campaigns\/[0-9a-f-]{36}$/;
+      /** A row of the new campaign's checklist on This week. */
+      const todo = (label) => page.getByRole("listitem").filter({ hasText: label });
+      /** The campaign as the server holds it, read with Dana's own session. */
+      const stored = async () => {
+        const response = await page.request.get(`/api/campaigns/${campaignId}`);
+        expect(response.ok(), "the campaign should be readable by its GM").toBe(true);
+        return response.json();
+      };
+
+      let campaignId = null;
+      let wrenIsIn = false;
+
+      try {
+        // ── A campaign of her own ────────────────────────────────────────────
+        // Made through New campaign, as the test above does, under a name no
+        // other run can have: everything below mutates it.
+        await signInAs("dana");
+        await page.goto("/campaigns/new");
+        await page.getByRole("textbox", { name: /^Name/ }).fill(name);
+        await page
+          .getByRole("textbox", { name: "Which game?" })
+          .or(page.getByRole("textbox", { name: "Game" }))
+          .fill("Mothership");
+        await page.getByRole("button", { name: "Create the campaign" }).press("Enter");
+        await page.waitForURL(/\/dashboard\b/);
+
+        // Into it by its card on Home. Both of a fresh card's doors open the
+        // campaign's This week, whose checklist is where each step lives.
+        //
+        // Not by its entry in the Contents, which is where it should also be
+        // and is not: the frame reads the campaign list once per app load
+        // (`AppFrame.jsx`, `useCampaigns`), so a campaign made in this tab is
+        // missing from the Contents until a reload. A finding, reported with
+        // the lane-3 PR rather than routed around silently.
+        await page
+          .getByRole("main")
+          .first()
+          .getByRole("article")
+          .filter({ has: page.getByRole("heading", { name: new RegExp(`^${name}`) }) })
+          .getByRole("link", { name: "Schedule the first session" })
+          .press("Enter");
+        await page.waitForURL(thisWeek);
+        campaignId = new URL(page.url()).pathname.split("/")[2];
+
+        // A campaign with nothing scheduled is its checklist: four things,
+        // each a door to the page that does it.
+        await expect(
+          page.getByRole("heading", { level: 1, name: "Nothing scheduled yet" }),
+        ).toBeVisible();
+        await expect(page.getByText("About the campaign")).toBeVisible();
+        await expect(todo(/Set the campaign.s timezone/)).toContainText("still to do");
+        await axe();
+
+        /* ── 1. The table's clock, and the reminders (Settings → General) ── */
+
+        await todo(/Set the campaign.s timezone/)
+          .getByRole("link", { name: "Set timezone" })
+          .press("Enter");
+        await page.waitForURL(/\/settings\/general$/);
+
+        const zone = page.getByRole("combobox", { name: /The campaign.s timezone/ });
+        await expect(zone).toHaveValue("");
+        await expect(page.getByText("No timezone yet.")).toBeVisible();
+
+        // The reminders the campaign already has are the ones on the form —
+        // read from the campaign, never assumed (repo CLAUDE.md).
+        const before = (await stored()).reminder_offsets_minutes ?? [];
+        expect(before.length, "a new campaign has room for another reminder").toBeLessThan(4);
+        const amounts = page.getByRole("spinbutton", { name: /^Reminder \d+ · how long before$/ });
+        await expect(amounts).toHaveCount(before.length);
+
+        // One more, a day further out than the furthest there is, so it cannot
+        // collide with whatever the campaign started with.
+        const added = (Math.floor(Math.max(0, ...before) / 1440) + 1) * 1440;
+        const n = before.length + 1;
+        await page.getByRole("button", { name: /^\+ Add a/ }).press("Enter");
+        await page
+          .getByRole("spinbutton", { name: `Reminder ${n} · how long before` })
+          .fill(asRow(added).value);
+        await page
+          .getByRole("combobox", { name: `Reminder ${n} · unit` })
+          .selectOption(asRow(added).unit);
+
+        // The table's zone, which is not the reader's: the field says so.
+        await zone.selectOption(TABLE_ZONE);
+        await expect(page.getByText(/It is not your timezone, it is the table.s\./)).toBeVisible();
+
+        const general = page.waitForResponse(
+          (r) =>
+            r.request().method() === "PATCH" && r.url().endsWith(`/api/campaigns/${campaignId}`),
+        );
+        await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+        expect((await general).ok()).toBe(true);
+        await expect(page.getByText("Members read this on This week.")).toBeVisible();
+
+        // What the campaign now holds…
+        const saved = await stored();
+        expect(saved.timezone).toBe(TABLE_ZONE);
+        const after = saved.reminder_offsets_minutes;
+        expect(after).toHaveLength(before.length + 1);
+        expect(after).toEqual(expect.arrayContaining([...before, added]));
+
+        // …and the form, opened afresh, draws exactly that: the rows are the
+        // campaign's, not what was typed a moment ago.
+        await page.reload();
+        await expect(zone).toHaveValue(TABLE_ZONE);
+        await expect(amounts).toHaveCount(after.length);
+        for (const [i, minutes] of after.entries()) {
+          await expect(
+            page.getByRole("spinbutton", { name: `Reminder ${i + 1} · how long before` }),
+          ).toHaveValue(asRow(minutes).value);
+          await expect(
+            page.getByRole("combobox", { name: `Reminder ${i + 1} · unit` }),
+          ).toHaveValue(asRow(minutes).unit);
+        }
+        // The game-system registry is the page's last request: until it lands
+        // the field is a disabled "Loading the systems…".
+        await expect(page.getByLabel("Game system")).toBeEnabled();
+        await axe();
+
+        /* ── 2. A link to invite somebody (Settings → Invites & joining) ─── */
+
+        await goVia("This week", thisWeek);
+        await expect(todo(/Set the campaign.s timezone/)).toContainText("Done");
+        await todo("Invite your players")
+          .getByRole("link", { name: "Get the invite link" })
+          .press("Enter");
+        await page.waitForURL(/\/settings\/invites$/);
+        await expect(page.getByText(/No invite links yet/)).toBeVisible();
+
+        const forWren = `For Wren, ${run}`;
+        await page.getByRole("textbox", { name: /What it is for/ }).fill(forWren);
+        await page.getByRole("button", { name: "Make the link" }).press("Enter");
+        const link = page.getByRole("listitem").filter({ hasText: forWren });
+        await expect(link.getByRole("button", { name: `Copy ${forWren}` })).toBeVisible();
+        const inviteUrl = ((await link.getByText(/\/join\//).textContent()) ?? "").trim();
+        expect(inviteUrl).toMatch(/^https?:\/\/[^/]+\/join\/[\w-]+$/);
+        await axe();
+
+        /* ── 3. Discord (Settings → Discord) ─────────────────────────────── */
+
+        await goVia("Discord", /\/settings\/discord$/);
+
+        // Nothing is set, so the page says out loud that nothing is posted
+        // anywhere (IS-395)…
+        await expect(page.getByText("Nothing is posted anywhere")).toBeVisible();
+
+        // …and a test with nothing to test is not a dead button (D36, #367):
+        // it is announced as unavailable, says why, stays in the tab order, and
+        // pressing it asks the bot nothing — which is checked below, when the
+        // first real test is the only one the bot has heard.
+        const send = page.getByRole("button", { name: "Send a test message" });
+        await expect(send).toHaveAttribute("aria-disabled", "true");
+        await expect(send).toHaveAccessibleDescription("There is no channel to send to yet.");
+        const heard = (await botRequests("/test-channel")).length;
+        await send.press("Enter");
+        await expect(send).toBeFocused();
+        await axe();
+
+        // Snowflake-shaped and unique to the run: no such guild exists and
+        // nothing here talks to Discord.
+        const guild = `8${Date.now()}`;
+        const channel = `9000${Date.now()}`;
+        await page.getByRole("textbox", { name: "Server" }).fill(guild);
+        await page.getByRole("textbox", { name: "Channel" }).fill(channel);
+        await expect(page.getByText("Nothing is posted anywhere")).toHaveCount(0);
+        await expect(send).not.toHaveAttribute("aria-disabled", "true");
+
+        await send.press("Enter");
+        await expect(page.getByText("Sent — check the channel you pointed it at.")).toBeVisible();
+        // The bot was actually asked, about these values, with the key — and
+        // it was asked once: the press above, with no channel, asked nothing.
+        const asked = await botRequests("/test-channel");
+        expect(asked).toHaveLength(heard + 1);
+        expect(asked.at(-1)).toMatchObject({
+          authorised: true,
+          body: { guild_id: guild, channel_id: channel, campaign_id: campaignId },
+        });
+
+        const discord = page.waitForResponse(
+          (r) =>
+            r.request().method() === "PATCH" && r.url().endsWith(`/api/campaigns/${campaignId}`),
+        );
+        await page.getByRole("button", { name: "Save", exact: true }).press("Enter");
+        expect((await discord).ok()).toBe(true);
+        await expect(page.getByText("The next reminder this campaign sends goes here.")).toBeVisible();
+
+        // Now the bot says no, in its own words. The page must report what the
+        // bot answered rather than what it hoped — so the sentence is one only
+        // this run could have written.
+        const refusal = `The bot cannot see channel ${channel}: nobody has let it in (${run}).`;
+        const queued = await request.post(`${FAKEBOT_ORIGIN}/__e2e/next-response`, {
+          data: {
+            path: "/test-channel",
+            body: { ok: false, reason: "forbidden", message: refusal },
+          },
+        });
+        expect(queued.ok()).toBe(true);
+        await send.press("Enter");
+        await expect(page.getByRole("alert").filter({ hasText: refusal })).toBeVisible();
+
+        // …and the campaign carries it (#369): the failure is stored, and
+        // This week puts it at the top where the GM will see it.
+        await goVia("This week", thisWeek);
+        await expect(page.getByText("Discord is not receiving notices")).toBeVisible();
+        await expect(page.getByText(refusal)).toBeVisible();
+        await expect(todo("Connect Discord")).toContainText("Done");
+        await expect(page.getByText("About the campaign")).toBeVisible();
+        await axe();
+
+        // A passing test is the cheapest way to clear it, and it must: a
+        // warning that outlives the fault is one a GM learns to ignore. By its
+        // address, because the checklist has let go of Discord now it is done.
+        await page.goto(`/campaigns/${campaignId}/settings/discord`);
+        await page.getByRole("button", { name: "Send a test message" }).press("Enter");
+        await expect(page.getByText("Sent — check the channel you pointed it at.")).toBeVisible();
+        await goVia("This week", thisWeek);
+        await expect(page.getByText("About the campaign")).toBeVisible();
+        await expect(page.getByText("Discord is not receiving notices")).toHaveCount(0);
+
+        /* ── 4. The first session: a vote (the session form) ─────────────── */
+
+        const ideas = page.waitForResponse((r) =>
+          r.url().includes(`/api/campaigns/${campaignId}/session-title-suggestions`),
+        );
+        await todo("Schedule your first session")
+          .getByRole("link", { name: "New session" })
+          .press("Enter");
+        await page.waitForURL(/\/sessions\/new$/);
+        await expect(page.getByRole("heading", { level: 1, name: "A new session" })).toBeVisible();
+
+        // A vote unless the GM says otherwise, and every time on this page is
+        // a wall clock on the *table's* clock — which the row says.
+        const how = page.getByRole("radiogroup", { name: "How the time gets picked" });
+        await expect(how.getByRole("radio", { name: "Let them vote" })).toBeChecked();
+        await expect(page.getByText(/Asia\/Tokyo, the campaign.s own clock/)).toBeVisible();
+
+        const firstTitle = `The Tidewater crossing, ${run}`;
+        await page.getByRole("textbox", { name: "Title", exact: true }).fill(firstTitle);
+        // Relative to now and far enough out to be valid in all three
+        // projects, however long the run.
+        await pickTime(page, "The times they choose between, number 1", tableDay(10));
+        await pickTime(page, "The times they choose between, number 2", tableDay(11));
+        await ideas;
+        await axe();
+
+        await page.getByRole("button", { name: "Create the session" }).press("Enter");
+        await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+        const voteId = new URL(page.url()).pathname.split("/")[2];
+
+        // The table was actually asked (the invisible half): a proposal for
+        // this session, to this campaign's channel, with both times on it. It
+        // is a Celery task, so it is polled for rather than read once; which
+        // of the bot's two paths carried it is the product's business.
+        let proposed = null;
+        await expect
+          .poll(
+            async () => {
+              proposed =
+                (await botRequests()).find(
+                  (r) =>
+                    r.body?.event_type === "session_proposed" && r.body?.session_id === voteId,
+                ) ?? null;
+              return proposed !== null;
+            },
+            { message: "the vote should reach the bot", timeout: 20_000 },
+          )
+          .toBe(true);
+        expect(proposed).toMatchObject({
+          authorised: true,
+          body: {
+            campaign_id: campaignId,
+            guild_id: guild,
+            channel_id: channel,
+            extra: { title: firstTitle },
+          },
+        });
+        expect(proposed.body.extra.slot_ids).toHaveLength(2);
+
+        // The session's own page is lane 4's and is not walked (see J6's note
+        // on it): straight back to This week, which is now the vote.
+        await goVia("This week", thisWeek);
+        await expect(page.getByRole("heading", { level: 1, name: firstTitle })).toBeVisible();
+        await expect(page.getByText("No time agreed yet")).toBeVisible();
+        await expect(page.getByText("The table is voting on 2 times.")).toBeVisible();
+        await expect(page.getByText(/have answered\./)).toBeVisible();
+        await expect(page.getByText("About the campaign")).toBeVisible();
+        await axe();
+
+        /* ── 5. One time, the reader's own (D17) ─────────────────────────── */
+
+        await goVia("Sessions", /\/sessions$/);
+        const voteRow = page.getByRole("listitem").filter({ hasText: firstTitle });
+        await expect(voteRow).toContainText("2 times");
+        await axe();
+
+        await page.getByRole("link", { name: "New session" }).press("Enter");
+        await page.waitForURL(/\/sessions\/new$/);
+        const booked = page.getByRole("radiogroup", { name: "How the time gets picked" });
+        // Arrows, not a click: the modes are one radio group.
+        await booked.getByRole("radio", { checked: true }).press("ArrowRight");
+        await expect(booked.getByRole("radio", { name: "I know the time" })).toBeChecked();
+
+        const fixedTitle = `The Amberwake ferry, ${run}`;
+        const fixedDay = tableDay(14);
+        await page.getByRole("textbox", { name: "Title", exact: true }).fill(fixedTitle);
+        await pickTime(page, "When", fixedDay);
+        await page.getByRole("button", { name: "Create the session" }).press("Enter");
+        await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+        const fixedId = new URL(page.url()).pathname.split("/")[2];
+
+        const answer = page.waitForResponse(
+          (r) => r.url().endsWith(`/api/campaigns/${campaignId}/this-week`) && r.ok(),
+        );
+        await goVia("This week", thisWeek);
+        const { session } = await (await answer).json();
+        // A confirmed session outranks an open vote on This week.
+        expect(session.id).toBe(fixedId);
+        await expect(page.getByRole("heading", { level: 1, name: fixedTitle })).toBeVisible();
+
+        // Half one: the time was *set* on the table's clock. Ten o'clock was
+        // typed in Chicago and means ten in Tokyo — the instant stored is ten
+        // on the table's clock, not on the browser's.
+        const onTable = Object.fromEntries(
+          new Intl.DateTimeFormat("en-CA", {
+            timeZone: TABLE_ZONE,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          })
+            .formatToParts(new Date(session.confirmed_time))
+            .map((part) => [part.type, part.value]),
+        );
+        expect(`${onTable.year}-${onTable.month}-${onTable.day} ${onTable.hour}:${onTable.minute}`).toBe(
+          `${fixedDay} ${String(TABLE_HOUR).padStart(2, "0")}:00`,
+        );
+
+        // Half two: it is *shown* on the reader's clock. Every string here is
+        // asked of the browser, because a zone marker is locale data and not a
+        // constant ("GMT+9" under one CLDR, "JST" under another), so what is
+        // asserted is that there is one and that it is not the table's — never
+        // what it spells.
+        const read = await page.evaluate(
+          ({ iso, reader, table }) => {
+            const at = new Date(iso);
+            const opts = {
+              weekday: "short",
+              day: "numeric",
+              month: "short",
+              hour: "numeric",
+              minute: "2-digit",
+              timeZoneName: "short",
+            };
+            const mark = (timeZone) =>
+              new Intl.DateTimeFormat(undefined, { timeZone, timeZoneName: "short" })
+                .formatToParts(at)
+                .find((part) => part.type === "timeZoneName")?.value ?? "";
+            return {
+              reader: at.toLocaleString(undefined, { ...opts, timeZone: reader }),
+              table: at.toLocaleString(undefined, { ...opts, timeZone: table }),
+              readerMark: mark(reader),
+              tableMark: mark(table),
+              readerDay: at.toLocaleDateString("en-CA", { timeZone: reader }),
+              tableDay: at.toLocaleDateString("en-CA", { timeZone: table }),
+              tableWeekday: at.toLocaleDateString(undefined, { weekday: "long", timeZone: table }),
+            };
+          },
+          { iso: session.confirmed_time, reader: READER_ZONE, table: TABLE_ZONE },
+        );
+        expect(read.readerDay, "the two clocks were chosen to disagree about the day").not.toBe(
+          read.tableDay,
+        );
+        expect(read.readerMark, "the reader's zone has a marker to show").not.toBe("");
+        expect(read.readerMark, "and it is not the table's").not.toBe(read.tableMark);
+        expect(read.reader).toContain(read.readerMark);
+
+        // One time, the reader's, carrying the reader's marker — and the
+        // table's own reading of the same instant is nowhere on the page.
+        const main = page.getByRole("main").first();
+        await expect(main.getByText(read.reader, { exact: true })).toBeVisible();
+        await expect(main).not.toContainText(read.table);
+        // The days differ, so the line that reconciles them is owed — naming
+        // the table's day, and which way the reader's clock is off from it.
+        await expect(
+          main.getByText(
+            new RegExp(`The table calls this ${read.tableWeekday}.s session — you are \\d+ hours behind\\.`),
+          ),
+        ).toBeVisible();
+        await expect(page.getByText(/have answered\./)).toBeVisible();
+        await expect(page.getByText("About the campaign")).toBeVisible();
+        await axe();
+
+        /* ── 6. The invitation, from the other side ──────────────────────── */
+
+        // Signed out — of Quest Board and of the issuer — and opening the
+        // link as a stranger would: it says what they are being asked to join
+        // and who asked, before anybody has an account.
+        await signOut(page);
+        await page.goto(inviteUrl);
+        const invitation = page.getByRole("heading", { level: 1, name });
+        await expect(invitation).toBeVisible();
+        await expect(page.getByText(new RegExp(`invited by ${people.dana.name}`))).toBeVisible();
+        const door = page.getByRole("link", { name: "Sign in to join" });
+        await expect(door).toHaveAttribute("href", /^\/auth\/login\?next=/);
+        await axe();
+
+        // The issuer is told who is at the keyboard — its stand-in for a login
+        // form — and sends them back to the invitation, still signed out of
+        // Quest Board. Then in by the invitation's own door, whose `next`
+        // brings them back here.
+        await page.goto(
+          `${OIDC_ORIGIN}/pick?who=newcomer&next=${encodeURIComponent(inviteUrl)}`,
+        );
+        await expect(invitation).toBeVisible();
+        // The same wait-out-the-limiter as `signInAs` (fixtures.js), because
+        // this is a sign-in too and the suite shares one client IP.
+        for (let attempt = 0; ; attempt += 1) {
+          const login = page.waitForResponse((r) => new URL(r.url()).pathname === "/auth/login");
+          await door.press("Enter");
+          const response = await login;
+          if (response.status() !== 429) break;
+          if (attempt >= 3) throw new Error("Sign-in stayed rate limited after a minute of waiting.");
+          const wait = Number(response.headers()["retry-after"]);
+          await page.waitForTimeout((Number.isFinite(wait) && wait > 0 ? wait : 20) * 1000);
+          await page.goto(inviteUrl);
+        }
+
+        // Back on the invitation, signed in: one button. (A person the server
+        // has never seen is admitted by the sign-in itself and skips it — the
+        // callback redeems the invite — so either is the right way in.)
+        const join = page.getByRole("button", { name: "Join the campaign" });
+        const inside = page.getByRole("heading", { level: 1, name: fixedTitle });
+        await expect(join.or(inside)).toBeVisible();
+        if (await join.isVisible()) await join.press("Enter");
+
+        // Admitted to the campaign, not dropped on Home.
+        await page.waitForURL(new RegExp(`/campaigns/${campaignId}$`));
+        wrenIsIn = true;
+        await expect(inside).toBeVisible();
+        // Counted at the table and asked the question (the tally is the
+        // roster read one way, and there are two of them now).
+        await expect(page.getByRole("group", { name: "Are you in?" })).toBeVisible();
+        await expect(page.getByText(/of 2 have answered\./)).toBeVisible();
+        // The same instant, on the reader's clock, with the same line.
+        await expect(main.getByText(read.reader, { exact: true })).toBeVisible();
+        await expect(main.getByText(/The table calls this/)).toBeVisible();
+        await expect(page.getByText("About the campaign")).toBeVisible();
+        await axe();
+
+        /* ── 7. And out again (Members & characters) ─────────────────────── */
+
+        // See the header: Wren is every project's stranger.
+        await goVia("Members & characters", /\/members$/);
+        await expect(page.getByRole("heading", { name: "Leaving" })).toBeVisible();
+        await axe();
+        await page.getByRole("button", { name: "Leave the campaign" }).press("Enter");
+        const leaving = page.getByRole("dialog");
+        await expect(leaving).toContainText(name);
+        await leaving.getByRole("button", { name: "Leave the campaign" }).press("Enter");
+        await page.waitForURL(/\/dashboard\b/);
+        wrenIsIn = false;
+        await expect(
+          page.getByRole("main").first().getByText(/You are not in a campaign yet\./),
+        ).toBeVisible();
+      } finally {
+        // A run that failed between joining and leaving still gives Wren back,
+        // through the same endpoint Leave uses: the next project's first test
+        // needs somebody who is in nothing.
+        if (wrenIsIn && campaignId) {
+          await page.request.delete(`/api/campaigns/${campaignId}/members/me`).catch(() => {});
+        }
+      }
+    });
   });
 });
