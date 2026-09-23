@@ -48,22 +48,38 @@ def redact_remote(remote: str) -> str:
     inline *connection string* — ``:s3,access_key_id=AKIA…,secret_access_key=…:bucket``
     — which carries live credentials in the value itself. That form is easy to
     paste into an admin field without realising it will be written to
-    `backup_logs.destination` and read back by anyone who can see the backup
-    history.
+    `backup_logs.remote_destination` and read back by anyone who can see the
+    backup history.
 
     So the parameter section is replaced wholesale rather than pattern-matched
     for known key names: a redactor that only knows the secrets it was told
     about leaks the next one rclone adds.
+
+    Two shapes of parameter block are covered, because rclone accepts both and
+    ``validate_remote`` lets both through (#753):
+
+    * inline, ``:backend,params:path``;
+    * on a *named* remote, ``name,params:path`` — rclone applies connection
+      string parameters to a configured remote too, so
+      ``s3-backups,secret_access_key=…:bucket`` is as secret as the inline form.
+
+    The path is taken after the **last** colon, not the first. A parameter value
+    containing a colon must be quoted to rclone (``endpoint="https://…"``), and
+    splitting at the first colon would hand everything after ``https`` —
+    including any later secret — through as "the path". Splitting at the last
+    one can only over-redact a path that itself contains a colon.
     """
     if not remote:
         return ""
-    if not remote.startswith(":"):
-        return remote
-    # :backend,params:path → keep the backend and the path, drop the middle.
-    match = re.match(r"^:([A-Za-z0-9_-]+),[^:]*:(.*)$", remote)
+    # (":" or "") name "," params ":" path → keep the name and the path.
+    match = re.match(r"^(:?)([A-Za-z0-9_][A-Za-z0-9_-]*),", remote)
     if match:
-        return f":{match.group(1)},<redacted>:{match.group(2)}"
-    return ":<redacted>"
+        rest = remote[match.end() :]
+        path = rest.rpartition(":")[2] if ":" in rest else ""
+        return f"{match.group(1)}{match.group(2)},<redacted>:{path}"
+    if remote.startswith(":"):
+        return ":<redacted>"
+    return remote
 
 
 def validate_remote(remote: str | None) -> str:
@@ -233,6 +249,8 @@ def ship_to_remote(
 
 def _redact_text(text: str, remote: str) -> str:
     """Strip a verbatim remote spec out of captured output."""
-    if remote and remote.startswith(":"):
-        return text.replace(remote, redact_remote(remote))
+    if remote:
+        safe = redact_remote(remote)
+        if safe != remote:
+            return text.replace(remote, safe)
     return text
