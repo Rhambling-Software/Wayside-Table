@@ -335,11 +335,17 @@ function Invites({ campaignId, campaign }) {
             </>
           }
         >
+          {/* D12's lightest tier, minus the Undo the drawing gives it: there
+              is no inverse of a revoke on the server, and remaking the link
+              would hand back a different address. So it says what went and
+              why it had stopped working, and stays until the next removal. */}
           {removed && (
             <Banner kind="quiet" title={`Removed “${removed.label}”`}>
               {removed.reason === "Used up"
                 ? "It had run out of uses and was not letting anyone in."
-                : "It had expired and was not letting anyone in."}
+                : removed.reason === "Expired"
+                  ? "It had expired and was not letting anyone in."
+                  : "It had stopped working and was not letting anyone in."}
             </Banner>
           )}
           {invites === null && !links.failed && <Busy>Loading the links…</Busy>}
