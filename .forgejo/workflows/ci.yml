@@ -339,6 +339,64 @@ jobs:
       - name: Build bot-prod image
         run: docker build --target bot-prod -t questboard-bot:ci .
 
+  # Does this change touch what the synthetic-session harness exercises?
+  #
+  # The harness is the slowest job in the workflow (~12½ min), and while it
+  # holds a runner the journeys job — which is the one that actually gates a
+  # merge — waits for one: 4½ minutes on the run this was measured from. Most
+  # PRs never go near the recording path, so on a pull request it runs only
+  # when one of these changed:
+  #
+  #   - its own code, fixtures and tests (`evals/`, `test_synthetic_session_*`)
+  #   - the backend services it imports, and the providers they use
+  #   - the bot's audio utilities and recording cog — the harness vendors the
+  #     bot's ffmpeg command rather than importing it, so a change there has to
+  #     re-run it to keep the two honest
+  #   - the Dockerfile and backend requirements: it runs inside the backend
+  #     image, whose ffmpeg and libopus are part of what it measures
+  #
+  # Everything else — a push to main, a manual dispatch — runs it regardless,
+  # so anything this list misses through a transitive import is caught on main
+  # rather than never. And the check fails OPEN: if the diff cannot be read,
+  # the harness runs.
+  audio_paths:
+    name: Does this change touch the recording path?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Not a pull request ($EVENT): the harness runs."
+            exit 0
+          fi
+          if [ -z "$BASE" ] || ! changed=$(git diff --name-only "$BASE"...HEAD); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Could not read what changed; failing open, so the harness runs."
+            exit 0
+          fi
+          pattern='^(webapp/backend/evals/|webapp/backend/tests/test_synthetic_session_|webapp/backend/app/providers/|webapp/backend/app/services/((audio|speaker|beat|vocabulary|llm|settings)_service|provider_slots)\.py$|webapp/backend/requirements(-dev)?\.txt$|bot/questboard_bot/utils/|bot/questboard_bot/cogs/recording\.py$|Dockerfile$)'
+          hits=$(printf '%s\n' "$changed" | grep -E "$pattern" || true)
+          if [ -n "$hits" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Touches the recording path, so the harness runs:"
+            printf '  %s\n' $hits
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing on the recording path changed; the harness is skipped."
+          fi
+
   # Synthetic-session end-to-end harness (#433). Its own job, and not a step in
   # the backend one, for two reasons that are both about honesty:
   #
@@ -360,6 +418,10 @@ jobs:
   synthetic-session:
     name: Synthetic session harness (no GPU, no LLM)
     runs-on: ubuntu-latest
+    needs: audio_paths
+    # Only when the change could affect it — see `audio_paths` above. It always
+    # runs on a push to main and on a manual dispatch, so main is never unproved.
+    if: needs.audio_paths.outputs.run == 'true'
 
     env:
       # app.config's Settings() validation runs on import even though nothing

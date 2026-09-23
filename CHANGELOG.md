@@ -695,6 +695,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[repo] The synthetic-session harness runs on a pull request only when it touches the
+  recording path.** It is CI's slowest job (~12½ min), and while it holds a runner the
+  journeys job waits for one — 4½ minutes on the run this was measured from. A small
+  `audio_paths` job reads the PR's diff: the harness runs when the change touches its
+  own code or fixtures, the backend services it imports and their providers, the
+  bot's audio utilities or recording cog, the Dockerfile or backend requirements.
+  It always runs on a push to `main` and on a manual dispatch, so anything the list
+  misses through a transitive import is caught on `main` rather than never — and the
+  check fails open, running the harness if the diff cannot be read.
 - **[webapp] The frontend is now built and tested on Node 24 instead of Node 22.**
   Node 24 is the current LTS line and Node 22 is in maintenance. As before, CI
   and both Dockerfile frontend stages move together, deliberately — testing on
