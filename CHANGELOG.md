@@ -755,6 +755,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+- **[frontend] Players can reach the quest log, the loot ledger and an ownership offer
+  again** (#729): since lane 3 moved the old campaign page to `/campaigns/:id/manage`,
+  its only door had become a row inside Settings, which is the GM's — so a player
+  could reach none of the three. The Contents now has **Quests & loot** for every
+  member. And because ownership can be offered to any member while the bell's "has
+  offered you this campaign" links to This week, This week now shows an offer
+  addressed to the reader, with **Answer** leading to where it can be accepted or
+  declined. This week's getting-started checklist also goes straight to the Settings
+  section each item is about, rather than to a panel on the old page.
 - **[frontend] A navigation caught by the leave guard just after a save goes ahead**
   (#729): if an edit was saved between the click and the guard's answer, the guard
   cancelled the navigation instead of letting it through, as its own comment said it
