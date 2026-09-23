@@ -1071,7 +1071,9 @@ docker compose exec backend alembic upgrade head
 
 - **Database** — `pg_dump` custom-format dumps (`questboard_*.dump`) in the
   `backups` volume, written by the scheduled `run_scheduled_backup` task and
-  `make backup-now`, with retention. This is the authoritative record.
+  `make backup-now`. This is the authoritative record. Retention applies to the
+  scheduled dumps only; `make backup-now`'s `questboard_manual_*.dump` files are
+  yours and are never pruned, so delete old ones yourself.
 - **`media` volume** — uploaded lore/character images. Permanent user data, but
   **not** captured by the DB dump. Back it up separately (below).
 - **`audio_temp` volume** — **not** transient, despite the name, and covered by

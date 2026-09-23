@@ -38,5 +38,13 @@ class BackupLog(Base):
         nullable=False,
     )
     size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Two facts, two columns (#753). ``destination`` is where the dump is on
+    # *this* server — a path something here can open — and nothing else.
+    # ``remote_destination`` is where it was shipped (#414), already redacted
+    # by ``backup_offsite_service.redact_remote``: worth showing a person, but
+    # never a path. Before #753 a shipped backup wrote the remote spec over the
+    # local path in ``destination``, so a row migrated from then has only the
+    # remote and ``destination`` NULL — every reader must allow for that.
     destination: Mapped[str | None] = mapped_column(Text, nullable=True)
+    remote_destination: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
