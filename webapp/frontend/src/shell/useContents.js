@@ -29,6 +29,7 @@ import {
   PREP,
   PROFILE,
   SESSIONS,
+  SETTINGS,
   STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
@@ -37,6 +38,7 @@ import {
   WIKI_FRONT,
   YOU,
 } from "../vocabulary.js";
+import { BUILT_SETTINGS_SECTIONS, settingsSection } from "./settingsSections.js";
 
 /**
  * Which entry is current.
@@ -218,11 +220,19 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * A campaign's Contents.
  *
  * Three groups and the way out. What is *not* here is the point: This week,
- * Members & characters, Table rules & safety and Settings (lane 3),
- * Discussions (lane 7), and the wiki's six type groups and Wiki health (lane
- * 8) are all drawn, and none of them has a page yet.
+ * Members & characters and Table rules & safety (lane 3), Discussions (lane
+ * 7), and the wiki's six type groups and Wiki health (lane 8) are all drawn,
+ * and none of them has a page yet.
+ *
+ * **Settings is the GM's** and is absent for a player — the whole cupboard,
+ * not a greyed row (D45 moved what a member reads of it to This week). It is
+ * the one entry that opens into sections of its own (D21, `IS-310`): the nine
+ * arrive as a sub-list under it, and `Contents` draws a `sub` only while its
+ * entry is current, so the rail carries nine extra rows only while you are in
+ * Settings. `section` is which of them you are on, and it comes from the
+ * address rather than from a scroll position — these are pages.
  */
-export function campaignContents({ campaign, campaignId, pathname }) {
+export function campaignContents({ campaign, campaignId, pathname, section }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
 
@@ -233,13 +243,32 @@ export function campaignContents({ campaign, campaignId, pathname }) {
         // lane 3 adds This week above this, and the campaign's landing role
         // moves to it.
         { id: "sessions", label: SESSIONS, href: at() },
-        // lane 7 adds Discussions here; lane 3 adds Members & characters,
-        // Table rules & safety and Settings.
+        // lane 7 adds Discussions here; lane 3 adds Members & characters and
+        // Table rules & safety.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
         { id: "storyline", label: STORYLINE, href: at("/storyline") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
+        ...(gm
+          ? [
+              {
+                id: "settings",
+                label: SETTINGS,
+                // Current for every section under it, which is what puts the
+                // sub-list on screen while you are in one of them.
+                href: at("/settings"),
+                prefix: true,
+                // No `subHead`: the row one line above already says Settings,
+                // and a heading repeating the word under it is furniture.
+                sub: BUILT_SETTINGS_SECTIONS.map((s) => ({
+                  id: s.id,
+                  label: s.label,
+                  href: at(`/settings/${s.id}`),
+                })),
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -270,7 +299,7 @@ export function campaignContents({ campaign, campaignId, pathname }) {
     // to it. The character's name would be a second request for one word, so a
     // player is just a player until Members & characters is in hand (lane 3).
     metaLines: [campaign?.game_system, gm ? "You run it" : "You're a player"].filter(Boolean),
-    groups: toGroups(defs, pathname),
+    groups: toGroups(defs, pathname, section),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
   };
@@ -287,6 +316,23 @@ function sessionTrail(pathname) {
   if (m[2] === "shelf") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: THE_SHELF }];
   if (m[2] === "table") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: TABLE_MODE }];
   return [{ label: "Session" }];
+}
+
+/**
+ * The trail a Settings address gets — "Settings", then the section — or null.
+ *
+ * Written out here rather than read off the current entry's `sub`, because
+ * Profile's sub-list is a set of anchors whose "current" is decided by a
+ * scroll position: appending *that* to a breadcrumb would make the crumb move
+ * while the reader reads. A settings section is a page, so its crumb comes
+ * from the address (`IS-310`).
+ */
+function settingsTrail(pathname, campaignId) {
+  const m = /^\/campaigns\/[^/]+\/settings(?:\/([^/]+))?$/.exec(pathname);
+  if (!m) return null;
+  const here = { label: SETTINGS, href: `/campaigns/${campaignId}/settings` };
+  const section = m[1] ? settingsSection(m[1]) : null;
+  return section ? [here, { label: section.label }] : [{ label: SETTINGS }];
 }
 
 /** The label for the page you are on, taken from the entry that is current. */
@@ -340,7 +386,9 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
   }
 
   const root = { label: campaign?.name ?? "Campaign", href: `/campaigns/${campaignId}` };
-  const trail = sessionTrail(pathname) ?? [{ label: pageLabel(defs, pathname) ?? SESSIONS }];
+  const trail =
+    sessionTrail(pathname) ??
+    settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? SESSIONS }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,
@@ -367,7 +415,7 @@ export function useShellPlace({
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname })
+      ? campaignContents({ campaign, campaignId, pathname, section })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,

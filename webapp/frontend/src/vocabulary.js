@@ -99,6 +99,12 @@ export const TALK = "Talk";
 export const TABLE_RULES = "Table rules & safety";
 /** The campaign's people and who they play (CAMP-8). */
 export const MEMBERS = "Members & characters";
+/**
+ * The campaign's cupboard: one Contents entry, nine sections behind it (D21).
+ * The sections' own names live in `shell/settingsSections.js`, where the index
+ * and the Contents both read them.
+ */
+export const SETTINGS = "Settings";
 /** The signed-out front page (D62). `Sign in` is the page behind it. */
 export const FRONT_DOOR = "The front door";
 /** The way in. Never "Login" or "Log in" to a person. */

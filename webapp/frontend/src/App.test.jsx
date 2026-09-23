@@ -39,6 +39,11 @@ vi.mock("./pages/Admin.jsx", () => ({
   },
 }));
 vi.mock("./pages/CampaignAnalytics.jsx", () => ({ default: () => <div>Campaign Analytics</div> }));
+// Settings: the index and one page per section (`IS-310`, lane 3).
+vi.mock("./pages/CampaignSettings.jsx", () => ({ default: () => <div>Settings index</div> }));
+vi.mock("./pages/CampaignSettingsGeneral.jsx", () => ({ default: () => <div>Settings General</div> }));
+vi.mock("./pages/CampaignSettingsInvites.jsx", () => ({ default: () => <div>Settings Invites</div> }));
+vi.mock("./pages/CampaignSettingsOwnership.jsx", () => ({ default: () => <div>Settings Ownership</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/WikiFront.jsx", () => ({ default: () => <div>Wiki Front</div> }));
@@ -105,6 +110,26 @@ describe("App routes", () => {
     expect(await screen.findByText("Not found page")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/no/such/page");
     expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+  });
+
+  // Each settings section keeps its own address, which is what makes it
+  // linkable, makes Back work and makes the unsaved-changes prompt fire at
+  // all — it only triggers on a change of pathname (`IS-310`, D22).
+  it.each([
+    ["/campaigns/c1/settings", "Settings index"],
+    ["/campaigns/c1/settings/general", "Settings General"],
+    ["/campaigns/c1/settings/invites", "Settings Invites"],
+    ["/campaigns/c1/settings/ownership", "Settings Ownership"],
+  ])("routes %s to its own page", async (path, text) => {
+    renderAt(path);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  // The six sections not yet rebuilt are not mounted: an address that does not
+  // exist says so (PUB-7) rather than drawing an empty page.
+  it("answers a settings section that has not been built with the not-found page", async () => {
+    renderAt("/campaigns/c1/settings/discord");
+    expect(await screen.findByText("Not found page")).toBeInTheDocument();
   });
 
   it.each([
