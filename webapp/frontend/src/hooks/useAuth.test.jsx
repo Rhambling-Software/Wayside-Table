@@ -85,8 +85,14 @@ describe("session expiry redirect", () => {
 
     renderApp();
 
-    // Initial /api/me succeeds — the user is logged in.
-    expect(await screen.findByTestId("home-user")).toHaveTextContent("Test User");
+    // Initial /api/me succeeds — the user is logged in. Wait for the *name*,
+    // not the element: `AuthProvider` renders its children at once, so the
+    // probe exists reading "anonymous" until /api/me answers, and a
+    // `findByTestId` resolves on existence — then asserted the text a moment
+    // too early on a loaded runner (main, run #10357).
+    await waitFor(() => {
+      expect(screen.getByTestId("home-user")).toHaveTextContent("Test User");
+    });
 
     // A later authenticated request comes back 401 (session died mid-use).
     await userEvent.click(screen.getByText("trigger"));
