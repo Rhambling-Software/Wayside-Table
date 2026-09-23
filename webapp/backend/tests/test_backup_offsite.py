@@ -86,6 +86,38 @@ def test_redacting_an_empty_remote_is_not_an_error():
     assert redact_remote("") == ""
 
 
+def test_a_named_remote_with_parameters_has_them_removed():
+    """rclone applies connection-string parameters to a configured remote too,
+    and ``validate_remote`` accepts the shape — so this is as secret as the
+    inline form, and was passed through verbatim before #753."""
+    raw = "s3-backups,secret_access_key=s3cr3t:bucket/path"
+
+    out = redact_remote(raw)
+
+    assert "s3cr3t" not in out
+    assert out == "s3-backups,<redacted>:bucket/path"
+
+
+def test_a_quoted_parameter_containing_a_colon_does_not_leak_what_follows():
+    """rclone needs a value with a colon quoted; splitting at the first colon
+    would pass everything after ``https`` through as "the path"."""
+    raw = ':s3,endpoint="https://s3.example.test",secret_access_key=s3cr3t:bucket'
+
+    out = redact_remote(raw)
+
+    assert "s3cr3t" not in out
+    assert out == ":s3,<redacted>:bucket"
+
+
+def test_rclone_output_is_scrubbed_of_a_named_remote_with_parameters():
+    from app.services.backup_offsite_service import _redact_text
+
+    raw = "s3-backups,secret_access_key=s3cr3t:bucket"
+    scrubbed = _redact_text(f"Failed to copy: {raw}: denied", raw)
+
+    assert "s3cr3t" not in scrubbed
+
+
 # ── Validation ────────────────────────────────────────────────────────────────
 
 
@@ -455,6 +487,109 @@ async def test_the_stored_destination_never_contains_credentials():
     row = await _latest_log()
     assert row.status == BackupStatus.success
     assert "LEAKY" not in (row.destination or "")
+    assert "LEAKY" not in (row.remote_destination or "")
+    assert row.remote_destination == ":s3,<redacted>:bucket"
+
+
+# ── #753: a shipped backup keeps its local path ───────────────────────────────
+
+
+def _rclone_ok(command):
+    class R:
+        returncode = 0
+        stderr = b""
+        stdout = b""
+
+    return R()
+
+
+async def test_a_local_only_backup_records_a_path_that_opens():
+    await _configure()
+
+    with patch("subprocess.run", side_effect=_fake_pg_dump()):
+        await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert row.remote_destination is None
+    path = Path(row.destination)
+    assert path.is_file()
+    assert path.read_bytes() == b"dump-bytes"
+    assert path.parent == (get_backup_root() / "offsite-tests").resolve()
+
+
+async def test_a_shipped_backup_records_both_and_reads_back(admin_client):
+    """The failure #753 was filed for, end to end.
+
+    Before, the row's only location was ``s3-backups:bucket/path`` and the
+    read-back said "No local copy of this backup was found" for exactly the
+    instances that had configured an off-host copy.
+    """
+    await _configure(remote="s3-backups:bucket/path")
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=_fake_pg_dump(_rclone_ok)):
+            await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert row.remote_destination == "s3-backups:bucket/path"
+    assert Path(row.destination).is_file()
+    assert Path(row.destination).name.startswith("questboard_")
+
+    class Listed:
+        returncode = 0
+        stdout = b"111; 1259 24576 TABLE public campaigns postgres\n"
+        stderr = b""
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=Listed()) as pg_restore,
+    ):
+        resp = await admin_client.post(
+            "/api/admin/backup/verify", json={"log_id": str(row.id)}
+        )
+
+    data = resp.json()
+    assert data["verified"] is True, data
+    assert data["path"] == row.destination
+    assert pg_restore.call_args.args[0] == ["pg_restore", "--list", row.destination]
+
+
+async def test_a_failed_shipment_still_says_where_the_local_dump_is():
+    """The run failed, but the dump did not: the row says where it is."""
+    await _configure(remote="s3-backups:bucket/path")
+
+    def rclone_fails(command):
+        class R:
+            returncode = 1
+            stderr = b"nope"
+            stdout = b""
+
+        return R()
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=_fake_pg_dump(rclone_fails)):
+            await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.failed
+    assert row.destination and Path(row.destination).is_file()
+    # Nothing reached the remote, so the row does not claim it did.
+    assert row.remote_destination is None
+
+
+async def test_the_backup_log_reply_never_carries_an_unredacted_remote(admin_client):
+    await _configure(remote="s3-backups,secret_access_key=LEAKYNAMED:bucket")
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=_fake_pg_dump(_rclone_ok)):
+            await _run_backup_async(force=True)
+
+    resp = await admin_client.get("/api/admin/backup/logs")
+    assert resp.status_code == 200
+    assert "LEAKYNAMED" not in resp.text
+    assert "s3-backups,<redacted>:bucket" in resp.text
 
 
 # ── Config compatibility ──────────────────────────────────────────────────────

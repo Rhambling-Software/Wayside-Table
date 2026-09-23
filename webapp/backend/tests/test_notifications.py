@@ -152,15 +152,13 @@ def test_the_widened_category_check_is_the_list_in_the_model():
 
 
 def test_this_migration_is_still_in_the_chain():
-    """Where these revisions sit, and that there is still exactly one head.
+    """Where these revisions sit.
 
     The "one head" assertion follows the newest migration by convention: it
     lived here while ``f5a6b7c8d9eb`` was the tip, moved to
-    ``test_campaign_templates`` when ``a6b7c8d9ebfc`` landed on top, and is
-    back because ``b8c9d0e1f2a3`` — a notifications migration — is the tip
-    again. The guarantee that matters is the *one*: a second head is how a
-    deploy ends up with half a schema, and Alembic reports it as a warning
-    rather than an error.
+    ``test_campaign_templates`` when ``a6b7c8d9ebfc`` landed on top, came back
+    with ``b8c9d0e1f2a3``, and moved to ``test_backup_log_migration`` when
+    ``d0e1f2a3b4c5`` (#753) landed on top of that.
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -170,7 +168,6 @@ def test_this_migration_is_still_in_the_chain():
     config.set_main_option("script_location", str(backend_root / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["b8c9d0e1f2a3"]
     assert scripts.get_revision("b8c9d0e1f2a3").down_revision == "a6b7c8d9ebfc"
     assert scripts.get_revision("f5a6b7c8d9eb").down_revision == "e4f5a6b7c8da"
 

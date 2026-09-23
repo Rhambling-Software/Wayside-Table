@@ -1835,7 +1835,15 @@ function BackupSection() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-gray-500">{fmtBytes(log.size_bytes)}</td>
-                      <td className="px-4 py-3 text-gray-500 font-mono break-all">{log.destination || "—"}</td>
+                      <td className="px-4 py-3 text-gray-500 font-mono break-all">
+                        {/* The local path and the (redacted) remote are two facts (#753). */}
+                        {log.destination || (log.remote_destination ? null : "—")}
+                        {log.remote_destination && (
+                          <div className={log.destination ? "mt-0.5" : undefined}>
+                            Shipped to {log.remote_destination}
+                          </div>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}

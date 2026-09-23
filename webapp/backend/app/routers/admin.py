@@ -459,7 +459,11 @@ class BackupLogItem(BaseModel):
     completed_at: datetime | None
     status: str
     size_bytes: int | None
+    # Where the dump is on this server, or None — a failed run, or a shipped
+    # backup recorded before #753, when the remote was written over it.
     destination: str | None
+    # Where it was shipped, already redacted (#414, #753). Not a path.
+    remote_destination: str | None = None
     error_message: str | None
 
     model_config = {"from_attributes": True}
@@ -585,6 +589,7 @@ async def list_backup_logs(
             status=r.status.value,
             size_bytes=r.size_bytes,
             destination=r.destination,
+            remote_destination=r.remote_destination,
             error_message=r.error_message,
         )
         for r in rows.scalars()
@@ -697,12 +702,12 @@ async def verify_backup(
 
     taken_at = row.completed_at or row.started_at
 
-    # `BackupLog.destination` is the dump's local path only when the backup
-    # was never shipped off-host — once a remote is configured it holds the
-    # (already-redacted) rclone destination instead (#414), which is not a
-    # path on this filesystem at all. The local file is kept either way, but
-    # its exact name is not recoverable from this row once shipping has
-    # overwritten it, so a shipped backup is reported rather than guessed at.
+    # `BackupLog.destination` is the dump's local path, whether or not it was
+    # also shipped off-host — the remote has its own column (#753). A row from
+    # before #753 that was shipped has no local path at all: the remote spec
+    # was written over it, and the migration moved it out rather than leave a
+    # non-path here. That row is reported, not guessed at. The containment
+    # check stays regardless: this value is opened as a file.
     archive_path: Path | None = None
     if row.destination:
         try:
@@ -714,16 +719,25 @@ async def verify_backup(
             archive_path = candidate
 
     if archive_path is None:
+        if not row.destination:
+            detail = (
+                "No local copy of this backup was recorded, so it cannot be "
+                "read back here."
+            )
+        else:
+            detail = (
+                "No local copy of this backup was found to read back — it may "
+                "have been pruned, moved, or deleted."
+            )
+        if row.remote_destination:
+            detail += " Its off-host copy was not checked."
         return BackupVerifyResponse(
             verified=False,
             path=None,
             size_bytes=None,
             entries=None,
             taken_at=taken_at,
-            detail=(
-                "No local copy of this backup was found to read back — it may "
-                "have been shipped off-host, moved, or deleted."
-            ),
+            detail=detail,
         )
 
     size_bytes = archive_path.stat().st_size
