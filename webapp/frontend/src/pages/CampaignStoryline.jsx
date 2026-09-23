@@ -343,7 +343,7 @@ function StoryPart({
   }, [generatedAt, storyline?.body]);
 
   const dirty = editing && (draft !== (storyline?.body ?? "") || draftVoice !== voice);
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, "the story");
 
   const open = () => {
     setDraft(storyline?.body ?? "");

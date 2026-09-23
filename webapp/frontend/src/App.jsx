@@ -31,6 +31,7 @@ import {
 // route-split: it is on every authenticated screen, so splitting it would only
 // add a round trip before anything at all can be drawn.
 import AppFrame from "./shell/AppFrame.jsx";
+import { LeavePrompt } from "./ui/LeavePrompt/index.jsx";
 
 // Login stays eager (#105). It is small, and it is the landing point for every
 // logged-out visitor: AuthGuard bounces them here right after the /api/me probe
@@ -79,15 +80,18 @@ const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // Settings: the index, and a page per section (CAMP-9…17, lane 3). Each
 // section keeps its own address, which is what makes it linkable, makes Back
 // work, and makes the unsaved-changes prompt fire at all — `SH-036` only
-// triggers on a change of pathname (`IS-310`, D22). The four sections not yet
-// rebuilt are deliberately not mounted: an address that does not exist says so
-// (PUB-7) rather than drawing an empty page.
+// triggers on a change of pathname (`IS-310`, D22). The two sections with no
+// server behind them — the wiki's rules and Foundry — are deliberately not
+// mounted: an address that does not exist says so (PUB-7) rather than drawing
+// an empty page.
 const CampaignSettings = lazy(() => import("./pages/CampaignSettings.jsx"));
 const CampaignSettingsGeneral = lazy(() => import("./pages/CampaignSettingsGeneral.jsx"));
 const CampaignSettingsInvites = lazy(() => import("./pages/CampaignSettingsInvites.jsx"));
 const CampaignSettingsOwnership = lazy(() => import("./pages/CampaignSettingsOwnership.jsx"));
 const CampaignSettingsDiscord = lazy(() => import("./pages/CampaignSettingsDiscord.jsx"));
 const CampaignSettingsRecording = lazy(() => import("./pages/CampaignSettingsRecording.jsx"));
+const CampaignSettingsPacks = lazy(() => import("./pages/CampaignSettingsPacks.jsx"));
+const CampaignSettingsArchive = lazy(() => import("./pages/CampaignSettingsArchive.jsx"));
 // One of the two react-markdown consumers (HelpPage is the other); splitting
 // them keeps micromark/mdast out of the entry chunk.
 const WikiArticle = lazy(() => import("./pages/WikiArticle.jsx"));
@@ -165,12 +169,17 @@ function RootProviders() {
   return (
     <AuthProvider>
       <CampaignProvider>
-        {/* One boundary around the whole route table: a page chunk is only
-            fetched when its route is matched, and AuthGuard still gates
-            protected routes before their chunk is requested. */}
-        <Suspense fallback={<LoadingScreen />}>
-          {fetchingNew ? <LoadingScreen>{FETCHING_NEW_VERSION}</LoadingScreen> : <Outlet />}
-        </Suspense>
+        {/* D22's "Leave without saving?", drawn once for every editor in the
+            app: a guard catches the navigation (`useLeaveGuard`), this asks.
+            Inside the router, because the guards are. */}
+        <LeavePrompt>
+          {/* One boundary around the whole route table: a page chunk is only
+              fetched when its route is matched, and AuthGuard still gates
+              protected routes before their chunk is requested. */}
+          <Suspense fallback={<LoadingScreen />}>
+            {fetchingNew ? <LoadingScreen>{FETCHING_NEW_VERSION}</LoadingScreen> : <Outlet />}
+          </Suspense>
+        </LeavePrompt>
       </CampaignProvider>
     </AuthProvider>
   );
@@ -280,13 +289,13 @@ export const routes = createRoutesFromElements(
           list's "New session" and its "Reuse", and from This week's
           checklist. */}
       <Route path="/campaigns/:id/sessions/new" element={<SessionForm />} />
-      {/* Everything on the old campaign page that lane 3 has not replaced
-          yet — members and characters (CAMP-8), the nine settings sections
-          (CAMP-9…17), the new-session form (CAMP-3) and the milestone
-          timeline. One address for four unbuilt surfaces, so none of them
-          stops working while they are built; deleted with the last of them.
-          `?open=` opens one of its panels, which is how This week's checklist
-          and the sessions list reach the parts they point at. */}
+      {/* What is left of the old campaign page after lane 3: the quest log,
+          the loot ledger, and accepting or declining an ownership offer
+          (`OwnershipNotices`), none of which has a home of its own yet. The
+          Contents reaches it as Settings' "Everything else"; nothing inside
+          the app links to its `?open=` panels any more, but it still honours
+          them for anybody holding an old link. Deleted with the last of what
+          it carries. */}
       <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
       <Route path="/sessions/:id" element={<SessionDetail />} />
       {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
@@ -314,6 +323,8 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/settings/ownership" element={<CampaignSettingsOwnership />} />
       <Route path="/campaigns/:id/settings/discord" element={<CampaignSettingsDiscord />} />
       <Route path="/campaigns/:id/settings/recording" element={<CampaignSettingsRecording />} />
+      <Route path="/campaigns/:id/settings/packs" element={<CampaignSettingsPacks />} />
+      <Route path="/campaigns/:id/settings/archive" element={<CampaignSettingsArchive />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
           Storyline, at an address of their own, and the wiki keeps its
           landing page until lane 8 rebuilds it. `/wiki` is unchanged — it is

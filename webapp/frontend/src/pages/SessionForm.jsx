@@ -45,6 +45,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
+import { plainClause } from "../utils/plainError.js";
 import {
   Busy,
   Button,
@@ -421,7 +422,7 @@ export default function SessionForm({ editing = false }) {
       ? title.trim() !== (session.result?.title ?? "") ||
         description.trim() !== (session.result?.description ?? "")
       : touched && (title.trim() !== "" || description.trim() !== "" || slots.some(Boolean)));
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, editing ? "this session" : "the new session");
 
   const mark =
     (fn) =>
@@ -765,7 +766,7 @@ export default function SessionForm({ editing = false }) {
                 <p className="form__hint">
                   <a
                     className="linkish"
-                    {...routed(`/campaigns/${campaignId}/manage?open=timezone`)}
+                    {...routed(`/campaigns/${campaignId}/settings/general`)}
                   >
                     Set the campaign’s timezone
                   </a>{" "}
@@ -816,7 +817,7 @@ export default function SessionForm({ editing = false }) {
             <Icon name="warning" />{" "}
             {said ??
               `${editing ? "The session was not saved" : series ? "The series was not made" : "The session was not created"} — ${
-                save.error?.message ?? "the server did not answer"
+                plainClause(save.error, "the server did not answer")
               }. Nothing was saved, so it is safe to try again.`}
           </p>
         )}

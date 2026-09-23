@@ -333,13 +333,16 @@ function AudioStatusSection({ session, isGm, onAction }) {
   // The prompt variant covers both exits: a tab close or reload (beforeunload)
   // and a click on the nav bar or the Back button, which the browser never
   // sees. The latter needs a data router, which App.jsx now mounts (#464).
-  useUnsavedChangesPrompt(
-    (editingSummary && summaryDraft !== (session?.summary || "")) ||
-      (editingTranscript && transcriptDraft !== (session?.transcript || "")) ||
-      // Pending event corrections are unsaved work too (#424): they live only
-      // here until the GM regenerates.
-      correctionCount > 0
-  );
+  const unsaved = [
+    editingSummary && summaryDraft !== (session?.summary || "") && "the summary",
+    editingTranscript && transcriptDraft !== (session?.transcript || "") && "the transcript",
+    // Pending event corrections are unsaved work too (#424): they live only
+    // here until the GM regenerates.
+    correctionCount > 0 && "the corrections",
+  ].filter(Boolean);
+  // D22's sentence names what would be lost; with more than one of them
+  // unsaved at once, "this page" is the honest name.
+  useUnsavedChangesPrompt(unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined);
 
   const status = session.audio_processing_status;
   const hasAudioData = status || session.summary || session.transcript;

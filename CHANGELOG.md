@@ -12,6 +12,36 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] Settings → Content packs, and Archive, export & delete** (#729, lane 3;
+  CAMP-15, CAMP-17, `IS-012`, `IS-199`, D12, D36): the last two of Settings' sections
+  that have a server, at `/campaigns/:id/settings/packs` and `…/settings/archive`.
+  **Content packs** is built fresh in the design system and leaves
+  `components/ContentPacks.jsx` to Admin (lane 9) untouched. Each pack says its state in
+  words, what is in it, its licence as a sentence ("No licence given — nothing in this
+  pack can be exported") and who loaded it; what a row offers follows its state — a pack
+  still loading can only be stopped, one that would not load only removed, one with no
+  licence has no Export. Removing asks, saying how many records go. Turning a pack off
+  stays an administrator's, with a required reason, and is absent for everyone else. The
+  load form keeps the affirmation's words the server's, re-arms on a reworded one, and
+  offers **two** choices of who can look things up rather than three that named two
+  (`CA-117`); a server failure never reaches the page as it came (`CA-003`). **Archive,
+  export & delete** orders the three by what they take away and gives each to whoever the
+  endpoint does: export to a GM, archive and delete to the owner (#644), so a GM who is
+  not the owner is told whose the rest is and an owner who is not a GM still finds them.
+  Delete is the typed tier — Delete stays off until the exact name is typed, and a copy
+  can be taken inside the dialog — and the page says what the server does: it goes to the
+  bin on Home for 30 days and can be put back, and after that it is gone. **Not built,
+  for want of a server** (D36): the wiki's rules (`IS-053`, `IS-088`), giving a pack a
+  licence (`IS-315`), cloning a campaign (`IS-224`–`IS-226`) and Foundry (CAMP-16).
+- **[frontend] D22's "Leave without saving?"** (#729, lane 3; SH-7, `SH-036`, `IS-371`,
+  `IS-296`): the in-app unsaved-changes prompt is a design-system dialog at last, drawn
+  once for the whole app, instead of `window.confirm` with two generic buttons. It names
+  what is not saved — "Your changes to General are not saved." — with Stay first and
+  focused, and Leave without saving; focus goes back where it was when it closes. It now
+  asks on a `?tab=` change too, and on a hash that is not a place on the page, but not on
+  a jump down the same page (Profile's Contents). Every editor that had the guard keeps
+  it, and each now names its edit; the browser's own "Leave site?" on a tab close is
+  unchanged (`SH-035`).
 - **[frontend] Settings → Discord, and Recording, retention & AI** (#729, lane 3;
   CAMP-12, CAMP-13, `IS-311`, `IS-312`, `IS-313`, `IS-314`, `IS-395`, `EX-038`, D12,
   D24, D25, D36, D67): the fourth and fifth of Settings' nine sections, at
@@ -725,6 +755,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+- **[frontend] Players can reach the quest log, the loot ledger and an ownership offer
+  again** (#729): since lane 3 moved the old campaign page to `/campaigns/:id/manage`,
+  its only door had become a row inside Settings, which is the GM's — so a player
+  could reach none of the three. The Contents now has **Quests & loot** for every
+  member. And because ownership can be offered to any member while the bell's "has
+  offered you this campaign" links to This week, This week now shows an offer
+  addressed to the reader, with **Answer** leading to where it can be accepted or
+  declined. This week's getting-started checklist also goes straight to the Settings
+  section each item is about, rather than to a panel on the old page.
+- **[frontend] A navigation caught by the leave guard just after a save goes ahead**
+  (#729): if an edit was saved between the click and the guard's answer, the guard
+  cancelled the navigation instead of letting it through, as its own comment said it
+  would — so the click was silently lost. It proceeds now. And `useLeaveGuard` no longer
+  puts two identical `beforeunload` listeners on the window.
+- **[frontend] A server failure's own words no longer reach lane 3's pages** (#729; SH-7,
+  `CA-003`, `IS-370`): Members, the session form, and Settings → Discord and Recording
+  showed a failed request's message verbatim, so a 500 read "Not saved — Internal server
+  error" and a dropped connection "Failed to fetch". They now show the server's sentence
+  only when it is one written for a person — a 4xx such as "A campaign cannot keep
+  recordings longer than this instance allows…" — and their own plain words otherwise
+  (`utils/plainError.js`).
 - **[frontend] The wiki front page's "Last updated" line is readable** (#726):
   it was #99a1af on white at 12px — 2.6:1, where WCAG 2.2 AA asks for 4.5:1 —
   and about the same in dark. Found by J6's accessibility scan, which is the

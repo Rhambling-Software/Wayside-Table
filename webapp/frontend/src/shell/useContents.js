@@ -29,6 +29,7 @@ import {
   PLAN_AND_BILLING,
   PREP,
   PROFILE,
+  QUESTS_AND_LOOT,
   SESSIONS,
   SETTINGS,
   STORYLINE,
@@ -258,6 +259,12 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
         // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
         // uses — so the entry names its own, as the kit's own list does.
         { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
+        // What is still only on the old campaign page: the quest log and the
+        // loot ledger, both read by players. It was a row inside Settings,
+        // which is the GM's — so from #769 until this, a player had no door
+        // to either. Every member gets this one. Temporary: it goes when lanes
+        // 5 and 8 give quests and loot homes of their own.
+        { id: "quests", label: QUESTS_AND_LOOT, icon: "quests", href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
         ...(gm
           ? [
@@ -270,23 +277,11 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
                 prefix: true,
                 // No `subHead`: the row one line above already says Settings,
                 // and a heading repeating the word under it is furniture.
-                sub: [
-                  ...BUILT_SETTINGS_SECTIONS.map((s) => ({
-                    id: s.id,
-                    label: s.label,
-                    href: at(`/settings/${s.id}`),
-                  })),
-                  // The sections lane 3 has not rebuilt yet — the wiki's
-                  // rules, content packs, Foundry, and archive, export &
-                  // delete — are all still on the old
-                  // campaign page, which has no address per section: it shows
-                  // them inline and `?open=` only takes the first-run
-                  // actions. Without this row they would leave the navigation
-                  // the day Settings arrives, and deleting a campaign is not
-                  // something to reach only by typing an address. One door,
-                  // and it goes with the last of them.
-                  { id: "rest", label: "Everything else", href: at("/manage") },
-                ],
+                sub: BUILT_SETTINGS_SECTIONS.map((s) => ({
+                  id: s.id,
+                  label: s.label,
+                  href: at(`/settings/${s.id}`),
+                })),
               },
             ]
           : []),

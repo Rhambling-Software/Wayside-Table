@@ -570,8 +570,10 @@ describe("Members · the owner stepping down (D57, IS-383)", () => {
     api.fetchMembers.mockResolvedValue(
       MEMBERS.map((m) => (m.user_id === MARCUS.id ? { ...m, role: "gm" } : m)),
     );
+    // A refusal is a 4xx carrying the server's own sentence, which is shown;
+    // a 500's words never are (SH-7, CA-003).
     api.setMemberRole.mockRejectedValue(
-      broke("You are the only GM. Make someone else a GM first."),
+      Object.assign(new Error("You are the only GM. Make someone else a GM first."), { status: 409 }),
     );
     renderPage();
 
@@ -1004,13 +1006,16 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
 
   it("says when it did not start, and changes nothing (CA-206)", async () => {
     const user = userEvent.setup();
-    api.eraseMemberRecordings.mockRejectedValue(broke("The erasure did not start."));
+    api.eraseMemberRecordings.mockRejectedValue(broke("Internal server error"));
     renderPage();
     const dialog = await openErase(user);
     await user.type(within(dialog).getByLabelText(/Type/), "Ade Bankole");
     await user.click(within(dialog).getByRole("button", { name: "Erase the recordings" }));
 
-    expect(await screen.findByText("The erasure did not start.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The erasure did not start. Nothing has been changed — try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Internal server error/)).toBeNull();
     expect(screen.queryByText("Erasure queued")).toBeNull();
   });
 });

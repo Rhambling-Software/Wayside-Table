@@ -450,7 +450,7 @@ function GeneralForm({ campaignId, campaign }) {
   // D22: leaving with something unsaved asks first, and only while there is
   // something to lose.
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(start), [form, start]);
-  useLeaveGuard(dirty);
+  useLeaveGuard(dirty, SECTION.label);
 
   const set = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
 

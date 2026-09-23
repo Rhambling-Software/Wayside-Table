@@ -36,7 +36,7 @@ import { Link, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, Icon, Stop, useAsync } from "../ui/index.js";
 import { useIsGm } from "../hooks/useCampaignRole.js";
 import { fetchCampaign } from "../api/campaigns.js";
-import { settingsFor } from "../shell/settingsSections.js";
+import { mayOpen, settingsFor } from "../shell/settingsSections.js";
 import { SETTINGS } from "../vocabulary.js";
 import "./CampaignSettings.css";
 
@@ -125,8 +125,14 @@ function NotYours({ campaignId, owner = false }) {
  * instead of all of it.
  */
 export function SettingsSection({ campaignId, section, lead, access, children }) {
-  const settled = section.owner ? access.ownerKnown : access.gmKnown;
-  const allowed = section.owner ? access.owner : access.gm;
+  const allowed = mayOpen(section, access);
+  // A section open to either answer is settled the moment one of them says
+  // yes, and refused only once both have said no.
+  const settled = section.owner
+    ? access.ownerKnown
+    : section.alsoOwner
+      ? allowed || (access.gmKnown && access.ownerKnown)
+      : access.gmKnown;
 
   if (settled && !allowed) {
     return (
