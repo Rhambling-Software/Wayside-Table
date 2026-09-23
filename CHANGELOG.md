@@ -27,6 +27,76 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it. The shell's Contents gained a fixture of its own (`openContents`, `goVia`),
   since it is a rail on a desktop and a sheet behind a button on a phone and every
   lane from here on has to walk it.
+- **[frontend] The session form, and the recurring series** (#729, lane 3; CAMP-3,
+  CAMP-4, `CA-123`, `CA-131`, `CA-137`, `IS-368`, D20): the thing a GM does more than
+  anything else, and the rule that saves them doing it. **New session is a page now**,
+  at `/campaigns/:id/sessions/new`, not a panel that unfolded in the middle of the
+  campaign page — which is what makes Cancel the way back, and why the sessions list no
+  longer carries a "+ New session / Cancel" toggle. The same page edits one at
+  `/sessions/:id/edit`. The three ways of deciding a time are named for what the GM is
+  deciding — *let them vote*, *I know the time*, *pencil it in* — rather than for the
+  words the wire uses, each vote row is a day and three small choices rather than a box
+  to type a time into, and a row says who has said they cannot make it, as a nudge and
+  not a block. **The recurring switch now lives inside the mode it applies to:** today's
+  form keeps a hidden flag that changing the mode clears without saying so, so a GM could
+  set up a series, change their mind about one thing, and lose the series; here leaving
+  "I know the time" takes the whole block away in front of them and there is nothing left
+  to clear behind their back (`CA-131`). A campaign with no timezone says so on the row
+  and offers the fix, because without one the form cannot mean anything by "8 PM"; a time
+  set before the picker offered quarter hours is **kept** and explained rather than
+  silently rounded.
+  A **recurring series is managed where its sessions are** (`IS-368`) — a card at the top
+  of the Sessions list and one line under the title of any session it made — and nowhere
+  else: it is not a thing anybody goes to look at, it is the reason the next two evenings
+  are already on the board. It says what it does in one line, a row it made says which
+  rule put it there, and a GM changing the rule is asked **which sessions that reaches**,
+  with each choice naming them — the occurrences somebody moved by hand are exactly the
+  ones the server will not touch, and nothing else on the page could say so. Stopping one
+  asks first and says what happens to the evenings it already made; a stopped series stays
+  listed, marked, until the last of them is past. A player sees the sessions and never the
+  machine, and with no series at all the row hint goes too rather than leaving "every other
+  Monday" on a list nothing recurs on (D20).
+  **Two clock rules, and they are not the same rule.** A session's time is an instant and
+  is printed in the reader's own zone with its abbreviation (D17). A recurrence rule is
+  not an instant: it is a wall clock in a named zone — "8:00 PM, in the campaign's time,
+  CDT, whatever the clocks do" — so it is written to and read from the server as a wall
+  clock and never converted, because a series stored as an instant would drift an hour
+  twice a year (`CA-137`).
+  What the drawing shows and this does not: the edit form's **"In the story, from / to"**,
+  which no column, field or catalogue row exists for, so the boxes would save nowhere; and
+  **`{n}` in a series' title template**, because the template is copied to each session
+  verbatim and a session has no number to substitute (#760 is lane 4's) — so the field
+  says what it does instead of promising a placeholder that would come out as itself.
+- **[frontend] Settings, and its first three sections** (#729, lane 3; CAMP-9, CAMP-10,
+  CAMP-11, `IS-199`, `IS-310`, D5, D21, D22, D23, D26, D45, D57): a campaign's settings
+  are a cupboard with one door and a page per section, at `/campaigns/:id/settings`.
+  **The index says whose each section is** before you press rather than after, and a
+  section this reader may not open is *absent* rather than greyed — so a GM who does not
+  own the campaign has no Ownership row and a player has no door to Settings at all
+  (D45 moved what a member reads of a campaign onto This week). **Each section keeps its
+  own address**, which is what makes it linkable, makes Back work, and makes the
+  unsaved-changes prompt fire at all — it only triggers on a change of path, so nine
+  sections built as tabs of one page would lose an edit with the guard sitting right
+  there. The Contents opens into the sections while you are in one, on the phone's sheet
+  as well as the desktop rail, and a section carries its own "‹ Settings" bar on a screen
+  too narrow to have a rail on it. **General** is the name, the game, what it is about,
+  the table's timezone — which is the zone a session is *set* in, not the zone anything
+  is shown in (D17) — up to four reminders, the fewest players worth playing with and
+  when a time vote closes; plus the registry-match nudge that was missing, the
+  blank-timezone warning that was missing, and the stat-conversion list D5 put on this
+  page. **Invites & joining** manages the set of links — their expiry, their use limit,
+  copying one, and the two tiers of taking one away: revoking a link somebody may be
+  holding states the consequence and waits, removing a row that already does nothing
+  asks nothing and says what it did (D12) — with the count of people waiting for
+  approval beside the toggle that fills that queue, because the queue itself is on
+  another page. **Ownership** says who owns the campaign and who runs the table in the
+  same breath, because they are different things and the owner may be a plain player;
+  a campaign with no GM is a legitimate state and nothing here guards against it (#644).
+  Two things the drawing shows are **not** built, for want of a server that allows them:
+  an invite link that **never** expires (`expires_in_days` is required and capped at 30
+  days) and an **Undo** on removing a dead link (revoking has no inverse). Six sections —
+  Discord, Recording, Wiki, Content packs, Foundry, and Archive, export & delete — are
+  settled in the index's list but not yet built, and so are neither linked nor routed.
 - **[webapp] Members & characters** (#729, lane 3; CAMP-8, D56, D57, D20, `IS-200`,
   `IS-230`, `IS-382`, `IS-383`): the campaign's people, as a page every member opens
   rather than a panel only the GM could reach (#656). `/campaigns/:id/members`, with an

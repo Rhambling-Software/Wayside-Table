@@ -56,6 +56,9 @@ const NewCampaign = lazy(() => import("./pages/NewCampaign.jsx"));
 // first time.
 const ThisWeek = lazy(() => import("./pages/ThisWeek.jsx"));
 const Sessions = lazy(() => import("./pages/Sessions.jsx"));
+// The session form (CAMP-3, lane 3), at two addresses and in one chunk: it is
+// a page and not a dialog, which is what makes Cancel the way back.
+const SessionForm = lazy(() => import("./pages/SessionForm.jsx"));
 // What is left of the old campaign page: members and characters, settings,
 // the milestone timeline, the new-session form, the notes and wiki tabs. Its
 // parts are CAMP-3, CAMP-8 and CAMP-9…17, none of which is built yet, so it
@@ -73,6 +76,16 @@ const Notifications = lazy(() => import("./pages/Notifications.jsx"));
 const Plan = lazy(() => import("./pages/Plan.jsx"));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
+// Settings: the index, and a page per section (CAMP-9…17, lane 3). Each
+// section keeps its own address, which is what makes it linkable, makes Back
+// work, and makes the unsaved-changes prompt fire at all — `SH-036` only
+// triggers on a change of pathname (`IS-310`, D22). The six sections not yet
+// rebuilt are deliberately not mounted: an address that does not exist says so
+// (PUB-7) rather than drawing an empty page.
+const CampaignSettings = lazy(() => import("./pages/CampaignSettings.jsx"));
+const CampaignSettingsGeneral = lazy(() => import("./pages/CampaignSettingsGeneral.jsx"));
+const CampaignSettingsInvites = lazy(() => import("./pages/CampaignSettingsInvites.jsx"));
+const CampaignSettingsOwnership = lazy(() => import("./pages/CampaignSettingsOwnership.jsx"));
 // One of the two react-markdown consumers (HelpPage is the other); splitting
 // them keeps micromark/mdast out of the entry chunk.
 const WikiArticle = lazy(() => import("./pages/WikiArticle.jsx"));
@@ -260,6 +273,11 @@ export const routes = createRoutesFromElements(
           only what is read there. */}
       <Route path="/campaigns/:id" element={<ThisWeek />} />
       <Route path="/campaigns/:id/sessions" element={<Sessions />} />
+      {/* Before `/campaigns/:id/sessions`'s siblings for the same reason
+          `/campaigns/new` is: "new" is a page, not an id. Reached from the
+          list's "New session" and its "Reuse", and from This week's
+          checklist. */}
+      <Route path="/campaigns/:id/sessions/new" element={<SessionForm />} />
       {/* Everything on the old campaign page that lane 3 has not replaced
           yet — members and characters (CAMP-8), the nine settings sections
           (CAMP-9…17), the new-session form (CAMP-3) and the milestone
@@ -269,6 +287,10 @@ export const routes = createRoutesFromElements(
           and the sessions list reach the parts they point at. */}
       <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
       <Route path="/sessions/:id" element={<SessionDetail />} />
+      {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
+          address rather than the campaign's, because a session is reached from
+          its own page and not from a list of its campaign's. */}
+      <Route path="/sessions/:id/edit" element={<SessionForm editing />} />
       <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
       {/* The players' side of the shelf — any campaign member, not just
           the GM, so this is the one session surface a player can open
@@ -284,6 +306,10 @@ export const routes = createRoutesFromElements(
       {/* Every member reads it; the GM's and the owner's controls are inline
           on the rows they affect (CAMP-8, #656). */}
       <Route path="/campaigns/:id/members" element={<Members />} />
+      <Route path="/campaigns/:id/settings" element={<CampaignSettings />} />
+      <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
+      <Route path="/campaigns/:id/settings/invites" element={<CampaignSettingsInvites />} />
+      <Route path="/campaigns/:id/settings/ownership" element={<CampaignSettingsOwnership />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
           Storyline, at an address of their own, and the wiki keeps its
           landing page until lane 8 rebuilds it. `/wiki` is unchanged — it is

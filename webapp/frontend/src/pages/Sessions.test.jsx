@@ -14,6 +14,7 @@ import { MemoryRouter } from "react-router";
 import Sessions, { firstSentence } from "./Sessions.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as sessionsApi from "../api/sessions.js";
+import * as seriesApi from "../api/series.js";
 
 const mockNavigate = vi.fn();
 
@@ -37,6 +38,15 @@ vi.mock("../api/sessions.js", () => ({
   uncancelSession: vi.fn(),
   uncompleteSession: vi.fn(),
   upsertMyNote: vi.fn(),
+}));
+/* The series is read here now (CAMP-4, `IS-368`): the card above the list is
+   the GM's, the "every other Monday" on a row is everyone's. */
+vi.mock("../api/series.js", () => ({
+  deactivateSeries: vi.fn(),
+  detachSeriesFromSession: vi.fn(),
+  fetchCampaignSeries: vi.fn(),
+  fetchSeriesSessions: vi.fn(),
+  updateSeries: vi.fn(),
 }));
 
 /* The clock a row is printed against is the reader's own, always with its
@@ -103,11 +113,32 @@ const CANCELLED = s({
 
 const ALL = [LIVE, VOTING, PENCILLED, CONFIRMED, PLAYED, CANCELLED];
 
-function setup({ role = "gm", items = ALL, total = items.length } = {}) {
+/**
+ * The rule the fiction runs on: The Amberwake Accord has met every other
+ * Monday since March, and from Session 14 the sessions are made by it.
+ */
+const SERIES = {
+  id: "series-1",
+  campaign_id: "campaign-1",
+  cadence: "biweekly",
+  weekday: 0,
+  time_of_day: "20:00",
+  start_date: "2026-09-21",
+  until_date: null,
+  count: null,
+  default_duration_minutes: 180,
+  title_template: null,
+  active: true,
+};
+
+function setup({ role = "gm", items = ALL, total = items.length, series = [], made = [], entries } = {}) {
   campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: role }]);
+  campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
   sessionsApi.fetchSessionsPage.mockResolvedValue({ items, total });
+  seriesApi.fetchCampaignSeries.mockResolvedValue(series);
+  seriesApi.fetchSeriesSessions.mockResolvedValue(made);
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={entries ?? ["/campaigns/campaign-1/sessions"]}>
       <Sessions />
     </MemoryRouter>,
   );
@@ -146,12 +177,14 @@ describe("Sessions · the tabs", () => {
     expect(screen.queryByRole("link", { name: /New session/ })).not.toBeInTheDocument();
   });
 
+  // The form is a page of its own (`CA-123`), so this is a link to an address
+  // and not a toggle that unfolds a panel in the middle of the list.
   it("takes the GM to the form that makes one", async () => {
     setup();
 
     expect(await screen.findByRole("link", { name: /New session/ })).toHaveAttribute(
       "href",
-      "/campaigns/campaign-1/manage?open=session",
+      "/campaigns/campaign-1/sessions/new",
     );
   });
 });
@@ -193,13 +226,14 @@ describe("Sessions · a row per status", () => {
     }
   });
 
-  it("does not ask for the campaign at all", async () => {
-    // The zone was the only thing this page ever wanted from it, and a
-    // session's time is the reader's own now.
+  it("asks for the campaign only for the one thing here that is not an instant", async () => {
+    // A session's time is the reader's own (D17), so the campaign's zone is
+    // not read for *that*. It is read for the abbreviation a recurrence rule
+    // keeps, which is a wall clock in a named zone and not a moment (`CA-137`).
     setup();
 
     await screen.findByText("The Coast Road");
-    expect(campaignsApi.fetchCampaign).not.toHaveBeenCalled();
+    expect(campaignsApi.fetchCampaign).toHaveBeenCalledWith("campaign-1");
   });
 
   it("gives a played row its recap's first line, and says when there is none", async () => {
@@ -311,7 +345,7 @@ describe("Sessions · the GM's row actions", () => {
     const row = await rowFor("A Civil Matter");
     expect(within(row).getByRole("link", { name: "Reuse" })).toHaveAttribute(
       "href",
-      "/campaigns/campaign-1/manage?open=session&reuse=s-9",
+      "/campaigns/campaign-1/sessions/new?reuse=s-9",
     );
 
     await user.click(within(row).getByRole("button", { name: "Reinstate" }));
@@ -560,6 +594,108 @@ describe("Sessions · loading the rest", () => {
     sessionsApi.fetchSessionsPage.mockResolvedValue({ items: ALL, total: ALL.length });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("The Coast Road")).toBeInTheDocument();
+  });
+});
+
+/* ── The series, where its sessions are (CAMP-4) ──────────────────────────── */
+
+describe("Sessions · a recurring series", () => {
+  const madeByIt = [
+    { id: "s-14", title: "The Coast Road", status: "in_progress", confirmed_time: "2026-09-22T01:00:00Z", rescheduled: false },
+    { id: "s-17", title: "Ninety Miles of Fog", status: "confirmed", confirmed_time: "2026-09-29T01:00:00Z", rescheduled: false },
+  ];
+
+  it("says what the rule does in one line, above the sessions it made (CA-153)", async () => {
+    setup({ series: [SERIES], made: madeByIt });
+
+    // The date's order is the reader's locale's, so the assertion is about
+    // what the line says rather than about which of Sep and 21 comes first.
+    expect(await screen.findByText(/Every other Monday ·/)).toHaveTextContent(
+      /^Every other Monday · 8:00 PM CDT · 3 hours · from Mon (21 Sep|Sep 21), no end$/,
+    );
+    expect(screen.getByRole("button", { name: "Manage the series" })).toBeInTheDocument();
+  });
+
+  it("marks the rows the rule put there, for a player too (IS-368)", async () => {
+    setup({ role: "player", series: [SERIES], made: madeByIt });
+
+    const row = await rowFor("The Coast Road");
+    // Lower-cased into the row's sentence, but Monday is a proper noun.
+    expect(await within(row).findByText(/every other Monday/)).toBeInTheDocument();
+    // The machine that makes them is the GM's; the sessions are everyone's.
+    expect(screen.queryByRole("button", { name: "Manage the series" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Loading the series…")).not.toBeInTheDocument();
+  });
+
+  it("leaves a list with no series unmarked, and says nothing about one (CA-152, D20)", async () => {
+    setup({ series: [] });
+
+    await screen.findByText("The Coast Road");
+    expect(screen.queryByText(/every other Monday/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage the series" })).not.toBeInTheDocument();
+  });
+
+  it("says it is fetching the rule before it draws one (CA-152)", async () => {
+    seriesApi.fetchCampaignSeries.mockImplementation(() => new Promise(() => {}));
+    campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: "gm" }]);
+    campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
+    sessionsApi.fetchSessionsPage.mockResolvedValue({ items: ALL, total: ALL.length });
+    render(
+      <MemoryRouter>
+        <Sessions />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Loading the series…")).toBeInTheDocument();
+  });
+
+  it("leaves the sessions alone when the rule will not load", async () => {
+    seriesApi.fetchCampaignSeries.mockRejectedValue(new Error("network down"));
+    campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: "gm" }]);
+    campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
+    sessionsApi.fetchSessionsPage.mockResolvedValue({ items: ALL, total: ALL.length });
+    render(
+      <MemoryRouter>
+        <Sessions />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("The Coast Road")).toBeInTheDocument();
+    expect(screen.queryByText("Loading the series…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Manage the series" })).not.toBeInTheDocument();
+  });
+
+  it("opens the card the session page sent it to (IS-368)", async () => {
+    setup({
+      series: [SERIES],
+      made: madeByIt,
+      entries: ["/campaigns/campaign-1/sessions?series=series-1"],
+    });
+
+    expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(screen.getByText("Change which sessions?")).toBeInTheDocument();
+  });
+
+  it("says where a series' sessions will appear, once, after it is made (CA-124)", async () => {
+    setup({
+      series: [SERIES],
+      made: madeByIt,
+      entries: [
+        { pathname: "/campaigns/campaign-1/sessions", state: { seriesMade: "series-1" } },
+      ],
+    });
+
+    expect(await screen.findByText("Series made")).toBeInTheDocument();
+    expect(
+      screen.getByText("Its sessions appear here by themselves, two ahead at a time."),
+    ).toBeInTheDocument();
+  });
+
+  it("does not say it on an ordinary visit", async () => {
+    setup({ series: [SERIES], made: madeByIt });
+
+    await screen.findByText("The Coast Road");
+    expect(screen.queryByText("Series made")).not.toBeInTheDocument();
   });
 });
 

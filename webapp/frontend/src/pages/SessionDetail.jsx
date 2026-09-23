@@ -54,10 +54,10 @@ import {
   updateSession,
   upsertMyNote,
 } from "../api/sessions.js";
-import { detachSeriesFromSession } from "../api/series.js";
 import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import InlineError from "../components/InlineError.jsx";
+import { SeriesUnderTitle } from "../components/SeriesManager.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
@@ -1470,17 +1470,6 @@ export default function SessionDetail() {
     }
   };
 
-  const handleDetachSeries = async () => {
-    if (!confirm("Detach this session from its series? It stays on the calendar but the series will no longer follow or update it.")) return;
-    setActionError(null);
-    try {
-      await detachSeriesFromSession(id);
-      setSession((prev) => (prev ? { ...prev, series_id: null } : prev));
-    } catch (e) {
-      setActionError(e.message);
-    }
-  };
-
   const handleComplete = async () => {
     if (!confirm("Mark this session as completed?")) return;
     setActionError(null);
@@ -1554,7 +1543,12 @@ export default function SessionDetail() {
     e.preventDefault();
     const times = reopenTimes.filter(Boolean);
     if (times.length < 2) {
-      setActionError("Please provide at least 2 proposed times.");
+      // The same sentence the session form says when a vote is offered fewer
+      // than two times (`SE-019`, CAMP-3 — `TOO_FEW_TIMES` in
+      // `pages/SessionForm.jsx`). Written out rather than imported: this page
+      // and that one are separate lazily-loaded chunks, and one short sentence
+      // is a cheaper duplicate than the whole form on every session page.
+      setActionError("Offer at least two times, or choose “I know the time”.");
       return;
     }
     setSavingReopen(true);
@@ -1841,6 +1835,25 @@ export default function SessionDetail() {
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1">
                       <h2 className="text-xl font-bold">{session.title ?? "Untitled Session"}</h2>
+                      {/* The rule that put this evening on the board, and the
+                          two things a GM does to it from here (`IS-368`,
+                          `SE-024`): manage the series where the series is
+                          managed, or take this one session out of it. Draws
+                          nothing at all for a session no series made. */}
+                      <SeriesUnderTitle
+                        session={session}
+                        isGm={isGm}
+                        routed={(href) => ({
+                          href,
+                          onClick: (e) => {
+                            e.preventDefault();
+                            navigate(href);
+                          },
+                        })}
+                        onChanged={() =>
+                          setSession((prev) => (prev ? { ...prev, series_id: null } : prev))
+                        }
+                      />
                       {session.description && (
                         <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{session.description}</p>
                       )}
@@ -1956,15 +1969,11 @@ export default function SessionDetail() {
                           Cancel Session
                         </button>
                       )}
-                      {session.series_id && (
-                        <button
-                          onClick={handleDetachSeries}
-                          title="Keep this session but stop it following the series"
-                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 transition"
-                        >
-                          Detach from series
-                        </button>
-                      )}
+                      {/* Taking a session out of its series is one line under
+                          the title now, beside managing the series itself
+                          (`IS-368`, `SE-024`) — and asks with a dialog that
+                          says what happens rather than with the browser's
+                          `confirm`. */}
                     </div>
                   )}
                 </>

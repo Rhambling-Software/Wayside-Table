@@ -9,9 +9,17 @@ import { Fragment } from "react";
 import { cx } from "../cx.js";
 import "./Doc.css";
 
-export function Doc({ label, title, lead, meta, children, className, ...rest }) {
+/**
+ * `before` is the one slot above the label: a bar that belongs to the document
+ * rather than to the page it sits in. A settings section's "‹ Settings" is the
+ * case it exists for (`IS-310`) — it has to be inside the document's padding,
+ * and it has to be above the eyebrow, which is why it is a prop and not a
+ * child.
+ */
+export function Doc({ before, label, title, lead, meta, children, className, ...rest }) {
   return (
     <div className={cx("doc", className)} {...rest}>
+      {before}
       {label && <span className="label">{label}</span>}
       {title && <h1>{title}</h1>}
       {lead && <p className="doc__lead">{lead}</p>}

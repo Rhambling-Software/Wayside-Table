@@ -39,11 +39,21 @@ vi.mock("./pages/Admin.jsx", () => ({
   },
 }));
 vi.mock("./pages/CampaignAnalytics.jsx", () => ({ default: () => <div>Campaign Analytics</div> }));
+// Settings: the index and one page per section (`IS-310`, lane 3).
+vi.mock("./pages/CampaignSettings.jsx", () => ({ default: () => <div>Settings index</div> }));
+vi.mock("./pages/CampaignSettingsGeneral.jsx", () => ({ default: () => <div>Settings General</div> }));
+vi.mock("./pages/CampaignSettingsInvites.jsx", () => ({ default: () => <div>Settings Invites</div> }));
+vi.mock("./pages/CampaignSettingsOwnership.jsx", () => ({ default: () => <div>Settings Ownership</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/WikiFront.jsx", () => ({ default: () => <div>Wiki Front</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/Members.jsx", () => ({ default: () => <div>Members and characters</div> }));
+// One page at two addresses (CAMP-3). The `editing` prop is what tells them
+// apart, so the stub prints it rather than being two stubs.
+vi.mock("./pages/SessionForm.jsx", () => ({
+  default: ({ editing }) => <div>Session form {editing ? "editing" : "new"}</div>,
+}));
 vi.mock("./pages/PublicAnalytics.jsx", () => ({ default: () => <div>Public Analytics</div> }));
 // Lane 2's own four: the three footer doors, and the address that does not
 // exist. What each of them *says* is their own test's business; this file is
@@ -99,6 +109,21 @@ describe("App routes", () => {
     expect(await screen.findByText("Members and characters")).toBeInTheDocument();
   });
 
+  // CAMP-3 is a page and not a dialog (`CA-123`), which is what makes Cancel
+  // the way back. "new" has to outrank the dynamic sibling beside it, the same
+  // way `/campaigns/new` does.
+  it("routes /sessions/new to the session form, not to a session called new", async () => {
+    renderAt("/campaigns/campaign-1/sessions/new");
+
+    expect(await screen.findByText("Session form new")).toBeInTheDocument();
+  });
+
+  it("routes /sessions/:id/edit to the same form, editing one (SE-011)", async () => {
+    renderAt("/sessions/session-1/edit");
+
+    expect(await screen.findByText("Session form editing")).toBeInTheDocument();
+  });
+
   it("routes article edit URLs to wiki article edit mode", async () => {
     renderAt("/campaigns/campaign-1/wiki/entry-1/edit");
 
@@ -114,6 +139,26 @@ describe("App routes", () => {
     expect(await screen.findByText("Not found page")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/no/such/page");
     expect(screen.queryByText("Dashboard")).not.toBeInTheDocument();
+  });
+
+  // Each settings section keeps its own address, which is what makes it
+  // linkable, makes Back work and makes the unsaved-changes prompt fire at
+  // all — it only triggers on a change of pathname (`IS-310`, D22).
+  it.each([
+    ["/campaigns/c1/settings", "Settings index"],
+    ["/campaigns/c1/settings/general", "Settings General"],
+    ["/campaigns/c1/settings/invites", "Settings Invites"],
+    ["/campaigns/c1/settings/ownership", "Settings Ownership"],
+  ])("routes %s to its own page", async (path, text) => {
+    renderAt(path);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  // The six sections not yet rebuilt are not mounted: an address that does not
+  // exist says so (PUB-7) rather than drawing an empty page.
+  it("answers a settings section that has not been built with the not-found page", async () => {
+    renderAt("/campaigns/c1/settings/discord");
+    expect(await screen.findByText("Not found page")).toBeInTheDocument();
   });
 
   it.each([
