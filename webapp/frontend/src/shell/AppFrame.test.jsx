@@ -208,9 +208,15 @@ describe("inside a campaign", () => {
     renderAt("/campaigns/c1");
 
     expect(await screen.findByText("This week page")).toBeInTheDocument();
+    // Wait for the campaign's own name, not for "This week". The entries that
+    // come from the address alone are there on first paint; the GM-only ones
+    // (Settings) wait for `my_role`, which arrives with the campaign list — the
+    // same row as the name. Waiting on "This week" and then asserting Settings
+    // raced that request: green three times in CI, then red on a loaded runner.
+    // The player test below waits on its campaign's name for the same reason.
     const toc = await waitFor(() => {
       const nav = rail();
-      within(nav).getByRole("link", { name: "This week" });
+      within(nav).getByText("The Amberwake Accord");
       return nav;
     });
     // The campaign's landing page is This week (lane 3), so it is the entry
