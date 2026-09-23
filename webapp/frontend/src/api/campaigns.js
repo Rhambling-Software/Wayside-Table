@@ -276,6 +276,33 @@ export const updateMilestone = (campaignId, milestoneId, data) =>
 export const deleteMilestone = (campaignId, milestoneId) =>
   request(`${BASE}/${campaignId}/milestones/${milestoneId}`, { method: "DELETE" });
 
+// The timeline (D47, CAMP-6)
+
+/**
+ * The campaign's sessions, milestones and wiki events as one list, newest
+ * first (`GET /api/campaigns/{id}/timeline`, #729).
+ *
+ * `kinds` is a comma-separated subset of `session,milestone,wiki`; omit it for
+ * all three. The server rejects a kind it does not know rather than quietly
+ * returning everything, so a typo here is a 400 and not a silent no-op.
+ *
+ * Three things about an entry, from `app/schemas/timeline.py`:
+ *
+ * - **`id` is a string, and sometimes composite.** A wiki event is
+ *   `"{entry_id}:{event_id}"` and a generated NPC reappearance is
+ *   `"npc:{npc_id}:{session_id}"`. It is a React key, never a primary key.
+ * - **`editable` is the reader's answer**, already: true only for a GM, and
+ *   only for a milestone with a row behind it. It is what decides whether Edit
+ *   and Remove are drawn (D36) — do not re-derive it.
+ * - **Visibility is filtered on the server**, by the reader, so a `gm` wiki
+ *   event never arrives here. Nothing in the answer wants hiding again.
+ */
+export const fetchTimeline = (campaignId, { kinds } = {}, options = {}) =>
+  request(
+    `${BASE}/${campaignId}/timeline${kinds ? `?kinds=${encodeURIComponent(kinds)}` : ""}`,
+    options,
+  );
+
 export const fetchCampaignAnalytics = (campaignId) =>
   request(`${BASE}/${campaignId}/analytics`);
 

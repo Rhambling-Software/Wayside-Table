@@ -30,6 +30,7 @@ import {
   PREP,
   PROFILE,
   SESSIONS,
+  STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
   THE_SHELF,
@@ -218,10 +219,9 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: Storyline and
- * Table rules & safety (lane 3), Discussions (lane 7), and the wiki's six type
- * groups and Wiki health (lane 8) are all drawn, and none of them has a page
- * yet.
+ * Three groups and the way out. What is *not* here is the point: Table rules
+ * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
+ * Wiki health (lane 8) are all drawn, and none of them has a page yet.
  *
  * **Members & settings is one entry for two surfaces**, and temporarily so.
  * Members & characters (CAMP-8) and the nine Settings sections (CAMP-9…17) are
@@ -241,9 +241,12 @@ export function campaignContents({ campaign, campaignId, pathname }) {
       items: [
         { id: "thisweek", label: THIS_WEEK, href: at() },
         { id: "sessions", label: SESSIONS, href: at("/sessions") },
-        // lane 7 adds Discussions here; lane 3 adds Storyline and Table rules
-        // & safety, and splits Members & settings into its two halves.
+        // lane 7 adds Discussions here; lane 3 adds Table rules & safety, and
+        // splits Members & settings into its two halves.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
+        // The story and the timeline (D47, CAMP-6). Its own address since the
+        // split: the wiki keeps `/wiki`.
+        { id: "storyline", label: STORYLINE, href: at("/storyline") },
         // Its own icon: the kit's key map has no "members" entry, and an item
         // with no icon in a rail where every other one has is a gap the eye
         // reads as a mistake.

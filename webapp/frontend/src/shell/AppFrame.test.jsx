@@ -63,7 +63,8 @@ vi.mock("../pages/ThisWeek.jsx", () => page("This week page"));
 vi.mock("../pages/Sessions.jsx", () => page("Sessions page"));
 vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
-vi.mock("../pages/CampaignStoryline.jsx", () => page("Wiki page"));
+vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
+vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
 vi.mock("../pages/SessionTable.jsx", () => page("Table page"));
 vi.mock("../pages/Profile.jsx", () => page("Profile page"));
@@ -224,9 +225,14 @@ describe("inside a campaign", () => {
       "href",
       "/dashboard",
     );
+    // Storyline has a door of its own since #766 (D47, CAMP-6), between
+    // Highlights and Members & settings.
+    expect(within(toc).getByRole("link", { name: "Storyline" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/storyline",
+    );
     // Drawn, but not built yet: a door that leads nowhere is worse than none.
     expect(within(toc).queryByRole("link", { name: "Discussions" })).not.toBeInTheDocument();
-    expect(within(toc).queryByRole("link", { name: "Storyline" })).not.toBeInTheDocument();
     expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
   });
 

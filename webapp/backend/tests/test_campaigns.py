@@ -3760,3 +3760,36 @@ async def test_analytics_counts_twelve_months_as_well_as_thirty_days(
 
     assert data["sessions_last_30_days"] == 1
     assert data["sessions_last_12_months"] == 2
+
+
+async def test_a_player_reads_only_their_own_row_of_the_analytics_table(
+    player_client: AsyncClient, campaign_with_player: Campaign, player_user: User
+):
+    """D14: a league table of who turns up is not a player's business.
+
+    CAMP-7 draws a player only their own row, and lane 3 built it that way —
+    but a page that hides a row the server sent is a decoration, not a rule:
+    the whole table would be one look at the network tab away. So the filter
+    is on the endpoint, and this is the test that says so.
+    """
+    resp = await player_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/analytics"
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert [m["user_id"] for m in data["members"]] == [str(player_user.id)]
+    # The campaign-wide figures stay everybody's — D14 keeps the page for
+    # every member and takes away only the table.
+    assert "total_sessions" in data
+    assert "average_gap_days" in data
+
+
+async def test_the_gm_still_reads_the_whole_analytics_table(
+    gm_client: AsyncClient, campaign_with_player: Campaign
+):
+    """The other half of D14, so the filter cannot quietly apply to everyone."""
+    resp = await gm_client.get(f"/api/campaigns/{campaign_with_player.id}/analytics")
+
+    assert resp.status_code == 200
+    assert len(resp.json()["members"]) == 2

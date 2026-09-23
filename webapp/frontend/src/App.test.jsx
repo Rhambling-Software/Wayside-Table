@@ -41,6 +41,7 @@ vi.mock("./pages/Admin.jsx", () => ({
 vi.mock("./pages/CampaignAnalytics.jsx", () => ({ default: () => <div>Campaign Analytics</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
+vi.mock("./pages/WikiFront.jsx", () => ({ default: () => <div>Wiki Front</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/PublicAnalytics.jsx", () => ({ default: () => <div>Public Analytics</div> }));
 // Lane 2's own four: the three footer doors, and the address that does not
@@ -74,13 +75,13 @@ describe("App routes", () => {
   it("redirects legacy wiki entries URLs to the wiki landing page", async () => {
     renderAt("/campaigns/campaign-1/wiki/entries");
 
-    expect(await screen.findByText("Campaign Storyline")).toBeInTheDocument();
+    expect(await screen.findByText("Wiki Front")).toBeInTheDocument();
   });
 
   it("redirects legacy lore URLs to the wiki landing page", async () => {
     renderAt("/campaigns/campaign-1/lore");
 
-    expect(await screen.findByText("Campaign Storyline")).toBeInTheDocument();
+    expect(await screen.findByText("Wiki Front")).toBeInTheDocument();
   });
 
   it("routes /wiki/new to the new entry page", async () => {

@@ -1,0 +1,45 @@
+/**
+ * useIsGm — whether the reader runs this campaign (lane 3, #729).
+ *
+ * Three of the redesign's campaign pages need the answer before they can draw:
+ * Highlights says where lines come from only to the person who can add them,
+ * Storyline's "no story yet" has a GM wording and a player one, and Analytics
+ * hides the share panel and the whole-table view from a player (D14). None of
+ * them has a reason to read the member list, which is what the old pages did —
+ * a request per page for one word.
+ *
+ * So the answer comes from `GET /api/campaigns`, whose rows carry `my_role`.
+ * That is the read the frame itself makes on every screen
+ * (`shell/AppFrame.jsx`), and the shared client de-dupes identical GETs for
+ * fifteen seconds — so on a page rendered inside the frame this costs nothing
+ * on the wire. Reading the same field as the Contents also means a page and
+ * the rail beside it can never disagree about who is looking.
+ *
+ * `known` is not `!gm`: until the list answers, nobody is a GM *and* nobody is
+ * known not to be, and a page that draws the player's words in the gap would
+ * flicker them away. A failure leaves `known` false for good, which draws the
+ * page with no GM controls rather than a banner — the campaign list is the
+ * frame's business, and a second copy of its failure on every page is noise.
+ */
+
+import { useEffect, useState } from "react";
+import { fetchCampaigns } from "../api/campaigns.js";
+
+export function useIsGm(campaignId) {
+  const [role, setRole] = useState({ id: null, value: null });
+
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    const ctrl = new AbortController();
+    fetchCampaigns({ signal: ctrl.signal })
+      .then((list) => {
+        const mine = (Array.isArray(list) ? list : []).find((c) => c.id === campaignId);
+        setRole({ id: campaignId, value: mine?.my_role ?? null });
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [campaignId]);
+
+  const answered = role.id === campaignId;
+  return { gm: answered && role.value === "gm", known: answered };
+}
