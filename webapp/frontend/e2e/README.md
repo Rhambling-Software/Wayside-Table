@@ -313,8 +313,24 @@ What it makes:
 - **The Amberwake Accord**, Pathfinder 2e (from the game-system registry if a
   content pack has been loaded, free text otherwise), owned by Dana, with Priya
   as a player, connected to a Discord guild that does not exist;
-- **Session 13: The Tidewright's Bargain**, a week in the past, completed;
-- **Session 14: The Amberwake Council**, a week ahead, confirmed.
+- **Session 12: The Salt Marshal** and **Session 13: The Tidewright's Bargain**,
+  two weeks and one week in the past, played and recapped;
+- **Session 14: The Amberwake Council**, a week ahead, confirmed;
+- and what the campaign has *kept* — the `canon` block in `identities.json`,
+  which J6 reads: the two recaps, four approved highlights over the two played
+  sessions, a milestone, and one wiki entry carrying four timeline events.
+
+Two of those wiki events are `gm` and `player_private`, and they are seeded **so
+that they can be absent**: the server filters a timeline by its reader, and a
+player handed a GM's event is a leak on a page every member of the campaign
+reads. A fixture with only public events would prove nothing about the rule. The
+recaps are written with `PATCH /sessions/{id}`, the highlights published by
+`POST /sessions/{id}/approve` (which is the only thing that sets `approved` —
+there is no flag on a highlight), and **the story is not written at all**:
+setting a summary fans out to `update_campaign_storyline`, which rebuilds the
+body from every summarised session with no model involved, so the seed waits for
+it. Writing one by hand would set `manually_edited_at` and take that path out of
+the run.
 
 And it *asserts each fake is wired*, through the product's own buttons rather
 than by poking the fake: the admin bot ping, the LLM test, the Whisper test, the
@@ -335,8 +351,11 @@ one. `make journeys` starts from `down -v` every time, so that is the only case
 that matters.
 
 **Every test that mutates creates what it mutates, under a name unique to the
-run.** The seeded campaign and its two sessions are read-only scenery. A spec
-that renames Session 14 breaks every other spec, in an order-dependent way.
+run.** The seeded campaign, its three sessions and its canon are read-only
+scenery. A spec that renames Session 14, or approves a recap that is seeded
+unapproved, breaks every other spec — in an order-dependent way, because the
+three projects share one database and run one after another. J0, J2 and J6 are
+all deliberately read-only for that reason.
 
 ---
 
@@ -365,6 +384,17 @@ Rules, all of which have a reason:
   technology reads out.
 - **`axe()` on every page the journey reaches.** That is the rule from #726 and
   the reason the scan is a gate rather than an audit somebody does once.
+- **Wait for the slowest thing on the page before you scan it**, and pick that
+  thing deliberately — the last request the page makes, not the first. A page
+  that loads in two waves will happily pass a scan of its first one. This cost
+  J6 a red CI run (#726): the session page fails `color-contrast` on thirteen
+  nodes, every one of them in a second wave (the roster's chips, the
+  post-session checklist), and the two assertions before its `axe()` were
+  satisfied by the first wave alone. The chips then landed *inside axe's own
+  injection window*, so whether the scan saw them was decided by how fast the
+  machine was: twelve green runs locally, red on the runner. A scan whose
+  target is a race certifies nothing, and it fails in the place least likely
+  to be believed.
 - **Create what you mutate**, under a unique name (`` `Session ${Date.now()}` ``
   or similar). See the seed section above.
 - **Three projects, one spec.** Do not write a phone variant; write the journey
@@ -382,10 +412,12 @@ Rules, all of which have a reason:
 | `axe(options?)` | scan this page, fail on a WCAG 2.2 AA violation |
 | `openAccount()` | open whatever carries "you" here, and return that region |
 | `closeAccount()` | shut it again (Escape) |
+| `openContents()` | open the Contents — rail or sheet — and return that `nav` |
+| `goVia(name, url)` | follow a Contents entry by name, and wait for the address |
 | `botRequests(path?, since?)` | what the backend asked the bot to do |
 | `mail()` | what Mailpit has caught |
 
-Also exported: `expect`, `people`, `campaign`, `fiction`, `signOut(page)`, and
+Also exported: `expect`, `people`, `campaign`, `canon`, `fiction`, `signOut(page)`, and
 the origins (`FAKEBOT_ORIGIN`, `FAKE_AI_ORIGIN`, `MAILPIT_ORIGIN`).
 
 ### The shell has two shapes, so ask by meaning

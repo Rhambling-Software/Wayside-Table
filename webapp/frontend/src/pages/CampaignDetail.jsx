@@ -71,7 +71,6 @@ import { createSeries } from "../api/series.js";
 import { fetchInstanceSettings } from "../api/users.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
-import SeriesManager from "../components/SeriesManager.jsx";
 import LootLedger from "../components/LootLedger.jsx";
 import QuestLog from "../components/QuestLog.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
@@ -2858,8 +2857,12 @@ export default function CampaignDetail() {
               </div>
             </section>
 
-            {/* ── Recurring series (GM only) ────────────────────────────────── */}
-            {isGm && <SeriesManager campaignId={id} isGm={isGm} timezone={campaign?.timezone} />}
+            {/* The recurring series is managed where its sessions are now
+                (`IS-368`, CAMP-4, lane 3): a card at the top of the Sessions
+                list, and one line under the title of any session it made. It
+                is not a section on this page any more, because a series is not
+                a thing anybody comes here to look at — it is the reason the
+                next two evenings are already on the board. */}
 
             {/* ── Quest log (#115) — player-visible view of GM's plot threads ── */}
             <QuestLog campaignId={id} />

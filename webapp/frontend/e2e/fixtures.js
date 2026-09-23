@@ -33,6 +33,16 @@ export const people = Object.fromEntries(
 
 export const campaign = fiction.campaign;
 
+/**
+ * What the campaign has kept — the recaps, the highlights, the milestone and
+ * the wiki's own timeline events (J6).
+ *
+ * The seed writes exactly these strings and the specs assert exactly these
+ * strings, from the one file, so the fiction cannot drift between the two
+ * halves of a fixture.
+ */
+export const canon = fiction.canon;
+
 const OIDC_ORIGIN = process.env.E2E_OIDC_ORIGIN || "http://oidc:9000";
 export const FAKEBOT_ORIGIN =
   process.env.E2E_FAKEBOT_ORIGIN || "http://fakebot:8080";
@@ -150,6 +160,46 @@ export async function openAccount(page) {
 /** Close whichever of the two the viewport opened. Escape shuts both. */
 export async function closeAccount(page) {
   await page.keyboard.press("Escape");
+}
+
+/**
+ * Open the Contents and return it, whichever shape this viewport gave it.
+ *
+ * The other half of `openAccount`'s problem, and the one every journey inside
+ * a campaign meets: on a wide viewport the Contents is a rail that is simply
+ * there, and on a phone it is a sheet behind a button in the bar. Both are a
+ * `nav` named "Contents" once they are open, so the *locator* is the same and
+ * only the door differs — which is what makes a single helper honest rather
+ * than a branch on the project's name.
+ *
+ * Opened with Enter, so the keyboard project gets the same call. Ask for it
+ * again after every navigation: following a link on a phone closes the sheet,
+ * and a `nav` that has gone is not one to read the next link out of.
+ */
+export async function openContents(page) {
+  const nav = page.getByRole("navigation", { name: "Contents" });
+  if (await nav.isVisible()) return nav;
+  const button = page.getByRole("button", { name: "Contents" });
+  await expect(
+    button,
+    "with no Contents rail the bar must offer the Contents button, or there is no way to move around the campaign at all",
+  ).toBeVisible();
+  await button.press("Enter");
+  await expect(nav).toBeVisible();
+  return nav;
+}
+
+/**
+ * Follow a Contents entry by name, and wait for the address it leads to.
+ *
+ * The wait is on the URL rather than on the page, because the sheet on a phone
+ * is over the page it is about to leave: asserting a heading first would pass
+ * against the page behind the sheet.
+ */
+export async function goVia(page, name, url) {
+  const nav = await openContents(page);
+  await nav.getByRole("link", { name, exact: true }).press("Enter");
+  await page.waitForURL(url);
 }
 
 // ── Accessibility ─────────────────────────────────────────────────────────────
@@ -342,6 +392,16 @@ export const test = base.extend({
   /** `await closeAccount()`. */
   closeAccount: async ({ page }, use) => {
     await use(() => closeAccount(page));
+  },
+
+  /** `const toc = await openContents()` — see the helper above. */
+  openContents: async ({ page }, use) => {
+    await use(() => openContents(page));
+  },
+
+  /** `await goVia("Highlights", /\/highlights$/)` — the Contents, then wait. */
+  goVia: async ({ page }, use) => {
+    await use((name, url) => goVia(page, name, url));
   },
 
   /**

@@ -516,9 +516,19 @@ export default function WikiFront() {
             )
           )}
 
-          {/* Metadata footer */}
+          {/* Metadata footer.
+
+              gray-500/gray-400 rather than the gray-400/gray-600 the rest of
+              the pre-redesign pages use for a faint line: at 12px that pair is
+              #99a1af on white, 2.6:1, which is a WCAG 2.2 AA failure of 1.4.3.
+              Found by J6's axe scan (#726) — the journeys are the first thing
+              ever to draw this line in the e2e stack, because until they
+              seeded a story there was no `generated_at` here to print. The
+              same pair is on sixteen other faint lines across the pages lanes
+              4, 5 and 8 have still to rebuild; this is the one a journey
+              walks. */}
           {storyline?.generated_at && !editing && (
-            <p className="mt-8 text-xs text-gray-400 dark:text-gray-600">
+            <p className="mt-8 text-xs text-gray-500 dark:text-gray-400">
               Last updated {new Date(storyline.generated_at).toLocaleString()}
             </p>
           )}

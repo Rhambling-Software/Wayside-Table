@@ -63,8 +63,11 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     // Priya plays in it; she does not run it. (The prototype's review caught
     // this exact line saying "you run it" on her Home.)
     await expect(card).toContainText("you play");
-    // Session 13 was played and has no recap yet, which the card says rather
-    // than hiding the row.
+    // Session 13 was played, so the card carries Last time as well as This
+    // week — two evenings on one card, which is the shape HOME-3 draws. What
+    // is written beside it is J6's: the seed recapped that session so the
+    // recap surfaces have something to be about, and this line is about the
+    // row being there at all rather than about what is in it.
     await expect(card.getByText("Last time")).toBeVisible();
 
     await axe();

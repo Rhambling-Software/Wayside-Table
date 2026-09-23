@@ -245,7 +245,10 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
       label: "Contents",
       items: [
         { id: "thisweek", label: THIS_WEEK, href: at() },
-        { id: "sessions", label: SESSIONS, href: at("/sessions") },
+        // Current for the new-session form under it too (CAMP-3): the form is
+        // reached from this list and Cancel goes back to it, so it is the
+        // entry a person is still inside while they fill it in.
+        { id: "sessions", label: SESSIONS, href: at("/sessions"), prefix: true },
         // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
@@ -330,12 +333,14 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
 
 /** The trail a session address gets in the crumb, or null if it is not one. */
 function sessionTrail(pathname) {
-  const m = /^\/sessions\/([^/]+)(?:\/(shelf|table))?$/.exec(pathname);
+  const m = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit))?$/.exec(pathname);
   if (!m) return null;
   // A session has no number to show until the redesign's session record has
   // one, so "Session" is the whole of it; lane 4 makes it "Session 14".
   if (m[2] === "shelf") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: THE_SHELF }];
   if (m[2] === "table") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: TABLE_MODE }];
+  // Editing one (CAMP-3) is a page of its own, so it is a step of its own.
+  if (m[2] === "edit") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: "Editing it" }];
   return [{ label: "Session" }];
 }
 

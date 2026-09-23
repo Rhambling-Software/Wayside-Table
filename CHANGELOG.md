@@ -43,6 +43,61 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   does. A provider test names each capability gap rather than counting them, and a side
   using the instance's models has no Test at all, because you cannot test somebody
   else's key.
+- **[repo] J6, the journey a player takes to find out what happened** (#726, #729):
+  the brief's sixth journey is executable now, and it is lane 3's acceptance gate.
+  Priya signs in once and reads her way through a week she missed — the "Previously
+  on" recap on This week, the Highlights grouped under the evenings they were said
+  in, the story and the timeline, and the wiki — on a desktop, on an emulated
+  Pixel 7 and with no pointer at all, with an axe scan on every page. It mutates nothing: what it reads is seeded as scenery, because the
+  three projects share one database and run one after another. The seed gained a
+  second played session (one group is always correctly grouped, so grouping and
+  ordering are not testable against one), two recaps, four approved highlights, a
+  milestone and a wiki entry carrying four timeline events — **two of which are
+  seeded so that they can be absent**: a `gm` event and a `player_private` one, which
+  the journey proves a player is handed neither on the page nor in the answer behind
+  it. The shell's Contents gained a fixture of its own (`openContents`, `goVia`),
+  since it is a rail on a desktop and a sheet behind a button on a phone and every
+  lane from here on has to walk it.
+- **[frontend] The session form, and the recurring series** (#729, lane 3; CAMP-3,
+  CAMP-4, `CA-123`, `CA-131`, `CA-137`, `IS-368`, D20): the thing a GM does more than
+  anything else, and the rule that saves them doing it. **New session is a page now**,
+  at `/campaigns/:id/sessions/new`, not a panel that unfolded in the middle of the
+  campaign page — which is what makes Cancel the way back, and why the sessions list no
+  longer carries a "+ New session / Cancel" toggle. The same page edits one at
+  `/sessions/:id/edit`. The three ways of deciding a time are named for what the GM is
+  deciding — *let them vote*, *I know the time*, *pencil it in* — rather than for the
+  words the wire uses, each vote row is a day and three small choices rather than a box
+  to type a time into, and a row says who has said they cannot make it, as a nudge and
+  not a block. **The recurring switch now lives inside the mode it applies to:** today's
+  form keeps a hidden flag that changing the mode clears without saying so, so a GM could
+  set up a series, change their mind about one thing, and lose the series; here leaving
+  "I know the time" takes the whole block away in front of them and there is nothing left
+  to clear behind their back (`CA-131`). A campaign with no timezone says so on the row
+  and offers the fix, because without one the form cannot mean anything by "8 PM"; a time
+  set before the picker offered quarter hours is **kept** and explained rather than
+  silently rounded.
+  A **recurring series is managed where its sessions are** (`IS-368`) — a card at the top
+  of the Sessions list and one line under the title of any session it made — and nowhere
+  else: it is not a thing anybody goes to look at, it is the reason the next two evenings
+  are already on the board. It says what it does in one line, a row it made says which
+  rule put it there, and a GM changing the rule is asked **which sessions that reaches**,
+  with each choice naming them — the occurrences somebody moved by hand are exactly the
+  ones the server will not touch, and nothing else on the page could say so. Stopping one
+  asks first and says what happens to the evenings it already made; a stopped series stays
+  listed, marked, until the last of them is past. A player sees the sessions and never the
+  machine, and with no series at all the row hint goes too rather than leaving "every other
+  Monday" on a list nothing recurs on (D20).
+  **Two clock rules, and they are not the same rule.** A session's time is an instant and
+  is printed in the reader's own zone with its abbreviation (D17). A recurrence rule is
+  not an instant: it is a wall clock in a named zone — "8:00 PM, in the campaign's time,
+  CDT, whatever the clocks do" — so it is written to and read from the server as a wall
+  clock and never converted, because a series stored as an instant would drift an hour
+  twice a year (`CA-137`).
+  What the drawing shows and this does not: the edit form's **"In the story, from / to"**,
+  which no column, field or catalogue row exists for, so the boxes would save nowhere; and
+  **`{n}` in a series' title template**, because the template is copied to each session
+  verbatim and a session has no number to substitute (#760 is lane 4's) — so the field
+  says what it does instead of promising a placeholder that would come out as itself.
 - **[frontend] Settings, and its first three sections** (#729, lane 3; CAMP-9, CAMP-10,
   CAMP-11, `IS-199`, `IS-310`, D5, D21, D22, D23, D26, D45, D57): a campaign's settings
   are a cupboard with one door and a page per section, at `/campaigns/:id/settings`.
@@ -670,6 +725,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+- **[frontend] The wiki front page's "Last updated" line is readable** (#726):
+  it was #99a1af on white at 12px — 2.6:1, where WCAG 2.2 AA asks for 4.5:1 —
+  and about the same in dark. Found by J6's accessibility scan, which is the
+  first thing ever to put a generated story in front of that line. The rest of
+  the page is lane 8's to rebuild; this was one class on one paragraph and a
+  page every member of a campaign reads.
 - **[frontend] A session's time is the reader's own again** (#729, lane 3; D17,
   which supersedes `IS-003`). Lane 1 printed it in the *campaign's* zone, and
   #762 then moved Home's "Needs you" rows onto the campaign's zone so the two

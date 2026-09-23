@@ -1,0 +1,49 @@
+/*
+ * The title ideas' own placement (CA-126). `.tipbub` is the prototype's rule
+ * (`shared/shell.css`), ported here because this is the only thing in the
+ * rebuild that draws it; the day a second one does, it moves into `src/ui/`.
+ *
+ * The bubble is in flow under the chips rather than floating over them: a
+ * popover on a phone has nowhere to go, and a sentence that pushes the form
+ * down by two lines is easier to read than one that covers the next field.
+ */
+
+.qb-ideas {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.qb-ideas__row {
+  align-items: center;
+}
+.qb-ideas__said {
+  margin: 0;
+}
+
+.tipbub {
+  position: relative;
+  justify-self: start;
+  max-width: 22rem;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow);
+}
+.tipbub::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 1.4rem;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-left: 1px solid var(--rule-strong);
+  border-top: 1px solid var(--rule-strong);
+  transform: rotate(45deg);
+}
+.tipbub b {
+  color: var(--ink);
+}
