@@ -163,3 +163,72 @@ async def test_an_explicit_opt_out_is_still_respected():
             sa_delete(AppSetting).where(AppSetting.key == KEY_BACKUP_CONFIG)
         )
         await db.commit()
+
+
+# ── #753: retention prunes only what this task wrote ──────────────────────────
+
+
+def _fake_pg_dump_run(command, capture_output=False, env=None, timeout=None):
+    class Result:
+        returncode = 0
+        stderr = b""
+        stdout = b""
+
+    if command[:2] == ["pg_dump", "--version"]:
+        Result.stdout = b"pg_dump (PostgreSQL) 16.15"
+        return Result()
+    dest_arg = next(arg for arg in command if arg.startswith("--file="))
+    Path(dest_arg.split("=", 1)[1]).write_bytes(b"backup-bytes")
+    return Result()
+
+
+async def test_retention_never_deletes_a_manual_dump_or_the_one_just_taken():
+    """`make backup-now` writes `questboard_manual_<ts>.dump` beside these.
+
+    "manual" sorts after every digit, so the old glob counted each manual dump
+    as the newest backup of all. With as many of them as the retention count,
+    the run deleted the dump it had just written and still recorded success —
+    a backup row pointing at nothing, on exactly the instance whose operator
+    had been careful to snapshot before every upgrade.
+    """
+    scoped_dir = get_backup_root() / "retention-753"
+    if scoped_dir.exists():
+        for leftover in scoped_dir.iterdir():
+            leftover.unlink()
+    scoped_dir.mkdir(parents=True, exist_ok=True)
+
+    manual = [
+        scoped_dir / f"questboard_manual_2026090{i}T120000Z.dump" for i in range(1, 4)
+    ]
+    older = [scoped_dir / f"questboard_2026080{i}T030000Z.dump" for i in range(1, 4)]
+    for path in manual + older:
+        path.write_bytes(b"x")
+
+    async with AsyncSessionLocal() as db:
+        await set_setting(
+            db,
+            KEY_BACKUP_CONFIG,
+            {
+                "enabled": True,
+                "destination_path": "retention-753",
+                "retention_count": 2,
+            },
+        )
+
+    with patch("subprocess.run", side_effect=_fake_pg_dump_run):
+        await _run_backup_async(force=True)
+
+    async with AsyncSessionLocal() as db:
+        row = await db.scalar(
+            select(BackupLog).order_by(BackupLog.started_at.desc()).limit(1)
+        )
+    assert row.status == BackupStatus.success
+    assert Path(row.destination).is_file(), "the run deleted its own dump"
+
+    remaining = sorted(p.name for p in scoped_dir.iterdir())
+    # Every manual dump survives; of the scheduled ones, the newest two do —
+    # this run's and the most recent older one.
+    for path in manual:
+        assert path.name in remaining
+    scheduled = [n for n in remaining if not n.startswith("questboard_manual_")]
+    assert scheduled == [older[-1].name, Path(row.destination).name]

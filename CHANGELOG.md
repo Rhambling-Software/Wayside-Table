@@ -804,6 +804,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   link** (D22): `/profile#notifications` is the Notifications section under another name,
   and the leave prompt now knows it, as the Contents already did — a jump down the page
   you are on is not leaving it.
+- **[webapp] A backup shipped off-host can be read back** (#753): a backup that was
+  copied to an rclone remote recorded the (redacted) remote in place of the dump's local
+  path, so its file could not be found again — and the setup wizard's and Admin's
+  read-back reported "No local copy" for exactly the servers that had set up an
+  off-host copy. The two are now recorded side by side: `destination` is only ever the
+  dump's path on this server, and the new `remote_destination` says where it was
+  shipped. Admin → Backup shows both. A run that fails after the dump is written (the
+  audio snapshot, or shipping) now still records where the dump is. **Includes a
+  migration** (`d0e1f2a3b4c5`, head after upgrade): shipped backups recorded before it
+  have their remote moved into the new column and no local path, which was never
+  stored; the read-back says so rather than guessing. Downgrading drops the column,
+  keeping a newer row's local path.
+- **[webapp] Scheduled backups no longer delete themselves when manual dumps pile up**
+  (#753): retention counted `make backup-now`'s `questboard_manual_*.dump` files as
+  the newest backups, so each one pushed a scheduled dump out — and with as many manual
+  dumps as the retention count (five, by default), every run deleted the dump it had
+  just written and still recorded a success. Retention now prunes only the files the
+  schedule writes, and never the operator's manual dumps.
+- **[webapp] An rclone remote's parameters are always redacted** (#753): a *named*
+  remote with connection-string parameters (`s3-backups,secret_access_key=…:bucket`),
+  and an inline one with a quoted value containing a colon, were stored and shown in
+  the backup history, the audit log and error messages with their credentials intact.
 - **[frontend] Settings → Discord no longer wipes what you typed when you test the
   channel** (#729): a test re-read the campaign by going back through the page's
   loading state, which took the form down and drew a fresh one from what was stored —

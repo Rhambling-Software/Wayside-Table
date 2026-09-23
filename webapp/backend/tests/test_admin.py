@@ -520,7 +520,8 @@ async def test_admin_set_backup_config_rejects_traversal(admin_client: AsyncClie
 async def _make_backup_log(
     db: AsyncSession,
     *,
-    destination: str,
+    destination: str | None,
+    remote_destination: str | None = None,
     status=None,
     size_bytes: int = 123,
 ):
@@ -529,6 +530,7 @@ async def _make_backup_log(
     log = BackupLog(
         status=status or BackupStatus.success,
         destination=destination,
+        remote_destination=remote_destination,
         size_bytes=size_bytes,
     )
     db.add(log)
@@ -573,18 +575,99 @@ async def test_admin_backup_verify_missing_file(
     assert "No local copy" in data["detail"]
 
 
-async def test_admin_backup_verify_shipped_off_host_has_no_local_copy(
+async def test_admin_backup_verify_a_shipped_row_from_before_753_is_reported(
     admin_client: AsyncClient, db: AsyncSession
 ):
-    """When a remote is configured, `destination` holds the rclone spec, not a
-    filesystem path (#414) — this must be reported cleanly, not raised."""
-    await _make_backup_log(db, destination="s3-backups:my-bucket/questboard")
+    """A shipped backup recorded before #753 has only its remote — the local
+    path was written over, and the migration moved the remote into its own
+    column. Reported as having no local copy recorded, not raised, not guessed."""
+    await _make_backup_log(
+        db, destination=None, remote_destination="s3-backups:my-bucket/questboard"
+    )
 
     resp = await admin_client.post("/api/admin/backup/verify")
     assert resp.status_code == 200
     data = resp.json()
     assert data["verified"] is False
     assert data["path"] is None
+    assert "No local copy of this backup was recorded" in data["detail"]
+    assert "off-host copy was not checked" in data["detail"]
+    # The remote is not a path and never reaches the reply as one.
+    assert "s3-backups" not in data["detail"]
+
+
+async def test_admin_backup_verify_a_remote_spec_left_in_destination_is_not_opened(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """Belt and braces: a row still carrying a remote spec in ``destination``
+    (a database restored from before the migration and read before it runs)
+    is refused by the containment check rather than treated as a file."""
+    await _make_backup_log(db, destination="s3-backups:my-bucket/questboard")
+
+    with patch("subprocess.run") as run:
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["verified"] is False
+    assert data["path"] is None
+    assert "No local copy" in data["detail"]
+    run.assert_not_called()
+
+
+async def test_admin_backup_verify_reads_a_shipped_backup_from_its_local_path(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """The case #753 is about: shipped off-host, and still read back locally."""
+    from app.services.backup_path_service import get_backup_root
+
+    real_dir = get_backup_root() / "unit-tests-verify"
+    real_dir.mkdir(parents=True, exist_ok=True)
+    real_path = real_dir / "shipped.dump"
+    real_path.write_bytes(b"shipped-and-kept")
+    await _make_backup_log(
+        db,
+        destination=str(real_path),
+        remote_destination="s3-backups:my-bucket/questboard",
+    )
+
+    class Result:
+        returncode = 0
+        stdout = b"111; 1259 24576 TABLE public campaigns postgres\n"
+        stderr = b""
+
+    with (
+        patch("shutil.which", return_value="/usr/bin/pg_restore"),
+        patch("subprocess.run", return_value=Result()) as run,
+    ):
+        resp = await admin_client.post("/api/admin/backup/verify")
+
+    data = resp.json()
+    assert data["verified"] is True
+    assert data["path"] == str(real_path)
+    assert run.call_args.args[0] == ["pg_restore", "--list", str(real_path)]
+
+
+async def test_admin_backup_logs_carry_both_the_local_path_and_the_remote(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await _make_backup_log(
+        db,
+        destination="/app/backups/questboard_20260923T030000Z.dump",
+        remote_destination="s3-backups:my-bucket/questboard",
+    )
+    await _make_backup_log(
+        db, destination=None, remote_destination="s3-backups:my-bucket/questboard"
+    )
+
+    resp = await admin_client.get("/api/admin/backup/logs")
+    assert resp.status_code == 200
+    pairs = {(r["destination"], r["remote_destination"]) for r in resp.json()}
+    assert (
+        "/app/backups/questboard_20260923T030000Z.dump",
+        "s3-backups:my-bucket/questboard",
+    ) in pairs
+    assert (None, "s3-backups:my-bucket/questboard") in pairs
 
 
 async def test_admin_backup_verify_pg_restore_not_installed(
