@@ -938,7 +938,7 @@ class SharedCampaignRef:
     id: uuid.UUID
     name: str
     is_one_shot: bool
-    current: bool
+    is_archived: bool
 
 
 @dataclass
@@ -958,15 +958,19 @@ async def _find_shared_campaign(
 
     "Sharing a campaign" means both hold a `CampaignMember` row for it right
     now — the model keeps no record of a campaign either of them has left, so
-    every match this finds is, by construction, one both are still in
-    (`current=True`). An **archived** campaign still counts (you did play
-    together); a **soft-deleted** one does not, matching #405 everywhere else.
+    every match this finds is one both are still in. An **archived** campaign
+    still counts (you did play together); a **soft-deleted** one does not,
+    matching #405 everywhere else. With every match already "currently in",
+    the tie-break reduces to the most recently created.
 
-    Several matches prefer "one they are both currently in, then the most
-    recently created" (the contract's tie-break); since every match here is
-    already "currently in", that reduces to ordering by `created_at` — there
-    is no case in this data model where the first half of the rule can
-    disambiguate further.
+    `is_one_shot` and `is_archived` are here because they are what the page's
+    sentence turns on, and the drawing makes that explicit: a one-shot reads
+    *"Played with you in 'Low Tide', a one-shot"* and a running campaign reads
+    *"Plays in 'The Bramble Court', with you"*. Past tense or present, in
+    other words — and an archived campaign is finished too, however it was
+    set up. Deliberately **not** a "currently a member" flag: there is no
+    history table, so such a field could never be false, and a field that
+    cannot be false invites somebody to branch on it.
     """
     searcher_campaign_ids = select(CampaignMember.campaign_id).where(
         CampaignMember.user_id == searcher_id
@@ -990,7 +994,7 @@ async def _find_shared_campaign(
         id=campaign.id,
         name=campaign.name,
         is_one_shot=campaign.is_one_shot,
-        current=True,
+        is_archived=campaign.is_archived,
     )
 
 

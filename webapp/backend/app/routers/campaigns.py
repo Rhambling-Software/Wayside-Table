@@ -1886,7 +1886,7 @@ async def search_non_members(
                     "id": str(r.shared_campaign.id),
                     "name": r.shared_campaign.name,
                     "is_one_shot": r.shared_campaign.is_one_shot,
-                    "current": r.shared_campaign.current,
+                    "is_archived": r.shared_campaign.is_archived,
                 }
                 if r.shared_campaign is not None
                 else None

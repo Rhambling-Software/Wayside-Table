@@ -184,7 +184,7 @@ async def test_a_one_shot_shared_campaign_is_reported(
         "id": str(shared.id),
         "name": "Low Tide",
         "is_one_shot": True,
-        "current": True,
+        "is_archived": False,
     }
 
 
@@ -199,7 +199,7 @@ async def test_an_ongoing_shared_campaign_is_reported(
 
     [hit] = resp.json()
     assert hit["shared_campaign"]["is_one_shot"] is False
-    assert hit["shared_campaign"]["current"] is True
+    assert hit["shared_campaign"]["is_archived"] is False
 
 
 async def test_several_shared_campaigns_prefer_the_most_recently_created(
@@ -254,3 +254,25 @@ async def test_the_campaign_reports_the_configured_search_scope(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
 
     assert resp.json()["member_search_scope"] == "played_with"
+
+
+async def test_an_archived_shared_campaign_says_so(
+    gm_client: AsyncClient, db, campaign, gm_user, dana
+):
+    """The page's sentence turns on this (D56).
+
+    A one-shot reads "Played with you in …, a one-shot" and a running campaign
+    reads "Plays in …, with you" — past tense or present. An archived campaign
+    is finished too, however it was set up, so the page needs to know without
+    having to guess from `is_one_shot` alone.
+    """
+    shared = await _campaign(db, gm_user, name="The Bramble Court", is_archived=True)
+    await _join(db, shared, gm_user, MemberRole.gm)
+    await _join(db, shared, dana, MemberRole.player)
+
+    resp = await gm_client.get(_search_url(campaign, "Dana"))
+
+    [hit] = resp.json()
+    assert hit["shared_campaign"]["name"] == "The Bramble Court"
+    assert hit["shared_campaign"]["is_one_shot"] is False
+    assert hit["shared_campaign"]["is_archived"] is True
