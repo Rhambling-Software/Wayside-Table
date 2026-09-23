@@ -397,6 +397,21 @@ def _build_overrides(db_session: AsyncSession, auth_user=None, bot_auth=False):
     return overrides
 
 
+# ── One signed-in client per test, and why ────────────────────────────────────
+#
+# Each of these fixtures overrides the auth dependency on the **module-level**
+# `app`, so the overrides are global rather than per-client. A test that asks
+# for two of them therefore gets two clients that are *both* whichever fixture
+# ran last, and an assertion like "the GM sees it and the player does not"
+# passes while proving nothing.
+#
+# Nothing in the suite does this today, which is why it has never bitten. Write
+# the two halves as two tests — it costs a fixture setup and it is the only
+# version that can fail when it should. (Found writing lane 3's timeline tests,
+# #729, where the halves are a visibility rule and a vacuous pass would have
+# been a leak nobody noticed.)
+
+
 @pytest_asyncio.fixture
 async def gm_client(db: AsyncSession, gm_user: User):
     """AsyncClient authenticated as the GM user."""
