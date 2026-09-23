@@ -108,6 +108,27 @@ def audio_retention_anchor(session: Session) -> datetime | None:
     return None
 
 
+def transcribed_successfully(session: Session) -> bool:
+    """Is this the state ``process_audio``'s success path leaves a session in?
+
+    That path writes the transcript, stamps ``transcript_updated_at`` and sets
+    the status to ``ready`` — and it is exactly there, and only there, that
+    ``apply_post_processing_audio_retention`` bins the audio under
+    ``trash_after_processing``. So this is "the audio the post-processing step
+    would have binned, had the mode been set at the time".
+
+    Both halves are needed. ``ready`` alone is also what an administrator's
+    restore from the bin leaves, and that bin can hold a *failed* run's audio
+    (pass 2 of the sweep bins those after the window) — which has no
+    ``transcript_updated_at`` and must stay out of this. A failed or
+    unfinished run (``failed``, ``processing``) is never ``ready``.
+    """
+    return (
+        session.audio_processing_status == AudioProcessingStatus.ready
+        and session.transcript_updated_at is not None
+    )
+
+
 def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     """Would this policy move this session's audio to the trash at *now*?
 
@@ -116,20 +137,31 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     recording trashed today whose window had already elapsed would lose its
     grace on the next Beat tick. ``retain_indefinitely`` catches nothing.
 
-    ``trash_after_processing`` is not "everything": the success path trashes a
-    recording the moment its transcript is written, so the only audio this
-    mode's window ever reaches is a run whose processing failed, or one
-    processed while the campaign was under another mode. Both are swept after
-    ``audio_days``, exactly like a ``retain_days`` window.
+    ``trash_after_processing`` catches **every already-transcribed recording at
+    once, with no window** (the owner's decision, 2026-09-23, #778): choosing
+    the mode says "don't keep audio", and the success path already bins each
+    new one the moment its transcript is written — so this reaches the backlog
+    transcribed under another mode, which used to wait out ``audio_days``.
+    "Already transcribed" is :func:`transcribed_successfully`, the success
+    path's own state. Anything else — a failed run kept so it can be
+    reprocessed, above all — keeps exactly what it had before: swept after
+    ``audio_days``, like a ``retain_days`` window.
     """
-    from app.services.settings_service import AUDIO_RETENTION_RETAIN_INDEFINITELY
+    from app.services.settings_service import (
+        AUDIO_RETENTION_RETAIN_INDEFINITELY,
+        AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+    )
 
     if not session.audio_file_path:
         return False
     if session.audio_processing_status == AudioProcessingStatus.trashed:
         return False
-    if policy["audio_mode"] == AUDIO_RETENTION_RETAIN_INDEFINITELY:
+    mode = policy["audio_mode"]
+    if mode == AUDIO_RETENTION_RETAIN_INDEFINITELY:
         return False
+    if mode == AUDIO_RETENTION_TRASH_AFTER_PROCESSING:
+        if transcribed_successfully(session):
+            return True
     anchor = audio_retention_anchor(session)
     if anchor is None:
         return False

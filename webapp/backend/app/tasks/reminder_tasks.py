@@ -4710,10 +4710,12 @@ async def _enforce_retention_async() -> None:
         # ── 2. Audio: policy-driven, anchored on processing-complete ──────────
         # retain_days bins N days after processing REGARDLESS of approval state
         # (fixes never-approved hoarding). trash_after_processing reaches here
-        # only for audio its success path did not trash — failed runs, or
-        # sessions processed under another mode — after the same window, as a
-        # debug grace. retain_indefinitely never bins. Trashed audio is pass
-        # 1's (#427); see `retention.audio_window_catches` for why.
+        # only for audio its success path did not trash: already-transcribed
+        # audio (processed under another mode) goes at once, with no window
+        # (owner's decision, #778); a failed run keeps the N-day window as a
+        # debug grace, so it can still be reprocessed. retain_indefinitely
+        # never bins. Trashed audio is pass 1's (#427); see
+        # `retention.audio_window_catches` for why.
         for session in catch.audio:
             policy = await effective_for(session.campaign_id)
             # Trash, do not delete (#427). Every mode reaches deletion via the

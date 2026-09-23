@@ -664,6 +664,23 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     );
   });
 
+  it("says nothing goes when binning on success finds nothing transcribed still kept", async () => {
+    const user = userEvent.setup();
+    api.previewRetention.mockResolvedValue(NOTHING);
+    renderPage();
+    await settled();
+
+    await user.click(audioModes().getByRole("radio", { name: "Bin it once transcribed" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Not "that old": the mode has no age, it takes every transcribed one (#778).
+    expect(
+      await screen.findByText("No transcribed recording is still being kept, so nothing goes."),
+    ).toBeInTheDocument();
+  });
+
   it("leads with the transcripts when both are shortened, and arms the danger button", async () => {
     const user = userEvent.setup();
     renderPage();

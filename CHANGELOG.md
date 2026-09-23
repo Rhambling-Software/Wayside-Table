@@ -715,6 +715,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] "Bin it once transcribed" now bins every recording already transcribed, at
+  the next nightly sweep** (#778; the owner's decision, 2026-09-23). Choosing the mode
+  says "don't keep audio". The processing step already binned each new recording the
+  moment its transcript was written, but audio transcribed while the campaign was under
+  another mode waited out the instance's default number of days first; it now goes to
+  the bin on the next sweep, and the retention preview names it before the GM saves.
+  "Already transcribed" is exactly what the processing step would have binned — a run
+  that finished and is awaiting approval. **A failed or unfinished run is untouched**:
+  it is kept so it can be reprocessed, and is swept after the same window as before.
+  Audio already in the bin is not caught again, the bin's week and three days' warning
+  still apply, and transcripts are unaffected.
 - **[frontend] Finding someone on Members asks once the typing stops** (#778, #729):
   "Add someone" and "Attach to an account" sent one search per keystroke; they now wait
   for the app bar's 250 ms pause, abort the request a newer keystroke supersedes, and

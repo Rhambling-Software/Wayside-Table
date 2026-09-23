@@ -1210,7 +1210,9 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   const [start, setStart] = useState(() => seed(campaign));
   const [form, setForm] = useState(start);
   const [ask, setAsk] = useState(null);
-  const [nothingWent, setNothingWent] = useState(false);
+  // What a save that took nothing says about it, or null to say what any
+  // save says (`IS-313`'s fourth state).
+  const [nothingWent, setNothingWent] = useState(null);
 
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(start), [form, start]);
   useLeaveGuard(dirty, SECTION.label);
@@ -1268,7 +1270,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
    * the page, and the PATCH would only say it again.
    */
   const submit = useAsync(async () => {
-    setNothingWent(false);
+    setNothingWent(null);
     if (!audioChanged && !transcriptChanged) {
       await save.run();
       return;
@@ -1315,7 +1317,16 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
           transcriptCutoff(wasTrMode, wasTrMonths, now),
           transcriptCutoff(nowTrMode, nowTrMonths, now),
         );
-      setNothingWent(shorter);
+      // Binning on success has no "that old": it takes every transcribed
+      // recording at once (#778), so nothing going means none is still kept.
+      const binning = audioChanged && nowAudioMode === "trash_after_processing";
+      setNothingWent(
+        !shorter
+          ? null
+          : binning
+            ? "No transcribed recording is still being kept, so nothing goes."
+            : "Nothing this campaign holds is that old yet, so nothing goes.",
+      );
       await save.run();
       return;
     }
@@ -1447,9 +1458,7 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
         )}
         {save.status === "done" && !dirty && (
           <Banner kind="quiet" title="Saved">
-            {nothingWent
-              ? "Nothing this campaign holds is that old yet, so nothing goes."
-              : "The next session this campaign records uses these."}
+            {nothingWent ?? "The next session this campaign records uses these."}
           </Banner>
         )}
 

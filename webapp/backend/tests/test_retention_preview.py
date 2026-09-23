@@ -104,6 +104,24 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             audio_processing_status=AudioProcessingStatus.failed,
             updated_at=REF - timedelta(days=50),
         ),
+        # A failed run from two days ago, kept so it can be reprocessed: no
+        # mode catches it inside its window — not even binning on success,
+        # which never takes an untranscribed run at once (#778).
+        "failed_recent": make(
+            "failed_recent",
+            confirmed_time=REF - timedelta(days=3),
+            audio_file_path=_path("failed_recent"),
+            audio_processing_status=AudioProcessingStatus.failed,
+            updated_at=REF - timedelta(days=2),
+        ),
+        # A failed run an administrator restored from the bin: `ready`, but
+        # never transcribed. "Ready" alone must not read as "transcribed".
+        "restored": make(
+            "restored",
+            confirmed_time=REF - timedelta(days=3),
+            audio_file_path=_path("restored"),
+            audio_processing_status=AudioProcessingStatus.ready,
+        ),
         # Still uploading: no anchor, so no window catches it however old.
         "uploading": make(
             "uploading",
@@ -229,15 +247,16 @@ async def test_keeping_it_for_good_takes_nothing(
     assert body == {"audio": [], "transcripts": []}
 
 
-async def test_binning_on_success_uses_the_window_the_sweep_does(
+async def test_binning_on_success_takes_every_transcribed_recording_at_once(
     db, gm_client: AsyncClient, campaign: Campaign, gm_user: User, pinned
 ):
-    """``trash_after_processing`` is not "everything that still has audio".
+    """``trash_after_processing`` bins all already-transcribed audio (#778).
 
-    Its success path bins at transcription; the sweep only reaches audio that
-    path did not bin, after ``audio_days`` — here the instance's default, 30.
-    A page that assumed "all of it" would have told a GM it was taking the
-    ten-day-old session, and it is not.
+    The owner's decision, 2026-09-23: the ten-day-old session goes too, well
+    inside the instance's 30-day default. A failed run is a different thing —
+    it is kept so it can be reprocessed — and keeps its window: the 50-day-old
+    one is past it, the 2-day-old one is not. Nor is a restored failed run,
+    which is ``ready`` but was never transcribed.
     """
     await settings_service.set_audio_retention_policy(db, "trash_after_processing", 30)
     rows = await _seed_sessions(db, campaign, gm_user)
@@ -249,7 +268,7 @@ async def test_binning_on_success_uses_the_window_the_sweep_does(
         )
     ).json()
 
-    assert _ids(body["audio"], rows) == {"old", "failed"}
+    assert _ids(body["audio"], rows) == {"old", "recent", "failed"}
 
 
 async def test_left_out_is_the_instances(
@@ -395,8 +414,11 @@ async def test_the_cap_narrows_a_pair_it_allows_exactly_as_the_sweep_does(
 ):
     """Binning on success with a 90-day debug grace, under a 30-day cap.
 
-    Allowed — the mode is shorter than any window — but the sweep reads it as
-    30 days (``clamp_audio_retention``'s second branch). So does the preview.
+    Allowed — the mode is shorter than any window — but the sweep reads the
+    grace as 30 days (``clamp_audio_retention``'s second branch). So does the
+    preview. Since #778 the number only governs a failed run — transcribed
+    audio goes at once whatever it says — so the 50-day-old failed run is the
+    one the clamp decides.
     """
     await settings_service.set_audio_retention_policy(
         db, "trash_after_processing", 7, "retain_days", 30
@@ -409,7 +431,7 @@ async def test_the_cap_narrows_a_pair_it_allows_exactly_as_the_sweep_does(
     )
 
     assert resp.status_code == 200
-    assert _ids(resp.json()["audio"], rows) == {"old", "failed"}
+    assert _ids(resp.json()["audio"], rows) == {"old", "recent", "failed"}
 
 
 async def test_with_no_cap_nothing_is_refused(
@@ -535,3 +557,11 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
     if pair == _PAIRS[0]:
         # Not agreement by both taking nothing: this pair reaches both sides.
         assert binned and cleared
+    if audio_mode == "trash_after_processing" or audio_mode is None:
+        # Binning on success, chosen here or inherited from the instance's
+        # default (#778): the ten-day-old transcribed session goes at once,
+        # well inside the 20-day default; a two-day-old failed run, a
+        # restored-but-never-transcribed one and audio already in the bin do
+        # not — on the preview and in the sweep alike.
+        assert "recent" in binned
+        assert not binned & {"failed_recent", "restored", "binned", "uploading"}

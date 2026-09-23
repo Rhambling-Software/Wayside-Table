@@ -1013,7 +1013,9 @@ The answer is the nightly `enforce_retention` sweep's **own selection**, run
 with that pair (resolved and clamped to the cap exactly as the sweep resolves
 a stored one): the sessions whose audio would go to the bin, and those whose
 transcript would be cleared, the next time it runs. Audio already in the bin
-and transcripts already gone are not in it. Newest first; `date` is when the
+and transcripts already gone are not in it. Under `trash_after_processing` the
+audio side is every already-transcribed recording regardless of age (#778),
+plus any failed run older than `audio_days`. Newest first; `date` is when the
 session was played, or when it was made if it never had a time.
 
 ```json
