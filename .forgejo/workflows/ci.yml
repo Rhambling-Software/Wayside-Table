@@ -354,6 +354,12 @@ jobs:
   #     re-run it to keep the two honest
   #   - the Dockerfile and backend requirements: it runs inside the backend
   #     image, whose ffmpeg and libopus are part of what it measures
+  #   - this workflow file: a change to how the harness or this check runs
+  #     has to be seen running
+  #
+  # A skipped job reports `skipped` under `CI / …`, and branch protection's
+  # `CI / *` accepts it — tested before this was relied on (#784 merged with
+  # the harness skipped and every other check green).
   #
   # Everything else — a push to main, a manual dispatch — runs it regardless,
   # so anything this list misses through a transitive import is caught on main
@@ -386,7 +392,7 @@ jobs:
             echo "Could not read what changed; failing open, so the harness runs."
             exit 0
           fi
-          pattern='^(webapp/backend/evals/|webapp/backend/tests/test_synthetic_session_|webapp/backend/app/providers/|webapp/backend/app/services/((audio|speaker|beat|vocabulary|llm|settings)_service|provider_slots)\.py$|webapp/backend/requirements(-dev)?\.txt$|bot/questboard_bot/utils/|bot/questboard_bot/cogs/recording\.py$|Dockerfile$)'
+          pattern='^(webapp/backend/evals/|webapp/backend/tests/test_synthetic_session_|webapp/backend/app/providers/|webapp/backend/app/services/((audio|speaker|beat|vocabulary|llm|settings)_service|provider_slots)\.py$|webapp/backend/requirements(-dev)?\.txt$|bot/questboard_bot/utils/|bot/questboard_bot/cogs/recording\.py$|Dockerfile$|\.forgejo/workflows/ci\.yml$)'
           hits=$(printf '%s\n' "$changed" | grep -E "$pattern" || true)
           if [ -n "$hits" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
