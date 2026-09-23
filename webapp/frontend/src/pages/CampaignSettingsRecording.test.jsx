@@ -318,12 +318,36 @@ describe("Recording · after a session", () => {
       attendance_autofill: "auto_apply",
       transcription_language: "en",
       highlights_max_quotes: 8,
-      audio_retention_mode: "retain_days",
-      audio_retention_days: 90,
-      transcript_retention_mode: null,
     });
     expect(Object.keys(body)).not.toContain("discord_webhook_url");
     expect(Object.keys(body)).not.toContain("name");
+    // Retention nobody touched is not re-sent (#778): see the next test.
+    expect(Object.keys(body).filter((k) => k.includes("retention"))).toEqual([]);
+  });
+
+  it("saves a toggle on a campaign kept above a cap set after it (#778)", async () => {
+    const user = userEvent.setup();
+    // Keeping recordings for good, stored before the instance capped at 180
+    // days — a preference D24 keeps on purpose. The stand-in server refuses
+    // that value if it is sent, as a server that checked every present field
+    // used to.
+    api.fetchCampaign.mockResolvedValue(
+      campaign({ audio_retention_mode: "retain_indefinitely", audio_retention_days: null }),
+    );
+    api.updateCampaign.mockImplementation(async (_id, body) => {
+      if (body.audio_retention_mode === "retain_indefinitely") throw refused(CAP_REFUSAL);
+      return campaign({ audio_retention_mode: "retain_indefinitely", ...body });
+    });
+    renderPage();
+
+    await user.click(await screen.findByLabelText("Email everyone a recap"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    const [, body] = api.updateCampaign.mock.calls[0];
+    expect(body.recap_email_enabled).toBe(false);
+    expect(Object.keys(body).filter((k) => k.includes("retention"))).toEqual([]);
+    expect(screen.queryByText(CAP_REFUSAL)).toBeNull();
   });
 
   // J1 found the same fault on Discord (#729): re-reading the campaign after a

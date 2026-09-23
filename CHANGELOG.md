@@ -799,6 +799,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A campaign kept above a later retention cap can save its settings again**
+  (#778, D24). A campaign whose stored retention override outlives a cap set after it was
+  written keeps that preference on purpose, but the Recording, retention & AI page sent
+  every retention field on every save and `PATCH /api/campaigns/{id}` checked every field
+  present — so not a single toggle on that page could be saved. The server now checks
+  only a retention field whose value actually changes, and the page sends only the ones
+  the GM changed. An over-cap value still cannot be newly set (same 400, same sentence),
+  and the stored one is still clamped on read, so the nightly sweep obeys the cap either
+  way.
 - **[frontend] Settings → Discord no longer wipes what you typed when you test the
   channel** (#729): a test re-read the campaign by going back through the page's
   loading state, which took the form down and drew a fresh one from what was stored —

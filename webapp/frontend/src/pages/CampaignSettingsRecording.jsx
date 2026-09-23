@@ -257,6 +257,29 @@ export function capState(mode, quantity, capMode, capQuantity) {
 /** Does this instance cap this side at all? An absent cap reads as no cap. */
 const capped = (capMode) => capMode !== "retain_indefinitely";
 
+/**
+ * The retention fields a save sends: only the ones the GM changed (#778).
+ *
+ * A campaign whose stored override sits above a cap set after it was written
+ * keeps that preference on purpose (D24), and re-sending it with every toggle
+ * used to get the whole save refused. The server now ignores an unchanged
+ * field too; this is the belt to its braces, and matches the preview, which
+ * only asks about a side that changed. Keyed by the PATCH's own field names.
+ */
+export function retentionChanges(saved, proposal) {
+  const names = {
+    audio_mode: "audio_retention_mode",
+    audio_days: "audio_retention_days",
+    transcript_mode: "transcript_retention_mode",
+    transcript_months: "transcript_retention_months",
+  };
+  const out = {};
+  for (const [key, field] of Object.entries(names)) {
+    if (proposal[key] !== saved[key]) out[field] = proposal[key];
+  }
+  return out;
+}
+
 /* ── The two retention rows (CA-073, CA-074, IS-311, IS-312) ──────────────── */
 
 function AudioRetention({ form, set, caps, fallback }) {
@@ -1214,23 +1237,17 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   const preview = useRetentionPreview(campaignId, proposal, audioChanged || transcriptChanged);
   const refusal = refusalOf(preview.current);
 
-  const body = () => {
-    const retention = retentionProposal(form);
-    return {
-      journal_entry_enabled: form.journal,
-      recap_email_enabled: form.recapEmail,
-      recap_in_reminder: form.previously,
-      players_can_add_loot: form.loot,
-      attendance_autofill: form.attendance,
-      transcription_language: form.language || null,
-      highlights_max_quotes: form.quotes === "" ? 0 : Number(form.quotes),
-      highlights_in_discord: form.quoteInDiscord,
-      audio_retention_mode: retention.audio_mode,
-      audio_retention_days: retention.audio_days,
-      transcript_retention_mode: retention.transcript_mode,
-      transcript_retention_months: retention.transcript_months,
-    };
-  };
+  const body = () => ({
+    journal_entry_enabled: form.journal,
+    recap_email_enabled: form.recapEmail,
+    recap_in_reminder: form.previously,
+    players_can_add_loot: form.loot,
+    attendance_autofill: form.attendance,
+    transcription_language: form.language || null,
+    highlights_max_quotes: form.quotes === "" ? 0 : Number(form.quotes),
+    highlights_in_discord: form.quoteInDiscord,
+    ...retentionChanges(retentionProposal(start), retentionProposal(form)),
+  });
 
   const save = useAsync(async () => {
     const updated = await updateCampaign(campaignId, body());

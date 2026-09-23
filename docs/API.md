@@ -982,7 +982,11 @@ settable here either; see `GET` above.
 audio or transcripts longer than the instance's cap is refused with `400` and a
 sentence naming the cap, rather than being quietly narrowed to fit. The check
 is on the pair the campaign would end up with, so a lone `audio_retention_days`
-over a stored mode is refused too. An instance that has not set a cap refuses
+over a stored mode is refused too. Only a field whose value **changes** is
+checked (#778): one sent equal to what the campaign stores is not a change, so
+a campaign whose override predates the cap can still save everything else
+(the stored value is clamped on read, and that is what the sweep obeys). An
+instance that has not set a cap refuses
 nothing — an absent cap means "keep it as long as you like", which is what
 every instance did before D24. The cap itself comes back read-only on
 `CampaignResponse.retention_caps`:

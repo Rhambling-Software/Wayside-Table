@@ -603,17 +603,30 @@ async def _check_retention_within_cap(
     ``get_effective_retention`` uses — so the form can never accept a value the
     sweep would then narrow behind the GM's back.
 
-    Only a side the body actually touches is checked. An instance whose default
-    somehow sits above its own cap is not something to refuse an unrelated edit
-    over, and the read clamp holds regardless.
+    Only a side the body actually **changes** is checked — a field that is
+    present but equal to what the campaign already stores is not a change
+    (#778). A campaign whose stored override outlives a cap set after it was
+    written is an ordinary state since D24 (the preference is kept on purpose),
+    and a client that sends every retention field on every save must still be
+    able to save an unrelated toggle. Nothing is lost by it: an over-cap value
+    can still never be newly *set*, and the stored one is clamped on read by
+    ``get_effective_retention``, which is what the sweep obeys. Likewise an
+    instance whose default somehow sits above its own cap is not something to
+    refuse an unrelated edit over.
 
     Refusing rather than clamping is the decision in D24: a form that silently
     reinterprets what a GM typed is worse than one that says no, and this is a
     form about how long people's voices are kept.
     """
-    audio_touched = "audio_retention_mode" in fields or "audio_retention_days" in fields
-    transcript_touched = (
-        "transcript_retention_mode" in fields or "transcript_retention_months" in fields
+
+    def changes(*names: str) -> bool:
+        return any(
+            name in fields and fields[name] != getattr(campaign, name) for name in names
+        )
+
+    audio_touched = changes("audio_retention_mode", "audio_retention_days")
+    transcript_touched = changes(
+        "transcript_retention_mode", "transcript_retention_months"
     )
     if not (audio_touched or transcript_touched):
         return
@@ -674,8 +687,10 @@ async def preview_retention(
     written. Three steps, each the one the real thing uses:
 
     1. **The refusal.** :func:`_check_retention_within_cap` with all four
-       fields present, which is what the page's PATCH sends, so an over-cap
-       pair raises the same :class:`ValueError` with the same sentence.
+       fields present. It checks only what differs from the stored row, so
+       this refuses exactly what a PATCH carrying the changed fields would —
+       the same :class:`ValueError` with the same sentence — and, like the
+       PATCH, does not refuse a stored over-cap value left as it is.
     2. **The policy.** ``settings_service.effective_retention_from`` — the
        resolve-then-clamp ``get_effective_retention`` does for the sweep.
     3. **The selection.** ``retention.select_retention_catch``, the sweep's

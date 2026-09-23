@@ -341,6 +341,38 @@ async def test_an_over_cap_pair_gets_the_patchs_own_refusal(
     assert "30 days" in preview.json()["detail"]
 
 
+async def test_a_stored_over_cap_pair_left_as_it_is_is_refused_by_neither(
+    db, gm_client: AsyncClient, campaign: Campaign
+):
+    """An override written before the cap is kept, and is not a new setting.
+
+    The PATCH does not refuse it when a save carries it unchanged, so neither
+    does the preview — parity in both directions, not only for a refusal.
+    """
+    campaign.audio_retention_mode = "retain_indefinitely"
+    await db.flush()
+    await settings_service.set_audio_retention_policy(
+        db, "trash_after_processing", 7, "retain_days", 30
+    )
+
+    preview = await gm_client.get(
+        f"/api/campaigns/{campaign.id}/retention-preview",
+        params=_params("retain_indefinitely", None, None, None),
+    )
+    patch = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={
+            "audio_retention_mode": "retain_indefinitely",
+            "audio_retention_days": None,
+            "transcript_retention_mode": None,
+            "transcript_retention_months": None,
+        },
+    )
+
+    assert preview.status_code == 200
+    assert patch.status_code == 200
+
+
 async def test_an_over_cap_transcript_pair_is_refused_the_same_way(
     db, gm_client: AsyncClient, campaign: Campaign
 ):
