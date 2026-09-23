@@ -275,6 +275,13 @@ describe("inside a campaign", () => {
       return nav;
     });
     expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+    // …but what is left on the old campaign page is not the GM's: the quest
+    // log and the loot ledger are read by players. Its door used to be a row
+    // inside Settings, so from #769 a player had no way to either (#729).
+    expect(within(toc).getByRole("link", { name: "Quests & loot" })).toHaveAttribute(
+      "href",
+      "/campaigns/c2/manage",
+    );
   });
 
   it("gives the sessions list a page of its own, and says so in the crumb", async () => {

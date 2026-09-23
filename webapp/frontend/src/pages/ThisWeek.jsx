@@ -72,6 +72,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import {
   fetchCampaign,
   fetchCampaignLive,
+  fetchOwnershipOffer,
   fetchThisWeek,
   restoreCampaign,
 } from "../api/campaigns.js";
@@ -751,13 +752,7 @@ function Checklist({ campaign, members, hasAnySession, first, routed }) {
             ) : (
               <Button
                 size="sm"
-                {...routed(
-                  /* Three of the four still open a panel on the old campaign
-                     page; the fourth has a page of its own now (CAMP-3). */
-                  item.id === "session"
-                    ? `/campaigns/${campaign.id}/sessions/new`
-                    : `/campaigns/${campaign.id}/manage?open=${item.id}`,
-                )}
+                {...routed(`/campaigns/${campaign.id}${CHECKLIST_DOORS[item.id]}`)}
               >
                 {item.action}
               </Button>
@@ -778,12 +773,31 @@ function Checklist({ campaign, members, hasAnySession, first, routed }) {
  * The three conditions this page can read off the campaign it already loaded.
  * `Banners` draws one, worst first, and names the rest behind a fold.
  *
- * The ownership pair (an offer to you, an offer from you) is not here: it
- * needs a request of its own per campaign and a whole accept/decline flow,
- * which is CAMP-11's. It is still on `/campaigns/:id/manage`.
+ * Plus one it has to ask for: **an ownership offer addressed to the reader.**
+ * The bell's "has offered you this campaign" links here, to the campaign's own
+ * address, so this is where it has to be answerable — and the answer itself is
+ * still on the old campaign page (`OwnershipNotices`), which is the only place
+ * that can accept or decline. A player has no other door to that page, so
+ * without this banner an offer made to a player could not be answered at all.
+ * An offer *from* the reader is Settings → Ownership's, not this page's.
  */
-function campaignBanners({ campaign, canRestore, restore }) {
+function campaignBanners({ campaign, canRestore, restore, offer, me, routed }) {
   const items = [];
+  if (offer && me && offer.to_user?.id === me) {
+    items.push({
+      id: "offer",
+      kind: "gm",
+      icon: "owner",
+      name: "an offer of this campaign",
+      title: `${offer.from_user?.display_name ?? "The owner"} has offered you this campaign`,
+      desc: "If you accept, you own it: its settings, who is in it, and whether it is kept.",
+      actions: (
+        <Button size="sm" variant="primary" {...routed(`/campaigns/${campaign.id}/manage`)}>
+          Answer
+        </Button>
+      ),
+    });
+  }
   if (campaign.is_archived) {
     items.push({
       id: "archived",
@@ -825,6 +839,18 @@ function campaignBanners({ campaign, canRestore, restore }) {
   return items;
 }
 
+/**
+ * Where each checklist item's button goes. All four have a page of their own
+ * now — the session form (CAMP-3) and three Settings sections (CAMP-9, 10,
+ * 12) — so none of them opens a panel on the old campaign page any more.
+ */
+const CHECKLIST_DOORS = {
+  timezone: "/settings/general",
+  invite: "/settings/invites",
+  discord: "/settings/discord",
+  session: "/sessions/new",
+};
+
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
 export default function ThisWeek() {
@@ -835,13 +861,19 @@ export default function ThisWeek() {
 
   const week = useAsync(fetchThisWeek);
   const camp = useAsync(fetchCampaign);
+  // Secondary: a failure here draws no banner and says nothing (only
+  // `offer.result` is read, never its error). It must never cost the reader
+  // the page, and the offer is still in the bell.
+  const offer = useAsync(fetchOwnershipOffer);
   const { run: runWeek } = week;
   const { run: runCamp } = camp;
+  const { run: runOffer } = offer;
 
   useEffect(() => {
     runWeek(id);
     runCamp(id);
-  }, [id, runWeek, runCamp]);
+    runOffer(id);
+  }, [id, runWeek, runCamp, runOffer]);
 
   /* A real href, routed on a plain left click — so a button is still a place
      you can copy the address of or open in a new tab. */
@@ -919,6 +951,9 @@ export default function ThisWeek() {
     campaign,
     canRestore: Boolean(campaign.is_owner) || Boolean(user?.is_admin),
     restore,
+    offer: offer.result,
+    me: user?.id,
+    routed,
   });
   const gmName = roster.find((r) => r.role === "gm")?.display_name ?? null;
   const about = (

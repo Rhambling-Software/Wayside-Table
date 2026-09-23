@@ -289,13 +289,13 @@ export const routes = createRoutesFromElements(
           list's "New session" and its "Reuse", and from This week's
           checklist. */}
       <Route path="/campaigns/:id/sessions/new" element={<SessionForm />} />
-      {/* Everything on the old campaign page that lane 3 has not replaced
-          yet — members and characters (CAMP-8), the nine settings sections
-          (CAMP-9…17), the new-session form (CAMP-3) and the milestone
-          timeline. One address for four unbuilt surfaces, so none of them
-          stops working while they are built; deleted with the last of them.
-          `?open=` opens one of its panels, which is how This week's checklist
-          and the sessions list reach the parts they point at. */}
+      {/* What is left of the old campaign page after lane 3: the quest log,
+          the loot ledger, and accepting or declining an ownership offer
+          (`OwnershipNotices`), none of which has a home of its own yet. The
+          Contents reaches it as Settings' "Everything else"; nothing inside
+          the app links to its `?open=` panels any more, but it still honours
+          them for anybody holding an old link. Deleted with the last of what
+          it carries. */}
       <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
       <Route path="/sessions/:id" element={<SessionDetail />} />
       {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own

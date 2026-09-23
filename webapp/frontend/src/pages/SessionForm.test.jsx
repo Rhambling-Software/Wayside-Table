@@ -377,7 +377,7 @@ describe("the session form · which clock these times are on", () => {
     );
     expect(screen.getByRole("link", { name: "Set the campaign’s timezone" })).toHaveAttribute(
       "href",
-      "/campaigns/campaign-1/manage?open=timezone",
+      "/campaigns/campaign-1/settings/general",
     );
     expect(
       screen.getByText(/so that a Monday is the same day to everyone\./),

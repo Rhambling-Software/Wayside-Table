@@ -766,7 +766,7 @@ export default function SessionForm({ editing = false }) {
                 <p className="form__hint">
                   <a
                     className="linkish"
-                    {...routed(`/campaigns/${campaignId}/manage?open=timezone`)}
+                    {...routed(`/campaigns/${campaignId}/settings/general`)}
                   >
                     Set the campaign’s timezone
                   </a>{" "}

@@ -29,6 +29,7 @@ import {
   PLAN_AND_BILLING,
   PREP,
   PROFILE,
+  QUESTS_AND_LOOT,
   SESSIONS,
   SETTINGS,
   STORYLINE,
@@ -258,6 +259,12 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
         // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
         // uses — so the entry names its own, as the kit's own list does.
         { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
+        // What is still only on the old campaign page: the quest log and the
+        // loot ledger, both read by players. It was a row inside Settings,
+        // which is the GM's — so from #769 until this, a player had no door
+        // to either. Every member gets this one. Temporary: it goes when lanes
+        // 5 and 8 give quests and loot homes of their own.
+        { id: "quests", label: QUESTS_AND_LOOT, icon: "quests", href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
         ...(gm
           ? [
@@ -270,21 +277,11 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
                 prefix: true,
                 // No `subHead`: the row one line above already says Settings,
                 // and a heading repeating the word under it is furniture.
-                sub: [
-                  ...BUILT_SETTINGS_SECTIONS.map((s) => ({
-                    id: s.id,
-                    label: s.label,
-                    href: at(`/settings/${s.id}`),
-                  })),
-                  // What is still only on the old campaign page. Not a
-                  // settings section any more — the two unbuilt sections, the
-                  // wiki's rules and Foundry, have no server and so nothing
-                  // there either — but the quest log, the loot ledger and
-                  // answering an ownership offer (`OwnershipNotices`) are
-                  // nowhere else yet, and this is the one door to them. It
-                  // goes when they have homes of their own.
-                  { id: "rest", label: "Everything else", href: at("/manage") },
-                ],
+                sub: BUILT_SETTINGS_SECTIONS.map((s) => ({
+                  id: s.id,
+                  label: s.label,
+                  href: at(`/settings/${s.id}`),
+                })),
               },
             ]
           : []),

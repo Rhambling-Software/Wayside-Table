@@ -252,10 +252,9 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
     const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
 
     expect(entry).toMatchObject({ label: "Settings", href: `/campaigns/${CAMPAIGN}/settings`, current: true });
-    // The built sections, and one row for what is still only on the old
-    // campaign page: the quest log, the loot ledger and answering an
-    // ownership offer. The two unbuilt sections have no server, so nothing of
-    // theirs is there either.
+    // The built sections only. What is left on the old campaign page is not
+    // the GM's to reach through Settings: it is the quest log and the loot
+    // ledger, which players read, so its door is a Contents entry of its own.
     expect(entry.sub.map((s) => s.label)).toEqual([
       "General",
       "Invites & joining",
@@ -264,11 +263,7 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
       "Recording, retention & AI",
       "Content packs",
       "Archive, export & delete",
-      "Everything else",
     ]);
-    expect(entry.sub.find((s) => s.id === "rest")).toMatchObject({
-      href: `/campaigns/${CAMPAIGN}/manage`,
-    });
     expect(entry.sub.find((s) => s.id === "invites")).toMatchObject({
       href: `/campaigns/${CAMPAIGN}/settings/invites`,
       current: true,
