@@ -4,7 +4,10 @@
  *
  *   GET /public/policies → {
  *     operator_name, contact_email, contact_url, privacy_words,
- *     retention: { audio_mode, audio_days, transcript_mode, transcript_months },
+ *     retention: {
+ *       audio_mode, audio_days, transcript_mode, transcript_months,
+ *       max_audio_mode, max_audio_days, max_transcript_mode, max_transcript_months
+ *     },
  *     notice_contact: null | { name, email, url, postal_address, instructions }
  *   }
  *
@@ -15,6 +18,12 @@
  * stopped following. A page that says audio is binned after processing on a
  * server keeping it for thirty days is not a small error; it is the page
  * lying about the most sensitive thing here.
+ *
+ * The `max_*` four are the instance's absolute cap (D24, `IS-311`) — the
+ * longest any campaign on this server may keep either thing. They decide
+ * whether the page may print the guarantee that nobody can keep more than the
+ * lines above, which is true only where the cap is the default. An absent cap
+ * reads as `retain_indefinitely`: no cap.
  *
  * Public in the strong sense — `auth: false` keeps the cookie off it and
  * `handleUnauthorized: false` keeps a 401 from bouncing a reader with no

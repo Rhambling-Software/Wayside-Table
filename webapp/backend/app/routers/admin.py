@@ -361,6 +361,30 @@ class RetentionPolicyRequest(BaseModel):
     audio_days: int
     transcript_mode: str
     transcript_months: int
+    # The absolute cap (D24, `IS-311`). Additive and **optional**: a client
+    # that predates D24 sends the four fields above, and omitting the cap
+    # leaves whatever is configured alone rather than silently clearing an
+    # administrator's ceiling — the same rule BackupConfigRequest.remote
+    # follows (#414). Deliberately unbounded here: the cap is a runtime
+    # setting, so no static Field(le=…) can express "no longer than the cap",
+    # and the check belongs in settings_service where the ordering lives.
+    max_audio_mode: str | None = None
+    max_audio_days: int | None = None
+    max_transcript_mode: str | None = None
+    max_transcript_months: int | None = None
+
+
+def _retention_payload(policy) -> dict:
+    return {
+        "audio_mode": policy.audio_mode,
+        "audio_days": policy.audio_days,
+        "transcript_mode": policy.transcript_mode,
+        "transcript_months": policy.transcript_months,
+        "max_audio_mode": policy.max_audio_mode,
+        "max_audio_days": policy.max_audio_days,
+        "max_transcript_mode": policy.max_transcript_mode,
+        "max_transcript_months": policy.max_transcript_months,
+    }
 
 
 @router.get("/admin/settings/retention", status_code=status.HTTP_200_OK)
@@ -368,16 +392,10 @@ async def get_retention_policy(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Return the instance-default audio & transcript retention policy."""
+    """Return the instance-default audio & transcript retention policy, and the cap."""
     from app.services.settings_service import get_retention_defaults
 
-    policy = await get_retention_defaults(db)
-    return {
-        "audio_mode": policy.audio_mode,
-        "audio_days": policy.audio_days,
-        "transcript_mode": policy.transcript_mode,
-        "transcript_months": policy.transcript_months,
-    }
+    return _retention_payload(await get_retention_defaults(db))
 
 
 @router.put("/admin/settings/retention", status_code=status.HTTP_200_OK)
@@ -386,31 +404,40 @@ async def set_retention_policy(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Update the instance-default audio & transcript retention policy."""
+    """Update the instance-default retention policy, and the cap above it (D24).
+
+    Refuses a default that would outlive its own cap, naming both, rather than
+    adjusting one of them to fit: this is a decision about how long people's
+    recorded voices are kept, and an administrator who typed two numbers should
+    be told they disagree rather than shown a third.
+
+    Both sides are validated before either is written — see
+    ``settings_service.set_retention_defaults`` for why that matters when the
+    two halves are two rows.
+    """
     from app.services.settings_service import (
-        set_audio_retention_policy,
-        set_transcript_retention_policy,
+        get_retention_defaults,
+        set_retention_defaults,
     )
 
     try:
-        await set_audio_retention_policy(db, data.audio_mode, data.audio_days)
-        await set_transcript_retention_policy(
-            db, data.transcript_mode, data.transcript_months
+        await set_retention_defaults(
+            db,
+            audio_mode=data.audio_mode,
+            audio_days=data.audio_days,
+            transcript_mode=data.transcript_mode,
+            transcript_months=data.transcript_months,
+            max_audio_mode=data.max_audio_mode,
+            max_audio_days=data.max_audio_days,
+            max_transcript_mode=data.max_transcript_mode,
+            max_transcript_months=data.max_transcript_months,
         )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
 
-    from app.services.settings_service import get_retention_defaults
-
-    policy = await get_retention_defaults(db)
-    return {
-        "audio_mode": policy.audio_mode,
-        "audio_days": policy.audio_days,
-        "transcript_mode": policy.transcript_mode,
-        "transcript_months": policy.transcript_months,
-    }
+    return _retention_payload(await get_retention_defaults(db))
 
 
 # ── Database backup ────────────────────────────────────────────────────────────

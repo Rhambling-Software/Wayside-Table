@@ -978,6 +978,21 @@ Updates campaign fields. Requires GM role. Only supplied fields are changed (par
 a campaign is started from something once. `default_scheduling_mode` is not
 settable here either; see `GET` above.
 
+**Retention is capped (D24, `IS-312`).** A retention override that would keep
+audio or transcripts longer than the instance's cap is refused with `400` and a
+sentence naming the cap, rather than being quietly narrowed to fit. The check
+is on the pair the campaign would end up with, so a lone `audio_retention_days`
+over a stored mode is refused too. An instance that has not set a cap refuses
+nothing — an absent cap means "keep it as long as you like", which is what
+every instance did before D24. The cap itself comes back read-only on
+`CampaignResponse.retention_caps`:
+
+```json
+{ "retention_caps": { "audio_mode": "retain_days", "audio_days": 30,
+                      "transcript_mode": "retain_indefinitely",
+                      "transcript_months": null } }
+```
+
 **Response `200`:** Updated `CampaignResponse`.
 
 ---

@@ -25,8 +25,13 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberUpdate,
     OneShotSpec,
+    RetentionCaps,
 )
-from app.services import campaign_character_service, game_system_service
+from app.services import (
+    campaign_character_service,
+    game_system_service,
+    settings_service,
+)
 
 
 # ── Starting a campaign from something (#727, lane 1) ─────────────────────────
@@ -237,6 +242,10 @@ async def to_campaign_response(
 
     owner = await db.get(User, campaign.owner_id)
     viewer_is_gm = await viewer_holds_gm_role(db, campaign.id, viewer)
+    # The instance's absolute retention cap (D24), so the settings form can
+    # name the room a GM has before they use it. One extra settings read per
+    # response, alongside the owner and has_gm queries already here.
+    retention = await settings_service.get_retention_defaults(db)
     return CampaignResponse(
         id=campaign.id,
         name=campaign.name,
@@ -283,6 +292,12 @@ async def to_campaign_response(
         audio_retention_days=campaign.audio_retention_days,
         transcript_retention_mode=campaign.transcript_retention_mode,
         transcript_retention_months=campaign.transcript_retention_months,
+        retention_caps=RetentionCaps(
+            audio_mode=retention.max_audio_mode,
+            audio_days=retention.max_audio_days,
+            transcript_mode=retention.max_transcript_mode,
+            transcript_months=retention.max_transcript_months,
+        ),
         # GM-only, with the bare fact of a link kept for everyone (#671).
         analytics_share_token=campaign.analytics_share_token if viewer_is_gm else None,
         analytics_share_link_exists=campaign.analytics_share_token is not None,
@@ -530,6 +545,74 @@ async def list_user_campaigns(
     ]
 
 
+async def _check_retention_within_cap(
+    db: AsyncSession, campaign: Campaign, fields: dict
+) -> None:
+    """Refuse a retention override that would outlive the instance cap (D24).
+
+    The check is on the pair the campaign would *end up with*, not on the
+    fields in the body: a PATCH is partial, so "keep for 90 days" can arrive as
+    a lone ``audio_retention_days`` over a mode that is already stored, or as a
+    lone mode over a stored number. Resolution goes through
+    ``settings_service.resolve_retention_overrides`` — the same function
+    ``get_effective_retention`` uses — so the form can never accept a value the
+    sweep would then narrow behind the GM's back.
+
+    Only a side the body actually touches is checked. An instance whose default
+    somehow sits above its own cap is not something to refuse an unrelated edit
+    over, and the read clamp holds regardless.
+
+    Refusing rather than clamping is the decision in D24: a form that silently
+    reinterprets what a GM typed is worse than one that says no, and this is a
+    form about how long people's voices are kept.
+    """
+    audio_touched = "audio_retention_mode" in fields or "audio_retention_days" in fields
+    transcript_touched = (
+        "transcript_retention_mode" in fields or "transcript_retention_months" in fields
+    )
+    if not (audio_touched or transcript_touched):
+        return
+
+    defaults = await settings_service.get_retention_defaults(db)
+    proposed = settings_service.resolve_retention_overrides(
+        defaults,
+        fields.get("audio_retention_mode", campaign.audio_retention_mode),
+        fields.get("audio_retention_days", campaign.audio_retention_days),
+        fields.get("transcript_retention_mode", campaign.transcript_retention_mode),
+        fields.get("transcript_retention_months", campaign.transcript_retention_months),
+    )
+
+    if audio_touched and (
+        settings_service.compare_audio_retention(
+            proposed["audio_mode"],
+            proposed["audio_days"],
+            defaults.max_audio_mode,
+            defaults.max_audio_days,
+        )
+        > 0
+    ):
+        raise ValueError(
+            settings_service.audio_cap_refusal(
+                defaults.max_audio_mode, defaults.max_audio_days
+            )
+        )
+
+    if transcript_touched and (
+        settings_service.compare_transcript_retention(
+            proposed["transcript_mode"],
+            proposed["transcript_months"],
+            defaults.max_transcript_mode,
+            defaults.max_transcript_months,
+        )
+        > 0
+    ):
+        raise ValueError(
+            settings_service.transcript_cap_refusal(
+                defaults.max_transcript_mode, defaults.max_transcript_months
+            )
+        )
+
+
 async def update_campaign(
     db: AsyncSession,
     campaign: Campaign,
@@ -540,8 +623,14 @@ async def update_campaign(
     Raises ValueError if `game_system_id` is present in the patch body but
     does not resolve to a known, active system. Setting it to null unlinks
     the campaign (the free-text `game_system` column is left untouched).
+
+    Also raises ValueError for a retention override above the instance cap
+    (D24) — checked before anything is assigned, so a refusal leaves the row
+    exactly as it was.
     """
     fields = data.model_dump(exclude_unset=True)
+
+    await _check_retention_within_cap(db, campaign, fields)
 
     if "game_system_id" in fields:
         new_game_system_id = fields.pop("game_system_id")

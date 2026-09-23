@@ -207,6 +207,205 @@ TRANSCRIPT_RETENTION_MODES = frozenset(
     }
 )
 
+
+# ── Which of two retention settings keeps it longer? (D24, IS-311/IS-312) ─────
+#
+# Instance retention is **two** things since D24: a *default* every campaign
+# starts from, and an *absolute cap* no campaign may pass. Before it, a
+# campaign override was bounded below by ``max(1, …)`` and above by nothing, so
+# the instance setting was a default in name and nothing in practice.
+#
+# A cap cannot be a number, because a campaign can keep audio longer by
+# changing the **mode** rather than the quantity — ``retain_indefinitely``
+# outlives any number of days. So a cap is a ``(mode, quantity)`` pair, and
+# "within the cap" means "does not sort above it" on how long the thing is
+# actually kept:
+#
+#     audio:      trash_after_processing < retain_days(N) < retain_indefinitely
+#     transcript:                          retain_months(N) < retain_indefinitely
+#
+# There is exactly **one comparator per side** and every caller goes through
+# it: the read clamp in :func:`get_effective_retention`, the campaign write
+# check in ``campaign_service.update_campaign``, and the admin write check in
+# :func:`set_audio_retention_policy` / :func:`set_transcript_retention_policy`.
+# Three open-coded copies of an ordering is how two of them end up disagreeing,
+# and the one that matters is the copy the nightly sweep reads — a clamp that
+# holds in the form and not in the sweep is worse than none, because it looks
+# right while it deletes.
+#
+# **An absent cap means retain_indefinitely** — no cap at all. Every instance
+# that predates D24 therefore behaves exactly as it does today until an
+# administrator sets one. The alternative, a cap that appeared retroactively,
+# would start binning people's recordings on the next Beat tick, which is the
+# one outcome this must not have.
+
+_AUDIO_RETENTION_ORDER = {
+    AUDIO_RETENTION_TRASH_AFTER_PROCESSING: 0,
+    AUDIO_RETENTION_RETAIN_DAYS: 1,
+    AUDIO_RETENTION_RETAIN_INDEFINITELY: 2,
+}
+
+_TRANSCRIPT_RETENTION_ORDER = {
+    TRANSCRIPT_RETENTION_RETAIN_MONTHS: 0,
+    TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY: 1,
+}
+
+
+def _sign(a: int, b: int) -> int:
+    return (a > b) - (a < b)
+
+
+def compare_audio_retention(a_mode, a_days, b_mode, b_days) -> int:
+    """Order two audio-retention pairs by how long the audio is kept.
+
+    Returns ``-1`` if *a* keeps it for less time than *b*, ``0`` if the two
+    keep it for the same time, ``+1`` if *a* keeps it longer. The legacy
+    ``delete_after_processing`` spelling is accepted on either side.
+
+    The day counts are compared only when **both** sides are ``retain_days``;
+    in every other pairing the mode decides, because a mode that bins on
+    success is shorter than any window and an indefinite one is longer than
+    all of them.
+
+    Raises :class:`ValueError` for a mode neither name resolves. Guessing at an
+    unknown mode here would decide whether somebody's recording is deleted, so
+    the caller gets a refusal rather than an invented ordering.
+    """
+    a_canonical = normalise_audio_retention_mode(a_mode)
+    b_canonical = normalise_audio_retention_mode(b_mode)
+    a_rank = _AUDIO_RETENTION_ORDER.get(a_canonical)
+    b_rank = _AUDIO_RETENTION_ORDER.get(b_canonical)
+    if a_rank is None or b_rank is None:
+        raise ValueError(f"Unknown audio retention mode: {a_mode!r} vs {b_mode!r}")
+    if a_rank != b_rank:
+        return _sign(a_rank, b_rank)
+    if a_canonical != AUDIO_RETENTION_RETAIN_DAYS:
+        return 0
+    if not isinstance(a_days, int) or not isinstance(b_days, int):
+        raise ValueError(
+            f"retain_days needs a day count on both sides: {a_days!r} vs {b_days!r}"
+        )
+    return _sign(a_days, b_days)
+
+
+def compare_transcript_retention(a_mode, a_months, b_mode, b_months) -> int:
+    """Order two transcript-retention pairs by how long the words are kept.
+
+    Same contract as :func:`compare_audio_retention`, one mode shorter: a
+    transcript is either kept for a number of months or kept for good.
+    """
+    a_rank = _TRANSCRIPT_RETENTION_ORDER.get(a_mode)
+    b_rank = _TRANSCRIPT_RETENTION_ORDER.get(b_mode)
+    if a_rank is None or b_rank is None:
+        raise ValueError(f"Unknown transcript retention mode: {a_mode!r} vs {b_mode!r}")
+    if a_rank != b_rank:
+        return _sign(a_rank, b_rank)
+    if a_mode != TRANSCRIPT_RETENTION_RETAIN_MONTHS:
+        return 0
+    if not isinstance(a_months, int) or not isinstance(b_months, int):
+        raise ValueError(
+            "retain_months needs a month count on both sides: "
+            f"{a_months!r} vs {b_months!r}."
+        )
+    return _sign(a_months, b_months)
+
+
+def clamp_audio_retention(mode, days, max_mode, max_days):
+    """Narrow an audio-retention pair to the instance cap, on read.
+
+    Returns the pair unchanged when it is within the cap, and **the cap's own
+    pair** when it is not — a campaign that asked to keep audio for good under
+    a 30-day cap reads as 30 days, not as "for good with a different number".
+
+    The second branch is the one that is easy to miss.
+    ``trash_after_processing`` sorts below every ``retain_days`` window, but it
+    still carries a day count: the nightly sweep uses ``audio_days`` as the
+    window for a run whose *processing failed* (that audio never reaches the
+    trash on the success path, so pass 2 is what eventually bins it — see
+    ``reminder_tasks._enforce_retention_async``). A campaign binning on success
+    with a 90-day debug grace would therefore outlive a 30-day cap in exactly
+    the case where the audio is the only record of the session.
+
+    A cap whose mode carries no number (``trash_after_processing``,
+    ``retain_indefinitely``) leaves the day count where it was: there is no
+    number in the cap to replace it with, and dropping it to ``None`` would
+    hand the sweep nothing to compute a window from.
+    """
+    if compare_audio_retention(mode, days, max_mode, max_days) > 0:
+        return (
+            normalise_audio_retention_mode(max_mode),
+            max_days if max_days is not None else days,
+        )
+    canonical = normalise_audio_retention_mode(mode)
+    if (
+        normalise_audio_retention_mode(max_mode) == AUDIO_RETENTION_RETAIN_DAYS
+        and isinstance(days, int)
+        and days > max_days
+    ):
+        return canonical, max_days
+    return canonical, days
+
+
+def clamp_transcript_retention(mode, months, max_mode, max_months):
+    """Narrow a transcript-retention pair to the instance cap, on read.
+
+    No counterpart to :func:`clamp_audio_retention`'s second branch is needed:
+    the sweep reads ``transcript_months`` only in ``retain_months`` mode, and
+    ``retain_indefinitely`` always sorts above ``retain_months``, so every pair
+    whose month count could matter is already replaced wholesale by the first
+    branch.
+    """
+    if compare_transcript_retention(mode, months, max_mode, max_months) > 0:
+        return max_mode, max_months if max_months is not None else months
+    return mode, months
+
+
+# ── Saying what a cap is, in one voice ────────────────────────────────────────
+#
+# The refusals are what a GM and an administrator actually read, so they are
+# built here rather than at each route: the campaign form and the admin form
+# describe the same setting and should not describe it in two vocabularies.
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def describe_audio_retention(mode, days) -> str:
+    """How long this pair keeps audio, as a phrase following "keeps them"."""
+    canonical = normalise_audio_retention_mode(mode)
+    if canonical == AUDIO_RETENTION_TRASH_AFTER_PROCESSING:
+        return "only until the session is transcribed"
+    if canonical == AUDIO_RETENTION_RETAIN_DAYS:
+        return f"for {_plural(int(days), 'day')}"
+    return "for good"
+
+
+def describe_transcript_retention(mode, months) -> str:
+    """The same for transcripts."""
+    if mode == TRANSCRIPT_RETENTION_RETAIN_MONTHS:
+        return f"for {_plural(int(months), 'month')}"
+    return "for good"
+
+
+def audio_cap_refusal(max_mode, max_days) -> str:
+    """What a GM reads when their campaign asks to keep audio past the cap."""
+    return (
+        "A campaign cannot keep recordings longer than this instance allows: "
+        f"it keeps them {describe_audio_retention(max_mode, max_days)}. "
+        "An administrator can raise that."
+    )
+
+
+def transcript_cap_refusal(max_mode, max_months) -> str:
+    """And when it asks to keep the words past the cap."""
+    return (
+        "A campaign cannot keep transcripts longer than this instance allows: "
+        f"it keeps them {describe_transcript_retention(max_mode, max_months)}. "
+        "An administrator can raise that."
+    )
+
+
 LORE_PIPELINE_MULTI_PASS = "multi_pass"
 LORE_PIPELINE_SINGLE_PASS = "single_pass"
 
@@ -1087,20 +1286,104 @@ async def get_plan_pricing(db: AsyncSession) -> PlanPricing:
 
 @dataclass
 class RetentionPolicy:
-    """Resolved instance-default retention posture for audio and transcripts."""
+    """Resolved instance retention posture: the default, and the cap (D24).
+
+    The first four fields are the **default** every campaign starts from. The
+    ``max_*`` four are the **absolute cap** no campaign may pass, and they
+    default to "no cap" so an instance that has never set one is described
+    exactly as it behaves. ``max_audio_days`` / ``max_transcript_months`` are
+    ``None`` whenever the capping mode carries no number.
+    """
 
     audio_mode: str
     audio_days: int
     transcript_mode: str
     transcript_months: int
+    max_audio_mode: str = AUDIO_RETENTION_RETAIN_INDEFINITELY
+    max_audio_days: int | None = None
+    max_transcript_mode: str = TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY
+    max_transcript_months: int | None = None
+
+
+def _parse_audio_cap(stored: dict) -> tuple[str, int | None]:
+    """Read the audio cap out of the stored blob, erring towards no cap.
+
+    Note this errs in the **opposite** direction to the default beside it. A
+    malformed default falls back to the built-in default so a bad row cannot
+    widen retention; a malformed *cap* falls back to ``retain_indefinitely``,
+    because a cap nobody can read must not be allowed to start deleting audio
+    on a guess. Both choices are the non-destructive one for the thing they
+    govern.
+    """
+    raw_mode = stored.get("max_mode")
+    if raw_mode is None:
+        return AUDIO_RETENTION_RETAIN_INDEFINITELY, None
+    mode = normalise_audio_retention_mode(raw_mode)
+    if mode is None:
+        log.warning(
+            "audio_retention_policy has an unreadable cap mode (%r); reading it "
+            "as no cap. Set it again in Admin -> Recording & retention.",
+            raw_mode,
+        )
+        return AUDIO_RETENTION_RETAIN_INDEFINITELY, None
+    if mode != AUDIO_RETENTION_RETAIN_DAYS:
+        return mode, None
+    raw_days = stored.get("max_days")
+    if not isinstance(raw_days, int) or isinstance(raw_days, bool) or raw_days < 1:
+        log.warning(
+            "audio_retention_policy caps at retain_days with no usable day "
+            "count (%r); reading it as no cap.",
+            raw_days,
+        )
+        return AUDIO_RETENTION_RETAIN_INDEFINITELY, None
+    return mode, raw_days
+
+
+def _parse_transcript_cap(stored: dict) -> tuple[str, int | None]:
+    """The same for transcripts. See :func:`_parse_audio_cap`."""
+    raw_mode = stored.get("max_mode")
+    if raw_mode is None:
+        return TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY, None
+    if raw_mode not in TRANSCRIPT_RETENTION_MODES:
+        log.warning(
+            "transcript_retention_policy has an unreadable cap mode (%r); "
+            "reading it as no cap.",
+            raw_mode,
+        )
+        return TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY, None
+    if raw_mode != TRANSCRIPT_RETENTION_RETAIN_MONTHS:
+        return raw_mode, None
+    raw_months = stored.get("max_months")
+    if (
+        not isinstance(raw_months, int)
+        or isinstance(raw_months, bool)
+        or raw_months < 1
+    ):
+        log.warning(
+            "transcript_retention_policy caps at retain_months with no usable "
+            "month count (%r); reading it as no cap.",
+            raw_months,
+        )
+        return TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY, None
+    return raw_mode, raw_months
 
 
 async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
-    """Return the instance-level default retention policy.
+    """Return the instance-level default retention policy, and its cap (D24).
 
     Any stored value with an unrecognised mode or non-int quantity falls back to
     the built-in default, so a malformed row can never widen/disable retention
     unexpectedly. ``audio_days`` / ``transcript_months`` are clamped to >= 1.
+
+    The cap is read from ``max_mode`` / ``max_days`` (``max_months``) inside the
+    same two JSON blobs — new keys, so there is nothing to migrate — and an
+    absent one reads as ``retain_indefinitely``, which is no cap.
+
+    The default is returned **as stored**, not narrowed to the cap: the only
+    writer refuses a default above its own cap, and silently reporting a
+    different number than an administrator typed is exactly what D24 says not
+    to do. What gets narrowed is the *effective* policy, in
+    :func:`get_effective_retention`, which is what actually deletes.
     """
     audio = await get_setting(db, KEY_AUDIO_RETENTION_POLICY) or {}
     transcript = await get_setting(db, KEY_TRANSCRIPT_RETENTION_POLICY) or {}
@@ -1123,79 +1406,292 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
         else _DEFAULT_TRANSCRIPT_RETENTION_MONTHS
     )
 
+    max_audio_mode, max_audio_days = _parse_audio_cap(audio)
+    max_transcript_mode, max_transcript_months = _parse_transcript_cap(transcript)
+
     return RetentionPolicy(
         audio_mode=audio_mode,
         audio_days=audio_days,
         transcript_mode=transcript_mode,
         transcript_months=transcript_months,
+        max_audio_mode=max_audio_mode,
+        max_audio_days=max_audio_days,
+        max_transcript_mode=max_transcript_mode,
+        max_transcript_months=max_transcript_months,
     )
 
 
-async def set_audio_retention_policy(db: AsyncSession, mode: str, days: int) -> None:
-    """Persist the instance-default audio retention policy.
+async def _audio_retention_value(
+    db: AsyncSession,
+    mode: str,
+    days: int,
+    max_mode: str | None,
+    max_days: int | None,
+) -> dict:
+    """Validate a proposed audio default + cap and return the blob to store.
 
-    The legacy ``delete_after_processing`` spelling is accepted and stored under
-    its canonical name, so an older client (or a saved Admin form) cannot write
-    the old value back after #427 renamed it.
+    ``max_mode`` of ``None`` means **leave the configured cap alone**, not
+    "remove it": the Admin form that predates D24 sends four fields, and an
+    older client must not silently clear an administrator's cap by omission.
+    That is the same rule ``BackupConfigRequest.remote`` follows (#414).
+
+    A ``max_days`` with no ``max_mode`` is refused rather than guessed at — a
+    number on its own does not say what it caps, and this is not a setting to
+    infer intent on.
     """
     canonical = normalise_audio_retention_mode(mode)
     if canonical is None:
         raise ValueError(f"Invalid audio_retention_mode: {mode!r}")
+    days = max(1, int(days))
+
+    stored = await get_setting(db, KEY_AUDIO_RETENTION_POLICY) or {}
+    if max_mode is None:
+        if max_days is not None:
+            raise ValueError(
+                "A cap is a mode and a number: send the capping mode alongside "
+                "the number of days."
+            )
+        cap_stored = "max_mode" in stored
+        cap_mode, cap_days = _parse_audio_cap(stored)
+    else:
+        cap_stored = True
+        cap_mode = normalise_audio_retention_mode(max_mode)
+        if cap_mode is None:
+            raise ValueError(f"Invalid max audio retention mode: {max_mode!r}")
+        cap_days = None
+        if cap_mode == AUDIO_RETENTION_RETAIN_DAYS:
+            if not isinstance(max_days, int) or max_days < 1:
+                raise ValueError(
+                    "A cap of retain_days needs a day count of at least 1."
+                )
+            cap_days = max_days
+
+    if compare_audio_retention(canonical, days, cap_mode, cap_days) > 0:
+        raise ValueError(
+            "A default that keeps recordings "
+            f"{describe_audio_retention(canonical, days)} is longer than this "
+            "instance's cap, which keeps them "
+            f"{describe_audio_retention(cap_mode, cap_days)}. Lower the "
+            "default, or raise the cap."
+        )
+
+    value: dict = {"mode": canonical, "days": days}
+    # An instance that has never set a cap keeps a two-key blob, byte for byte
+    # what it has today — the cap only appears once somebody sets one.
+    if cap_stored:
+        value["max_mode"] = cap_mode
+        if cap_days is not None:
+            value["max_days"] = cap_days
+    return value
+
+
+async def _transcript_retention_value(
+    db: AsyncSession,
+    mode: str,
+    months: int,
+    max_mode: str | None,
+    max_months: int | None,
+) -> dict:
+    """The transcript half. See :func:`_audio_retention_value`."""
+    if mode not in TRANSCRIPT_RETENTION_MODES:
+        raise ValueError(f"Invalid transcript_retention_mode: {mode!r}")
+    months = max(1, int(months))
+
+    stored = await get_setting(db, KEY_TRANSCRIPT_RETENTION_POLICY) or {}
+    if max_mode is None:
+        if max_months is not None:
+            raise ValueError(
+                "A cap is a mode and a number: send the capping mode alongside "
+                "the number of months."
+            )
+        cap_stored = "max_mode" in stored
+        cap_mode, cap_months = _parse_transcript_cap(stored)
+    else:
+        cap_stored = True
+        if max_mode not in TRANSCRIPT_RETENTION_MODES:
+            raise ValueError(f"Invalid max transcript retention mode: {max_mode!r}")
+        cap_mode = max_mode
+        cap_months = None
+        if cap_mode == TRANSCRIPT_RETENTION_RETAIN_MONTHS:
+            if not isinstance(max_months, int) or max_months < 1:
+                raise ValueError(
+                    "A cap of retain_months needs a month count of at least 1."
+                )
+            cap_months = max_months
+
+    if compare_transcript_retention(mode, months, cap_mode, cap_months) > 0:
+        raise ValueError(
+            "A default that keeps transcripts "
+            f"{describe_transcript_retention(mode, months)} is longer than this "
+            "instance's cap, which keeps them "
+            f"{describe_transcript_retention(cap_mode, cap_months)}. Lower the "
+            "default, or raise the cap."
+        )
+
+    value: dict = {"mode": mode, "months": months}
+    if cap_stored:
+        value["max_mode"] = cap_mode
+        if cap_months is not None:
+            value["max_months"] = cap_months
+    return value
+
+
+async def set_audio_retention_policy(
+    db: AsyncSession,
+    mode: str,
+    days: int,
+    max_mode: str | None = None,
+    max_days: int | None = None,
+) -> None:
+    """Persist the instance-default audio retention policy, and its cap (D24).
+
+    The legacy ``delete_after_processing`` spelling is accepted and stored under
+    its canonical name, so an older client (or a saved Admin form) cannot write
+    the old value back after #427 renamed it.
+
+    Raises :class:`ValueError` if the default would outlive the cap — named on
+    both sides, rather than quietly adjusting one of them to fit the other.
+    """
     await set_setting(
-        db, KEY_AUDIO_RETENTION_POLICY, {"mode": canonical, "days": max(1, int(days))}
+        db,
+        KEY_AUDIO_RETENTION_POLICY,
+        await _audio_retention_value(db, mode, days, max_mode, max_days),
     )
 
 
 async def set_transcript_retention_policy(
-    db: AsyncSession, mode: str, months: int
+    db: AsyncSession,
+    mode: str,
+    months: int,
+    max_mode: str | None = None,
+    max_months: int | None = None,
 ) -> None:
-    """Persist the instance-default transcript retention policy."""
-    if mode not in TRANSCRIPT_RETENTION_MODES:
-        raise ValueError(f"Invalid transcript_retention_mode: {mode!r}")
+    """Persist the instance-default transcript retention policy, and its cap."""
     await set_setting(
         db,
         KEY_TRANSCRIPT_RETENTION_POLICY,
-        {"mode": mode, "months": max(1, int(months))},
+        await _transcript_retention_value(db, mode, months, max_mode, max_months),
     )
 
 
+async def set_retention_defaults(
+    db: AsyncSession,
+    *,
+    audio_mode: str,
+    audio_days: int,
+    transcript_mode: str,
+    transcript_months: int,
+    max_audio_mode: str | None = None,
+    max_audio_days: int | None = None,
+    max_transcript_mode: str | None = None,
+    max_transcript_months: int | None = None,
+) -> None:
+    """Write both halves of the instance policy, validating before writing either.
+
+    The two sides live in two ``app_settings`` rows and ``set_setting`` commits
+    each one, so validating as it goes would let a refused transcript default
+    leave a *saved* audio default behind — half of an administrator's decision
+    about how long people's voices are kept, with an error message that reads
+    as though nothing was saved. Both sides are resolved first; by the time
+    anything is written, neither can fail on policy grounds.
+    """
+    audio_value = await _audio_retention_value(
+        db, audio_mode, audio_days, max_audio_mode, max_audio_days
+    )
+    transcript_value = await _transcript_retention_value(
+        db,
+        transcript_mode,
+        transcript_months,
+        max_transcript_mode,
+        max_transcript_months,
+    )
+    await set_setting(db, KEY_AUDIO_RETENTION_POLICY, audio_value)
+    await set_setting(db, KEY_TRANSCRIPT_RETENTION_POLICY, transcript_value)
+
+
+def resolve_retention_overrides(
+    defaults: RetentionPolicy,
+    audio_mode,
+    audio_days,
+    transcript_mode,
+    transcript_months,
+) -> dict:
+    """Lay per-campaign overrides over *defaults*, **without** the cap.
+
+    Pure, and deliberately unclamped. Two callers need the same answer from
+    the same four nullable columns and then do different things with it:
+    :func:`get_effective_retention` clamps it, because that is what the sweep
+    obeys, while ``campaign_service.update_campaign`` compares it to the cap to
+    decide whether to refuse the write. Resolving "null inherits, a value wins"
+    in two places is how a form comes to accept a setting the sweep then
+    narrows without saying so.
+    """
+    resolved_audio_mode = normalise_audio_retention_mode(audio_mode)
+    if resolved_audio_mode is None:
+        resolved_audio_mode = defaults.audio_mode
+    resolved_audio_days = (
+        max(1, audio_days) if isinstance(audio_days, int) else defaults.audio_days
+    )
+
+    resolved_transcript_mode = transcript_mode
+    if resolved_transcript_mode not in TRANSCRIPT_RETENTION_MODES:
+        resolved_transcript_mode = defaults.transcript_mode
+    resolved_transcript_months = (
+        max(1, transcript_months)
+        if isinstance(transcript_months, int)
+        else defaults.transcript_months
+    )
+
+    return {
+        "audio_mode": resolved_audio_mode,
+        "audio_days": resolved_audio_days,
+        "transcript_mode": resolved_transcript_mode,
+        "transcript_months": resolved_transcript_months,
+    }
+
+
 async def get_effective_retention(db: AsyncSession, campaign) -> dict:
-    """Resolve the effective retention policy for a campaign.
+    """Resolve the effective retention policy for a campaign, capped (D24).
 
     A non-null per-campaign override wins on a per-field basis; a null field
     inherits the instance default. ``campaign`` may be ``None`` (e.g. an
-    orphaned session), in which case the instance defaults apply verbatim.
+    orphaned session), in which case the instance defaults apply.
+
+    Then the result is **narrowed to the instance cap**, and this is the clamp
+    that matters: every consumer that deletes anything reads its policy from
+    here — ``apply_post_processing_audio_retention`` at the end of
+    ``process_audio``, and the nightly ``enforce_retention`` sweep — so a
+    campaign whose stored override outlives a cap set after it was written is
+    swept at the cap.
+
+    The campaign row is **not** rewritten. Such rows certainly exist, because
+    no cap existed before D24, and the GM's stated preference is worth keeping
+    for the day an administrator raises the cap again. Migrating them would
+    also mean writing a number a GM never chose into their settings form.
 
     Returns a dict with keys ``audio_mode``, ``audio_days``,
     ``transcript_mode``, ``transcript_months``.
     """
     defaults = await get_retention_defaults(db)
-    if campaign is None:
-        return {
-            "audio_mode": defaults.audio_mode,
-            "audio_days": defaults.audio_days,
-            "transcript_mode": defaults.transcript_mode,
-            "transcript_months": defaults.transcript_months,
-        }
-
-    audio_mode = normalise_audio_retention_mode(campaign.audio_retention_mode)
-    if audio_mode is None:
-        audio_mode = defaults.audio_mode
-    audio_days_override = campaign.audio_retention_days
-    audio_days = (
-        max(1, audio_days_override)
-        if isinstance(audio_days_override, int)
-        else defaults.audio_days
+    resolved = resolve_retention_overrides(
+        defaults,
+        campaign.audio_retention_mode if campaign is not None else None,
+        campaign.audio_retention_days if campaign is not None else None,
+        campaign.transcript_retention_mode if campaign is not None else None,
+        campaign.transcript_retention_months if campaign is not None else None,
     )
 
-    transcript_mode = campaign.transcript_retention_mode
-    if transcript_mode not in TRANSCRIPT_RETENTION_MODES:
-        transcript_mode = defaults.transcript_mode
-    transcript_months_override = campaign.transcript_retention_months
-    transcript_months = (
-        max(1, transcript_months_override)
-        if isinstance(transcript_months_override, int)
-        else defaults.transcript_months
+    audio_mode, audio_days = clamp_audio_retention(
+        resolved["audio_mode"],
+        resolved["audio_days"],
+        defaults.max_audio_mode,
+        defaults.max_audio_days,
+    )
+    transcript_mode, transcript_months = clamp_transcript_retention(
+        resolved["transcript_mode"],
+        resolved["transcript_months"],
+        defaults.max_transcript_mode,
+        defaults.max_transcript_months,
     )
 
     return {
