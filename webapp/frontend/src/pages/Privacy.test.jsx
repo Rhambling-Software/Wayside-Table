@@ -15,7 +15,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import Privacy, { audioLine, transcriptLine } from "./Privacy.jsx";
+import Privacy, { audioLine, capIsTheDefault, transcriptLine } from "./Privacy.jsx";
 
 const api = vi.hoisted(() => ({ fetchPublicPolicies: vi.fn(), fetchMeta: vi.fn() }));
 vi.mock("../api/policies.js", () => ({ fetchPublicPolicies: api.fetchPublicPolicies }));
@@ -31,9 +31,17 @@ const AMBERWAKE = {
     audio_days: 7,
     transcript_mode: "retain_indefinitely",
     transcript_months: 12,
+    // No cap, which is what every server reads as until an administrator sets
+    // one (D24, `IS-311`).
+    max_audio_mode: "retain_indefinitely",
+    max_audio_days: null,
+    max_transcript_mode: "retain_indefinitely",
+    max_transcript_months: null,
   },
   notice_contact: null,
 };
+
+const GUARANTEE = "A GM can keep less than this. Nobody can keep more.";
 
 const withRetention = (over) => ({
   ...AMBERWAKE,
@@ -227,6 +235,72 @@ describe("for how long, read from the server", () => {
     await howLong();
     expect(screen.getByText(FOLLOWS_SETTINGS)).toBeInTheDocument();
     expect(screen.getByText(/A campaign’s GM can set a different span/)).toBeInTheDocument();
+  });
+});
+
+/* The drawing's guarantee, printed only where the server enforces it (D24). */
+
+describe("nobody can keep more", () => {
+  it("says it when this server's cap is its default", async () => {
+    api.fetchPublicPolicies.mockResolvedValue(
+      withRetention({
+        audio_mode: "retain_days",
+        audio_days: 30,
+        max_audio_mode: "retain_days",
+        max_audio_days: 30,
+        transcript_mode: "retain_months",
+        transcript_months: 12,
+        max_transcript_mode: "retain_months",
+        max_transcript_months: 12,
+      }),
+    );
+    renderPage();
+
+    expect(await screen.findByText(GUARANTEE)).toBeInTheDocument();
+    expect(screen.queryByText(/A campaign’s GM can set a different span/)).toBeNull();
+  });
+
+  it("does not say it on a server that has set no cap", async () => {
+    // The state every server is in until an administrator sets one — and the
+    // state in which a GM can keep audio for good however short the default
+    // is. Printing the guarantee here is the drift `IS-387` exists to prevent.
+    renderPage();
+
+    await howLong();
+    expect(screen.queryByText(GUARANTEE)).toBeNull();
+    expect(screen.getByText(/A campaign’s GM can set a different span/)).toBeInTheDocument();
+  });
+
+  it("does not say it when the cap leaves room above the default", async () => {
+    api.fetchPublicPolicies.mockResolvedValue(
+      withRetention({
+        audio_mode: "retain_days",
+        audio_days: 30,
+        max_audio_mode: "retain_days",
+        max_audio_days: 180,
+      }),
+    );
+    renderPage();
+
+    await howLong();
+    expect(screen.queryByText(GUARANTEE)).toBeNull();
+  });
+
+  it("is decided by both halves, not one", () => {
+    const capped = {
+      audio_mode: "trash_after_processing",
+      max_audio_mode: "trash_after_processing",
+      transcript_mode: "retain_months",
+      transcript_months: 6,
+      max_transcript_mode: "retain_months",
+      max_transcript_months: 6,
+    };
+    expect(capIsTheDefault(capped)).toBe(true);
+    // The words are as much of it as the audio is.
+    expect(capIsTheDefault({ ...capped, max_transcript_months: 24 })).toBe(false);
+    expect(capIsTheDefault({ ...capped, max_audio_mode: "retain_indefinitely" })).toBe(false);
+    // Nothing read from the server is nothing to promise on.
+    expect(capIsTheDefault(undefined)).toBe(false);
   });
 });
 

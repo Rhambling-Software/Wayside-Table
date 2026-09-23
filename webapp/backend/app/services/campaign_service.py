@@ -25,8 +25,13 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberUpdate,
     OneShotSpec,
+    RetentionCaps,
 )
-from app.services import campaign_character_service, game_system_service
+from app.services import (
+    campaign_character_service,
+    game_system_service,
+    settings_service,
+)
 
 
 # ── Starting a campaign from something (#727, lane 1) ─────────────────────────
@@ -237,6 +242,10 @@ async def to_campaign_response(
 
     owner = await db.get(User, campaign.owner_id)
     viewer_is_gm = await viewer_holds_gm_role(db, campaign.id, viewer)
+    # The instance's absolute retention cap (D24), so the settings form can
+    # name the room a GM has before they use it. One extra settings read per
+    # response, alongside the owner and has_gm queries already here.
+    retention = await settings_service.get_retention_defaults(db)
     return CampaignResponse(
         id=campaign.id,
         name=campaign.name,
@@ -283,6 +292,12 @@ async def to_campaign_response(
         audio_retention_days=campaign.audio_retention_days,
         transcript_retention_mode=campaign.transcript_retention_mode,
         transcript_retention_months=campaign.transcript_retention_months,
+        retention_caps=RetentionCaps(
+            audio_mode=retention.max_audio_mode,
+            audio_days=retention.max_audio_days,
+            transcript_mode=retention.max_transcript_mode,
+            transcript_months=retention.max_transcript_months,
+        ),
         # GM-only, with the bare fact of a link kept for everyone (#671).
         analytics_share_token=campaign.analytics_share_token if viewer_is_gm else None,
         analytics_share_link_exists=campaign.analytics_share_token is not None,
@@ -333,10 +348,48 @@ async def _settings_from_campaign(
     # Deep-copied for the same reason the presets are: `reminder_offsets_minutes`
     # is a list, and sharing one object between two campaigns' JSONB columns
     # means an in-place edit to one quietly edits the other.
-    return {
+    copied = {
         field: deepcopy(getattr(source, field))
         for field in SETTINGS_COPIED_FROM_TEMPLATE
     }
+    # The four retention fields come through this path without meeting the check
+    # `update_campaign` applies, so a source that predates the cap — or that was
+    # capped after it was set — would hand its over-cap numbers to the new
+    # campaign. Nothing would be *kept* longer, because the clamp is on the read
+    # (`settings_service.get_effective_retention`), but the new campaign's
+    # Settings form would show a span this server will not honour, which is the
+    # very confusion D24 exists to end. So the copy arrives already clamped
+    # (D24, #729).
+    await _clamp_copied_retention(db, copied)
+    return copied
+
+
+async def _clamp_copied_retention(db: AsyncSession, copied: dict) -> None:
+    """Narrow a template's retention fields to the instance's cap, in place."""
+    policy = await settings_service.get_retention_defaults(db)
+    audio_mode, audio_days = settings_service.clamp_audio_retention(
+        copied.get("audio_retention_mode") or policy.audio_mode,
+        copied.get("audio_retention_days") or policy.audio_days,
+        policy.max_audio_mode,
+        policy.max_audio_days,
+    )
+    transcript_mode, transcript_months = settings_service.clamp_transcript_retention(
+        copied.get("transcript_retention_mode") or policy.transcript_mode,
+        copied.get("transcript_retention_months") or policy.transcript_months,
+        policy.max_transcript_mode,
+        policy.max_transcript_months,
+    )
+    # Only where the source actually set one: a null still means "inherit", and
+    # writing the cap into a field that was inheriting would turn an inheriting
+    # campaign into an overriding one the day the cap moves.
+    if copied.get("audio_retention_mode") is not None:
+        copied["audio_retention_mode"] = audio_mode
+    if copied.get("audio_retention_days") is not None:
+        copied["audio_retention_days"] = audio_days
+    if copied.get("transcript_retention_mode") is not None:
+        copied["transcript_retention_mode"] = transcript_mode
+    if copied.get("transcript_retention_months") is not None:
+        copied["transcript_retention_months"] = transcript_months
 
 
 async def _create_one_shot_session(
@@ -530,6 +583,74 @@ async def list_user_campaigns(
     ]
 
 
+async def _check_retention_within_cap(
+    db: AsyncSession, campaign: Campaign, fields: dict
+) -> None:
+    """Refuse a retention override that would outlive the instance cap (D24).
+
+    The check is on the pair the campaign would *end up with*, not on the
+    fields in the body: a PATCH is partial, so "keep for 90 days" can arrive as
+    a lone ``audio_retention_days`` over a mode that is already stored, or as a
+    lone mode over a stored number. Resolution goes through
+    ``settings_service.resolve_retention_overrides`` — the same function
+    ``get_effective_retention`` uses — so the form can never accept a value the
+    sweep would then narrow behind the GM's back.
+
+    Only a side the body actually touches is checked. An instance whose default
+    somehow sits above its own cap is not something to refuse an unrelated edit
+    over, and the read clamp holds regardless.
+
+    Refusing rather than clamping is the decision in D24: a form that silently
+    reinterprets what a GM typed is worse than one that says no, and this is a
+    form about how long people's voices are kept.
+    """
+    audio_touched = "audio_retention_mode" in fields or "audio_retention_days" in fields
+    transcript_touched = (
+        "transcript_retention_mode" in fields or "transcript_retention_months" in fields
+    )
+    if not (audio_touched or transcript_touched):
+        return
+
+    defaults = await settings_service.get_retention_defaults(db)
+    proposed = settings_service.resolve_retention_overrides(
+        defaults,
+        fields.get("audio_retention_mode", campaign.audio_retention_mode),
+        fields.get("audio_retention_days", campaign.audio_retention_days),
+        fields.get("transcript_retention_mode", campaign.transcript_retention_mode),
+        fields.get("transcript_retention_months", campaign.transcript_retention_months),
+    )
+
+    if audio_touched and (
+        settings_service.compare_audio_retention(
+            proposed["audio_mode"],
+            proposed["audio_days"],
+            defaults.max_audio_mode,
+            defaults.max_audio_days,
+        )
+        > 0
+    ):
+        raise ValueError(
+            settings_service.audio_cap_refusal(
+                defaults.max_audio_mode, defaults.max_audio_days
+            )
+        )
+
+    if transcript_touched and (
+        settings_service.compare_transcript_retention(
+            proposed["transcript_mode"],
+            proposed["transcript_months"],
+            defaults.max_transcript_mode,
+            defaults.max_transcript_months,
+        )
+        > 0
+    ):
+        raise ValueError(
+            settings_service.transcript_cap_refusal(
+                defaults.max_transcript_mode, defaults.max_transcript_months
+            )
+        )
+
+
 async def update_campaign(
     db: AsyncSession,
     campaign: Campaign,
@@ -540,8 +661,14 @@ async def update_campaign(
     Raises ValueError if `game_system_id` is present in the patch body but
     does not resolve to a known, active system. Setting it to null unlinks
     the campaign (the free-text `game_system` column is left untouched).
+
+    Also raises ValueError for a retention override above the instance cap
+    (D24) — checked before anything is assigned, so a refusal leaves the row
+    exactly as it was.
     """
     fields = data.model_dump(exclude_unset=True)
+
+    await _check_retention_within_cap(db, campaign, fields)
 
     if "game_system_id" in fields:
         new_game_system_id = fields.pop("game_system_id")

@@ -18,6 +18,11 @@
  * days must not read as one that bins them after processing (`audioLine`,
  * `transcriptLine`).
  *
+ * The same rule decides whether the drawing's *"A GM can keep less than this.
+ * Nobody can keep more."* appears: it is a guarantee about the instance cap
+ * (D24, `IS-311`), so it is printed on a server whose cap is its default and
+ * not on one that has left room above it — `capIsTheDefault`.
+ *
  * **The administrator's own words go above the standard text**, in their voice
  * and marked as theirs, when About this server has any (lane 7, ADMIN-15).
  * They add; they never replace, because nothing an operator writes can change
@@ -97,6 +102,37 @@ export function transcriptLine(retention) {
   }
 }
 
+/**
+ * Is this server's cap the same span as its default? (D24, `IS-311`.)
+ *
+ * The drawing's line under the two retention sentences is *"A GM can keep less
+ * than this. Nobody can keep more."* — and "this" is the two lines above it,
+ * which are the server's **default**. The cap landed with `IS-311`, so nobody
+ * can keep more than *the cap*; they can still keep more than the default
+ * whenever an administrator has left room between the two, and on an instance
+ * that has never set a cap they can keep audio for good however short the
+ * default is. So the sentence is printed where it is true and not where it is
+ * not, which is the same rule the two sentences above it follow (`IS-387`):
+ * this page states what this server does, and a guarantee it does not enforce
+ * would be the worst sentence on it.
+ *
+ * Equality, not ordering — the server owns the ordering (one comparator per
+ * side in `settings_service`), and a second copy of it here is exactly the
+ * drift that would make the page and the sweep disagree.
+ */
+export function capIsTheDefault(retention) {
+  if (!retention) return false;
+  const audio =
+    retention.max_audio_mode === retention.audio_mode &&
+    (retention.audio_mode !== "retain_days" ||
+      Number(retention.max_audio_days) === Number(retention.audio_days));
+  const transcripts =
+    retention.max_transcript_mode === retention.transcript_mode &&
+    (retention.transcript_mode !== "retain_months" ||
+      Number(retention.max_transcript_months) === Number(retention.transcript_months));
+  return audio && transcripts;
+}
+
 function HowLong({ policies }) {
   if (policies.status === "failed") {
     return (
@@ -146,33 +182,21 @@ function HowLong({ policies }) {
           </li>
         ))}
       </ul>
-      {/* **This paragraph is temporary, and the drawing's is the one that
-          belongs here.** It says "A GM can keep less than this. Nobody can
-          keep more." — which is the intended guarantee and is not true of the
-          code today: a campaign's retention override is bounded below by
-          `max(1, …)` and not at all above, so `get_effective_retention` lets a
-          GM set a *longer* window than the instance as easily as a shorter
-          one. The instance setting is a default in name and nothing in
-          practice.
-
-          That gap is already decided rather than merely known. **D24**
-          (`docs/design/redesign-surfaces/CATALOGUE.md`, the D24 row) makes
-          instance retention **two** numbers — a default every campaign starts
-          from, and an absolute cap no campaign may pass — with a campaign free
-          anywhere between them: `IS-311` on ADMIN-5/ADMIN-6, build lane 9
-          (#735), and `IS-312` on CAMP-13, build lane 3 (#729).
-
-          Until both land, printing the guarantee would put a promise this
-          server does not enforce on the one page whose whole purpose is not to
-          drift from what the server does — and on the page about audio of real
-          people, which is the worst place in the product to be reassuring and
-          wrong. So this says what is true instead. **When the cap exists, put
-          the drawing's sentence back**; nothing else on this page changes with
-          it. */}
-      <p className="pub__small">
-        A campaign’s GM can set a different span for their own campaign. This is what this
-        server does otherwise.
-      </p>
+      {/* The drawing's sentence, printed where it is true. `IS-311` gave the
+          instance an absolute cap and `get_effective_retention` now narrows
+          every campaign to it, so on a server whose cap is its default nobody
+          can keep more — see `capIsTheDefault`. Where an administrator has
+          left room above the default, the honest line is the second one: a GM
+          can set a different span, and the ceiling is named on their own
+          settings form (CAMP-13, `IS-312`) rather than promised here. */}
+      {capIsTheDefault(policies.result?.retention) ? (
+        <p className="pub__small">A GM can keep less than this. Nobody can keep more.</p>
+      ) : (
+        <p className="pub__small">
+          A campaign’s GM can set a different span for their own campaign. This is what this
+          server does otherwise.
+        </p>
+      )}
     </>
   );
 }

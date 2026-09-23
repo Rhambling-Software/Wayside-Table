@@ -605,3 +605,74 @@ def test_the_migration_follows_the_house_style():
     assert "op.create_table(" not in source
     assert "op.add_column(" not in source
     assert "sa.Enum(" not in source
+
+
+async def test_from_one_of_yours_clamps_retention_to_the_cap(
+    gm_client: AsyncClient, furnished_campaign: Campaign, db: AsyncSession
+):
+    """A template's over-cap span does not become the new campaign's (D24, #729).
+
+    The read clamp already means nothing is *kept* longer than the cap however
+    the column got its value, so this is not about deletion. It is about the
+    number a GM is shown: a clone whose Settings form said "900 days" on a
+    server that deletes at 30 would be the exact confusion D24 exists to end,
+    and this path never meets the check `update_campaign` applies.
+    """
+    from app.services import settings_service
+
+    furnished_campaign.audio_retention_mode = "retain_indefinitely"
+    furnished_campaign.audio_retention_days = 900
+    await db.flush()
+
+    await settings_service.set_audio_retention_policy(
+        db, "trash_after_processing", 7, max_mode="retain_days", max_days=30
+    )
+
+    resp = await gm_client.post(
+        ENDPOINT,
+        json={
+            "name": "Tidewater Nights",
+            "template": {"from_campaign_id": str(furnished_campaign.id)},
+        },
+    )
+    assert resp.status_code == 201
+
+    new = await db.get(Campaign, uuid.UUID(resp.json()["id"]))
+    assert new.audio_retention_mode == "retain_days"
+    assert new.audio_retention_days == 30
+    # And the source is untouched: clamping a copy is not an edit of the original.
+    assert furnished_campaign.audio_retention_mode == "retain_indefinitely"
+    assert furnished_campaign.audio_retention_days == 900
+
+
+async def test_from_one_of_yours_leaves_an_inheriting_field_inheriting(
+    gm_client: AsyncClient, furnished_campaign: Campaign, db: AsyncSession
+):
+    """A null still means "inherit" after the clamp.
+
+    Writing the cap into a field that was inheriting would turn an inheriting
+    campaign into an overriding one, and it would then stop following the
+    instance the day the default moves.
+    """
+    from app.services import settings_service
+
+    furnished_campaign.transcript_retention_mode = None
+    furnished_campaign.transcript_retention_months = None
+    await db.flush()
+
+    await settings_service.set_transcript_retention_policy(
+        db, "retain_months", 12, max_mode="retain_months", max_months=24
+    )
+
+    resp = await gm_client.post(
+        ENDPOINT,
+        json={
+            "name": "Tidewater Nights",
+            "template": {"from_campaign_id": str(furnished_campaign.id)},
+        },
+    )
+    assert resp.status_code == 201
+
+    new = await db.get(Campaign, uuid.UUID(resp.json()["id"]))
+    assert new.transcript_retention_mode is None
+    assert new.transcript_retention_months is None

@@ -397,6 +397,29 @@ class CampaignSummary(BaseModel):
     my_role: MemberRole
 
 
+class RetentionCaps(BaseModel):
+    """The instance's absolute retention cap, as a campaign reads it (D24).
+
+    Read-only, and on the campaign rather than behind an admin route because
+    CAMP-13 draws the retention form "naming both, so a GM can see the room
+    they have before they use it" (`IS-312`) — and the campaign's own settings
+    payload is where a settings form already looks.
+
+    Not redacted for players. It is not a secret: it is the rule the GM is
+    being held to, and the privacy page already prints this server's retention
+    posture to anyone who asks, signed in or not.
+
+    A cap whose mode carries no number leaves that number ``None``, and
+    ``retain_indefinitely`` on both sides is what an instance that has never
+    set a cap reads as — no cap.
+    """
+
+    audio_mode: str
+    audio_days: int | None = None
+    transcript_mode: str
+    transcript_months: int | None = None
+
+
 class CampaignResponse(BaseModel):
     """Returned for detail views; includes all fields."""
 
@@ -458,6 +481,11 @@ class CampaignResponse(BaseModel):
     audio_retention_days: int | None = None
     transcript_retention_mode: str | None = None
     transcript_retention_months: int | None = None
+    # What the four above may not exceed (D24, `IS-312`). The instance's, not
+    # the campaign's, and read-only here — it is set in Admin -> Recording &
+    # retention. Required rather than defaulted so it cannot quietly go
+    # missing: `to_campaign_response` is the one place this is built.
+    retention_caps: RetentionCaps
     # GM-only too (#671): the link it builds is public and carries every
     # member's name and attendance rate, so handing the token to the people
     # named in it lets any of them republish the rest.

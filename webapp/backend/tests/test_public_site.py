@@ -199,6 +199,34 @@ async def test_retention_follows_a_changed_setting(
     assert body["retention"]["audio_days"] == 30
 
 
+async def test_retention_carries_the_cap_so_the_page_can_say_nobody_keeps_more(
+    anon_client: AsyncClient, db: AsyncSession
+):
+    """PUB-12's guarantee is about the cap, so the cap has to be readable (D24).
+
+    "A GM can keep less than this. Nobody can keep more." is true only where
+    the cap is the default — on a server with none, a campaign can keep audio
+    for good whatever the default says — so the page needs both numbers to know
+    whether it may print it.
+    """
+    unset = (await anon_client.get("/public/policies")).json()["retention"]
+    assert unset["max_audio_mode"] == "retain_indefinitely"
+    assert unset["max_audio_days"] is None
+    assert unset["max_transcript_mode"] == "retain_indefinitely"
+
+    await settings_service.set_audio_retention_policy(
+        db,
+        settings_service.AUDIO_RETENTION_RETAIN_DAYS,
+        30,
+        settings_service.AUDIO_RETENTION_RETAIN_DAYS,
+        30,
+    )
+
+    capped = (await anon_client.get("/public/policies")).json()["retention"]
+    assert capped["max_audio_mode"] == "retain_days"
+    assert capped["max_audio_days"] == 30
+
+
 async def test_notice_contact_is_null_when_nothing_is_published(
     anon_client: AsyncClient,
 ):

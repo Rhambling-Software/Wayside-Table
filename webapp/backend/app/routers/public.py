@@ -245,6 +245,19 @@ class RetentionResponse(BaseModel):
     audio_days: int
     transcript_mode: str
     transcript_months: int
+    # The absolute cap above the default (D24). Here because PUB-12 prints the
+    # drawing's "A GM can keep less than this. Nobody can keep more." and that
+    # sentence is true only where the cap *is* the default — on an instance
+    # with no cap a campaign can keep audio for good whatever the default says.
+    # Printing the guarantee unconditionally would put a promise this server
+    # does not enforce on the one page whose whole purpose is not to drift from
+    # what the server does, which is the failure `IS-387` exists to prevent. No
+    # more sensitive than the default beside it: it is the longest anyone here
+    # can keep a reader's voice, which is the reader's business.
+    max_audio_mode: str = settings_service.AUDIO_RETENTION_RETAIN_INDEFINITELY
+    max_audio_days: int | None = None
+    max_transcript_mode: str = settings_service.TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY
+    max_transcript_months: int | None = None
 
 
 class PublicNoticeContact(BaseModel):
@@ -296,6 +309,10 @@ async def get_public_policies(
             audio_days=retention.audio_days,
             transcript_mode=retention.transcript_mode,
             transcript_months=retention.transcript_months,
+            max_audio_mode=retention.max_audio_mode,
+            max_audio_days=retention.max_audio_days,
+            max_transcript_mode=retention.max_transcript_mode,
+            max_transcript_months=retention.max_transcript_months,
         ),
         notice_contact=(
             PublicNoticeContact(**contact.as_dict()) if contact.is_set else None
