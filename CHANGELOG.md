@@ -52,6 +52,36 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **`{n}` in a series' title template**, because the template is copied to each session
   verbatim and a session has no number to substitute (#760 is lane 4's) — so the field
   says what it does instead of promising a placeholder that would come out as itself.
+- **[frontend] Settings, and its first three sections** (#729, lane 3; CAMP-9, CAMP-10,
+  CAMP-11, `IS-199`, `IS-310`, D5, D21, D22, D23, D26, D45, D57): a campaign's settings
+  are a cupboard with one door and a page per section, at `/campaigns/:id/settings`.
+  **The index says whose each section is** before you press rather than after, and a
+  section this reader may not open is *absent* rather than greyed — so a GM who does not
+  own the campaign has no Ownership row and a player has no door to Settings at all
+  (D45 moved what a member reads of a campaign onto This week). **Each section keeps its
+  own address**, which is what makes it linkable, makes Back work, and makes the
+  unsaved-changes prompt fire at all — it only triggers on a change of path, so nine
+  sections built as tabs of one page would lose an edit with the guard sitting right
+  there. The Contents opens into the sections while you are in one, on the phone's sheet
+  as well as the desktop rail, and a section carries its own "‹ Settings" bar on a screen
+  too narrow to have a rail on it. **General** is the name, the game, what it is about,
+  the table's timezone — which is the zone a session is *set* in, not the zone anything
+  is shown in (D17) — up to four reminders, the fewest players worth playing with and
+  when a time vote closes; plus the registry-match nudge that was missing, the
+  blank-timezone warning that was missing, and the stat-conversion list D5 put on this
+  page. **Invites & joining** manages the set of links — their expiry, their use limit,
+  copying one, and the two tiers of taking one away: revoking a link somebody may be
+  holding states the consequence and waits, removing a row that already does nothing
+  asks nothing and says what it did (D12) — with the count of people waiting for
+  approval beside the toggle that fills that queue, because the queue itself is on
+  another page. **Ownership** says who owns the campaign and who runs the table in the
+  same breath, because they are different things and the owner may be a plain player;
+  a campaign with no GM is a legitimate state and nothing here guards against it (#644).
+  Two things the drawing shows are **not** built, for want of a server that allows them:
+  an invite link that **never** expires (`expires_in_days` is required and capped at 30
+  days) and an **Undo** on removing a dead link (revoking has no inverse). Six sections —
+  Discord, Recording, Wiki, Content packs, Foundry, and Archive, export & delete — are
+  settled in the index's list but not yet built, and so are neither linked nor routed.
 - **[webapp] Members & characters** (#729, lane 3; CAMP-8, D56, D57, D20, `IS-200`,
   `IS-230`, `IS-382`, `IS-383`): the campaign's people, as a page every member opens
   rather than a panel only the GM could reach (#656). `/campaigns/:id/members`, with an

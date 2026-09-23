@@ -1,0 +1,379 @@
+/**
+ * Settings → General (CAMP-9), with the server stubbed.
+ *
+ * The rows an audit found missing come first: the registry-match nudge, the
+ * blank-timezone warning, and the stat-conversion list D5 put on this page.
+ * Then the wire — what Save actually sends — because that is the one thing a
+ * reading of the page cannot check, and the states nobody draws: saving, not
+ * saved, and a list that would not load.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import CampaignSettingsGeneral from "./CampaignSettingsGeneral.jsx";
+
+const api = vi.hoisted(() => ({
+  fetchCampaign: vi.fn(),
+  fetchCampaigns: vi.fn(),
+  updateCampaign: vi.fn(),
+  fetchConvertStatsQueue: vi.fn(),
+  startLoreDraft: vi.fn(),
+  fetchGameSystems: vi.fn(),
+}));
+
+vi.mock("../api/campaigns.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  ...api,
+}));
+vi.mock("../api/gameSystems.js", () => ({ fetchGameSystems: api.fetchGameSystems }));
+
+const CAMPAIGN = "c1";
+const PF2E = { id: "gs-pf2e", short_name: "Pathfinder 2e", name: "Pathfinder Second Edition", aliases: ["Pathfinder 2nd ed."] };
+const DND = { id: "gs-5e", short_name: "D&D 5e", name: "Dungeons & Dragons 5th Edition", aliases: [] };
+
+const campaign = (over = {}) => ({
+  id: CAMPAIGN,
+  name: "The Amberwake Accord",
+  owner: { id: "u-dana", display_name: "Dana Whitlock" },
+  is_owner: true,
+  game_system: "Pathfinder 2e",
+  game_system_ref: PF2E,
+  description: "A chartered company, a drowned road, and five people who should not have opened that ledger.",
+  timezone: "America/Chicago",
+  reminder_offsets_minutes: [4320, 120],
+  quorum_min_players: 4,
+  vote_auto_close_hours: null,
+  ...over,
+});
+
+const QUEUE = [
+  { id: "e1", title: "Odile Marsh", entry_type: "npc" },
+  { id: "e2", title: "The assayer’s clerk", entry_type: "npc" },
+  { id: "e3", title: "Marsh hound", entry_type: "creature" },
+  { id: "e4", title: "Tidewatch surveyor", entry_type: "creature" },
+  { id: "e5", title: "Sallow Reach ferry", entry_type: "artifact" },
+  { id: "e6", title: "Kettlebridge weighbridge", entry_type: "artifact" },
+];
+
+const broke = () => Object.assign(new Error("Server error"), { status: 500 });
+
+function renderPage() {
+  render(
+    <MemoryRouter initialEntries={[`/campaigns/${CAMPAIGN}/settings/general`]}>
+      <Routes>
+        <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
+        <Route path="/campaigns/:id/wiki/:entryId/draft" element={<p>The draft</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
+  api.fetchCampaign.mockResolvedValue(campaign());
+  api.updateCampaign.mockImplementation(async (_id, body) => campaign(body));
+  api.fetchConvertStatsQueue.mockResolvedValue([]);
+  api.startLoreDraft.mockResolvedValue({ id: "d1" });
+  api.fetchGameSystems.mockResolvedValue([PF2E, DND]);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("General · what is on the form", () => {
+  it("is the name, the game, what it is about and the table's zone", async () => {
+    renderPage();
+
+    expect(await screen.findByLabelText(/^Name/)).toHaveValue("The Amberwake Accord");
+    // Once the registry has answered — until then the control is the line
+    // that says the systems are still coming.
+    await waitFor(() => expect(screen.getByLabelText("Game system")).toHaveValue(PF2E.id));
+    expect(screen.getByLabelText("What it is about")).toHaveValue(campaign().description);
+    expect(screen.getByLabelText("The campaign’s timezone")).toHaveValue("America/Chicago");
+    expect(screen.getByLabelText("Fewest players for a session to be worth it")).toHaveValue(4);
+    expect(screen.getByLabelText("Close a time vote after")).toHaveValue(null);
+  });
+
+  it("says what linking the game buys (CA-052)", async () => {
+    renderPage();
+    expect(
+      await screen.findByText(
+        /Linked to the rules registry, so stat blocks and conditions can be looked up at the table\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says the zone is the table's, not yours (CA-059, D17)", async () => {
+    renderPage();
+    expect(
+      await screen.findByText(/It is not your timezone, it is the table’s\./),
+    ).toBeInTheDocument();
+  });
+
+  it("warns when there is no zone at all, and says what that costs (CA-059)", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ timezone: null }));
+    renderPage();
+
+    expect(await screen.findByText("No timezone yet.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/a session is set in the zone of whoever schedules it/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("The campaign’s timezone")).toHaveValue("");
+  });
+
+  it("names each reminder and offers the next one (CA-060)", async () => {
+    renderPage();
+
+    expect(await screen.findByLabelText("Reminder 1 · how long before")).toHaveValue(3);
+    expect(screen.getByLabelText("Reminder 1 · unit")).toHaveValue("days");
+    expect(screen.getByLabelText("Reminder 2 · how long before")).toHaveValue(2);
+    expect(screen.getByLabelText("Reminder 2 · unit")).toHaveValue("hours");
+    expect(screen.getByRole("button", { name: "+ Add a third reminder" })).toBeInTheDocument();
+  });
+
+  it("calls the fourth the last one, and offers no fifth (CA-060)", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ reminder_offsets_minutes: [4320, 120, 30] }));
+    renderPage();
+
+    const add = await screen.findByRole("button", { name: "+ Add a fourth, the last one" });
+    await userEvent.setup().click(add);
+    expect(screen.getByLabelText("Reminder 4 · how long before")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add a/ })).toBeNull();
+  });
+
+  it("takes a reminder away", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Remove reminder 1" }));
+    expect(screen.queryByLabelText("Reminder 2 · how long before")).toBeNull();
+    expect(screen.getByLabelText("Reminder 1 · how long before")).toHaveValue(2);
+  });
+});
+
+describe("General · the game, in each of its states (CA-052, CA-216, CA-217)", () => {
+  it("says the systems are still coming", async () => {
+    api.fetchGameSystems.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByText("Loading the systems…")).toBeInTheDocument();
+  });
+
+  it("is plain text on a server with no registry, and says it can be linked later", async () => {
+    api.fetchGameSystems.mockResolvedValue([]);
+    api.fetchCampaign.mockResolvedValue(campaign({ game_system_ref: null, game_system: "Pathfinder 2e" }));
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "The rules registry has no systems on this server yet, so this is plain text for now. It can be linked later.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Game system")).toHaveValue("Pathfinder 2e");
+  });
+
+  it("offers a box to type in while nothing is linked (CA-217)", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ game_system_ref: null, game_system: "Troika!" }));
+    renderPage();
+
+    expect(await screen.findByLabelText("What the game is called")).toHaveValue("Troika!");
+    expect(screen.getByLabelText("Game system")).toHaveValue("");
+  });
+});
+
+describe("General · the registry-match nudge (CA-018)", () => {
+  it("says what it looks like, and what linking buys", async () => {
+    api.fetchCampaign.mockResolvedValue(
+      campaign({ game_system_ref: null, game_system: "Pathfinder 2nd ed." }),
+    );
+    renderPage();
+
+    expect(await screen.findByText("This looks like Pathfinder 2e.")).toBeInTheDocument();
+    expect(
+      screen.getByText(/lets anything written for another system be converted\./),
+    ).toBeInTheDocument();
+  });
+
+  it("links it into the form, so it lands with everything else on Save", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaign.mockResolvedValue(
+      campaign({ game_system_ref: null, game_system: "Pathfinder 2nd ed." }),
+    );
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Link it" }));
+    expect(screen.getByLabelText("Game system")).toHaveValue(PF2E.id);
+    expect(api.updateCampaign).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.updateCampaign).toHaveBeenCalledWith(
+        CAMPAIGN,
+        expect.objectContaining({ game_system_id: PF2E.id, game_system: null }),
+      ),
+    );
+  });
+
+  it("stays gone once it has been turned down, and says so on the next visit", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaign.mockResolvedValue(
+      campaign({ game_system_ref: null, game_system: "Pathfinder 2nd ed." }),
+    );
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "No thanks" }));
+    expect(screen.queryByText("This looks like Pathfinder 2e.")).toBeNull();
+    expect(localStorage.getItem(`qb:gameSystemNudgeDismissed:${CAMPAIGN}`)).toBe("1");
+  });
+
+  it("is not offered for a campaign that already links one", async () => {
+    renderPage();
+    await screen.findByLabelText(/^Name/);
+    expect(screen.queryByRole("button", { name: "Link it" })).toBeNull();
+  });
+});
+
+describe("General · saving (CA-075)", () => {
+  it("sends what the form holds, and nothing the section does not own", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const name = await screen.findByLabelText(/^Name/);
+    await user.clear(name);
+    await user.type(name, "The Amberwake Accord, second season");
+    await user.type(screen.getByLabelText("Close a time vote after"), "48");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    const [id, body] = api.updateCampaign.mock.calls[0];
+    expect(id).toBe(CAMPAIGN);
+    expect(body).toEqual({
+      name: "The Amberwake Accord, second season",
+      game_system: null,
+      game_system_id: PF2E.id,
+      description: campaign().description,
+      timezone: "America/Chicago",
+      // Largest first, as the server stores them.
+      reminder_offsets_minutes: [4320, 120],
+      quorum_min_players: 4,
+      vote_auto_close_hours: 48,
+    });
+    // Discord, retention and the rest of the campaign are other sections'.
+    expect(Object.keys(body)).not.toContain("discord_webhook_url");
+    expect(Object.keys(body)).not.toContain("transcript_retention_mode");
+  });
+
+  it("says it is saving, and cannot be pressed twice", async () => {
+    const user = userEvent.setup();
+    let release;
+    api.updateCampaign.mockReturnValue(
+      new Promise((resolve) => {
+        release = () => resolve(campaign());
+      }),
+    );
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    const busy = await screen.findByRole("button", { name: /Saving…/ });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+
+    release();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("says it was not saved, and that the changes are still here", async () => {
+    const user = userEvent.setup();
+    api.updateCampaign.mockRejectedValue(broke());
+    renderPage();
+
+    const name = await screen.findByLabelText(/^Name/);
+    await user.type(name, "!");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(
+        "Not saved — the server did not answer. Your changes are still here; try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Name/)).toHaveValue("The Amberwake Accord!");
+  });
+
+  it("puts everything back on Cancel", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const name = await screen.findByLabelText(/^Name/);
+    await user.type(name, " and other stories");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByLabelText(/^Name/)).toHaveValue("The Amberwake Accord");
+  });
+});
+
+describe("General · written for another system (CA-099, CA-100, CA-101)", () => {
+  it("is not there at all while no system is linked", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ game_system_ref: null }));
+    renderPage();
+
+    await screen.findByLabelText(/^Name/);
+    expect(screen.queryByText("Written for another system")).toBeNull();
+    expect(api.fetchConvertStatsQueue).not.toHaveBeenCalled();
+  });
+
+  it("says how many there are, and shows five of them", async () => {
+    const user = userEvent.setup();
+    api.fetchConvertStatsQueue.mockResolvedValue(QUEUE);
+    renderPage();
+
+    expect(
+      await screen.findByText(/6 articles carry stat blocks from a system this campaign is not using\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Odile Marsh")).toBeInTheDocument();
+    expect(screen.queryByText("Kettlebridge weighbridge")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "and 1 more" }));
+    expect(screen.getByText("Kettlebridge weighbridge")).toBeInTheDocument();
+  });
+
+  it("says so when there is nothing to convert", async () => {
+    renderPage();
+    expect(
+      await screen.findByText(/Nothing here is written for another system\./),
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing has changed when the list would not load", async () => {
+    api.fetchConvertStatsQueue.mockRejectedValue(broke());
+    renderPage();
+
+    const banner = (await screen.findByText("The list would not load")).closest(".banner");
+    expect(banner).toHaveTextContent("Nothing has changed, and anything already converting carries on.");
+    expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("starts one, says which, and lands on the draft to read (CA-101)", async () => {
+    const user = userEvent.setup();
+    api.fetchConvertStatsQueue.mockResolvedValue(QUEUE.slice(0, 2));
+    let release;
+    api.startLoreDraft.mockReturnValue(
+      new Promise((resolve) => {
+        release = () => resolve({ id: "d1" });
+      }),
+    );
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Convert Odile Marsh to Pathfinder 2e" }),
+    );
+    expect(await screen.findByText("Starting…")).toBeInTheDocument();
+    // That row only; the others can still be started.
+    expect(
+      screen.getByRole("button", { name: "Convert The assayer’s clerk to Pathfinder 2e" }),
+    ).not.toHaveAttribute("aria-busy");
+
+    release();
+    expect(await screen.findByText("The draft")).toBeInTheDocument();
+    expect(api.startLoreDraft).toHaveBeenCalledWith(CAMPAIGN, "e1", { mode: "convert_stats" });
+  });
+});

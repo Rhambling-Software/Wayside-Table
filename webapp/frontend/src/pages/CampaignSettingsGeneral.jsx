@@ -1,0 +1,607 @@
+/**
+ * Settings → General (CAMP-9): the name, the game, what it is about, the
+ * table's timezone, when reminders go out, and the two numbers that decide
+ * when a session is at risk and when a time vote closes.
+ *
+ * **What is not here, on purpose (D45).** The name, system and description are
+ * *read* by every member on This week, in the About card drawn there — this
+ * page is where the GM changes them, and it has no read-only copy of them.
+ * That is why `CA-016` is classified as replaced: a heading here would be a
+ * second place to read the same fact, in a cupboard most of the campaign
+ * cannot open.
+ *
+ * **The timezone here is the table's, and it is a value being edited.** It is
+ * not the zone anything is displayed in: D17 settled that every instant is
+ * shown in the *reader's* own zone with its abbreviation, and this field is
+ * what "Monday, 8 pm" is measured against when a session is set. The two are
+ * different things and neither formats the other.
+ *
+ * **The conversion queue is here because D5 put it here.** Linking a game
+ * system is what the registry is for, and this is the one page where that
+ * happens; what it buys — articles written for another game, converted — is
+ * the list underneath (`CA-099`, `CA-100`, `CA-101`).
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  Field,
+  Form,
+  FormActions,
+  FormTwo,
+  Icon,
+  InlineError,
+  Section,
+  SectionBoundary,
+  Select,
+  Textarea,
+  useAsync,
+  useLeaveGuard,
+} from "../ui/index.js";
+import { SettingsSection, useSettingsAccess } from "./CampaignSettings.jsx";
+import { settingsSection } from "../shell/settingsSections.js";
+import { fetchConvertStatsQueue, startLoreDraft, updateCampaign } from "../api/campaigns.js";
+import { fetchGameSystems } from "../api/gameSystems.js";
+import { ENTRY_TYPE_LABELS } from "../entryTypes.js";
+
+const SECTION = settingsSection("general");
+const LEAD =
+  "The name, system and description are what every member reads on This week. Only you can change them here.";
+
+const MAX_REMINDERS = 4;
+const UNITS = ["minutes", "hours", "days"];
+const UNIT_MINUTES = { minutes: 1, hours: 60, days: 1440 };
+/** How many rows of the conversion queue are shown before "and N more". */
+const CONV_SHOWN = 5;
+
+/* ── The values, in and out ───────────────────────────────────────────────── */
+
+const minutesToReminder = (minutes) => {
+  if (minutes % 1440 === 0) return { value: String(minutes / 1440), unit: "days" };
+  if (minutes % 60 === 0) return { value: String(minutes / 60), unit: "hours" };
+  return { value: String(minutes), unit: "minutes" };
+};
+
+const remindersToMinutes = (rows) =>
+  rows
+    .map((r) => Math.round(Number(r.value) * UNIT_MINUTES[r.unit]))
+    .filter((n) => Number.isFinite(n) && n > 0)
+    .sort((a, b) => b - a);
+
+/** The form's own shape, from the campaign the page was handed. */
+function seed(campaign) {
+  return {
+    name: campaign.name ?? "",
+    systemId: campaign.game_system_ref?.id ?? "",
+    // The resolved `game_system` is the linked system's name once one is
+    // linked, so the box behind "Free text / other" only ever shows what was
+    // actually typed.
+    freeText: campaign.game_system_ref ? "" : (campaign.game_system ?? ""),
+    description: campaign.description ?? "",
+    timezone: campaign.timezone ?? "",
+    reminders: (campaign.reminder_offsets_minutes ?? []).map(minutesToReminder),
+    quorum: campaign.quorum_min_players == null ? "" : String(campaign.quorum_min_players),
+    voteHours: campaign.vote_auto_close_hours == null ? "" : String(campaign.vote_auto_close_hours),
+  };
+}
+
+/* ── The timezone list ────────────────────────────────────────────────────── */
+
+const COMMON_TIMEZONES = [
+  "UTC", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+  "America/Toronto", "America/Sao_Paulo", "Europe/London", "Europe/Dublin", "Europe/Paris",
+  "Europe/Berlin", "Europe/Amsterdam", "Europe/Moscow", "Asia/Dubai", "Asia/Kolkata",
+  "Asia/Singapore", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland",
+];
+
+/**
+ * Every IANA zone the runtime knows, so offering the list is its own
+ * validation (#95); the curated set on an engine too old to enumerate them.
+ */
+const ZONES =
+  typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : COMMON_TIMEZONES;
+
+/**
+ * "America/Chicago — Central Time".
+ *
+ * The *generic* name, not the current one: "Central Time" is true in summer
+ * and winter alike, where "Central Daylight Time" would make the list read
+ * differently in March than in November. A zone whose only name is its offset
+ * ("GMT+05:30") has nothing to add, so it keeps the bare id.
+ */
+function zoneLabel(tz) {
+  try {
+    const name = new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "longGeneric" })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName")?.value;
+    return name && name !== tz && !/^(GMT|UTC)/.test(name) ? `${tz} — ${name}` : tz;
+  } catch {
+    return tz;
+  }
+}
+
+/* Four hundred zones, each wanting its own formatter: built once for the
+   module rather than once per mount, and lazily, so opening some other
+   settings section never pays for it. */
+let ZONE_OPTIONS = null;
+const zoneOptions = () => {
+  ZONE_OPTIONS ??= ZONES.map((tz) => ({ value: tz, label: zoneLabel(tz) }));
+  return ZONE_OPTIONS;
+};
+
+/* ── The game (CA-052, CA-216, CA-217, CA-018) ────────────────────────────── */
+
+/**
+ * A registry system whose name or alias is what was typed, or null.
+ *
+ * Copied from `CampaignDetail.jsx` rather than imported: that page is the
+ * holding pen for what this lane has not replaced, it is being edited on
+ * another branch right now, and this is twelve pure lines.
+ */
+function findGameSystemMatch(systems, text) {
+  const needle = (text ?? "").trim().toLocaleLowerCase();
+  if (!needle) return null;
+  return (
+    (systems ?? []).find((s) => {
+      if ((s.short_name ?? "").trim().toLocaleLowerCase() === needle) return true;
+      if ((s.name ?? "").trim().toLocaleLowerCase() === needle) return true;
+      return (s.aliases ?? []).some((a) => a.trim().toLocaleLowerCase() === needle);
+    }) ?? null
+  );
+}
+
+const nudgeKey = (campaignId) => `qb:gameSystemNudgeDismissed:${campaignId}`;
+
+function GameSystem({ campaignId, systems, loading, value, onChange }) {
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(nudgeKey(campaignId)) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const match =
+    !value.systemId && !dismissed ? findGameSystemMatch(systems, value.freeText) : null;
+
+  if (loading) {
+    return (
+      <Select label="Game system" value="" disabled onChange={() => {}}>
+        <option value="">Loading the systems…</option>
+      </Select>
+    );
+  }
+
+  // An instance whose rules registry is empty has nothing to link to, so the
+  // name is plain text and the form says it can be linked later rather than
+  // offering a dropdown with one dead row in it.
+  if (systems.length === 0) {
+    return (
+      <Field
+        label="Game system"
+        value={value.freeText}
+        onChange={(e) => onChange({ freeText: e.target.value })}
+        hint="The rules registry has no systems on this server yet, so this is plain text for now. It can be linked later."
+      />
+    );
+  }
+
+  const linked = systems.find((s) => s.id === value.systemId);
+  return (
+    <>
+      <Select
+        label="Game system"
+        value={value.systemId}
+        onChange={(e) => onChange({ systemId: e.target.value })}
+        hint={
+          linked ? (
+            <>
+              <Icon name="good" /> Linked to the rules registry, so stat blocks and conditions can be
+              looked up at the table.
+            </>
+          ) : undefined
+        }
+      >
+        <option value="">Free text / other</option>
+        {systems.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.short_name}
+          </option>
+        ))}
+      </Select>
+      {!value.systemId && (
+        /* A visible label rather than the drawing's bare box: an unlabelled
+           field under a labelled select reads as part of it by position only,
+           which is exactly what a screen reader cannot use. */
+        <Field
+          label="What the game is called"
+          placeholder="Pathfinder 2e"
+          value={value.freeText}
+          onChange={(e) => onChange({ freeText: e.target.value })}
+        />
+      )}
+      {match && (
+        <div className="nudge">
+          <Icon name="rules" />
+          <div className="nudge__body">
+            <b>This looks like {match.short_name}.</b>
+            <span className="form__hint">
+              Linking it lets stat blocks and conditions be looked up at the table, and lets anything
+              written for another system be converted.
+            </span>
+          </div>
+          <div className="row-wrap">
+            <Button
+              variant="primary"
+              size="sm"
+              /* Into the form, not straight to the server: the rest of this
+                 page may be half-edited, and one write path is what keeps a
+                 linked system and an unsaved name from parting company. It
+                 lands with Save, like everything else here. */
+              onClick={() => onChange({ systemId: match.id })}
+            >
+              Link it
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                try {
+                  localStorage.setItem(nudgeKey(campaignId), "1");
+                } catch {
+                  // Private browsing, or the quota. The nudge comes back on
+                  // reload, which is not worth saying anything about.
+                }
+                setDismissed(true);
+              }}
+            >
+              No thanks
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/* ── Reminders (CA-060) ───────────────────────────────────────────────────── */
+
+const ADD_LABEL = [
+  "+ Add a reminder",
+  "+ Add a second reminder",
+  "+ Add a third reminder",
+  "+ Add a fourth, the last one",
+];
+
+function Reminders({ rows, onChange }) {
+  const set = (i, patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="form__row">
+      <span className="form__lab">Reminders before a session</span>
+      <div className="slots">
+        {rows.map((r, i) => (
+          // The rows have no identity of their own — two "2 hours" are the
+          // same reminder — so the position is the key. Every control in one
+          // is fully controlled, so a removal re-keying the rows after it
+          // costs nothing: each redraws from the value it is handed.
+          <div className="slot" key={`slot-${i}`}>
+            <span className="slot__n" aria-hidden="true">
+              {i + 1}
+            </span>
+            <input
+              className="field slot__amount"
+              type="number"
+              min="1"
+              inputMode="numeric"
+              aria-label={`Reminder ${i + 1} · how long before`}
+              value={r.value}
+              onChange={(e) => set(i, { value: e.target.value })}
+            />
+            <select
+              className="field slot__unit"
+              aria-label={`Reminder ${i + 1} · unit`}
+              value={r.unit}
+              onChange={(e) => set(i, { unit: e.target.value })}
+            >
+              {UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Remove reminder ${i + 1}`}
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+      </div>
+      {rows.length < MAX_REMINDERS && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="qb-set__add"
+          onClick={() => onChange([...rows, { value: "1", unit: "hours" }])}
+        >
+          {ADD_LABEL[rows.length]}
+        </Button>
+      )}
+      <p className="form__hint">
+        Up to four. They go to Discord, and by email to anyone who asked for it.
+      </p>
+    </div>
+  );
+}
+
+/* ── Written for another system (CA-099, CA-100, CA-101) ──────────────────── */
+
+function Conversion({ campaignId, system }) {
+  const navigate = useNavigate();
+  const [all, setAll] = useState(false);
+  const [starting, setStarting] = useState(null);
+
+  const queue = useAsync(() => fetchConvertStatsQueue(campaignId));
+  const { run } = queue;
+  useEffect(() => {
+    run();
+  }, [run, campaignId]);
+
+  const convert = useAsync(async (entryId) => {
+    setStarting(entryId);
+    try {
+      await startLoreDraft(campaignId, entryId, { mode: "convert_stats" });
+      navigate(`/campaigns/${campaignId}/wiki/${entryId}/draft`);
+    } catch (e) {
+      setStarting(null);
+      throw e;
+    }
+  });
+
+  const items = queue.status === "done" ? (queue.result ?? []) : [];
+  const shown = all ? items : items.slice(0, CONV_SHOWN);
+  const rest = items.length - shown.length;
+
+  return (
+    <Section title={<><Icon name="rules" /> Written for another system</>}>
+      {queue.status === "idle" || queue.busy ? (
+        <Busy>Loading…</Busy>
+      ) : queue.failed ? (
+        <Banner
+          kind="warn"
+          title="The list would not load"
+          actions={
+            <Button size="sm" onClick={queue.retry}>
+              Try again
+            </Button>
+          }
+        >
+          Nothing has changed, and anything already converting carries on.
+        </Banner>
+      ) : items.length === 0 ? (
+        <p className="muted qb-set__say">
+          Nothing here is written for another system. An article whose stat blocks come from a
+          different game turns up here to be converted.
+        </p>
+      ) : (
+        <>
+          <p className="muted qb-set__say">
+            {items.length === 1
+              ? "One article carries stat blocks from a system this campaign is not using."
+              : `${items.length} articles carry stat blocks from a system this campaign is not using.`}{" "}
+            Converting one writes a draft for you to read before anything changes.
+          </p>
+          <ul className="conv">
+            {shown.map((item) => (
+              <li className="conv__row" key={item.id}>
+                <Chip>{ENTRY_TYPE_LABELS[item.entry_type] ?? item.entry_type}</Chip>
+                <span className="conv__n">{item.title}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  busy={starting === item.id}
+                  aria-label={`Convert ${item.title} to ${system.short_name}`}
+                  onClick={() => convert.run(item.id)}
+                >
+                  {starting === item.id ? "Starting…" : "Convert"}
+                </Button>
+              </li>
+            ))}
+            {rest > 0 && (
+              <li className="conv__more">
+                <button type="button" className="linkish" onClick={() => setAll(true)}>
+                  and {rest} more
+                </button>
+              </li>
+            )}
+          </ul>
+          {convert.failed && (
+            <InlineError onRetry={convert.retry}>
+              That conversion did not start, and nothing was changed.
+            </InlineError>
+          )}
+          <p className="form__hint">
+            You can also convert a single article from its own page, or the lot of them from Prep.
+          </p>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/* ── The form ─────────────────────────────────────────────────────────────── */
+
+function GeneralForm({ campaignId, campaign }) {
+  const [start, setStart] = useState(() => seed(campaign));
+  const [form, setForm] = useState(start);
+  const [system, setSystem] = useState(campaign.game_system_ref ?? null);
+
+  const systems = useAsync(fetchGameSystems, { immediate: true });
+  const registry = systems.status === "done" ? (systems.result ?? []) : [];
+  const zones = useMemo(() => zoneOptions(), []);
+
+  // D22: leaving with something unsaved asks first, and only while there is
+  // something to lose.
+  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(start), [form, start]);
+  useLeaveGuard(dirty);
+
+  const set = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
+
+  const save = useAsync(async () => {
+    const minutes = remindersToMinutes(form.reminders);
+    const quorum = parseInt(form.quorum, 10);
+    const hours = parseInt(form.voteHours, 10);
+    const updated = await updateCampaign(campaignId, {
+      name: form.name.trim(),
+      // Linking a registry system leaves nothing for the free-text column to
+      // say — the resolved name comes from the link — and leaving it behind is
+      // how a "Linked" mark ends up beside stale text nobody can see to fix.
+      game_system: form.systemId ? null : form.freeText.trim() || null,
+      game_system_id: form.systemId || null,
+      description: form.description.trim() || null,
+      timezone: form.timezone || null,
+      reminder_offsets_minutes: minutes.length > 0 ? minutes : null,
+      quorum_min_players: quorum > 0 ? quorum : null,
+      vote_auto_close_hours: hours > 0 ? hours : null,
+    });
+    // What the server made of it is what the form now holds, so the next
+    // "unsaved" is measured against what was actually stored.
+    const next = seed(updated);
+    setStart(next);
+    setForm(next);
+    setSystem(updated.game_system_ref ?? null);
+  });
+
+  return (
+    <>
+      <SectionBoundary name="General">
+        <Form onSubmit={() => save.run()}>
+          <Field
+            label="Name"
+            required
+            value={form.name}
+            onChange={(e) => set({ name: e.target.value })}
+          />
+
+          <GameSystem
+            campaignId={campaignId}
+            systems={registry}
+            loading={systems.status !== "done" && systems.status !== "failed"}
+            value={form}
+            onChange={(v) => set(v)}
+          />
+
+          <Textarea
+            label="What it is about"
+            rows={3}
+            value={form.description}
+            onChange={(e) => set({ description: e.target.value })}
+          />
+
+          <Select
+            label="The campaign’s timezone"
+            value={form.timezone}
+            onChange={(e) => set({ timezone: e.target.value })}
+            hint={
+              form.timezone ? (
+                /* D17: one time, the reader's own. This field is the zone a
+                   session is *set* in, which is a different thing and is the
+                   commonest thing to get wrong here. */
+                <>
+                  Session times are set in this zone — “Monday, 8 pm” means a Monday evening here —
+                  and everyone sees them in their own. It is not your timezone, it is the table’s.
+                </>
+              ) : (
+                <>
+                  <Icon name="warning" /> <b>No timezone yet.</b> Until there is one, a session is
+                  set in the zone of whoever schedules it, and “Monday” can mean two different days
+                  to two people.
+                </>
+              )
+            }
+          >
+            <option value="">Not set</option>
+            {zones.map((z) => (
+              <option key={z.value} value={z.value}>
+                {z.label}
+              </option>
+            ))}
+          </Select>
+
+          <Reminders rows={form.reminders} onChange={(reminders) => set({ reminders })} />
+
+          <FormTwo>
+            <Field
+              label="Fewest players for a session to be worth it"
+              type="number"
+              min="1"
+              inputMode="numeric"
+              value={form.quorum}
+              onChange={(e) => set({ quorum: e.target.value })}
+              hint="Below this, the session is marked at risk. Leave it blank and nothing is ever marked."
+            />
+            <Field
+              label="Close a time vote after"
+              type="number"
+              min="1"
+              inputMode="numeric"
+              placeholder="never"
+              value={form.voteHours}
+              onChange={(e) => set({ voteHours: e.target.value })}
+              hint="Hours. Blank means it stays open until you confirm one."
+            />
+          </FormTwo>
+
+          {save.failed && (
+            <InlineError>
+              Not saved — the server did not answer. Your changes are still here; try again.
+            </InlineError>
+          )}
+          {save.status === "done" && !dirty && (
+            <Banner kind="quiet" title="Saved">
+              Members read this on This week.
+            </Banner>
+          )}
+
+          <FormActions>
+            <Button type="submit" variant="primary" busy={save.busy}>
+              {save.busy ? "Saving…" : "Save"}
+            </Button>
+            <Button disabled={save.busy} onClick={() => setForm(start)}>
+              Cancel
+            </Button>
+          </FormActions>
+        </Form>
+      </SectionBoundary>
+
+      {/* D5 put the conversion queue here, and only once a system is linked:
+          with nothing to convert *to*, the list is empty by definition. */}
+      {system && (
+        <SectionBoundary name="Written for another system">
+          <Conversion campaignId={campaignId} system={system} />
+        </SectionBoundary>
+      )}
+    </>
+  );
+}
+
+export default function CampaignSettingsGeneral() {
+  const { id: campaignId } = useParams();
+  const access = useSettingsAccess(campaignId);
+
+  return (
+    <SettingsSection campaignId={campaignId} section={SECTION} lead={LEAD} access={access}>
+      {/* Keyed on the campaign, so walking from one campaign's General to
+          another's seeds the form again instead of keeping the first one's
+          half-typed name. */}
+      <GeneralForm key={access.campaign?.id} campaignId={campaignId} campaign={access.campaign} />
+    </SettingsSection>
+  );
+}

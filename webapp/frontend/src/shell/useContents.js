@@ -40,6 +40,7 @@ import {
   WIKI_FRONT,
   YOU,
 } from "../vocabulary.js";
+import { BUILT_SETTINGS_SECTIONS, settingsSection } from "./settingsSections.js";
 
 /**
  * Which entry is current.
@@ -224,15 +225,18 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
  * Wiki health (lane 8) are all drawn, and none of them has a page yet.
  *
- * **Settings is a door to the old campaign page, and temporarily so.** Lane 3
- * moved that page aside to `…/manage` when This week took the campaign's
- * address, and has been taking it apart a surface at a time; Members &
- * characters (CAMP-8) is the first half to come out. What is left behind that
- * door is the nine Settings sections (CAMP-9…17), so that is what it is
- * called. A door to a page that exists beats no door at all, which would take
- * every campaign setting out of the navigation until its PRs land.
+ * **Settings is the GM's** and is absent for a player — the whole cupboard,
+ * not a greyed row (D45 moved what a member reads of it to This week). It is
+ * the one entry that opens into sections of its own (D21, `IS-310`): its
+ * sections arrive as a sub-list under it, and `Contents` draws a `sub` only
+ * while its entry is current, so the rail carries the extra rows only while
+ * you are in Settings. `section` is which of them you are on, and it comes
+ * from the address rather than from a scroll position — these are pages. Only
+ * the sections that exist are listed, which is `settingsSections.js`'s `built`
+ * flag; the rest are still on the old campaign page at `…/manage`, which
+ * lane 3 is taking apart a surface at a time.
  */
-export function campaignContents({ campaign, campaignId, pathname }) {
+export function campaignContents({ campaign, campaignId, pathname, section }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
 
@@ -254,15 +258,38 @@ export function campaignContents({ campaign, campaignId, pathname }) {
         // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
         // uses — so the entry names its own, as the kit's own list does.
         { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
-        // What is still on the old campaign page now that its member half has
-        // a page of its own: the nine Settings sections (CAMP-9…17). The
-        // new-session form and the milestone timeline are there too, but
-        // neither wants a door in the rail — the sessions list and This week
-        // reach them directly — so this entry is named for the one thing a
-        // person would come looking here for. Temporary, and re-pointed at
-        // `/settings` by the PR that builds it.
-        { id: "settings", label: SETTINGS, href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
+        ...(gm
+          ? [
+              {
+                id: "settings",
+                label: SETTINGS,
+                // Current for every section under it, which is what puts the
+                // sub-list on screen while you are in one of them.
+                href: at("/settings"),
+                prefix: true,
+                // No `subHead`: the row one line above already says Settings,
+                // and a heading repeating the word under it is furniture.
+                sub: [
+                  ...BUILT_SETTINGS_SECTIONS.map((s) => ({
+                    id: s.id,
+                    label: s.label,
+                    href: at(`/settings/${s.id}`),
+                  })),
+                  // The sections lane 3 has not rebuilt yet — Discord, AI &
+                  // recording, the wiki's rules, content packs, Foundry, and
+                  // archive, export & delete — are all still on the old
+                  // campaign page, which has no address per section: it shows
+                  // them inline and `?open=` only takes the first-run
+                  // actions. Without this row they would leave the navigation
+                  // the day Settings arrives, and deleting a campaign is not
+                  // something to reach only by typing an address. One door,
+                  // and it goes with the last of them.
+                  { id: "rest", label: "Everything else", href: at("/manage") },
+                ],
+              },
+            ]
+          : []),
       ],
     },
     {
@@ -296,7 +323,7 @@ export function campaignContents({ campaign, campaignId, pathname }) {
     // player is a player here, and Members & characters is where the answer
     // is (CAMP-8).
     metaLines: [campaign?.game_system, gm ? "You run it" : "You're a player"].filter(Boolean),
-    groups: toGroups(defs, pathname),
+    groups: toGroups(defs, pathname, section),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
   };
@@ -315,6 +342,23 @@ function sessionTrail(pathname) {
   // Editing one (CAMP-3) is a page of its own, so it is a step of its own.
   if (m[2] === "edit") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: "Editing it" }];
   return [{ label: "Session" }];
+}
+
+/**
+ * The trail a Settings address gets — "Settings", then the section — or null.
+ *
+ * Written out here rather than read off the current entry's `sub`, because
+ * Profile's sub-list is a set of anchors whose "current" is decided by a
+ * scroll position: appending *that* to a breadcrumb would make the crumb move
+ * while the reader reads. A settings section is a page, so its crumb comes
+ * from the address (`IS-310`).
+ */
+function settingsTrail(pathname, campaignId) {
+  const m = /^\/campaigns\/[^/]+\/settings(?:\/([^/]+))?$/.exec(pathname);
+  if (!m) return null;
+  const here = { label: SETTINGS, href: `/campaigns/${campaignId}/settings` };
+  const section = m[1] ? settingsSection(m[1]) : null;
+  return section ? [here, { label: section.label }] : [{ label: SETTINGS }];
 }
 
 /** The label for the page you are on, taken from the entry that is current. */
@@ -371,7 +415,9 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
   // The fallback is the campaign's landing page, which is This week (lane 3):
   // an address inside a campaign that no entry claims is still somewhere in
   // this week's campaign rather than nowhere.
-  const trail = sessionTrail(pathname) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
+  const trail =
+    sessionTrail(pathname) ??
+    settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,
@@ -398,7 +444,7 @@ export function useShellPlace({
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname })
+      ? campaignContents({ campaign, campaignId, pathname, section })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,
