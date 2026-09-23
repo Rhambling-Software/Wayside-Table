@@ -1,0 +1,612 @@
+/**
+ * Sessions — every evening the campaign has had or will have (CAMP-2; #729,
+ * lane 3), at `/campaigns/:id/sessions`.
+ *
+ * The list used to be a panel in the middle of `CampaignDetail`, which is also
+ * where the campaign's landing page, its members and its settings were. This
+ * is the list on its own, and This week (CAMP-1) is the landing page.
+ *
+ * Four things about it are decisions rather than layout:
+ *
+ * - **A filter, not a search (D16).** The old panel was a second search box
+ *   inside a campaign that already has one in the app bar, which #593's
+ *   one-box rule forbids. Narrowing the list you are already looking at is a
+ *   different act from searching a campaign, so the filter stays here and
+ *   searching — including the GM's transcript switch, which exists nowhere
+ *   else in the product — is the app bar's (`ui/Search`, SH-9). A filter that
+ *   matches nothing says so in its own words: the sessions are there, the
+ *   words are not in them, which is not the same as an empty tab.
+ * - **The Cancelled tab is the GM's alone.** It is a list of evenings that did
+ *   not happen — a maintenance view, not a history — and every action on it is
+ *   GM-gated on the server too.
+ * - **The counts agree with the list under them.** A tab's number is the
+ *   number of rows it would draw, and "Load more" says when that is not yet
+ *   all of them.
+ * - **No session numbering** (#760). A row is its title; a session with none
+ *   says so rather than being given an ordinal the product does not have.
+ *
+ * Two of the drawing's row lines are not built, because building them would
+ * cost a request per row: a confirmed row's RSVP tally and a voting row's
+ * progress. The row carries what the list read gives it.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import {
+  Banner,
+  Busy,
+  Button,
+  Chip,
+  Doc,
+  Icon,
+  Modal,
+  Select,
+  Tabs,
+  TabPanel,
+  Textarea,
+  SectionBoundary,
+  useAsync,
+} from "../ui/index.js";
+import { fetchCampaign, fetchCampaigns } from "../api/campaigns.js";
+import {
+  completeSession,
+  fetchMyNotes,
+  fetchSessionsPage,
+  uncancelSession,
+  uncompleteSession,
+  upsertMyNote,
+} from "../api/sessions.js";
+import { dayText, useMinute, whenText } from "../utils/when.js";
+import { PREP, SESSIONS } from "../vocabulary.js";
+import "./Sessions.css";
+
+/** How many rows a read brings back. "Load more" asks for the next lot. */
+const PAGE = 50;
+
+const UPCOMING = new Set(["proposed", "confirmed", "in_progress"]);
+
+/** Which tab a session belongs in. */
+const tabOf = (s) =>
+  UPCOMING.has(s.status) ? "upcoming" : s.status === "completed" ? "completed" : "cancelled";
+
+/** The first sentence of a recap, which is the whole of a played row's line. */
+export function firstSentence(text) {
+  if (!text) return null;
+  const trimmed = text.trim();
+  const stop = trimmed.search(/[.!?](\s|$)/);
+  return stop === -1 ? trimmed : trimmed.slice(0, stop + 1);
+}
+
+/** What a row is called. There is no session numbering (#760). */
+const titleOf = (s) => s.title || null;
+
+const statusLabel = (s) =>
+  s.status === "in_progress"
+    ? "Being played now"
+    : s.status === "proposed" && s.scheduling_mode === "tentative"
+      ? "Pencilled in"
+      : s.status === "proposed"
+        ? "Voting"
+        : null;
+
+/* ── One row ──────────────────────────────────────────────────────────────── */
+
+/**
+ * A session, as a line. The GM's actions live on the row rather than behind a
+ * hover, because a phone has no hover and this is a page players read on one.
+ */
+function SessionRow({ session, timezone, now, isGm, campaignId, routed, busyId, onAct }) {
+  const name = titleOf(session);
+  const tag = statusLabel(session);
+  const cancelled = session.status === "cancelled";
+  const live = session.status === "in_progress";
+  const played = session.status === "completed";
+  const busy = busyId === session.id;
+
+  const when = session.confirmed_time
+    ? played
+      ? dayText(session.confirmed_time, now)
+      : whenText(session.confirmed_time, timezone)
+    : session.scheduling_mode === "vote"
+      ? `${session.time_slots?.length ?? 0} times`
+      : "No time yet";
+
+  const line = cancelled ? (
+    <span className="slist__line faint">
+      <Icon name="no" /> Cancelled
+    </span>
+  ) : played ? (
+    <span className="slist__line">
+      {firstSentence(session.summary) ?? <span className="faint">No recap yet</span>}
+    </span>
+  ) : null;
+
+  const acts = [];
+  if (isGm && live) {
+    acts.push(
+      <Button key="table" variant="ghost" size="sm" {...routed(`/sessions/${session.id}/table`)}>
+        Back to the table
+      </Button>,
+      <Button
+        key="played"
+        variant="ghost"
+        size="sm"
+        busy={busy}
+        onClick={() => onAct("complete", session)}
+      >
+        Mark as played
+      </Button>,
+    );
+  } else if (isGm && session.status === "confirmed") {
+    acts.push(
+      <Button
+        key="prep"
+        variant="ghost"
+        size="sm"
+        aria-label={`${PREP} ${name ?? "this session"}`}
+        {...routed(
+          `/campaigns/${campaignId}/planning?tool=session_prep&session=${session.id}`,
+        )}
+      >
+        {PREP}
+      </Button>,
+    );
+  } else if (isGm && played) {
+    acts.push(
+      <Button key="unplay" variant="ghost" size="sm" onClick={() => onAct("uncomplete", session)}>
+        Mark as not played
+      </Button>,
+    );
+  } else if (isGm && cancelled) {
+    acts.push(
+      <Button key="reuse" variant="ghost" size="sm" {...routed(
+        `/campaigns/${campaignId}/manage?open=session&reuse=${session.id}`,
+      )}>
+        Reuse
+      </Button>,
+      <Button key="merge" variant="ghost" size="sm" onClick={() => onAct("merge", session)}>
+        Merge notes
+      </Button>,
+      <Button
+        key="reinstate"
+        variant="ghost"
+        size="sm"
+        busy={busy}
+        onClick={() => onAct("uncancel", session)}
+      >
+        Reinstate
+      </Button>,
+    );
+  }
+
+  return (
+    <li className={cancelled ? "slist--x" : live || session.status === "confirmed" ? "slist--up" : ""}>
+      <div>
+        <div className="slist__title">
+          <a {...routed(`/sessions/${session.id}`)}>
+            {name ?? "Untitled session"}
+          </a>
+          {tag && (
+            <Chip kind={live ? "live" : "default"} icon={live ? "live" : session.scheduling_mode === "tentative" ? "maybe" : "vote"}>
+              {tag}
+            </Chip>
+          )}
+        </div>
+        {line}
+        {acts.length > 0 && <div className="row-wrap slist__acts">{acts}</div>}
+      </div>
+      <span className="slist__when">{when}</span>
+    </li>
+  );
+}
+
+/* ── Moving a cancelled session's notes (CA-149, CA-194, CA-195, CA-197) ──── */
+
+/**
+ * The one modal this page opens. The caution about replacing is a hint in
+ * bold, not an error: it is true before anything has gone wrong, and the
+ * failure has to look different from it.
+ */
+function MergeNotes({ source, targets, onClose, onDone }) {
+  const [text, setText] = useState("");
+  const [target, setTarget] = useState("");
+
+  const note = useAsync(async (sessionId) => {
+    const notes = await fetchMyNotes(sessionId);
+    const pub = notes?.find?.((n) => n.visibility === "public");
+    setText(pub?.content ?? "");
+    return pub?.content ?? "";
+  });
+  const move = useAsync(async () => {
+    await upsertMyNote(target, text.trim(), "public");
+    await onDone();
+  });
+
+  const { run: loadNote } = note;
+  useEffect(() => {
+    loadNote(source.id);
+  }, [source, loadNote]);
+
+  const loading = note.status === "idle" || note.busy;
+  const into = targets.find((t) => t.id === target);
+  const why = loading
+    ? "The note is still being fetched."
+    : !target
+      ? "Choose a session to move it into."
+      : !text.trim()
+        ? "There is nothing to move."
+        : undefined;
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Move ${titleOf(source) ?? "this session"}’s notes`}
+      actions={
+        <>
+          <Button onClick={onClose} disabled={move.busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" busy={move.busy} why={why} onClick={() => move.run()}>
+            {move.busy ? "Moving…" : "Move the notes"}
+          </Button>
+        </>
+      }
+    >
+      <p className="faint qb-sessions__source">
+        Cancelled. Its public note is below.
+      </p>
+      {loading ? (
+        <Busy>Loading note…</Busy>
+      ) : (
+        <Textarea
+          label="The note"
+          rows={5}
+          value={text}
+          disabled={move.busy}
+          onChange={(e) => setText(e.target.value)}
+        />
+      )}
+      <Select
+        label="Move it into"
+        value={target}
+        disabled={loading || move.busy}
+        onChange={(e) => setTarget(e.target.value)}
+      >
+        <option value="">Choose a session</option>
+        {targets.map((t) => (
+          <option key={t.id} value={t.id}>
+            {`${titleOf(t) ?? "Untitled session"} (${t.status === "completed" ? "played" : t.status})`}
+          </option>
+        ))}
+      </Select>
+      {move.failed ? (
+        <p className="form__err">
+          <Icon name="warning" /> The notes did not move. Nothing was changed — try again.
+        </p>
+      ) : (
+        !loading &&
+        target && (
+          <p className="form__hint">
+            <Icon name="warning" />{" "}
+            <b>This replaces {titleOf(into) ?? "that session"}’s existing note.</b> It is not added
+            to it.
+          </p>
+        )
+      )}
+    </Modal>
+  );
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+const EMPTY = {
+  upcoming: {
+    gm: "Nothing scheduled. Make one, or let the table vote on a few times.",
+    player: "Nothing scheduled yet. The GM will put the next one up.",
+  },
+  completed: {
+    gm: "No sessions played yet. Once one is marked as played, its recap turns up here.",
+    player: "No sessions played yet — the recaps turn up here afterwards.",
+  },
+  cancelled: { gm: "Nothing has been cancelled.", player: "Nothing has been cancelled." },
+};
+
+export default function Sessions() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const now = useMinute();
+
+  const [tab, setTab] = useState("upcoming");
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [busyId, setBusyId] = useState(null);
+  const [merging, setMerging] = useState(null);
+  const [unplaying, setUnplaying] = useState(null);
+
+  /* `Array.isArray`, not `?? []`: the rows are read outside every section
+     boundary — the tab counts and the lead are computed from them — so a body
+     that is not the list this asked for has to become an empty list here
+     rather than a page that will not draw at all. */
+  const list = useAsync(async (campaignId) => {
+    const page = await fetchSessionsPage(campaignId, { limit: PAGE });
+    setRows(Array.isArray(page?.items) ? page.items : []);
+    setTotal(Number(page?.total) || 0);
+    return page;
+  });
+  const campaign = useAsync(fetchCampaign);
+  /* The caller's role is on the campaign *list* and not on one campaign's
+     payload, so it is asked for the way the shell asks for it — one cached
+     read, shared with the frame's own. Every GM action here is gated on the
+     server as well; this only decides what is drawn. */
+  const mine = useAsync(async (campaignId) => {
+    const all = await fetchCampaigns();
+    return all?.find?.((c) => c.id === campaignId) ?? null;
+  });
+
+  const { run: runList } = list;
+  const { run: runCampaign } = campaign;
+  const { run: runMine } = mine;
+  useEffect(() => {
+    runList(id);
+    runCampaign(id);
+    runMine(id);
+  }, [id, runList, runCampaign, runMine]);
+
+  const routed = useCallback(
+    (href) => ({
+      href,
+      onClick: (e) => {
+        if (e.defaultPrevented) return;
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        navigate(href);
+      },
+    }),
+    [navigate],
+  );
+
+  const isGm = mine.status === "done" && mine.result?.my_role === "gm";
+  const timezone = campaign.status === "done" ? campaign.result?.timezone : null;
+
+  const more = useAsync(async () => {
+    const page = await fetchSessionsPage(id, { limit: PAGE, offset: rows.length });
+    setRows((prev) => [...prev, ...(Array.isArray(page?.items) ? page.items : [])]);
+    setTotal(Number(page?.total) || 0);
+  });
+
+  const replace = useCallback((updated) => {
+    setRows((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  }, []);
+
+  const act = useAsync(async (kind, session) => {
+    setBusyId(session.id);
+    try {
+      if (kind === "complete") replace(await completeSession(session.id));
+      if (kind === "uncomplete") replace(await uncompleteSession(session.id));
+      if (kind === "uncancel") replace(await uncancelSession(session.id));
+    } finally {
+      setBusyId(null);
+    }
+  });
+
+  const onAct = useCallback(
+    (kind, session) => {
+      if (kind === "merge") return setMerging(session);
+      if (kind === "uncomplete") return setUnplaying(session);
+      return act.run(kind, session);
+    },
+    [act],
+  );
+
+  const buckets = useMemo(() => {
+    const out = { upcoming: [], completed: [], cancelled: [] };
+    for (const s of rows) out[tabOf(s)].push(s);
+    // Soonest first where there is a time to sort by; the read is newest-created
+    // first, which for a materialised series is the furthest-out occurrence.
+    out.upcoming.sort((a, b) => {
+      const at = a.confirmed_time ? Date.parse(a.confirmed_time) : Infinity;
+      const bt = b.confirmed_time ? Date.parse(b.confirmed_time) : Infinity;
+      return at - bt;
+    });
+    return out;
+  }, [rows]);
+
+  const tabs = [
+    { id: "upcoming", label: "Upcoming", count: buckets.upcoming.length },
+    { id: "completed", label: "Completed", count: buckets.completed.length },
+    ...(isGm ? [{ id: "cancelled", label: "Cancelled", count: buckets.cancelled.length }] : []),
+  ];
+  // A player never has the Cancelled tab; landing on it would be a blank page.
+  const active = tabs.some((t) => t.id === tab) ? tab : "upcoming";
+
+  const shown = buckets[active];
+  const term = q.trim().toLowerCase();
+  const filtered = term
+    ? shown.filter((s) =>
+        [titleOf(s), s.description, s.summary]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+      )
+    : shown;
+
+  const lead = buckets.completed.length
+    ? `${buckets.completed.length} played, ${buckets.cancelled.length} cancelled, ${buckets.upcoming.length} coming up.`
+    : buckets.upcoming.length
+      ? `Nothing played yet. ${buckets.upcoming.length} coming up.`
+      : "Nothing yet.";
+
+  const loading = list.status === "idle" || list.busy;
+  const mergeTargets = [...buckets.upcoming, ...buckets.completed];
+
+  const head = (
+    <div className="spread qb-sessions__head">
+      <h1>{SESSIONS}</h1>
+      {isGm && (
+        <Button variant="primary" size="sm" {...routed(`/campaigns/${id}/manage?open=session`)}>
+          <Icon name="add" />
+          New session
+        </Button>
+      )}
+    </div>
+  );
+
+  return (
+    <Doc className="qb qb-sessions" label={SESSIONS}>
+      {head}
+      {!loading && !list.failed && <p className="doc__lead">{lead}</p>}
+
+      {loading && <Busy>Loading the sessions…</Busy>}
+
+      {list.failed && (
+        <Banner
+          kind="warn"
+          title="The sessions could not be loaded"
+          actions={
+            <Button size="sm" onClick={() => runList(id)}>
+              Try again
+            </Button>
+          }
+        >
+          Nothing in this campaign has changed.
+        </Banner>
+      )}
+
+      {!loading && !list.failed && (
+        <SectionBoundary name="The sessions">
+          <Tabs
+            idPrefix="qbs-"
+            label={SESSIONS}
+            tabs={tabs}
+            active={active}
+            onChange={(next) => {
+              setTab(next);
+              setQ("");
+            }}
+          />
+          <TabPanel idPrefix="qbs-" id={active} active className="qb-sessions__panel">
+            {shown.length > 0 && (
+              <div className="row-wrap qb-sessions__filter">
+                <input
+                  className="field"
+                  type="search"
+                  value={q}
+                  aria-label={`Filter these ${SESSIONS.toLowerCase()}`}
+                  placeholder={`Filter ${shown.length} ${shown.length === 1 ? "session" : "sessions"}`}
+                  onChange={(e) => setQ(e.target.value)}
+                />
+              </div>
+            )}
+
+            {act.failed && (
+              <Banner
+                kind="warn"
+                title="That did not go through"
+                actions={
+                  <Button size="sm" onClick={act.retry}>
+                    Try again
+                  </Button>
+                }
+              >
+                The session is as it was.
+              </Banner>
+            )}
+
+            {shown.length === 0 ? (
+              <p className="muted qb-sessions__say">{EMPTY[active][isGm ? "gm" : "player"]}</p>
+            ) : filtered.length === 0 ? (
+              <p className="muted qb-sessions__say">
+                No sessions match “{q.trim()}”.{" "}
+                <button type="button" className="linkish" onClick={() => setQ("")}>
+                  Clear the filter
+                </button>
+              </p>
+            ) : (
+              <ul className="slist">
+                {filtered.map((s) => (
+                  <SessionRow
+                    key={s.id}
+                    session={s}
+                    timezone={timezone}
+                    now={now}
+                    isGm={isGm}
+                    campaignId={id}
+                    routed={routed}
+                    busyId={busyId}
+                    onAct={onAct}
+                  />
+                ))}
+              </ul>
+            )}
+
+            {rows.length < total && (
+              <Button
+                size="sm"
+                className="qb-sessions__more"
+                busy={more.busy}
+                onClick={() => more.run()}
+              >
+                {more.busy ? "Loading…" : `Load more (${rows.length} of ${total})`}
+              </Button>
+            )}
+
+            {more.failed && (
+              <Banner
+                kind="warn"
+                title="The rest of the list could not be loaded"
+                actions={
+                  <Button size="sm" onClick={more.retry}>
+                    Try again
+                  </Button>
+                }
+              >
+                What is already here is unchanged.
+              </Banner>
+            )}
+          </TabPanel>
+        </SectionBoundary>
+      )}
+
+      {merging && (
+        <MergeNotes
+          source={merging}
+          targets={mergeTargets}
+          onClose={() => setMerging(null)}
+          onDone={async () => setMerging(null)}
+        />
+      )}
+
+      {/* D12's middle tier: it says what moves and what stays. The other
+          direction — marking a session as played — needs no question, because
+          undoing it is the button on the row it lands on. */}
+      <Modal
+        open={Boolean(unplaying)}
+        onClose={() => setUnplaying(null)}
+        title={`Mark ${titleOf(unplaying ?? {}) ?? "this session"} as not played?`}
+        actions={
+          <>
+            <Button onClick={() => setUnplaying(null)}>Keep it played</Button>
+            <Button
+              variant="primary"
+              busy={act.busy}
+              onClick={async () => {
+                const s = unplaying;
+                setUnplaying(null);
+                await act.run("uncomplete", s);
+              }}
+            >
+              Mark as not played
+            </Button>
+          </>
+        }
+      >
+        <p>
+          It moves back to Upcoming. Its recap, transcript and notes stay exactly as they are.
+        </p>
+      </Modal>
+    </Doc>
+  );
+}

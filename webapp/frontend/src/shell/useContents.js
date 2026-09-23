@@ -22,6 +22,7 @@ import {
   ALL_CAMPAIGNS,
   HIGHLIGHTS,
   HOME,
+  MEMBERS_AND_SETTINGS,
   NEEDS_YOU,
   NEW_CAMPAIGN,
   NOTIFICATIONS,
@@ -32,6 +33,7 @@ import {
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
   THE_SHELF,
+  THIS_WEEK,
   WIKI,
   WIKI_FRONT,
   YOU,
@@ -216,10 +218,18 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: This week,
- * Storyline, Members & characters, Table rules & safety and Settings (lane 3),
- * Discussions (lane 7), and the wiki's six type groups and Wiki health (lane
- * 8) are all drawn, and none of them has a page yet.
+ * Three groups and the way out. What is *not* here is the point: Storyline and
+ * Table rules & safety (lane 3), Discussions (lane 7), and the wiki's six type
+ * groups and Wiki health (lane 8) are all drawn, and none of them has a page
+ * yet.
+ *
+ * **Members & settings is one entry for two surfaces**, and temporarily so.
+ * Members & characters (CAMP-8) and the nine Settings sections (CAMP-9…17) are
+ * both still the old campaign page, which lane 3 has moved aside to
+ * `…/manage` now that This week owns the campaign's address. One honest door
+ * into what is there beats two doors that both lead to the same unsplit page —
+ * and beats no door at all, which would take inviting players, characters and
+ * every campaign setting out of the navigation until their PRs land.
  */
 export function campaignContents({ campaign, campaignId, pathname }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
@@ -229,12 +239,15 @@ export function campaignContents({ campaign, campaignId, pathname }) {
     {
       label: "Contents",
       items: [
-        // lane 3 adds This week above this, and the campaign's landing role
-        // moves to it.
-        { id: "sessions", label: SESSIONS, href: at() },
-        // lane 7 adds Discussions here; lane 3 adds Storyline, Members &
-        // characters, Table rules & safety and Settings.
+        { id: "thisweek", label: THIS_WEEK, href: at() },
+        { id: "sessions", label: SESSIONS, href: at("/sessions") },
+        // lane 7 adds Discussions here; lane 3 adds Storyline and Table rules
+        // & safety, and splits Members & settings into its two halves.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
+        // Its own icon: the kit's key map has no "members" entry, and an item
+        // with no icon in a rail where every other one has is a gap the eye
+        // reads as a mistake.
+        { id: "members", label: MEMBERS_AND_SETTINGS, icon: "members", href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
       ],
     },
@@ -336,7 +349,10 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
   }
 
   const root = { label: campaign?.name ?? "Campaign", href: `/campaigns/${campaignId}` };
-  const trail = sessionTrail(pathname) ?? [{ label: pageLabel(defs, pathname) ?? SESSIONS }];
+  // The fallback is the campaign's landing page, which is This week (lane 3):
+  // an address inside a campaign that no entry claims is still somewhere in
+  // this week's campaign rather than nowhere.
+  const trail = sessionTrail(pathname) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,

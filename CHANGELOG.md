@@ -12,6 +12,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] This week, and the sessions list** (#729, lane 3; CAMP-1, CAMP-2):
+  the two pages a campaign is actually used through, rebuilt in the new shell.
+  `/campaigns/:id` is **This week** now — the address does not change, only what
+  is read there: when the session is, who is coming, and what still needs doing,
+  in that order and in one request (`GET /api/campaigns/{id}/this-week`). The
+  tally, the member count and your own answer are read off the roster rather
+  than asked for again, so they cannot disagree with it; the time is printed
+  once, in the campaign's zone with the zone named, and a line reconciling it to
+  the reader's own appears only when the two fall on different days (D17). Not
+  answering is drawn differently from saying no, and a roster row carries the
+  *character's* pronouns for a player and the *person's* for whoever runs the
+  table (`IS-231`). Once the session starts, the answer buttons, the roster, the
+  prep row and the calendar all go. A campaign with nothing scheduled becomes
+  the four-item getting-started checklist (`CA-010`–`CA-015`), an archived one
+  keeps its page and says who can bring it back, and every member reads the
+  campaign's name, system and description at the foot of the column (D45).
+  The sessions list is a page of its own at `/campaigns/:id/sessions`, with the
+  three tabs, a row per status, the GM's per-row actions and the merge-notes
+  modal — and a **filter** rather than a second search box, because searching a
+  campaign is the app bar's (D16). There is no session numbering: a row is its
+  title (#760). What lane 3 has not reached yet — members and characters, the
+  nine settings sections, the new-session form and the milestone timeline — is
+  still one page, now at `/campaigns/:id/manage` and in the Contents as
+  "Members & settings" until its own PRs split it up.
 - **[frontend] Setting up a new server** (#728, lane 2; PUB-8, `IS-251`–`IS-258`, D70):
   a self-hoster who has just brought Quest Board up now has somewhere to be taken.
   `/setup` walks the seven screens the drawing draws — you, backups, the key, what

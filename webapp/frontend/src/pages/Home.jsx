@@ -25,7 +25,7 @@
  * find out.
  */
 
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   Banner,
@@ -62,75 +62,13 @@ import {
   SUGGESTED_WIKI_UPDATES,
   YOUR_CAMPAIGNS,
 } from "../vocabulary.js";
+/* The words for a time, shared with This week and the sessions list (lane 3):
+   two pages printing the same session's time must print the same string. */
+import { dayText, gap, MINUTE, plural, useMinute, whenText } from "../utils/when.js";
 import "./Home.css";
 
-/* ── Time, and the words for it ───────────────────────────────────────────── */
-
-const MINUTE = 60_000;
 /** How long a campaign wears its "New" chip. */
 const FRESHLY_MADE = 60 * MINUTE;
-
-/* The clock the countdown reads, as an external store: one interval for the
-   whole page, a snapshot in whole minutes, so a render never reads the time
-   itself and a card only re-renders when the minute changes (SH-065). */
-function subscribeMinutes(onChange) {
-  const t = setInterval(onChange, MINUTE);
-  return () => clearInterval(t);
-}
-const minuteNow = () => Math.floor(Date.now() / MINUTE);
-
-function useMinute() {
-  return useSyncExternalStore(subscribeMinutes, minuteNow, minuteNow) * MINUTE;
-}
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** "4 days, 22 hours" — the gap, in the two largest units that are not zero. */
-export function gap(iso, now) {
-  const ms = Date.parse(iso) - now;
-  if (!Number.isFinite(ms) || ms <= 0) return null;
-  const minutes = Math.floor(ms / MINUTE);
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  if (days > 0) return `${plural(days, "day")}, ${plural(hours, "hour")}`;
-  if (hours > 0) return `${plural(hours, "hour")}, ${plural(minutes % 60, "minute")}`;
-  return plural(Math.max(1, minutes), "minute");
-}
-
-/**
- * "Mon, 22 Sep, 8:00 PM CDT" — in the *campaign's* zone, not the reader's.
- * That is the night the table agreed on; a player travelling should still see
- * the same one. An unknown zone falls back to the browser's rather than
- * throwing the card away.
- */
-export function whenText(iso, timeZone) {
-  if (!iso) return null;
-  const opts = {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  };
-  const date = new Date(iso);
-  try {
-    return date.toLocaleString(undefined, timeZone ? { ...opts, timeZone } : opts);
-  } catch {
-    return date.toLocaleString(undefined, opts);
-  }
-}
-
-/** A day, said the way a person would: the weekday this week, the date beyond it. */
-export function dayText(iso, now) {
-  if (!iso) return null;
-  const date = new Date(iso);
-  const age = now - date.getTime();
-  if (age >= 0 && age < 7 * 24 * 60 * MINUTE) {
-    return date.toLocaleDateString(undefined, { weekday: "long" });
-  }
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
 
 /* ── Needs you (HOME-1, IS-004) ───────────────────────────────────────────── */
 
