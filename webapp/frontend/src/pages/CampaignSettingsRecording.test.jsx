@@ -42,7 +42,6 @@ const api = vi.hoisted(() => ({
 }));
 const sessionsApi = vi.hoisted(() => ({ fetchSessions: vi.fn() }));
 const policiesApi = vi.hoisted(() => ({ fetchPublicPolicies: vi.fn() }));
-const usersApi = vi.hoisted(() => ({ fetchInstanceSettings: vi.fn() }));
 
 vi.mock("../api/campaigns.js", async (importOriginal) => ({
   ...(await importOriginal()),
@@ -53,10 +52,6 @@ vi.mock("../api/sessions.js", async (importOriginal) => ({
   ...sessionsApi,
 }));
 vi.mock("../api/policies.js", () => policiesApi);
-vi.mock("../api/users.js", async (importOriginal) => ({
-  ...(await importOriginal()),
-  ...usersApi,
-}));
 
 const CAMPAIGN = "c1";
 
@@ -121,6 +116,7 @@ const aiSettings = (over = {}) => ({
   asr_model: "",
   asr_using_instance_default: true,
   updated_at: "2026-09-01T10:00:00Z",
+  overrides_allowed: true,
   ...over,
 });
 
@@ -174,7 +170,6 @@ beforeEach(() => {
   api.exportCampaign.mockResolvedValue(undefined);
   sessionsApi.fetchSessions.mockResolvedValue(OLD_SESSIONS);
   policiesApi.fetchPublicPolicies.mockResolvedValue(policies());
-  usersApi.fetchInstanceSettings.mockResolvedValue({ allow_campaign_ai_overrides: true });
 });
 
 afterEach(() => {
@@ -668,30 +663,58 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
 describe("Recording · the models, while they are still coming (CA-076)", () => {
   it("says the AI settings are loading", async () => {
-    usersApi.fetchInstanceSettings.mockReturnValue(new Promise(() => {}));
+    api.fetchCampaignAiSettings.mockReturnValue(new Promise(() => {}));
     renderPage();
     expect(await screen.findByText("Loading AI settings…")).toBeInTheDocument();
   });
 });
 
-describe("Recording · switched off instance-wide (D25, IS-314, AD-075)", () => {
-  it("says the configuration is kept and will apply again, rather than vanishing", async () => {
-    usersApi.fetchInstanceSettings.mockResolvedValue({ allow_campaign_ai_overrides: false });
+describe("Recording · switched off instance-wide (D25, IS-314, AD-075, #777)", () => {
+  it("shows no panel at all when nothing was ever set up here", async () => {
+    api.fetchCampaignAiSettings.mockResolvedValue(
+      aiSettings({
+        overrides_allowed: false,
+        llm_endpoint_url: "",
+        llm_model: "",
+        llm_api_key_set: false,
+        llm_using_instance_default: true,
+        asr_endpoint_url: "",
+        asr_model: "",
+        asr_api_key_set: false,
+        asr_using_instance_default: true,
+      }),
+    );
+    renderPage();
+    await settled();
+    await screen.findByRole("heading", { name: "The models that do the work" });
+
+    expect(screen.queryByText("Turned off for this instance")).toBeNull();
+    expect(screen.queryByLabelText("Where the summariser runs")).toBeNull();
+    // The GET is still made — reading is allowed while the switch is off.
+    expect(api.fetchCampaignAiSettings).toHaveBeenCalled();
+  });
+
+  it("names what is kept, and never a key's value, once something was set up here", async () => {
+    api.fetchCampaignAiSettings.mockResolvedValue(aiSettings({ overrides_allowed: false }));
     renderPage();
     await settled();
 
     expect(await screen.findByText("Turned off for this instance")).toBeInTheDocument();
     const said = screen.getByText(/An administrator has turned per-campaign AI providers off/);
-    expect(said).toHaveTextContent("Anything set here is kept");
-    expect(said).toHaveTextContent(/apply again the moment that switch goes back on/);
-    expect(said).toHaveTextContent("Nothing has been lost.");
-    // No form at all, and nothing is asked of the endpoint the switch closes.
+    expect(said).toHaveTextContent("What you set is kept");
+    expect(said).toHaveTextContent(/applies again the moment that switch goes back on/);
+    // The address and model the fixture carries.
+    expect(screen.getByText(/http:\/\/10\.3\.0\.28:8090\/v1/)).toBeInTheDocument();
+    expect(screen.getByText(/qwen3\.5-32b/)).toBeInTheDocument();
+    // A key is noted as present, never shown.
+    expect(screen.getByText(/a key is stored/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/sk-|api[_-]?key.{0,20}[:=]\s*\S/i);
+    // No editable form at all while the switch is off.
     expect(screen.queryByLabelText("Where the summariser runs")).toBeNull();
-    expect(api.fetchCampaignAiSettings).not.toHaveBeenCalled();
   });
 
   it("says so once when an administrator turns it back on", async () => {
-    usersApi.fetchInstanceSettings.mockResolvedValue({ allow_campaign_ai_overrides: false });
+    api.fetchCampaignAiSettings.mockResolvedValue(aiSettings({ overrides_allowed: false }));
     const first = render(
       <MemoryRouter initialEntries={[`/campaigns/${CAMPAIGN}/settings/recording`]}>
         <Routes>
@@ -705,7 +728,7 @@ describe("Recording · switched off instance-wide (D25, IS-314, AD-075)", () => 
     await screen.findByText("Turned off for this instance");
     first.unmount();
 
-    usersApi.fetchInstanceSettings.mockResolvedValue({ allow_campaign_ai_overrides: true });
+    api.fetchCampaignAiSettings.mockResolvedValue(aiSettings({ overrides_allowed: true }));
     renderPage();
 
     expect(await screen.findByText("Per-campaign providers are on again")).toBeInTheDocument();
@@ -941,12 +964,15 @@ describe("Recording · saving the models (CA-090, CA-091)", () => {
     expect(screen.queryByRole("button", { name: "Test it" })).toBeNull();
   });
 
-  it("says the AI settings would not load, without claiming anything changed", async () => {
+  it("says the AI settings could not be read, without claiming anything changed (#777)", async () => {
+    // A network error leaves no answer to read "off" from at all, so this is
+    // the one case the old merged wording is kept for.
     api.fetchCampaignAiSettings.mockRejectedValue(broke());
     renderPage();
 
-    const banner = (await screen.findByText("The AI settings would not load")).closest(".banner");
-    expect(banner).toHaveTextContent(/Nothing has been changed/);
-    expect(within(banner).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    const said = await screen.findByText(/This campaign’s AI settings could not be read just now/);
+    expect(said).toHaveTextContent(/Anything set here is kept/);
+    expect(said).toHaveTextContent(/Nothing has been lost/);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

@@ -7123,6 +7123,12 @@ class CampaignAiSettingsResponse(BaseModel):
 
     updated_at: datetime | None
 
+    #: Whether this instance currently allows per-campaign AI overrides.
+    #: False here does not mean "nothing is stored" — see #777: a campaign can
+    #: have overrides from when the switch was on, and this field is how the
+    #: GM's page tells "never set up" apart from "set up, then switched off".
+    overrides_allowed: bool
+
 
 async def _require_campaign_ai_overrides_enabled(db: AsyncSession) -> None:
     """403 unless an admin has turned the feature on for this instance.
@@ -7143,7 +7149,7 @@ async def _require_campaign_ai_overrides_enabled(db: AsyncSession) -> None:
         )
 
 
-def _campaign_ai_response(row) -> CampaignAiSettingsResponse:
+def _campaign_ai_response(row, overrides_allowed: bool) -> CampaignAiSettingsResponse:
     """Build the masked response from a row (or ``None`` for "nothing set")."""
     from app.providers.registry import ASR_PROVIDERS, LLM_PROVIDERS
 
@@ -7165,6 +7171,7 @@ def _campaign_ai_response(row) -> CampaignAiSettingsResponse:
         asr_model=(getattr(row, "asr_model", "") or "") if row else "",
         asr_using_instance_default=not asr_url.strip(),
         updated_at=getattr(row, "updated_at", None) if row else None,
+        overrides_allowed=overrides_allowed,
     )
 
 
@@ -7231,11 +7238,20 @@ async def get_campaign_ai_settings(
     and both ``*_using_instance_default`` true, rather than a 404 — "no
     overrides" is a state, not a missing resource, and the form has to render
     either way.
-    """
-    await _require_campaign_ai_overrides_enabled(db)
-    from app.services import campaign_ai_service
 
-    return _campaign_ai_response(await campaign_ai_service.get_row(db, campaign_id))
+    Unlike the write endpoints, this one answers even while the instance
+    switch is off (#777, by owner decision): a GM who set up per-campaign AI
+    before an admin turned the feature off still needs to see what is stored,
+    and the page needs ``overrides_allowed`` to tell "never set up" apart from
+    "set up, then switched off" — a distinction the response shape (blank
+    fields either way) cannot make on its own. The response never contains a
+    key, so there is nothing here a switched-off instance needed to hide.
+    """
+    from app.services import campaign_ai_service, settings_service
+
+    overrides_allowed = await settings_service.get_allow_campaign_ai_overrides(db)
+    row = await campaign_ai_service.get_row(db, campaign_id)
+    return _campaign_ai_response(row, overrides_allowed)
 
 
 @router.put("/{campaign_id}/ai-settings", response_model=CampaignAiSettingsResponse)
@@ -7321,7 +7337,8 @@ async def set_campaign_ai_settings(
         campaign_id=campaign_id,
     )
     await db.commit()
-    return _campaign_ai_response(row)
+    # Always True here: the guard above already raised if it were not.
+    return _campaign_ai_response(row, overrides_allowed=True)
 
 
 @router.delete("/{campaign_id}/ai-settings", status_code=status.HTTP_204_NO_CONTENT)
