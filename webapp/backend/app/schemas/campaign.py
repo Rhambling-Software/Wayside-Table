@@ -486,6 +486,13 @@ class CampaignResponse(BaseModel):
     # retention. Required rather than defaulted so it cannot quietly go
     # missing: `to_campaign_response` is the one place this is built.
     retention_caps: RetentionCaps
+    # Who "Add someone" / "Attach to an account" can find (D56, `IS-382`,
+    # #729): "anyone" on the server, or only "played_with" — people the GM has
+    # played with. The instance's setting, not the campaign's, and read-only
+    # here — Admin writes it (lane 9). Carried on the campaign payload rather
+    # than the search response because the line explaining it sits under an
+    # *empty* box, before anything is typed.
+    member_search_scope: str = "anyone"
     # GM-only too (#671): the link it builds is public and carries every
     # member's name and attendance rate, so handing the token to the people
     # named in it lets any of them republish the rest.

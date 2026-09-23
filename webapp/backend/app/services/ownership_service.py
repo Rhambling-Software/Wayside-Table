@@ -343,15 +343,39 @@ async def set_member_role(
 ) -> tuple[CampaignMember, MemberRole]:
     """Make a member a GM or a player. Owner-only, enforced by the route.
 
-    The owner may make themselves GM, or step down to player — including when
-    that leaves the campaign with no GM, which #644 allows. Returns the member
-    and their previous role; an unchanged role writes no audit entry, so the
-    log records changes rather than button presses.
+    The owner may make themselves GM, or make anyone else a GM or a player —
+    including demoting the last other GM, which leaves the campaign with no
+    GM. **#644 deliberately allows that**: the owner *may* remove the last GM,
+    a campaign with no GM is a legitimate state, and none of that is touched
+    here.
+
+    **One narrower case is guarded (D57, #729, `IS-383`):** the owner stepping
+    *themselves* down from GM when no other member holds the role. Demoting
+    someone else, leaving (even as the last GM, via
+    `campaign_service.leave_campaign`), and the owner removing the last GM
+    (via `campaign_service.remove_member`) are none of them this path and are
+    unaffected — see `test_campaign_ownership.py` for a test of each. The
+    guard exists so the owner can step back from running the table without
+    ever leaving it with nobody running it at all; with another GM already in
+    place, stepping down is unguarded, same as any other role change.
+
+    Returns the member and their previous role; an unchanged role writes no
+    audit entry, so the log records changes rather than button presses.
     """
     member = await db.get(CampaignMember, (campaign.id, user_id))
     if member is None:
         raise OwnershipError("User is not a member of this campaign", status_code=404)
     previous = member.role
+    if (
+        previous == MemberRole.gm
+        and role != MemberRole.gm
+        and user_id == actor.id
+        and not await _other_member_is_gm(db, campaign.id, exclude_user_id=user_id)
+    ):
+        raise OwnershipError(
+            "Make another member GM before you step down — a campaign needs "
+            "someone else running it first."
+        )
     if previous != role:
         member.role = role
         await db.flush()
@@ -379,6 +403,27 @@ async def campaign_has_gm(db: AsyncSession, campaign_id: uuid.UUID) -> bool:
             .where(
                 CampaignMember.campaign_id == campaign_id,
                 CampaignMember.role == MemberRole.gm,
+            )
+            .limit(1)
+        )
+    ) is not None
+
+
+async def _other_member_is_gm(
+    db: AsyncSession, campaign_id: uuid.UUID, *, exclude_user_id: uuid.UUID
+) -> bool:
+    """Whether anyone *other than* `exclude_user_id` holds the GM role.
+
+    Used only by the D57 step-down guard above — everywhere else, "does this
+    campaign have a GM" is the unrestricted `campaign_has_gm`.
+    """
+    return (
+        await db.scalar(
+            select(CampaignMember.user_id)
+            .where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.role == MemberRole.gm,
+                CampaignMember.user_id != exclude_user_id,
             )
             .limit(1)
         )
