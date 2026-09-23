@@ -103,14 +103,9 @@ export const TABLE_RULES = "Table rules & safety";
 export const MEMBERS = "Members & characters";
 /**
  * The campaign's cupboard: one Contents entry, nine sections behind it (D21).
- *
- * It points at the old campaign page (`/campaigns/:id/manage`) until the PR
- * that builds the sections lands, because that is where they still are — lane
- * 3 is taking that page apart a surface at a time and Members & characters is
- * the first half out of it. The new-session form and the milestone timeline
- * are behind the same door and are deliberately not named by it: the sessions
- * list and This week reach them directly, and a rail entry naming three things
- * would describe the page's history rather than what a person wants from it.
+ * The sections' own names live in `shell/settingsSections.js`, where the index
+ * and the Contents both read them, and where each one carries the `built` flag
+ * that keeps an unbuilt section out of the rail.
  */
 export const SETTINGS = "Settings";
 /** The signed-out front page (D62). `Sign in` is the page behind it. */

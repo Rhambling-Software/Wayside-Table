@@ -1,0 +1,128 @@
+/**
+ * The nine sections of a campaign's Settings, in one list (IS-199, IS-310).
+ *
+ * Settings is a cupboard with one door (D21): one Contents entry, nine
+ * sections behind it, each with its own address so Back works, a section can
+ * be sent to someone, and D22's unsaved-changes prompt fires at all —
+ * `SH-036` only triggers on a change of *pathname*, so nine sections built as
+ * tabs of one page would lose an edit with the guard sitting right there.
+ *
+ * Two things are read from here and must not drift apart: the **index**
+ * (`pages/CampaignSettings.jsx`) draws a row per section, and the **Contents**
+ * (`useContents.js`) hangs the same list under its Settings entry. This file
+ * has no JSX and imports nothing, so the shell can read it without pulling a
+ * lazily-loaded page's chunk in behind it — the same rule `PROFILE_SUB`
+ * records, kept here by construction rather than by a test.
+ *
+ * **`who` is the whole of `IS-199`.** Not every section is the table's
+ * business: some are the GM's and some the owner's, and the index says so
+ * *before* you press rather than after. A section the reader may not open is
+ * **absent**, not disabled — the same rule as D57's step-down control on the
+ * member page.
+ *
+ * **`built` is the rollout rule (build plan §2), not a feature flag.** The
+ * nine are settled and written down here so the order, the summaries and the
+ * `who` labels are reviewable as one thing; only the ones with a page are
+ * listed and linked, because a Contents full of doors that lead nowhere is
+ * worse than a short one. The PR that builds a section flips one word.
+ *
+ * `id` is the address segment *and* the Contents sub-list key. Paths are
+ * contracts (build plan §2.4), so these names are settled: `/settings/wiki`,
+ * not `/settings/cwiki` — the prototype's key had to dodge the Contents' own
+ * wiki entry, and a sub-list id only has to be unique among its siblings.
+ */
+
+export const SETTINGS_SECTIONS = [
+  {
+    id: "general",
+    label: "General",
+    icon: "settings",
+    summary: "The name, the system, the timezone, and when reminders go out.",
+    who: "GM · members read it on This week",
+    built: true,
+  },
+  {
+    id: "invites",
+    label: "Invites & joining",
+    icon: "invite",
+    summary: "Links people join by, and whether you approve them first.",
+    who: "GM",
+    built: true,
+  },
+  {
+    id: "ownership",
+    label: "Ownership",
+    icon: "owner",
+    summary: "Who owns the campaign, and who runs the table.",
+    who: "Owner",
+    // The owner's alone, so it is absent for a GM who does not own it.
+    owner: true,
+    built: true,
+  },
+  {
+    id: "discord",
+    label: "Discord",
+    icon: "discussions",
+    summary: "The channel, the bot, and what gets posted there.",
+    who: "GM",
+    built: false,
+  },
+  {
+    id: "recording",
+    label: "Recording, retention & AI",
+    icon: "record",
+    summary: "What is recorded, how long it is kept, and which models do the work.",
+    who: "GM",
+    built: false,
+  },
+  {
+    id: "wiki",
+    label: "Wiki",
+    icon: "wiki",
+    summary: "Who may edit the campaign’s pages, and how reputation is counted.",
+    who: "GM",
+    built: false,
+  },
+  {
+    id: "packs",
+    label: "Content packs",
+    icon: "rules",
+    summary: "Rules and bestiary content loaded for this campaign only.",
+    who: "GM",
+    built: false,
+  },
+  {
+    id: "foundry",
+    label: "Foundry",
+    icon: "table",
+    summary: "The Foundry server this campaign talks to.",
+    who: "GM",
+    built: false,
+  },
+  {
+    id: "archive",
+    label: "Archive, export & delete",
+    icon: "lock",
+    summary: "Take a copy, put it away, or end it.",
+    who: "GM exports · owner archives and deletes",
+    built: false,
+  },
+];
+
+/** The sections that have a page today. */
+export const BUILT_SETTINGS_SECTIONS = SETTINGS_SECTIONS.filter((s) => s.built);
+
+/** One section by its address segment, or undefined. */
+export const settingsSection = (id) => SETTINGS_SECTIONS.find((s) => s.id === id);
+
+/**
+ * What this reader may open: built, and theirs (`IS-199`).
+ *
+ * The owner's sections are the owner's whether or not they run the table —
+ * ownership and the GM role are orthogonal, and #644 lets the owner be a plain
+ * player — so each row is filtered by the one answer that governs it rather
+ * than by "is this person important". A row nobody here may open is **absent**,
+ * never greyed.
+ */
+export const settingsFor = ({ gm = false, owner = false } = {}) =>
+  BUILT_SETTINGS_SECTIONS.filter((s) => (s.owner ? owner : gm));

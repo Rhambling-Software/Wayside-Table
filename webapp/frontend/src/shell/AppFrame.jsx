@@ -101,6 +101,8 @@ const NOTE_KIND = {
   ownership_offer: "owner",
   ownership_answered: "owner",
 };
+/** Which of a campaign's nine settings sections an address is, if it is one. */
+const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
 const UNREAD_EVERY = 60_000;
 const LIVE_EVERY = 30_000;
 const SEARCH_DEBOUNCE = 250;
@@ -420,8 +422,11 @@ export default function AppFrame() {
   );
   const fragment = hash.replace(/^#/, "");
   const inView = useSectionInView(sectionIds, SECTION_ALIASES[fragment] ?? fragment);
+  // A settings section is a page, not a place on one (`IS-310`), so which one
+  // you are in is a fact about the address and never about a scroll position.
+  const settingsSection = SETTINGS_PATH.exec(pathname)?.[1] ?? null;
   // A page that is one of those sections says which without being scrolled.
-  const section = SECTION_FOR_PATH[pathname] ?? inView;
+  const section = settingsSection ?? SECTION_FOR_PATH[pathname] ?? inView;
 
   const { contents, bar } = useShellPlace({
     pathname,

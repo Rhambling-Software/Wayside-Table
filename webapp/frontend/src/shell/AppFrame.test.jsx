@@ -66,6 +66,8 @@ vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
 vi.mock("../pages/Members.jsx", () => page("Members page"));
+vi.mock("../pages/CampaignSettings.jsx", () => page("Settings page"));
+vi.mock("../pages/CampaignSettingsInvites.jsx", () => page("Invites page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
 vi.mock("../pages/SessionTable.jsx", () => page("Table page"));
 vi.mock("../pages/Profile.jsx", () => page("Profile page"));
@@ -217,12 +219,6 @@ describe("inside a campaign", () => {
       "href",
       "/campaigns/c1/members",
     );
-    // And a second door to what is left of the old page — the nine Settings
-    // sections — until the PR that builds them lands.
-    expect(within(toc).getByRole("link", { name: "Settings" })).toHaveAttribute(
-      "href",
-      "/campaigns/c1/manage",
-    );
     expect(within(toc).getByRole("link", { name: "Front page & search" })).toHaveAttribute(
       "href",
       "/campaigns/c1/wiki",
@@ -232,16 +228,34 @@ describe("inside a campaign", () => {
       "/dashboard",
     );
     // Storyline has a door of its own since #766 (D47, CAMP-6), between
-    // Highlights and Members & settings.
+    // Highlights and Members & characters.
     expect(within(toc).getByRole("link", { name: "Storyline" })).toHaveAttribute(
       "href",
       "/campaigns/c1/storyline",
+    );
+    // Settings is the GM's cupboard, and this is the GM's campaign (D45).
+    expect(within(toc).getByRole("link", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/settings",
     );
     // Drawn, but not built yet: a door that leads nowhere is worse than none.
     expect(within(toc).queryByRole("link", { name: "Discussions" })).not.toBeInTheDocument();
     expect(
       within(toc).queryByRole("link", { name: "Table rules & safety" }),
     ).not.toBeInTheDocument();
+  });
+
+  // The whole cupboard, not a greyed row: D45 moved what a member reads of a
+  // campaign onto This week, so a player has no door to Settings at all.
+  it("keeps Settings out of a player's Contents entirely", async () => {
+    renderAt("/campaigns/c2");
+
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("Hollow & Ash");
+      return nav;
+    });
+    expect(within(toc).queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
   });
 
   it("gives the sessions list a page of its own, and says so in the crumb", async () => {
@@ -311,6 +325,48 @@ describe("inside a campaign", () => {
       "/campaigns/c1",
     );
     expect(within(crumb).getByText("Wiki")).toHaveAttribute("aria-current", "page");
+  });
+
+  // `IS-310`: Settings is one door with nine sections behind it, and the
+  // Contents opens into them — but only while you are in one, so the rail
+  // carries the extra rows only where they mean something. The sheet and the
+  // rail draw from the same Contents, so the phone gets the sub-list for free.
+  it("opens into the settings sections, in the rail and in the phone's sheet", async () => {
+    const user = userEvent.setup();
+    renderAt("/campaigns/c1/settings/invites");
+
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByRole("link", { name: "Invites & joining" });
+      return nav;
+    });
+    expect(within(toc).getByRole("link", { name: "Settings" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(toc).getByRole("link", { name: "Invites & joining" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+    expect(within(toc).getByRole("link", { name: "General" })).not.toHaveAttribute("aria-current");
+
+    await user.click(screen.getByRole("button", { name: "Contents" }));
+    const sheet = screen.getAllByRole("navigation", { name: "Contents" })[1];
+    expect(within(sheet).getByRole("link", { name: "Ownership" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/settings/ownership",
+    );
+  });
+
+  it("keeps the sections out of the Contents everywhere else", async () => {
+    renderAt("/campaigns/c1");
+
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByRole("link", { name: "Settings" });
+      return nav;
+    });
+    expect(within(toc).queryByRole("link", { name: "General" })).not.toBeInTheDocument();
   });
 
   it("follows a Contents entry through the router, without reloading the app", async () => {
