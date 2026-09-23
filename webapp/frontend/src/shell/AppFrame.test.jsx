@@ -87,6 +87,25 @@ vi.mock("../pages/Profile.jsx", () => page("Profile page"));
 vi.mock("../pages/Notifications.jsx", () => page("Notifications page"));
 vi.mock("../pages/Plan.jsx", () => page("Plan page"));
 
+/**
+ * The breadcrumb, once its campaign link carries the campaign's name.
+ *
+ * Which entry is current, and the crumb's last step, come from the address
+ * alone and are there on first paint. The campaign's *name* comes with the
+ * campaign list, a request later. Waiting on the first and then reading the
+ * second is a race that passes locally and fails on a loaded runner: the
+ * sessions-list test below did exactly that on main (run #10371), the same
+ * day two other tests failed the same way. Wait for the data the assertion
+ * depends on.
+ */
+async function crumbToCampaign(name = "The Amberwake Accord") {
+  return waitFor(() => {
+    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    within(crumb).getByRole("link", { name });
+    return crumb;
+  });
+}
+
 const RUNS = { id: "c1", name: "The Amberwake Accord", game_system: "Pathfinder 2e", my_role: "gm" };
 const PLAYS = { id: "c2", name: "Hollow & Ash", game_system: "Blades", my_role: "player" };
 
@@ -291,7 +310,7 @@ describe("inside a campaign", () => {
     await waitFor(() => {
       expect(rail().querySelector('[aria-current="page"]')).toHaveTextContent("Sessions");
     });
-    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const crumb = await crumbToCampaign();
     expect(within(crumb).getByRole("link", { name: "The Amberwake Accord" })).toHaveAttribute(
       "href",
       "/campaigns/c1",
@@ -360,7 +379,11 @@ describe("inside a campaign", () => {
     await waitFor(() => {
       expect(rail().querySelector('[aria-current="page"]')).toHaveTextContent("Front page & search");
     });
-    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    // The crumb's campaign link carries the campaign's *name*, which arrives
+    // with the campaign list — a later request than the address the current
+    // entry is worked out from. So wait for it rather than read it straight
+    // after; see `crumbToCampaign`.
+    const crumb = await crumbToCampaign();
     expect(within(crumb).getByRole("link", { name: "The Amberwake Accord" })).toHaveAttribute(
       "href",
       "/campaigns/c1",
