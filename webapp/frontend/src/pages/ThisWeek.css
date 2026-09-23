@@ -1,0 +1,214 @@
+/*
+ * This week's own placement (CAMP-1). Everything else it draws is the
+ * library's, with the library's class names and the library's tokens.
+ *
+ * Four blocks here are the prototype's rules rather than this page's: the
+ * two-column document grid, the hero, the RSVP row and the first-run
+ * checklist. They are ported from `shared/shell.css` because CAMP-1 is the
+ * first page in the rebuild to draw them; the day a second page wants one,
+ * it moves into `src/ui/` as a component.
+ */
+
+/* The paper reaches the foot of the Book, as on Home: the frame's legacy
+   wrapper is a flex column, and a document shorter than the scroller would
+   otherwise leave a band under it. It goes when the last old page does. */
+.qb-week {
+  flex: 1;
+}
+
+/* ── The document's two columns (shell.css "Book: rail + document") ───────── */
+/* One markup for phone and desktop: `AppShell` is the container, and the
+   query — not a prop, and not `matchMedia` — decides when the aside stops
+   being a column and becomes the end of the page. */
+.doc__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: var(--sp-6) var(--sp-7);
+  align-items: start;
+  margin-top: var(--sp-5);
+}
+@container app (max-width: 860px) {
+  .doc__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.aside {
+  display: grid;
+  gap: var(--sp-5);
+}
+.aside .label {
+  display: block;
+  margin-bottom: var(--sp-2);
+}
+
+/* ── The hero: the one time, and the line that reconciles it ──────────────── */
+.hero {
+  display: grid;
+  gap: var(--sp-2);
+}
+.hero__when {
+  font: 600 var(--step-3) / 1.15 var(--serif);
+}
+.hero__alt {
+  color: var(--ink-soft);
+  font-size: var(--step-1);
+  margin: 0;
+}
+/* Left to itself the line wraps between the time and its zone, and those two
+   must not be read apart: a time with the abbreviation on the next line is a
+   time in no particular zone. */
+.qb-week__nowrap {
+  text-wrap: balance;
+}
+.qb-week__heroacts {
+  margin-top: var(--sp-3);
+}
+
+/* ── Are you in? ──────────────────────────────────────────────────────────── */
+/* Three equal choices, each already past the 44 px target through `.btn`. */
+.rsvp {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.rsvp .btn {
+  flex: 1 1 6rem;
+}
+.rsvp .btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.qb-week__said {
+  margin: var(--sp-2) 0 var(--sp-4);
+  color: var(--ink-soft);
+  font-size: var(--step--1);
+}
+.qb-week__said b {
+  color: var(--ink);
+}
+
+/* The roster row's bold name is the character's (or the person's, for whoever
+   runs the table), in the reading face — the pronouns beside it are the kit's
+   `.mem__pron` and are never bold, because they belong to whichever noun is
+   on the line and not to the row. */
+.roster__char {
+  font: 600 var(--step-0) / 1.2 var(--serif);
+}
+
+/* The status dot (kit.css "Controls"). `LiveBar.css` ported the base and the
+   live variant; the three RSVP answers are the rest of the same block, and
+   they live with the roster that is the only thing drawing them. Each is
+   beside its word — the colour is never what says it (IS-295). */
+.dot--yes {
+  background: var(--good);
+}
+.dot--no {
+  background: var(--live);
+}
+.dot--maybe {
+  background: var(--warn);
+}
+.dot--none {
+  background: var(--rule-strong);
+}
+
+/* ── Previously on, and the last time ─────────────────────────────────────── */
+/* The recap's first line is `.camp__last`, the kit's own rule (CampCard.css):
+   the same sentence, in the same reading face, whether it is read on a card on
+   Home or in this column. */
+.qb-week__after {
+  margin-top: var(--sp-2);
+}
+
+/* ── About the campaign (D45) ─────────────────────────────────────────────── */
+.about {
+  display: grid;
+  gap: 0.15rem;
+}
+.about__name {
+  margin: var(--sp-1) 0 0;
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.about__sys {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+/* Three lines, then it stops: the description is the GM's prose and this is a
+   card at the foot of a column, not the place to read it all. */
+.about__d {
+  margin: var(--sp-1) 0 0;
+  font-size: var(--step--1);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── Getting this campaign going (CA-010) ─────────────────────────────────── */
+.ck {
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ck__row {
+  background: var(--paper-raised);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+}
+.ck__row--done .ck__what {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+.ck__what {
+  flex: 1;
+  min-width: 0;
+}
+.qb-week__hint {
+  font-size: var(--step--1);
+}
+.qb-week__left {
+  font-weight: 400;
+  font-size: var(--step-0);
+}
+
+/* ── The rest ─────────────────────────────────────────────────────────────── */
+/* `Banners` is drawn for the campaign *chrome* — above the Book — and pads
+   itself to the frame's gutter. Here it is inside the document, so the padding
+   is the document's and the banner lines up with the heading under it rather
+   than sitting a gutter in from it. It goes when SH-8 moves into the shell. */
+.qb-week > .banners {
+  padding: 0;
+  margin-bottom: var(--sp-5);
+}
+/* `.doc > .label` is the eyebrow's rule; it still applies, because the label
+   is a direct child here even though `Doc` did not draw it. */
+.qb-week__risk {
+  margin-top: var(--sp-4);
+}
+.qb-week__say {
+  max-width: 60ch;
+  margin-bottom: var(--sp-3);
+}
+/* The in-progress card wears the live colour as well as the word, because on
+   this page it is the only thing anyone came for. */
+.qb-week__live {
+  border-color: var(--live);
+}
+.qb-week__liveLabel {
+  color: var(--live);
+}
+.qb-week .card p {
+  margin: var(--sp-2) 0 var(--sp-3);
+}

@@ -224,6 +224,9 @@ async function renderPage(
     invites = [LIVE_INVITE],
     joinRequests = [],
     ownershipOffer = null,
+    // `?open=timezone|invite|discord|session` — how This week's checklist and
+    // the Sessions page reach the panels still on this page (lane 3).
+    search = "",
   } = {},
 ) {
   campaignsApi.fetchOwnershipOffer.mockResolvedValue(ownershipOffer);
@@ -266,7 +269,7 @@ async function renderPage(
   planningApi.fetchQuests.mockResolvedValue([]);
 
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[`/campaigns/campaign-1/manage${search}`]}>
       <CampaignDetail />
     </MemoryRouter>
   );
@@ -365,24 +368,14 @@ describe("CampaignDetail", () => {
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
   });
 
-  it("shows an empty-session message tailored to players", async () => {
-    const { fetchSessionsPage } = await import("../api/sessions.js");
-    fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
-
+  // The list itself, its tabs, its empty states and its per-row actions moved
+  // to the Sessions page in lane 3 (CAMP-2, `Sessions.test.jsx`). What is left
+  // here is the way to it and the form that makes one.
+  it("points at the sessions page rather than listing them here", async () => {
     await renderPage({}, [{ user_id: "user-1", role: "player", display_name: "Player" }]);
 
-    expect(await screen.findByText("No upcoming sessions.")).toBeInTheDocument();
-  });
-
-  it("shows a GM-tailored empty-session message for GMs", async () => {
-    const { fetchSessionsPage } = await import("../api/sessions.js");
-    fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
-
-    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
-
-    expect(
-      await screen.findByText("No upcoming sessions. Create one above.")
-    ).toBeInTheDocument();
+    const links = await screen.findAllByRole("link", { name: /Every session|its own page/ });
+    expect(links[0]).toHaveAttribute("href", "/campaigns/campaign-1/sessions");
   });
 
   // ── Content packs panel (#553) ─────────────────────────────────────────────
@@ -420,36 +413,6 @@ describe("CampaignDetail", () => {
     expect(packsApi.listPacks).not.toHaveBeenCalled();
   });
 
-  // ── Reversible session transitions (#416) ──────────────────────────────────
-
-  it("shows an Undo complete action for a completed session and calls the API", async () => {
-    const user = userEvent.setup();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    const { uncompleteSession } = await import("../api/sessions.js");
-    const completedSession = {
-      id: "session-1",
-      title: "Old Session",
-      status: "completed",
-      scheduling_mode: "direct",
-      confirmed_time: "2026-04-21T20:00:00Z",
-    };
-    uncompleteSession.mockResolvedValue({ ...completedSession, status: "confirmed" });
-
-    await renderPage(
-      {},
-      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
-      [],
-      [],
-      [],
-      { items: [completedSession], total: 1 },
-    );
-
-    await user.click(await screen.findByRole("button", { name: /^Completed/ }));
-    await user.click(await screen.findByRole("button", { name: "Undo complete" }));
-
-    expect(uncompleteSession).toHaveBeenCalledWith("session-1");
-  });
-
   it("uses the dashboard wiki tab as a launcher instead of an embedded entry list", async () => {
     await renderPage(
       {},
@@ -485,64 +448,6 @@ describe("CampaignDetail", () => {
       "href",
       "/campaigns/campaign-1/highlights",
     );
-  });
-
-  it("gives each upcoming session its own way into Prep (#374)", async () => {
-    // The campaign-level Prep link lands on a picker that has already chosen a
-    // session for you, and it is rarely the one whose row you were reading.
-    await renderPage(
-      {},
-      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
-      [],
-      [],
-      [],
-      {
-        items: [
-          {
-            id: "s1",
-            title: "The Salt Marsh Job",
-            status: "confirmed",
-            scheduling_mode: "direct",
-            confirmed_time: "2026-09-17T18:00:00Z",
-          },
-        ],
-        total: 1,
-      },
-    );
-
-    expect(
-      await screen.findByRole("link", { name: "Prep The Salt Marsh Job" }),
-    ).toHaveAttribute(
-      "href",
-      "/campaigns/campaign-1/planning?tool=session_prep&session=s1",
-    );
-  });
-
-  it("does not offer players a way into Prep from a session row", async () => {
-    await renderPage(
-      {},
-      [{ user_id: "user-1", role: "player", display_name: "Player" }],
-      [],
-      [],
-      [],
-      {
-        items: [
-          {
-            id: "s1",
-            title: "The Salt Marsh Job",
-            status: "confirmed",
-            scheduling_mode: "direct",
-            confirmed_time: "2026-09-17T18:00:00Z",
-          },
-        ],
-        total: 1,
-      },
-    );
-
-    await screen.findByText("The Salt Marsh Job");
-    expect(
-      screen.queryByRole("link", { name: "Prep The Salt Marsh Job" }),
-    ).not.toBeInTheDocument();
   });
 
   it("allows GMs to add an optional fourth reminder", async () => {
@@ -1753,7 +1658,17 @@ describe("CampaignDetail - join requests (#643)", () => {
   });
 });
 
-describe("CampaignDetail - the first-run checklist (#387)", () => {
+// ── `?open=` — the doors the pages that left still need (#729, lane 3) ─────────
+//
+// The first-run checklist is This week's now (CAMP-1) and "New session" and
+// "Reuse" are the Sessions page's (CAMP-2), but three of the four controls
+// they point at are still inside collapsed forms on this page. A checklist
+// item that only scrolls you near the thing has the same problem the checklist
+// exists to fix (#387), so the target is opened, not approached.
+
+describe("CampaignDetail - opening a panel by name (#729)", () => {
+  const GM = [{ user_id: "user-1", role: "gm", display_name: "GM" }];
+
   beforeEach(() => {
     mockNavigate.mockReset();
     mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
@@ -1764,88 +1679,48 @@ describe("CampaignDetail - the first-run checklist (#387)", () => {
     vi.clearAllMocks();
   });
 
-  it("shows a GM what a brand-new campaign still needs", async () => {
-    await renderPage({}, ONBOARDING_GM);
-
-    expect(
-      await screen.findByRole("heading", { name: "Getting this campaign going" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("4 of 4 still to do.")).toBeInTheDocument();
-  });
-
-  it("stays away once the campaign is actually set up", async () => {
-    await renderPage(
-      { timezone: "Europe/London", guild_id: "123456789012345678" },
-      [...ONBOARDING_GM, { user_id: "user-3", role: "player", display_name: "Player" }],
-      [],
-      [],
-      [],
-      { items: [{ id: "s-1", title: "Session One", status: "confirmed" }], total: 1 },
-    );
-
-    await screen.findByRole("heading", { name: "Campaign One" });
-    expect(
-      screen.queryByRole("heading", { name: "Getting this campaign going" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("is not shown to players", async () => {
-    await renderPage({}, ONBOARDING_PLAYER);
-
-    await screen.findByRole("heading", { name: "Campaign One" });
-    expect(
-      screen.queryByRole("heading", { name: "Getting this campaign going" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("is not shown on an archived campaign", async () => {
-    await renderPage({ is_archived: true }, ONBOARDING_GM);
-
-    await screen.findByText("Archived campaign");
-    expect(
-      screen.queryByRole("heading", { name: "Getting this campaign going" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("takes 'Get the invite link' to the invite control itself", async () => {
-    const user = userEvent.setup();
-    await renderPage({}, ONBOARDING_GM);
-
-    await user.click(await screen.findByRole("button", { name: "Get the invite link" }));
-
-    expect(await screen.findByTestId("invite-link")).toBeInTheDocument();
-  });
-
-  it("takes 'Set timezone' into the open edit form, at the timezone field", async () => {
-    const user = userEvent.setup();
-    await renderPage({}, ONBOARDING_GM);
-
-    await user.click(await screen.findByRole("button", { name: "Set timezone" }));
+  it("opens the edit form at the timezone field", async () => {
+    await renderPage({}, GM, [], [], [], undefined, { search: "?open=timezone" });
 
     expect(await screen.findByLabelText("Campaign timezone")).toBeInTheDocument();
   });
 
-  it("takes 'New session' to the new-session form", async () => {
-    const user = userEvent.setup();
-    await renderPage({}, ONBOARDING_GM);
+  it("opens the invite control itself", async () => {
+    await renderPage({}, GM, [], [], [], undefined, { search: "?open=invite" });
 
-    await user.click(await screen.findByRole("button", { name: "New session" }));
+    expect(await screen.findByTestId("invite-link")).toBeInTheDocument();
+  });
+
+  it("opens the new-session form", async () => {
+    await renderPage({}, GM, [], [], [], undefined, { search: "?open=session" });
 
     expect(await screen.findByRole("heading", { name: "New Session" })).toBeInTheDocument();
   });
 
-  it("stays gone once dismissed", async () => {
-    const user = userEvent.setup();
-    await renderPage({}, ONBOARDING_GM);
+  it("starts a new session from a cancelled one when ?reuse= names it", async () => {
+    const cancelled = {
+      id: "s-9",
+      title: "A Civil Matter",
+      description: "The assayer is still waiting.",
+      status: "cancelled",
+      scheduling_mode: "vote",
+    };
 
-    await user.click(
-      await screen.findByRole("button", { name: "Dismiss the setup checklist" }),
-    );
+    await renderPage({}, GM, [], [], [], { items: [cancelled], total: 1 }, {
+      search: "?open=session&reuse=s-9",
+    });
 
-    expect(
-      screen.queryByRole("heading", { name: "Getting this campaign going" }),
-    ).not.toBeInTheDocument();
-    expect(localStorage.getItem("qb:firstRunDismissed:campaign-1")).toBe("1");
+    await screen.findByRole("heading", { name: "New Session" });
+    expect(screen.getByDisplayValue("A Civil Matter")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("The assayer is still waiting.")).toBeInTheDocument();
+  });
+
+  it("leaves every panel shut when nothing is named", async () => {
+    await renderPage({}, GM);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByLabelText("Campaign timezone")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "New Session" })).not.toBeInTheDocument();
   });
 });
 

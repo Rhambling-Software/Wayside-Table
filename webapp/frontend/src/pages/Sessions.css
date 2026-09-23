@@ -1,0 +1,121 @@
+/*
+ * The sessions list's own placement (CAMP-2). Everything else it draws is the
+ * library's, with the library's class names and the library's tokens.
+ *
+ * `.slist` is the prototype's rule (`shared/shell.css`), ported here because
+ * this is the only page in the rebuild that draws it; the day a second one
+ * does, it moves into `src/ui/` as a component.
+ */
+
+/* The paper reaches the foot of the Book, as on Home and This week. */
+.qb-sessions {
+  flex: 1;
+}
+
+.qb-sessions__head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.qb-sessions__filter {
+  margin-bottom: var(--sp-4);
+}
+.qb-sessions__filter .field {
+  max-width: 20rem;
+}
+.qb-sessions__say {
+  padding: var(--sp-5) 0;
+  max-width: 56ch;
+}
+.qb-sessions__more {
+  margin-top: var(--sp-4);
+}
+.qb-sessions__source {
+  margin: 0 0 var(--sp-2);
+}
+/* The tab panel is focusable (the pattern asks for it), so it gets the same
+   visible ring everything else does rather than a browser default nobody
+   chose. `.qb :focus-visible` already draws it; this only keeps the outline
+   off the rows inside. */
+.qb-sessions__panel {
+  outline-offset: 4px;
+}
+
+/* ── The list ─────────────────────────────────────────────────────────────── */
+/* Two columns, not the prototype's three: the leading number column was the
+   session's ordinal, and there is no session numbering (#760). */
+.slist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.slist > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-1) var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--rule);
+  align-items: baseline;
+}
+.slist > li:first-child {
+  border-top: 0;
+}
+.slist__title {
+  font: 600 var(--step-1) / 1.3 var(--serif);
+}
+/* The title is a link into the session. Underlined, because the accent on the
+   ink is under 3:1 and a link inside a line of text has to be told from the
+   text around it by something other than its colour (WCAG 1.4.1). */
+.slist__title a {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.slist__title .chip {
+  margin-left: var(--sp-1);
+  vertical-align: middle;
+}
+.slist__line {
+  display: block;
+  font: var(--step-0) / 1.5 var(--serif);
+  color: var(--ink-soft);
+}
+.slist__acts {
+  margin-top: var(--sp-2);
+}
+.slist__when {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+  text-align: right;
+}
+/* A cancelled evening reads as one: struck through *and* saying "Cancelled"
+   on the line under it, so the ruling is never the only carrier. */
+.slist--x .slist__title,
+.slist--x .slist__title a {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+  font-weight: 400;
+}
+/* The row that is next, or under way. Every row is padded at the sides, so
+   the tinted one keeps its date inside the tint and lines up with the rows
+   around it. */
+.slist > li.slist--up {
+  background: var(--accent-soft);
+  border-radius: var(--r-2);
+  border-top-color: transparent;
+}
+.slist > li.slist--up + li {
+  border-top-color: transparent;
+}
+
+/* One markup for phone and desktop: on a narrow shell the date stops being a
+   column and becomes the first line of the row, which is where a thumb reads
+   it. The query is on the shell's container, never a prop. */
+@container app (max-width: 640px) {
+  .slist > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .slist__when {
+    grid-row: 1;
+    text-align: left;
+  }
+}

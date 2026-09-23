@@ -25,7 +25,9 @@
 
 // ── Destinations ──────────────────────────────────────────────────────────────
 
-/** The campaign page — which is the session list. */
+/** Every session a campaign has had or will have, at `/campaigns/:id/sessions`
+ * (CAMP-2, lane 3). It was the campaign page itself until This week took that
+ * address. */
 export const SESSIONS = "Sessions";
 /** The GM prep workspace, at `/campaigns/:id/planning`. Per session (D41). */
 export const PREP = "Prep";
@@ -99,6 +101,18 @@ export const TALK = "Talk";
 export const TABLE_RULES = "Table rules & safety";
 /** The campaign's people and who they play (CAMP-8). */
 export const MEMBERS = "Members & characters";
+/**
+ * The campaign's cupboard: one Contents entry, nine sections behind it (D21).
+ *
+ * It points at the old campaign page (`/campaigns/:id/manage`) until the PR
+ * that builds the sections lands, because that is where they still are — lane
+ * 3 is taking that page apart a surface at a time and Members & characters is
+ * the first half out of it. The new-session form and the milestone timeline
+ * are behind the same door and are deliberately not named by it: the sessions
+ * list and This week reach them directly, and a rail entry naming three things
+ * would describe the page's history rather than what a person wants from it.
+ */
+export const SETTINGS = "Settings";
 /** The signed-out front page (D62). `Sign in` is the page behind it. */
 export const FRONT_DOOR = "The front door";
 /** The way in. Never "Login" or "Log in" to a person. */

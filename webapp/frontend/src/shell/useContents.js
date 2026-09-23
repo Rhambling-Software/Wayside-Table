@@ -30,10 +30,12 @@ import {
   PREP,
   PROFILE,
   SESSIONS,
+  SETTINGS,
   STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
   THE_SHELF,
+  THIS_WEEK,
   WIKI,
   WIKI_FRONT,
   YOU,
@@ -218,10 +220,17 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: This week,
- * Table rules & safety and Settings (lane 3), Discussions (lane 7), and the
- * wiki's six type groups and Wiki health (lane 8) are all drawn, and none of
- * them has a page yet.
+ * Three groups and the way out. What is *not* here is the point: Table rules
+ * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
+ * Wiki health (lane 8) are all drawn, and none of them has a page yet.
+ *
+ * **Settings is a door to the old campaign page, and temporarily so.** Lane 3
+ * moved that page aside to `…/manage` when This week took the campaign's
+ * address, and has been taking it apart a surface at a time; Members &
+ * characters (CAMP-8) is the first half to come out. What is left behind that
+ * door is the nine Settings sections (CAMP-9…17), so that is what it is
+ * called. A door to a page that exists beats no door at all, which would take
+ * every campaign setting out of the navigation until its PRs land.
  */
 export function campaignContents({ campaign, campaignId, pathname }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
@@ -231,11 +240,9 @@ export function campaignContents({ campaign, campaignId, pathname }) {
     {
       label: "Contents",
       items: [
-        // lane 3 adds This week above this, and the campaign's landing role
-        // moves to it.
-        { id: "sessions", label: SESSIONS, href: at() },
-        // lane 7 adds Discussions here; lane 3 adds Table rules & safety and
-        // Settings.
+        { id: "thisweek", label: THIS_WEEK, href: at() },
+        { id: "sessions", label: SESSIONS, href: at("/sessions") },
+        // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
@@ -244,6 +251,14 @@ export function campaignContents({ campaign, campaignId, pathname }) {
         // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
         // uses — so the entry names its own, as the kit's own list does.
         { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
+        // What is still on the old campaign page now that its member half has
+        // a page of its own: the nine Settings sections (CAMP-9…17). The
+        // new-session form and the milestone timeline are there too, but
+        // neither wants a door in the rail — the sessions list and This week
+        // reach them directly — so this entry is named for the one thing a
+        // person would come looking here for. Temporary, and re-pointed at
+        // `/settings` by the PR that builds it.
+        { id: "settings", label: SETTINGS, href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
       ],
     },
@@ -348,7 +363,10 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
   }
 
   const root = { label: campaign?.name ?? "Campaign", href: `/campaigns/${campaignId}` };
-  const trail = sessionTrail(pathname) ?? [{ label: pageLabel(defs, pathname) ?? SESSIONS }];
+  // The fallback is the campaign's landing page, which is This week (lane 3):
+  // an address inside a campaign that no entry claims is still somewhere in
+  // this week's campaign rather than nowhere.
+  const trail = sessionTrail(pathname) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
     title: trail[trail.length - 1].label,

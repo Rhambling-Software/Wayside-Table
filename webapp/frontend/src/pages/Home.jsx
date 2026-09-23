@@ -25,7 +25,7 @@
  * find out.
  */
 
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import {
   Banner,
@@ -62,75 +62,13 @@ import {
   SUGGESTED_WIKI_UPDATES,
   YOUR_CAMPAIGNS,
 } from "../vocabulary.js";
+/* The words for a time, shared with This week and the sessions list (lane 3):
+   two pages printing the same session's time must print the same string. */
+import { dayText, gap, MINUTE, plural, useMinute, whenText } from "../utils/when.js";
 import "./Home.css";
 
-/* ── Time, and the words for it ───────────────────────────────────────────── */
-
-const MINUTE = 60_000;
 /** How long a campaign wears its "New" chip. */
 const FRESHLY_MADE = 60 * MINUTE;
-
-/* The clock the countdown reads, as an external store: one interval for the
-   whole page, a snapshot in whole minutes, so a render never reads the time
-   itself and a card only re-renders when the minute changes (SH-065). */
-function subscribeMinutes(onChange) {
-  const t = setInterval(onChange, MINUTE);
-  return () => clearInterval(t);
-}
-const minuteNow = () => Math.floor(Date.now() / MINUTE);
-
-function useMinute() {
-  return useSyncExternalStore(subscribeMinutes, minuteNow, minuteNow) * MINUTE;
-}
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** "4 days, 22 hours" — the gap, in the two largest units that are not zero. */
-export function gap(iso, now) {
-  const ms = Date.parse(iso) - now;
-  if (!Number.isFinite(ms) || ms <= 0) return null;
-  const minutes = Math.floor(ms / MINUTE);
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  if (days > 0) return `${plural(days, "day")}, ${plural(hours, "hour")}`;
-  if (hours > 0) return `${plural(hours, "hour")}, ${plural(minutes % 60, "minute")}`;
-  return plural(Math.max(1, minutes), "minute");
-}
-
-/**
- * "Mon, 22 Sep, 8:00 PM CDT" — in the *campaign's* zone, not the reader's.
- * That is the night the table agreed on; a player travelling should still see
- * the same one. An unknown zone falls back to the browser's rather than
- * throwing the card away.
- */
-export function whenText(iso, timeZone) {
-  if (!iso) return null;
-  const opts = {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  };
-  const date = new Date(iso);
-  try {
-    return date.toLocaleString(undefined, timeZone ? { ...opts, timeZone } : opts);
-  } catch {
-    return date.toLocaleString(undefined, opts);
-  }
-}
-
-/** A day, said the way a person would: the weekday this week, the date beyond it. */
-export function dayText(iso, now) {
-  if (!iso) return null;
-  const date = new Date(iso);
-  const age = now - date.getTime();
-  if (age >= 0 && age < 7 * 24 * 60 * MINUTE) {
-    return date.toLocaleDateString(undefined, { weekday: "long" });
-  }
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-}
 
 /* ── Needs you (HOME-1, IS-004) ───────────────────────────────────────────── */
 
@@ -157,20 +95,30 @@ const KINDS = {
   wiki_suggestions: { icon: "suggestions", label: SUGGESTED_WIKI_UPDATES, cta: "Review" },
 };
 
-/** The one thing each kind's `when` means. Said, rather than left as a date. */
+/**
+ * The one thing each kind's `when` means. Said, rather than left as a date.
+ *
+ * Every time here is the reader's own, with its abbreviation (D17, and
+ * `utils/when.js`). The live row is the only one drawn as a *time* rather than
+ * a date, because what that line is for is how long ago the evening started —
+ * but it carries the abbreviation like every other one, so somebody whose
+ * laptop has moved can see that it has.
+ *
+ * `item.timezone` is the campaign's, and is deliberately not read: a row here
+ * is one line and has nowhere to put D17's reconciling sentence. Keep the
+ * field — it is what This week draws that sentence *from* (#762), and the page
+ * and the row have to be able to agree about which Monday they mean.
+ */
 function needWhen(item, now) {
   if (!item.when) return null;
   if (item.kind === "in_progress") {
-    // The one time on this page deliberately in the *reader's* zone, and the
-    // reason is that it is the one with no zone on it. `whenText` prints the
-    // abbreviation ("8:00 PM CDT"), so a campaign-zone time says which clock it
-    // means; a bare "started 8:14 PM" does not, and in a zone that is not the
-    // reader's it would quietly disagree with the clock on their wall. Elapsed
-    // time is what this line is for — how long ago it started — and that is the
-    // reader's own question, not the table's.
-    return `started ${new Date(item.when).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+    return `started ${new Date(item.when).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    })}`;
   }
-  const when = whenText(item.when, item.timezone);
+  const when = whenText(item.when);
   if (item.kind === "vote") return `first option ${when}`;
   if (item.kind === "approve_transcript") return `transcribed ${dayText(item.when, now)}`;
   return when;
@@ -467,7 +415,7 @@ function thisWeekText(c, now) {
   const until = gap(week.confirmed_time, now);
   return (
     <>
-      {`${title} · ${whenText(week.confirmed_time, week.timezone)} · `}
+      {`${title} · ${whenText(week.confirmed_time)} · `}
       <Link className="linkish" to={`/sessions/${week.session_id}`}>
         {until ? `in ${until}` : "due now"}
       </Link>
