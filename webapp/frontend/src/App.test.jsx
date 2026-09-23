@@ -44,6 +44,8 @@ vi.mock("./pages/CampaignSettings.jsx", () => ({ default: () => <div>Settings in
 vi.mock("./pages/CampaignSettingsGeneral.jsx", () => ({ default: () => <div>Settings General</div> }));
 vi.mock("./pages/CampaignSettingsInvites.jsx", () => ({ default: () => <div>Settings Invites</div> }));
 vi.mock("./pages/CampaignSettingsOwnership.jsx", () => ({ default: () => <div>Settings Ownership</div> }));
+vi.mock("./pages/CampaignSettingsDiscord.jsx", () => ({ default: () => <div>Settings Discord</div> }));
+vi.mock("./pages/CampaignSettingsRecording.jsx", () => ({ default: () => <div>Settings Recording</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/WikiFront.jsx", () => ({ default: () => <div>Wiki Front</div> }));
@@ -129,15 +131,17 @@ describe("App routes", () => {
     ["/campaigns/c1/settings/general", "Settings General"],
     ["/campaigns/c1/settings/invites", "Settings Invites"],
     ["/campaigns/c1/settings/ownership", "Settings Ownership"],
+    ["/campaigns/c1/settings/discord", "Settings Discord"],
+    ["/campaigns/c1/settings/recording", "Settings Recording"],
   ])("routes %s to its own page", async (path, text) => {
     renderAt(path);
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
-  // The six sections not yet rebuilt are not mounted: an address that does not
-  // exist says so (PUB-7) rather than drawing an empty page.
+  // The four sections not yet rebuilt are not mounted: an address that does
+  // not exist says so (PUB-7) rather than drawing an empty page.
   it("answers a settings section that has not been built with the not-found page", async () => {
-    renderAt("/campaigns/c1/settings/discord");
+    renderAt("/campaigns/c1/settings/foundry");
     expect(await screen.findByText("Not found page")).toBeInTheDocument();
   });
 

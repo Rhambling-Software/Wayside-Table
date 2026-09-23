@@ -65,7 +65,7 @@ export const SETTINGS_SECTIONS = [
     icon: "discussions",
     summary: "The channel, the bot, and what gets posted there.",
     who: "GM",
-    built: false,
+    built: true,
   },
   {
     id: "recording",
@@ -73,7 +73,7 @@ export const SETTINGS_SECTIONS = [
     icon: "record",
     summary: "What is recorded, how long it is kept, and which models do the work.",
     who: "GM",
-    built: false,
+    built: true,
   },
   {
     id: "wiki",

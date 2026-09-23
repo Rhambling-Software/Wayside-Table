@@ -273,9 +273,9 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
                     label: s.label,
                     href: at(`/settings/${s.id}`),
                   })),
-                  // The sections lane 3 has not rebuilt yet — Discord, AI &
-                  // recording, the wiki's rules, content packs, Foundry, and
-                  // archive, export & delete — are all still on the old
+                  // The sections lane 3 has not rebuilt yet — the wiki's
+                  // rules, content packs, Foundry, and archive, export &
+                  // delete — are all still on the old
                   // campaign page, which has no address per section: it shows
                   // them inline and `?open=` only takes the first-run
                   // actions. Without this row they would leave the navigation

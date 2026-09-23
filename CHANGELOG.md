@@ -12,6 +12,37 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] Settings → Discord, and Recording, retention & AI** (#729, lane 3;
+  CAMP-12, CAMP-13, `IS-311`, `IS-312`, `IS-313`, `IS-314`, `IS-395`, `EX-038`, D12,
+  D24, D25, D36, D67): the fourth and fifth of Settings' nine sections, at
+  `/campaigns/:id/settings/discord` and `/campaigns/:id/settings/recording`.
+  **Discord is drawn in its failure states, not only working.** A channel ID that is
+  not one says which of the three ways it is wrong; a test that cannot run says why and
+  stays in the tab order rather than going dead (D36); a test that fails carries the
+  bot's own reason ("the bot cannot see that channel", "this webhook does not exist")
+  rather than a sentence written in the front end, and a channel test re-reads the
+  campaign so the failing-notifications banner elsewhere agrees with the answer beside
+  the button (`EX-038`). The webhook is treated as the credential it is: it is never
+  drawn, blank on save preserves what is stored, and removing one is its own gesture.
+  **A campaign with neither a server nor a webhook now says so** — it has gone quiet,
+  and there is no instance-wide fallback to cover for it (D67, `IS-395`).
+  **Recording, retention & AI is where D24's cap meets a GM.** The retention form names
+  the instance's default *and* its cap, in all three of `IS-312`'s states — using the
+  instance's, the campaign's own, and at the cap, which says who can raise it. Keeping
+  recordings or transcripts **for good** is offered only where the instance sets no cap,
+  so nothing is offered that the server would refuse; an instance that has never set a
+  cap behaves exactly as it did. An over-cap value is **refused by the server and the
+  refusal is shown**, naming the cap, rather than silently clamped (D24). **Shortening a
+  window now asks first** (`IS-313`, D12, #680): the question counts the sessions old
+  enough to be caught and names them, leads with the transcripts whenever they are
+  involved because they have no bin behind them, offers an export first, and uses the
+  destructive button only then — and when nothing is old enough it asks nothing, saves,
+  and says why nothing went. **Turning per-campaign AI providers off instance-wide no
+  longer makes the panel vanish** (D25, `IS-314`): it says what is stored is kept, is not
+  in use, and applies again the moment the switch goes back on — and says so once when it
+  does. A provider test names each capability gap rather than counting them, and a side
+  using the instance's models has no Test at all, because you cannot test somebody
+  else's key.
 - **[frontend] Settings, and its first three sections** (#729, lane 3; CAMP-9, CAMP-10,
   CAMP-11, `IS-199`, `IS-310`, D5, D21, D22, D23, D26, D45, D57): a campaign's settings
   are a cupboard with one door and a page per section, at `/campaigns/:id/settings`.
@@ -39,9 +70,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a campaign with no GM is a legitimate state and nothing here guards against it (#644).
   Two things the drawing shows are **not** built, for want of a server that allows them:
   an invite link that **never** expires (`expires_in_days` is required and capped at 30
-  days) and an **Undo** on removing a dead link (revoking has no inverse). Six sections —
-  Discord, Recording, Wiki, Content packs, Foundry, and Archive, export & delete — are
-  settled in the index's list but not yet built, and so are neither linked nor routed.
+  days) and an **Undo** on removing a dead link (revoking has no inverse). Four sections
+  — Wiki, Content packs, Foundry, and Archive, export & delete — are settled in the
+  index's list but not yet built, and so are neither linked nor routed.
 - **[webapp] Members & characters** (#729, lane 3; CAMP-8, D56, D57, D20, `IS-200`,
   `IS-230`, `IS-382`, `IS-383`): the campaign's people, as a page every member opens
   rather than a panel only the GM could reach (#656). `/campaigns/:id/members`, with an

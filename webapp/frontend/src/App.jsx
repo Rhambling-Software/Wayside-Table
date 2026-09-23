@@ -76,13 +76,15 @@ const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // Settings: the index, and a page per section (CAMP-9…17, lane 3). Each
 // section keeps its own address, which is what makes it linkable, makes Back
 // work, and makes the unsaved-changes prompt fire at all — `SH-036` only
-// triggers on a change of pathname (`IS-310`, D22). The six sections not yet
+// triggers on a change of pathname (`IS-310`, D22). The four sections not yet
 // rebuilt are deliberately not mounted: an address that does not exist says so
 // (PUB-7) rather than drawing an empty page.
 const CampaignSettings = lazy(() => import("./pages/CampaignSettings.jsx"));
 const CampaignSettingsGeneral = lazy(() => import("./pages/CampaignSettingsGeneral.jsx"));
 const CampaignSettingsInvites = lazy(() => import("./pages/CampaignSettingsInvites.jsx"));
 const CampaignSettingsOwnership = lazy(() => import("./pages/CampaignSettingsOwnership.jsx"));
+const CampaignSettingsDiscord = lazy(() => import("./pages/CampaignSettingsDiscord.jsx"));
+const CampaignSettingsRecording = lazy(() => import("./pages/CampaignSettingsRecording.jsx"));
 // One of the two react-markdown consumers (HelpPage is the other); splitting
 // them keeps micromark/mdast out of the entry chunk.
 const WikiArticle = lazy(() => import("./pages/WikiArticle.jsx"));
@@ -298,6 +300,8 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/settings/general" element={<CampaignSettingsGeneral />} />
       <Route path="/campaigns/:id/settings/invites" element={<CampaignSettingsInvites />} />
       <Route path="/campaigns/:id/settings/ownership" element={<CampaignSettingsOwnership />} />
+      <Route path="/campaigns/:id/settings/discord" element={<CampaignSettingsDiscord />} />
+      <Route path="/campaigns/:id/settings/recording" element={<CampaignSettingsRecording />} />
       {/* D47 split the old `/wiki` page in two: the story and the timeline are
           Storyline, at an address of their own, and the wiki keeps its
           landing page until lane 8 rebuilds it. `/wiki` is unchanged — it is
