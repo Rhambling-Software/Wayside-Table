@@ -92,6 +92,8 @@ from app.services import (
     session_note_service,
     session_service,
     settings_service,
+    this_week_service,
+    timeline_service,
 )
 from app.services.url_policy_service import is_discord_webhook_url
 from app.schemas.loot import (
@@ -107,6 +109,8 @@ from app.schemas.loot import (
 )
 from app.schemas.availability import AvailabilityGridResponse, MemberAvailability
 from app.schemas.highlight import CampaignQuoteResponse
+from app.schemas.this_week import ThisWeekResponse
+from app.schemas.timeline import MILESTONE_MARKS, TIMELINE_KINDS, TimelineEntry
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -132,6 +136,11 @@ class CampaignAnalyticsResponse(BaseModel):
     cancelled_sessions: int
     average_gap_days: float | None
     sessions_last_30_days: int
+    # The drawn sentence reads over the last 12 months (D89, #728). The public
+    # share page got it in lane 2 and this one was left behind, so the two
+    # pages said different things about the same campaign — and this is the one
+    # the GM actually reads. Beside the 30-day figure, not instead of it.
+    sessions_last_12_months: int
     members: list[MemberAnalyticsResponse]
 
 
@@ -386,12 +395,34 @@ class LoreRelationshipResponse(BaseModel):
 # ── Milestone schemas (inline) ─────────────────────────────────────────────────
 
 
+def _validate_milestone_icon(value: str | None) -> str | None:
+    """Reject a mark the timeline has no glyph for (#729, lane 3).
+
+    A milestone is a line on the timeline (``IS-359``) and its icon is the
+    glyph that line is drawn with — one of eight. The column has always been
+    free text, so until now a milestone could be written with a mark the page
+    cannot draw, and the fault would show up on the timeline rather than on the
+    form that caused it. Rows written before this are left alone and read back
+    with no mark at all.
+    """
+    if value is None:
+        return None
+    icon = value.strip()
+    if not icon:
+        return None
+    if icon not in MILESTONE_MARKS:
+        raise ValueError("icon must be one of: " + ", ".join(sorted(MILESTONE_MARKS)))
+    return icon
+
+
 class MilestoneCreate(BaseModel):
     title: str = Field(max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     session_id: uuid.UUID | None = None
     milestone_date: datetime | None = None
     icon: str | None = Field(default=None, max_length=100)
+
+    _check_icon = field_validator("icon")(_validate_milestone_icon)
 
 
 class MilestoneUpdate(BaseModel):
@@ -400,6 +431,8 @@ class MilestoneUpdate(BaseModel):
     session_id: uuid.UUID | None = None
     milestone_date: datetime | None = None
     icon: str | None = Field(default=None, max_length=100)
+
+    _check_icon = field_validator("icon")(_validate_milestone_icon)
 
 
 class MilestoneResponse(BaseModel):
@@ -2726,6 +2759,7 @@ async def get_analytics(
         cancelled_sessions=data.cancelled_sessions,
         average_gap_days=data.average_gap_days,
         sessions_last_30_days=data.sessions_last_30_days,
+        sessions_last_12_months=data.sessions_last_12_months,
         members=[
             MemberAnalyticsResponse(
                 user_id=m.user_id,
@@ -2806,55 +2840,31 @@ async def list_milestones(
         MilestoneResponse.model_validate(m) for m in milestones
     ]
 
-    # Append generated reappearance entries for NPCs that appear in more than one session.
-    from app.models.npc import NPC, NPCAppearance
-    from sqlalchemy import select as sel
-
-    npcs = (
-        (await db.execute(sel(NPC).where(NPC.campaign_id == campaign_id)))
-        .scalars()
-        .all()
-    )
-    # Fetch every NPC's appearances in ONE IN-based query (O(1) queries) instead
-    # of one query per NPC (see #96), then bucket by NPC in Python. Ordering by
-    # (npc_id, created_at) preserves the per-NPC chronological order the
-    # reappearance logic below depends on.
-    npc_ids = [npc.id for npc in npcs]
-    appearances_by_npc: dict[uuid.UUID, list[NPCAppearance]] = {}
-    if npc_ids:
-        all_appearances = (
-            (
-                await db.execute(
-                    sel(NPCAppearance)
-                    .where(NPCAppearance.npc_id.in_(npc_ids))
-                    .order_by(NPCAppearance.npc_id, NPCAppearance.created_at)
-                )
+    # Append generated reappearance entries for NPCs that appear in more than
+    # one session. The synthesis itself is `milestone_service.list_reappearances`
+    # (#729) — the campaign timeline lists the same generated milestones and
+    # must not re-derive them.
+    #
+    # `id` is the *session's* id here, not a primary key, which is why
+    # `MilestoneResponse.id` is `UUID | str`. It is kept as it was so this
+    # endpoint's answer does not change; the timeline hands back a synthetic id
+    # instead, because an id that cannot be written back to should not look
+    # like one that can.
+    for reappearance in await milestone_service.list_reappearances(db, campaign_id):
+        results.append(
+            MilestoneResponse(
+                id=str(reappearance.session_id),
+                campaign_id=campaign_id,
+                title=f"{reappearance.npc_name} reappeared",
+                description=None,
+                session_id=reappearance.session_id,
+                created_by=None,
+                created_at=datetime.now(timezone.utc),
+                milestone_date=None,
+                generated=True,
+                source_npc_id=reappearance.npc_id,
             )
-            .scalars()
-            .all()
         )
-        for appearance in all_appearances:
-            appearances_by_npc.setdefault(appearance.npc_id, []).append(appearance)
-
-    for npc in npcs:
-        appearances = appearances_by_npc.get(npc.id, [])
-        for app_ in appearances[
-            1:
-        ]:  # skip first appearance; subsequent are reappearances
-            results.append(
-                MilestoneResponse(
-                    id=str(app_.session_id),
-                    campaign_id=campaign_id,
-                    title=f"{npc.name} reappeared",
-                    description=None,
-                    session_id=app_.session_id,
-                    created_by=None,
-                    created_at=datetime.now(timezone.utc),
-                    milestone_date=None,
-                    generated=True,
-                    source_npc_id=npc.id,
-                )
-            )
 
     return results
 
@@ -2940,6 +2950,81 @@ async def delete_milestone(
             status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found"
         )
     await milestone_service.delete_milestone(db, milestone)
+
+
+# ── The timeline (#729, CAMP-6) ────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/timeline", response_model=list[TimelineEntry])
+async def get_timeline(
+    campaign_id: uuid.UUID,
+    kinds: str | None = Query(
+        default=None, description="Comma-separated: session,milestone,wiki"
+    ),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[TimelineEntry]:
+    """The campaign's sessions, milestones and wiki events as one list (D47).
+
+    Newest first. ``?kinds=`` narrows it, in the same comma-separated shape as
+    ``search-all``'s, and rejects an unknown kind the same way rather than
+    quietly returning everything — a filter that silently does nothing is worse
+    than one that says it cannot.
+
+    Read by every member, which is why the wiki's events are filtered here, by
+    the reader: a ``gm`` event must not reach a player. See
+    ``timeline_service``.
+    """
+    wanted = TIMELINE_KINDS
+    if kinds:
+        asked = {k.strip() for k in kinds.split(",") if k.strip()}
+        unknown = asked - set(TIMELINE_KINDS)
+        if unknown:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"'{sorted(unknown)[0]}' is not a kind of thing on the timeline",
+            )
+        wanted = tuple(k for k in TIMELINE_KINDS if k in asked)
+
+    role = await _member_role(db, campaign_id, current_user.id)
+    return await timeline_service.get_timeline(
+        db,
+        campaign_id,
+        viewer_user_id=current_user.id,
+        is_gm=role == MemberRole.gm,
+        kinds=wanted,
+    )
+
+
+# ── This week (#729, CAMP-1) ───────────────────────────────────────────────────
+
+
+@router.get("/{campaign_id}/this-week", response_model=ThisWeekResponse)
+async def get_this_week(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> ThisWeekResponse:
+    """Everything the campaign's front page draws, in one read (CAMP-1).
+
+    When, who is coming, and what still needs doing — the three questions the
+    page answers, in that order. It had no endpoint of its own and would
+    otherwise be five or six requests; Home was given the same treatment in
+    lane 1, so this is the house pattern.
+
+    Composed entirely out of what a member of this campaign can already read.
+    The GM's parts — the prep sheet, the ideas waiting behind Name it — are in
+    ``gm``, which is null for everybody else.
+    """
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+    role = await _member_role(db, campaign_id, current_user.id)
+    return await this_week_service.get_this_week(
+        db, campaign, is_gm=role == MemberRole.gm
+    )
 
 
 # ── NPC tracker ───────────────────────────────────────────────────────────────

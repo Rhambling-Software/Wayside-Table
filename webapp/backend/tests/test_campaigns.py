@@ -3728,3 +3728,35 @@ async def test_get_analytics(gm_client: AsyncClient, campaign: Campaign):
     data = resp.json()
     assert "total_sessions" in data
     assert "members" in data
+
+
+async def test_analytics_counts_twelve_months_as_well_as_thirty_days(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    """D89 (#728): the drawn sentence reads over twelve months.
+
+    The public share page has counted twelve months since lane 2 and this one
+    had not, so the two pages said different things about the same campaign.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.session import SchedulingMode, Session, SessionStatus
+
+    now = datetime.now(timezone.utc)
+    for ago in (timedelta(days=3), timedelta(days=200), timedelta(days=400)):
+        db.add(
+            Session(
+                campaign_id=campaign.id,
+                title="Played",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                confirmed_time=now - ago,
+                created_by=gm_user.id,
+            )
+        )
+    await db.flush()
+
+    data = (await gm_client.get(f"/api/campaigns/{campaign.id}/analytics")).json()
+
+    assert data["sessions_last_30_days"] == 1
+    assert data["sessions_last_12_months"] == 2

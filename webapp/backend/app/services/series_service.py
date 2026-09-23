@@ -23,7 +23,12 @@ from app.models.campaign import Campaign
 from app.models.session import Session, SessionStatus
 from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.user import User
-from app.schemas.series import SeriesCreate, SeriesEditScope, SeriesUpdate
+from app.schemas.series import (
+    SeriesCreate,
+    SeriesEditScope,
+    SeriesSessionItem,
+    SeriesUpdate,
+)
 
 
 # ── Pure recurrence math ─────────────────────────────────────────────────────
@@ -165,6 +170,64 @@ async def list_series(db: AsyncSession, campaign_id: uuid.UUID) -> list[SessionS
 async def get_series(db: AsyncSession, series_id: uuid.UUID) -> SessionSeries | None:
     """Return a series by primary key, or None."""
     return await db.get(SessionSeries, series_id)
+
+
+async def list_series_sessions(
+    db: AsyncSession, series: SessionSeries
+) -> list[SeriesSessionItem]:
+    """The occurrences this series has produced, newest first (``IS-368``).
+
+    Each one says whether it was *individually rescheduled* — its
+    ``confirmed_time`` no longer matches what the rule computes for its
+    occurrence date. That is the same comparison ``update_series`` makes before
+    it moves anything under ``scope=future_all``, against the same helper, so
+    the list cannot say an occurrence will be moved and then not move it. The
+    one difference is the rule it compares against: ``update_series`` uses the
+    time the rule had *before* the edit, because it is deciding whether the
+    occurrence still matched the old rule; a read has no edit to be before, so
+    it compares against the rule as it stands.
+    """
+    campaign = await db.get(Campaign, series.campaign_id)
+    tz_name = campaign.timezone if campaign else None
+
+    sessions = (
+        (
+            await db.execute(
+                select(Session)
+                .where(Session.series_id == series.id)
+                .order_by(
+                    Session.confirmed_time.desc().nulls_last(),
+                    Session.created_at.desc(),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    items: list[SeriesSessionItem] = []
+    for session in sessions:
+        rescheduled = False
+        if session.series_occurrence_date is not None:
+            expected, _ = compute_occurrence_times(
+                session.series_occurrence_date,
+                series.time_of_day,
+                tz_name,
+                series.default_duration_minutes,
+            )
+            rescheduled = not _same_instant(session.confirmed_time, expected)
+        items.append(
+            SeriesSessionItem(
+                id=session.id,
+                title=session.title,
+                status=session.status.value,
+                confirmed_time=session.confirmed_time,
+                end_time=session.end_time,
+                series_occurrence_date=session.series_occurrence_date,
+                rescheduled=rescheduled,
+            )
+        )
+    return items
 
 
 async def update_series(

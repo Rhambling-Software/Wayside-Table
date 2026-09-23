@@ -1371,6 +1371,7 @@ Returns aggregated analytics for a campaign. Accessible to all campaign members.
   "cancelled_sessions": 1,
   "average_gap_days": 14.5,
   "sessions_last_30_days": 2,
+  "sessions_last_12_months": 21,
   "members": [
     {
       "user_id": "uuid",
@@ -1388,6 +1389,86 @@ Returns aggregated analytics for a campaign. Accessible to all campaign members.
 ```
 
 `attendance_rate` and `vote_participation_rate` are `null` when there are no eligible sessions yet. Only sessions created after a member joined are counted as eligible.
+
+`sessions_last_12_months` is the same count over a 365-day window (D89, #728).
+Both figures are here rather than one replacing the other: the drawn sentence
+reads over twelve months, and the 30-day figure is what today's page shows.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/this-week`
+
+Everything the campaign's front page draws, in one read (#729, CAMP-1): when,
+who is coming, and what still needs doing. Requires campaign membership.
+
+Replaces five or six requests — the next session, its RSVP roster, the at-risk
+evaluation, the open vote's options, and the last session played — none of
+which the page could draw without.
+
+**Response `200`:**
+```json
+{
+  "session": {
+    "id": "uuid",
+    "title": "string | null",
+    "status": "proposed | confirmed | in_progress",
+    "scheduling_mode": "vote | direct | tentative",
+    "confirmed_time": "datetime | null",
+    "end_time": "datetime | null",
+    "timezone": "string | null",
+    "live": "boolean",
+    "vote": { "options": "integer", "closes_at": "datetime | null" }
+  },
+  "roster": [
+    {
+      "user_id": "uuid",
+      "display_name": "string",
+      "pronouns": "string | null",
+      "role": "gm | player",
+      "character_name": "string | null",
+      "character_pronouns": "string | null",
+      "status": "yes | maybe | no | null",
+      "responded_at": "datetime | null"
+    }
+  ],
+  "at_risk": { "likely_attendance": 3, "quorum_min_players": 4 },
+  "last_time": {
+    "session_id": "uuid",
+    "title": "string | null",
+    "recap_line": "string | null"
+  },
+  "gm": {
+    "title_suggestions": 3,
+    "prep": {
+      "has_beat_notes": "boolean",
+      "generation_results": "integer",
+      "shelf_cards": "integer"
+    },
+    "has_any_session": "boolean"
+  }
+}
+```
+
+- `session` is chosen exactly as Home chooses it: being played now, then the
+  next confirmed one, then an open vote. `null` when the campaign has none of
+  the three — a new campaign, or an archived one, whose sessions are
+  deliberately not looked at (#479).
+- `session.timezone` is the **campaign's** zone, for the line that reconciles a
+  reader whose day differs from the table's (D17). The time itself is an
+  instant; the reader's own zone is the client's.
+- `roster` is every member, answered or not: `status: null` is "has not
+  answered", which is not "no". With no session, every `status` is `null`.
+- `at_risk` is present only when the session actually is — the same evaluation
+  the at-risk Discord warning is sent on. `null` when the campaign has set no
+  quorum, which is the default.
+- `gm` is `null` for a player. Nothing in it is available anywhere else on this
+  response.
+- The campaign's own name, system and description are
+  [`GET /api/campaigns/{campaign_id}`](#get-apicampaignscampaign_id); the full
+  "Previously on" recap is `GET /api/sessions/{session_id}/shelf/cold-open`;
+  whether the bot is recording is
+  [`GET /api/campaigns/{campaign_id}/live`](#get-apicampaignscampaign_idlive).
+  None of the three is repeated here.
 
 ---
 
@@ -2388,6 +2469,37 @@ Lists all series for a campaign. Requires campaign membership.
 
 ---
 
+### `GET /api/series/{series_id}/sessions`
+
+The sessions a series has produced, newest first (`IS-368`, #729). Requires
+**membership** of the series' campaign, not the GM role: a player already sees
+these sessions one by one on the Sessions list.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "title": "string | null",
+    "status": "proposed | confirmed | in_progress | completed | cancelled",
+    "confirmed_time": "datetime | null",
+    "end_time": "datetime | null",
+    "series_occurrence_date": "2026-09-22",
+    "rescheduled": "boolean"
+  }
+]
+```
+
+`rescheduled` means this occurrence's time no longer matches the one the rule
+computes for its date — somebody moved it by hand, and a `PATCH` with
+`scope=future_all` will deliberately leave it alone. It is the one thing a GM
+editing the rule cannot work out from `status` and `confirmed_time`.
+
+**Errors:** `404` if the series does not exist; `403` if the caller is not a
+member of its campaign.
+
+---
+
 ### `PATCH /api/series/{series_id}`
 
 Updates a series definition. Requires GM role of the series' campaign.
@@ -3033,9 +3145,15 @@ Creates a new milestone. Requires GM role.
   "title": "string (required)",
   "description": "string | null",
   "session_id": "uuid | null",
-  "milestone_date": "datetime | null"
+  "milestone_date": "datetime | null",
+  "icon": "xp | good | map | quests | people | places | loot | lore | null"
 }
 ```
+
+`icon` is the mark the milestone is drawn with on the
+[timeline](#get-apicampaignscampaign_idtimeline) and must be one of those
+eight; anything else is a `422`. A row written before that rule existed keeps
+its value and reads back on the timeline as no mark at all.
 
 **Response `201`:** `MilestoneResponse`.
 
@@ -3056,6 +3174,64 @@ Updates a milestone. Requires GM role. Only provided fields are changed.
 Deletes a milestone. Requires GM role.
 
 **Response `204 No Content`**
+
+---
+
+## The campaign timeline
+
+### `GET /api/campaigns/{campaign_id}/timeline`
+
+The campaign's sessions, milestones and wiki timeline events merged into one
+list, newest first (#729, D47, `IS-094`/`IS-358`/`IS-359`). Requires campaign
+membership.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `kinds` | string | all three | Comma-separated: `session`, `milestone`, `wiki`. |
+
+**Response `200`:**
+```json
+[
+  {
+    "kind": "session | milestone | wiki",
+    "id": "string",
+    "title": "string | null",
+    "line": "string | null",
+    "session_id": "uuid | null",
+    "session_number": "integer | null",
+    "at": "datetime",
+    "mark": "xp | good | map | quests | people | places | loot | lore | null",
+    "editable": "boolean",
+    "source": {
+      "entry_id": "uuid",
+      "entry_title": "string",
+      "chapter": "People | Places | Groups | Things | Events | Lore"
+    }
+  }
+]
+```
+
+- `400` for an unknown value in `kinds`, as with
+  [`search-all`](#get-apicampaignscampaign_idsearch-all).
+- `at` is the thing's own date if it has one, else the time of the session it
+  belongs to, else when it was created — so a milestone recorded against a
+  session with no date of its own sits against that session.
+- `id` is a string because only two of the three kinds have a primary key. A
+  wiki event is `"{entry_id}:{event_id}"`; a *generated* milestone — an NPC's
+  repeat appearance, which has no row at all — is `"npc:{npc_id}:{session_id}"`.
+  Neither can be written back to, and neither is offered as if it could.
+- `editable` is whether **this reader** can edit **this line here**: true only
+  for a GM, and only for a stored milestone. Sessions and wiki events are
+  edited on their own pages.
+- `session_number` is always `null`. Quest Board has no per-campaign session
+  numbering (#760).
+- `source` is present only for `wiki`.
+- A wiki event whose `visibility` is `gm` is never returned to a player, and
+  one whose visibility is `player_private` only to a GM or the entry's primary
+  owner — the same rule the wiki itself applies.
+- Sessions appear once they have been played (`completed` or `in_progress`).
 
 ---
 

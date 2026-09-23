@@ -447,6 +447,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a live WCAG contrast table for the look on screen. It sits under a new
   `/prototype` area so the round-two mockups and their form keep collecting
   answers.
+- **[webapp] What the campaign's reading surfaces need** (#729, lane 3; CAMP-1,
+  CAMP-4, CAMP-6, CAMP-7). Four server reads the redesign's pages had no way to
+  make. `GET /api/campaigns/{id}/timeline` merges sessions, milestones and the
+  wiki's own timeline events into one list, newest first and filterable by kind
+  (D47, `IS-094`/`IS-358`/`IS-359`) — the three have existed separately for a
+  long time and had never been put on one line. A wiki event marked `gm` is
+  never handed to a player, and an NPC's generated reappearance is carried
+  without an id anyone could try to write to. `GET
+  /api/campaigns/{id}/this-week` answers the campaign's front page in one
+  request instead of five — when, who is coming, and what still needs doing
+  (CAMP-1), with the GM's parts in a `gm` block that is absent for everybody
+  else. `GET /api/series/{series_id}/sessions` says which sessions a recurring
+  series actually made, and which of them were moved by hand (`IS-368`); the
+  router had only ever returned the rule. And the campaign's own analytics page
+  now counts over twelve months as well as thirty days (D89), which the shared
+  page has said since #728. A milestone's mark is also now checked against the
+  eight the timeline can draw, on write.
 
 **Changed**
 

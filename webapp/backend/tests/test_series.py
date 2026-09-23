@@ -5,6 +5,7 @@ cancel/detach, series edit scopes, DST-stable time conversion, and the count /
 until_date end conditions.
 """
 
+import uuid
 from contextlib import asynccontextmanager
 from datetime import date, datetime, time, timedelta, timezone
 from unittest.mock import patch
@@ -492,3 +493,93 @@ async def test_list_series_endpoint(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/series")
     assert resp.status_code == 200
     assert len(resp.json()) == 1
+
+
+# ── A series' sessions (IS-368, #729) ────────────────────────────────────────
+
+
+async def test_a_series_lists_the_sessions_it_made_newest_first(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    today = datetime.now(timezone.utc).date()
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=today, weekday=today.weekday()
+    )
+    older = await _make_future_occurrence(
+        db, campaign, gm_user, series, today + timedelta(days=7), time(19, 0), 180
+    )
+    newer = await _make_future_occurrence(
+        db, campaign, gm_user, series, today + timedelta(days=14), time(19, 0), 180
+    )
+
+    resp = await gm_client.get(f"/api/series/{series.id}/sessions")
+
+    assert resp.status_code == 200
+    assert [row["id"] for row in resp.json()] == [str(newer.id), str(older.id)]
+
+
+async def test_it_says_which_occurrences_were_moved_by_hand(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    """The one fact a GM editing the rule cannot work out from the row.
+
+    ``scope=future_all`` deliberately leaves a rescheduled occurrence alone, so
+    the list has to say which those are.
+    """
+    today = datetime.now(timezone.utc).date()
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=today, weekday=today.weekday()
+    )
+    untouched = await _make_future_occurrence(
+        db, campaign, gm_user, series, today + timedelta(days=7), time(19, 0), 180
+    )
+    moved = await _make_future_occurrence(
+        db, campaign, gm_user, series, today + timedelta(days=14), time(19, 0), 180
+    )
+    moved.confirmed_time = moved.confirmed_time + timedelta(hours=2)
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/series/{series.id}/sessions")
+    rows = {row["id"]: row for row in resp.json()}
+
+    assert rows[str(untouched.id)]["rescheduled"] is False
+    assert rows[str(moved.id)]["rescheduled"] is True
+    assert rows[str(untouched.id)]["series_occurrence_date"] == str(
+        today + timedelta(days=7)
+    )
+
+
+async def test_a_player_may_read_a_series_sessions(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """They see these sessions on the Sessions list either way."""
+    series = await _make_weekly_series(
+        db, campaign_with_player, gm_user, start_date=date(2026, 8, 1), weekday=2
+    )
+
+    resp = await player_client.get(f"/api/series/{series.id}/sessions")
+
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_a_non_member_may_not_read_a_series_sessions(
+    player_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    series = await _make_weekly_series(
+        db, campaign, gm_user, start_date=date(2026, 8, 1), weekday=2
+    )
+
+    resp = await player_client.get(f"/api/series/{series.id}/sessions")
+
+    assert resp.status_code == 403
+
+
+async def test_a_series_that_does_not_exist_is_a_404(gm_client: AsyncClient):
+    resp = await gm_client.get(f"/api/series/{uuid.uuid4()}/sessions")
+
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Series not found"}

@@ -27,6 +27,13 @@ the endpoint that actually restores.
 **Archiving means quiet, not gone** (#479). An archived campaign is in
 ``archived``, never in ``campaigns``, and no session of it is looked at: a group
 that has stopped playing should stop being counted down to.
+
+``this_week_candidates``, ``pick_this_week`` and ``last_played_by_campaign``
+are public because the campaign's own This week page asks the same two
+questions (#729, lane 3) and must not answer them differently: "which session
+is this week's" is a priority between three candidates, not a query, and a card
+on Home that says a campaign is voting while the campaign's own page says it is
+confirmed is worse than either answer.
 """
 
 import uuid
@@ -119,13 +126,13 @@ async def _member_counts(
     return {row.campaign_id: int(row.n) for row in rows}
 
 
-async def _this_week_candidates(
+async def this_week_candidates(
     db: AsyncSession, campaign_ids: list[uuid.UUID], now: datetime
 ) -> dict[uuid.UUID, list[Session]]:
     """The three shapes a card's "This week" can take, in one query.
 
     A session being played, a confirmed session still ahead of us, or a vote
-    that is open. Which of them wins is decided in :func:`_pick_this_week`.
+    that is open. Which of them wins is decided in :func:`pick_this_week`.
     """
     if not campaign_ids:
         return {}
@@ -148,7 +155,7 @@ async def _this_week_candidates(
     return by_campaign
 
 
-def _pick_this_week(sessions: list[Session]) -> Session | None:
+def pick_this_week(sessions: list[Session]) -> Session | None:
     """Being played now, then the next confirmed, then an open vote.
 
     The order is the drawing's: a table that is sitting down right now is the
@@ -184,7 +191,7 @@ async def _vote_options(
     return {row.session_id: int(row.n) for row in rows}
 
 
-async def _last_played(
+async def last_played_by_campaign(
     db: AsyncSession, campaign_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, Session]:
     """The most recent completed session in each campaign, with its summary.
@@ -278,8 +285,8 @@ async def get_home(db: AsyncSession, user_id: uuid.UUID) -> HomeResponse:
     counts = await _member_counts(db, all_ids)
 
     now = datetime.now(timezone.utc)
-    candidates = await _this_week_candidates(db, live_ids, now)
-    this_week = {cid: _pick_this_week(rows) for cid, rows in candidates.items()}
+    candidates = await this_week_candidates(db, live_ids, now)
+    this_week = {cid: pick_this_week(rows) for cid, rows in candidates.items()}
     options = await _vote_options(
         db,
         [
@@ -288,7 +295,7 @@ async def get_home(db: AsyncSession, user_id: uuid.UUID) -> HomeResponse:
             if s is not None and s.status == SessionStatus.proposed
         ],
     )
-    last_played = await _last_played(db, live_ids)
+    last_played = await last_played_by_campaign(db, live_ids)
 
     campaigns: list[HomeCampaign] = []
     archived: list[HomeArchived] = []

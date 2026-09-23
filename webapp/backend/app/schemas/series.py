@@ -65,6 +65,35 @@ class SeriesUpdate(BaseModel):
         return self
 
 
+class SeriesSessionItem(BaseModel):
+    """One occurrence a series has produced (``IS-368``, #729).
+
+    The router has always returned the *rule* and never its occurrences, so
+    CAMP-4 — "managed from the Sessions list and from any session in it" — had
+    no way to ask which sessions a series actually made.
+
+    ``rescheduled`` is the fact a GM editing the rule needs and cannot work out
+    from anything else here: this occurrence's time no longer matches the one
+    the rule computes for its date, so somebody moved it by hand, and
+    ``scope=future_all`` will deliberately leave it alone. Everything else that
+    puts an occurrence out of the rule's reach — it is in the past, it was
+    cancelled, it has been played — is readable from ``status`` and
+    ``confirmed_time``.
+    """
+
+    id: uuid.UUID
+    title: str | None
+    status: str
+    confirmed_time: datetime | None
+    end_time: datetime | None
+    # The occurrence's calendar date in the campaign's zone — the series' own
+    # idea of which occurrence this is. Null only for a row written before the
+    # column existed, in which case ``rescheduled`` cannot be judged and is
+    # reported false.
+    series_occurrence_date: date | None
+    rescheduled: bool = False
+
+
 class SeriesResponse(BaseModel):
     id: uuid.UUID
     campaign_id: uuid.UUID
