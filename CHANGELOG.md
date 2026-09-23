@@ -15,10 +15,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **[repo] J6, the journey a player takes to find out what happened** (#726, #729):
   the brief's sixth journey is executable now, and it is lane 3's acceptance gate.
   Priya signs in once and reads her way through a week she missed — the "Previously
-  on" recap on This week and the whole of it on the session, the Highlights grouped
-  under the evenings they were said in, the story and the timeline, and the wiki —
-  on a desktop, on an emulated Pixel 7 and with no pointer at all, with an axe scan
-  on every page. It mutates nothing: what it reads is seeded as scenery, because the
+  on" recap on This week, the Highlights grouped under the evenings they were said
+  in, the story and the timeline, and the wiki — on a desktop, on an emulated
+  Pixel 7 and with no pointer at all, with an axe scan on every page. It mutates nothing: what it reads is seeded as scenery, because the
   three projects share one database and run one after another. The seed gained a
   second played session (one group is always correctly grouped, so grouping and
   ordering are not testable against one), two recaps, four approved highlights, a

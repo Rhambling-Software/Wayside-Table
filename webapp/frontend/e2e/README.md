@@ -384,6 +384,17 @@ Rules, all of which have a reason:
   technology reads out.
 - **`axe()` on every page the journey reaches.** That is the rule from #726 and
   the reason the scan is a gate rather than an audit somebody does once.
+- **Wait for the slowest thing on the page before you scan it**, and pick that
+  thing deliberately — the last request the page makes, not the first. A page
+  that loads in two waves will happily pass a scan of its first one. This cost
+  J6 a red CI run (#726): the session page fails `color-contrast` on thirteen
+  nodes, every one of them in a second wave (the roster's chips, the
+  post-session checklist), and the two assertions before its `axe()` were
+  satisfied by the first wave alone. The chips then landed *inside axe's own
+  injection window*, so whether the scan saw them was decided by how fast the
+  machine was: twelve green runs locally, red on the runner. A scan whose
+  target is a race certifies nothing, and it fails in the place least likely
+  to be believed.
 - **Create what you mutate**, under a unique name (`` `Session ${Date.now()}` ``
   or similar). See the seed section above.
 - **Three projects, one spec.** Do not write a phone variant; write the journey

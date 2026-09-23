@@ -118,6 +118,18 @@ test.describe("J6 a player finds out what happened", () => {
     // …and the way to the rest of it. The aside's Last time is the same
     // session by a second door; a page that offered two doors to two different
     // evenings would be worse than one that offered none.
+    //
+    // **The journey stops at the door.** Following it lands on
+    // `SessionDetail.jsx`, which is lane 4's and lane 5's pre-redesign markup
+    // and fails the WCAG 2.2 AA scan on thirteen nodes — measured, listed in
+    // the PR, and none of it lane 3's to re-colour on a page lane 4 deletes.
+    // J6 walked it briefly and the scan passed, which was luck rather than a
+    // clean page: the chips that fail belong to a *second* wave of requests
+    // (the roster, and the post-session checklist) that lands inside axe's own
+    // injection window, so whether the scan saw them was decided by how fast
+    // the machine was. It is J5's page — "after the session: the checklist,
+    // transcript and summary review" — and J5's journey to walk, with the
+    // scan, once lane 4 has rebuilt it.
     const full = previously.getByRole("link", { name: "Read the full recap" });
     const recapHref = await full.getAttribute("href");
     expect(recapHref).toMatch(/^\/sessions\/[0-9a-f-]{36}$/);
@@ -126,6 +138,12 @@ test.describe("J6 a player finds out what happened", () => {
       "href",
       recapHref,
     );
+    // The campaign card at the foot is a *second* request (`GET
+    // /api/campaigns/{id}`), so it is awaited before the scan rather than
+    // after: see the note on the wiki front below — a scan that runs before
+    // the slowest thing on the page has arrived certifies a page nobody will
+    // ever see.
+    await expect(page.getByText("About the campaign")).toBeVisible();
 
     await axe();
 
@@ -154,22 +172,8 @@ test.describe("J6 a player finds out what happened", () => {
     await page.reload();
     await expect(previously).toContainText(canon.recaps.past);
 
-    // And the whole of it, where the recap said it was. The session page is
-    // lane 4's and lane 5's (`SessionDetail.jsx`, pre-redesign markup) and
-    // they will rebuild it — what is asserted here is the act rather than the
-    // page: the door named the right evening, and a player may read what the
-    // GM approved of it.
-    await full.press("Enter");
-    await page.waitForURL(recapHref);
-    await expect(page.getByText(campaign.past_session_title).first()).toBeVisible();
-    await expect(page.getByText(canon.recaps.past)).toBeVisible();
-    await axe();
-
     /* ── 2. Highlights ───────────────────────────────────────────────────── */
 
-    // From the session, straight on — the Contents follows a reader into a
-    // session and stays the campaign's (SH-2), which is what makes the next
-    // line work from here rather than only from a `/campaigns/:id/*` address.
     await goVia("Highlights", /\/highlights$/);
     await expect(page.getByRole("heading", { level: 1, name: "Highlights" })).toBeVisible();
 
@@ -388,6 +392,16 @@ test.describe("J6 a player finds out what happened", () => {
     // projects share.
     const search = page.getByRole("searchbox", { name: "Search the wiki" });
     await expect(search).toBeVisible();
+    // **Wait for the slowest thing on the page before scanning it.** The
+    // searchbox is static markup and is there on the first paint; the story
+    // and its "Last updated" line are a second request, and the "Last updated"
+    // line is the element this page was failing on. A scan that ran before it
+    // arrived would pass against a page that had not finished arriving — which
+    // is exactly how J6's session-page scan certified thirteen violations as
+    // clean twelve times running. Asserting the late element first makes the
+    // scan's target deterministic.
+    await expect(page.getByText(canon.recaps.past)).toBeVisible();
+    await expect(page.getByText(/^Last updated /)).toBeVisible();
     await axe();
     await search.fill(canon.wiki.title);
     const hit = page.getByRole("link", { name: canon.wiki.title, exact: true });

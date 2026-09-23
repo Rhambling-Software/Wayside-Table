@@ -334,9 +334,7 @@ def seed_campaign(dana: httpx.Client, priya_user_id: str) -> dict:
     return campaign
 
 
-def seed_sessions(
-    dana: httpx.Client, campaign_id: str
-) -> tuple[dict[str, dict], bool]:
+def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict], bool]:
     """Sessions 12 and 13 played, Session 14 a week out, confirmed.
 
     All three are created in ``direct`` mode — one proposed time, confirmed on
@@ -484,7 +482,9 @@ def seed_canon(dana: httpx.Client, campaign_id: str, sessions: dict[str, dict]) 
     milestone = canon["milestone"]
     titles = {
         item.get("title")
-        for item in expect(dana.get(f"{APP}/api/campaigns/{campaign_id}/milestones"), 200)
+        for item in expect(
+            dana.get(f"{APP}/api/campaigns/{campaign_id}/milestones"), 200
+        )
     }
     if milestone["title"] not in titles:
         expect(
@@ -544,7 +544,10 @@ def seed_canon(dana: httpx.Client, campaign_id: str, sessions: dict[str, dict]) 
 
 
 def wait_for_storyline(
-    dana: httpx.Client, campaign_id: str, titles: list[str], timeout_seconds: float = 90.0
+    dana: httpx.Client,
+    campaign_id: str,
+    titles: list[str],
+    timeout_seconds: float = 90.0,
 ) -> None:
     """Block until the worker has written a chapter for every played session.
 
