@@ -99,7 +99,6 @@ import {
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
 import { fetchPublicPolicies } from "../api/policies.js";
-import { fetchInstanceSettings } from "../api/users.js";
 
 const SECTION = settingsSection("recording");
 const LEAD =
@@ -900,6 +899,28 @@ function AiPanel({ campaignId, loaded, wasOff }) {
   );
 }
 
+/** Does either side have anything a GM actually set — an address, a model, or
+ *  a key — rather than the row simply existing? (#777) */
+function hasStoredOverrides(s) {
+  const side = (prefix) =>
+    Boolean(s[`${prefix}_endpoint_url`] || s[`${prefix}_model`] || s[`${prefix}_api_key_set`]);
+  return side("llm") || side("asr");
+}
+
+/** One line of the "what is kept" list — the address and model, and only the
+ *  fact that a key is stored, never its value. Omits itself when this side has
+ *  nothing set. */
+function StoredSide({ label, endpoint, model, keySet }) {
+  if (!endpoint && !model && !keySet) return null;
+  return (
+    <li>
+      <b>{label}:</b> {endpoint || "no address stored"}
+      {model ? ` · ${model}` : ""}
+      {keySet ? " · a key is stored" : ""}
+    </li>
+  );
+}
+
 /**
  * The models section, in each of the states an instance can put it in.
  *
@@ -908,18 +929,46 @@ function AiPanel({ campaignId, loaded, wasOff }) {
  * configured their own Whisper sees an empty space and reasonably concludes
  * their configuration went with it. It did not, and this says so.
  *
- * It says it **without naming values**, and that is not a stylistic choice:
- * `GET /api/campaigns/{id}/ai-settings` is itself 403'd by the same switch, so
- * while it is off nothing can read this campaign's stored endpoints — or even
- * whether it has any. `IS-314`'s first two states ("never set up here" and
- * "configured, then switched off") are therefore one state here, worded to be
- * true of both. The alternative was to claim from a cache what a GM's stored
- * key is, which is a worse failure than a sentence that covers two cases.
+ * **#777, IS-314.** `GET /api/campaigns/{id}/ai-settings` now answers even
+ * while the switch is off — a GM may read their own campaign's settings
+ * regardless, only writes stay refused — and the response carries
+ * `overrides_allowed` alongside the fields themselves. That is what tells
+ * "never set up here" apart from "set up, then switched off", so the
+ * two cases that used to share one worded-for-both panel now draw apart: the
+ * first gets no panel at all, and the second names what is kept — the address
+ * and the model of each side, and only whether a key is stored, never its
+ * value.
  */
-function Models({ allowed, ai }) {
-  if (allowed === null) return <Busy>Loading AI settings…</Busy>;
+function Models({ campaignId, ai, wasOff }) {
+  if (ai.status !== "done" && !ai.failed) return <Busy>Loading AI settings…</Busy>;
 
-  if (allowed === false) {
+  if (ai.failed) {
+    // A network error leaves no way to tell "never set up" from "set up, then
+    // switched off" — there is no answer to read either state from — so this
+    // keeps the old merged wording rather than guessing which applies.
+    return (
+      <Panel className="aipanel aipanel--off">
+        <div className="spread">
+          <h3>
+            <Icon name="lock" /> Your own AI providers
+          </h3>
+          <Button size="sm" onClick={ai.retry}>
+            Try again
+          </Button>
+        </div>
+        <p className="muted qb-set__say">
+          This campaign’s AI settings could not be read just now. <b>Anything set here is kept</b>{" "}
+          — the address, the model and the key are untouched — and this campaign goes on using
+          whatever is configured. Nothing has been lost.
+        </p>
+      </Panel>
+    );
+  }
+
+  const settings = ai.result;
+
+  if (!settings.overrides_allowed) {
+    if (!hasStoredOverrides(settings)) return null;
     return (
       <Panel className="aipanel aipanel--off">
         <div className="spread">
@@ -932,31 +981,28 @@ function Models({ allowed, ai }) {
         </div>
         <p className="muted qb-set__say">
           An administrator has turned per-campaign AI providers off, so this campaign is using the
-          instance’s models. <b>Anything set here is kept</b> — the address, the model and the key
-          are untouched, and they apply again the moment that switch goes back on. Nothing has been
-          lost.
+          instance’s models. <b>What you set is kept</b>, untouched, and applies again the moment
+          that switch goes back on:
         </p>
+        <ul className="qb-set__kept">
+          <StoredSide
+            label="Summariser"
+            endpoint={settings.llm_endpoint_url}
+            model={settings.llm_model}
+            keySet={settings.llm_api_key_set}
+          />
+          <StoredSide
+            label="Transcriber"
+            endpoint={settings.asr_endpoint_url}
+            model={settings.asr_model}
+            keySet={settings.asr_api_key_set}
+          />
+        </ul>
       </Panel>
     );
   }
 
-  if (ai.failed) {
-    return (
-      <Banner
-        kind="warn"
-        title="The AI settings would not load"
-        actions={
-          <Button size="sm" onClick={ai.retry}>
-            Try again
-          </Button>
-        }
-      >
-        Nothing has been changed, and this campaign goes on using whatever is configured.
-      </Banner>
-    );
-  }
-  if (ai.status !== "done") return <Busy>Loading AI settings…</Busy>;
-  return null;
+  return <AiPanel key={campaignId} campaignId={campaignId} loaded={settings} wasOff={wasOff} />;
 }
 
 /* ── The page's own form: after a session, and how long it is kept ────────── */
@@ -1244,27 +1290,26 @@ export default function CampaignSettingsRecording() {
   const { id: campaignId } = useParams();
   const access = useSettingsAccess(campaignId);
 
-  // The instance switch is read from its own endpoint, never inferred from a
-  // 403 on the settings route: a 403 is an answer to a request, a feature
-  // switch is UI state, and conflating them makes "an admin turned it off" and
-  // "you are not the GM" look identical.
-  const instance = useAsync(fetchInstanceSettings, { immediate: true });
-  const allowed =
-    instance.status === "done" ? Boolean(instance.result?.allow_campaign_ai_overrides) : instance.failed ? false : null;
-
+  // The GET answers regardless of the instance switch (#777): a GM may read
+  // their own campaign's AI settings while per-campaign AI is off, and
+  // `overrides_allowed` on the response carries the switch's state — read
+  // together with the settings themselves rather than fetched a second time
+  // or inferred from a 403.
   const ai = useAsync(() => fetchCampaignAiSettings(campaignId));
   const { run: runAi } = ai;
   useEffect(() => {
-    if (allowed === true) runAi();
-  }, [allowed, runAi, campaignId]);
+    runAi();
+  }, [runAi, campaignId]);
 
   // IS-314: remember only that this browser saw the switch off, so the panel
   // can say "on again" once when it comes back. Nothing about the campaign's
   // own values is kept.
   const [wasOff] = useState(() => readMark(campaignId));
   useEffect(() => {
-    if (allowed === false) writeMark(campaignId, true);
-  }, [allowed, campaignId]);
+    if (ai.status === "done" && ai.result && !ai.result.overrides_allowed) {
+      writeMark(campaignId, true);
+    }
+  }, [ai.status, ai.result, campaignId]);
 
   return (
     <SettingsSection campaignId={campaignId} section={SECTION} lead={LEAD} access={access}>
@@ -1276,13 +1321,7 @@ export default function CampaignSettingsRecording() {
       />
       <SectionBoundary name="The models that do the work">
         <Section title={<><Icon name="settings" /> The models that do the work</>}>
-          <Models allowed={allowed} ai={ai} />
-          {allowed === true && ai.status === "done" && ai.result && (
-            /* Keyed on the campaign, so what came back from the server is the
-               panel's starting point once and only once — every later answer
-               is one the panel itself asked for, and it keeps those. */
-            <AiPanel key={campaignId} campaignId={campaignId} loaded={ai.result} wasOff={wasOff} />
-          )}
+          <Models campaignId={campaignId} ai={ai} wasOff={wasOff} />
         </Section>
       </SectionBoundary>
     </SettingsSection>

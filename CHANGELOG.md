@@ -724,6 +724,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   effect is that the warning fires on tables it used to miss, and stops nagging
   about ones where everybody has since said they are coming.
 
+- **[webapp] A GM may now read their own campaign's AI settings while
+  per-campaign AI is switched off instance-wide** (#777). Writes are still
+  refused. `GET /api/campaigns/{id}/ai-settings` used to be gated by the same
+  switch as the write endpoints, so a GM whose group had configured its own
+  summariser or transcriber before an admin turned the feature off could no
+  longer see what was stored — the Recording, retention & AI settings page
+  now tells "never set up here" apart from "set up, then switched off" and
+  names what is kept (the address and model of each side, never a key's
+  value) instead of showing one panel worded to cover both (`IS-314`).
+
 **Fixed**
 - **[frontend] The wiki front page's "Last updated" line is readable** (#726):
   it was #99a1af on white at 12px — 2.6:1, where WCAG 2.2 AA asks for 4.5:1 —
