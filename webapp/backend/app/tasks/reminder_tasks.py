@@ -1,5 +1,6 @@
 """Celery reminder tasks for Quest Board sessions."""
 
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import hashlib
 import html
@@ -4279,17 +4280,6 @@ def _delete_session_audio_dir(session, logger) -> bool:
     return True
 
 
-def _subtract_months(dt: datetime, months: int) -> datetime:
-    """Return ``dt`` shifted back ``months`` calendar months (clamped day)."""
-    import calendar
-
-    month_index = dt.month - 1 - months
-    year = dt.year + month_index // 12
-    month = month_index % 12 + 1
-    day = min(dt.day, calendar.monthrange(year, month)[1])
-    return dt.replace(year=year, month=month, day=day)
-
-
 # How much notice a GM gets before a recording is permanently removed (#402).
 # Long enough to survive a weekend and most of a working week, because the
 # scenario this exists for is a GM who is away — a warning that lands after
@@ -4620,10 +4610,11 @@ def enforce_retention() -> None:
 
 async def _enforce_retention_async() -> None:
     import logging
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
 
     from sqlalchemy import delete, select
 
+    from app import retention as retention_rules
     from app.database import task_session
     from app.models.campaign import Campaign
     from app.models.lore_extract_cache import LoreExtractCache
@@ -4631,14 +4622,14 @@ async def _enforce_retention_async() -> None:
     from app.models.transcript_segment import TranscriptSegment
     from app.services import audit_service
     from app.services.settings_service import (
-        AUDIO_RETENTION_RETAIN_INDEFINITELY,
-        TRANSCRIPT_RETENTION_RETAIN_MONTHS,
         get_audio_trash_retention_days,
         get_effective_retention,
     )
 
     logger = logging.getLogger(__name__)
-    now = datetime.now(timezone.utc)
+    # Read through the module, not imported by name, so a test can pin the
+    # clock the preview reads for the sweep as well (#778).
+    now = retention_rules.retention_now()
 
     audio_dirs = 0
     audio_trashed = 0
@@ -4694,107 +4685,59 @@ async def _enforce_retention_async() -> None:
             if _delete_session_audio_dir(session, logger):
                 audio_dirs += 1
 
-        # ── 2. Audio: policy-driven deletion, anchored on processing-complete ─
-        # Any session that still has audio on disk. retain_days deletes N days
-        # after processing REGARDLESS of approval state (fixes never-approved
-        # hoarding). trash_after_processing reaches here only for failed runs —
-        # successful ones are trashed in pass 1's care — swept after the same
-        # window as a debug grace. retain_indefinitely never deletes.
-        on_disk = (
-            (
-                await db.execute(
-                    select(Session).where(Session.audio_file_path.isnot(None))
-                )
-            )
-            .scalars()
-            .all()
+        # ── 2 and 3: what the policy windows catch (#778) ─────────────────────
+        # Decided by `retention.select_retention_catch` and nothing else, the
+        # same function the campaign's retention preview calls with the policy
+        # a GM has typed — so the sentence a GM confirms before shortening a
+        # window is this pass's own selection, not a second copy of it.
+        #
+        # Selected after pass 1 has run, as it always was: pass 1 only ever
+        # clears audio that is already in the trash, which pass 2 skips
+        # anyway. Pass 2's changes (status, trashed_at) are not read by pass
+        # 3's test, so selecting both sides at once decides exactly what the
+        # two loops used to decide one after the other.
+        #
+        # A session in a trashed campaign is skipped on both sides (#405): a
+        # campaign in the bin must come back whole if it is restored, and a
+        # NULLed transcript is not recoverable by restoring the campaign.
+        catch = await retention_rules.select_retention_catch(
+            db,
+            now=now,
+            policy_for=effective_for,
+            skip_campaign_ids=trashed_campaign_ids,
         )
-        for session in on_disk:
-            if not session.audio_file_path:  # already handled in pass 1
-                continue
 
-            # Belongs to a campaign in the trash (#405) — leave it alone until
-            # the campaign is either restored or purged whole.
-            if session.campaign_id in trashed_campaign_ids:
-                continue
-
-            # Trashed audio belongs to pass 1 and its grace, not to the policy
-            # window (#427). Without this, the two passes race and the shorter
-            # one wins: a recording trashed today, whose retention window has
-            # already elapsed, would be deleted on the very next Beat tick —
-            # its 7-day grace never observed. That was already true for a GM
-            # who trashed an older session by hand, and would have quietly
-            # undone trash-on-success entirely, since those sessions are
-            # trashed at the exact moment their transcript is written.
-            if session.audio_processing_status == AudioProcessingStatus.trashed:
-                continue
-
+        # ── 2. Audio: policy-driven, anchored on processing-complete ──────────
+        # retain_days bins N days after processing REGARDLESS of approval state
+        # (fixes never-approved hoarding). trash_after_processing reaches here
+        # only for audio its success path did not trash — failed runs, or
+        # sessions processed under another mode — after the same window, as a
+        # debug grace. retain_indefinitely never bins. Trashed audio is pass
+        # 1's (#427); see `retention.audio_window_catches` for why.
+        for session in catch.audio:
             policy = await effective_for(session.campaign_id)
-            mode = policy["audio_mode"]
-            if mode == AUDIO_RETENTION_RETAIN_INDEFINITELY:
-                continue
-            window_days = policy["audio_days"]
-            cutoff = now - timedelta(days=window_days)
-
-            # Anchor on processing-complete for processed sessions; fall back to
-            # the last-update time for failed-processing leftovers (which never
-            # set transcript_updated_at). Sessions that are neither processed
-            # nor failed (e.g. still uploading) are left alone.
-            if session.transcript_updated_at is not None:
-                anchor = session.transcript_updated_at
-            elif (
-                session.audio_processing_status == AudioProcessingStatus.failed
-                and session.updated_at is not None
-            ):
-                anchor = session.updated_at
-            else:
-                continue
-
-            if anchor < cutoff:
-                # Trash, do not delete (#427). Every mode reaches deletion via
-                # the trash and its grace, so a retention window expiring is
-                # never itself destructive — pass 1 removes the bytes once the
-                # grace has also elapsed. The effective lifetime of audio under
-                # retain_days is therefore N days + the trash grace, which is
-                # the point: an expiring window should give the GM a last
-                # chance to notice, not delete the only copy on a Beat tick.
-                session.audio_processing_status = AudioProcessingStatus.trashed
-                session.audio_trashed_at = now
-                audio_trashed += 1
-                logger.info(
-                    "Retention: window elapsed, audio moved to trash for "
-                    "session=%s (mode=%s, window=%dd)",
-                    session.id,
-                    mode,
-                    window_days,
-                )
+            # Trash, do not delete (#427). Every mode reaches deletion via the
+            # trash and its grace, so a retention window expiring is never
+            # itself destructive — pass 1 removes the bytes once the grace has
+            # also elapsed. The effective lifetime of audio under retain_days
+            # is therefore N days + the trash grace, which is the point: an
+            # expiring window should give the GM a last chance to notice, not
+            # delete the only copy on a Beat tick.
+            session.audio_processing_status = AudioProcessingStatus.trashed
+            session.audio_trashed_at = now
+            audio_trashed += 1
+            logger.info(
+                "Retention: window elapsed, audio moved to trash for "
+                "session=%s (mode=%s, window=%dd)",
+                session.id,
+                policy["audio_mode"],
+                policy["audio_days"],
+            )
 
         # ── 3. Transcript: retain_months expiry ───────────────────────────────
         # NULL the transcript (FTS tsvector auto-clears) and purge the session's
         # LoreExtractCache rows. Summaries and wiki/lore entries are untouched.
-        with_transcript = (
-            (
-                await db.execute(
-                    select(Session).where(
-                        Session.transcript.isnot(None),
-                        Session.transcript_updated_at.isnot(None),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for session in with_transcript:
-            # As above (#405): a restored campaign must come back whole, and a
-            # NULLed transcript is not recoverable by restoring the campaign.
-            if session.campaign_id in trashed_campaign_ids:
-                continue
-            policy = await effective_for(session.campaign_id)
-            if policy["transcript_mode"] != TRANSCRIPT_RETENTION_RETAIN_MONTHS:
-                continue
-            cutoff = _subtract_months(now, policy["transcript_months"])
-            if session.transcript_updated_at >= cutoff:
-                continue
+        for session in catch.transcripts:
             session.transcript = None
             transcripts_cleared += 1
             # The structured rows hold the same words as the column (#335), so
@@ -4941,24 +4884,44 @@ def _labels_for_owner(rows, discord_user_id: str | None) -> set[str]:
     }
 
 
-async def _scrub_session_transcript(
-    db, session, labels: set[str], discord_user_id: str | None
-) -> tuple[bool, set[str]]:
-    """Redact one session's record of *discord_user_id* / *labels*.
+@dataclass
+class _SessionScrubPlan:
+    """What erasing one member would do to one session's transcript.
 
-    Prefers the structured rows (#335), which are attributed by the track the
-    audio came from and so cannot miss a renamed speaker. Falls back to
-    matching rendered lines by label for sessions recorded before rows existed,
-    which are never backfilled.
-
-    Returns ``(changed, labels_this_owner_spoke_under)``.
+    Worked out without changing anything (#778), so the count a GM confirms
+    and the erase that follows are the same decision: ``plan_member_erasure``
+    builds these, the count endpoint counts them, and ``run_member_erasure``
+    applies exactly them.
     """
+
+    session: object
+    rows: list
+    # Rows whose text becomes the erasure marker.
+    redact: list = field(default_factory=list)
+    # The blob is re-rendered from the redacted rows (it was a faithful view
+    # of them) rather than scrubbed as text.
+    rerender: bool = False
+    # The scrubbed blob, when the text itself is what changes.
+    new_transcript: str | None = None
+    text_changed: bool = False
+    # Every label this member's own track spoke under in this session.
+    owner_labels: set = field(default_factory=set)
+    # Lines carry one of their names but came from another track — a Discord
+    # account that changed. Not erased; reported by the erase (never by a
+    # count, which must not write to the log on every look).
+    owner_mismatch: bool = False
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.redact) or self.text_changed
+
+
+async def _load_transcript_rows(db, session) -> list:
     from sqlalchemy import select as _select
 
     from app.models.transcript_segment import TranscriptSegment
-    from app.services.audio_service import render_transcript_from_rows
 
-    rows = list(
+    return list(
         (
             await db.execute(
                 _select(TranscriptSegment)
@@ -4970,15 +4933,33 @@ async def _scrub_session_transcript(
         .all()
     )
 
+
+def _plan_session_scrub(
+    session, rows, labels: set[str], discord_user_id: str | None
+) -> _SessionScrubPlan:
+    """Decide how one session's record of *discord_user_id* / *labels* is redacted.
+
+    Pure: reads the session and its rows and changes neither.
+
+    Prefers the structured rows (#335), which are attributed by the track the
+    audio came from and so cannot miss a renamed speaker. Falls back to
+    matching rendered lines by label for sessions recorded before rows existed,
+    which are never backfilled.
+    """
+    from app.services.audio_service import render_transcript_from_rows
+
     if not rows:
         # Pre-#335 session: the structure was never captured, so the rendered
         # text is all there is and label matching is the only tool available.
         new_transcript, changed = _scrub_transcript_for_labels(
             session.transcript, labels
         )
-        if changed:
-            session.transcript = new_transcript
-        return changed, set()
+        return _SessionScrubPlan(
+            session=session,
+            rows=rows,
+            new_transcript=new_transcript,
+            text_changed=changed,
+        )
 
     owner_labels = _labels_for_owner(rows, discord_user_id)
 
@@ -4995,31 +4976,28 @@ async def _scrub_session_transcript(
         # the rendered label is all we have to go on.
         return row.speaker_label in labels
 
-    rows_changed = False
-    for row in rows:
-        if _is_members(row) and row.text != _ERASURE_MARKER:
-            row.text = _ERASURE_MARKER
-            rows_changed = True
+    redact = [row for row in rows if _is_members(row) and row.text != _ERASURE_MARKER]
 
-    if discord_user_id and not owner_labels:
-        # Nothing here came from their track. Usually they simply were not in
-        # this session — but a row carrying one of their names means the audio
-        # was captured under a different Discord account, and erasing by owner
-        # would silently miss it. Surface that instead of guessing: matching
-        # the label anyway could destroy a different member's lines.
-        collisions = {row.speaker_label for row in rows} & labels
-        if collisions:
-            logger.warning(
-                "erase_member_recordings: session %s has lines labelled for this "
-                "member but owned by a different track; not erased by owner. "
-                "Check whether their Discord account changed.",
-                session.id,
-            )
+    # Nothing here came from their track. Usually they simply were not in this
+    # session — but a row carrying one of their names means the audio was
+    # captured under a different Discord account, and erasing by owner would
+    # silently miss it. Surface that instead of guessing: matching the label
+    # anyway could destroy a different member's lines.
+    owner_mismatch = bool(
+        discord_user_id
+        and not owner_labels
+        and {row.speaker_label for row in rows} & labels
+    )
 
     if row_derived:
-        if rows_changed:
-            session.transcript = render_transcript_from_rows(rows)
-        return rows_changed, owner_labels
+        return _SessionScrubPlan(
+            session=session,
+            rows=rows,
+            redact=redact,
+            rerender=bool(redact),
+            owner_labels=owner_labels,
+            owner_mismatch=owner_mismatch,
+        )
 
     # The GM has edited this transcript, so re-rendering from rows would throw
     # their edits away. Scrub the text they have instead — but using the labels
@@ -5027,9 +5005,27 @@ async def _scrub_session_transcript(
     new_transcript, text_changed = _scrub_transcript_for_labels(
         session.transcript, labels | owner_labels
     )
-    if text_changed:
-        session.transcript = new_transcript
-    return rows_changed or text_changed, owner_labels
+    return _SessionScrubPlan(
+        session=session,
+        rows=rows,
+        redact=redact,
+        new_transcript=new_transcript,
+        text_changed=text_changed,
+        owner_labels=owner_labels,
+        owner_mismatch=owner_mismatch,
+    )
+
+
+def _apply_session_scrub(plan: _SessionScrubPlan) -> None:
+    """Carry out one planned scrub. Changes rows and the blob; nothing else."""
+    from app.services.audio_service import render_transcript_from_rows
+
+    for row in plan.redact:
+        row.text = _ERASURE_MARKER
+    if plan.rerender:
+        plan.session.transcript = render_transcript_from_rows(plan.rows)
+    elif plan.text_changed:
+        plan.session.transcript = plan.new_transcript
 
 
 def _scrub_transcript_for_labels(
@@ -5121,64 +5117,22 @@ async def run_member_erasure(
 
     from sqlalchemy import delete as _delete, func, select as _select
 
-    from app.models.campaign import CampaignMember
     from app.models.lore_extract_cache import LoreExtractCache
-    from app.models.platform_link import PlatformLink, PlatformType
-    from app.models.session import Session
     from app.models.session_highlight import HighlightKind, SessionHighlight
-    from app.models.user import User
     from app.services import audit_service
     from app.services.audio_path_service import validate_audio_path
 
     logger = logging.getLogger(__name__)
 
-    # ── 1. Resolve the speaker labels this member appears under ────────────────
-    member = await db.scalar(
-        _select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == member_user_id,
-        )
-    )
-    user = await db.get(User, member_user_id)
+    # ── 1–3. Decide what goes: one plan, shared with the count (#778) ─────────
+    # `plan_member_erasure` changes nothing; this applies exactly what it
+    # decided. The count a GM reads in the confirmation is the same plan, so
+    # "Ade's audio from 11 sessions" is this erase's own selection and cannot
+    # drift from it.
+    plan = await plan_member_erasure(db, campaign_id, member_user_id)
+    sessions = plan.sessions
+    ambiguous = plan.ambiguous
 
-    labels: set[str] = set()
-    if member is not None:
-        # Every character they ever ran, not just the active one (#330). A
-        # player who swapped characters mid-campaign appears in older
-        # transcripts under the old name, and erasing only the current one
-        # would leave those lines attributed to a person who asked to be
-        # removed — the precise failure this routine exists to prevent.
-        labels.update(member.character_names)
-    if user is not None and user.display_name:
-        labels.add(user.display_name)
-
-    # The member's verified Discord id → the per-speaker WAV filename. May be
-    # absent (no verified link): audio is skipped, transcript/highlights still run.
-    discord_user_id = await db.scalar(
-        _select(PlatformLink.platform_user_id).where(
-            PlatformLink.user_id == member_user_id,
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.verified_at.is_not(None),
-        )
-    )
-
-    sessions = list(
-        (await db.execute(_select(Session).where(Session.campaign_id == campaign_id)))
-        .scalars()
-        .all()
-    )
-
-    scrubbed_ids: set = set()
-    affected_ids: set = set()
-    wavs_deleted = 0
-
-    # Names this member shares with somebody still in the campaign (#407).
-    # Matching on one of these cannot distinguish the two people, and the scrub
-    # is irreversible, so they are withheld from every name-based decision
-    # below. The authoritative per-row owner key is unaffected and still does
-    # the exact thing for any session recorded since #335.
-    ambiguous = await _ambiguous_labels(db, campaign_id, member_user_id, labels)
-    safe_labels = labels - ambiguous
     if ambiguous:
         logger.warning(
             "erase_member_recordings: %d label(s) for member %s are shared with "
@@ -5191,48 +5145,38 @@ async def run_member_erasure(
             sorted(ambiguous),
         )
 
+    scrubbed_ids: set = set()
+    affected_ids: set = set()
+    wavs_deleted = 0
+
     # ── 2. Transcript scrub (by track owner, falling back to labels) ──────────
-    # Labels this member turns out to have spoken under, learned from the rows
-    # as we go. Their quote highlights are matched on the same set, so a
-    # nickname they used two sessions ago still gets erased.
-    # Seeded from the full name set, not the filtered one: the ambiguous ones
-    # are removed once, at the point of deletion below. Filtering in both
-    # places sounds safer and is worse — each filter hides the other, so
-    # removing either leaves every test green.
-    seen_labels: set[str] = set(labels)
-    for session in sessions:
-        changed, session_labels = await _scrub_session_transcript(
-            db, session, safe_labels, discord_user_id
-        )
-        seen_labels |= session_labels
-        if changed:
-            session.transcript_updated_at = _dt.now(_tz.utc)
-            scrubbed_ids.add(session.id)
-            affected_ids.add(session.id)
+    for scrub in plan.scrubs:
+        if scrub.owner_mismatch:
+            logger.warning(
+                "erase_member_recordings: session %s has lines labelled for this "
+                "member but owned by a different track; not erased by owner. "
+                "Check whether their Discord account changed.",
+                scrub.session.id,
+            )
+        if scrub.changed:
+            _apply_session_scrub(scrub)
+            scrub.session.transcript_updated_at = _dt.now(_tz.utc)
+            scrubbed_ids.add(scrub.session.id)
+            affected_ids.add(scrub.session.id)
 
     # ── 3. Audio: delete the member's per-speaker WAV from any session dir ─────
-    if discord_user_id:
-        for session in sessions:
-            if not session.audio_file_path:
-                continue
-            try:
-                audio_dir = validate_audio_path(session.audio_file_path)
-            except ValueError:
-                continue
-            if not audio_dir.is_dir():
-                continue
-            wav = audio_dir / f"{discord_user_id}.wav"
-            try:
-                if wav.is_file():
-                    wav.unlink()
-                    wavs_deleted += 1
-                    affected_ids.add(session.id)
-            except OSError as exc:  # pragma: no cover - defensive
-                logger.warning(
-                    "erase_member_recordings: could not delete WAV for session %s: %s",
-                    session.id,
-                    exc,
-                )
+    for session_id, wav in plan.wavs.items():
+        try:
+            if wav.is_file():
+                wav.unlink()
+                wavs_deleted += 1
+                affected_ids.add(session_id)
+        except OSError as exc:  # pragma: no cover - defensive
+            logger.warning(
+                "erase_member_recordings: could not delete WAV for session %s: %s",
+                session_id,
+                exc,
+            )
 
     # ── 4. Pipeline cache purge for scrubbed sessions ─────────────────────────
     cache_rows = 0
@@ -5249,19 +5193,13 @@ async def run_member_erasure(
     # fall back on, so a shared name is genuinely undecidable here (#407). The
     # ambiguous ones are withheld rather than deleted: erasing a quote that
     # might be the staying member's is the irreversible mistake, and an
-    # un-erased quote is a gap someone can still close by hand.
-    #
-    # `seen_labels` picks up owner-derived labels along the way, and one of
-    # those can be ambiguous too — both Alexes' rows say "Alex" — so the filter
-    # is applied here rather than only to the seed set.
+    # un-erased quote is a gap someone can still close by hand. Which quotes
+    # those are is the plan's `deletable_labels`.
     quotes_deleted = 0
-    deletable_labels = seen_labels - ambiguous
-    if deletable_labels:
+    if plan.deletable_labels:
         res = await db.execute(
             _delete(SessionHighlight).where(
-                SessionHighlight.campaign_id == campaign_id,
-                SessionHighlight.kind == HighlightKind.quote,
-                SessionHighlight.speaker.in_(list(deletable_labels)),
+                *_member_quotes_clause(campaign_id, plan.deletable_labels)
             )
         )
         quotes_deleted = res.rowcount or 0
@@ -5364,6 +5302,184 @@ async def run_member_erasure(
         "cache_rows": cache_rows,
         "quotes_deleted": quotes_deleted,
         "changed": changed_anything,
+    }
+
+
+def _member_quotes_clause(campaign_id, labels) -> tuple:
+    """Which quote highlights an erase deletes: its campaign's, under these names.
+
+    One definition for the delete and for the count a GM reads first (#778).
+    """
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+
+    return (
+        SessionHighlight.campaign_id == campaign_id,
+        SessionHighlight.kind == HighlightKind.quote,
+        SessionHighlight.speaker.in_(list(labels)),
+    )
+
+
+@dataclass
+class MemberErasurePlan:
+    """Everything erasing one member from one campaign would remove (#778).
+
+    Built by :func:`plan_member_erasure` without changing anything. The erase
+    applies it; ``GET …/members/{id}/recordings`` counts it. Two readers of
+    one decision, so the number in the confirmation is the erase's own.
+    """
+
+    sessions: list
+    ambiguous: set
+    scrubs: list  # _SessionScrubPlan, one per session, in session order
+    # session id → that session's WAV of this member, present on disk.
+    wavs: dict
+    # The names whose quote highlights go: every name they are known or were
+    # heard under, less the ones another member shares (#407).
+    deletable_labels: set
+
+    @property
+    def transcript_session_ids(self) -> set:
+        return {s.session.id for s in self.scrubs if s.changed}
+
+    @property
+    def affected_session_ids(self) -> set:
+        return self.transcript_session_ids | set(self.wavs)
+
+
+async def plan_member_erasure(db, campaign_id, member_user_id) -> MemberErasurePlan:
+    """Work out what erasing a member would remove, without removing anything.
+
+    Reads the database and checks which WAVs exist on the audio volume; writes
+    nothing and logs nothing, so it is safe to call from a GET.
+    """
+    from sqlalchemy import select as _select
+
+    from app.models.campaign import CampaignMember
+    from app.models.platform_link import PlatformLink, PlatformType
+    from app.models.session import Session
+    from app.models.user import User
+    from app.services.audio_path_service import validate_audio_path
+
+    # ── 1. Resolve the speaker labels this member appears under ────────────────
+    member = await db.scalar(
+        _select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == member_user_id,
+        )
+    )
+    user = await db.get(User, member_user_id)
+
+    labels: set[str] = set()
+    if member is not None:
+        # Every character they ever ran, not just the active one (#330). A
+        # player who swapped characters mid-campaign appears in older
+        # transcripts under the old name, and erasing only the current one
+        # would leave those lines attributed to a person who asked to be
+        # removed — the precise failure this routine exists to prevent.
+        labels.update(member.character_names)
+    if user is not None and user.display_name:
+        labels.add(user.display_name)
+
+    # The member's verified Discord id → the per-speaker WAV filename. May be
+    # absent (no verified link): audio is skipped, transcript/highlights still run.
+    discord_user_id = await db.scalar(
+        _select(PlatformLink.platform_user_id).where(
+            PlatformLink.user_id == member_user_id,
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.verified_at.is_not(None),
+        )
+    )
+
+    sessions = list(
+        (await db.execute(_select(Session).where(Session.campaign_id == campaign_id)))
+        .scalars()
+        .all()
+    )
+
+    # Names this member shares with somebody still in the campaign (#407).
+    # Matching on one of these cannot distinguish the two people, and the scrub
+    # is irreversible, so they are withheld from every name-based decision
+    # below. The authoritative per-row owner key is unaffected and still does
+    # the exact thing for any session recorded since #335.
+    ambiguous = await _ambiguous_labels(db, campaign_id, member_user_id, labels)
+    safe_labels = labels - ambiguous
+
+    # ── 2. Transcript scrub (by track owner, falling back to labels) ──────────
+    # Labels this member turns out to have spoken under, learned from the rows
+    # as we go. Their quote highlights are matched on the same set, so a
+    # nickname they used two sessions ago still gets erased.
+    # Seeded from the full name set, not the filtered one: the ambiguous ones
+    # are removed once, at the point of deletion below. Filtering in both
+    # places sounds safer and is worse — each filter hides the other, so
+    # removing either leaves every test green.
+    seen_labels: set[str] = set(labels)
+    scrubs = []
+    for session in sessions:
+        rows = await _load_transcript_rows(db, session)
+        scrub = _plan_session_scrub(session, rows, safe_labels, discord_user_id)
+        seen_labels |= scrub.owner_labels
+        scrubs.append(scrub)
+
+    # ── 3. Audio: the member's per-speaker WAV in any session dir ─────────────
+    # Only with a verified Discord link: the WAV is named after the account, so
+    # without one there is no file that is theirs to find.
+    wavs: dict = {}
+    if discord_user_id:
+        for session in sessions:
+            if not session.audio_file_path:
+                continue
+            try:
+                audio_dir = validate_audio_path(session.audio_file_path)
+            except ValueError:
+                continue
+            if not audio_dir.is_dir():
+                continue
+            wav = audio_dir / f"{discord_user_id}.wav"
+            if wav.is_file():
+                wavs[session.id] = wav
+
+    # ── 5. The quote highlights that go ───────────────────────────────────────
+    # `seen_labels` picks up owner-derived labels along the way, and one of
+    # those can be ambiguous too — both Alexes' rows say "Alex" — so the filter
+    # is applied here rather than only to the seed set.
+    return MemberErasurePlan(
+        sessions=sessions,
+        ambiguous=ambiguous,
+        scrubs=scrubs,
+        wavs=wavs,
+        deletable_labels=seen_labels - ambiguous,
+    )
+
+
+async def count_member_erasure(db, campaign_id, member_user_id) -> dict:
+    """What the erase confirmation says it would remove (#778, CA-203).
+
+    Counted from :func:`plan_member_erasure` — the erase's own selection — so
+    the number is the erase's, not an estimate beside it. ``sessions`` is every
+    session it would change at all; ``recordings`` and ``transcripts`` split
+    that by what it takes (one session can be in both); ``quotes`` is the
+    quote highlights it deletes.
+    """
+    from sqlalchemy import func, select as _select
+
+    from app.models.session_highlight import SessionHighlight
+
+    plan = await plan_member_erasure(db, campaign_id, member_user_id)
+    quotes = 0
+    if plan.deletable_labels:
+        quotes = (
+            await db.scalar(
+                _select(func.count())
+                .select_from(SessionHighlight)
+                .where(*_member_quotes_clause(campaign_id, plan.deletable_labels))
+            )
+            or 0
+        )
+    return {
+        "sessions": len(plan.affected_session_ids),
+        "recordings": len(plan.wavs),
+        "transcripts": len(plan.transcript_session_ids),
+        "quotes": quotes,
     }
 
 

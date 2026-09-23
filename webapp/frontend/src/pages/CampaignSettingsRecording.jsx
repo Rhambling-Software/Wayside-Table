@@ -52,14 +52,20 @@
  * confirmation leads with transcripts when both are involved, and only that
  * shape gets the danger button and the offer to take a copy first.
  *
- * **The count is honest about what it does not know.** A retention sweep acts
- * on sessions that still hold audio or a transcript, and nothing on the wire
- * says which those are: `SessionListItem` carries `confirmed_time`, `title`
- * and `has_summary`, and no endpoint previews a sweep. So the question counts
- * the sessions that are **old enough to be caught** — which is exact — and
- * hedges what they still hold, rather than printing a number that reads as
- * certain and is not. When nothing is old enough there is nothing to ask, so
- * nothing is asked and the save says why nothing went.
+ * **The count is the sweep's own (#778).** `GET …/retention-preview` runs the
+ * nightly sweep's selection — `retention.select_retention_catch`, the function
+ * `enforce_retention` itself calls — against the pair the GM has typed and not
+ * saved, and answers with the sessions that would actually lose audio and the
+ * sessions that would actually lose a transcript. So "Three sessions have
+ * audio older than that" is exact, and so is "nothing goes": a session whose
+ * audio is already in the bin, or whose transcript is already gone, is not
+ * counted, and neither is one the window does not reach. (Before this, the
+ * page could only count sessions *old enough* and hedge what they held.)
+ *
+ * It is asked while the GM types, debounced like the app bar's search, which
+ * is also how an over-cap pair is refused *before* anyone saves: the preview
+ * answers with the PATCH's own 400 and sentence. A side the GM has not changed
+ * is not asked about — whatever it catches, tonight's sweep takes anyway.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -93,12 +99,12 @@ import {
   exportCampaign,
   fetchCampaignAiSettings,
   fetchTranscriptionLanguages,
+  previewRetention,
   saveCampaignAiSettings,
   testCampaignAsr,
   testCampaignLlm,
   updateCampaign,
 } from "../api/campaigns.js";
-import { fetchSessions } from "../api/sessions.js";
 import { fetchPublicPolicies } from "../api/policies.js";
 
 const SECTION = settingsSection("recording");
@@ -106,8 +112,63 @@ const LEAD =
   "What the bot records, what gets made from it afterwards, and how long any of it is kept.";
 
 const DAY_MS = 86_400_000;
+/** The app bar's `SEARCH_DEBOUNCE` (`shell/AppFrame.jsx`), for the same reason:
+ *  one request once the typing stops, not one per keystroke. */
+const PREVIEW_DEBOUNCE = 250;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/** "three", "eleven" stays "11" — the drawing's counts are words up to ten. */
+const say = (n) => WORDS[n - 1] ?? String(n);
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+/** "Three sessions", "One session". */
+const sessionsWord = (n) => capital(`${say(n)} session${n === 1 ? "" : "s"}`);
+/** "Three sessions’", "One session’s" — the possessive the drawing uses. */
+const sessionsOf = (n) => capital(`${say(n)} ${n === 1 ? "session’s" : "sessions’"}`);
+
+/** How many sessions a confirmation names before it says "and N more". */
+const NAMED = 6;
+
+function nameOf(session) {
+  if (session.title) return session.title;
+  const when = session.date
+    ? new Date(session.date).toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : null;
+  return when ? `the untitled session of ${when}` : "an untitled session";
+}
+
+/** "A, B and C" — or the first few and "and 7 more", so a long list stays a sentence. */
+export function namesOf(sessions) {
+  const names = sessions.map(nameOf);
+  if (names.length <= 1) return names.join("");
+  if (names.length > NAMED) {
+    return `${names.slice(0, NAMED - 1).join(", ")} and ${names.length - (NAMED - 1)} more`;
+  }
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The four retention fields exactly as the page would PATCH them — one
+ * function, so the preview is always asked about the value that would be
+ * saved and never a near relation of it.
+ */
+export function retentionProposal(form) {
+  return {
+    audio_mode: form.audioMode || null,
+    audio_days:
+      form.audioMode === "retain_days" && form.audioDays ? Number(form.audioDays) : null,
+    transcript_mode: form.transcriptMode || null,
+    transcript_months:
+      form.transcriptMode === "retain_months" && form.transcriptMonths
+        ? Number(form.transcriptMonths)
+        : null,
+  };
+}
 
 /* ── Retention, as a (mode, quantity) pair ────────────────────────────────── */
 
@@ -150,8 +211,9 @@ function capAmount(mode, quantity) {
  * second copy of the rank table would reproduce it only until one of the two
  * was edited — and the copy that matters is the one the nightly sweep reads.
  *
- * Nothing here deletes anything. The server refuses an over-cap write and the
- * sweep obeys its own comparator; this decides whether to ask a question.
+ * Nothing here deletes anything, and nothing here counts: *what* a change
+ * would take is the server's answer (#778). This only says whether a change
+ * is a shortening, which is what "nothing goes" is said about.
  */
 export function audioCutoff(mode, days, now) {
   if (mode === "retain_indefinitely") return null;
@@ -168,14 +230,6 @@ export function transcriptCutoff(mode, months, now) {
   const at = new Date(now);
   at.setMonth(at.getMonth() - n);
   return at.getTime();
-}
-
-/** Sessions already played and older than a cutoff, newest first. */
-export function caughtBy(sessions, cutoff) {
-  if (cutoff === null) return [];
-  return (sessions ?? [])
-    .filter((s) => s.confirmed_time && Date.parse(s.confirmed_time) < cutoff)
-    .sort((a, b) => Date.parse(b.confirmed_time) - Date.parse(a.confirmed_time));
 }
 
 /** Did the window get shorter — is there anything the old one kept that the new one does not? */
@@ -404,25 +458,43 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
   const both = audio && transcripts;
 
   // Binning on success has no window to name, so it is said as what it does
-  // rather than as "keep them only until…". Keeping something for good is
-  // never a shortening, so this only ever sees the two shorter modes.
+  // rather than as "keep them only until…". Keeping something for good takes
+  // nothing, so it never reaches here. A window the page cannot name — the
+  // instance's, while its default is still unread — is asked about plainly.
   const binning = audio && audio.mode === "trash_after_processing";
+  const days = audio && audio.mode === "retain_days" && Number(audio.days) > 0;
+  const months = transcripts && Number(transcripts.quantity) > 0;
   const title = both
     ? "Shorten both?"
     : transcripts
-      ? `Keep transcripts for ${plural(Number(transcripts.quantity), "month")}?`
+      ? months
+        ? `Keep transcripts for ${plural(Number(transcripts.quantity), "month")}?`
+        : "Change how long transcripts are kept?"
       : binning
         ? "Bin recordings once they are transcribed?"
-        : `Keep recordings for ${plural(Number(audio.days), "day")}?`;
+        : days
+          ? `Keep recordings for ${plural(Number(audio.days), "day")}?`
+          : "Change how long recordings are kept?";
   // The action says what it does, not "Confirm": the button is the last thing
   // read before something is destroyed.
   const confirmLabel = both
     ? "Shorten both"
     : transcripts
-      ? `Keep for ${plural(Number(transcripts.quantity), "month")}`
+      ? months
+        ? `Keep for ${plural(Number(transcripts.quantity), "month")}`
+        : "Save it"
       : binning
         ? "Bin them once transcribed"
-        : `Keep for ${plural(Number(audio.days), "day")}`;
+        : days
+          ? `Keep for ${plural(Number(audio.days), "day")}`
+          : "Save it";
+  // "Older than that" only where there is a "that": a window. Binning on
+  // success is said as what happens to the audio instead.
+  const audioN = audio?.sessions.length ?? 0;
+  const trN = transcripts?.sessions.length ?? 0;
+  const audioHead = days
+    ? `${sessionsWord(audioN)} ${audioN === 1 ? "has" : "have"} audio older than that`
+    : `${sessionsOf(audioN)} audio goes to the bin`;
 
   return (
     <Modal
@@ -435,31 +507,53 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
       busy={busy}
       onConfirm={onConfirm}
     >
-      {/* Transcripts lead whenever they are involved: they are the part that
-          cannot come back, and under the default posture the audio is often
-          already gone, so the transcript is the only record of what was
-          said. */}
-      {transcripts && (
+      {/* Every count and name here is the server's (#778): the sweep's own
+          selection, run on the pair being saved. A session whose audio is
+          already binned or whose transcript is already gone is not in it. */}
+      {both ? (
         <>
+          {/* Transcripts lead whenever they are involved: they are the part
+              that cannot come back, and under the default posture the audio
+              is often already gone, so the transcript is the only record of
+              what was said. */}
           <p className="modal__danger">
             <b>
-              Transcripts: {plural(transcripts.sessions.length, "session")}’ go for good
+              Transcripts: {sessionsOf(trN).toLowerCase()} {trN === 1 ? "goes" : "go"} for good
             </b>{" "}
-            — {transcripts.sessions.length === 1 ? "it is" : "they are"} old enough for the next
-            nightly clean-up. There is no bin behind a transcript.
+            —{" "}
+            {namesOf(transcripts.sessions)}. There is no bin behind a transcript.
           </p>
-          <p className="qb-set__which">{transcripts.sessions.map((s) => s.title || "Untitled session").join(", ")}</p>
+          <p>
+            <b>Recordings: {sessionsOf(audioN).toLowerCase()} audio goes to the bin</b> for a
+            week, with three days’ warning before it goes for good.
+          </p>
         </>
-      )}
-      {audio && (
-        <p>
-          <b>Recordings: {plural(audio.sessions.length, "session")}</b>{" "}
-          {audio.sessions.length === 1 ? "is" : "are"} old enough
-          {/* "too" only when something was named before it. */}
-          {transcripts ? " too" : ""}. Any audio they still have goes to the bin for a week, with
-          three days’ warning before it goes for good.
-          {transcripts ? null : " The transcripts are not touched."}
-        </p>
+      ) : transcripts ? (
+        <>
+          <p>
+            <b>
+              {sessionsWord(trN)} {trN === 1 ? "has a transcript" : "have transcripts"} older than
+              that
+            </b>{" "}
+            — {namesOf(transcripts.sessions)}. {trN === 1 ? "It goes" : "They go"} the next time
+            the nightly clean-up runs.
+          </p>
+          <p>
+            <b className="modal__danger">A deleted transcript is gone.</b> There is no bin behind it
+            the way there is for a recording.
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            <b>{audioHead}</b> — {namesOf(audio.sessions)}.{" "}
+            {days ? "It goes to the bin" : "It goes"} the next time the nightly clean-up runs.
+          </p>
+          <p>
+            It stays in the bin a week, and you are told three days before it goes for good. The
+            transcripts are not touched.
+          </p>
+        </>
       )}
       {/* D12's "a way to take a copy", which only the irreversible side needs. */}
       {transcripts && (
@@ -1031,6 +1125,58 @@ function seed(campaign) {
   };
 }
 
+/**
+ * Ask the server what a typed retention pair would take, once the typing stops.
+ *
+ * Shaped like the app bar's search (`AppFrame.jsx`): the answer is held with
+ * the question it answers, so an answer to a pair the GM has since changed is
+ * never shown as the answer to this one, and a newer keystroke aborts the
+ * older request. `settle()` is for Save: it returns the answer for the pair on
+ * screen, asking at once if the debounce has not landed yet.
+ */
+function useRetentionPreview(campaignId, proposal, asking) {
+  const key = asking ? JSON.stringify(proposal) : null;
+  const [answer, setAnswer] = useState({ key: null });
+
+  useEffect(() => {
+    if (key === null) return undefined;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      previewRetention(campaignId, JSON.parse(key), { signal: ctrl.signal })
+        .then((result) => {
+          if (!ctrl.signal.aborted) setAnswer({ key, result });
+        })
+        .catch((error) => {
+          if (!ctrl.signal.aborted && error?.name !== "AbortError") setAnswer({ key, error });
+        });
+    }, PREVIEW_DEBOUNCE);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [campaignId, key]);
+
+  const current = key !== null && answer.key === key ? answer : null;
+
+  const settle = useCallback(async () => {
+    if (current) return current;
+    let landed;
+    try {
+      landed = { key, result: await previewRetention(campaignId, JSON.parse(key)) };
+    } catch (error) {
+      landed = { key, error };
+    }
+    setAnswer(landed);
+    return landed;
+  }, [campaignId, current, key]);
+
+  return { current, settle };
+}
+
+/** A 400 from the preview is the PATCH's own refusal — the cap, in its words. */
+const refusalOf = (answer) =>
+  answer?.error?.status === 400 ? plainError(answer.error, null) : null;
+
 const ATTENDANCE = [
   { value: "propose", label: "Suggest it to me" },
   { value: "auto_apply", label: "Fill it in" },
@@ -1055,23 +1201,36 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     transcript_mode: "retain_indefinitely",
   };
 
-  const body = () => ({
-    journal_entry_enabled: form.journal,
-    recap_email_enabled: form.recapEmail,
-    recap_in_reminder: form.previously,
-    players_can_add_loot: form.loot,
-    attendance_autofill: form.attendance,
-    transcription_language: form.language || null,
-    highlights_max_quotes: form.quotes === "" ? 0 : Number(form.quotes),
-    highlights_in_discord: form.quoteInDiscord,
-    audio_retention_mode: form.audioMode || null,
-    audio_retention_days: form.audioMode === "retain_days" && form.audioDays ? Number(form.audioDays) : null,
-    transcript_retention_mode: form.transcriptMode || null,
-    transcript_retention_months:
-      form.transcriptMode === "retain_months" && form.transcriptMonths
-        ? Number(form.transcriptMonths)
-        : null,
-  });
+  // What retention the form holds, and which side of it differs from what is
+  // saved. Only a changed side is asked about: an unchanged one takes nothing
+  // tonight's sweep was not going to take anyway.
+  const proposal = retentionProposal(form);
+  const saved = retentionProposal(start);
+  const audioChanged =
+    proposal.audio_mode !== saved.audio_mode || proposal.audio_days !== saved.audio_days;
+  const transcriptChanged =
+    proposal.transcript_mode !== saved.transcript_mode ||
+    proposal.transcript_months !== saved.transcript_months;
+  const preview = useRetentionPreview(campaignId, proposal, audioChanged || transcriptChanged);
+  const refusal = refusalOf(preview.current);
+
+  const body = () => {
+    const retention = retentionProposal(form);
+    return {
+      journal_entry_enabled: form.journal,
+      recap_email_enabled: form.recapEmail,
+      recap_in_reminder: form.previously,
+      players_can_add_loot: form.loot,
+      attendance_autofill: form.attendance,
+      transcription_language: form.language || null,
+      highlights_max_quotes: form.quotes === "" ? 0 : Number(form.quotes),
+      highlights_in_discord: form.quoteInDiscord,
+      audio_retention_mode: retention.audio_mode,
+      audio_retention_days: retention.audio_days,
+      transcript_retention_mode: retention.transcript_mode,
+      transcript_retention_months: retention.transcript_months,
+    };
+  };
 
   const save = useAsync(async () => {
     const updated = await updateCampaign(campaignId, body());
@@ -1083,15 +1242,28 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   });
 
   /**
-   * IS-313. Work out whether this save would take anything, and ask first if
-   * it would.
+   * IS-313. Work out what this save would take, and ask first if it would take
+   * anything.
    *
-   * The session list is fetched here rather than on mount: most visits to this
-   * page do not touch retention at all, and a list of every session is not
-   * worth a request for a toggle.
+   * The answer is the preview's (#778) — usually already here, fetched while
+   * the GM typed; if Save beats the debounce it is asked for now. Nothing is
+   * saved on a refusal: the preview has already put the server's sentence on
+   * the page, and the PATCH would only say it again.
    */
   const submit = useAsync(async () => {
     setNothingWent(false);
+    if (!audioChanged && !transcriptChanged) {
+      await save.run();
+      return;
+    }
+
+    const answer = await preview.settle();
+    if (refusalOf(answer)) return;
+    if (answer.error) throw answer.error;
+
+    const audioCaught = audioChanged ? (answer.result?.audio ?? []) : [];
+    const trCaught = transcriptChanged ? (answer.result?.transcripts ?? []) : [];
+
     const now = Date.now();
     // "" is "the instance's", so both sides are resolved through the instance
     // default before they are compared — exactly what
@@ -1112,28 +1284,21 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
       form.transcriptMode, form.transcriptMonths, fallback?.transcript_mode, fallback?.transcript_months,
     );
 
-    const audioShorter = isShorter(
-      audioCutoff(wasAudioMode, wasAudioDays, now),
-      audioCutoff(nowAudioMode, nowAudioDays, now),
-    );
-    const trShorter = isShorter(
-      transcriptCutoff(wasTrMode, wasTrMonths, now),
-      transcriptCutoff(nowTrMode, nowTrMonths, now),
-    );
-    if (!audioShorter && !trShorter) {
-      await save.run();
-      return;
-    }
-
-    const sessions = await fetchSessions(campaignId);
-    const audioCaught = audioShorter ? caughtBy(sessions, audioCutoff(nowAudioMode, nowAudioDays, now)) : [];
-    const trCaught = trShorter ? caughtBy(sessions, transcriptCutoff(nowTrMode, nowTrMonths, now)) : [];
-
     if (audioCaught.length === 0 && trCaught.length === 0) {
       // Nothing this campaign holds is old enough, so there is no question to
-      // ask — but the save has to say why nothing went, or a GM is left
-      // wondering whether it worked (`IS-313`'s fourth state).
-      setNothingWent(true);
+      // ask — but a *shortening* has to say why nothing went, or a GM is left
+      // wondering whether it worked (`IS-313`'s fourth state). A lengthening
+      // was never going to take anything, and says what any save says.
+      const shorter =
+        isShorter(
+          audioCutoff(wasAudioMode, wasAudioDays, now),
+          audioCutoff(nowAudioMode, nowAudioDays, now),
+        ) ||
+        isShorter(
+          transcriptCutoff(wasTrMode, wasTrMonths, now),
+          transcriptCutoff(nowTrMode, nowTrMonths, now),
+        );
+      setNothingWent(shorter);
       await save.run();
       return;
     }
@@ -1237,6 +1402,10 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
             <div className="qb-set__rows">
               <AudioRetention form={form} set={set} caps={caps} fallback={fallback} />
               <TranscriptRetention form={form} set={set} caps={caps} fallback={fallback} />
+              {/* D24, before anyone saves: the preview answers an over-cap
+                  pair with the PATCH's own refusal, so it is said here while
+                  the value is still being typed. */}
+              {refusal && <InlineError>{refusal}</InlineError>}
               {policies.failed && (
                 <p className="form__hint">
                   <Icon name="warning" /> This server’s own retention could not be read just now,
@@ -1255,8 +1424,8 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
         )}
         {submit.failed && !save.failed && (
           <InlineError onRetry={submit.retry}>
-            Nothing has been changed — the list of sessions would not load, so what this would take
-            could not be worked out.
+            Nothing has been changed — the server did not say what this would take, so it has not
+            been saved.
           </InlineError>
         )}
         {save.status === "done" && !dirty && (

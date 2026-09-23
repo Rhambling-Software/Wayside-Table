@@ -9,22 +9,26 @@
  * including the state a naive build never reaches: nothing old enough, so
  * nothing asked.
  *
- * **Nothing here depends on the wall clock.** Every fixture session is either
- * dated 2019 — older than any window this file sets, and still older in ten
- * years — or has no confirmed time at all, so no assertion can drift between
- * one run and the next. The one "shortening that catches nothing" is a window
- * of 9,000 days over a 2019 session, which is a shortening from "for good"
- * and catches nothing until 2043.
+ * **What a change would take is the server's answer (#778).** The page asks
+ * `GET …/retention-preview` — the sweep's own selection — so here that is a
+ * stub standing in for the sweep, and the tests are about what the page does
+ * with its answer: says it exactly, names what it names, asks only about the
+ * side that changed, and shows an over-cap refusal before anyone saves.
+ *
+ * **Nothing here depends on the wall clock.** The stub's sessions are dated
+ * 2019 and its answer depends only on the pair it is asked about, never on
+ * today's date.
  */
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import CampaignSettingsRecording, {
   audioCutoff,
   capState,
-  caughtBy,
   isShorter,
+  namesOf,
+  retentionProposal,
   transcriptCutoff,
 } from "./CampaignSettingsRecording.jsx";
 
@@ -39,17 +43,13 @@ const api = vi.hoisted(() => ({
   testCampaignLlm: vi.fn(),
   testCampaignAsr: vi.fn(),
   exportCampaign: vi.fn(),
+  previewRetention: vi.fn(),
 }));
-const sessionsApi = vi.hoisted(() => ({ fetchSessions: vi.fn() }));
 const policiesApi = vi.hoisted(() => ({ fetchPublicPolicies: vi.fn() }));
 
 vi.mock("../api/campaigns.js", async (importOriginal) => ({
   ...(await importOriginal()),
   ...api,
-}));
-vi.mock("../api/sessions.js", async (importOriginal) => ({
-  ...(await importOriginal()),
-  ...sessionsApi,
 }));
 vi.mock("../api/policies.js", () => policiesApi);
 
@@ -120,16 +120,31 @@ const aiSettings = (over = {}) => ({
   ...over,
 });
 
-/** Played long ago enough that no window this file sets can spare them. */
-const OLD_SESSIONS = [
-  { id: "s1", title: "The drowned road", confirmed_time: "2019-03-02T19:00:00Z" },
-  { id: "s2", title: "The assayer’s ledger", confirmed_time: "2019-04-06T19:00:00Z" },
-  { id: "s3", title: "Kettlebridge", confirmed_time: "2019-05-04T19:00:00Z" },
+/** What the server says a window would take, newest first, as it sends it. */
+const CAUGHT = [
+  { id: "s3", title: "Kettlebridge", date: "2019-05-04T19:00:00Z" },
+  { id: "s2", title: "The assayer’s ledger", date: "2019-04-06T19:00:00Z" },
+  { id: "s1", title: "The drowned road", date: "2019-03-02T19:00:00Z" },
 ];
-/** A newer campaign: sessions exist, none has been played. */
-const UNPLAYED = [{ id: "s9", title: "The first one", confirmed_time: null }];
+const NOTHING = { audio: [], transcripts: [] };
+
+/**
+ * A stand-in for the sweep: a window of 60 days or less, binning on success,
+ * or 12 months or less reaches the three 2019 sessions above; anything longer
+ * reaches nothing. It answers from the pair alone — never from today's date.
+ */
+function sweepStandIn(_campaignId, pair) {
+  const audio =
+    pair.audio_mode === "trash_after_processing" ||
+    (pair.audio_mode === "retain_days" && pair.audio_days <= 60);
+  const words = pair.transcript_mode === "retain_months" && pair.transcript_months <= 12;
+  return Promise.resolve({ audio: audio ? CAUGHT : [], transcripts: words ? CAUGHT : [] });
+}
 
 const broke = (message = "Server error") => Object.assign(new Error(message), { status: 500 });
+const refused = (message) => Object.assign(new Error(message), { status: 400 });
+const CAP_REFUSAL =
+  "A campaign cannot keep recordings longer than this instance allows: it keeps them for 180 days. An administrator can raise that.";
 
 function renderPage() {
   render(
@@ -168,7 +183,7 @@ beforeEach(() => {
   api.testCampaignLlm.mockResolvedValue({ ok: true, elapsed_ms: 240, provider: "llamacpp", gaps: [] });
   api.testCampaignAsr.mockResolvedValue({ ok: true, elapsed_ms: 1400, provider: "whisper", gaps: [] });
   api.exportCampaign.mockResolvedValue(undefined);
-  sessionsApi.fetchSessions.mockResolvedValue(OLD_SESSIONS);
+  api.previewRetention.mockImplementation(sweepStandIn);
   policiesApi.fetchPublicPolicies.mockResolvedValue(policies());
 });
 
@@ -209,11 +224,29 @@ describe("Recording · retention is a pair, not a number", () => {
     expect(transcriptCutoff("retain_indefinitely", null, NOW)).toBeNull();
   });
 
-  it("catches only sessions that have been played and are past the cutoff", () => {
-    const cutoff = Date.UTC(2019, 3, 15);
-    expect(caughtBy(OLD_SESSIONS, cutoff).map((s) => s.id)).toEqual(["s2", "s1"]);
-    expect(caughtBy(UNPLAYED, cutoff)).toEqual([]);
-    expect(caughtBy(OLD_SESSIONS, null)).toEqual([]);
+  it("asks about exactly the four fields a save would send", () => {
+    expect(
+      retentionProposal({
+        audioMode: "retain_days",
+        audioDays: "30",
+        transcriptMode: "",
+        transcriptMonths: "12",
+      }),
+    ).toEqual({
+      audio_mode: "retain_days",
+      audio_days: 30,
+      transcript_mode: null,
+      // A number left in a box the mode does not use is not sent.
+      transcript_months: null,
+    });
+  });
+
+  it("names a few sessions as a sentence, and counts the rest", () => {
+    expect(namesOf(CAUGHT)).toBe("Kettlebridge, The assayer’s ledger and The drowned road");
+    expect(namesOf(CAUGHT.slice(0, 1))).toBe("Kettlebridge");
+    const many = Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, title: `Night ${i + 1}` }));
+    expect(namesOf(many)).toBe("Night 1, Night 2, Night 3, Night 4, Night 5 and 4 more");
+    expect(namesOf([{ id: "u", title: null, date: null }])).toBe("an untitled session");
   });
 
   it("knows the three states a side can be in (IS-312)", () => {
@@ -328,8 +361,8 @@ describe("Recording · after a session", () => {
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
-    // No session list is fetched for a toggle.
-    expect(sessionsApi.fetchSessions).not.toHaveBeenCalled();
+    // Nothing about retention is asked for a toggle.
+    expect(api.previewRetention).not.toHaveBeenCalled();
   });
 });
 
@@ -448,18 +481,39 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
 });
 
 describe("Recording · the server refuses an over-cap override (D24)", () => {
-  it("shows the refusal, naming the cap, rather than clamping it away", async () => {
+  it("says so while the value is typed, before anyone saves (#778)", async () => {
     const user = userEvent.setup();
-    // A 400, as `update_campaign` sends it: the server's own sentence for a
-    // person, which is shown (a 500's would not be — SH-7, CA-003).
-    api.updateCampaign.mockRejectedValue(
-      Object.assign(
-        new Error(
-          "A campaign cannot keep recordings longer than this instance allows: it keeps them for 180 days. An administrator can raise that.",
-        ),
-        { status: 400 },
-      ),
-    );
+    // The preview answers an over-cap pair with the PATCH's own 400.
+    api.previewRetention.mockImplementation(async (_id, pair) => {
+      if (pair.audio_days > 180) throw refused(CAP_REFUSAL);
+      return NOTHING;
+    });
+    renderPage();
+
+    const days = await screen.findByLabelText("Days to keep recordings");
+    await user.clear(days);
+    await user.type(days, "365");
+
+    expect(await screen.findByText(CAP_REFUSAL)).toBeInTheDocument();
+    // Saving is not tried: the answer is already on the page.
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await act(async () => {});
+    expect(api.updateCampaign).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Days to keep recordings")).toHaveValue(365);
+
+    // Back under the cap, and the refusal goes with it.
+    await user.clear(days);
+    await user.type(days, "120");
+    await waitFor(() => expect(screen.queryByText(CAP_REFUSAL)).toBeNull());
+  });
+
+  it("shows the save's own refusal, naming the cap, rather than clamping it away", async () => {
+    const user = userEvent.setup();
+    // The preview let it through and the PATCH did not — an administrator
+    // lowered the cap in between, say. The server's sentence is still what is
+    // shown (a 500's would not be — SH-7, CA-003).
+    api.previewRetention.mockResolvedValue(NOTHING);
+    api.updateCampaign.mockRejectedValue(refused(CAP_REFUSAL));
     renderPage();
 
     const days = await screen.findByLabelText("Days to keep recordings");
@@ -508,7 +562,7 @@ describe("Recording · transcripts (CA-074)", () => {
 /* ── The question a shortening asks ───────────────────────────────────────── */
 
 describe("Recording · shortening asks first (IS-313, D12)", () => {
-  it("counts what it would catch, and says the transcripts are not touched", async () => {
+  it("says exactly what it would take, and that the transcripts are not touched", async () => {
     const user = userEvent.setup();
     renderPage();
 
@@ -518,14 +572,72 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     const ask = await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" });
-    expect(ask).toHaveTextContent("Recordings: 3 sessions");
-    expect(ask).toHaveTextContent(/goes to the bin for a week, with three days’ warning/);
-    expect(ask).toHaveTextContent("The transcripts are not touched.");
+    expect(ask).toHaveTextContent(
+      "Three sessions have audio older than that — Kettlebridge, The assayer’s ledger and The drowned road. It goes to the bin the next time the nightly clean-up runs.",
+    );
+    expect(ask).toHaveTextContent(
+      "It stays in the bin a week, and you are told three days before it goes for good. The transcripts are not touched.",
+    );
+    // The hedge is gone: the count is the sweep's, not "old enough".
+    expect(ask.textContent).not.toContain("Any audio they still have");
     // Nothing is written until the question is answered.
     expect(api.updateCampaign).not.toHaveBeenCalled();
 
     await user.click(within(ask).getByRole("button", { name: "Keep for 30 days" }));
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+  });
+
+  it("asks the server about the value typed, once the typing stops", async () => {
+    renderPage();
+    const days = await screen.findByLabelText("Days to keep recordings");
+
+    // Three keystrokes in one go: only the last value is asked about.
+    fireEvent.change(days, { target: { value: "" } });
+    fireEvent.change(days, { target: { value: "3" } });
+    fireEvent.change(days, { target: { value: "30" } });
+
+    await waitFor(() => expect(api.previewRetention).toHaveBeenCalled());
+    expect(api.previewRetention).toHaveBeenCalledTimes(1);
+    expect(api.previewRetention.mock.calls[0][0]).toBe(CAMPAIGN);
+    expect(api.previewRetention.mock.calls[0][1]).toEqual({
+      audio_mode: "retain_days",
+      audio_days: 30,
+      transcript_mode: null,
+      transcript_months: null,
+    });
+  });
+
+  it("asks about the side that changed, and only that side", async () => {
+    const user = userEvent.setup();
+    // The stand-in says the unchanged transcript side would reach sessions
+    // too — but nothing about saving the audio side makes that happen.
+    api.previewRetention.mockResolvedValue({ audio: CAUGHT, transcripts: CAUGHT });
+    renderPage();
+
+    const days = await screen.findByLabelText("Days to keep recordings");
+    await user.clear(days);
+    await user.type(days, "30");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const ask = await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" });
+    expect(ask.textContent).not.toContain("Transcripts");
+  });
+
+  it("says a binning mode as what happens to the audio, not as a window", async () => {
+    const user = userEvent.setup();
+    api.previewRetention.mockResolvedValue({ audio: CAUGHT.slice(0, 1), transcripts: [] });
+    renderPage();
+    await settled();
+
+    await user.click(audioModes().getByRole("radio", { name: "Bin it once transcribed" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const ask = await screen.findByRole("dialog", {
+      name: "Bin recordings once they are transcribed?",
+    });
+    expect(ask).toHaveTextContent(
+      "One session’s audio goes to the bin — Kettlebridge. It goes the next time the nightly clean-up runs.",
+    );
   });
 
   it("leads with the transcripts when both are shortened, and arms the danger button", async () => {
@@ -542,9 +654,16 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     const ask = await screen.findByRole("dialog", { name: "Shorten both?" });
-    expect(ask).toHaveTextContent("Transcripts: 3 sessions’ go for good");
-    expect(ask).toHaveTextContent("There is no bin behind a transcript.");
-    expect(ask).toHaveTextContent("Recordings: 3 sessions");
+    expect(ask).toHaveTextContent(
+      "Transcripts: three sessions’ go for good — Kettlebridge, The assayer’s ledger and The drowned road. There is no bin behind a transcript.",
+    );
+    expect(ask).toHaveTextContent(
+      "Recordings: three sessions’ audio goes to the bin for a week, with three days’ warning before it goes for good.",
+    );
+    // Transcripts first: they are the part that cannot come back.
+    expect(ask.textContent.indexOf("Transcripts:")).toBeLessThan(
+      ask.textContent.indexOf("Recordings:"),
+    );
     expect(within(ask).getByRole("button", { name: "Shorten both" })).toHaveClass("btn--danger");
   });
 
@@ -559,9 +678,13 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await user.type(months, "3");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    const ask = await screen.findByRole("dialog");
-    expect(ask).toHaveTextContent("Kettlebridge");
-    expect(ask).toHaveTextContent("The drowned road");
+    const ask = await screen.findByRole("dialog", { name: "Keep transcripts for 3 months?" });
+    expect(ask).toHaveTextContent(
+      "Three sessions have transcripts older than that — Kettlebridge, The assayer’s ledger and The drowned road. They go the next time the nightly clean-up runs.",
+    );
+    expect(ask).toHaveTextContent(
+      "A deleted transcript is gone. There is no bin behind it the way there is for a recording.",
+    );
   });
 
   it("offers a copy before the irreversible side goes", async () => {
@@ -622,6 +745,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
+    // A lengthening was never going to take anything, so it is not told so.
+    expect(
+      await screen.findByText("The next session this campaign records uses these."),
+    ).toBeInTheDocument();
   });
 
   it("asks nothing when nothing is old enough, and says why nothing went", async () => {
@@ -654,9 +781,11 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     ).toBeInTheDocument();
   });
 
-  it("treats a campaign that has played nothing the same way", async () => {
+  it("asks nothing when the server finds nothing to take, whatever the window", async () => {
     const user = userEvent.setup();
-    sessionsApi.fetchSessions.mockResolvedValue(UNPLAYED);
+    // A newer campaign, say, or one whose old audio has already gone: the
+    // window is shorter, and still nothing it holds is caught.
+    api.previewRetention.mockResolvedValue(NOTHING);
     renderPage();
 
     const days = await screen.findByLabelText("Days to keep recordings");
@@ -666,11 +795,29 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      await screen.findByText("Nothing this campaign holds is that old yet, so nothing goes."),
+    ).toBeInTheDocument();
   });
 
-  it("changes nothing when the list of sessions would not load", async () => {
+  it("still asks when Save beats the typing pause", async () => {
     const user = userEvent.setup();
-    sessionsApi.fetchSessions.mockRejectedValue(broke());
+    renderPage();
+    const days = await screen.findByLabelText("Days to keep recordings");
+
+    // No pause at all between the change and Save: the answer is asked for then.
+    fireEvent.change(days, { target: { value: "30" } });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "Keep recordings for 30 days?" }),
+    ).toBeInTheDocument();
+    expect(api.updateCampaign).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when the server would not say what it would take", async () => {
+    const user = userEvent.setup();
+    api.previewRetention.mockRejectedValue(broke());
     renderPage();
 
     const days = await screen.findByLabelText("Days to keep recordings");
@@ -679,9 +826,10 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText(/the list of sessions would not load/),
+      await screen.findByText(/the server did not say what this would take/),
     ).toBeInTheDocument();
     expect(api.updateCampaign).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 

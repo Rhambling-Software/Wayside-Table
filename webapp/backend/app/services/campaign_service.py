@@ -658,6 +658,61 @@ async def _check_retention_within_cap(
         )
 
 
+async def preview_retention(
+    db: AsyncSession,
+    campaign: Campaign,
+    *,
+    audio_mode: str | None,
+    audio_days: int | None,
+    transcript_mode: str | None,
+    transcript_months: int | None,
+):
+    """What saving this retention pair would take, before it is saved (#778).
+
+    The four values are the ones the settings page would PATCH — ``None`` is
+    "the instance's", exactly as it is on the campaign row — and nothing is
+    written. Three steps, each the one the real thing uses:
+
+    1. **The refusal.** :func:`_check_retention_within_cap` with all four
+       fields present, which is what the page's PATCH sends, so an over-cap
+       pair raises the same :class:`ValueError` with the same sentence.
+    2. **The policy.** ``settings_service.effective_retention_from`` — the
+       resolve-then-clamp ``get_effective_retention`` does for the sweep.
+    3. **The selection.** ``retention.select_retention_catch``, the sweep's
+       own, for this campaign only and at the sweep's clock.
+
+    An absent cap is no cap throughout: step 1 passes and step 2's clamp is a
+    no-op, so an instance that has never set one previews exactly what its
+    sweep does today.
+
+    Returns a ``retention.RetentionCatch``.
+    """
+    from app import retention
+
+    fields = {
+        "audio_retention_mode": audio_mode,
+        "audio_retention_days": audio_days,
+        "transcript_retention_mode": transcript_mode,
+        "transcript_retention_months": transcript_months,
+    }
+    await _check_retention_within_cap(db, campaign, fields)
+
+    defaults = await settings_service.get_retention_defaults(db)
+    policy = settings_service.effective_retention_from(
+        defaults, audio_mode, audio_days, transcript_mode, transcript_months
+    )
+
+    async def policy_for(_campaign_id):
+        return policy
+
+    return await retention.select_retention_catch(
+        db,
+        now=retention.retention_now(),
+        policy_for=policy_for,
+        campaign_id=campaign.id,
+    )
+
+
 async def update_campaign(
     db: AsyncSession,
     campaign: Campaign,

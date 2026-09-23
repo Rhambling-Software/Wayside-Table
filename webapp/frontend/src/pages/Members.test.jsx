@@ -16,10 +16,16 @@
  * #755).
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import Members, { agoText, leadFor, relationship, scopeLine } from "./Members.jsx";
+import Members, {
+  agoText,
+  eraseReach,
+  leadFor,
+  relationship,
+  scopeLine,
+} from "./Members.jsx";
 
 const api = vi.hoisted(() => ({
   fetchCampaign: vi.fn(),
@@ -40,6 +46,7 @@ const api = vi.hoisted(() => ({
   deleteCharacter: vi.fn(),
   activateCharacter: vi.fn(),
   eraseMemberRecordings: vi.fn(),
+  fetchMemberRecordings: vi.fn(),
 }));
 
 const invites = vi.hoisted(() => ({
@@ -203,6 +210,9 @@ const INVITE = {
 
 const broke = (detail = "Server error") => Object.assign(new Error(detail), { status: 500 });
 
+/** What the erase's own plan says it would take from Ade (#778). */
+const REACH = { sessions: 11, recordings: 11, transcripts: 9, quotes: 2 };
+
 function renderPage() {
   render(
     <MemoryRouter initialEntries={[`/campaigns/${CAMPAIGN}/members`]}>
@@ -224,6 +234,7 @@ beforeEach(() => {
   api.fetchUnlinkedMembers.mockResolvedValue([]);
   api.fetchLoreEntries.mockResolvedValue(ENTRIES);
   api.searchNonMembers.mockResolvedValue([]);
+  api.fetchMemberRecordings.mockResolvedValue(REACH);
   invites.listJoinRequests.mockResolvedValue([]);
   invites.listCampaignInvites.mockResolvedValue([INVITE]);
 });
@@ -680,6 +691,47 @@ describe("Members · the name search, in its four states (CA-033, D56)", () => {
     expect(screen.getByText("Finds anyone with an account on this server.")).toBeInTheDocument();
   });
 
+  it("asks once the typing stops, not once a keystroke (#778)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await openAdd(user);
+
+    // Three keystrokes in one go, with no pause between them.
+    fireEvent.change(box, { target: { value: "j" } });
+    fireEvent.change(box, { target: { value: "jo" } });
+    fireEvent.change(box, { target: { value: "jon" } });
+
+    await waitFor(() => expect(api.searchNonMembers).toHaveBeenCalled());
+    expect(api.searchNonMembers).toHaveBeenCalledTimes(1);
+    expect(api.searchNonMembers.mock.calls[0].slice(0, 2)).toEqual([CAMPAIGN, "jon"]);
+  });
+
+  it("never shows an older answer as the answer to what is typed now", async () => {
+    const user = userEvent.setup();
+    let answerJo;
+    api.searchNonMembers.mockImplementation((_id, text) =>
+      text === "jo"
+        ? new Promise((resolve) => {
+            answerJo = () =>
+              resolve([
+                { user_id: "u-jo", display_name: "Jo Old", avatar_url: null, shared_campaign: null },
+              ]);
+          })
+        : Promise.resolve([
+            { user_id: "u-jon", display_name: "Jonah Reed", avatar_url: null, shared_campaign: null },
+          ]),
+    );
+    renderPage();
+    const box = await openAdd(user);
+
+    fireEvent.change(box, { target: { value: "jo" } });
+    await waitFor(() => expect(answerJo).toBeTypeOf("function"));
+    fireEvent.change(box, { target: { value: "jonah" } });
+    expect(await screen.findByText("Jonah Reed")).toBeInTheDocument();
+    await act(async () => answerJo());
+    expect(screen.queryByText("Jo Old")).toBeNull();
+  });
+
   it("says it is looking while it looks", async () => {
     const user = userEvent.setup();
     api.searchNonMembers.mockReturnValue(new Promise(() => {}));
@@ -919,6 +971,26 @@ describe("Members · imported, with nobody attached (CA-047 to CA-050)", () => {
 
 /* ── Erasing somebody's recordings ────────────────────────────────────────── */
 
+describe("Members · how far an erase reaches, in words (#778)", () => {
+  it("names each thing it takes, and only what it takes", () => {
+    expect(eraseReach("Ade", { sessions: 11, recordings: 11, transcripts: 0, quotes: 0 })).toBe(
+      "It cannot be undone: it takes Ade’s audio from 11 sessions.",
+    );
+    expect(eraseReach("Ade", { sessions: 3, recordings: 0, transcripts: 3, quotes: 1 })).toBe(
+      "It cannot be undone: it takes Ade’s lines from 3 transcripts and 1 quote attributed to them.",
+    );
+    expect(eraseReach("Ade", { sessions: 1, recordings: 1, transcripts: 1, quotes: 0 })).toBe(
+      "It cannot be undone: it takes Ade’s audio from 1 session and their lines from 1 transcript.",
+    );
+  });
+
+  it("says what it always said while there is no count", () => {
+    expect(eraseReach("Ade", null)).toBe(
+      "It cannot be undone, and it runs across every session this campaign has recorded.",
+    );
+  });
+});
+
 describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", () => {
   const openErase = async (user) => {
     const ade = await rowFor("Ade Bankole");
@@ -932,7 +1004,7 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     expect(within(dana).queryByRole("button", { name: "Erase recordings" })).toBeNull();
   });
 
-  it("says what it reaches and that it cannot be undone", async () => {
+  it("says exactly what it reaches, counted by the erase itself (#778)", async () => {
     const user = userEvent.setup();
     renderPage();
     const dialog = await openErase(user);
@@ -940,8 +1012,53 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     expect(dialog).toHaveTextContent(
       "This removes Ade Bankole’s voice from every recording this campaign holds, redacts their lines from every transcript, and deletes any quote attributed to them.",
     );
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent(
+        "It cannot be undone: it takes Ade Bankole’s audio from 11 sessions, their lines from 9 transcripts and 2 quotes attributed to them.",
+      ),
+    );
+    expect(api.fetchMemberRecordings).toHaveBeenCalledWith(CAMPAIGN, ADE.id);
+  });
+
+  it("says what it has always said until the count is in", async () => {
+    const user = userEvent.setup();
+    api.fetchMemberRecordings.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    const dialog = await openErase(user);
+
     expect(dialog).toHaveTextContent(
       "It cannot be undone, and it runs across every session this campaign has recorded.",
+    );
+  });
+
+  it("…and if the count cannot be had, rather than a number it does not know", async () => {
+    const user = userEvent.setup();
+    api.fetchMemberRecordings.mockRejectedValue(broke());
+    renderPage();
+    const dialog = await openErase(user);
+
+    await waitFor(() => expect(api.fetchMemberRecordings).toHaveBeenCalled());
+    await act(async () => {});
+    expect(dialog).toHaveTextContent(
+      "It cannot be undone, and it runs across every session this campaign has recorded.",
+    );
+  });
+
+  it("says so when nothing this campaign holds has them in it", async () => {
+    const user = userEvent.setup();
+    api.fetchMemberRecordings.mockResolvedValue({
+      sessions: 0,
+      recordings: 0,
+      transcripts: 0,
+      quotes: 0,
+    });
+    renderPage();
+    const dialog = await openErase(user);
+
+    await waitFor(() =>
+      expect(dialog).toHaveTextContent(
+        "Nothing this campaign still holds has Ade Bankole in it: no recording of their voice, no line in a transcript and no quote.",
+      ),
     );
   });
 
