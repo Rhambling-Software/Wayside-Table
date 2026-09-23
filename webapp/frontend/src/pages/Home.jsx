@@ -161,9 +161,16 @@ const KINDS = {
 function needWhen(item, now) {
   if (!item.when) return null;
   if (item.kind === "in_progress") {
+    // The one time on this page deliberately in the *reader's* zone, and the
+    // reason is that it is the one with no zone on it. `whenText` prints the
+    // abbreviation ("8:00 PM CDT"), so a campaign-zone time says which clock it
+    // means; a bare "started 8:14 PM" does not, and in a zone that is not the
+    // reader's it would quietly disagree with the clock on their wall. Elapsed
+    // time is what this line is for — how long ago it started — and that is the
+    // reader's own question, not the table's.
     return `started ${new Date(item.when).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
   }
-  const when = whenText(item.when);
+  const when = whenText(item.when, item.timezone);
   if (item.kind === "vote") return `first option ${when}`;
   if (item.kind === "approve_transcript") return `transcribed ${dayText(item.when, now)}`;
   return when;

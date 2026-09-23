@@ -140,13 +140,14 @@ function WhoWasThere({ members }) {
  *
  * The average gap is the server's and is absent until there are two played
  * sessions to measure between, which is what the note under it says. The
- * second clause is the count the server actually keeps — sessions played in
- * the last thirty days — rather than the drawing's "in six months", which is
- * not a number any endpoint reports.
+ * second clause is the drawing's own — "N sessions in the last 12 months"
+ * (D89, owner, 2026-09-22, #728) — using `sessions_last_12_months` rather
+ * than `sessions_last_30_days`, which is still reported for the authenticated
+ * campaign analytics page and left untouched here.
  */
 function HowOften({ a }) {
   const gap = Number.isFinite(a.average_gap_days) ? Math.round(a.average_gap_days) : null;
-  const recent = Number(a.sessions_last_30_days) || 0;
+  const recent = Number(a.sessions_last_12_months) || 0;
   const played = Number(a.completed_sessions) || 0;
 
   return (
@@ -165,7 +166,7 @@ function HowOften({ a }) {
         <b>
           {recent} {recent === 1 ? "session" : "sessions"}
         </b>{" "}
-        in the last 30 days.
+        in the last 12 months.
       </p>
       {played < 2 && (
         <p className="pub__small">

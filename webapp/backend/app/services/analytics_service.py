@@ -41,6 +41,7 @@ class CampaignAnalytics:
     cancelled_sessions: int
     average_gap_days: float | None
     sessions_last_30_days: int
+    sessions_last_12_months: int
     members: list[MemberStats]
 
 
@@ -90,6 +91,13 @@ async def get_campaign_analytics(
         1
         for s in completed
         if s.confirmed_time and (now - s.confirmed_time) <= timedelta(days=30)
+    )
+    # Same day-count approach as the 30-day figure above — no calendar-month
+    # arithmetic, so no new dependency for a window this coarse (D89, #728).
+    sessions_last_12mo = sum(
+        1
+        for s in completed
+        if s.confirmed_time and (now - s.confirmed_time) <= timedelta(days=365)
     )
 
     # ── Members ────────────────────────────────────────────────────────────────
@@ -182,5 +190,6 @@ async def get_campaign_analytics(
         cancelled_sessions=by_status.get("cancelled", 0),
         average_gap_days=average_gap_days,
         sessions_last_30_days=sessions_last_30,
+        sessions_last_12_months=sessions_last_12mo,
         members=member_stats,
     )

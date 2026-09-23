@@ -191,6 +191,50 @@ describe("Home · Needs you", () => {
     );
   });
 
+  it("renders a Needs you row's time in the campaign's zone, not the reader's (#727)", async () => {
+    // 2026-04-21T20:00:00Z = 3:00 PM CDT in America/Chicago, whatever zone
+    // the test runner itself happens to be in.
+    api.fetchAttention.mockResolvedValue({
+      items: [
+        {
+          kind: "rsvp",
+          campaign_id: "c1",
+          campaign_name: "The Amberwake Accord",
+          session_id: "s14",
+          title: "Session 14",
+          href: "/sessions/s14",
+          when: "2026-04-21T20:00:00Z",
+          timezone: "America/Chicago",
+        },
+      ],
+    });
+    renderAt();
+
+    const row = (await screen.findByText("Are you in?")).closest("li");
+    expect(row).toHaveTextContent(/3:00\s?PM/);
+    expect(row).toHaveTextContent(/CDT/);
+  });
+
+  it("still renders a Needs you row when its campaign has no zone set", async () => {
+    api.fetchAttention.mockResolvedValue({
+      items: [
+        {
+          kind: "rsvp",
+          campaign_id: "c1",
+          campaign_name: "The Amberwake Accord",
+          session_id: "s14",
+          title: "Session 14",
+          href: "/sessions/s14",
+          when: "2026-04-21T20:00:00Z",
+          timezone: null,
+        },
+      ],
+    });
+    renderAt();
+
+    expect(await screen.findByText("Are you in?")).toBeInTheDocument();
+  });
+
   it("drops a kind it does not know rather than drawing it wrong (SH-048)", async () => {
     api.fetchAttention.mockResolvedValue({
       items: [

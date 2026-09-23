@@ -295,6 +295,8 @@ describe("JoinCampaign", () => {
     // Not a member yet, so there is no campaign to send them to.
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Join the campaign" })).not.toBeInTheDocument();
+    // A way onward, not just a wait (SH-088).
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
   });
 
   it("still says the request is waiting when the link is now spent (SH-088)", async () => {
@@ -308,6 +310,7 @@ describe("JoinCampaign", () => {
       screen.queryByRole("heading", { name: "This invitation has run its course." }),
     ).not.toBeInTheDocument();
     expect(campaignsApi.joinCampaign).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/dashboard");
   });
 
   it("ignores ?requested=1 for someone who is not signed in", async () => {
