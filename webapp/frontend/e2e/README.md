@@ -418,7 +418,8 @@ Rules, all of which have a reason:
 | `mail()` | what Mailpit has caught |
 
 Also exported: `expect`, `people`, `campaign`, `canon`, `fiction`, `signOut(page)`, and
-the origins (`FAKEBOT_ORIGIN`, `FAKE_AI_ORIGIN`, `MAILPIT_ORIGIN`).
+the origins (`FAKEBOT_ORIGIN`, `FAKE_AI_ORIGIN`, `MAILPIT_ORIGIN`, and
+`OIDC_ORIGIN` for a journey that signs in through a page's own door).
 
 ### The shell has two shapes, so ask by meaning
 
@@ -521,10 +522,11 @@ re-running the scan by hand.
 - **Sign-in is rate limited to 10/minute per client IP** (`app/limiter.py`), and
   every Playwright worker in the container shares one IP. That is why the suite
   runs one worker by default; raise `PLAYWRIGHT_WORKERS` deliberately. Since
-  lane 1 filled in J1 and J2 the suite signs somebody in twelve times a run
-  (four per journey file, three projects), which is over the limit, so
-  `signInAs` waits out a 429 and tries again rather than failing — **a journey
-  added to this suite costs three sign-ins, not one**. The limiter is real
+  lane 3 filled in the rest of J1 the suite signs somebody in eight times per
+  project — four of them J1's, one of those Wren through the invitation's own
+  "Sign in to join" — so twenty-four a run, which is over the limit; `signInAs`,
+  and J1's invitation step, wait out a 429 and try again rather than failing —
+  **a sign-in added to this suite costs three, not one**. The limiter is real
   product behaviour and is deliberately not turned off for the stack.
 - **Git Bash rewrites a leading-slash argument** into a Windows path, so the
   runner is invoked as `sh e2e/run-suite.sh` (relative), never

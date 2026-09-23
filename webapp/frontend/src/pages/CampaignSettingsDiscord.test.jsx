@@ -9,7 +9,7 @@
  * credential — and `EX-038`'s re-read of the delivery status.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import CampaignSettingsDiscord, { channelIdError, guildIdError } from "./CampaignSettingsDiscord.jsx";
@@ -259,6 +259,39 @@ describe("Discord · testing the channel (CA-058, EX-038)", () => {
     await waitFor(() => expect(api.fetchCampaign.mock.calls.length).toBeGreaterThan(before));
   });
 
+  // J1 found this in a real browser (#729): the re-read above used to take the
+  // section back through "Loading…", which unmounted the form and drew a fresh
+  // one from the stored campaign — so a test of an unsaved channel wiped the
+  // channel, and the verdict with it, a moment after it was given.
+  it("keeps what was typed, and the verdict, once the re-read has landed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const field = await screen.findByLabelText("Channel");
+    await user.clear(field);
+    await user.type(field, "999888777666555444");
+
+    // The re-read takes as long as a real request does. Resolved at once, it
+    // lands in the same render as its own start and the fault never shows.
+    let land;
+    api.fetchCampaign.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = () => resolve(campaign());
+        }),
+    );
+    await user.click(screen.getByRole("button", { name: "Send a test message" }));
+    await waitFor(() => expect(land).toBeTypeOf("function"));
+
+    // While it is on the wire, the form is still the form…
+    expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
+
+    // …and once it has landed, the verdict is drawn and nothing was undone.
+    await act(async () => land());
+    expect(screen.getByLabelText("Channel")).toHaveValue("999888777666555444");
+    expect(screen.getByText(/Sent — check the channel you pointed it at\./)).toBeInTheDocument();
+  });
+
   it("tests what is typed, not only what is stored", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -418,8 +451,23 @@ describe("Discord · saving (CA-061)", () => {
       "true",
     );
 
+    // The re-read after a save takes as long as a real request (see "keeps
+    // what was typed" above for why that matters to the test).
+    let land;
+    api.fetchCampaign.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = () => resolve(campaign());
+        }),
+    );
     release();
+    await waitFor(() => expect(land).toBeTypeOf("function"));
+    await act(async () => land());
+    // "Saved" once the campaign has been re-read behind it (J1, #729): it used
+    // to be taken down with the form the re-read replaced, before it was seen.
     expect(await screen.findByText("Saved")).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getByText("Saved")).toBeInTheDocument();
   });
 
   it("says it was not saved, and keeps what was typed", async () => {

@@ -118,6 +118,10 @@ class SessionListItem(BaseModel):
     end_time: datetime | None = None
     created_at: datetime
     has_summary: bool = False
+    # How many times a vote is choosing between (#729). The list does not load
+    # the slots themselves, so this is counted for it: without it the sessions
+    # list said "0 times" under every open vote (J1 found it).
+    time_slot_count: int = 0
     # The concurrency token (#403), so an editor working from a list does not
     # need a second round trip just to learn the version it is editing — and
     # cannot save unconditionally in the window before that trip returns.
@@ -126,9 +130,12 @@ class SessionListItem(BaseModel):
     model_config = {"from_attributes": True}
 
     @classmethod
-    def from_session(cls, session: object) -> "SessionListItem":
+    def from_session(
+        cls, session: object, time_slot_count: int = 0
+    ) -> "SessionListItem":
         data = cls.model_validate(session)
         data.has_summary = bool(session.summary)
+        data.time_slot_count = time_slot_count
         return data
 
 

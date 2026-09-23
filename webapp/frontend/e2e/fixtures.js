@@ -43,7 +43,13 @@ export const campaign = fiction.campaign;
  */
 export const canon = fiction.canon;
 
-const OIDC_ORIGIN = process.env.E2E_OIDC_ORIGIN || "http://oidc:9000";
+/**
+ * The fake issuer. Exported for the one journey that has to sign somebody in
+ * through a page's own door rather than `signInAs` — J1's invitation, whose
+ * "Sign in to join" carries a `next` back to the invite — and so has to tell
+ * the issuer who is at the keyboard first (`/pick`) without the second hop.
+ */
+export const OIDC_ORIGIN = process.env.E2E_OIDC_ORIGIN || "http://oidc:9000";
 export const FAKEBOT_ORIGIN =
   process.env.E2E_FAKEBOT_ORIGIN || "http://fakebot:8080";
 export const FAKE_AI_ORIGIN =

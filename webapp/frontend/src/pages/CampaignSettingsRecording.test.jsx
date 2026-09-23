@@ -17,7 +17,7 @@
  * and catches nothing until 2043.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import CampaignSettingsRecording, {
@@ -291,6 +291,32 @@ describe("Recording · after a session", () => {
     });
     expect(Object.keys(body)).not.toContain("discord_webhook_url");
     expect(Object.keys(body)).not.toContain("name");
+  });
+
+  // J1 found the same fault on Discord (#729): re-reading the campaign after a
+  // save went back through "Loading…", took the form down and drew a fresh
+  // one — so "Saved" was gone before anybody could read it. The re-read here
+  // takes as long as a real request; resolved at once, it lands in the same
+  // render as its own start and the fault never shows.
+  it("still says Saved once the campaign has been re-read behind it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByLabelText("Email everyone a recap"));
+    let land;
+    api.fetchCampaign.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = () => resolve(campaign({ recap_email_enabled: false }));
+        }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(land).toBeTypeOf("function"));
+    await act(async () => land());
+
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getByText("Saved")).toBeInTheDocument();
   });
 
   it("asks nothing when nothing about retention changed", async () => {
