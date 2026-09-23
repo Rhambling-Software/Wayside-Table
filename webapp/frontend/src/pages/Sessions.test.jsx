@@ -39,7 +39,8 @@ vi.mock("../api/sessions.js", () => ({
   upsertMyNote: vi.fn(),
 }));
 
-/* The clock the rows are printed against: the campaign's, always (D17). */
+/* The clock a row is printed against is the reader's own, always with its
+   abbreviation (D17) — so the file has to say where the reader is. */
 process.env.TZ = "America/Chicago";
 
 const CAMPAIGN = {
@@ -103,7 +104,6 @@ const CANCELLED = s({
 const ALL = [LIVE, VOTING, PENCILLED, CONFIRMED, PLAYED, CANCELLED];
 
 function setup({ role = "gm", items = ALL, total = items.length } = {}) {
-  campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
   campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: role }]);
   sessionsApi.fetchSessionsPage.mockResolvedValue({ items, total });
   return render(
@@ -175,6 +175,31 @@ describe("Sessions · a row per status", () => {
     const confirmed = await rowFor("Ninety Miles of Fog");
     expect(confirmed).toHaveTextContent(/8:00\s?PM/);
     expect(confirmed).toHaveTextContent(/CDT/);
+  });
+
+  it("prints a row's time on the reader's clock, not the table's (D17)", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      setup();
+      const row = await rowFor("Ninety Miles of Fog");
+      expect(row).toHaveTextContent(/2:00\s?AM/);
+      expect(row).not.toHaveTextContent(/CDT/);
+      // A marker for the zone, always; which one depends on the reader's
+      // locale data (CLDR names British Summer Time under en-GB, not en-US).
+      expect(row).toHaveTextContent(/BST|GMT\+1/);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("does not ask for the campaign at all", async () => {
+    // The zone was the only thing this page ever wanted from it, and a
+    // session's time is the reader's own now.
+    setup();
+
+    await screen.findByText("The Coast Road");
+    expect(campaignsApi.fetchCampaign).not.toHaveBeenCalled();
   });
 
   it("gives a played row its recap's first line, and says when there is none", async () => {
@@ -508,7 +533,6 @@ describe("Sessions · loading the rest", () => {
   });
 
   it("says what it is doing while it loads", async () => {
-    campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
     campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: "gm" }]);
     sessionsApi.fetchSessionsPage.mockImplementation(() => new Promise(() => {}));
     render(
@@ -522,7 +546,6 @@ describe("Sessions · loading the rest", () => {
 
   it("says so, with a way to try again, when none of it loads", async () => {
     const user = userEvent.setup();
-    campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
     campaignsApi.fetchCampaigns.mockResolvedValue([{ ...CAMPAIGN, my_role: "gm" }]);
     sessionsApi.fetchSessionsPage.mockRejectedValue(new Error("network down"));
     render(

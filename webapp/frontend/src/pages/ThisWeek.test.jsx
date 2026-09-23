@@ -29,11 +29,15 @@ vi.mock("react-router", async () => {
 
 vi.mock("../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
 
-/* The reader's own clock is part of what this page promises — D17's
-   reconciliation line appears only when the reader's *day* is not the table's
-   — so the file pins a zone instead of inheriting whatever the runner is in.
-   The default is the table's own, which is the ordinary case. */
+/* A session's time is the reader's own (D17), and the reconciling line appears
+   only when the reader's *day* is not the table's — so the file pins a zone
+   instead of inheriting whatever the runner is in. The default is the table's
+   own, which is the ordinary case; the tests that need a traveller flip it and
+   put it back. */
 process.env.TZ = "America/Chicago";
+
+/** London's zone, as whatever locale data the runner has will name it. */
+const ZONE_MARK = /BST|GMT\+1/;
 
 vi.mock("../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
@@ -199,7 +203,76 @@ afterEach(() => {
 /* ── When (D17) ───────────────────────────────────────────────────────────── */
 
 describe("This week · when", () => {
-  it("prints one time, in the campaign's zone, with the zone named", async () => {
+  it("prints one time, in the reader's own zone, with the zone named (D17)", async () => {
+    renderPage();
+
+    const hero = await waitFor(() => {
+      const el = doc().querySelector(".hero__when");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    // This reader is in the table's zone, so their own reading of it is the
+    // same one — and there is therefore nothing to reconcile.
+    expect(hero).toHaveTextContent(/8:00\s?PM/);
+    expect(hero).toHaveTextContent(/CDT/);
+    expect(screen.queryByText(/The table calls this/)).not.toBeInTheDocument();
+  });
+
+  it("is the reader's clock, not the table's, when the two differ", async () => {
+    // Ines in London: 8pm Central is 2am the next morning for her.
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      renderPage();
+      const hero = await waitFor(() => {
+        const el = doc().querySelector(".hero__when");
+        expect(el.textContent).toMatch(/2:00\s?AM/);
+        return el;
+      });
+      expect(hero).toHaveTextContent(/Tue/);
+      expect(hero).not.toHaveTextContent(/CDT/);
+      // A marker for the zone, always — which is the whole reason D17 keeps
+      // it. Whether it reads "BST" or "GMT+1" is the reader's locale data's
+      // business: CLDR has a short name for British Summer Time under en-GB
+      // and not under en-US, and both say the same thing to a traveller.
+      expect(hero).toHaveTextContent(ZONE_MARK);
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("reconciles to the table's day, and says how far off the reader is", async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      renderPage();
+      const line = await screen.findByText(/The table calls this/);
+      expect(line).toHaveTextContent("The table calls this Monday’s session");
+      expect(line).toHaveTextContent("you are 6 hours ahead");
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("draws no reconciling line when the reader's day is the table's", async () => {
+    // Three hours apart, same date: there is nothing to reconcile, and a line
+    // saying so on every visit is furniture.
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      renderPage();
+      await waitFor(() => expect(doc().querySelector(".hero__when")).toBeTruthy());
+      expect(screen.queryByText(/The table calls this/)).not.toBeInTheDocument();
+    } finally {
+      process.env.TZ = tz;
+    }
+  });
+
+  it("still draws the time when the campaign has set no zone", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue(campaign({ timezone: null }));
+    campaignsApi.fetchThisWeek.mockResolvedValue(
+      week({ session: session({ timezone: null }) }),
+    );
     renderPage();
 
     const hero = await waitFor(() => {
@@ -209,21 +282,8 @@ describe("This week · when", () => {
     });
     expect(hero).toHaveTextContent(/8:00\s?PM/);
     expect(hero).toHaveTextContent(/CDT/);
-    // One time, not two: the reader's own zone is the same day here, so there
-    // is nothing to reconcile and the line is not drawn.
-    expect(screen.queryByText(/Where you are/)).not.toBeInTheDocument();
-  });
-
-  it("reconciles it only when the reader's day is not the table's", async () => {
-    // Ines in London: 8pm Central is 2am the next morning for her.
-    const tz = process.env.TZ;
-    process.env.TZ = "Europe/London";
-    try {
-      renderPage();
-      expect(await screen.findByText(/Where you are, that is/)).toBeInTheDocument();
-    } finally {
-      process.env.TZ = tz;
-    }
+    // Nothing to reconcile *to*, so no line — not a half-written one.
+    expect(screen.queryByText(/The table calls this/)).not.toBeInTheDocument();
   });
 
   it("says a session has no title rather than giving it a number (#760)", async () => {

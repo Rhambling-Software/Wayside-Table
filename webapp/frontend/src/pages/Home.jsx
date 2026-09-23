@@ -95,20 +95,30 @@ const KINDS = {
   wiki_suggestions: { icon: "suggestions", label: SUGGESTED_WIKI_UPDATES, cta: "Review" },
 };
 
-/** The one thing each kind's `when` means. Said, rather than left as a date. */
+/**
+ * The one thing each kind's `when` means. Said, rather than left as a date.
+ *
+ * Every time here is the reader's own, with its abbreviation (D17, and
+ * `utils/when.js`). The live row is the only one drawn as a *time* rather than
+ * a date, because what that line is for is how long ago the evening started —
+ * but it carries the abbreviation like every other one, so somebody whose
+ * laptop has moved can see that it has.
+ *
+ * `item.timezone` is the campaign's, and is deliberately not read: a row here
+ * is one line and has nowhere to put D17's reconciling sentence. Keep the
+ * field — it is what This week draws that sentence *from* (#762), and the page
+ * and the row have to be able to agree about which Monday they mean.
+ */
 function needWhen(item, now) {
   if (!item.when) return null;
   if (item.kind === "in_progress") {
-    // The one time on this page deliberately in the *reader's* zone, and the
-    // reason is that it is the one with no zone on it. `whenText` prints the
-    // abbreviation ("8:00 PM CDT"), so a campaign-zone time says which clock it
-    // means; a bare "started 8:14 PM" does not, and in a zone that is not the
-    // reader's it would quietly disagree with the clock on their wall. Elapsed
-    // time is what this line is for — how long ago it started — and that is the
-    // reader's own question, not the table's.
-    return `started ${new Date(item.when).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+    return `started ${new Date(item.when).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    })}`;
   }
-  const when = whenText(item.when, item.timezone);
+  const when = whenText(item.when);
   if (item.kind === "vote") return `first option ${when}`;
   if (item.kind === "approve_transcript") return `transcribed ${dayText(item.when, now)}`;
   return when;
@@ -405,7 +415,7 @@ function thisWeekText(c, now) {
   const until = gap(week.confirmed_time, now);
   return (
     <>
-      {`${title} · ${whenText(week.confirmed_time, week.timezone)} · `}
+      {`${title} · ${whenText(week.confirmed_time)} · `}
       <Link className="linkish" to={`/sessions/${week.session_id}`}>
         {until ? `in ${until}` : "due now"}
       </Link>

@@ -19,8 +19,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in that order and in one request (`GET /api/campaigns/{id}/this-week`). The
   tally, the member count and your own answer are read off the roster rather
   than asked for again, so they cannot disagree with it; the time is printed
-  once, in the campaign's zone with the zone named, and a line reconciling it to
-  the reader's own appears only when the two fall on different days (D17). Not
+  once, **in the reader's own zone and always carrying its abbreviation**, with
+  a line reconciling it to the table's — "the table calls this Monday's session"
+  — only when the two fall on different days (D17). Not
   answering is drawn differently from saying no, and a roster row carries the
   *character's* pronouns for a player and the *person's* for whoever runs the
   table (`IS-231`). Once the session starts, the answer buttons, the roster, the
@@ -551,6 +552,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   about ones where everybody has since said they are coming.
 
 **Fixed**
+- **[frontend] A session's time is the reader's own again** (#729, lane 3; D17,
+  which supersedes `IS-003`). Lane 1 printed it in the *campaign's* zone, and
+  #762 then moved Home's "Needs you" rows onto the campaign's zone so the two
+  would agree — the disagreement was real, but it was settled in the direction
+  D17 rules out. D17 is **one time, always the reader's own, always carrying
+  its abbreviation**: two times make the reader work out which one is theirs,
+  and the abbreviation is what tells a traveller their device has moved. The
+  campaign's zone is still carried on every payload with a session time on it,
+  and is still needed — to be reconciled *to*, not displayed. Home's campaign
+  cards, Home's Needs you rows, This week and the sessions list all print the
+  reader's clock now, and This week draws D17's reconciling line — "the table
+  calls this Monday's session — you are 6 hours ahead" — when, and only when,
+  the reader's *day* is not the table's.
 - **[frontend] Section eyebrows are sentence case, as the look decided** (#728):
   every small heading in the app — *On this server*, *An invitation*, *Campaign
   analytics*, the Contents rail's groups, every field name in a definition list —

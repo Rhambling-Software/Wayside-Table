@@ -47,7 +47,7 @@ import {
   SectionBoundary,
   useAsync,
 } from "../ui/index.js";
-import { fetchCampaign, fetchCampaigns } from "../api/campaigns.js";
+import { fetchCampaigns } from "../api/campaigns.js";
 import {
   completeSession,
   fetchMyNotes,
@@ -95,7 +95,7 @@ const statusLabel = (s) =>
  * A session, as a line. The GM's actions live on the row rather than behind a
  * hover, because a phone has no hover and this is a page players read on one.
  */
-function SessionRow({ session, timezone, now, isGm, campaignId, routed, busyId, onAct }) {
+function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct }) {
   const name = titleOf(session);
   const tag = statusLabel(session);
   const cancelled = session.status === "cancelled";
@@ -106,7 +106,7 @@ function SessionRow({ session, timezone, now, isGm, campaignId, routed, busyId, 
   const when = session.confirmed_time
     ? played
       ? dayText(session.confirmed_time, now)
-      : whenText(session.confirmed_time, timezone)
+      : whenText(session.confirmed_time)
     : session.scheduling_mode === "vote"
       ? `${session.time_slots?.length ?? 0} times`
       : "No time yet";
@@ -335,24 +335,24 @@ export default function Sessions() {
     setTotal(Number(page?.total) || 0);
     return page;
   });
-  const campaign = useAsync(fetchCampaign);
   /* The caller's role is on the campaign *list* and not on one campaign's
      payload, so it is asked for the way the shell asks for it — one cached
      read, shared with the frame's own. Every GM action here is gated on the
-     server as well; this only decides what is drawn. */
+     server as well; this only decides what is drawn.
+
+     The campaign itself is *not* read: the only thing this page ever wanted
+     from it was the zone, and a session's time is the reader's own (D17). */
   const mine = useAsync(async (campaignId) => {
     const all = await fetchCampaigns();
     return all?.find?.((c) => c.id === campaignId) ?? null;
   });
 
   const { run: runList } = list;
-  const { run: runCampaign } = campaign;
   const { run: runMine } = mine;
   useEffect(() => {
     runList(id);
-    runCampaign(id);
     runMine(id);
-  }, [id, runList, runCampaign, runMine]);
+  }, [id, runList, runMine]);
 
   const routed = useCallback(
     (href) => ({
@@ -368,7 +368,6 @@ export default function Sessions() {
   );
 
   const isGm = mine.status === "done" && mine.result?.my_role === "gm";
-  const timezone = campaign.status === "done" ? campaign.result?.timezone : null;
 
   const more = useAsync(async () => {
     const page = await fetchSessionsPage(id, { limit: PAGE, offset: rows.length });
@@ -530,7 +529,6 @@ export default function Sessions() {
                   <SessionRow
                     key={s.id}
                     session={s}
-                    timezone={timezone}
                     now={now}
                     isGm={isGm}
                     campaignId={id}

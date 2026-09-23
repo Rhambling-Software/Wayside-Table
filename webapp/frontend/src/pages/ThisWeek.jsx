@@ -19,10 +19,12 @@
  *   tally ("6 of 6 have answered"), the member count and the reader's own
  *   answer are *not* fields on it: they are the roster read one way, and two
  *   copies of a fact can disagree.
- * - **One clock (D17).** A session's time is printed in the *campaign's* zone
- *   with the zone named, the same string Home's cards print (`utils/when.js`).
- *   A reconciling line appears only when the reader's *day* differs from the
- *   table's — otherwise there is nothing to reconcile and the line is noise.
+ * - **One clock (D17).** A session's time is printed once, in the *reader's
+ *   own* zone, always carrying its abbreviation — because the abbreviation is
+ *   what tells a traveller their device has moved. The campaign's zone is
+ *   reconciled *to*, not displayed: when the reader's **day** is not the
+ *   table's, a line says what the table calls it. Only then; otherwise there
+ *   is nothing to reconcile and the line is noise.
  * - **The page changes its mind once the session starts.** The answer buttons,
  *   the roster, what is still needed and the calendar all go: none of them is
  *   any use after eight o'clock, and the first drawing kept all four.
@@ -76,7 +78,7 @@ import {
 import { setMyRsvp } from "../api/sessions.js";
 import { fetchShelfColdOpen } from "../api/shelf.js";
 import { usePoll } from "../shell/usePoll.js";
-import { dayKey, gap, useMinute, whenText } from "../utils/when.js";
+import { dayKey, gap, tableDay, useMinute, whenText, zoneShift } from "../utils/when.js";
 import { THIS_WEEK } from "../vocabulary.js";
 import "./ThisWeek.css";
 
@@ -129,27 +131,30 @@ const pronounsOf = (row) => (row.character_name ? row.character_pronouns : row.p
 /* ── The hero: when (D17) ─────────────────────────────────────────────────── */
 
 /**
- * The time, once, in the campaign's zone — and, only when the reader's day is
- * not the table's, the line that reconciles them.
+ * The time, once, in the reader's own zone — and, only when the reader's day
+ * is not the table's, the line that reconciles the two (D17).
  *
- * The drawing prints the reader's zone and reconciles to the table's. Lane 1
- * shipped the other way round (`utils/when.js`) because the night the table
- * agreed on should not move when a player travels, and Home and this page must
- * not print one session's time two ways. So the primary reading is the
- * campaign's and the reconciliation is the reader's — the same two facts, the
- * same one line, in the other order.
+ * Ines in London sees Tuesday; everybody else calls it Monday's session. That
+ * is not a second time, it is a reconciliation, and the *day* is the test:
+ * two zones three hours apart on the same date have nothing to reconcile, and
+ * a line saying so on every visit is furniture.
+ *
+ * The campaign's zone is what the line is drawn from, which is why the payload
+ * still carries it and why nothing here displays it.
  */
 function Hero({ session, timezone, isGm, live, routed }) {
   const at = session.confirmed_time;
   const zone = session.timezone || timezone;
-  const here = at && zone ? dayKey(at, zone) !== dayKey(at, undefined) : false;
+  const elsewhere = at && zone ? dayKey(at, zone) !== dayKey(at, undefined) : false;
+  const theirs = elsewhere ? tableDay(at, zone) : null;
+  const shift = elsewhere ? zoneShift(at, zone) : null;
 
   return (
     <Section first className="hero">
       {at ? (
         <div className="hero__when">
           <Icon name="clock" />{" "}
-          <span className="qb-week__nowrap">{whenText(at, zone)}</span>
+          <span className="qb-week__nowrap">{whenText(at)}</span>
         </div>
       ) : session.vote ? (
         <div className="hero__when">
@@ -161,10 +166,10 @@ function Hero({ session, timezone, isGm, live, routed }) {
         </div>
       )}
 
-      {at && here && (
+      {theirs && (
         <p className="hero__alt">
-          <Icon name="warning" /> Where you are, that is{" "}
-          <b>{whenText(at, undefined)}</b>.
+          <Icon name="warning" /> The table calls this <b>{theirs}’s</b> session
+          {shift ? ` — you are ${shift}.` : "."}
         </p>
       )}
       {session.vote && (
@@ -1006,14 +1011,14 @@ export default function ThisWeek() {
      and not under the time: the time is the fact, "in 5 days" is a reading of
      it, and the two one under the other said the same thing twice. */
   const until = session.confirmed_time && !live ? gap(session.confirmed_time, now) : null;
+  /* The reader's own clock, with its abbreviation, like every other time on
+     the page (D17) — drawn as a time rather than a date because what this line
+     answers is how long the evening has been going. */
   const startedAt = session.confirmed_time
     ? new Date(session.confirmed_time).toLocaleTimeString(undefined, {
         hour: "numeric",
         minute: "2-digit",
         timeZoneName: "short",
-        ...(session.timezone || campaign.timezone
-          ? { timeZone: session.timezone || campaign.timezone }
-          : {}),
       })
     : null;
 
