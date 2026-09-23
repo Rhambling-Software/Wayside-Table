@@ -696,8 +696,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 **Changed**
 
 - **[repo] The synthetic-session harness runs on a pull request only when it touches the
-  recording path.** It is CI's slowest job (~12½ min), and while it holds a runner the
-  journeys job waits for one — 4½ minutes on the run this was measured from. A small
+  recording path.** It is CI's slowest job (12m 41s when measured), and while it holds a
+  runner the journeys job — the one that gates a merge — waits for one: 4½ minutes on
+  that run. A small
   `audio_paths` job reads the PR's diff: the harness runs when the change touches its
   own code or fixtures, the backend services it imports and their providers, the
   bot's audio utilities or recording cog, the Dockerfile or backend requirements.
