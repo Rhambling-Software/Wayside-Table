@@ -391,12 +391,6 @@
   margin-top: var(--sp-2);
 }
 
-/* Which sessions a shortening would catch, under the sentence counting them. */
-.qb-set .qb-set__which {
-  font-size: var(--step--1);
-  color: var(--ink-soft);
-  margin: calc(-1 * var(--sp-2)) 0 var(--sp-3);
-}
 /* D12's "take a copy first", inside the question itself. */
 .qb-set .modal__take {
   display: flex;

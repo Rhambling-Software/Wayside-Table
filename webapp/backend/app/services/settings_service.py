@@ -1703,12 +1703,32 @@ async def get_effective_retention(db: AsyncSession, campaign) -> dict:
     ``transcript_mode``, ``transcript_months``.
     """
     defaults = await get_retention_defaults(db)
-    resolved = resolve_retention_overrides(
+    return effective_retention_from(
         defaults,
         campaign.audio_retention_mode if campaign is not None else None,
         campaign.audio_retention_days if campaign is not None else None,
         campaign.transcript_retention_mode if campaign is not None else None,
         campaign.transcript_retention_months if campaign is not None else None,
+    )
+
+
+def effective_retention_from(
+    defaults: RetentionPolicy,
+    audio_mode,
+    audio_days,
+    transcript_mode,
+    transcript_months,
+) -> dict:
+    """The policy the sweep would obey if a campaign held these four columns.
+
+    The pure half of :func:`get_effective_retention` — resolve, then clamp —
+    split out so the retention preview (#778) can ask about a pair a GM has
+    typed and not saved without a second copy of either step. A preview that
+    resolved or clamped differently from the sweep would describe a deletion
+    that is not the one that happens.
+    """
+    resolved = resolve_retention_overrides(
+        defaults, audio_mode, audio_days, transcript_mode, transcript_months
     )
 
     audio_mode, audio_days = clamp_audio_retention(
