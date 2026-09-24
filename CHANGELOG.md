@@ -12,6 +12,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] What a played session's page reads, and the checklist is the GM's**
+  (lane 4, #730, SESS-3, D28). `GET /api/sessions/{id}` adds `audio_deleted_at` (when
+  the recording was deleted for good — a new `sessions` column, migration
+  `a9b0c1d2e3f5`, stamped by both sweeps that delete audio; no backfill, since the
+  date was never recorded), `audio_retention_days` (the campaign's effective audio
+  window, only once the recording is gone and only when that window is why it went)
+  and `summary_limits` (the titles of what the providers could not do when the latest
+  summary was written, for every member; the detail stays the GM's). For anybody but
+  a GM, each `post_session_tasks` entry's `error` and `lore_generation_error` are now
+  null: a player reads whether each task ran, not why one failed (D28).
+  `audio_processing_error` is unchanged. Home's "A transcript to review" goes to
+  `/sessions/{id}/review`.
 - **[frontend] A confirmed session, one being played, and a cancelled one** (lane 4,
   #730, SESS-2, SESS-5). All three now open on the redesigned session page; only a
   played session still opens the old one. **Confirmed** leads with the day and the

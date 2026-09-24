@@ -4140,6 +4140,8 @@ async def _cleanup_trashed_audio_async() -> None:
                     continue  # Don't mark approved if file deletion failed
 
             session.audio_processing_status = AudioProcessingStatus.approved
+            # When it went, for the session page's "Deleted on 12 June" (#730).
+            session.audio_deleted_at = datetime.now(timezone.utc)
             session.audio_file_path = None
             session.audio_trashed_at = None
             session.audio_deletion_warned_at = (
@@ -4272,6 +4274,8 @@ def _delete_session_audio_dir(session, logger) -> bool:
         return False
 
     session.audio_processing_status = AudioProcessingStatus.approved
+    # When it went, for the session page's "Deleted on 12 June" (#730).
+    session.audio_deleted_at = datetime.now(timezone.utc)
     session.audio_file_path = None
     session.audio_trashed_at = None
     session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)

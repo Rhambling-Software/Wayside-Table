@@ -92,3 +92,59 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths(engine):
         # test's unfiltered counts (#728 caught this: the row was silently
         # counted by GET /public/site's campaigns_running/sessions_played).
         await _cleanup(session_id, campaign_id, user_id)
+
+
+async def test_cleanup_trashed_audio_says_when_the_recording_went(engine):
+    """The trash sweep stamps ``audio_deleted_at`` as it deletes (SESS-3, #730).
+
+    The session page says "Deleted on 12 June"; the terminal ``approved``
+    state alone never said when.
+    """
+    root = Path(settings.audio_temp_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    session_dir = root / f"cleanup-{uuid.uuid4()}"
+    session_dir.mkdir(parents=True, exist_ok=True)
+    (session_dir / "123.wav").write_bytes(b"RIFF....WAVEfake")
+
+    async with AsyncSessionLocal() as db:
+        gm_user = User(
+            oidc_sub=f"cleanup-gm-{uuid.uuid4()}",
+            oidc_issuer="http://test-issuer",
+            display_name="Cleanup GM",
+            email=f"cleanup-{uuid.uuid4()}@test.example",
+            is_admin=False,
+        )
+        db.add(gm_user)
+        await db.flush()
+        campaign = Campaign(
+            name=f"Cleanup Campaign {uuid.uuid4()}", owner_id=gm_user.id
+        )
+        db.add(campaign)
+        await db.flush()
+        session = Session(
+            campaign_id=campaign.id,
+            title="The Drowned Halls",
+            scheduling_mode=SchedulingMode.direct,
+            status=SessionStatus.completed,
+            created_by=gm_user.id,
+            audio_file_path=str(session_dir),
+            audio_processing_status=AudioProcessingStatus.trashed,
+            audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=30),
+        )
+        db.add(session)
+        await db.commit()
+        session_id, campaign_id, user_id = session.id, campaign.id, gm_user.id
+
+    before = datetime.now(timezone.utc)
+    try:
+        await _cleanup_trashed_audio_async()
+
+        assert not session_dir.exists()
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.audio_processing_status == AudioProcessingStatus.approved
+            assert refreshed.audio_deleted_at is not None
+            assert refreshed.audio_deleted_at >= before
+    finally:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        await _cleanup(session_id, campaign_id, user_id)

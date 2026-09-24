@@ -385,6 +385,11 @@ class SessionResponse(BaseModel):
     uncancelled_at: datetime | None = None
     # How long the recording ran, in seconds, as the bot reported it (Q-14).
     recorded_seconds: int | None = None
+    # When the recording was deleted for good (SESS-3, #730): "Deleted on 12
+    # June". Null for audio deleted before this was recorded, and for audio that
+    # still exists; read it only while ``audio_processing_status`` is
+    # ``approved``, the terminal deleted state.
+    audio_deleted_at: datetime | None = None
     # Only on the response to a move (``PATCH`` with ``reschedule_time``): what
     # the move did to the series sessions after it (#804), so the page can say
     # what else moved and where the walk stopped. Null everywhere else.
@@ -403,6 +408,23 @@ class SessionResponse(BaseModel):
     # Every write is still GM-gated on the server; this only decides what is
     # drawn, without a request for the whole member list to find one row.
     my_role: Literal["gm", "player"] | None = None
+    # Two more of the page's own (SESS-3, #730), filled only by ``GET
+    # /sessions/{id}``:
+    #
+    # ``audio_retention_days`` is the "90" in "Deleted on 12 June, after the 90
+    # days this campaign keeps recordings" — the campaign's effective audio
+    # window, capped as the sweep caps it. Set only once the recording has been
+    # deleted, only when the campaign keeps recordings for a number of days,
+    # and never when the recording is known to have gone sooner than that (an
+    # approval's trash, not the window, removed it), so the sentence is never
+    # a false one.
+    audio_retention_days: int | None = None
+    # "Summarised with a limited setup", for every member: the titles of what
+    # the configured providers could not do when the latest summary was
+    # written (the run's ``capability_gaps``). Titles only — the consequences
+    # stay on the GM-only run detail and in Admin → Bot settings. Empty when
+    # there is no summary, no recorded run, or nothing was missing.
+    summary_limits: list[str] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

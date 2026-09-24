@@ -243,7 +243,9 @@ async def get_attention_items(
                 session_id=row.id,
                 session_number=row.number,
                 title=row.title or "Untitled Session",
-                href=f"/sessions/{row.id}",
+                # Straight to the GM's Review tab (SESS-4, #730): approving is
+                # done there, not on the Read tab everyone shares.
+                href=f"/sessions/{row.id}/review",
                 when=row.transcript_updated_at,
                 timezone=_tz(row.campaign_id),
             )
