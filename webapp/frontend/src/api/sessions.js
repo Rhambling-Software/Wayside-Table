@@ -262,6 +262,53 @@ export const recomposeSummary = (sessionId, runId, corrections) =>
 export const fetchSummaryRecomposeStatus = (sessionId) =>
   request(`/api/sessions/${sessionId}/summary-recompose`, { cache: false });
 
+// Compose the summary again from the session's *saved* corrections (D31,
+// #808) rather than a list sent with the request. `runId` is the run they
+// were made against (`base_run_id`); the job deletes them once the new summary
+// is saved, and keeps them if it fails. 409 when they were made against a
+// summary that has been replaced since.
+export const recomposeFromSaved = (sessionId, runId) =>
+  request(`/api/sessions/${sessionId}/summarisation-runs/${runId}/recompose`, {
+    method: "POST",
+    body: JSON.stringify({ use_pending: true }),
+  });
+
+// The corrections waiting to be applied (D31, #808) — GM-only, and shared by
+// every GM of the campaign: `{ base_run_id, stale, corrections: [{ beat_id,
+// action, summary, kind, created_by: { id, name }, created_at, updated_at }],
+// updated_at }`. `stale` means the summary was written again since they were
+// made; they can then only be discarded. Uncached: another GM may have added
+// to them since the last read.
+export const fetchPendingCorrections = (sessionId) =>
+  request(`/api/sessions/${sessionId}/pending-corrections`, { cache: false });
+
+// Discard every saved correction on the session (D31). Idempotent.
+export const discardPendingCorrections = (sessionId) =>
+  request(`/api/sessions/${sessionId}/pending-corrections`, { method: "DELETE" });
+
+// Every version the summary has held, newest (showing) first (D51, #808) —
+// GM-only: `[{ id, source, created_at, created_by: { id, name } | null,
+// restored_from_id, showing, preview, correction_count, run_id }]`. `source`
+// is pipeline | rewrite | gm_edit | put_back | import | legacy.
+export const fetchSummaryVersions = (sessionId) =>
+  request(`/api/sessions/${sessionId}/summary-versions`, { cache: false });
+
+// Show an earlier version again (D51). `expectedUpdatedAt` is the session's
+// #403 token: 409 when somebody changed the session since it was read, or
+// while a rewrite is running. `{ changed, version, updated_at }`.
+export const putBackSummaryVersion = (sessionId, versionId, expectedUpdatedAt) =>
+  request(`/api/sessions/${sessionId}/summary-versions/${versionId}/put-back`, {
+    method: "POST",
+    body: JSON.stringify({ expected_updated_at: expectedUpdatedAt }),
+  });
+
+// Who the recording heard, and how much (#335, API-025) — GM-only:
+// `[{ track_owner_id, speaker_label, segment_count, spoken_seconds,
+// first_seconds, last_seconds }]`, in the order they first spoke. Empty for a
+// session recorded before the rows were kept.
+export const fetchSpeakerStats = (sessionId) =>
+  request(`/api/sessions/${sessionId}/transcript-qa/speakers`);
+
 // Put back the summary a recompose replaced (#424).
 export const restorePreviousSummary = (sessionId, runId) =>
   request(

@@ -425,6 +425,21 @@ class SessionResponse(BaseModel):
     # stay on the GM-only run detail and in Admin → Bot settings. Empty when
     # there is no summary, no recorded run, or nothing was missing.
     summary_limits: list[str] = Field(default_factory=list)
+    # Three for the GM's Review tab (SESS-4, #730), filled only by ``GET
+    # /sessions/{id}`` and only for a GM; null for anyone else. Approving is
+    # one act with several consequences (D95), and its question names each in
+    # its real numbers:
+    #
+    # ``audio_bin_days`` — "The audio moves to the bin; it can be restored for
+    # seven days": the trash grace, set only while the audio is ``ready``, the
+    # one state in which approving bins it.
+    audio_bin_days: int | None = None
+    # ``posts_to_discord`` — whether approving posts the summary to the
+    # campaign's channel: the campaign has a server and a channel to post to.
+    posts_to_discord: bool | None = None
+    # ``wiki_suggestion_count`` — "3 suggested wiki updates ready": the entries
+    # proposed from this session still waiting, counted as the bell counts them.
+    wiki_suggestion_count: int | None = None
 
     model_config = {"from_attributes": True}
 

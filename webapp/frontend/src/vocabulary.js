@@ -285,6 +285,28 @@ export const WHO_WAS_THERE = "Who was there";
  * in the words the page says them. The keys are the API's.
  */
 export const FEEDBACK_WORDS = { accurate: "Accurate", issues: "Some issues", wrong: "Wrong" };
+// The GM's Review tab (SESS-4): what is still to do after the session (D28),
+// the recording behind it, the summary written from it, and — drawn by the
+// old page until the next page PR — the events it was built from.
+export const STILL_TO_DO = "Still to do";
+export const THE_RECORDING = "The recording";
+export const THE_SUMMARY = "The summary";
+export const THE_EVENTS = "The events it was built from";
+/**
+ * The word on each row of the checklist, always beside its note: SE-102's
+ * six, the recap email's own "Sent" (SE-101), and the one the drawing had no
+ * row for — a summary waiting for the GM to approve it.
+ */
+export const CHECK_WORDS = {
+  done: "Done",
+  sent: "Sent",
+  none: "No record",
+  queued: "Queued",
+  running: "Running…",
+  skipped: "Skipped",
+  failed: "Failed",
+  waiting: "Waiting for you",
+};
 
 // D52: the GM's rarer actions, in one menu.
 export const MANAGE = "Manage";

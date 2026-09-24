@@ -993,6 +993,27 @@ describe("the pages inside it", () => {
     );
   });
 
+  // The GM's Review tab is its own address (D27), so its headings are places
+  // on it — not jumps back to the Read tab they would otherwise land on.
+  it("keeps a heading on the Review tab on the Review tab", async () => {
+    renderAt("/sessions/s-14/review");
+    await crumbToCampaign();
+
+    const sub = await waitFor(() => {
+      const list = rail().querySelector(".toc--sub");
+      expect(list).toHaveTextContent("Times to vote on");
+      return list;
+    });
+    expect(within(sub).getByRole("link", { name: "Times to vote on" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14/review#times",
+    );
+    expect(within(sub).getByRole("link", { name: "Notes" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14/review#notes",
+    );
+  });
+
   it("follows the vote email's old #vote to Times to vote on", async () => {
     // `notification_service.py` has linked to `#vote` since before the page
     // had sections, and those links are in people's inboxes.

@@ -2040,3 +2040,133 @@ describe("SessionDetail", () => {
   });
 
 });
+
+/* ── Inside the Review tab (`only`, #730) ─────────────────────────────────── */
+// The GM's new Review tab draws still to do, the recording and the summary
+// itself, and hands this page the three sections the next page PR draws. Here:
+// those three and nothing else, under the tab's headings, with the tab told
+// what changed and what is held unsaved.
+
+describe("SessionDetail inside the Review tab", () => {
+  const LOG = {
+    run_id: "run-1",
+    created_at: "2026-05-02T08:00:00Z",
+    events: [
+      {
+        beat_id: "beat-1",
+        timestamp: "00:12:03",
+        range_label: "00:12:03-00:12:30",
+        kind: "combat",
+        actors: ["Kira"],
+        summary: "A dragon attacked the shrine",
+        gm_action: null,
+        original_summary: null,
+      },
+    ],
+  };
+
+  async function renderOnly(props = {}) {
+    campaignsApi.fetchMembers.mockResolvedValue([{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+    campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", timezone: "America/Chicago" });
+    sessionsApi.fetchSession.mockResolvedValue(
+      buildSession("completed", {
+        summary: "The party is in Ironroot Hold.",
+        transcript: "[00:00:01] GM: Hello.",
+        audio_processing_status: "ready",
+      }),
+    );
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([
+      { user_id: "user-1", display_name: "GM", attended: true },
+    ]);
+    sessionsApi.fetchSessionEventLog.mockResolvedValue(LOG);
+    sessionsApi.setAttendance.mockResolvedValue({ user_id: "user-1", attended: false });
+    highlightsApi.fetchSessionHighlights.mockResolvedValue([]);
+    shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD_OPEN_EMPTY);
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <SessionDetail only={["events", "who", "highlights"]} {...props} />
+        </MemoryRouter>,
+      );
+    });
+  }
+
+  beforeEach(() => {
+    mockUser = { id: "user-1", display_name: "GM", is_admin: false };
+    sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: null, stale: false });
+    sessionsApi.fetchAttendanceProposals.mockResolvedValue({ proposals: [], unmatched_speakers: [] });
+    sessionsApi.fetchLatestSummarisationRun.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    sessionsApi.fetchSessionEventLog.mockResolvedValue({ run_id: null, created_at: null, events: [] });
+  });
+
+  it("draws the three sections, under the tab's headings, and nothing else", async () => {
+    await renderOnly();
+
+    expect(await screen.findByRole("heading", { level: 2, name: "The events it was built from" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Who was there" }).closest("section")).toHaveAttribute("id", "who");
+    expect(screen.getByRole("heading", { level: 2, name: "Highlights" }).closest("section")).toHaveAttribute(
+      "id",
+      "highlights",
+    );
+    // The events are the work there, so they are open (SE-069).
+    expect(await screen.findByText("A dragon attacked the shrine")).toBeInTheDocument();
+    // What the tab draws itself is not drawn twice.
+    expect(screen.queryByRole("heading", { name: "Session One" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Transcript & Summary")).not.toBeInTheDocument();
+    expect(screen.queryByText("Post-session processing")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve summary" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Session Notes")).not.toBeInTheDocument();
+  });
+
+  it("hands up a correction it is holding, instead of guarding the page itself", async () => {
+    const user = userEvent.setup();
+    const onUnsaved = vi.fn();
+    await renderOnly({ onUnsaved });
+
+    await user.click(await screen.findByRole("button", { name: "Strike the event at 00:12:03" }));
+
+    await waitFor(() => expect(onUnsaved).toHaveBeenLastCalledWith("the corrections"));
+  });
+
+  it("tells the tab when who was there changed", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    await renderOnly({ onChanged });
+    const who = screen.getByRole("heading", { level: 2, name: "Who was there" }).closest("section");
+
+    await user.click(await within(who).findByRole("button", { name: "Present" }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("says so, without taking the page with it, when it would not load", async () => {
+    const user = userEvent.setup();
+    campaignsApi.fetchMembers.mockResolvedValue([]);
+    sessionsApi.fetchSession.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <SessionDetail only={["events", "who", "highlights"]} />
+        </MemoryRouter>,
+      );
+    });
+
+    expect(
+      await screen.findByText("The events, who was there and the highlights would not load"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The rest of the page is fine.")).toBeInTheDocument();
+
+    sessionsApi.fetchSession.mockResolvedValue(buildSession("completed", { summary: "Back." }));
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Who was there" })).toBeInTheDocument();
+  });
+});

@@ -6,9 +6,10 @@
  * **vote**, and one **pencilled in** (D50) — and, since the second page PR, a
  * **confirmed** session, one **being played** (SESS-2) and a **cancelled** one
  * (SESS-5) are drawn here; since the third, a **played** one's **Read** tab
- * (SESS-3). Its **Review** tab, `/sessions/:id/review` (D27), is the GM's: it
- * draws this page's head and tabs over the old `SessionDetail`, until the
- * next page PR draws Review itself; a player who opens it is sent to Read.
+ * (SESS-3). Its **Review** tab, `/sessions/:id/review` (D27), is the GM's
+ * (SESS-4): still to do, the recording and the summary are drawn here, with
+ * the old `SessionDetail`'s events, attendance and highlights below them until
+ * the next page PR draws those too; a player who opens it is sent to Read.
  * Anything this page does not know still renders the old page exactly as it
  * did. So main stays deployable at every step, and nothing a person relies on
  * waits for the whole lane.
@@ -72,7 +73,9 @@ import ConfirmedView from "./ConfirmedView.jsx";
 import LiveView from "./LiveView.jsx";
 import CancelledView, { cancelledSections } from "./CancelledView.jsx";
 import ReadView, { leadFor, useReadData } from "./ReadView.jsx";
+import ReviewView from "./ReviewView.jsx";
 import { readSections, toDoCount } from "./read.js";
+import { reviewSections } from "./review.js";
 import { CancelSession, EditDetails, MarkPlayed, PutBack } from "./forms.jsx";
 import { weekdayOf } from "./sessionText.js";
 import { useRouted } from "./useRouted.js";
@@ -322,8 +325,10 @@ export default function SessionPage({ tab = "read" }) {
             ? liveSections({ isGm })
             : view === "cancelled"
               ? cancelledSections(session, hasTableNote)
-              : view === "read" && tab !== "review"
-                ? readSections(readData)
+              : view === "read"
+                ? reviewing
+                  ? reviewSections()
+                  : readSections(readData)
                 : null;
 
   // The frame: which campaign, which session, and — for a rebuilt state — the
@@ -510,20 +515,21 @@ export default function SessionPage({ tab = "read" }) {
   const tabsFor = (active) =>
     isGm ? <SessionTabs tabs={afterTabs(session, active)} active={active} routed={routed} /> : null;
 
-  // The GM's Review tab: this page's head and tabs, over the old page — which
-  // is still the one that approves, corrects and marks attendance until the
-  // next page PR draws Review itself (SESS-4). It loads itself.
+  // The GM's Review tab (SESS-4): still to do, the recording and the summary,
+  // then — until the next page PR draws them — the old page's events, who was
+  // there and highlights. Keyed by the session, so an edit half-typed on one
+  // session is never carried onto another.
   if (reviewing) {
     return (
-      <>
-        <Doc className="qb qb-sess sess-review">
-          {head(leadFor(session, members, readData))}
-          {tabsFor("review")}
-        </Doc>
-        <Suspense fallback={<Busy>Loading the review…</Busy>}>
-          <SessionDetail />
-        </Suspense>
-      </>
+      <Doc className="qb qb-sess sess-review">
+        <ReviewView
+          key={session.id}
+          {...shared}
+          data={readData}
+          lead={leadFor(session, members, readData)}
+          tabs={tabsFor("review")}
+        />
+      </Doc>
     );
   }
 

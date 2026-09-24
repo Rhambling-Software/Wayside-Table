@@ -244,6 +244,130 @@ export const GOLD = [
   { id: "g-3", amount: "-12.00", currency: "sp", description: "Rope, lost in the gallery", member_user_id: null },
 ];
 
+/* ── The GM's Review tab (SESS-4) ─────────────────────────────────────────── */
+
+const TX_OPENING = [
+  "[00:38:12] Priya: Okay, I rope myself to Wren and I go for the ledge.",
+  "[00:38:19] Marcus: Wren braces. Absolutely not, but braces.",
+  "[00:38:24] Dana: Roll me athletics. With disadvantage — it is wet.",
+  "[00:38:31-00:38:36] Speaker A: Is that the thing from the map? The heron?",
+  "[00:38:40] Priya: Seven. That is a seven.",
+];
+
+/** Sixty lines: the drawing's five, then the rest of the scene. */
+export const TRANSCRIPT = [
+  ...TX_OPENING,
+  ...Array.from({ length: 55 }, (_, i) => {
+    const s = 45 + i * 7;
+    const stamp = `00:${String(38 + Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    return `[${stamp}] Tomás: Bastian keeps an eye on the water, line ${i + 1}.`;
+  }),
+].join("\n");
+
+/**
+ * Session 13 as Dana reviews it: summarised, the recording `ready` (so
+ * approving bins it, for seven days), a channel to post to, three draft
+ * highlights, three wiki updates waiting, and the table's answers in.
+ */
+export const reviewSession = (o = {}) =>
+  playedSession({
+    my_role: "gm",
+    content_approved_at: null,
+    content_approved_by_id: null,
+    audio_processing_status: "ready",
+    transcript: TRANSCRIPT,
+    transcript_feedback_counts: { accurate: 3, issues: 1, wrong: 0 },
+    audio_bin_days: 7,
+    posts_to_discord: true,
+    wiki_suggestion_count: 3,
+    lore_generation_status: "ready",
+    lore_generation_progress_at: "2026-09-08T06:00:00Z",
+    post_session_tasks: {
+      campaign_storyline: { status: "succeeded", error: null, at: "2026-09-08T05:50:00Z" },
+      title_suggestions: { status: "queued", error: null, at: "2026-09-08T05:41:00Z" },
+      recap_email: { status: "succeeded", error: null, at: "2026-09-08T05:45:00Z", sent: 4 },
+    },
+    updated_at: "2026-09-10T15:00:00Z",
+    ...o,
+  });
+
+/** Three changes Dana saved this morning (Thu 10 Sep, 9:30 AM CDT), on the latest run. */
+export const PENDING = {
+  base_run_id: "run-2",
+  stale: false,
+  updated_at: "2026-09-10T14:30:00Z",
+  corrections: ["b-00:38:12", "b-01:09:05", "b-02:49:30"].map((beat_id, i) => ({
+    beat_id,
+    action: i === 2 ? "strike" : "rewrite",
+    summary: i === 2 ? null : "Corrected.",
+    kind: null,
+    created_by: { id: "u-dana", name: "Dana Whitlock" },
+    created_at: "2026-09-10T14:00:00Z",
+    updated_at: i === 2 ? "2026-09-10T14:30:00Z" : "2026-09-10T14:10:00Z",
+  })),
+};
+export const NO_PENDING = { base_run_id: null, stale: false, corrections: [], updated_at: null };
+
+/** Every version the summary has held, newest (showing) first. */
+export const VERSIONS = [
+  {
+    id: "v-3",
+    source: "rewrite",
+    created_at: "2026-09-10T15:00:00Z", // Thu 10 Sep, 10:00 AM CDT
+    created_by: { id: "u-dana", name: "Dana Whitlock" },
+    restored_from_id: null,
+    showing: true,
+    preview: "The party woke to find the marked passage flooded…",
+    correction_count: 2,
+    run_id: "run-2",
+  },
+  {
+    id: "v-2",
+    source: "gm_edit",
+    created_at: "2026-09-09T20:00:00Z", // Wed 9 Sep, 3:00 PM CDT
+    created_by: { id: "u-dana", name: "Dana Whitlock" },
+    restored_from_id: null,
+    showing: false,
+    preview: "The party woke to find the passage flooded…",
+    correction_count: null,
+    run_id: null,
+  },
+  {
+    id: "v-1",
+    source: "pipeline",
+    created_at: "2026-09-08T05:40:00Z", // Tue 8 Sep, 12:40 AM CDT
+    created_by: null,
+    restored_from_id: null,
+    showing: false,
+    preview: "The party woke…",
+    correction_count: null,
+    run_id: "run-1",
+  },
+];
+
+/** Who the recording heard: Ines talked for forty-one minutes and came out as twelve lines. */
+export const SPEAKERS = [
+  ["Dana", 4860, 702],
+  ["Priya", 2280, 341],
+  ["Marcus", 1860, 288],
+  ["Tomás", 1740, 251],
+  ["Ines", 2460, 12],
+  ["Speaker A", 90, 9],
+].map(([speaker_label, spoken_seconds, segment_count], i) => ({
+  track_owner_id: `t-${i}`,
+  speaker_label,
+  segment_count,
+  spoken_seconds,
+  first_seconds: i * 10,
+  last_seconds: 13000,
+}));
+
+/** Six cards left on the night's shelf. */
+export const SHELF = Array.from({ length: 6 }, (_, i) => ({ id: `card-${i}`, session_id: "s-13" }));
+
+/** Session 13's highlights before approval: drafts, every one. */
+export const DRAFT_HIGHLIGHTS = HIGHLIGHTS.map((h) => ({ ...h, approved: false }));
+
 /** The cold open (#388): last session's recap, what is still open, the shelf. */
 export const COLD = {
   previously_on: {

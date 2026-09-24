@@ -1,0 +1,258 @@
+/**
+ * `## The summary` — the GM's (SE-059, SE-061, SE-067, SE-068, SE-087 to
+ * SE-090, IS-244 to IS-246, IS-379; D51, D95; the drawing's `summarySection`;
+ * #730, lane 4).
+ *
+ * The plate, then **Edit it yourself** and **Rewrite from the events**, and
+ * at the right **Approve…** (D95: here unless approving would bin the audio,
+ * when it sits under The recording) or **Withdraw approval**.
+ *
+ * - **Editing** is a box with Save and Cancel, saved with the session's #403
+ *   token; a change made somewhere else since is said, and the edit kept.
+ *   The draft is the page's, which is what arms the leave guard (D22).
+ * - **A rewrite** says where it is: running ("Rewriting from 21 events ·
+ *   0:48 · usually a minute or two", lane 0's `Busy`), stuck (the server's
+ *   call, with Start it again), failed (with the model's error, and that the
+ *   summary did not change), and — once it finishes while you watch — done.
+ * - **Versions** (D51): every one, and any can be put back.
+ */
+
+import { Banner, Busy, Button, FormActions, Textarea, useAsync } from "../../ui/index.js";
+import { updateSession } from "../../api/sessions.js";
+import { ApprovalFailed } from "./ReviewRecording.jsx";
+import SummaryVersions from "./SummaryVersions.jsx";
+import { minutesSince } from "./review.js";
+import { refusal } from "./reviewForms.jsx";
+
+const sentence = (text) => {
+  const t = String(text ?? "").trim();
+  if (!t) return "";
+  return /[.!?]$/.test(t) ? t : `${t}.`;
+};
+
+function Plate({ text }) {
+  const paragraphs = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  return (
+    <div className="plate sess-plate sess-rev__plate">
+      {paragraphs.map((p, i) => (
+        <p className="prose sess-plate__p" key={i}>
+          {p}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Where a rewrite is, said above the summary it is rewriting. */
+function RewriteLine({ rewrite }) {
+  const { state, recompose } = rewrite;
+  if (state === "running") {
+    return (
+      <Busy
+        className="sess-rev__busy"
+        since={Date.parse(recompose?.requested_at ?? "") || undefined}
+        usually="usually a minute or two"
+      >
+        {rewrite.events ? `Rewriting from ${rewrite.events} events` : "Rewriting the summary"}
+      </Busy>
+    );
+  }
+  if (state === "stale") {
+    const minutes = recompose?.requested_at ? minutesSince(recompose.requested_at) : null;
+    return (
+      <Banner
+        kind="warn"
+        className="sess-rev__failed"
+        title={
+          minutes != null
+            ? `This rewrite has shown nothing for ${minutes} minutes`
+            : "This rewrite has shown nothing for a long while"
+        }
+        actions={
+          <Button size="sm" busy={rewrite.busy} onClick={rewrite.again}>
+            Start it again
+          </Button>
+        }
+      >
+        The summary has not changed. It can be started again.
+      </Banner>
+    );
+  }
+  if (state === "failed") {
+    const why = sentence(recompose?.error);
+    return (
+      <Banner
+        kind="warn"
+        className="sess-rev__failed"
+        title="The rewrite failed"
+        actions={
+          <Button size="sm" busy={rewrite.busy} onClick={rewrite.again}>
+            Try again
+          </Button>
+        }
+      >
+        {why ? `The model answered with an error: ${why} ` : ""}The summary was not changed.
+      </Banner>
+    );
+  }
+  if (rewrite.doneHere) {
+    return (
+      <Banner
+        kind="quiet"
+        className="sess-rev__failed"
+        title={rewrite.doneHere.corrected ? "Rewritten from the corrected events" : "Rewritten from the events"}
+      >
+        The version before is in Versions, and can be put back.
+      </Banner>
+    );
+  }
+  return null;
+}
+
+export default function ReviewSummary({
+  session,
+  me,
+  draft,
+  setDraft,
+  approve,
+  rewrite,
+  versions,
+  onChanged,
+  onPutBack,
+  onWithdraw,
+}) {
+  const text = (session.summary ?? "").trim();
+  const working = session.audio_processing_status === "processing";
+  const approved = Boolean(session.content_approved_at);
+  const running = rewrite.state === "running";
+  const editing = draft != null;
+
+  const save = useAsync(async (token) => {
+    await updateSession(session.id, { summary: draft, expected_updated_at: token });
+    setDraft(null);
+    await onChanged?.();
+    return true;
+  });
+  const conflict = save.failed && save.error?.status === 409;
+  const saveAnyway = async () => {
+    const fresh = await onChanged?.();
+    save.run(fresh?.updated_at ?? session.updated_at);
+  };
+
+  const busyWhy = running ? "Not while the summary is being rewritten." : undefined;
+
+  return (
+    <>
+      <RewriteLine rewrite={rewrite} />
+      {rewrite.startFailed && (
+        <Banner
+          kind="warn"
+          className="sess-rev__failed"
+          title="The rewrite did not start"
+          actions={
+            <Button size="sm" busy={rewrite.busy} onClick={rewrite.again}>
+              Try again
+            </Button>
+          }
+        >
+          {refusal(rewrite.startError, "Something went wrong on our side. The summary was not changed.")}
+        </Banner>
+      )}
+
+      {editing ? (
+        <>
+          <Textarea
+            label="The summary"
+            rows={10}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          {save.failed && (
+            <Banner
+              kind="warn"
+              className="sess-rev__failed"
+              title={conflict ? "The summary changed while you were editing" : "The summary was not saved"}
+              actions={
+                conflict ? (
+                  <Button size="sm" onClick={saveAnyway}>
+                    Save mine anyway
+                  </Button>
+                ) : (
+                  <Button size="sm" onClick={save.retry}>
+                    Try again
+                  </Button>
+                )
+              }
+            >
+              {conflict
+                ? "Your edit is still here, not saved. Saving it replaces what is there now, which stays in Versions."
+                : "Your edit is still here — try again."}
+            </Banner>
+          )}
+          <FormActions>
+            <Button
+              variant="primary"
+              busy={save.busy}
+              why={draft.trim() ? busyWhy : "Write the summary first."}
+              onClick={() => save.run(session.updated_at)}
+            >
+              Save
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                save.reset();
+                setDraft(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </FormActions>
+        </>
+      ) : text && !working ? (
+        <Plate text={text} />
+      ) : (
+        <p className="muted sess-read__none">No summary yet.</p>
+      )}
+
+      {approve.place === "summary" && approve.failed && !editing && (
+        <ApprovalFailed approve={approve}>
+          The summary is still waiting for you, and nothing was posted or published.
+        </ApprovalFailed>
+      )}
+
+      {!editing && !working && (
+        <div className="row-wrap sess-rev__acts">
+          <Button why={busyWhy} onClick={() => setDraft(session.summary ?? "")}>
+            {text ? "Edit it yourself" : "Write it yourself"}
+          </Button>
+          {text && (
+            <Button
+              busy={rewrite.busy && !rewrite.startFailed}
+              why={running ? "A rewrite is already running." : rewrite.why}
+              onClick={rewrite.ask}
+            >
+              Rewrite from the events
+            </Button>
+          )}
+          <span className="sess-rev__end">
+            {approve.place === "summary" && (
+              <Button variant="primary" busy={approve.busy} why={approve.why} onClick={approve.ask}>
+                Approve…
+              </Button>
+            )}
+            {approved && (
+              <Button variant="ghost" onClick={onWithdraw}>
+                Withdraw approval
+              </Button>
+            )}
+          </span>
+        </div>
+      )}
+
+      {!editing && (
+        <SummaryVersions read={versions} session={session} me={me} running={running} onPutBack={onPutBack} />
+      )}
+    </>
+  );
+}

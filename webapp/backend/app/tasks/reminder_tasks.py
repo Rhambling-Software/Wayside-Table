@@ -712,6 +712,8 @@ def send_recap_email(self, session_id: str) -> None:
                 f"Sent to {sent} of {sent + len(refused)} recipients."
                 if refused
                 else None,
+                # "To four people" on the GM's checklist (SESS-4).
+                sent=sent,
             )
 
     except Exception as exc:

@@ -40,11 +40,17 @@ describe("the leave guard's callers", () => {
       'pages/Notifications.jsx: dirty, "your notifications"',
       'pages/Profile.jsx: dirty, "your profile"',
       'pages/SessionForm.jsx: dirty, editing ? "this session" : "the new session"',
+      // The GM's Review tab (D22): the summary, the transcript, and what the
+      // old events section below it still holds — one guard for the page,
+      // because the router consults only one.
+      "pages/session/ReviewView.jsx: unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined",
     ]);
   });
 
   it("include the one page that uses the prompt directly, naming what is unsaved", () => {
     expect(calls(/useUnsavedChangesPrompt\(([^;{]*?)\);/g)).toEqual([
+      // Its own component there (`LegacyLeaveGuard`), left out when the page
+      // is drawn inside the Review tab, whose guard it hands its work to.
       "pages/SessionDetail.jsx: unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined",
       // The kit's own hook, which every caller above goes through.
       "ui/useLeaveGuard.js: Boolean(dirty), what",

@@ -1,0 +1,170 @@
+/**
+ * The full transcript (SE-091 to SE-093, IS-232, IS-233; the drawing's
+ * `transcriptBlock`; #730).
+ *
+ * Folded under the recording — "The full transcript · 2,323 lines" — and read
+ * line by line: the time on the recording's clock, who (with their pronouns,
+ * when the name is a member's), and what was said. The first fifty, then
+ * "… and 2,273 more lines" and a way to show them. The speaker labels are
+ * read-only: naming a voice waits for #542 (D103).
+ *
+ * **Editing** is there only before it is approved (SE-092): the whole text in
+ * one box, Save the transcript or Cancel, saved with the session's #403 token
+ * so a change made somewhere else since is never overwritten unseen. The
+ * draft is the page's (`draft`), which is what arms the leave guard (D22).
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { Banner, Button, FormActions, Textarea, useAsync } from "../../ui/index.js";
+import { updateSession } from "../../api/sessions.js";
+import { memberFor, transcriptLines } from "./review.js";
+
+export const FIRST_LINES = 50;
+
+export default function ReviewTranscript({ session, members, canEdit, draft, setDraft, onSaved }) {
+  const text = session.transcript ?? "";
+  const lines = transcriptLines(text);
+  const [all, setAll] = useState(false);
+  const list = useRef(null);
+  const focusMore = useRef(false);
+  useEffect(() => {
+    if (!all || !focusMore.current) return;
+    focusMore.current = false;
+    list.current?.children?.[FIRST_LINES]?.focus();
+  }, [all]);
+
+  // A save; on a 409 the draft stays, and "Save mine anyway" saves it over
+  // what is there now, with the token read again.
+  const save = useAsync(async (token) => {
+    await updateSession(session.id, { transcript: draft, expected_updated_at: token });
+    setDraft(null);
+    await onSaved?.();
+    return true;
+  });
+  const conflict = save.failed && save.error?.status === 409;
+  const saveAnyway = async () => {
+    const fresh = await onSaved?.();
+    save.run(fresh?.updated_at ?? session.updated_at);
+  };
+
+  if (!text.trim()) return null;
+  const editing = draft != null;
+  const shown = all ? lines : lines.slice(0, FIRST_LINES);
+  const more = lines.length - shown.length;
+
+  return (
+    <details className="log sess-rev__fold">
+      <summary>
+        <span className="log__chev" aria-hidden="true">
+          ›
+        </span>
+        <span className="log__sum">The full transcript</span>
+        <span className="log__sub">
+          {lines.length.toLocaleString()} {lines.length === 1 ? "line" : "lines"}
+        </span>
+      </summary>
+      <div className="log__body">
+        {editing ? (
+          <>
+            <Textarea
+              className="tx__edit"
+              label="The transcript"
+              rows={14}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            {save.failed && (
+              <Banner
+                kind="warn"
+                className="sess-rev__failed"
+                title={
+                  conflict
+                    ? "The session changed while you were editing"
+                    : "The transcript was not saved"
+                }
+                actions={
+                  conflict ? (
+                    <Button size="sm" onClick={saveAnyway}>
+                      Save mine anyway
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={save.retry}>
+                      Try again
+                    </Button>
+                  )
+                }
+              >
+                {conflict
+                  ? "Your edit is still here, not saved. Saving it replaces what is there now."
+                  : "Your edit is still here — try again."}
+              </Banner>
+            )}
+            <FormActions>
+              <Button variant="primary" busy={save.busy} onClick={() => save.run(session.updated_at)}>
+                Save the transcript
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  save.reset();
+                  setDraft(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </FormActions>
+          </>
+        ) : (
+          <>
+            <ol className="tx" ref={list}>
+              {shown.map((line, i) => {
+                const who = line.who ? memberFor(line.who, members) : null;
+                return (
+                  <li key={i} className="tx__line" tabIndex={i === FIRST_LINES ? -1 : undefined}>
+                    <span className="tx__t">{line.t}</span>
+                    <span className="tx__who">
+                      {line.who}
+                      {who?.pronouns && (
+                        <>
+                          {" "}
+                          <span className="faint">{who.pronouns}</span>
+                        </>
+                      )}
+                    </span>
+                    <span className="tx__said">{line.said}</span>
+                  </li>
+                );
+              })}
+              {more > 0 && (
+                <li className="tx__line tx__line--more">
+                  <span className="tx__t" />
+                  <span className="tx__who" />
+                  <span className="tx__said faint">
+                    … and {more.toLocaleString()} more {more === 1 ? "line" : "lines"}{" "}
+                    <button
+                      type="button"
+                      className="linkish"
+                      onClick={() => {
+                        focusMore.current = true;
+                        setAll(true);
+                      }}
+                    >
+                      Show them
+                    </button>
+                  </span>
+                </li>
+              )}
+            </ol>
+            {canEdit && (
+              <div className="row-wrap sess-rev__acts">
+                <Button variant="ghost" onClick={() => setDraft(text)}>
+                  Edit the transcript
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}

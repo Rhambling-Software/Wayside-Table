@@ -12,6 +12,38 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The GM's Review: still to do, the recording and the summary, with
+  versions and saved corrections** (lane 4, #730, SESS-4). `/sessions/{id}/review`
+  now draws its own top half under the head and the Read | Review tabs. **Still to
+  do** is the post-session checklist (D28) in five rows — transcript & summary,
+  suggested wiki updates (reading, matching, ready with how many and a way to review
+  them, failed, stuck, or not looked for yet, each with what can be done), campaign
+  storyline, next-session titles and the recap email ("Sent", and to how many) — each
+  with a word and the reason under it when one failed or was skipped; no journal row
+  (D47, D98). Then the cards the night left on the shelf, and the way to sweep it.
+  **The recording** gives the state line, what the table said about the summary ("✓ 3
+  say it looks right · ⚠ 1 flagged a problem", D96), who the recording heard (with a
+  voice that came out thin said in words), and the full transcript, line by line with
+  pronouns, which can be corrected until it is approved. **The summary** can be
+  edited by hand, rewritten from the events (saying how long so far, stuck, failed
+  with the model's error, or done), and every version of it is listed and any can be
+  put back (D51). Approving is one button and one request (D95): under The recording
+  while approving will bin the audio, under The summary otherwise, and its question
+  names every consequence in the session's own numbers — how many days the bin keeps
+  the audio, whether the summary is posted to Discord, how many highlights are
+  published. Corrections saved on the server (D31) show as a banner at the top — how
+  many, and when they were made — with Rewrite the summary and Discard. An unsaved
+  edit asks before it is left behind (D22). The events it was built from, who was
+  there and the highlights are still the old page's, drawn below in the tab's own
+  sections until the next page PR. The Contents' headings on Review now stay on
+  Review.
+- **[webapp] What approving will do, for the GM's Review** (lane 4, #730, SESS-4,
+  D95). `GET /api/sessions/{id}` adds, for the GM only, `audio_bin_days` (the trash
+  grace, while approving would bin the audio), `posts_to_discord` (whether there is a
+  channel to post the approved summary to) and `wiki_suggestion_count` (the
+  suggested wiki updates from this session still waiting, counted as the bell counts
+  them). The recap email's checklist entry records how many people it reached
+  (`sent`). The bell's "A transcript to review" goes to `/sessions/{id}/review`.
 - **[frontend] After the session, what everyone reads** (lane 4, #730, SESS-3). A
   played session now opens on the redesigned page's **Read** tab. It leads with when
   it was, how long it ran and how many were there ("four of five there", from

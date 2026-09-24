@@ -209,9 +209,8 @@ async def get_session(
     # The countdown before retention removes the recording for good (#402).
     # Same helper the admin list and the warning task use, so the GM is not
     # shown a different deadline from the one the sweep enforces.
-    deletion_at = permanent_deletion_at(
-        session, await settings_service.get_audio_trash_retention_days(db)
-    )
+    bin_days = await settings_service.get_audio_trash_retention_days(db)
+    deletion_at = permanent_deletion_at(session, bin_days)
     # "Queued behind other sessions" rather than an unexplained spinner (#356).
     # One Redis GET, and read_session_wait swallows its own failures — a Redis
     # hiccup costs the note, never the page.
@@ -229,9 +228,16 @@ async def get_session(
     # Facts about the reader and the campaign rather than the session, so they
     # are set here, on the page's own read, and nowhere else (#730): the zone
     # D17's reconciling line is drawn from, and which drawing the reader gets.
-    response.campaign_timezone = await db.scalar(
-        select(Campaign.timezone).where(Campaign.id == session.campaign_id)
-    )
+    where = (
+        await db.execute(
+            select(
+                Campaign.timezone,
+                Campaign.guild_id,
+                Campaign.notification_channel_id,
+            ).where(Campaign.id == session.campaign_id)
+        )
+    ).one()
+    response.campaign_timezone = where.timezone
     response.my_role = role.value if role is not None else None
     response.at_risk_detail = at_risk_detail
     # After the session (SESS-3): what the summary was written without, which
@@ -240,6 +246,19 @@ async def get_session(
     response.audio_retention_days = await session_service.deleted_recording_window(
         db, session
     )
+    # The GM's Review tab (SESS-4): what approving will do, said in its real
+    # numbers (D95) — whether the audio goes to the bin and for how long,
+    # whether the summary is posted to Discord — and how many suggested wiki
+    # updates are waiting from it. The GM's alone, like the tab.
+    if is_gm:
+        if session.audio_processing_status == AudioProcessingStatus.ready:
+            response.audio_bin_days = bin_days
+        response.posts_to_discord = bool(
+            where.guild_id and where.notification_channel_id
+        )
+        response.wiki_suggestion_count = await session_service.wiki_suggestion_count(
+            db, session.id
+        )
     return response
 
 

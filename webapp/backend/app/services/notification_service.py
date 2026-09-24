@@ -533,7 +533,9 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         )
 
     if kind is NotificationKind.transcript_ready:
-        return f"A transcript to review · {title}", session_href
+        # Straight to the GM's Review tab (SESS-4, #730), as Home's "approve
+        # the transcript" is: approving is done there, not on Read.
+        return f"A transcript to review · {title}", f"{session_href}/review"
 
     if kind is NotificationKind.transcript_failed:
         # The session page says why and carries the retry; the sentence only

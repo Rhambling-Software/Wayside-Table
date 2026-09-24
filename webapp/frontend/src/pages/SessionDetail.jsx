@@ -66,8 +66,8 @@ import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.js
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
-import { HOME } from "../vocabulary.js";
-import { Button, Icon, Modal, Textarea, useAsync } from "../ui/index.js";
+import { HIGHLIGHTS, HOME, THE_EVENTS, WHO_WAS_THERE } from "../vocabulary.js";
+import { Banner, Busy, Button, Icon, Modal, Section, Textarea, useAsync } from "../ui/index.js";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
@@ -168,7 +168,25 @@ function loreRunHasStalled(session) {
   return Date.now() - new Date(progress).getTime() > LORE_STALE_AFTER_MS;
 }
 
-function AudioStatusSection({ session, isGm, onAction }) {
+/**
+ * D22's guard, as a component of its own so the section can leave it out:
+ * inside the Review tab (`only`) the tab owns the page's one guard — the
+ * router consults only one — and this section hands its unsaved work up to
+ * it instead.
+ */
+function LegacyLeaveGuard({ unsaved }) {
+  useUnsavedChangesPrompt(unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined);
+  return null;
+}
+
+/**
+ * `part="events"` (#730): only the events the summary was built from, open,
+ * with their corrections and the regenerate that applies them — what the
+ * Review tab does not draw yet. The rest of this section (the state, the
+ * approval, the summary, the transcript) is the Review tab's own there.
+ */
+function AudioStatusSection({ session, isGm, onAction, part = null, refreshKey = 0, onUnsaved, onRecompose }) {
+  const eventsOnly = part === "events";
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [busy, setBusy] = useState(null); // "approve" | "unapprove" | "retry" | "lore" | "save"
   const [actionError, setActionError] = useState(null);
@@ -295,7 +313,8 @@ function AudioStatusSection({ session, isGm, onAction }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [isGm, session.id, session.summary]);
+    // `refreshKey`: the Review tab started or finished one of its own.
+  }, [isGm, session.id, session.summary, refreshKey]);
 
   // While one runs, poll it. Done means a new summary and a new log, and the
   // corrections that produced them are spent. Failed means the summary was left
@@ -340,8 +359,14 @@ function AudioStatusSection({ session, isGm, onAction }) {
     correctionCount > 0 && "the corrections",
   ].filter(Boolean);
   // D22's sentence names what would be lost; with more than one of them
-  // unsaved at once, "this page" is the honest name.
-  useUnsavedChangesPrompt(unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined);
+  // unsaved at once, "this page" is the honest name. Inside the Review tab it
+  // is handed up to the tab's own guard instead (see `LegacyLeaveGuard`).
+  const unsavedName = unsaved.length === 1 ? unsaved[0] : unsaved.length ? "this page" : null;
+  useEffect(() => {
+    if (!onUnsaved) return undefined;
+    onUnsaved(unsavedName);
+    return () => onUnsaved(null);
+  }, [onUnsaved, unsavedName]);
 
   const status = session.audio_processing_status;
   const hasAudioData = status || session.summary || session.transcript;
@@ -522,6 +547,8 @@ function AudioStatusSection({ session, isGm, onAction }) {
         return entries;
       });
       setRecompose(await recomposeSummary(session.id, eventLog.run_id, payload));
+      // The Review tab around it says where the regenerate is (`only`).
+      onRecompose?.();
     } catch (e) {
       setActionError(e.message);
     } finally {
@@ -553,266 +580,10 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const counts = session.transcript_feedback_counts;
   const hasFeedback = counts && (counts.accurate + counts.issues + counts.wrong > 0);
 
-  return (
-    <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Transcript &amp; Summary</h3>
-        <div className="flex items-center gap-2 flex-wrap">
-          {statusMeta && (
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusMeta.cls}`}>
-              {statusMeta.label}
-            </span>
-          )}
-          {session.transcript_updated_at && (
-            <span className="text-xs text-gray-500 dark:text-gray-600">
-              {new Date(session.transcript_updated_at).toLocaleString(undefined, {
-                month: "short", day: "numeric", year: "numeric",
-                hour: "2-digit", minute: "2-digit",
-              })}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {actionError && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
-          {actionError}
-        </p>
-      )}
-
-      {/* "Processing…" and nothing else, indefinitely, is indistinguishable
-          from a hang (#381). Anchored on the hand-off stamp (#534); the
-          `updated_at` fallback only covers a backend older than that column,
-          where an unrelated edit resets it and the timer under-reports. */}
-      {status === "processing" && (
-        <ElapsedTimer
-          since={session.audio_processing_started_at ?? session.updated_at}
-          hint={AUDIO_PIPELINE_HINT}
-        />
-      )}
-
-      <ProcessingQueueNote wait={session.processing_wait} />
-
-      {session.lore_generation_status && (() => {
-        const loreMeta = LORE_STATUS_LABELS[session.lore_generation_status];
-        return (
-          <div className="flex items-center gap-3 flex-wrap">
-            {loreMeta && (
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${loreMeta.cls}`}>
-                {loreMeta.label}
-              </span>
-            )}
-            {session.lore_generation_status === "ready" && (
-              <Link
-                to={`/campaigns/${session.campaign_id}/wiki/proposals`}
-                className="text-xs text-emerald-400 underline hover:text-emerald-300"
-              >
-                Review suggestions →
-              </Link>
-            )}
-            {session.lore_generation_status === "failed" && session.lore_generation_error && (
-              <span className="text-xs text-red-400">{session.lore_generation_error}</span>
-            )}
-          </div>
-        );
-      })()}
-
-      {/* Error details for failed state */}
-      {status === "failed" && session.audio_processing_error && (
-        <p className="text-xs text-red-400 bg-red-900/20 rounded-lg px-3 py-2">
-          Error: {session.audio_processing_error}
-        </p>
-      )}
-
-      {/* #402 — the countdown before retention removes the recording for good.
-          Previously visible only in the admin console, so the GM whose session
-          it is had no way to see it. Shown to any member: it is a fact about
-          their own session, and the one who notices may not be the GM. */}
-      {session.audio_permanent_deletion_at && (
-        <p className="text-xs text-amber-300 bg-amber-900/20 rounded-lg px-3 py-2">
-          This recording is in the trash and will be permanently deleted on{" "}
-          <strong>
-            {new Date(session.audio_permanent_deletion_at).toLocaleString(undefined, {
-              month: "short", day: "numeric", year: "numeric",
-              hour: "2-digit", minute: "2-digit",
-            })}
-          </strong>
-          {session.audio_processing_error
-            ? " — transcription failed for this session, so the recording is the only copy of it."
-            : "."}{" "}
-          An admin can restore it before then.
-        </p>
-      )}
-
-      {/* Feedback tally — GM only, shown while content approval is pending */}
-      {isGm && session.summary && !session.content_approved_at && hasFeedback && (
-        <div className="flex items-center gap-4 text-sm">
-          <span className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide font-medium">Party feedback:</span>
-          <span title="Accurate">👍 {counts.accurate}</span>
-          <span title="Minor issues">⚠️ {counts.issues}</span>
-          <span title="Inaccurate">❌ {counts.wrong}</span>
-        </div>
-      )}
-
-      {/* GM actions */}
-      {isGm && (
-        <div className="flex items-center gap-2 flex-wrap">
-          {session.summary && !session.content_approved_at && (
-            <button
-              onClick={handleApprove}
-              disabled={busy === "approve"}
-              className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-medium hover:bg-green-600 disabled:opacity-50 transition"
-            >
-              {busy === "approve" ? "Approving…" : "Approve summary"}
-            </button>
-          )}
-          {session.content_approved_at && (
-            <span className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-600">
-              ✓ Approved{" "}
-              {new Date(session.content_approved_at).toLocaleString(undefined, {
-                month: "short", day: "numeric", year: "numeric",
-                hour: "2-digit", minute: "2-digit",
-              })}
-              <button
-                onClick={handleUnapprove}
-                disabled={busy === "unapprove"}
-                className="text-gray-500 hover:text-gray-300 underline disabled:opacity-50 transition"
-              >
-                {busy === "unapprove" ? "Withdrawing…" : "Withdraw approval"}
-              </button>
-            </span>
-          )}
-          {status === "failed" && (
-            <button
-              onClick={handleRetry}
-              disabled={busy === "retry"}
-              className="rounded-lg bg-yellow-700 px-3 py-1.5 text-xs font-medium hover:bg-yellow-600 disabled:opacity-50 transition"
-            >
-              {busy === "retry" ? "Queuing…" : "Retry processing"}
-            </button>
-          )}
-          {(session.summary || session.transcript) &&
-            (!LORE_STATUS_IN_PROGRESS.has(session.lore_generation_status) ||
-              loreRunHasStalled(session)) && (
-            <button
-              onClick={handleGenerateLore}
-              disabled={busy === "lore"}
-              title={
-                loreRunHasStalled(session)
-                  ? "This run has shown no progress for a while — start it again"
-                  : undefined
-              }
-              className="rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-600 hover:bg-amber-950/40 disabled:opacity-50 transition"
-            >
-              {busy === "lore"
-                ? "Queuing…"
-                : loreRunHasStalled(session)
-                ? "Looks stuck — run again"
-                : session.lore_generation_status
-                ? "Look for wiki updates again"
-                : "Suggest wiki updates"}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Recorded before per-speaker tracks shared a session clock (#320/#328).
-          The content is still substantially useful — the events happened — but
-          their order and some attributions are wrong, and the source audio is
-          gone so it cannot be reprocessed. Shown to everyone, not just GMs:
-          players read these recaps too. */}
-      {session.pre_timeline_fix && (session.summary || session.transcript) && (
-        <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20">
-          <p className="text-xs text-amber-800 dark:text-amber-300">
-            <span className="font-medium">Recorded before a timeline fix.</span>{" "}
-            This session was captured before per-speaker audio shared a common
-            clock, so the order of events and some action attributions in the
-            summary and transcript may be wrong. The original audio is no longer
-            available, so it cannot be re-processed.
-          </p>
-        </div>
-      )}
-
-      {/* Written under providers that could not do everything asked of them
-          (#358). Deliberately the same shape as the timeline marker above: both
-          say "this content is real but was produced under a known limitation",
-          and a GM should be able to recognise that at a glance rather than
-          having to read two different-looking notices. The titles only — the
-          consequences are a paragraph each and live in Admin → Bot Settings. */}
-      {summaryRun?.capability_gaps?.length > 0 && session.summary && (
-        <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20">
-          <p className="text-xs text-amber-800 dark:text-amber-300">
-            <span className="font-medium">Summarised under a limited configuration:</span>{" "}
-            {summaryRun.capability_gaps.map((gap) => gap.title).join("; ")}. An
-            admin can see what each of these means, and how to close it, under
-            Admin → Bot Settings.
-          </p>
-        </div>
-      )}
-
-      {/* Summary — visible to all members when present; GMs can always add/edit */}
-      {(session.summary || showForGm) && (
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
-              Session Summary
-            </p>
-            <div className="flex items-center gap-3">
-              {/* The way back from a regenerate (#424) — the #401 rule that
-                  nothing a GM wrote disappears without one. */}
-              {canRestore && !editingSummary && (
-                <button
-                  onClick={handleRestore}
-                  disabled={busy === "restore"}
-                  className="text-xs text-gray-500 hover:text-gray-300 disabled:opacity-50 transition"
-                >
-                  {busy === "restore" ? "Restoring…" : "Restore the summary from before"}
-                </button>
-              )}
-              {isGm && !editingSummary && (
-                <button
-                  onClick={() => { setSummaryDraft(session.summary || ""); setEditingSummary(true); }}
-                  className="text-xs text-gray-500 hover:text-gray-300 transition"
-                >
-                  {session.summary ? "Edit" : "Add summary"}
-                </button>
-              )}
-            </div>
-          </div>
-          {editingSummary ? (
-            <div className="space-y-2">
-              <textarea
-                value={summaryDraft}
-                onChange={(e) => setSummaryDraft(e.target.value)}
-                rows={10}
-                placeholder="Write a summary of what happened this session…"
-                className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-gray-200 font-sans resize-y focus:outline-none focus:border-blue-500"
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={() => handleSaveEdit("summary", summaryDraft, () => setEditingSummary(false))}
-                  disabled={busy === "save"}
-                  className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-medium hover:bg-blue-600 disabled:opacity-50 transition"
-                >
-                  {busy === "save" ? "Saving…" : "Save"}
-                </button>
-                <button
-                  onClick={() => setEditingSummary(false)}
-                  disabled={busy === "save"}
-                  className="rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-gray-200 disabled:opacity-50 transition"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : session.summary ? (
-            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.summary}</p>
-          ) : (
-            <p className="text-sm text-gray-500 dark:text-gray-600 italic">No summary yet.</p>
-          )}
-        </div>
-      )}
-
+  // The events, and the regenerate that applies their corrections: drawn in
+  // this section, and on their own inside the Review tab (`part="events"`).
+  const eventsJsx = (
+    <>
       {/* Everything that happened, under the summary (#568).
 
           The summary is written from at most 30 events so that "3-6 paragraphs"
@@ -826,17 +597,25 @@ function AudioStatusSection({ session, isGm, onAction }) {
           announced. Absent entirely when there are no verified events. */}
       {events.length > 0 && (
         <div>
-          <button
-            type="button"
-            onClick={() => setLogOpen((open) => !open)}
-            aria-expanded={logOpen}
-            className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
-          >
-            <span aria-hidden="true">{logOpen ? "▾" : "▸"}</span>
-            Everything that happened ({storyCount}{" "}
-            {storyCount === 1 ? "event" : "events"})
-          </button>
-          {logOpen && (
+          {eventsOnly ? (
+            // On the Review tab the events are the work, so they are open,
+            // with the count above them (SE-069).
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              {storyCount} {storyCount === 1 ? "event" : "events"}
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setLogOpen((open) => !open)}
+              aria-expanded={logOpen}
+              className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
+            >
+              <span aria-hidden="true">{logOpen ? "▾" : "▸"}</span>
+              Everything that happened ({storyCount}{" "}
+              {storyCount === 1 ? "event" : "events"})
+            </button>
+          )}
+          {(logOpen || eventsOnly) && (
             <>
               {/* One quiet line for the table notes — rules calls, token moves,
                   chatter (#596, #603) — above the rows so
@@ -1145,16 +924,21 @@ function AudioStatusSection({ session, isGm, onAction }) {
           )}
         </div>
       )}
-
+    </>
+  );
+  const regenerateJsx = (
+    <>
       {/* A regenerate from corrected events (#424): the corrections waiting to
           be sent, and the job once it has been asked for. GM-only, like every
           other control that changes the summary. */}
+      {/* Inside the Review tab, where a regenerate is is said by the tab's
+          own summary section, so only the button is here. */}
       {isGm &&
         (correctionCount > 0 ||
-          recompose?.status === "pending" ||
-          recompose?.status === "failed") && (
+          (!eventsOnly &&
+            (recompose?.status === "pending" || recompose?.status === "failed"))) && (
           <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2">
-            {recomposeRunning && (
+            {recomposeRunning && !eventsOnly && (
               <div>
                 <p className="text-xs text-gray-600 dark:text-gray-400">
                   Regenerating the summary from the corrected events…
@@ -1162,12 +946,12 @@ function AudioStatusSection({ session, isGm, onAction }) {
                 <ElapsedTimer since={recompose.requested_at} hint="usually a minute or two" />
               </div>
             )}
-            {recompose?.status === "pending" && recompose?.stale && (
+            {recompose?.status === "pending" && recompose?.stale && !eventsOnly && (
               <p className="text-xs text-amber-700 dark:text-amber-300">
                 This regenerate has shown no result for a long while. It can be started again.
               </p>
             )}
-            {recompose?.status === "failed" && (
+            {recompose?.status === "failed" && !eventsOnly && (
               <p className="text-xs text-red-600 dark:text-red-400">
                 Regenerating the summary failed
                 {recompose.error ? `: ${recompose.error}` : "."} The summary was not changed.
@@ -1189,6 +973,293 @@ function AudioStatusSection({ session, isGm, onAction }) {
             )}
           </div>
         )}
+    </>
+  );
+
+  if (eventsOnly) {
+    return (
+      <div className="space-y-4">
+        {actionError && (
+          <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+            {actionError}
+          </p>
+        )}
+        {events.length > 0 ? (
+          eventsJsx
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            No events were kept for this summary.
+          </p>
+        )}
+        {regenerateJsx}
+      </div>
+    );
+  }
+
+  return (
+    <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
+      {!onUnsaved && <LegacyLeaveGuard unsaved={unsaved} />}
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Transcript &amp; Summary</h3>
+        <div className="flex items-center gap-2 flex-wrap">
+          {statusMeta && (
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusMeta.cls}`}>
+              {statusMeta.label}
+            </span>
+          )}
+          {session.transcript_updated_at && (
+            <span className="text-xs text-gray-500 dark:text-gray-600">
+              {new Date(session.transcript_updated_at).toLocaleString(undefined, {
+                month: "short", day: "numeric", year: "numeric",
+                hour: "2-digit", minute: "2-digit",
+              })}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {actionError && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+          {actionError}
+        </p>
+      )}
+
+      {/* "Processing…" and nothing else, indefinitely, is indistinguishable
+          from a hang (#381). Anchored on the hand-off stamp (#534); the
+          `updated_at` fallback only covers a backend older than that column,
+          where an unrelated edit resets it and the timer under-reports. */}
+      {status === "processing" && (
+        <ElapsedTimer
+          since={session.audio_processing_started_at ?? session.updated_at}
+          hint={AUDIO_PIPELINE_HINT}
+        />
+      )}
+
+      <ProcessingQueueNote wait={session.processing_wait} />
+
+      {session.lore_generation_status && (() => {
+        const loreMeta = LORE_STATUS_LABELS[session.lore_generation_status];
+        return (
+          <div className="flex items-center gap-3 flex-wrap">
+            {loreMeta && (
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${loreMeta.cls}`}>
+                {loreMeta.label}
+              </span>
+            )}
+            {session.lore_generation_status === "ready" && (
+              <Link
+                to={`/campaigns/${session.campaign_id}/wiki/proposals`}
+                className="text-xs text-emerald-400 underline hover:text-emerald-300"
+              >
+                Review suggestions →
+              </Link>
+            )}
+            {session.lore_generation_status === "failed" && session.lore_generation_error && (
+              <span className="text-xs text-red-400">{session.lore_generation_error}</span>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Error details for failed state */}
+      {status === "failed" && session.audio_processing_error && (
+        <p className="text-xs text-red-400 bg-red-900/20 rounded-lg px-3 py-2">
+          Error: {session.audio_processing_error}
+        </p>
+      )}
+
+      {/* #402 — the countdown before retention removes the recording for good.
+          Previously visible only in the admin console, so the GM whose session
+          it is had no way to see it. Shown to any member: it is a fact about
+          their own session, and the one who notices may not be the GM. */}
+      {session.audio_permanent_deletion_at && (
+        <p className="text-xs text-amber-300 bg-amber-900/20 rounded-lg px-3 py-2">
+          This recording is in the trash and will be permanently deleted on{" "}
+          <strong>
+            {new Date(session.audio_permanent_deletion_at).toLocaleString(undefined, {
+              month: "short", day: "numeric", year: "numeric",
+              hour: "2-digit", minute: "2-digit",
+            })}
+          </strong>
+          {session.audio_processing_error
+            ? " — transcription failed for this session, so the recording is the only copy of it."
+            : "."}{" "}
+          An admin can restore it before then.
+        </p>
+      )}
+
+      {/* Feedback tally — GM only, shown while content approval is pending */}
+      {isGm && session.summary && !session.content_approved_at && hasFeedback && (
+        <div className="flex items-center gap-4 text-sm">
+          <span className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide font-medium">Party feedback:</span>
+          <span title="Accurate">👍 {counts.accurate}</span>
+          <span title="Minor issues">⚠️ {counts.issues}</span>
+          <span title="Inaccurate">❌ {counts.wrong}</span>
+        </div>
+      )}
+
+      {/* GM actions */}
+      {isGm && (
+        <div className="flex items-center gap-2 flex-wrap">
+          {session.summary && !session.content_approved_at && (
+            <button
+              onClick={handleApprove}
+              disabled={busy === "approve"}
+              className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-medium hover:bg-green-600 disabled:opacity-50 transition"
+            >
+              {busy === "approve" ? "Approving…" : "Approve summary"}
+            </button>
+          )}
+          {session.content_approved_at && (
+            <span className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-600">
+              ✓ Approved{" "}
+              {new Date(session.content_approved_at).toLocaleString(undefined, {
+                month: "short", day: "numeric", year: "numeric",
+                hour: "2-digit", minute: "2-digit",
+              })}
+              <button
+                onClick={handleUnapprove}
+                disabled={busy === "unapprove"}
+                className="text-gray-500 hover:text-gray-300 underline disabled:opacity-50 transition"
+              >
+                {busy === "unapprove" ? "Withdrawing…" : "Withdraw approval"}
+              </button>
+            </span>
+          )}
+          {status === "failed" && (
+            <button
+              onClick={handleRetry}
+              disabled={busy === "retry"}
+              className="rounded-lg bg-yellow-700 px-3 py-1.5 text-xs font-medium hover:bg-yellow-600 disabled:opacity-50 transition"
+            >
+              {busy === "retry" ? "Queuing…" : "Retry processing"}
+            </button>
+          )}
+          {(session.summary || session.transcript) &&
+            (!LORE_STATUS_IN_PROGRESS.has(session.lore_generation_status) ||
+              loreRunHasStalled(session)) && (
+            <button
+              onClick={handleGenerateLore}
+              disabled={busy === "lore"}
+              title={
+                loreRunHasStalled(session)
+                  ? "This run has shown no progress for a while — start it again"
+                  : undefined
+              }
+              className="rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-600 hover:bg-amber-950/40 disabled:opacity-50 transition"
+            >
+              {busy === "lore"
+                ? "Queuing…"
+                : loreRunHasStalled(session)
+                ? "Looks stuck — run again"
+                : session.lore_generation_status
+                ? "Look for wiki updates again"
+                : "Suggest wiki updates"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Recorded before per-speaker tracks shared a session clock (#320/#328).
+          The content is still substantially useful — the events happened — but
+          their order and some attributions are wrong, and the source audio is
+          gone so it cannot be reprocessed. Shown to everyone, not just GMs:
+          players read these recaps too. */}
+      {session.pre_timeline_fix && (session.summary || session.transcript) && (
+        <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20">
+          <p className="text-xs text-amber-800 dark:text-amber-300">
+            <span className="font-medium">Recorded before a timeline fix.</span>{" "}
+            This session was captured before per-speaker audio shared a common
+            clock, so the order of events and some action attributions in the
+            summary and transcript may be wrong. The original audio is no longer
+            available, so it cannot be re-processed.
+          </p>
+        </div>
+      )}
+
+      {/* Written under providers that could not do everything asked of them
+          (#358). Deliberately the same shape as the timeline marker above: both
+          say "this content is real but was produced under a known limitation",
+          and a GM should be able to recognise that at a glance rather than
+          having to read two different-looking notices. The titles only — the
+          consequences are a paragraph each and live in Admin → Bot Settings. */}
+      {summaryRun?.capability_gaps?.length > 0 && session.summary && (
+        <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20">
+          <p className="text-xs text-amber-800 dark:text-amber-300">
+            <span className="font-medium">Summarised under a limited configuration:</span>{" "}
+            {summaryRun.capability_gaps.map((gap) => gap.title).join("; ")}. An
+            admin can see what each of these means, and how to close it, under
+            Admin → Bot Settings.
+          </p>
+        </div>
+      )}
+
+      {/* Summary — visible to all members when present; GMs can always add/edit */}
+      {(session.summary || showForGm) && (
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
+              Session Summary
+            </p>
+            <div className="flex items-center gap-3">
+              {/* The way back from a regenerate (#424) — the #401 rule that
+                  nothing a GM wrote disappears without one. */}
+              {canRestore && !editingSummary && (
+                <button
+                  onClick={handleRestore}
+                  disabled={busy === "restore"}
+                  className="text-xs text-gray-500 hover:text-gray-300 disabled:opacity-50 transition"
+                >
+                  {busy === "restore" ? "Restoring…" : "Restore the summary from before"}
+                </button>
+              )}
+              {isGm && !editingSummary && (
+                <button
+                  onClick={() => { setSummaryDraft(session.summary || ""); setEditingSummary(true); }}
+                  className="text-xs text-gray-500 hover:text-gray-300 transition"
+                >
+                  {session.summary ? "Edit" : "Add summary"}
+                </button>
+              )}
+            </div>
+          </div>
+          {editingSummary ? (
+            <div className="space-y-2">
+              <textarea
+                value={summaryDraft}
+                onChange={(e) => setSummaryDraft(e.target.value)}
+                rows={10}
+                placeholder="Write a summary of what happened this session…"
+                className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-gray-200 font-sans resize-y focus:outline-none focus:border-blue-500"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={() => handleSaveEdit("summary", summaryDraft, () => setEditingSummary(false))}
+                  disabled={busy === "save"}
+                  className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-medium hover:bg-blue-600 disabled:opacity-50 transition"
+                >
+                  {busy === "save" ? "Saving…" : "Save"}
+                </button>
+                <button
+                  onClick={() => setEditingSummary(false)}
+                  disabled={busy === "save"}
+                  className="rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-gray-200 disabled:opacity-50 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : session.summary ? (
+            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.summary}</p>
+          ) : (
+            <p className="text-sm text-gray-500 dark:text-gray-600 italic">No summary yet.</p>
+          )}
+        </div>
+      )}
+
+      {eventsJsx}
+
+      {regenerateJsx}
 
       {/* Full transcript — GM only */}
       {session.transcript && (
@@ -1305,7 +1376,18 @@ function CancelSession({ session, timeZone, onClose, onDone }) {
   );
 }
 
-export default function SessionDetail() {
+/**
+ * `only` (#730, lane 4): the GM's new Review tab draws still to do, the
+ * recording and the summary itself, and hands the rest to this page until the
+ * next page PR draws it too. Given a list of section names — `events`, `who`,
+ * `highlights` — this renders those and nothing else, each under the heading
+ * and id the Review tab's Contents lists, and leaves the frame to the page it
+ * is inside (it declares nothing). `refreshKey` reads the session again when
+ * the Review tab changed something these sections show; `onChanged` tells it
+ * when these did; `onUnsaved` hands up what they hold unsaved, because the
+ * router listens to one leave guard, and the Review tab owns it.
+ */
+export default function SessionDetail({ only = null, refreshKey = 0, onChanged, onUnsaved } = {}) {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -1319,6 +1401,8 @@ export default function SessionDetail() {
   const [actionError, setActionError] = useState(null);
   // The cancel dialog (D101), which asks why before it cancels.
   const [cancelling, setCancelling] = useState(false);
+  // Try again, for the Review tab's sections when their first read failed.
+  const [attempt, setAttempt] = useState(0);
 
   // GM session-notes form (stored on the session object)
   const [editingNotes, setEditingNotes] = useState(false);
@@ -1398,7 +1482,9 @@ export default function SessionDetail() {
   // the nav bar once the session is loaded (#378). It has no cheaper way to
   // know, and we already have the answer. The session itself goes with it, so
   // the crumb can say "Session 14" (#760).
-  useDeclareCampaign(session?.campaign_id, session);
+  // Drawn inside the Review tab (`only`), the page around it has declared
+  // itself already — with its own headings — and this must not overwrite it.
+  useDeclareCampaign(only ? null : session?.campaign_id, only ? null : session);
 
   useEffect(() => {
     fetchSession(id)
@@ -1431,7 +1517,9 @@ export default function SessionDetail() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [id]);
+    // `refreshKey`: read again when the Review tab around it says so (`only`);
+    // `attempt`: its Try again.
+  }, [id, refreshKey, attempt]);
 
   // Attendance auto-fill proposals (completed sessions, GM only) — GM-only
   // endpoint (#114), so only fetch when both conditions the attendance
@@ -1728,6 +1816,8 @@ export default function SessionDetail() {
       setAttendance((prev) =>
         prev.map((a) => (a.user_id === userId ? { ...a, attended: updated.attended } : a))
       );
+      // The Review tab around it counts who was there in its lead (`only`).
+      onChanged?.();
     } catch (e) {
       setActionError(e.message);
     } finally {
@@ -1746,6 +1836,7 @@ export default function SessionDetail() {
       setAttendanceProposals({ proposals: [], unmatched_speakers: [] });
       const att = await fetchAttendance(id).catch(() => []);
       setAttendance(att ?? []);
+      onChanged?.();
     } catch (e) {
       setProposalsError(e.message);
     } finally {
@@ -1767,6 +1858,32 @@ export default function SessionDetail() {
     }
   };
 
+  // Inside the Review tab, the page around it is already there: loading is a
+  // line, and a failure says the rest of the page is fine.
+  if (only && !session) {
+    if (loading) return <Busy>Loading the rest of the review…</Busy>;
+    return (
+      <Banner
+        kind="warn"
+        title="The events, who was there and the highlights would not load"
+        actions={
+          <Button
+            size="sm"
+            onClick={() => {
+              setError(null);
+              setLoading(true);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+        }
+      >
+        The rest of the page is fine.
+      </Banner>
+    );
+  }
+
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center bg-white dark:bg-gray-950">
@@ -1775,7 +1892,8 @@ export default function SessionDetail() {
     );
   }
 
-  if (error || !session) {
+  // (Inside the Review tab a read again that failed keeps what is on screen.)
+  if (!only && (error || !session)) {
     return (
       <div className="flex h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4">
         <p className="text-red-400">{error ?? "Session not found."}</p>
@@ -1797,6 +1915,170 @@ export default function SessionDetail() {
   const timeZoneHint = campaignTz
     ? `Enter times in campaign time (${campaignTz})`
     : "Enter times in your device's timezone";
+
+  // Who was there — the recording's proposals, then the list — as one block,
+  // because the Review tab draws it on its own in `only` mode as well.
+  const attendanceBlock = (
+    <>
+            {/* Attendance auto-fill banner — GM only, completed sessions (#114) */}
+            {isGm &&
+              session.status === "completed" &&
+              (attendanceProposals.proposals.length > 0 ||
+                attendanceProposals.unmatched_speakers.length > 0 ||
+                proposalsResult) && (
+                <section className="rounded-xl border border-indigo-800 bg-indigo-950/30 p-5">
+                  <h3 className="text-sm font-medium text-indigo-300 mb-3">Attendance auto-fill</h3>
+                  {proposalsError && (
+                    <p className="mb-3 rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+                      {proposalsError}
+                    </p>
+                  )}
+                  {proposalsResult ? (
+                    <p className="text-sm text-gray-300">{proposalsResult}</p>
+                  ) : (
+                    <>
+                      <p className="text-sm text-gray-300 mb-3">
+                        Recording detected {attendanceProposals.proposals.length} attendee
+                        {attendanceProposals.proposals.length === 1 ? "" : "s"} — apply?
+                      </p>
+                      {attendanceProposals.proposals.length > 0 && (
+                        <ul className="space-y-1.5 mb-3">
+                          {attendanceProposals.proposals.map((p) => (
+                            <li key={p.user_id} className="flex items-center justify-between gap-2 text-sm">
+                              <span className="truncate">{p.display_name}</span>
+                              <span className="shrink-0 rounded-full bg-gray-800 text-gray-400 px-2 py-0.5 text-xs">
+                                {p.source === "spoke" ? "spoke" : "in channel, silent"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {attendanceProposals.unmatched_speakers.length > 0 && (
+                        <p className="text-xs text-gray-500 dark:text-gray-600 mb-3">
+                          Unmatched speakers (no linked account):{" "}
+                          {attendanceProposals.unmatched_speakers.join(", ")}
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleApplyProposals}
+                          disabled={
+                            applyingProposals ||
+                            dismissingProposals ||
+                            attendanceProposals.proposals.length === 0
+                          }
+                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                        >
+                          {applyingProposals ? "Applying…" : "Apply"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDismissProposals}
+                          disabled={applyingProposals || dismissingProposals}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
+                        >
+                          {dismissingProposals ? "…" : "Dismiss"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
+
+            {/* Attendance — GM only. Available from the moment a session is
+                under way, not only once it is completed: the recording page
+                that folded into this one (#386) showed a roster of its own
+                during play, and marking someone off as they arrive is the
+                natural time to do it. */}
+            {isGm && ["in_progress", "completed"].includes(session.status) && (
+              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Attendance</h3>
+                {/* The auto-fill banner above only exists when there are
+                    proposals, so a failed read left no trace at all — it
+                    looked like a recording that recognised nobody (#377). */}
+                <InlineError
+                  className="mb-3"
+                  message={
+                    proposalsLoadError
+                      ? "Couldn't check the recording for who was here."
+                      : null
+                  }
+                  onRetry={() => loadProposals()}
+                />
+                {attendance.length === 0 ? (
+                  <p className="text-sm text-gray-500 dark:text-gray-600">No attendance data.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {attendance.map((a) => {
+                      const member = members.find((m) => m.user_id === a.user_id);
+                      return (
+                        <li key={a.user_id} className="flex items-center justify-between gap-2">
+                          <span className="text-sm truncate">{member?.display_name ?? a.user_id}</span>
+                          <button
+                            onClick={() => handleToggleAttendance(a.user_id, a.attended)}
+                            disabled={attendanceBusy === a.user_id}
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
+                              a.attended
+                                ? "bg-green-100 text-green-800 hover:bg-green-200 dark:bg-green-900/50 dark:text-green-300 dark:hover:bg-green-900/70"
+                                : "bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
+                            }`}
+                          >
+                            {attendanceBusy === a.user_id ? "…" : a.attended ? "Present" : "Absent"}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
+    </>
+  );
+
+  // Inside the Review tab: the sections it names and nothing else, each under
+  // the heading and id its Contents lists (#730). Until the next page PR
+  // draws them, these are still this page's own.
+  if (only) {
+    const refetch = () => fetchSession(id).then(setSession).catch(() => {});
+    return (
+      <div className="sess-legacy">
+        {only.includes("events") && (
+          <Section id="events" title={<><Icon name="events" /> {THE_EVENTS}</>}>
+            <AudioStatusSection
+              session={session}
+              isGm={isGm}
+              part="events"
+              refreshKey={refreshKey}
+              onUnsaved={onUnsaved}
+              onRecompose={onChanged}
+              onAction={() => {
+                refetch();
+                onChanged?.();
+              }}
+            />
+          </Section>
+        )}
+        {only.includes("who") && (
+          <Section id="who" title={<><Icon name="attendance" /> {WHO_WAS_THERE}</>}>
+            {actionError && (
+              <p className="mb-3 rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-sm text-red-300">
+                {actionError}
+              </p>
+            )}
+            <div className="space-y-6">{attendanceBlock}</div>
+          </Section>
+        )}
+        {only.includes("highlights") && (
+          <Section id="highlights" title={<><Icon name="highlights" /> {HIGHLIGHTS}</>}>
+            {/* Read again when the Review tab approved or withdrew: that is
+                what publishes the drafts, or takes them back. */}
+            <SessionHighlights key={refreshKey} sessionId={id} isGm={isGm} />
+          </Section>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
@@ -2445,119 +2727,7 @@ export default function SessionDetail() {
 
           {/* ── RIGHT RAIL ────────────────────────────────────────────────── */}
           <div className="space-y-6 xl:sticky xl:top-6">
-            {/* Attendance auto-fill banner — GM only, completed sessions (#114) */}
-            {isGm &&
-              session.status === "completed" &&
-              (attendanceProposals.proposals.length > 0 ||
-                attendanceProposals.unmatched_speakers.length > 0 ||
-                proposalsResult) && (
-                <section className="rounded-xl border border-indigo-800 bg-indigo-950/30 p-5">
-                  <h3 className="text-sm font-medium text-indigo-300 mb-3">Attendance auto-fill</h3>
-                  {proposalsError && (
-                    <p className="mb-3 rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
-                      {proposalsError}
-                    </p>
-                  )}
-                  {proposalsResult ? (
-                    <p className="text-sm text-gray-300">{proposalsResult}</p>
-                  ) : (
-                    <>
-                      <p className="text-sm text-gray-300 mb-3">
-                        Recording detected {attendanceProposals.proposals.length} attendee
-                        {attendanceProposals.proposals.length === 1 ? "" : "s"} — apply?
-                      </p>
-                      {attendanceProposals.proposals.length > 0 && (
-                        <ul className="space-y-1.5 mb-3">
-                          {attendanceProposals.proposals.map((p) => (
-                            <li key={p.user_id} className="flex items-center justify-between gap-2 text-sm">
-                              <span className="truncate">{p.display_name}</span>
-                              <span className="shrink-0 rounded-full bg-gray-800 text-gray-400 px-2 py-0.5 text-xs">
-                                {p.source === "spoke" ? "spoke" : "in channel, silent"}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {attendanceProposals.unmatched_speakers.length > 0 && (
-                        <p className="text-xs text-gray-500 dark:text-gray-600 mb-3">
-                          Unmatched speakers (no linked account):{" "}
-                          {attendanceProposals.unmatched_speakers.join(", ")}
-                        </p>
-                      )}
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={handleApplyProposals}
-                          disabled={
-                            applyingProposals ||
-                            dismissingProposals ||
-                            attendanceProposals.proposals.length === 0
-                          }
-                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                        >
-                          {applyingProposals ? "Applying…" : "Apply"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleDismissProposals}
-                          disabled={applyingProposals || dismissingProposals}
-                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
-                        >
-                          {dismissingProposals ? "…" : "Dismiss"}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </section>
-              )}
-
-            {/* Attendance — GM only. Available from the moment a session is
-                under way, not only once it is completed: the recording page
-                that folded into this one (#386) showed a roster of its own
-                during play, and marking someone off as they arrive is the
-                natural time to do it. */}
-            {isGm && ["in_progress", "completed"].includes(session.status) && (
-              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
-                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Attendance</h3>
-                {/* The auto-fill banner above only exists when there are
-                    proposals, so a failed read left no trace at all — it
-                    looked like a recording that recognised nobody (#377). */}
-                <InlineError
-                  className="mb-3"
-                  message={
-                    proposalsLoadError
-                      ? "Couldn't check the recording for who was here."
-                      : null
-                  }
-                  onRetry={() => loadProposals()}
-                />
-                {attendance.length === 0 ? (
-                  <p className="text-sm text-gray-500 dark:text-gray-600">No attendance data.</p>
-                ) : (
-                  <ul className="space-y-2">
-                    {attendance.map((a) => {
-                      const member = members.find((m) => m.user_id === a.user_id);
-                      return (
-                        <li key={a.user_id} className="flex items-center justify-between gap-2">
-                          <span className="text-sm truncate">{member?.display_name ?? a.user_id}</span>
-                          <button
-                            onClick={() => handleToggleAttendance(a.user_id, a.attended)}
-                            disabled={attendanceBusy === a.user_id}
-                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
-                              a.attended
-                                ? "bg-green-100 text-green-800 hover:bg-green-200 dark:bg-green-900/50 dark:text-green-300 dark:hover:bg-green-900/70"
-                                : "bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
-                            }`}
-                          >
-                            {attendanceBusy === a.user_id ? "…" : a.attended ? "Present" : "Absent"}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            )}
+            {attendanceBlock}
 
             {/* Add to calendar — any session with a scheduled time.
                 Google was the only option, which is a hard stop for anyone on

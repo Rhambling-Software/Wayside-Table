@@ -466,6 +466,30 @@ async def deleted_recording_window(db: AsyncSession, session: Session) -> int | 
     return int(days)
 
 
+async def wiki_suggestion_count(db: AsyncSession, session_id: uuid.UUID) -> int:
+    """How many suggested wiki updates from this session are waiting (SESS-4).
+
+    The Review tab's "3 suggested wiki updates ready" (#730). The same count
+    the bell's "3 wiki suggestions are waiting from Session 13" is drawn from
+    (``notification_service``), so the two never disagree: entries the bot
+    proposed from this session and nobody has deleted.
+    """
+    from app.models.lore_entry import LoreEntry
+
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(LoreEntry)
+            .where(
+                LoreEntry.linked_session_id == session_id,
+                LoreEntry.proposed_by_bot.is_(True),
+                LoreEntry.deleted_at.is_(None),
+            )
+        )
+        or 0
+    )
+
+
 async def list_campaign_sessions(
     db: AsyncSession,
     campaign_id: uuid.UUID,
