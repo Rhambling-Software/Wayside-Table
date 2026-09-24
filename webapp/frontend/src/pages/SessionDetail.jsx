@@ -1338,8 +1338,9 @@ export default function SessionDetail() {
 
   // The URL says nothing about which campaign this session belongs to, so tell
   // the nav bar once the session is loaded (#378). It has no cheaper way to
-  // know, and we already have the answer.
-  useDeclareCampaign(session?.campaign_id);
+  // know, and we already have the answer. The session itself goes with it, so
+  // the crumb can say "Session 14" (#760).
+  useDeclareCampaign(session?.campaign_id, session);
 
   useEffect(() => {
     fetchSession(id)

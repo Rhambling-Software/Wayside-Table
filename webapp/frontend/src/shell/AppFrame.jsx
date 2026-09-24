@@ -48,7 +48,7 @@ import {
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useTheme } from "../hooks/useTheme.jsx";
 import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
-import { useActiveCampaignId } from "../components/CampaignContext.jsx";
+import { useActiveCampaignId, useActiveSession } from "../components/CampaignContext.jsx";
 import { changesCampaignList, fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
 import { onApiWrite } from "../api/client.js";
 import { fetchAttention } from "../api/users.js";
@@ -73,7 +73,7 @@ import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { useRouteFocus } from "./useRouteFocus.js";
 import { useScrollRestoration } from "./useScrollRestoration.js";
-import { HELP, PLAN_AND_BILLING, PROFILE } from "../vocabulary.js";
+import { HELP, PLAN_AND_BILLING, PROFILE, sessionLabel } from "../vocabulary.js";
 // The same doors the public pages' footer carries (lane 2, #728); one copy, so
 // the two footers cannot drift apart.
 import { PUBLIC_LINKS } from "./publicLinks.js";
@@ -367,9 +367,9 @@ function liveBar(live) {
   const session = live?.session;
   if (!session) return null;
   const state = live?.recording?.state ?? "none";
-  const label = session.number != null ? `Session ${session.number}` : session.title || "Session";
   const props = {
-    session: label,
+    // "Session 14" (D86): the live bar is one of the tight places.
+    session: sessionLabel(session),
     action: { label: "Back to the table", href: `/sessions/${session.id}/table` },
   };
   if (state === "recording") {
@@ -405,6 +405,9 @@ export default function AppFrame() {
   const { user } = useAuth();
   const { mode, setMode } = useTheme();
   const campaignId = useActiveCampaignId();
+  // The session a session page declared (#760): what the crumb and the
+  // Contents name it by. Null everywhere else.
+  const activeSession = useActiveSession();
   const campaigns = useCampaigns(pathname);
   const needs = useNeedsCount();
   const version = useVersion();
@@ -476,6 +479,7 @@ export default function AppFrame() {
     needs,
     billing: hosted,
     section,
+    session: activeSession,
   });
   // The tab's title, set once here on every navigation rather than by each
   // page (#796, WCAG 2.4.2) — the same crumb the bar already computed, read
