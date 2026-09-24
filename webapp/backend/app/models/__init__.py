@@ -90,6 +90,12 @@ from app.models.session_beat import (
     SessionBeat as SessionBeat,
     SummarisationRun as SummarisationRun,
 )  # noqa: F401
+from app.models.session_summary_version import (
+    SessionSummaryVersion as SessionSummaryVersion,
+)  # noqa: F401
+from app.models.session_pending_correction import (
+    SessionPendingCorrection as SessionPendingCorrection,
+)  # noqa: F401
 from app.models.session_usage import SessionUsage as SessionUsage  # noqa: F401
 from app.models.campaign_ai_settings import (
     CampaignAiSettings as CampaignAiSettings,
