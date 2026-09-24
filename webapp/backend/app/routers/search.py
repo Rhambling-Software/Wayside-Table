@@ -67,6 +67,8 @@ class SearchItem(BaseModel):
     id: uuid.UUID
     kind: SearchKind
     title: str
+    # "Session 14" (#760, D86) on a session hit; null for every other kind.
+    session_number: int | None = None
     line: str
     # A client-side route. Null for a rules entry: the app has no page for one
     # — the prototype opens it in place — so there is nothing honest to point
@@ -164,6 +166,7 @@ async def _sessions(
                 id=session.id,
                 kind="session",
                 title=session.title or "Untitled session",
+                session_number=session.number,
                 line=_join(_session_date(session), phrase),
                 href=f"/sessions/{session.id}",
             )
@@ -187,6 +190,7 @@ async def _spoken(db: AsyncSession, campaign_id: uuid.UUID, q: str) -> list[Sear
                 id=session.id,
                 kind="session",
                 title=session.title or "Untitled session",
+                session_number=session.number,
                 line=_join(
                     _excerpt(segment.text, q),
                     segment.speaker_label,

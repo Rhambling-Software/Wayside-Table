@@ -12,6 +12,56 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] What scheduling needs for the session page** (lane 4, #730). **Why it was
+  cancelled** (D101): `POST /api/sessions/{id}/cancel` takes an optional `reason` (at
+  most 500 characters) and records it with when and by whom; it goes into the
+  cancellation email and, as an additive `reason`, the bot's cancel event (how Discord
+  shows it is lane 10's). `DELETE /api/sessions/{id}` still cancels, without one, and the
+  session page's cancel now asks "Why, for the people you are telling". Putting a
+  session back on the calendar keeps why it was called off, and says when it was put
+  back. **Pencilled in → a vote** (D100): `reopen-for-voting` now takes a pencilled-in
+  session, clearing its soft answers, and restarts an open vote properly — its votes
+  deleted, everyone asked again, the auto-close and the reminder rescheduled — and a vote
+  offers two to five times, in the drawing's words. Adding a time to a vote keeps every
+  answer already given. **What a move would do**:
+  `GET /api/sessions/{id}/reschedule-preview?to=` lists the later series sessions that
+  would move with it and where the walk would stop (#804), from the same function the
+  move uses. **How long it ran** (Q-14): the recording's length from the bot's upload, as
+  `recorded_seconds` on the session. Migration `d7e8f9a0b1c3`.
+- **[webapp] Corrections that survive a reload, and every version of a summary** (lane 4,
+  D31, IS-379/D51; server only — the Review tab that uses it comes next). A GM's pending
+  strikes, rewrites, relabels and emphases are now saved on the server, one set per
+  session shared by every GM of the campaign and each marked with who made it:
+  `GET`/`DELETE /api/sessions/{id}/pending-corrections` and
+  `PUT …/pending-corrections/{beat_id}`, where an empty list is Undo. Every save is checked
+  against the rules a regenerate applies, and a set made against an older summary (a
+  reprocess since) is flagged `stale` and can only be discarded. `recompose` takes
+  `{"use_pending": true}`, and the job deletes the saved corrections only once the new
+  summary is saved — a failed regenerate keeps them. Separately, every write of a
+  session's summary — the first transcription, a reprocess, a regenerate, a hand edit
+  that changes the words, a restore, an import — now records a version, and
+  `GET /api/sessions/{id}/summary-versions` lists them newest first; any of them can be
+  put back with `POST …/summary-versions/{version_id}/put-back`, which fires what a hand
+  edit fires and refuses while a regenerate runs or when the page is out of date. The
+  upgrade keeps what already existed: each summarised session's current summary and the
+  text every earlier regenerate replaced become its first versions. `sessions.summary`
+  is unchanged for players and the bot, and erasing a member leaves versions as it leaves
+  summaries (D94).
+- **[webapp] A session has a number: "Session 14"** (#760, D86). Every session gets one
+  when it is created — per campaign, from 1 — and keeps it: it never changes, and it is
+  never reused, so a cancelled session keeps its number and the campaign's sequence
+  reads 12, 13, 15. The number is what the tight places now show — the breadcrumb and
+  the tab, the Contents under Sessions, the live bar, the bell's rows ("Session 14 is on:
+  Mon 22 Sep"), Home's Needs you and campaign cards, and This week's label — while the
+  title stays the page heading and stays in the Sessions list, where each row now leads
+  with **S14**. The upgrade numbers existing sessions in the order they were made, and
+  says it is a reconstruction rather than a record: sessions an import restored at one
+  instant are ordered by when they were played. An export carries the numbers and an
+  import keeps them; an older export is numbered the way the upgrade would number it.
+  Creating sessions at the same moment cannot give two of them one number, and a
+  recurring series numbers its occurrences as it makes them without using one up on
+  every hourly check. The bot API gains the number too, additively (no contract bump);
+  Discord shows it from lane 10.
 - **[frontend] A title per page, and the scroll position resets between them** (#796,
   WCAG 2.4.2 Page Titled). `document.title` now changes with the address: every
   signed-in page reads "This week · The Amberwake Accord · Quest Board", built from the
@@ -792,6 +842,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   posts the accuracy tally. A session approved before content approval existed and never
   re-approved has no approval on record, and its summary now stays out of Discord until a
   GM approves it.
+- **[webapp] Moving a session asks everyone again** (D99, #804). The yes, maybe and no
+  answers were about the old time, so a move clears them — who attended is kept — sends
+  the usual "session is on" notice, and **Are you in?** comes back to Needs you. Moving a
+  pencilled-in session clears its soft answers the same way; a move to the time it
+  already had changes nothing. In a recurring series, the sessions after a moved one
+  move with it where they would collide, keeping the pattern: each lands on a regular day
+  of the series at least half an interval after the one before, keeps its title and notes,
+  and is re-asked and told. The walk stops, moving nothing further, at a session the GM
+  already moved by hand, or one cancelled, played or out to a vote, and says so; moving a
+  session earlier never moves the ones after it. The hourly series run no longer fills in
+  the dates a move vacated: a series is extended only past its latest session. The move
+  response carries a `ripple` saying what else moved and where the walk stopped.
 - **[webapp] Erasing a member's recordings no longer offers to regenerate summaries** (D94,
   #797). It never could: the guard that protects a GM's edited summary (#397) refused
   every session an erase touches, so the option ran nothing and only looked live. Recaps

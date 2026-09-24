@@ -26,12 +26,16 @@ from sqlalchemy import (
     Enum as SAEnum,
     ForeignKey,
     Index,
+    Integer,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm.base import NO_VALUE
 
 from app.database import Base
 
@@ -99,6 +103,8 @@ class Session(Base):
             "summary_recompose_status IN ('pending', 'done', 'failed')",
             name="ck_sessions_summary_recompose_status",
         ),
+        # A session's number is its campaign's to give, once (#760, D86).
+        UniqueConstraint("campaign_id", "number", name="uq_sessions_campaign_number"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -110,6 +116,13 @@ class Session(Base):
         nullable=False,
         index=True,
     )
+    # "Session 14" (#760, D86): given when the session is created, from the
+    # campaign's own counter, and never changed or reused afterwards. A
+    # cancelled session keeps its number, so a campaign's sequence has gaps —
+    # a number that skips is honest, one that shifts would contradict every
+    # recap and wiki page that already cites it. Allocated by
+    # ``app.services.session_numbering``; nothing else writes it.
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     scheduling_mode: Mapped[SchedulingMode] = mapped_column(
@@ -350,6 +363,34 @@ class Session(Base):
     # (series_id, series_occurrence_date) idempotency key.
     series_occurrence_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
+    # ── Why it was called off (D101) ───────────────────────────────────────────
+    # Set together by a cancel, and kept by an uncancel: "why it was called off
+    # stays in its history". A reinstated session therefore still carries its
+    # last cancellation, and ``uncancelled_at`` says it was undone. Cancelling
+    # again overwrites all three and clears ``uncancelled_at``, so only the
+    # latest cancellation is kept — there is one "Why" on the page, not a log.
+    # The reason is free text for the people being told, at most 500
+    # characters (validated in the request schema).
+    cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancelled_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    uncancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    # ── How long it ran (Q-14) ─────────────────────────────────────────────────
+    # The recording's length in seconds, as the bot's audio upload reports it
+    # (``duration_seconds``). Stored, not derived: the audio itself is deleted
+    # once approved, and the page says "ran 3h 42m" long after that. NULL when
+    # nothing was recorded or an older bot sent no length.
+    recorded_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821
         back_populates="sessions"
@@ -380,3 +421,26 @@ class Session(Base):
     audio_trasher: Mapped["User | None"] = relationship(  # noqa: F821
         back_populates="trashed_sessions", foreign_keys=[audio_trashed_by_id]
     )
+    # Who cancelled it (D101), for "Cancelled by Dana, 14 July". Loaded with
+    # ``selectin`` because the response is built from the ORM object on every
+    # session endpoint, and an async lazy load there would raise. It costs a
+    # query only when a loaded row actually has a canceller.
+    canceller: Mapped["User | None"] = relationship(  # noqa: F821
+        foreign_keys=[cancelled_by_id], lazy="selectin"
+    )
+
+    @property
+    def cancelled_by(self) -> dict | None:
+        """``{id, name}`` of whoever cancelled it, or None (D101)."""
+        if self.cancelled_by_id is None:
+            return None
+        # Read what is loaded rather than touching the attribute: an unloaded
+        # relationship would lazy-load, which an async session cannot do here.
+        # A missing name is better than a 500.
+        user = sa_inspect(self).attrs.canceller.loaded_value
+        if user is NO_VALUE:
+            user = None
+        return {
+            "id": self.cancelled_by_id,
+            "name": user.effective_display_name if user is not None else None,
+        }

@@ -260,7 +260,7 @@ def lore_match_chunk_index(entry_type: str) -> int:
     return -(int(digest, 16) % 10_000 + 1)
 
 
-def _send_calendar_invites(session_id: str, method: str) -> None:
+def _send_calendar_invites(session_id: str, method: str, reason: str = "") -> None:
     """Email opted-in campaign members a per-member iCalendar (iTIP) invite.
 
     ``method`` is ``"REQUEST"`` (session confirmed or rescheduled — called
@@ -274,7 +274,7 @@ def _send_calendar_invites(session_id: str, method: str) -> None:
     directly with a synthetic session_id.
     """
     try:
-        _send_calendar_invites_impl(session_id, method)
+        _send_calendar_invites_impl(session_id, method, reason=reason)
     except Exception as exc:
         logger.warning(
             "Calendar invite dispatch failed (session=%s method=%s): %s",
@@ -284,7 +284,7 @@ def _send_calendar_invites(session_id: str, method: str) -> None:
         )
 
 
-def _send_calendar_invites_impl(session_id: str, method: str) -> None:
+def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") -> None:
     import asyncio
     import uuid as _uuid
 
@@ -349,11 +349,19 @@ def _send_calendar_invites_impl(session_id: str, method: str) -> None:
             # before interpolating them into the email body (they are free text).
             campaign_name_safe = html.escape(campaign.name)
             title_safe = html.escape(title)
+            # The GM's reason, on a cancellation that has one (D101). Free text
+            # too, so escaped like the rest.
+            why = (
+                f"<p><strong>Why:</strong> {html.escape(reason)}</p>"
+                if method == "CANCEL" and reason
+                else ""
+            )
             html_body = (
                 f"<h2>{heading}</h2>"
                 f"<p><strong>Campaign:</strong> {campaign_name_safe}</p>"
                 f"<p><strong>Session:</strong> {title_safe}</p>"
                 f"<p><strong>When:</strong> {when}</p>"
+                f"{why}"
                 f"<p>{action}</p>"
                 f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
                 f"To unsubscribe, uncheck <em>Email me calendar invites</em> in your "
@@ -3368,7 +3376,7 @@ def process_audio(
                 # They used to live for the length of this task and then not
                 # exist, which meant a beat "flagged rather than dropped" was
                 # flagged only into a log nobody reads.
-                await _persist_summarisation_run(
+                summarisation_run = await _persist_summarisation_run(
                     db,
                     session,
                     record=summarisation_record,
@@ -3378,8 +3386,22 @@ def process_audio(
 
                 from datetime import datetime, timezone
 
+                from app.models.session_summary_version import SOURCE_PIPELINE
+                from app.services import summary_versions
+
                 session.transcript = transcript
                 session.summary = summary
+                # Every write of the summary is a version (IS-379), committed
+                # with it below. A reprocess or a retry is a new one, not an
+                # overwrite of the old: the GM can put the old one back.
+                summary_versions.record(
+                    db,
+                    session,
+                    source=SOURCE_PIPELINE,
+                    run_id=(
+                        summarisation_run.id if summarisation_run is not None else None
+                    ),
+                )
                 processed_at = datetime.now(timezone.utc)
                 session.transcript_updated_at = processed_at
                 # Write-once (#791): the retention clock starts at the first
@@ -5534,6 +5556,7 @@ def send_session_cancelled(
     notification_channel_id: str,
     bot_url: str = "",
     bot_key: str = "",
+    reason: str = "",
 ) -> None:
     """Notify the bot when a session is cancelled, and email calendar
     cancellations to opted-in members (issue #189).
@@ -5541,6 +5564,12 @@ def send_session_cancelled(
     The bot notification only fires when the campaign has a guild_id — the
     calendar step below fires unconditionally, since it's independent of
     Discord/bot configuration.
+
+    ``reason`` is the GM's "why, for the people you are telling" (D101), empty
+    when none was given. It is an additive ``extra.reason`` on the bot event —
+    an older bot ignores it, and how Discord shows it is lane 10's — and a
+    line in the email. A keyword with a default, so a task queued before this
+    change still runs.
     """
     if guild_id:
         try:
@@ -5554,6 +5583,7 @@ def send_session_cancelled(
                     "extra": {
                         "title": session_title,
                         "campaign_name": campaign_name,
+                        "reason": reason or None,
                         **session_url_extra(session_id),
                     },
                 },
@@ -5564,7 +5594,7 @@ def send_session_cancelled(
                 exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
             )
 
-    _send_calendar_invites(session_id, method="CANCEL")
+    _send_calendar_invites(session_id, method="CANCEL", reason=reason)
 
 
 # ── Scheduled database backup ──────────────────────────────────────────────────
@@ -7135,7 +7165,7 @@ def materialize_session_series() -> None:
 async def _materialize_session_series_async() -> None:
     from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import select, text
+    from sqlalchemy import func, select, text
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     from app.database import task_session
@@ -7145,7 +7175,9 @@ async def _materialize_session_series_async() -> None:
     from app.services.series_service import (
         compute_occurrence_times,
         iter_series_occurrences,
+        materialize_floor,
     )
+    from app.services.session_numbering import allocate_session_number
 
     today = datetime.now(timezone.utc).date()
     window_end = today + timedelta(days=SERIES_MATERIALIZE_WINDOW_DAYS)
@@ -7170,6 +7202,24 @@ async def _materialize_session_series_async() -> None:
                 .where(SessionSeries.active.is_(True))
             )
         ).all()
+
+        # How far each series has got (#804): its latest session's time and
+        # its latest occurrence date, in one grouped read. A new occurrence
+        # must sit at least half an interval past that, so a date a move
+        # vacated — behind sessions the walk pushed on — is never filled in
+        # again. See ``series_service.materialize_floor``.
+        reached = {
+            row.series_id: (row.latest_time, row.latest_occurrence)
+            for row in await db.execute(
+                select(
+                    Session.series_id,
+                    func.max(Session.confirmed_time).label("latest_time"),
+                    func.max(Session.series_occurrence_date).label("latest_occurrence"),
+                )
+                .where(Session.series_id.in_([s.id for s, _ in rows]))
+                .group_by(Session.series_id)
+            )
+        }
 
         inserted = 0
         skipped = 0
@@ -7207,9 +7257,31 @@ async def _materialize_session_series_async() -> None:
             tz_name = campaign.timezone
             # Rolling window: never materialize before today or the series start.
             window_start = max(series.start_date, today)
+            floor = materialize_floor(
+                series, tz_name, *reached.get(series.id, (None, None))
+            )
+            # What this series has already made in the window. Asked first
+            # because an occurrence now takes a number from the campaign's
+            # counter (#760), and letting ON CONFLICT discover the duplicate
+            # would burn one per existing occurrence on every hourly run.
+            existing = set(
+                (
+                    await db.execute(
+                        select(Session.series_occurrence_date).where(
+                            Session.series_id == series.id,
+                            Session.series_occurrence_date >= window_start,
+                        )
+                    )
+                ).scalars()
+            )
 
             for _ordinal, occ_date in iter_series_occurrences(series, window_end):
-                if occ_date < window_start:
+                if occ_date < window_start or occ_date in existing:
+                    continue
+                if (
+                    floor is not None
+                    and datetime.combine(occ_date, series.time_of_day) < floor
+                ):
                     continue
                 confirmed, end = compute_occurrence_times(
                     occ_date,
@@ -7217,10 +7289,18 @@ async def _materialize_session_series_async() -> None:
                     tz_name,
                     series.default_duration_minutes,
                 )
+                # A Core INSERT, so the ORM's numbering hook never sees it: the
+                # number is claimed here. ON CONFLICT DO NOTHING still guards a
+                # concurrent run that inserts the same occurrence between the
+                # check above and this statement; that race throws away the
+                # number just claimed, which D86 allows — the sequence may have
+                # gaps, it may never repeat or move.
+                number = await allocate_session_number(db, series.campaign_id)
                 stmt = (
                     pg_insert(Session)
                     .values(
                         campaign_id=series.campaign_id,
+                        number=number,
                         series_id=series.id,
                         series_occurrence_date=occ_date,
                         status=SessionStatus.confirmed,
@@ -7307,9 +7387,12 @@ async def _persist_summarisation_run(
     record,
     identities,
     model: str,
-) -> None:
+):
     """Store the events a summary was built from, the verdict on each, and
     whether the model ran out of budget before finishing the prose (#338).
+
+    Returns the run, or None when none was recorded — the summary version
+    process_audio writes names it (IS-379).
 
     Best-effort by design: a failure here must not fail audio processing. The
     summary is the thing the GM asked for, and losing it because a provenance
@@ -7336,7 +7419,7 @@ async def _persist_summarisation_run(
     # over time" cannot mean anything if the sessions that skipped validation
     # are invisible.
     if record is None:
-        return
+        return None
 
     from app.models.session_beat import SessionBeat, SummarisationRun
 
@@ -7453,6 +7536,8 @@ async def _persist_summarisation_run(
             session.id,
             exc,
         )
+        return None
+    return run
 
 
 # ── Summary recompose (#424) ──────────────────────────────────────────────────
@@ -7466,15 +7551,19 @@ def recompose_session_summary(
     corrected_by_id: str | None,
     requested_at: str,
     expected_latest_run_id: str | None = None,
+    pending_correction_ids: list | None = None,
 ) -> None:
     """Compose a session's summary again from a run's beats, as a GM corrected
     them (#424). Queued by ``POST .../summarisation-runs/{run_id}/recompose``.
 
     Compose only — no extraction, no transcription — so this is one to a few
     prose calls, not a pipeline. No automatic retry: a failure is recorded on
-    the session and shown to the GM, whose corrections are still on their
-    screen, and a silent second attempt would spend another compose on the same
-    fault. Everything else is in ``summary_recompose_service.run_recompose``.
+    the session and shown to the GM, whose corrections are still saved (D31),
+    and a silent second attempt would spend another compose on the same fault.
+    Everything else is in ``summary_recompose_service.run_recompose``.
+
+    *pending_correction_ids* is new with D31 and optional, so a message queued
+    by the release before it still runs.
     """
     import asyncio
 
@@ -7486,6 +7575,7 @@ def recompose_session_summary(
             corrected_by_id,
             requested_at,
             expected_latest_run_id,
+            pending_correction_ids,
         )
     )
 
@@ -7497,6 +7587,7 @@ async def _recompose_session_summary_async(
     corrected_by_id: str | None,
     requested_at: str,
     expected_latest_run_id: str | None = None,
+    pending_correction_ids: list | None = None,
 ) -> None:
     """The task body, separated so a test can await it on its own session."""
     import uuid as _uuid
@@ -7516,6 +7607,9 @@ async def _recompose_session_summary_async(
             expected_latest_run_id=(
                 _uuid.UUID(expected_latest_run_id) if expected_latest_run_id else None
             ),
+            pending_correction_ids=[
+                _uuid.UUID(str(row_id)) for row_id in pending_correction_ids or []
+            ],
         )
 
 

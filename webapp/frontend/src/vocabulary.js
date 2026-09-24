@@ -214,6 +214,27 @@ export const TOOL_LABELS = {
  */
 export const toolLabel = (toolId) => TOOL_LABELS[toolId] ?? toolId;
 
+// ── A session's short name (#760, D86) ────────────────────────────────────────
+
+/**
+ * "Session 14": how a session is named where the drawing is tight — the
+ * breadcrumb, the Contents, the live bar, the bell, Home's lines and This
+ * week's label. The number is given when the session is created and never
+ * changes, so it is safe to cite; a title can be edited at any time.
+ *
+ * The title stays the page heading and stays in lists, beside the number
+ * rather than replaced by it. This is only the short name.
+ *
+ * Takes anything with a `number` and a `title` — a session, or a payload row
+ * that names one. Falls back to the title only when `number` is missing, which
+ * after #760 means an old cached response, and to "Session" when there is
+ * neither.
+ */
+export function sessionLabel(session) {
+  if (session?.number != null) return `Session ${session.number}`;
+  return session?.title || "Session";
+}
+
 // ── The browser tab (#796, WCAG 2.4.2 Page Titled) ────────────────────────────
 
 /** The name every title ends in. */

@@ -61,6 +61,7 @@ import {
   NEW_CAMPAIGN,
   SUGGESTED_WIKI_UPDATES,
   YOUR_CAMPAIGNS,
+  sessionLabel,
 } from "../vocabulary.js";
 /* The words for a time, shared with This week and the sessions list (lane 3):
    two pages printing the same session's time must print the same string. */
@@ -166,7 +167,14 @@ function NeedsYou({ items, failed, onRetry, routed, now }) {
       <List>
         {items.map((item, i) => {
           const meta = KINDS[item.kind];
-          const subject = item.title && item.title !== item.campaign_name ? item.title : null;
+          // A session by its number (D86, "Session 14 · The Amberwake
+          // Accord"); anything else by its title, unless that is only the
+          // campaign's name again.
+          const subject = item.session_id
+            ? sessionLabel({ number: item.session_number, title: item.title })
+            : item.title && item.title !== item.campaign_name
+              ? item.title
+              : null;
           const sub = [subject, item.campaign_name, needWhen(item, now)]
             .filter(Boolean)
             .join(" · ");
@@ -397,7 +405,8 @@ function campaignMeta(c, past = false) {
 function thisWeekText(c, now) {
   const week = c.this_week;
   if (!week) return "Nothing scheduled yet";
-  const title = week.title || "Session";
+  // "Session 14 · Mon 22 Sep…" — the card's line is one of D86's tight places.
+  const title = sessionLabel(week);
   if (week.live) {
     return (
       <>
@@ -423,6 +432,16 @@ function thisWeekText(c, now) {
   );
 }
 
+/**
+ * The last session played, as the card names it: `Session 13, “The Drowned
+ * Halls”` — the number and the title both, as the drawing has it (D86). Either
+ * alone when that is all there is.
+ */
+function lastTimeName(last) {
+  if (last.number == null) return last.title || "A session";
+  return last.title ? `${sessionLabel(last)}, “${last.title}”` : sessionLabel(last);
+}
+
 function Campaign({ campaign, now, routed }) {
   const fresh = !campaign.this_week && !campaign.last_time;
   const last = campaign.last_time;
@@ -437,7 +456,7 @@ function Campaign({ campaign, now, routed }) {
       "Last time",
       last ? (
         <>
-          {last.title || "A session"}
+          {lastTimeName(last)}
           {!last.recap_line && <span className="faint"> · no recap yet</span>}
         </>
       ) : (

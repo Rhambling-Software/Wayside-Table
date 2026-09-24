@@ -34,16 +34,19 @@ def _module():
 def test_this_migration_is_still_in_the_chain():
     """Where this revision sits.
 
-    The "one head" pin follows the newest migration (see test_notifications).
-    It moved here from ``test_backup_log_migration`` when this landed on top of
-    ``d0e1f2a3b4c5``, and on to ``test_summary_on_approval`` when
-    ``d6e7f8a9b1c2`` (D96) landed on top of this.
+    The "one head" pin follows the newest migration (see test_notifications):
+    it lived here until ``f3a4b5c6d7e8`` (#760) landed on top, moved to
+    ``test_session_number``, and on to ``test_review_tables_migration`` when
+    ``c5d6e7f8a9b1`` (lane 4, D31/D51) landed on top of that, on to
+    ``test_cancel_reason_migration`` with ``d7e8f9a0b1c3`` (D101), and on to
+    ``test_summary_on_approval`` with ``d6e7f8a9b1c2`` (D96).
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert scripts.get_revision("e1f2a3b4c5d6").down_revision == "d0e1f2a3b4c5"
+    assert scripts.get_revision("f3a4b5c6d7e8").down_revision == "e1f2a3b4c5d6"
 
 
 def test_the_migration_follows_the_house_style():

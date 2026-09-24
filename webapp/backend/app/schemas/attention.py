@@ -29,6 +29,10 @@ class AttentionItem(BaseModel):
     campaign_id: uuid.UUID
     campaign_name: str
     session_id: uuid.UUID | None = None
+    # "Session 14" (#760, D86), for an item about one session; null for one
+    # that is about the campaign. Not ``number``: ``count`` below is the other
+    # number an item can carry, and the two must not be mistaken.
+    session_number: int | None = None
     title: str
     # A client-side route, not an absolute URL: the caller is the SPA, and an
     # absolute URL would bake APP_URL into every row of a response the browser

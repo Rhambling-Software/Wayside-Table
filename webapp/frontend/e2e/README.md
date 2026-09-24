@@ -313,9 +313,12 @@ What it makes:
 - **The Amberwake Accord**, Pathfinder 2e (from the game-system registry if a
   content pack has been loaded, free text otherwise), owned by Dana, with Priya
   as a player, connected to a Discord guild that does not exist;
-- **Session 12: The Salt Marshal** and **Session 13: The Tidewright's Bargain**,
-  two weeks and one week in the past, played and recapped;
-- **Session 14: The Amberwake Council**, a week ahead, confirmed;
+- **The Salt Marshal** and **The Tidewright's Bargain**, two weeks and one week
+  in the past, played and recapped;
+- **The Amberwake Council**, a week ahead, confirmed. The three are made in that
+  order into a fresh campaign, so the product numbers them Session 1, 2 and 3
+  (#760, D86); `identities.json` carries those numbers and the seed checks the
+  server agrees;
 - and what the campaign has *kept* — the `canon` block in `identities.json`,
   which J6 reads: the two recaps, four approved highlights over the two played
   sessions, a milestone, and one wiki entry carrying four timeline events.
@@ -352,7 +355,7 @@ that matters.
 
 **Every test that mutates creates what it mutates, under a name unique to the
 run.** The seeded campaign, its three sessions and its canon are read-only
-scenery. A spec that renames Session 14, or approves a recap that is seeded
+scenery. A spec that renames Session 3, or approves a recap that is seeded
 unapproved, breaks every other spec — in an order-dependent way, because the
 three projects share one database and run one after another. J0, J2 and J6 are
 all deliberately read-only for that reason.

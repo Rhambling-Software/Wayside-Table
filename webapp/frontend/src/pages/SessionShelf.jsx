@@ -964,8 +964,10 @@ export default function SessionShelf() {
   const [positionError, setPositionError] = useState(null);
 
   // The URL carries a session id, not a campaign id — tell the nav bar which
-  // campaign this belongs to once the session has resolved it (#378).
-  useDeclareCampaign(campaignId);
+  // campaign this belongs to once the session has resolved it (#378), and
+  // which session, so the crumb can name it by its number (#760).
+  const [named, setNamed] = useState(null);
+  useDeclareCampaign(campaignId, named);
 
   const cardsRef = useRef(cards);
   useEffect(() => {
@@ -1076,7 +1078,9 @@ export default function SessionShelf() {
     let aborted = false;
     fetchSession(sessionId)
       .then((s) => {
-        if (!aborted) setCampaignId(s.campaign_id);
+        if (aborted) return;
+        setCampaignId(s.campaign_id);
+        setNamed(s);
       })
       .catch(() => {});
     return () => {

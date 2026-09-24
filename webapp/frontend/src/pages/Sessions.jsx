@@ -63,7 +63,7 @@ import {
 import SeriesManager, { useCampaignSeries } from "../components/SeriesManager.jsx";
 import { lowerFirst, ruleLine } from "../components/seriesText.js";
 import { dayText, plural, useMinute, whenText } from "../utils/when.js";
-import { PREP, SESSIONS } from "../vocabulary.js";
+import { PREP, SESSIONS, sessionLabel } from "../vocabulary.js";
 import "./Sessions.css";
 
 /** How many rows a read brings back. "Load more" asks for the next lot. */
@@ -75,7 +75,7 @@ const UPCOMING = new Set(["proposed", "confirmed", "in_progress"]);
 const tabOf = (s) =>
   UPCOMING.has(s.status) ? "upcoming" : s.status === "completed" ? "completed" : "cancelled";
 
-/** What a row is called. There is no session numbering (#760). */
+/** What a row is called: its title. Its number sits beside it (#760, D86). */
 const titleOf = (s) => s.title || null;
 
 const statusLabel = (s) =>
@@ -179,10 +179,28 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
 
   return (
     <li className={cancelled ? "slist--x" : live || session.status === "confirmed" ? "slist--up" : ""}>
+      {/* The number beside the title, never instead of it (D86): "S14" in the
+          drawing's leading column, read out in full. */}
+      <span className="slist__n">
+        {session.number != null && (
+          <>
+            <span aria-hidden="true">S{session.number}</span>
+            <span className="sr-only">{sessionLabel(session)}</span>
+          </>
+        )}
+      </span>
       <div>
         <div className="slist__title">
           <a {...routed(`/sessions/${session.id}`)}>
-            {name ?? "Untitled session"}
+            {name ??
+              (session.number != null ? (
+                <>
+                  {sessionLabel(session)}
+                  <span className="faint slist__untitled"> · no title yet</span>
+                </>
+              ) : (
+                "Untitled session"
+              ))}
           </a>
           {/* Which rule put it there (`IS-368`). Not a link: the rule is one
               thing and is managed in one place, above this list. */}

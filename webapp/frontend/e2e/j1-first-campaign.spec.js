@@ -648,6 +648,9 @@ test.describe("J1 a GM's first campaign", () => {
         // on it): straight back to This week, which is now the vote.
         await goVia("This week", thisWeek);
         await expect(page.getByRole("heading", { level: 1, name: firstTitle })).toBeVisible();
+        // A new campaign's first session is Session 1 (#760, D86): the number
+        // is given when the session is made, and it rides above the title.
+        await expect(page.getByText("This week · Session 1", { exact: true })).toBeVisible();
         await expect(page.getByText("No time agreed yet")).toBeVisible();
         await expect(page.getByText("The table is voting on 2 times.")).toBeVisible();
         await expect(page.getByText(/have answered\./)).toBeVisible();
@@ -659,6 +662,8 @@ test.describe("J1 a GM's first campaign", () => {
         await goVia("Sessions", /\/sessions$/);
         const voteRow = page.getByRole("listitem").filter({ hasText: firstTitle });
         await expect(voteRow).toContainText("2 times");
+        // Its number beside its title, never instead of it.
+        await expect(voteRow.locator(".slist__n")).toHaveText("S1Session 1");
         await axe();
 
         await page.getByRole("link", { name: "New session" }).press("Enter");
@@ -683,7 +688,9 @@ test.describe("J1 a GM's first campaign", () => {
         const { session } = await (await answer).json();
         // A confirmed session outranks an open vote on This week.
         expect(session.id).toBe(fixedId);
+        expect(session.number).toBe(2);
         await expect(page.getByRole("heading", { level: 1, name: fixedTitle })).toBeVisible();
+        await expect(page.getByText("This week · Session 2", { exact: true })).toBeVisible();
 
         // Half one: the time was *set* on the table's clock. Ten o'clock was
         // typed in Chicago and means ten in Tokyo — the instant stored is ten

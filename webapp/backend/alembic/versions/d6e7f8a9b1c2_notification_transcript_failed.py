@@ -17,7 +17,7 @@ house rule, which is what makes this an ``ALTER … DROP CONSTRAINT`` and an
 ``ADD CONSTRAINT`` rather than an enum rewrite.
 
 Revision ID: d6e7f8a9b1c2
-Revises: e1f2a3b4c5d6
+Revises: d7e8f9a0b1c3
 Create Date: 2026-09-24
 
 """
@@ -26,7 +26,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "d6e7f8a9b1c2"
-down_revision = "e1f2a3b4c5d6"
+down_revision = "d7e8f9a0b1c3"
 branch_labels = None
 depends_on = None
 

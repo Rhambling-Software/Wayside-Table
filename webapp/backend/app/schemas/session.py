@@ -88,19 +88,81 @@ class ConfirmRequest(BaseModel):
 
 
 class ReopenForVotingRequest(BaseModel):
-    """Move a confirmed/in-progress session back to a fresh vote.
+    """Put a session to a fresh vote: back to voting, pencilled in → a vote
+    (D100), or starting an open vote again (Q-19).
 
     Replaces the existing time slots with new candidates and reopens the
-    session for player voting instead of the GM picking a time directly.
+    session for player voting instead of the GM picking a time directly. Two to
+    five times; the count is checked by the service rather than here, so a
+    wrong count is a 422 whose ``detail`` is the drawing's sentence rather than
+    a validation list.
     """
 
     proposed_times: list[datetime]
 
-    @model_validator(mode="after")
-    def validate_proposed_times(self) -> "ReopenForVotingRequest":
-        if len(self.proposed_times) < 2 or len(self.proposed_times) > 5:
-            raise ValueError("Reopening for a vote requires 2–5 proposed times")
-        return self
+
+class CancelRequest(BaseModel):
+    """Cancel a session, optionally saying why (D101)."""
+
+    # "Why, for the people you are telling." Optional: a GM may cancel without
+    # a word, as ``DELETE`` always has.
+    reason: str | None = Field(default=None, max_length=500)
+
+
+# ── Moving a session, and the series after it (D99, #804) ─────────────────────
+
+
+class RippleMoveItem(BaseModel):
+    """One later session a move takes with it."""
+
+    session_id: uuid.UUID
+    # The session's number (D86) once numbering exists; null until then.
+    number: int | None = None
+    title: str | None = None
+    from_: datetime | None = Field(default=None, alias="from")
+    to: datetime
+
+    model_config = {"populate_by_name": True}
+
+
+class RippleStopItem(BaseModel):
+    """The session the walk stopped at, without moving it, and why.
+
+    ``reason`` is one of ``moved_by_hand`` (the GM already moved it off its
+    slot), ``cancelled``, ``played`` (completed or being played), ``voting`` or
+    ``pencilled`` (it has no fixed time to move). The GM can move it too.
+    """
+
+    session_id: uuid.UUID
+    number: int | None = None
+    title: str | None = None
+    when: datetime | None = None
+    reason: Literal["moved_by_hand", "cancelled", "played", "voting", "pencilled"]
+
+
+class RipplePreview(BaseModel):
+    """What moving a session to ``to`` does to the sessions after it.
+
+    ``moves`` lists the later sessions that move, in date order — empty when
+    nothing else moves. ``stopped_at`` is where the walk stopped without
+    reaching the end of what needed to move, or null.
+    """
+
+    session_id: uuid.UUID
+    from_: datetime | None = Field(default=None, alias="from")
+    to: datetime
+    moves: list[RippleMoveItem] = Field(default_factory=list)
+    stopped_at: RippleStopItem | None = None
+
+    model_config = {"populate_by_name": True}
+
+
+class SessionPerson(BaseModel):
+    """Who did something to a session, as the page names them."""
+
+    id: uuid.UUID
+    # Null when the account has since been deleted.
+    name: str | None = None
 
 
 # ── Session output ────────────────────────────────────────────────────────────
@@ -111,6 +173,8 @@ class SessionListItem(BaseModel):
 
     id: uuid.UUID
     campaign_id: uuid.UUID
+    # "Session 14" (#760, D86): per campaign, given at creation, never changed.
+    number: int
     title: str | None
     scheduling_mode: SchedulingMode
     status: SessionStatus
@@ -195,6 +259,8 @@ class SessionResponse(BaseModel):
 
     id: uuid.UUID
     campaign_id: uuid.UUID
+    # "Session 14" (#760, D86): per campaign, given at creation, never changed.
+    number: int
     title: str | None
     description: str | None
     scheduling_mode: SchedulingMode
@@ -288,6 +354,20 @@ class SessionResponse(BaseModel):
     # Accumulating per-member erasure notes (#118); read-only. Each entry is
     # {note, member_user_id, erased_at}. Null/empty when nothing was erased.
     erasure_notes: list[dict] | None = None
+    # Why it was called off, when, and by whom (D101). Kept when the session is
+    # put back on the calendar — "why it was called off stays in its history" —
+    # so a reinstated session still carries them, and ``uncancelled_at`` says
+    # the cancellation was undone. All null for a session never cancelled.
+    cancel_reason: str | None = None
+    cancelled_at: datetime | None = None
+    cancelled_by: SessionPerson | None = None
+    uncancelled_at: datetime | None = None
+    # How long the recording ran, in seconds, as the bot reported it (Q-14).
+    recorded_seconds: int | None = None
+    # Only on the response to a move (``PATCH`` with ``reschedule_time``): what
+    # the move did to the series sessions after it (#804), so the page can say
+    # what else moved and where the walk stopped. Null everywhere else.
+    ripple: RipplePreview | None = None
 
     model_config = {"from_attributes": True}
 

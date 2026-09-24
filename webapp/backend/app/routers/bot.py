@@ -661,6 +661,8 @@ class NextSessionResponse(BaseModel):
     campaign_id: uuid.UUID
     campaign_name: str
     game_system: str | None
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime
 
@@ -699,6 +701,7 @@ async def bot_guild_next_session(
         campaign_id=campaign.id,
         campaign_name=campaign.name,
         game_system=game_system_service.resolve_effective_system_name(campaign),
+        number=session.number,
         title=session.title,
         confirmed_time=session.confirmed_time,
     )
@@ -860,6 +863,8 @@ async def bot_guild_gms(
 
 class SessionHistoryItem(BaseModel):
     session_id: uuid.UUID
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     summary: str
@@ -869,6 +874,8 @@ class SessionListItem(BaseModel):
     """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/list."""
 
     session_id: uuid.UUID
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     has_summary: bool
@@ -902,6 +909,7 @@ async def bot_guild_session_list(
     return [
         SessionListItem(
             session_id=s.id,
+            number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
             # The ✦ that sends a reader to /recap, which shows an approved
@@ -922,6 +930,8 @@ class GuildRecordableSession(BaseModel):
     """
 
     session_id: uuid.UUID
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     status: SessionStatus
@@ -971,6 +981,7 @@ async def bot_guild_recordable_sessions(
     return [
         GuildRecordableSession(
             session_id=s.id,
+            number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
             status=s.status,
@@ -1011,6 +1022,7 @@ async def bot_guild_session_history(
     return [
         SessionHistoryItem(
             session_id=s.id,
+            number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
             summary=s.summary,
@@ -1054,6 +1066,8 @@ def _summary_for_discord(session: Session) -> tuple[str | None, SummaryStatus | 
 class SessionSummaryResponse(BaseModel):
     session_id: uuid.UUID
     campaign_name: str
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     # Null until a GM approves the summary (D96), even when one exists —
@@ -1118,6 +1132,7 @@ async def bot_session_summary(
     return SessionSummaryResponse(
         session_id=session.id,
         campaign_name=campaign.name if campaign else "",
+        number=session.number,
         title=session.title,
         confirmed_time=session.confirmed_time,
         summary=summary,
@@ -1264,6 +1279,11 @@ async def bot_upload_audio(
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
+    # How long it ran (Q-14). The bot has always sent this; it was passed to
+    # the task and never kept. Zero is what an older bot's default says, which
+    # is "not reported", so it does not overwrite a length already stored.
+    if data.duration_seconds > 0:
+        session.recorded_seconds = data.duration_seconds
     await db.commit()
 
     # Persist the silent (in-channel but uncaptured) member IDs next to

@@ -60,6 +60,8 @@ class ThisWeekSession(BaseModel):
     """
 
     id: uuid.UUID
+    # "Session 14" (#760, D86).
+    number: int | None = None
     title: str | None = None
     status: str
     scheduling_mode: str

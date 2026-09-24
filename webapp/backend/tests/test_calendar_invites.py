@@ -217,7 +217,9 @@ async def _run_confirmed(
     return list(_FakeSMTP.sent)
 
 
-async def _run_cancelled(session_id, campaign_id, campaign_name: str) -> list[str]:
+async def _run_cancelled(
+    session_id, campaign_id, campaign_name: str, reason: str = ""
+) -> list[str]:
     _FakeSMTP.sent = []
     engine, factory = _nullpool_sessionmaker()
     try:
@@ -234,6 +236,7 @@ async def _run_cancelled(session_id, campaign_id, campaign_name: str) -> list[st
                 notification_channel_id="",
                 bot_url="",
                 bot_key="",
+                reason=reason,
             )
     finally:
         await engine.dispose()
@@ -396,6 +399,28 @@ async def test_cancel_sends_method_cancel(engine):
 
         calendar_part = _calendar_part(msg)
         assert calendar_part.get_param("method") == "CANCEL"
+        # No reason given, so no "Why" line (D101).
+        assert "Why:" not in _html_body(msg)
+    finally:
+        await _cleanup(seed)
+
+
+async def test_cancel_email_says_why_escaped(engine):
+    """The GM's reason goes to the people told (D101) — free text, so escaped."""
+    seed = await _seed()
+    try:
+        raws = await _run_cancelled(
+            seed["session_id"],
+            seed["campaign_id"],
+            seed["campaign_name"],
+            reason="Three of us are out & I have <no> voice",
+        )
+        html_body = _html_body(_calendar_messages(raws)[0])
+
+        assert (
+            "<strong>Why:</strong> Three of us are out &amp; I have &lt;no&gt; voice"
+            in html_body
+        )
     finally:
         await _cleanup(seed)
 

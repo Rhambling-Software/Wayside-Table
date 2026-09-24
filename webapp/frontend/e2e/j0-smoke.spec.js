@@ -67,9 +67,10 @@ test.describe("J0 the harness works", () => {
       .first();
     await expect(card).toBeVisible();
 
-    // And the seeded upcoming session, by its title, in the card's "This week".
-    // This is the assertion that the *seed* worked and not merely the sign-in.
-    await expect(card).toContainText(campaign.next_session_title);
+    // And the seeded upcoming session, by its number, in the card's "This
+    // week" (#760, D86). This is the assertion that the *seed* worked and not
+    // merely the sign-in.
+    await expect(card).toContainText(`Session ${campaign.next_session_number} · `);
 
     // ── The shell ────────────────────────────────────────────────────────────
 

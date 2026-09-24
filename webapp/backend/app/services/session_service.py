@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -14,13 +14,18 @@ from app.models.timeslot import TimeSlot
 from app.models.transcript_feedback import TranscriptRating
 from app.models.user import User
 from app.schemas.session import (
+    RippleMoveItem,
+    RipplePreview,
+    RippleStopItem,
     SessionCreate,
     SessionResponse,
     SessionUpdate,
     TranscriptFeedbackCounts,
 )
 from app.models.session_reminder_sent import SessionReminderSent
-from app.services import settings_service
+from app.services import series_service, settings_service
+from app.services.series_service import MovePlan
+from app.services.session_numbering import allocate_session_number
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -142,6 +147,8 @@ async def create_session(
 
     session = Session(
         campaign_id=campaign_id,
+        # Claimed in this transaction, under the campaign row's lock (#760).
+        number=await allocate_session_number(db, campaign_id),
         title=data.title,
         description=data.description,
         scheduling_mode=data.scheduling_mode,
@@ -312,6 +319,7 @@ async def build_session_response(
     return SessionResponse(
         id=session.id,
         campaign_id=session.campaign_id,
+        number=session.number,
         title=session.title,
         description=session.description,
         scheduling_mode=session.scheduling_mode,
@@ -368,6 +376,11 @@ async def build_session_response(
         audio_permanent_deletion_at=audio_permanent_deletion_at,
         processing_wait=processing_wait,
         at_risk=at_risk,
+        cancel_reason=session.cancel_reason,
+        cancelled_at=session.cancelled_at,
+        cancelled_by=session.cancelled_by,
+        uncancelled_at=session.uncancelled_at,
+        recorded_seconds=session.recorded_seconds,
     )
 
 
@@ -424,65 +437,287 @@ async def count_time_slots(
     return {row.session_id: int(row.n) for row in rows}
 
 
+#: The drawing's words for a vote with too few or too many times (SESS-1/2).
+MIN_VOTE_TIMES_MESSAGE = (
+    "Offer at least two times. One is not a vote; to set a time, move the "
+    "session instead."
+)
+MAX_VOTE_TIMES_MESSAGE = "A vote can offer at most five times. Remove one first."
+
+
+class VoteSizeError(ValueError):
+    """A vote offered fewer than two times or more than five."""
+
+
+async def clear_answers(db: AsyncSession, session_id: uuid.UUID) -> int:
+    """Forget every "are you in?" answer for a session, keeping attendance.
+
+    For when the question has changed under the answers: the session moved
+    (D99), or a pencilled-in time became a vote (D100). ``attended`` stays — it
+    is a record of who played, not an answer to anything. Returns how many
+    answers were cleared.
+    """
+    result = await db.execute(
+        update(SessionAttendance)
+        .where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.rsvp_status.is_not(None),
+        )
+        .values(rsvp_status=None, rsvp_at=None)
+        .execution_options(synchronize_session="fetch")
+    )
+    return result.rowcount or 0
+
+
+def _is_pencilled(session: Session) -> bool:
+    return (
+        session.status == SessionStatus.proposed
+        and session.scheduling_mode == SchedulingMode.tentative
+    )
+
+
+async def _current_time(db: AsyncSession, session: Session) -> datetime | None:
+    """Where a session stands now: its confirmed time, or a pencilled-in
+    session's one slot."""
+    if session.confirmed_time is not None:
+        return session.confirmed_time
+    return await db.scalar(
+        select(TimeSlot.proposed_time)
+        .where(TimeSlot.session_id == session.id)
+        .order_by(TimeSlot.proposed_time)
+        .limit(1)
+    )
+
+
+async def plan_move(db: AsyncSession, session: Session, new_time: datetime) -> MovePlan:
+    """What moving *session* to *new_time* would do — the one function both the
+    move and its preview call (#804), so they cannot disagree.
+
+    A confirmed or in-progress session can be moved, and so can a pencilled-in
+    one (D99). A vote is not moved; its times are the vote's.
+    """
+    if session.status not in (
+        SessionStatus.confirmed,
+        SessionStatus.in_progress,
+    ) and not _is_pencilled(session):
+        raise ValueError("Session is not confirmed; use proposed_times to edit slots")
+    current = await _current_time(db, session)
+    if current is not None and series_service._same_instant(current, new_time):
+        # A move to where it already is: nothing moves, nobody is re-asked.
+        return MovePlan(
+            session=session,
+            from_time=current,
+            to_time=new_time,
+            new_occurrence_date=session.series_occurrence_date,
+        )
+    return await series_service.plan_series_move(db, session, current, new_time)
+
+
+def ripple_preview(plan: MovePlan) -> RipplePreview:
+    """A ``MovePlan`` as the API says it — the preview's body, and the
+    ``ripple`` on a move's response."""
+    stop = None
+    if plan.stop is not None:
+        s = plan.stop.session
+        stop = RippleStopItem(
+            session_id=s.id,
+            number=getattr(s, "number", None),
+            title=s.title,
+            when=s.confirmed_time,
+            reason=plan.stop.reason,
+        )
+    return RipplePreview(
+        session_id=plan.session.id,
+        from_=plan.from_time,
+        to=plan.to_time,
+        moves=[
+            RippleMoveItem(
+                session_id=m.session.id,
+                number=getattr(m.session, "number", None),
+                title=m.session.title,
+                from_=m.from_time,
+                to=m.to_time,
+            )
+            for m in plan.moves
+        ],
+        stopped_at=stop,
+    )
+
+
+def plan_is_noop(plan: MovePlan) -> bool:
+    return plan.from_time is not None and series_service._same_instant(
+        plan.from_time, plan.to_time
+    )
+
+
+async def _put_at(
+    db: AsyncSession,
+    session: Session,
+    new_time: datetime,
+    new_end: datetime | None,
+) -> None:
+    """Stand one session at a new time, and ask its people again (D99).
+
+    Its one slot becomes the new time, its sent-reminder records go so the
+    poller reminds for the new time, and its answers are cleared: they were
+    about the old one. Title, notes and everything else it is stay as they are.
+    """
+    if session.status != SessionStatus.proposed:
+        session.confirmed_time = new_time
+    session.end_time = new_end
+    existing = await db.execute(
+        select(TimeSlot).where(TimeSlot.session_id == session.id)
+    )
+    for slot in existing.scalars().all():
+        await db.delete(slot)
+    db.add(TimeSlot(session_id=session.id, proposed_time=new_time))
+    sent = await db.execute(
+        select(SessionReminderSent).where(SessionReminderSent.session_id == session.id)
+    )
+    for row in sent.scalars().all():
+        await db.delete(row)
+    await clear_answers(db, session.id)
+    session.updated_at = datetime.now(timezone.utc)
+
+
+async def _apply_move(
+    db: AsyncSession, plan: MovePlan, end_time: datetime | None
+) -> None:
+    """Carry out a ``MovePlan``. The caller commits and sends the notices.
+
+    Occurrence dates change in two steps. ``(series_id,
+    series_occurrence_date)`` is unique and checked row by row, so a walk where
+    each session takes the date the next one is leaving would trip over itself
+    part-way through a single flush. Clearing the changing dates first, then
+    setting them, never holds two rows on one date.
+    """
+    changing = [(plan.session, plan.new_occurrence_date)] + [
+        (m.session, m.new_occurrence_date) for m in plan.moves
+    ]
+    changing = [(s, d) for s, d in changing if s.series_occurrence_date != d]
+    if changing:
+        for s, _ in changing:
+            s.series_occurrence_date = None
+        await db.flush()
+        for s, d in changing:
+            s.series_occurrence_date = d
+
+    await _put_at(db, plan.session, plan.to_time, end_time)
+    for move in plan.moves:
+        await _put_at(db, move.session, move.to_time, move.to_end)
+
+
 async def update_session(
     db: AsyncSession,
     session: Session,
     data: SessionUpdate,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> Session:
     """Apply only the provided fields to the session (partial update).
 
+    See ``update_session_with_plan``, which this wraps for callers that do not
+    need to know what a move did to the sessions after it.
+    """
+    updated, _ = await update_session_with_plan(db, session, data, actor_id=actor_id)
+    return updated
+
+
+async def update_session_with_plan(
+    db: AsyncSession,
+    session: Session,
+    data: SessionUpdate,
+    *,
+    actor_id: uuid.UUID | None = None,
+) -> tuple[Session, MovePlan | None]:
+    """Apply only the provided fields to the session (partial update).
+
     Special handling:
-    - proposed_times: replaces all time slots on a non-confirmed session
-    - reschedule_time: reschedules a confirmed session to a new time
+    - proposed_times: sets the slots of a session that is not confirmed. Slots
+      whose time is still offered are kept, with their votes, so offering one
+      more time keeps every answer already given (D100). A pencilled-in session
+      whose one time changes has been moved, and its soft answers are cleared
+      (D99).
+    - reschedule_time: moves a confirmed, in-progress or pencilled-in session,
+      re-asks everyone, and in a series moves the sessions after it where they
+      would collide (D99, #804). Returns the plan it carried out; None when
+      nothing moved.
+    - summary: a changed text is recorded as a ``gm_edit`` version, by
+      *actor_id* (IS-379)
     """
     updates = data.model_dump(exclude_unset=True)
     # Not a field to apply — the caller's concurrency token, already checked by
     # the router before we got here (#403).
     updates.pop("expected_updated_at", None)
 
-    # Handle proposed_times — replace all existing slots
+    # Handle proposed_times — the slots a vote or a pencilled-in session offers
     if "proposed_times" in updates:
         if session.status == SessionStatus.confirmed:
             raise ValueError("Use reschedule_time to change a confirmed session's time")
         proposed_times = updates.pop("proposed_times")
-        # Delete existing slots
-        existing = await db.execute(
-            select(TimeSlot).where(TimeSlot.session_id == session.id)
+        existing = list(
+            (
+                await db.execute(
+                    select(TimeSlot).where(TimeSlot.session_id == session.id)
+                )
+            )
+            .scalars()
+            .all()
         )
-        for slot in existing.scalars().all():
-            await db.delete(slot)
-        # Insert new slots
-        for t in proposed_times:
+        wanted = list(proposed_times)
+        kept = False
+        for slot in existing:
+            match = next(
+                (
+                    t
+                    for t in wanted
+                    if series_service._same_instant(slot.proposed_time, t)
+                ),
+                None,
+            )
+            if match is None:
+                await db.delete(slot)
+            else:
+                wanted.remove(match)
+                kept = True
+        for t in wanted:
             db.add(TimeSlot(session_id=session.id, proposed_time=t))
+        if _is_pencilled(session) and existing and not kept:
+            # Its one time is a different time now: the soft answers were about
+            # the old one (D99).
+            await clear_answers(db, session.id)
 
-    # Handle reschedule_time — move a confirmed session
-    rescheduled = False
+    # Handle reschedule_time — move the session, and the series after it
+    plan: MovePlan | None = None
     if "reschedule_time" in updates:
         new_time = updates.pop("reschedule_time")
-        if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
-            raise ValueError(
-                "Session is not confirmed; use proposed_times to edit slots"
-            )
-        session.confirmed_time = new_time
-        # Update or replace the time slot that matches the old confirmed time
-        existing = await db.execute(
-            select(TimeSlot).where(TimeSlot.session_id == session.id)
-        )
-        for slot in existing.scalars().all():
-            await db.delete(slot)
-        db.add(TimeSlot(session_id=session.id, proposed_time=new_time))
-        # Clear sent-reminder records so the poller re-fires at the new time.
-        sent = await db.execute(
-            select(SessionReminderSent).where(
-                SessionReminderSent.session_id == session.id
-            )
-        )
-        for row in sent.scalars().all():
-            await db.delete(row)
-        rescheduled = True
+        plan = await plan_move(db, session, new_time)
+        if plan_is_noop(plan):
+            plan = None
+        else:
+            if "end_time" in updates:
+                end_time = updates.pop("end_time")
+            elif session.end_time is not None and plan.from_time is not None:
+                # Keep its length: an end time left where it was would now be
+                # before the start (or hours after it).
+                end_time = session.end_time + (plan.to_time - plan.from_time)
+            else:
+                end_time = session.end_time
+            await _apply_move(db, plan, end_time)
 
+    summary_before = session.summary
     for field, value in updates.items():
         setattr(session, field, value)
+    if "summary" in updates and (updates["summary"] or "") != (summary_before or ""):
+        # A hand edit is a version too (D51, IS-379) — the one a regenerate
+        # used to make unrecoverable. Only when the words changed: saving the
+        # form with the summary untouched is not an edit of it.
+        from app.models.session_summary_version import SOURCE_GM_EDIT
+        from app.services import summary_versions
+
+        summary_versions.record(
+            db, session, source=SOURCE_GM_EDIT, created_by_id=actor_id
+        )
     # Stamp the concurrency token from the wall clock rather than leaving it to
     # the column's `onupdate=func.now()` (#403). Postgres `now()` is
     # *transaction* start time, so two writes inside one transaction get
@@ -511,16 +746,24 @@ async def update_session(
             db, session.id, first_time=False, failed=failed
         )
 
-    if rescheduled:
+    if plan is not None:
         campaign = await db.get(Campaign, session.campaign_id)
-        if campaign and session.confirmed_time is not None:
-            # Reminders for the new time are delivered by the
-            # poll_session_reminders beat task, as on confirmation.
-            await _send_confirmation_notice(
-                db, session, campaign, session.confirmed_time
-            )
+        if campaign:
+            # Everyone is asked again about the new time (D99), with the notice
+            # a confirmation sends — for this session and for each one the walk
+            # moved. Reminders for the new times are delivered by the
+            # poll_session_reminders beat task, as on confirmation. A
+            # pencilled-in session has no time to announce; its answers are
+            # cleared and Needs you asks again.
+            for moved in [session] + [m.session for m in plan.moves]:
+                if moved.confirmed_time is not None:
+                    await _send_confirmation_notice(
+                        db, moved, campaign, moved.confirmed_time
+                    )
+            await db.commit()
 
-    return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
+    refreshed = await get_session_with_slots(db, session.id)
+    return refreshed, plan  # type: ignore[return-value]
 
 
 def upsert_canonical_name(
@@ -573,12 +816,29 @@ def upsert_canonical_name(
     return current
 
 
-async def cancel_session(db: AsyncSession, session: Session) -> Session:
-    """Mark the session as cancelled."""
+async def cancel_session(
+    db: AsyncSession,
+    session: Session,
+    by: User | None = None,
+    reason: str | None = None,
+) -> Session:
+    """Mark the session as cancelled, saying why when the GM did (D101).
+
+    Records the reason, when and by whom. Cancelling a session that was
+    cancelled once before and put back overwrites that earlier record: the page
+    has one "Why", the latest. The reason goes to the people told — the email
+    and the bot's ``session_cancelled`` event (an additive ``reason``).
+    """
     if session.status == SessionStatus.cancelled:
         raise ValueError("Session is already cancelled")
+    reason = (reason or "").strip() or None
     _revoke_vote_close(session)
     session.status = SessionStatus.cancelled
+    session.cancel_reason = reason
+    session.cancelled_at = datetime.now(timezone.utc)
+    session.canceller = by
+    session.cancelled_by_id = by.id if by is not None else None
+    session.uncancelled_at = None
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign:
         # In-app alongside the Discord post and the iTIP cancellation (#655).
@@ -609,6 +869,7 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
             campaign.notification_channel_id or "",
             bot_url,
             bot_key,
+            reason=reason or "",
         )
     from app.services import shelf_service
 
@@ -726,6 +987,11 @@ async def uncancel_session(db: AsyncSession, session: Session) -> Session:
     - Carry-forward shelf cards pruned on cancel. Only cards that held no notes
       and originated elsewhere are removed, so nothing session-specific was
       lost — but they are not resurrected here, and the GM may need to re-pin.
+
+    And one thing is kept on purpose: the cancellation itself (D101). "Why it
+    was called off stays in its history", so the reason, ``cancelled_at`` and
+    ``cancelled_by_id`` are left as they were, and ``uncancelled_at`` says the
+    cancellation was undone.
     """
     if session.status != SessionStatus.cancelled:
         raise ValueError(
@@ -736,6 +1002,7 @@ async def uncancel_session(db: AsyncSession, session: Session) -> Session:
         if session.confirmed_time is not None
         else SessionStatus.proposed
     )
+    session.uncancelled_at = datetime.now(timezone.utc)
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
@@ -795,19 +1062,47 @@ async def reopen_session_for_voting(
     session: Session,
     proposed_times: list[datetime],
 ) -> Session:
-    """Move a confirmed/in-progress session back to a fresh vote.
+    """Put a session to a fresh vote.
 
-    Used when a previously-scheduled session falls through and the GM wants
-    the group to vote on a new time rather than the GM picking one directly.
-    Replaces the time slots, switches scheduling_mode to vote, and re-runs
-    the same proposal flow as creating a new vote-mode session.
+    Three ways in, one flow:
+
+    - **Back to voting** — a confirmed or in-progress session whose time fell
+      through.
+    - **Let the table vote instead** — a pencilled-in session (D100).
+    - **Start the vote again** — a vote already open (Q-19). Before this it was
+      a ``PATCH proposed_times``, which sent no ``vote_opened`` and left the
+      auto-close and the reminder on the old vote's clock.
+
+    Every way replaces the time slots — which deletes the votes on them, since
+    a vote cascades with its slot — clears every "are you in?" answer (the vote
+    replaces them; left in place they would carry over to whatever time the
+    vote picks), switches the session to a proposed vote, and re-runs the flow
+    a new vote-mode session gets: ``vote_opened`` to everyone, the auto-close,
+    the non-responder reminder, and the Discord post. Two to five times; the
+    router says so in the drawing's words.
     """
-    if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
+    reopenable = session.status in (
+        SessionStatus.confirmed,
+        SessionStatus.in_progress,
+    ) or (
+        session.status == SessionStatus.proposed
+        and session.scheduling_mode in (SchedulingMode.tentative, SchedulingMode.vote)
+    )
+    if not reopenable:
         raise ValueError(
             f"Cannot reopen a session with status '{session.status.value}' for voting"
         )
+    if not 2 <= len(proposed_times) <= 5:
+        raise VoteSizeError(
+            MIN_VOTE_TIMES_MESSAGE
+            if len(proposed_times) < 2
+            else MAX_VOTE_TIMES_MESSAGE
+        )
 
     _revoke_vote_close(session)
+    await clear_answers(db, session.id)
+    # A fresh vote gets its nudge afresh.
+    session.vote_reminder_sent_at = None
 
     # Clear sent-reminder records so the poller treats this as a fresh session.
     sent = await db.execute(
