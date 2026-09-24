@@ -80,7 +80,7 @@ import { PUBLIC_LINKS } from "./publicLinks.js";
 import "./AppFrame.css";
 
 /**
- * The server's twelve notification kinds (#655) against the eight the kit's
+ * The server's thirteen notification kinds (#655, D96) against the eight the kit's
  * bell draws (`NOTE_ICON`).
  *
  * The two vocabularies are different on purpose — one is "what happened", the
@@ -91,7 +91,7 @@ import "./AppFrame.css";
  * needs you". The journeys' J2 found it (#726).
  *
  * A kind that is not here still drops, which is the rule worth keeping: a
- * server that learns a thirteenth shows nothing rather than a wrong icon.
+ * server that learns a fourteenth shows nothing rather than a wrong icon.
  */
 const NOTE_KIND = {
   session_scheduled: "session",
@@ -101,6 +101,9 @@ const NOTE_KIND = {
   vote_opened: "vote",
   rsvp_requested: "rsvp",
   transcript_ready: "transcript",
+  // A recording that could not be transcribed (D96): the GMs' news, and the
+  // same subject as the one above, so the same icon.
+  transcript_failed: "transcript",
   summary_ready: "transcript",
   wiki_suggestions: "suggestions",
   member_joined: "members",
