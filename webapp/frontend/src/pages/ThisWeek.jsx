@@ -63,11 +63,13 @@ import {
   Icon,
   List,
   ListRow,
-  PersonDisc,
   Section,
   SectionBoundary,
   useAsync,
 } from "../ui/index.js";
+import AnswerButtons from "../components/session/AnswerButtons.jsx";
+import Roster from "../components/session/Roster.jsx";
+import { nameOf, rsvpOpen, tallyOf } from "../components/session/roster.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import {
   fetchCampaign,
@@ -87,47 +89,10 @@ import "./ThisWeek.css";
 const LIVE_EVERY = 30_000;
 
 /* ── Small readings of the one response ───────────────────────────────────── */
-
-/** What a roster row's `status` is called, and which dot it wears. */
-const ANSWER = {
-  yes: { word: "In", dot: "yes" },
-  maybe: { word: "Maybe", dot: "maybe" },
-  no: { word: "Out", dot: "no" },
-  none: { word: "No answer", dot: "none" },
-};
-
-const answerOf = (row) => ANSWER[row.status ?? "none"];
-
-/**
- * The tally, and the counter above the roster. Both are the roster read one
- * way — the endpoint deliberately does not carry either (`this_week.py`).
- */
-export function tallyOf(roster) {
-  const count = (s) => roster.filter((r) => r.status === s).length;
-  const answered = roster.filter((r) => r.status != null).length;
-  return { yes: count("yes"), maybe: count("maybe"), no: count("no"), answered, of: roster.length };
-}
-
-/** The GM's row first — they run the table — then everybody else, as given. */
-const rosterOrder = (roster) => [
-  ...roster.filter((r) => r.role === "gm"),
-  ...roster.filter((r) => r.role !== "gm"),
-];
-
-/**
- * RSVPs are only open where answering means anything: a confirmed session, or
- * a tentative one still being decided. A vote-mode session's *vote* is its
- * RSVP, and the server refuses both — asking the same person the same question
- * twice with two places to store the answer is how they disagree.
- */
-const rsvpOpen = (session) =>
-  session?.status === "confirmed" ||
-  (session?.status === "proposed" && session?.scheduling_mode === "tentative");
-
-/** The name to print for a member: their character, or themselves. */
-const nameOf = (row) => row.character_name || row.display_name;
-/** …and the pronouns that go with whichever noun that was (IS-231). */
-const pronounsOf = (row) => (row.character_name ? row.character_pronouns : row.pronouns);
+/* The tally, the roster's order and names, and whether answers are open are
+   `components/session/roster.js` — the session page reads the same roster the
+   same way (#730), and the endpoint deliberately carries neither the tally nor
+   the counter (`this_week.py`). */
 
 /* ── The hero: when (D17) ─────────────────────────────────────────────────── */
 
@@ -197,11 +162,6 @@ function Hero({ session, timezone, isGm, live, routed }) {
 
 /* ── Are you in? (IS-011, SE-025, SE-026, SE-027, IS-231) ─────────────────── */
 
-const PICKS = [
-  ["yes", "Yes"],
-  ["maybe", "Maybe"],
-  ["no", "No"],
-];
 const SAID = {
   yes: "Saved — you are in.",
   maybe: "Saved — a maybe.",
@@ -215,7 +175,6 @@ const SAID = {
  * stick.
  */
 function AreYouIn({ session, roster, me, onSaved }) {
-  const rows = rosterOrder(roster);
   const mine = roster.find((r) => r.user_id === me);
   const tally = tallyOf(roster);
   const open = rsvpOpen(session);
@@ -242,19 +201,12 @@ function AreYouIn({ session, roster, me, onSaved }) {
     <Section title="Are you in?" className="qb-week__rsvp">
       {open && mine && (
         <>
-          <div className="rsvp" role="group" aria-label="Are you in?">
-            {PICKS.map(([key, word]) => (
-              <Button
-                key={key}
-                aria-pressed={pick === key}
-                busy={answer.busy && asking === key}
-                onClick={() => say(key)}
-              >
-                <Icon name={key} />
-                {word}
-              </Button>
-            ))}
-          </div>
+          <AnswerButtons
+            label="Are you in?"
+            pick={pick}
+            saving={answer.busy ? asking : null}
+            onPick={say}
+          />
           {answer.busy ? (
             <Busy className="qb-week__said">Saving…</Busy>
           ) : answer.failed ? (
@@ -298,38 +250,7 @@ function AreYouIn({ session, roster, me, onSaved }) {
         </p>
       )}
 
-      <List>
-        {rows.map((row, i) => {
-          const a = answerOf(row);
-          const gm = row.role === "gm";
-          return (
-            <ListRow
-              key={row.user_id}
-              leading={
-                <PersonDisc
-                  initial={(nameOf(row) || "?").trim().charAt(0).toUpperCase()}
-                  gm={gm}
-                  off={!gm && (row.status === "no" || row.status == null)}
-                  pc={(i % 6) + 1}
-                />
-              }
-              title={
-                <span className="roster__char">
-                  {nameOf(row)}
-                  {pronounsOf(row) && <span className="mem__pron"> {pronounsOf(row)}</span>}
-                </span>
-              }
-              sub={gm ? "runs the table" : row.character_name ? row.display_name : "no character yet"}
-              end={
-                <>
-                  <span className={`dot dot--${a.dot}`} aria-hidden="true" />
-                  {a.word}
-                </>
-              }
-            />
-          );
-        })}
-      </List>
+      <Roster roster={roster} />
     </Section>
   );
 }

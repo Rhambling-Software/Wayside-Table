@@ -235,6 +235,30 @@ export function sessionLabel(session) {
   return session?.title || "Session";
 }
 
+// ── The session page (lane 4, #730) ───────────────────────────────────────────
+//
+// What a session's state is called, in the chip that is always a word as well
+// as a colour (the lane 3 drawing: the chip names the mode, so `SE-014`'s mode
+// badge goes). "Finding a time" is a vote; "Pencilled in" is D50's tentative.
+export const FINDING_A_TIME = "Finding a time";
+export const PENCILLED_IN = "Pencilled in";
+
+// The session page's headings, which are also the Contents' sub-list under
+// Sessions while you are on one — the page declares them to the frame, so the
+// two are the same words by construction.
+export const TIMES_TO_VOTE_ON = "Times to vote on";
+export const WHO_IS_IN = "Who is in";
+export const WHEN = "When";
+export const COULD_YOU_MAKE_IT = "Could you make it?";
+export const NOTES = "Notes";
+
+// D52: the GM's rarer actions, in one menu.
+export const MANAGE = "Manage";
+
+// The three answers, to "are you in?", "could you make it?" and to a time in a
+// vote alike: one set of words, whichever question.
+export const ANSWER_WORDS = { yes: "Yes", maybe: "Maybe", no: "No" };
+
 // ── The browser tab (#796, WCAG 2.4.2 Page Titled) ────────────────────────────
 
 /** The name every title ends in. */
