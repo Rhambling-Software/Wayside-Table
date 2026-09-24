@@ -115,7 +115,16 @@ The bot records **per-speaker** audio rather than mixing to a single track:
      sorted by timestamp
    - Summarises the merged transcript with the configured LLM (Ollama or API)
    - Saves transcript + summary to the session record
-   - Fires a `session_summarised` notification back to the bot
+   - Tells the campaign's GMs in Quest Board: a transcript to review, or a
+     recording that could not be transcribed. **Nothing goes to Discord yet**
+     (D96): players can read the summary in Quest Board, and its accuracy
+     check ("Does this look right?") is asked there.
+6. When a GM approves the session, the backend sends the bot a
+   `session_summary_approved` event and the bot posts the approved summary to
+   the campaign's channel. That is the first time it reaches Discord. A summary
+   already posted as a draft before D96 counts as cleared (D105)
+   (`app/services/discord_summary.py` holds the rule every Discord-bound route
+   uses).
 
 The per-session audio directory is **not** deleted automatically — it is kept
 until a GM approves it, so it can be re-processed if transcription fails.
