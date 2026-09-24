@@ -158,7 +158,7 @@ def seam(monkeypatch, tmp_path):
         summary_events, "on_session_summary_available", lambda *a, **k: []
     )
     monkeypatch.setattr(post_session_tasks, "record_fanout", _noop)
-    monkeypatch.setattr(reminder_tasks, "_notify_bot_summarised", _noop)
+    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _noop)
 
     async def _usage(db, *, status, **kwargs):
         return None

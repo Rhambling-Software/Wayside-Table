@@ -102,6 +102,7 @@ async def _bot(db: AsyncSession) -> None:
 _VERSIONS = Path(__file__).resolve().parent.parent / "alembic" / "versions"
 _MIGRATION = _VERSIONS / "f5a6b7c8d9eb_notifications.py"
 _RECAPS_MIGRATION = _VERSIONS / "b8c9d0e1f2a3_recaps_notification_category.py"
+_FAILED_KIND_MIGRATION = _VERSIONS / "f3a4b5c6d7e8_notification_transcript_failed.py"
 
 
 def _module(path: Path, name: str):
@@ -121,6 +122,10 @@ def _recaps_migration_module():
     return _module(_RECAPS_MIGRATION, "b8c9d0e1f2a3")
 
 
+def _failed_kind_migration_module():
+    return _module(_FAILED_KIND_MIGRATION, "f3a4b5c6d7e8")
+
+
 def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
@@ -129,14 +134,23 @@ def test_the_checks_in_the_migration_are_the_lists_in_the_model():
     """The CHECK is what constrains the column, so the model's tuple has to be
     the same list or one of the two is lying about what a kind can be.
 
-    Categories are checked against ``b8c9d0e1f2a3`` rather than here, because
-    that migration widened the CHECK and its list is the one in force;
-    ``f5a6b7c8d9eb``'s is a historical fact and is asserted as such below.
+    Categories are checked against ``b8c9d0e1f2a3`` and kinds against
+    ``f3a4b5c6d7e8`` rather than here, because those migrations widened the
+    CHECKs and their lists are the ones in force; ``f5a6b7c8d9eb``'s are
+    historical facts and are asserted as such below.
     """
     module = _migration_module()
 
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
     assert _values(module.CHANNELS_SQL) == NOTIFICATION_CHANNELS
+
+
+def test_the_widened_kind_check_is_the_list_in_the_model():
+    """``transcript_failed`` exists in both places or in neither (D96)."""
+    widened = _failed_kind_migration_module()
+
+    assert _values(widened.KINDS_SQL) == NOTIFICATION_KINDS
+    # What a downgrade narrows back to is exactly what the older one wrote.
+    assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
 
 
 def test_the_widened_category_check_is_the_list_in_the_model():
@@ -158,8 +172,9 @@ def test_this_migration_is_still_in_the_chain():
     lived here while ``f5a6b7c8d9eb`` was the tip, moved to
     ``test_campaign_templates`` when ``a6b7c8d9ebfc`` landed on top, came back
     with ``b8c9d0e1f2a3``, moved to ``test_backup_log_migration`` when
-    ``d0e1f2a3b4c5`` (#753) landed on top of that, and on to
-    ``test_audio_processed_at_migration`` with ``e1f2a3b4c5d6`` (#791).
+    ``d0e1f2a3b4c5`` (#753) landed on top of that, on to
+    ``test_audio_processed_at_migration`` with ``e1f2a3b4c5d6`` (#791), and on
+    to ``test_summary_on_approval`` with ``f3a4b5c6d7e8`` (D96).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -174,7 +189,7 @@ def test_this_migration_is_still_in_the_chain():
 
 
 def test_the_migration_follows_the_house_style():
-    for path in (_MIGRATION, _RECAPS_MIGRATION):
+    for path in (_MIGRATION, _RECAPS_MIGRATION, _FAILED_KIND_MIGRATION):
         source = path.read_text(encoding="utf-8")
         assert "op.create_table(" not in source
         assert "op.add_column(" not in source
@@ -512,7 +527,7 @@ async def test_every_kind_renders_a_sentence(
 ):
     """One sentence per kind, for a reader who may see all of it.
 
-    The GM is the reader because three kinds are GM-only; the sentences are
+    The GM is the reader because four kinds are GM-only; the sentences are
     asserted on for shape rather than character-for-character, except where the
     wording *is* the contract (the counts, the "is on:" date).
     """
@@ -585,6 +600,9 @@ async def test_every_kind_renders_a_sentence(
     assert sentences["rsvp_requested"].startswith("Are you in? The Amberwake Accord, ")
     assert (
         sentences["transcript_ready"] == "A transcript to review · The Amberwake Accord"
+    )
+    assert sentences["transcript_failed"] == (
+        "A recording could not be transcribed · The Amberwake Accord"
     )
     assert sentences["summary_ready"] == "The Amberwake Accord's recap is ready"
     assert (

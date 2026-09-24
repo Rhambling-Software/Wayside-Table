@@ -1045,6 +1045,11 @@ class SessionSummaryResponse(BaseModel):
     # channel_id with a log warning — so a recovered recording would be
     # transcribed and summarised and then say nothing in Discord, which looks
     # exactly like the recovery having done nothing at all.
+    #
+    # Since D96 process_audio posts nothing to the channel, so the value no
+    # longer decides whether anything is said; the field stays because the
+    # bot still sends it on, and removing it would be a contract change for
+    # no gain.
     notification_channel_id: str | None = None
 
 
@@ -1296,6 +1301,11 @@ async def bot_set_summary_message_id(
 
     Called by the bot immediately after posting the embed so Quest Board can
     tell the bot which message to delete when the GM approves the transcript.
+
+    Since D96 the backend no longer asks for that embed, so nothing new
+    arrives here; it stays for a bot that is still handling an event queued
+    before the upgrade, and the ids already stored are what lets approval
+    delete those older drafts.
     """
     session = await db.get(Session, session_id)
     if session is None:

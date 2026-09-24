@@ -261,6 +261,8 @@ class Session(Base):
     # Discord message ID of the session_summarised embed posted by the bot.
     # Written back by the bot after posting; used to delete+repost the approved
     # summary so Discord reflects the GM-edited version, not the raw draft.
+    # Legacy since D96: no draft is posted any more, so this is only ever set
+    # on sessions processed before it, and approval deletes that old draft.
     summary_discord_message_id: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # ── Lore generation pipeline ───────────────────────────────────────────────
