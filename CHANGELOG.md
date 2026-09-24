@@ -1026,6 +1026,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A campaign without Discord is told its session is confirmed by email,
+  every time** (#129, #730). The email backend read the SMTP settings through the
+  pooled database engine on a throwaway event loop, so the first read in a worker
+  process left a connection bound to a loop it then closed, and every later one in
+  that process failed "attached to a different loop" — logged as a warning and
+  treated as "no mail server", so the confirmation — and the reminders, calendar
+  invites and notification emails that share the read — was silently not sent.
+  Whether a group heard depended on which worker process took the task. It reads
+  through `task_session()` now, as the task code around it already did. Found by
+  J2's no-Discord journey, and pinned by a unit test.
 - **[webapp] Tests that waited for the first thing and asserted a later one**:
   an audit of the frontend suite for the race behind this week's flaky runs —
   a wait that ends on something drawn at first paint, then a read of something
