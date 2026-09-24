@@ -34,7 +34,11 @@ function Editor({ what }) {
       <Link to="/here?tab=review">Review tab</Link>
       <Link to="/here#further-down">Further down</Link>
       <Link to="/here#a-hash-tab">Hash tab</Link>
+      <Link to="/here#notifications">The bell's old link</Link>
       <h2 id="further-down">Further down this page</h2>
+      {/* Profile's Notifications section, under the id the drawing gives it;
+          the bell links to it as `#notifications` (`SECTION_ALIASES`). */}
+      <h2 id="p-notify">Notifications</h2>
     </div>
   );
 }
@@ -146,6 +150,18 @@ describe("D22 · the leave prompt", () => {
 
     await userEvent.click(screen.getByRole("link", { name: "Hash tab" }));
     expect(dialog()).toHaveAttribute("open");
+  });
+
+  // The bell's panel has linked to `/profile#notifications` since #655, and
+  // the section's own id is `p-notify`. The shell treats the two as one place;
+  // so must the question of whether anything is being left.
+  it("does not ask on the shell's other name for a place on this page", async () => {
+    const router = renderApp();
+    await userEvent.type(screen.getByLabelText("Name"), "Amberwake");
+
+    await userEvent.click(screen.getByRole("link", { name: "The bell's old link" }));
+    expect(dialog()).not.toHaveAttribute("open");
+    await waitFor(() => expect(router.state.location.hash).toBe("#notifications"));
   });
 
   it("never asks with nothing to lose", async () => {

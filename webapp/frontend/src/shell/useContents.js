@@ -41,7 +41,7 @@ import {
   WIKI_FRONT,
   YOU,
 } from "../vocabulary.js";
-import { BUILT_SETTINGS_SECTIONS, settingsSection } from "./settingsSections.js";
+import { settingsFor, settingsSection } from "./settingsSections.js";
 
 /**
  * Which entry is current.
@@ -226,9 +226,16 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
  * Wiki health (lane 8) are all drawn, and none of them has a page yet.
  *
- * **Settings is the GM's** and is absent for a player — the whole cupboard,
- * not a greyed row (D45 moved what a member reads of it to This week). It is
- * the one entry that opens into sections of its own (D21, `IS-310`): its
+ * **Settings is the GM's and the owner's** and is absent for anybody else —
+ * the whole cupboard, not a greyed row (D45 moved what a member reads of it to
+ * This week). The owner may hold the Player role (#644) and Ownership and
+ * Archive are still theirs, so an owner who only plays gets the door and
+ * exactly those two sections behind it (D93); a GM who does not own the
+ * campaign gets everything but Ownership. Which is `settingsFor`, the same
+ * answer the Settings index draws its rows from, read off the list row's
+ * `is_owner`.
+ *
+ * It is the one entry that opens into sections of its own (D21, `IS-310`): its
  * sections arrive as a sub-list under it, and `Contents` draws a `sub` only
  * while its entry is current, so the rail carries the extra rows only while
  * you are in Settings. `section` is which of them you are on, and it comes
@@ -240,6 +247,9 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 export function campaignContents({ campaign, campaignId, pathname, section }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
+  // The sections this reader may open, which is also whether Settings is
+  // there at all: a GM's, an owner's, or both (D93). Nobody's is none.
+  const mine = settingsFor({ gm, owner: Boolean(campaign?.is_owner) });
 
   const defs = [
     {
@@ -266,7 +276,7 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
         // 5 and 8 give quests and loot homes of their own.
         { id: "quests", label: QUESTS_AND_LOOT, icon: "quests", href: at("/manage") },
         { id: "analytics", label: "Analytics", href: at("/analytics") },
-        ...(gm
+        ...(mine.length
           ? [
               {
                 id: "settings",
@@ -277,7 +287,7 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
                 prefix: true,
                 // No `subHead`: the row one line above already says Settings,
                 // and a heading repeating the word under it is furniture.
-                sub: BUILT_SETTINGS_SECTIONS.map((s) => ({
+                sub: mine.map((s) => ({
                   id: s.id,
                   label: s.label,
                   href: at(`/settings/${s.id}`),

@@ -459,13 +459,16 @@ function Campaign({ campaign, now, routed }) {
       week={week}
       last={campaign.last_time?.recap_line}
       actions={
-        fresh ? (
+        // The two next steps are the GM's, and each goes straight to the page
+        // that does it (B12). A player in a campaign nobody has scheduled yet
+        // gets the ordinary Open instead: both pages would only tell them it
+        // is not theirs.
+        fresh && campaign.my_role === "gm" ? (
           <>
-            <Button size="sm" variant="primary" {...routed(at)}>
+            <Button size="sm" variant="primary" {...routed(`${at}/sessions/new`)}>
               Schedule the first session
             </Button>
-            {/* The invite panel lives on the campaign page until lane 3 moves it. */}
-            <Button size="sm" variant="ghost" {...routed(at)}>
+            <Button size="sm" variant="ghost" {...routed(`${at}/settings/invites`)}>
               Invite players
             </Button>
           </>

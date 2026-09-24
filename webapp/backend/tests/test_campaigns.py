@@ -47,6 +47,46 @@ async def test_list_campaigns_returns_members_campaigns(
     assert data[0]["name"] == "Test Campaign"
 
 
+async def test_list_campaigns_says_the_owner_owns_it(
+    gm_client: AsyncClient, campaign: Campaign
+):
+    """The list row says whether the caller owns the campaign (D93).
+
+    The shell's Contents reads this row, and Settings' Ownership and Archive
+    sections are the owner's whatever role they hold (#644).
+    """
+    resp = await gm_client.get("/api/campaigns")
+    assert resp.status_code == 200
+    assert resp.json()[0]["is_owner"] is True
+
+
+async def test_list_campaigns_owner_who_only_plays_is_still_the_owner(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    """A player who owns the game is told so; the role alone would say no."""
+    campaign_with_player.owner_id = player_user.id
+    await db.flush()
+
+    resp = await player_client.get("/api/campaigns")
+    assert resp.status_code == 200
+    row = resp.json()[0]
+    assert row["my_role"] == "player"
+    assert row["is_owner"] is True
+
+
+async def test_list_campaigns_plain_player_is_not_the_owner(
+    player_client: AsyncClient, campaign_with_player: Campaign
+):
+    resp = await player_client.get("/api/campaigns")
+    assert resp.status_code == 200
+    row = resp.json()[0]
+    assert row["my_role"] == "player"
+    assert row["is_owner"] is False
+
+
 async def test_list_campaigns_requires_auth(anon_client: AsyncClient):
     resp = await anon_client.get("/api/campaigns")
     assert resp.status_code == 401

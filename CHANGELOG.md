@@ -12,6 +12,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] Skip to the page, and focus that follows you to the next page** (#780;
+  SH-7, `IS-292`, `IS-296`, WCAG 2.4.1). Every signed-in page now starts with a **Skip to
+  the page** link — out of sight until the first Tab reaches it, then drawn over the
+  app bar — which puts the reader in the page past the bar and the Contents. And after a
+  change of page inside the app, focus moves to the new page's heading, so a
+  screen-reader user hears where they have arrived rather than nothing: to the section a
+  link names if it names one, and to the top of the page while a heading is still
+  loading. Not on the first load, not on a jump down the same page, not while a dialog is
+  open, not out of a field the page has put you in, and never back to a late heading once
+  you have moved on. The keyboard-only journeys now prove both.
+- **[webapp] The owner sees Settings even when they only play** (D93, #644): an owner who
+  holds the Player role gets Settings in the Contents with the two sections that are
+  theirs — Ownership, and Archive, export & delete — and nothing that is the GM's; a GM
+  who does not own the campaign no longer sees Ownership there. `GET /api/campaigns` rows
+  carry `is_owner`, relative to the caller, as the detail response already did.
 - **[webapp] Shortening a retention window says exactly what it would take**
   (#778, #729; `IS-313`, `CA-203`). The confirmation in front of deleting people's
   recorded voices no longer hedges. `GET /api/campaigns/{id}/retention-preview` takes
@@ -715,6 +730,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[frontend] A fresh campaign's two buttons on Home go straight to the step** (B12):
+  **Schedule the first session** opens the session form and **Invite players** Settings →
+  Invites & joining, rather than both landing on the campaign's front page. Both are the
+  GM's, so a player in a campaign nobody has scheduled yet gets **Open** instead.
 - **[webapp] "Bin it once transcribed" now bins every recording already transcribed, at
   the next nightly sweep** (#778; the owner's decision, 2026-09-23). Choosing the mode
   says "don't keep audio". The processing step already binned each new recording the
@@ -810,6 +829,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[frontend] The Contents keeps up with what you do in the same tab** (B11). It read
+  the campaign list once per visit, so a campaign made, joined, left or renamed was
+  missing from the rail — or wrong in it — until a reload. It now reads the list again
+  on every change of page (answered from the client's short cache, which every write
+  empties) and after any write that can change it, so a rename in Settings or stepping
+  down on Members shows in the rail without going anywhere.
+- **[frontend] A dirty Profile no longer asks "Leave without saving?" of the bell's own
+  link** (D22): `/profile#notifications` is the Notifications section under another name,
+  and the leave prompt now knows it, as the Contents already did — a jump down the page
+  you are on is not leaving it.
 - **[webapp] A campaign kept above a later retention cap can save its settings again**
   (#778, D24). A campaign whose stored retention override outlives a cap set after it was
   written keeps that preference on purpose, but the Recording, retention & AI page sent

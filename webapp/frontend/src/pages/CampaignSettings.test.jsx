@@ -239,15 +239,16 @@ describe("Settings · the way back out (IS-310)", () => {
 });
 
 describe("Settings · the Contents opens into it (IS-310)", () => {
-  const contents = (pathname, section, role = "gm") =>
+  // Dana owns the campaign she runs; `owner` is the list row's `is_owner` (D93).
+  const contents = (pathname, section, role = "gm", owner = role === "gm") =>
     campaignContents({
-      campaign: { name: "The Amberwake Accord", my_role: role },
+      campaign: { name: "The Amberwake Accord", my_role: role, is_owner: owner },
       campaignId: CAMPAIGN,
       pathname,
       section,
     });
 
-  it("is one entry for the GM, with the sections under it while you are in one", () => {
+  it("is one entry for the GM who owns it, with the sections under it while you are in one", () => {
     const { groups } = contents(`/campaigns/${CAMPAIGN}/settings/invites`, "invites");
     const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
 
@@ -274,6 +275,21 @@ describe("Settings · the Contents opens into it (IS-310)", () => {
   it("is not in a player's Contents at all (D45)", () => {
     const { groups } = contents(`/campaigns/${CAMPAIGN}`, undefined, "player");
     expect(groups.flatMap((g) => g.items).find((i) => i.id === "settings")).toBeUndefined();
+  });
+
+  // D93: the owner may hold the Player role (#644), and the index already
+  // admits them. The Contents lists what the index would: theirs and no more.
+  it("is in an owner's Contents though they only play, with only the owner's sections", () => {
+    const { groups } = contents(`/campaigns/${CAMPAIGN}/settings`, undefined, "player", true);
+    const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
+    expect(entry.sub.map((s) => s.label)).toEqual(["Ownership", "Archive, export & delete"]);
+  });
+
+  it("leaves Ownership out of a GM's sub-list when they do not own the campaign", () => {
+    const { groups } = contents(`/campaigns/${CAMPAIGN}/settings`, undefined, "gm", false);
+    const entry = groups.flatMap((g) => g.items).find((i) => i.id === "settings");
+    expect(entry.sub.map((s) => s.id)).not.toContain("ownership");
+    expect(entry.sub.map((s) => s.id)).toContain("archive");
   });
 
   it("says where you are in the crumb, section and all", () => {

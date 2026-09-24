@@ -1,5 +1,5 @@
 /*
- * The frame's own three rules. Everything else it draws is the library's.
+ * The frame's own four rules. Everything else it draws is the library's.
  *
  * Two of them exist only because the pages inside the frame have not been
  * rebuilt yet, and both go when the last of them does.
@@ -34,4 +34,14 @@
    today. It fills the Book's scroller when the page is shorter than it. */
 .qb-legacy {
   min-height: 100%;
+}
+
+/* Where focus is put after a change of page (`useRouteFocus.js`, #780): the
+   page's heading, which takes focus so that it is read out and so the next Tab
+   starts below it — not because it can be pressed. A ring round a heading
+   reads as though it were a button, so the place is marked by being read
+   rather than outlined. The attribute leaves with the focus. */
+.qb-frame [data-route-focus]:focus,
+.qb-frame [data-route-focus]:focus-visible {
+  outline: none;
 }
