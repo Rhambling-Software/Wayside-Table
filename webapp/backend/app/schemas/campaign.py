@@ -356,15 +356,6 @@ class AssignUnlinkedMemberRequest(BaseModel):
     user_id: uuid.UUID
 
 
-class EraseRecordingsRequest(BaseModel):
-    """Body for POST /{campaign_id}/members/{member_id}/erase-recordings (#118)."""
-
-    # When true, affected sessions' summaries are regenerated from the scrubbed
-    # audio after erasure. Default false: summaries are left as-is and flagged by
-    # the erasure note instead.
-    regenerate_summaries: bool = False
-
-
 class MemberRecordingsCount(BaseModel):
     """What erasing a member's recordings would remove (#778, CA-203).
 

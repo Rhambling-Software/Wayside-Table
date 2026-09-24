@@ -54,7 +54,6 @@ from app.schemas.campaign import (
     CharacterCreate,
     CharacterResponse,
     CharacterUpdate,
-    EraseRecordingsRequest,
     InviteCreate,
     InviteResponse,
     JoinApprovalUpdate,
@@ -2631,7 +2630,6 @@ async def member_recordings_count(
 async def erase_member_recordings_endpoint(
     campaign_id: uuid.UUID,
     member_id: uuid.UUID,
-    body: EraseRecordingsRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -2640,16 +2638,20 @@ async def erase_member_recordings_endpoint(
     Authorised for the GM of *this* campaign or an instance admin. Validates the
     target member exists in the campaign, then enqueues the erasure task and
     returns 202. ``member_id`` is the member's ``user_id`` (CampaignMember PK).
+
+    Takes no body: erasure never regenerates summaries (D94, #797), so there is
+    nothing left to configure. Undeclared here, FastAPI never parses the
+    request body, so an older client still sending
+    ``{"regenerate_summaries": false}`` is simply ignored rather than
+    rejected.
     """
     await _authorise_member_erasure(db, campaign_id, member_id, current_user)
 
-    regenerate = body.regenerate_summaries if body is not None else False
     from app.tasks.reminder_tasks import erase_member_recordings
 
     erase_member_recordings.delay(
         str(campaign_id),
         str(member_id),
-        regenerate,
         actor_id=str(current_user.id),
     )
     return {"detail": "Recording erasure has been queued."}
