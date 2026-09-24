@@ -52,17 +52,17 @@ const NAME_CATEGORY_OPTIONS = [
 ];
 
 const ARC_STATUS_OPTIONS = [
-  { value: "planned",   label: "Planned",   color: "text-blue-400" },
-  { value: "active",    label: "Active",    color: "text-green-400" },
-  { value: "concluded", label: "Concluded", color: "text-gray-400" },
+  { value: "planned",   label: "Planned",   color: "text-blue-700 dark:text-blue-400" },
+  { value: "active",    label: "Active",    color: "text-green-700 dark:text-green-400" },
+  { value: "concluded", label: "Concluded", color: "text-gray-500 dark:text-gray-400" },
 ];
 
 const QUEST_STATUS_OPTIONS = [
-  { value: "rumored",   label: "Rumored",   color: "text-purple-400" },
-  { value: "active",    label: "Active",    color: "text-green-400" },
-  { value: "completed", label: "Completed", color: "text-blue-400" },
-  { value: "failed",    label: "Failed",    color: "text-red-400" },
-  { value: "abandoned", label: "Abandoned", color: "text-gray-400" },
+  { value: "rumored",   label: "Rumored",   color: "text-purple-700 dark:text-purple-400" },
+  { value: "active",    label: "Active",    color: "text-green-700 dark:text-green-400" },
+  { value: "completed", label: "Completed", color: "text-blue-700 dark:text-blue-400" },
+  { value: "failed",    label: "Failed",    color: "text-red-700 dark:text-red-400" },
+  { value: "abandoned", label: "Abandoned", color: "text-gray-500 dark:text-gray-400" },
 ];
 
 // Statuses that count as "closed" for the ThreadTracker's open/closed filter,

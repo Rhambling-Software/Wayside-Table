@@ -167,12 +167,12 @@ function NotificationSettings() {
   return (
     <form onSubmit={handleSave} className="space-y-6">
       {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
           {error}
         </p>
       )}
       {success && (
-        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+        <p className="rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-sm text-green-800 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300">
           {success}
         </p>
       )}
@@ -607,12 +607,12 @@ function BotSettings() {
   return (
     <form onSubmit={handleSave} className="space-y-6">
       {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
           {error}
         </p>
       )}
       {success && (
-        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+        <p className="rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-sm text-green-800 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300">
           {success}
         </p>
       )}
@@ -646,9 +646,9 @@ function BotSettings() {
           The key is only shown once when generated.
         </p>
         {newKey && (
-          <div className="rounded-lg bg-yellow-900/30 border border-yellow-700 px-4 py-3 mb-3">
-            <p className="text-xs text-yellow-300 font-medium mb-1">New API key — copy it now, it won't be shown again:</p>
-            <code className="text-xs font-mono text-yellow-200 break-all">{newKey}</code>
+          <div className="rounded-lg bg-yellow-50 border border-yellow-300 px-4 py-3 mb-3 dark:bg-yellow-900/30 dark:border-yellow-700">
+            <p className="text-xs text-yellow-800 dark:text-yellow-300 font-medium mb-1">New API key — copy it now, it won't be shown again:</p>
+            <code className="text-xs font-mono text-yellow-900 dark:text-yellow-200 break-all">{newKey}</code>
           </div>
         )}
         <button
@@ -1218,12 +1218,12 @@ function RetentionSection() {
   return (
     <form onSubmit={handleSave} className="space-y-6">
       {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
           {error}
         </p>
       )}
       {success && (
-        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+        <p className="rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-sm text-green-800 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300">
           {success}
         </p>
       )}
@@ -1417,12 +1417,12 @@ function RecordingsSection() {
   return (
     <div className="space-y-6">
       {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
           {error}
         </p>
       )}
       {success && (
-        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+        <p className="rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-sm text-green-800 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300">
           {success}
         </p>
       )}
@@ -1677,12 +1677,12 @@ function BackupSection() {
   return (
     <div className="space-y-6">
       {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
           {error}
         </p>
       )}
       {success && (
-        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+        <p className="rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-sm text-green-800 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300">
           {success}
         </p>
       )}
@@ -1902,10 +1902,10 @@ function LorePipelineSection() {
       </div>
 
       {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-sm text-red-300">{error}</p>
+        <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">{error}</p>
       )}
       {success && (
-        <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-sm text-emerald-300">{success}</p>
+        <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-900/30 dark:border-emerald-800 dark:text-emerald-300">{success}</p>
       )}
 
       <div className="flex gap-3 flex-wrap">
@@ -2142,7 +2142,7 @@ function AuditLogSection() {
       </form>
 
       {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+        <p className="rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
           {error}
         </p>
       )}
@@ -2371,7 +2371,7 @@ export default function Admin() {
         {activeTab === "users" && (
           <>
             {actionError && (
-              <p className="mb-4 rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+              <p className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
                 {actionError}
               </p>
             )}
