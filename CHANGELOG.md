@@ -793,12 +793,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   page and the wiki front page. A paragraph that is only rule characters is
   dropped now, on both.
 - **[webapp] Content-pack import errors no longer show raw exception text**
-  (#781): a URL that failed to fetch, a file that would not open, and a
-  record that failed partway through a pack each built their 400 response
-  from `str(exc)` — a library's own wording, unreviewed for what it might say
-  to an importer. All three now say what went wrong with the file in plain
-  words that do not depend on which library raised, and log the real
-  exception for debugging.
+  (#781): a failed URL fetch built its 400 response from `str(exc)` —
+  `httpx`'s own wording, unreviewed for what it might say to an importer — and
+  five places across the orcbrew, Foundry and 5etools adapters did the same
+  from inside their own `AdapterError` message (a corrupt zip, an unreadable
+  file, EDN that will not parse). All six now say what went wrong with the
+  file in plain words instead, and log the real exception for debugging. A
+  reader-facing `AdapterError` message that was already written for the
+  importer — "Record 1 has no name.", "A .qbpack must contain records.jsonl…"
+  — is unchanged; those already said the right thing.
 - **[webapp] Archive, export & delete names the bin's actual grace period,
   not a fixed thirty days** (#729): the page's "30 days" was a front-end
   constant nothing kept in sync with `settings_service.get_trash_retention_days`,
