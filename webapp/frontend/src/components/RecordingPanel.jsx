@@ -89,7 +89,19 @@ function ConnectionLostNote({ since }) {
   );
 }
 
-export default function RecordingPanel({ session, isGm, campaign, onSessionChange }) {
+/*
+ * `anchorId` is the id its section carries, "recording" by default, so the old
+ * address (SH-007) lands on it. The new session page mounts it inside its own
+ * `## Recording` section, which carries that id itself (#730), and passes
+ * null so the page does not have two elements answering to one fragment.
+ */
+export default function RecordingPanel({
+  session,
+  isGm,
+  campaign,
+  onSessionChange,
+  anchorId = "recording",
+}) {
   const sessionId = session?.id;
   const { hash } = useLocation();
 
@@ -280,7 +292,7 @@ export default function RecordingPanel({ session, isGm, campaign, onSessionChang
 
   return (
     <section
-      id="recording"
+      id={anchorId ?? undefined}
       className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4"
     >
       <div className="flex items-center justify-between flex-wrap gap-2">

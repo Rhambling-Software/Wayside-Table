@@ -314,8 +314,13 @@ function StopSeries({ series, occurrences, onClose, onDone }) {
   );
 }
 
-/** `SE-024`. It keeps its place on the calendar; it stops following the rule. */
-function TakeOut({ session, onClose, onDone }) {
+/**
+ * `SE-024`. It keeps its place on the calendar; it stops following the rule.
+ * Exported for the session page's Manage (#730), which names the session by
+ * its number (D86) — `name` — where the series editor names it by its title
+ * or date.
+ */
+export function TakeOut({ session, name, onClose, onDone }) {
   const take = useAsync(async () => {
     await detachSeriesFromSession(session.id);
     await onDone();
@@ -324,7 +329,7 @@ function TakeOut({ session, onClose, onDone }) {
     <Modal
       open
       onClose={onClose}
-      title={`Take ${occurrenceName(session)} out of the series?`}
+      title={`Take ${name ?? occurrenceName(session)} out of the series?`}
       actions={
         <>
           <Button onClick={onClose} disabled={take.busy}>

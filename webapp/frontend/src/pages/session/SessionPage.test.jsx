@@ -14,8 +14,23 @@ import SessionPage, { viewOf } from "./SessionPage.jsx";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
 import * as availabilityApi from "../../api/availability.js";
+import * as shelfApi from "../../api/shelf.js";
+import * as seriesApi from "../../api/series.js";
 import { ApiError } from "../../api/client.js";
-import { MEMBERS, MON, NOTES, TUE, VOTES, pencilledSession, voteSession } from "./testData.js";
+import {
+  COLD,
+  MEMBERS,
+  MON,
+  NOTES,
+  RSVPS,
+  TUE,
+  VOTES,
+  cancelledSession,
+  confirmedSession,
+  liveSession,
+  pencilledSession,
+  voteSession,
+} from "./testData.js";
 
 process.env.TZ = "America/Chicago";
 
@@ -38,9 +53,22 @@ vi.mock("../../api/sessions.js", () => ({
   fetchSessionNotes: vi.fn(),
   saveSessionNote: vi.fn(),
   fetchReschedulePreview: vi.fn(),
+  completeSession: vi.fn(),
+  uncancelSession: vi.fn(),
+  fetchSessions: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../api/availability.js", () => ({ fetchCampaignAvailability: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn() }));
+vi.mock("../../api/series.js", () => ({
+  fetchCampaignSeries: vi.fn(),
+  detachSeriesFromSession: vi.fn(),
+}));
+/* The recording panel is lane 5's, mounted unchanged; here it only has to be
+   there or not. */
+vi.mock("../../components/RecordingPanel.jsx", () => ({
+  default: () => <div>The recording panel</div>,
+}));
 /* The old page, for every state not rebuilt yet. It loads itself; here it only
    has to say that it is the one on screen. */
 vi.mock("../SessionDetail.jsx", () => ({ default: () => <div>The old session page</div> }));
@@ -65,6 +93,14 @@ const asGm = () => {
   mockUser = { id: "u-dana", display_name: "Dana Whitlock" };
 };
 
+/** The state chip beside the heading says `word` — waited for, as it may change. */
+const chipSays = (word) =>
+  waitFor(() =>
+    expect(
+      screen.getByRole("heading", { level: 1 }).parentElement.querySelector(".chip"),
+    ).toHaveTextContent(word),
+  );
+
 beforeEach(() => {
   mockUser = { id: "u-priya", display_name: "Priya Raghunathan" };
   vi.clearAllMocks();
@@ -74,6 +110,8 @@ beforeEach(() => {
   sessionsApi.fetchSessionNotes.mockResolvedValue(NOTES);
   campaignsApi.fetchMembers.mockResolvedValue(MEMBERS);
   availabilityApi.fetchCampaignAvailability.mockResolvedValue({ members: [] });
+  shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD);
+  seriesApi.fetchCampaignSeries.mockResolvedValue([]);
 });
 
 /* ── Which drawing ────────────────────────────────────────────────────────── */
@@ -94,25 +132,52 @@ describe("the dispatcher", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Could you make it?" })).toBeInTheDocument();
   });
 
-  it.each(["confirmed", "in_progress", "completed", "cancelled"])(
-    "hands a %s session to the old page, unchanged",
-    async (status) => {
-      sessionsApi.fetchSession.mockResolvedValue(
-        voteSession({ status, scheduling_mode: "direct", confirmed_time: MON }),
-      );
-      renderPage();
-      expect(await screen.findByText("The old session page")).toBeInTheDocument();
-      expect(screen.queryByText("Finding a time")).not.toBeInTheDocument();
-      // The old page asks for its own members; this one does not ask for it.
-      expect(campaignsApi.fetchMembers).not.toHaveBeenCalled();
-    },
-  );
+  it("draws a confirmed session", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(confirmedSession());
+    sessionsApi.fetchRsvps.mockResolvedValue(RSVPS);
+    renderPage();
+    await chipSays("Confirmed");
+    expect(screen.getByRole("heading", { level: 2, name: "When" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Are you in?" })).toBeInTheDocument();
+  });
+
+  it("draws a session being played", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(liveSession());
+    renderPage();
+    await chipSays("Being played now");
+    expect(screen.getByRole("link", { name: "At the table" })).toBeInTheDocument();
+  });
+
+  it("draws a cancelled session", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(cancelledSession());
+    renderPage("/sessions/s-9");
+    await chipSays("Cancelled");
+    expect(screen.getByRole("heading", { level: 1, name: "A Civil Matter" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["completed", "a played session"],
+    ["archived", "a status the page does not know"],
+  ])("hands %s to the old page, unchanged (%s)", async (status) => {
+    sessionsApi.fetchSession.mockResolvedValue(
+      voteSession({ status, scheduling_mode: "direct", confirmed_time: MON }),
+    );
+    renderPage();
+    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    expect(screen.queryByText("Finding a time")).not.toBeInTheDocument();
+    // The old page asks for its own members; this one does not ask for it.
+    expect(campaignsApi.fetchMembers).not.toHaveBeenCalled();
+  });
 
   it("names the drawings by status and mode", () => {
     expect(viewOf({ status: "proposed", scheduling_mode: "vote" })).toBe("vote");
     expect(viewOf({ status: "proposed", scheduling_mode: "tentative" })).toBe("pencilled");
     expect(viewOf({ status: "proposed", scheduling_mode: "direct" })).toBe("legacy");
-    expect(viewOf({ status: "confirmed", scheduling_mode: "vote" })).toBe("legacy");
+    expect(viewOf({ status: "confirmed", scheduling_mode: "vote" })).toBe("confirmed");
+    expect(viewOf({ status: "confirmed", scheduling_mode: "tentative" })).toBe("confirmed");
+    expect(viewOf({ status: "in_progress" })).toBe("live");
+    expect(viewOf({ status: "cancelled" })).toBe("cancelled");
+    expect(viewOf({ status: "completed" })).toBe("legacy");
   });
 });
 
@@ -267,14 +332,18 @@ describe("Manage, for the GM", () => {
     expect(why).toHaveAttribute("placeholder", "Three of us are out and I have no voice");
     await userEvent.type(why, "Three of us are out");
 
-    sessionsApi.fetchSession.mockResolvedValue(voteSession({ status: "cancelled", my_role: "gm" }));
+    sessionsApi.fetchSession.mockResolvedValue(
+      voteSession({ status: "cancelled", my_role: "gm", cancel_reason: "Three of us are out" }),
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel the session" }));
 
     await waitFor(() =>
       expect(sessionsApi.cancelSession).toHaveBeenCalledWith("s-14", "Three of us are out"),
     );
-    // Cancelled is drawn by the old page until 5b.
-    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    await chipSays("Cancelled");
+    expect(screen.getByRole("heading", { level: 2, name: "Why" }).closest("section")).toHaveTextContent(
+      "Three of us are out",
+    );
   });
 
   it("asks a pencilled-in session's cancel by the reader's weekday", async () => {
@@ -369,7 +438,7 @@ describe("a GM action that failed", () => {
     );
     await userEvent.click(confirm);
     expect(sessionsApi.confirmSession).toHaveBeenCalledWith("s-14", "t-mon");
-    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    await chipSays("Confirmed");
   });
 
   it("names the date as well when two times share the weekday", async () => {

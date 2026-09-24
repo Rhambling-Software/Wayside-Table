@@ -83,3 +83,72 @@ export const NOTES = {
   mine: { content: "", updated_at: null, updated_by: null },
   table: { content: "", updated_at: null, updated_by: null },
 };
+
+/* ── SESS-2 and SESS-5 (#730, the second page PR) ─────────────────────────── */
+
+/** "Now", for a confirmed session's "in five days": Wed 16 Sep, noon CDT. */
+export const NOW = Date.parse("2026-09-16T17:00:00Z");
+
+/** Monday's session, confirmed from the vote the drawing has (Monday on 7). */
+export const confirmedSession = (o = {}) =>
+  voteSession({ status: "confirmed", confirmed_time: MON, end_time: null, ...o });
+
+/** Being played: Monday at 8, started. */
+export const liveSession = (o = {}) => confirmedSession({ status: "in_progress", ...o });
+
+/** Session 9, "A Civil Matter", called off by Dana (D101). */
+export const cancelledSession = (o = {}) =>
+  voteSession({
+    id: "s-9",
+    number: 9,
+    title: "A Civil Matter",
+    description: null,
+    scheduling_mode: "direct",
+    status: "cancelled",
+    confirmed_time: "2026-07-14T01:00:00Z", // Mon 13 Jul, 8:00 PM CDT
+    time_slots: [{ id: "t-9", proposed_time: "2026-07-14T01:00:00Z" }],
+    cancel_reason:
+      "Called off the morning of — three of us were out and Dana was losing her voice.",
+    cancelled_at: "2026-07-13T14:00:00Z",
+    cancelled_by: { id: "u-dana", name: "Dana Whitlock" },
+    ...o,
+  });
+
+/** `GET …/rsvps`, the roster whole (#730): the members, and each answer. */
+export function rsvpsFrom(byUser, respondedAt = "2026-09-15T00:00:00Z") {
+  return MEMBERS.map((m) => ({
+    ...m,
+    status: byUser[m.user_id] ?? null,
+    responded_at: byUser[m.user_id] ? respondedAt : null,
+  }));
+}
+
+/** Three players in, one maybe, and Ade (Sister Quill) silent; Dana in. */
+export const RSVPS = rsvpsFrom({
+  "u-dana": "yes",
+  "u-priya": "yes",
+  "u-marcus": "yes",
+  "u-tomas": "yes",
+  "u-ines": "maybe",
+});
+
+/** The cold open (#388): last session's recap, what is still open, the shelf. */
+export const COLD = {
+  previously_on: {
+    session_id: "s-13",
+    number: 13,
+    title: "The Drowned Halls",
+    confirmed_time: "2026-09-08T01:00:00Z",
+    summary: "The road north.\n\nThe flooded halls.\n\nThe ledger, under a stone.",
+    truncated: false,
+    closing_paragraphs: [
+      "The flooded halls gave up one thing worth keeping.",
+      "The ledger, under a stone at the tideline, with a wren on its board.",
+    ],
+  },
+  open_loops: [
+    { id: "q-1", title: "The Tidewatch ledger", status: "active", player_visible: true, new_last_time: false },
+    { id: "q-2", title: "Where Sister Quill has been", status: "active", player_visible: true, new_last_time: true },
+  ],
+  carried_count: 3,
+};

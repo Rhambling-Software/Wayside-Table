@@ -143,14 +143,22 @@ export function RippleNote({ preview }) {
   );
 }
 
+/** What a move costs, said under the time (D99). */
+const MOVE_COST = {
+  pencilled: "The answers so far were about the old time, so they are cleared.",
+  confirmed: "Everyone who has answered is told, and asked again.",
+};
+
 /**
- * Move it (`SE-018`), for a pencilled-in session: one time, entered in the
- * campaign's zone. The soft answers so far were about the old time, so the
- * move clears them (D99) — which the form says, because it is the cost.
+ * Move it (`SE-018`), for a pencilled-in or a confirmed session: one time,
+ * entered in the campaign's zone. The answers so far were about the old time,
+ * so the move clears them and everyone is asked again (D99) — which the form
+ * says, because it is the cost.
  */
 export function MoveIt({ session, busy, onMove, onCancel }) {
   const timeZone = session.campaign_timezone;
-  const at = session.time_slots?.[0]?.proposed_time ?? null;
+  const at = session.confirmed_time ?? session.time_slots?.[0]?.proposed_time ?? null;
+  const cost = session.status === "confirmed" ? MOVE_COST.confirmed : MOVE_COST.pencilled;
   const [value, setValue] = useState(() => utcIsoToZonedNaive(at, timeZone));
   const [error, setError] = useState(null);
   const preview = useAsync(fetchReschedulePreview);
@@ -185,7 +193,7 @@ export function MoveIt({ session, busy, onMove, onCancel }) {
         error={error}
       />
       {inSeries && iso && preview.status === "done" && <RippleNote preview={preview.result} />}
-      <p className="form__hint">The answers so far were about the old time, so they are cleared.</p>
+      <p className="form__hint">{cost}</p>
       <FormActions>
         <Button type="submit" variant="primary" busy={busy}>
           Move it
@@ -369,7 +377,9 @@ export function CancelSession({ open, day, label, busy, onKeep, onCancel }) {
  * act — new times replace the old ones and every answer so far is cleared.
  * It says so first, in the danger colour, then asks for two to five times.
  *
- * `from` is `"vote"` or `"pencilled"`; `answers` is how many are lost.
+ * `from` is `"vote"`, `"pencilled"` or `"confirmed"` (the confirmed page's
+ * "Back to voting", which asks as a vote's does, less the "add one instead" it
+ * has nothing to add to); `answers` is how many are lost.
  */
 export function StartVote({ open, session, from, answers, busy, error, onClose, onStart, onAddInstead }) {
   const timeZone = session.campaign_timezone;
@@ -436,13 +446,17 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
               "Nobody has answered yet; everyone is asked again from scratch."
             )}
           </p>
-          <p>
-            If you only want to offer another time,{" "}
-            <Button variant="ghost" size="sm" onClick={onAddInstead}>
-              add one instead
-            </Button>{" "}
-            — that keeps every answer.
-          </p>
+          {/* Only where there is a vote to add a time to: a confirmed
+              session going back to voting has none yet. */}
+          {onAddInstead && (
+            <p>
+              If you only want to offer another time,{" "}
+              <Button variant="ghost" size="sm" onClick={onAddInstead}>
+                add one instead
+              </Button>{" "}
+              — that keeps every answer.
+            </p>
+          )}
         </>
       )}
 
@@ -484,6 +498,62 @@ export function StartVote({ open, session, from, answers, busy, error, onClose, 
           <Icon name="warning" /> {error}
         </p>
       )}
+    </Modal>
+  );
+}
+
+/* ── Mark as played (SE-022, D52) ─────────────────────────────────────────── */
+
+/**
+ * D12's middle tier: what happens, in a sentence, before it happens. Marking
+ * it played is undone from the Sessions list ("Mark as not played"), so it
+ * asks rather than warns.
+ */
+export function MarkPlayed({ open, label, busy, onKeep, onMark }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onKeep}
+      title={`Mark ${label} as played?`}
+      actions={
+        <>
+          <Button onClick={onKeep}>Not yet</Button>
+          <Button variant="primary" busy={busy} onClick={onMark}>
+            Mark as played
+          </Button>
+        </>
+      }
+    >
+      <p>
+        It moves to Completed and stops asking who is in. Anything recorded is processed as
+        usual.
+      </p>
+    </Modal>
+  );
+}
+
+/* ── Putting a cancelled session back (CA-150) ────────────────────────────── */
+
+/** What happens, and what stays: why it was called off is kept (D101). */
+export function PutBack({ open, label, busy, onKeep, onPutBack }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onKeep}
+      title={`Put ${label} back on the calendar?`}
+      actions={
+        <>
+          <Button onClick={onKeep}>Leave it cancelled</Button>
+          <Button variant="primary" busy={busy} onClick={onPutBack}>
+            Put it back
+          </Button>
+        </>
+      }
+    >
+      <p>
+        It goes back to Upcoming as it was before it was called off, and everyone is told. Why it
+        was called off stays in its history.
+      </p>
     </Modal>
   );
 }
