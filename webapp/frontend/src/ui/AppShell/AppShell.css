@@ -43,6 +43,46 @@
   }
 }
 
+/* A place focus is sent to (the skip link, a change of page), not a control:
+   it takes focus so the next Tab starts inside it, and a ring round the whole
+   document would read as though the document were a button. */
+.book__main:focus {
+  outline: none;
+}
+
+/* SH-7 / IS-292: the skip link — shell.css's `.skip`, which the kit draws in
+   its focused state. Out of sight but in the accessibility tree until it has
+   focus (the `.sr-only` clip, not `display: none`, which would take it out of
+   the tab order too), then over the top-left of the app bar. Above the bar
+   and the Contents sheet, so nothing that paints later can cover it. */
+.skip {
+  position: absolute;
+  left: var(--sp-3);
+  top: var(--sp-2);
+  z-index: 60;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-raised);
+  border: 2px solid var(--accent);
+  border-radius: var(--r-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+/* Past `.qb a`, which would otherwise make it the ordinary link colour. */
+a.skip,
+.qb a.skip {
+  color: var(--accent-ink);
+}
+.skip:not(:focus):not(.skip--shown) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 @container app (max-width: 640px) {
   .book--rail {
     grid-template-columns: minmax(0, 1fr);

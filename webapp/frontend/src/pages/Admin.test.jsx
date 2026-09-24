@@ -380,6 +380,57 @@ describe("Admin", () => {
     expect(await screen.findByText("Server error")).toBeInTheDocument();
   });
 
+  // ── Backup runs: where the dump is, and where it went (#753) ──────────────
+
+  it("shows a backup's local path and where it was shipped, and copes with either alone", async () => {
+    sessionsApi.fetchBackupConfig.mockResolvedValue({
+      enabled: true,
+      destination_path: ".",
+      retention_count: 5,
+      backup_root: "/app/backups",
+      remote: "s3-backups:bucket/questboard",
+      include_audio: false,
+      rclone_available: true,
+    });
+    const base = { status: "success", completed_at: null, size_bytes: 2048, error_message: null };
+    sessionsApi.fetchBackupLogs.mockResolvedValue([
+      {
+        ...base,
+        id: "both",
+        started_at: "2026-09-23T03:00:00Z",
+        destination: "/app/backups/questboard_20260923T030000Z.dump",
+        remote_destination: "s3-backups:bucket/questboard",
+      },
+      {
+        // Shipped before #753: the local path was never kept.
+        ...base,
+        id: "remote-only",
+        started_at: "2026-09-22T03:00:00Z",
+        destination: null,
+        remote_destination: "s3-backups:bucket/questboard",
+      },
+      {
+        ...base,
+        id: "local-only",
+        started_at: "2026-09-21T03:00:00Z",
+        destination: "/app/backups/questboard_20260921T030000Z.dump",
+        remote_destination: null,
+      },
+    ]);
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Backup" }));
+
+    const rows = (await screen.findAllByRole("row")).slice(1);
+    expect(rows).toHaveLength(3);
+    const [both, remoteOnly, localOnly] = rows.map((r) => within(r).getAllByRole("cell")[3]);
+    expect(both).toHaveTextContent("/app/backups/questboard_20260923T030000Z.dump");
+    expect(both).toHaveTextContent("Shipped to s3-backups:bucket/questboard");
+    expect(remoteOnly).toHaveTextContent(/^Shipped to s3-backups:bucket\/questboard$/);
+    expect(localOnly).toHaveTextContent(/^\/app\/backups\/questboard_20260921T030000Z\.dump$/);
+  });
+
   // ── Data retention tab (#119) ─────────────────────────────────────────────
 
   it("shows the Data retention tab button", async () => {

@@ -73,10 +73,10 @@ const SMALL_BUTTON_CLASS =
   "rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs transition hover:border-gray-400 dark:hover:border-gray-500 disabled:opacity-50";
 
 const STATUS_LOOK = {
-  active: "bg-green-900/40 text-green-300",
-  importing: "bg-indigo-900/40 text-indigo-300",
-  failed: "bg-red-900/40 text-red-300",
-  disabled: "bg-amber-900/40 text-amber-300",
+  active: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
+  importing: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300",
+  failed: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
+  disabled: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
 };
 
 const STATUS_LABEL = {

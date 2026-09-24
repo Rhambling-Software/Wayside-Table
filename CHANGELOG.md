@@ -12,6 +12,41 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] Skip to the page, and focus that follows you to the next page** (#780;
+  SH-7, `IS-292`, `IS-296`, WCAG 2.4.1). Every signed-in page now starts with a **Skip to
+  the page** link — out of sight until the first Tab reaches it, then drawn over the
+  app bar — which puts the reader in the page past the bar and the Contents. And after a
+  change of page inside the app, focus moves to the new page's heading, so a
+  screen-reader user hears where they have arrived rather than nothing: to the section a
+  link names if it names one, and to the top of the page while a heading is still
+  loading. Not on the first load, not on a jump down the same page, not while a dialog is
+  open, not out of a field the page has put you in, and never back to a late heading once
+  you have moved on. The keyboard-only journeys now prove both.
+- **[webapp] The owner sees Settings even when they only play** (D93, #644): an owner who
+  holds the Player role gets Settings in the Contents with the two sections that are
+  theirs — Ownership, and Archive, export & delete — and nothing that is the GM's; a GM
+  who does not own the campaign no longer sees Ownership there. `GET /api/campaigns` rows
+  carry `is_owner`, relative to the caller, as the detail response already did.
+- **[webapp] Shortening a retention window says exactly what it would take**
+  (#778, #729; `IS-313`, `CA-203`). The confirmation in front of deleting people's
+  recorded voices no longer hedges. `GET /api/campaigns/{id}/retention-preview` takes
+  the pair a GM has typed and not saved (`audio_mode`, `audio_days`, `transcript_mode`,
+  `transcript_months`) and answers with the sessions that would actually lose audio and
+  those that would actually lose a transcript — id, title and date — from **the nightly
+  sweep's own selection**: `enforce_retention` and the preview now call one function,
+  `retention.select_retention_catch`, and a test runs the preview, saves, runs the
+  sweep at the same pinned instant and checks they took the same sessions. So "Three
+  sessions have audio older than that — Kettlebridge, The assayer's ledger and The
+  drowned road" is exact, a session whose audio is already in the bin or whose
+  transcript is already gone is not counted, and "nothing goes" is exact too. An
+  over-cap pair gets the same 400 and sentence as the PATCH, so Recording, retention &
+  AI shows the refusal while the value is still being typed; an instance with no cap
+  is unchanged. **Erasing a member's recordings is counted the same way:**
+  `GET …/members/{user_id}/recordings` returns `{sessions, recordings, transcripts,
+  quotes}` from the erase's own plan (`plan_member_erasure`, which the erase now
+  applies rather than deciding as it goes), and the confirmation reads "It cannot be
+  undone: it takes Ade's audio from 11 sessions, their lines from 9 transcripts and 2
+  quotes attributed to them."
 - **[frontend] Settings → Content packs, and Archive, export & delete** (#729, lane 3;
   CAMP-15, CAMP-17, `IS-012`, `IS-199`, D12, D36): the last two of Settings' sections
   that have a server, at `/campaigns/:id/settings/packs` and `…/settings/archive`.
@@ -700,6 +735,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[frontend] A fresh campaign's two buttons on Home go straight to the step** (B12):
+  **Schedule the first session** opens the session form and **Invite players** Settings →
+  Invites & joining, rather than both landing on the campaign's front page. Both are the
+  GM's, so a player in a campaign nobody has scheduled yet gets **Open** instead.
+- **[webapp] "Bin it once transcribed" now bins every recording already transcribed, at
+  the next nightly sweep** (#778; the owner's decision, 2026-09-23). Choosing the mode
+  says "don't keep audio". The processing step already binned each new recording the
+  moment its transcript was written, but audio transcribed while the campaign was under
+  another mode waited out the instance's default number of days first; it now goes to
+  the bin on the next sweep, and the retention preview names it before the GM saves.
+  "Already transcribed" is exactly what the processing step would have binned — a run
+  that finished and is awaiting approval. **A failed or unfinished run is untouched**:
+  it is kept so it can be reprocessed, and is swept after the same window as before.
+  Audio already in the bin is not caught again, the bin's week and three days' warning
+  still apply, and transcripts are unaffected.
+- **[frontend] Finding someone on Members asks once the typing stops** (#778, #729):
+  "Add someone" and "Attach to an account" sent one search per keystroke; they now wait
+  for the app bar's 250 ms pause, abort the request a newer keystroke supersedes, and
+  never show an older answer as the answer to what is typed now.
 - **[repo] The synthetic-session harness runs on a pull request only when it touches the
   recording path.** It is CI's slowest job (12m 41s when measured), and while it holds a
   runner the journeys job — the one that gates a merge — waits for one: 4½ minutes on
@@ -807,6 +861,78 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   constant nothing kept in sync with `settings_service.get_trash_retention_days`,
   which an administrator can change (floored at 7). `GET /api/campaigns/{id}`
   now carries `trash_retention_days`, and the page reads it.
+- **[frontend] Two more contrast sweeps: the faint-line grey, and a set of
+  status chips with no light-mode colour at all** (#772, #775): sixteen sites
+  across the shelf, planning and session pages used `text-gray-400
+  dark:text-gray-600` for a hint, a count or a "carried" note — 2.6:1 in light,
+  2.7:1 in dark, against a 4.5:1 requirement for normal text — and are
+  `text-gray-500 dark:text-gray-400` now, the pair #770 established for
+  `WikiFront.jsx`. Separately, about twenty status chips (RSVP, the
+  post-session checklist, content packs, votes, recordings, wiki suggestions,
+  Admin's "Configured" and "Admin" pills) were built dark-only —
+  `bg-{color}-900/50 text-{color}-300` with no `dark:` in front of either
+  class — so a light-mode reader saw a near-black chip at as little as 1.2:1.
+  Each now has an opaque light pair (`bg-{color}-100 text-{color}-800`) behind
+  a `dark:` prefix on the classes that were already there, keeping the colour's
+  meaning (amber = maybe/running, green = yes/done, red = no/failed) and every
+  ratio checked against Tailwind's own oklch palette, composited over its
+  paper where the dark background is translucent: every pair is at least
+  5.5:1 in both modes. Also fixed on `SessionDetail.jsx` and the children it
+  renders (`ColdOpenPanel`, `SessionHighlights`, `TitleSuggestions`,
+  `VotingGrid`): a winning time slot's "Confirmed" label and its `green-900/20`
+  panel (1.2:1), the confirmed-time line and its "your time" secondary line,
+  and every plain `text-indigo-400` link and heading, which was 3.0:1 on white
+  and, on the one still using `indigo-500`, 4.4:1 in dark as well.
+- **[frontend] An a11y-baseline entry can now target a campaign page** (#771):
+  `A11Y_BASELINE` looked itself up by exact pathname, which cannot match a
+  campaign address carrying that run's UUID. A key may be a `:param` pattern
+  now, react-router's own spelling (`/campaigns/:id/planning`) — looked up
+  exact-first, then the first matching pattern, with `"*"` layered on in
+  addition as before. And an entry with no issue reference in its `owner` text
+  now throws at import time rather than sitting as debt nobody is named
+  against. The baseline itself stays empty; this sweep left it with nothing to
+  list.
+- **[frontend] The Contents keeps up with what you do in the same tab** (B11). It read
+  the campaign list once per visit, so a campaign made, joined, left or renamed was
+  missing from the rail — or wrong in it — until a reload. It now reads the list again
+  on every change of page (answered from the client's short cache, which every write
+  empties) and after any write that can change it, so a rename in Settings or stepping
+  down on Members shows in the rail without going anywhere.
+- **[frontend] A dirty Profile no longer asks "Leave without saving?" of the bell's own
+  link** (D22): `/profile#notifications` is the Notifications section under another name,
+  and the leave prompt now knows it, as the Contents already did — a jump down the page
+  you are on is not leaving it.
+- **[webapp] A campaign kept above a later retention cap can save its settings again**
+  (#778, D24). A campaign whose stored retention override outlives a cap set after it was
+  written keeps that preference on purpose, but the Recording, retention & AI page sent
+  every retention field on every save and `PATCH /api/campaigns/{id}` checked every field
+  present — so not a single toggle on that page could be saved. The server now checks
+  only a retention field whose value actually changes, and the page sends only the ones
+  the GM changed. An over-cap value still cannot be newly set (same 400, same sentence),
+  and the stored one is still clamped on read, so the nightly sweep obeys the cap either
+  way.
+- **[webapp] A backup shipped off-host can be read back** (#753): a backup that was
+  copied to an rclone remote recorded the (redacted) remote in place of the dump's local
+  path, so its file could not be found again — and the setup wizard's and Admin's
+  read-back reported "No local copy" for exactly the servers that had set up an
+  off-host copy. The two are now recorded side by side: `destination` is only ever the
+  dump's path on this server, and the new `remote_destination` says where it was
+  shipped. Admin → Backup shows both. A run that fails after the dump is written (the
+  audio snapshot, or shipping) now still records where the dump is. **Includes a
+  migration** (`d0e1f2a3b4c5`, head after upgrade): shipped backups recorded before it
+  have their remote moved into the new column and no local path, which was never
+  stored; the read-back says so rather than guessing. Downgrading drops the column,
+  keeping a newer row's local path.
+- **[webapp] Scheduled backups no longer delete themselves when manual dumps pile up**
+  (#753): retention counted `make backup-now`'s `questboard_manual_*.dump` files as
+  the newest backups, so each one pushed a scheduled dump out — and with as many manual
+  dumps as the retention count (five, by default), every run deleted the dump it had
+  just written and still recorded a success. Retention now prunes only the files the
+  schedule writes, and never the operator's manual dumps.
+- **[webapp] An rclone remote's parameters are always redacted** (#753): a *named*
+  remote with connection-string parameters (`s3-backups,secret_access_key=…:bucket`),
+  and an inline one with a quoted value containing a colon, were stored and shown in
+  the backup history, the audit log and error messages with their credentials intact.
 - **[frontend] Settings → Discord no longer wipes what you typed when you test the
   channel** (#729): a test re-read the campaign by going back through the page's
   loading state, which took the form down and drew a fresh one from what was stored —

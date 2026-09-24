@@ -13,6 +13,23 @@ const BASE = "/api/campaigns";
 export const fetchCampaigns = (options = {}) => request(BASE, options);
 
 /**
+ * The writes that can change what `fetchCampaigns` returns for the person
+ * making them: making, importing or joining one; renaming or deleting one;
+ * archiving, restoring or undeleting it; leaving it; a role changing (the
+ * owner stepping down to Player is their own row); and taking ownership.
+ *
+ * The shell's Contents reads the list again after any of these (B11). Named
+ * rather than "anything under `/api/campaigns`", because a wiki edit or a
+ * note's autosave is a write under that prefix too, and asking for the whole
+ * list after each of them would be a request for nothing.
+ */
+const LIST_WRITE =
+  /^\/api\/campaigns(?:\/(?:join|import)|\/[^/?]+(?:\/(?:archive|restore|undelete|ownership\/accept|members\/me|members\/[^/?]+\/role))?)?(?:\?.*)?$/;
+
+/** Whether a successful write to `path` can have changed the campaign list. */
+export const changesCampaignList = (path) => LIST_WRITE.test(path);
+
+/**
  * Import a campaign from a Quest Board export zip.
  * Returns { id, name, unlinked_member_count }.
  */
@@ -31,6 +48,29 @@ export const createCampaign = (data) =>
 
 export const updateCampaign = (id, data) =>
   request(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify(data) });
+
+/**
+ * What a retention pair the GM has typed would take, before it is saved (#778).
+ *
+ * `proposal` is `{ audio_mode, audio_days, transcript_mode, transcript_months }`
+ * — the four retention fields exactly as the settings page would PATCH them;
+ * a null one is "the instance's" and is left off. Answers
+ * `{ audio: [...], transcripts: [...] }`, each a list of `{ id, title, date }`,
+ * from the nightly sweep's own selection. An over-cap pair is a 400 carrying
+ * the same sentence the PATCH would. Never cached: the answer changes every
+ * night, and the moment anything is saved.
+ */
+export const previewRetention = (campaignId, proposal, { signal } = {}) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(proposal)) {
+    if (value !== null && value !== undefined && value !== "") params.set(key, String(value));
+  }
+  const query = params.toString();
+  return request(`${BASE}/${campaignId}/retention-preview${query ? `?${query}` : ""}`, {
+    signal,
+    cache: false,
+  });
+};
 
 /**
  * Test one side of a campaign's Discord wiring and get the real answer (#369).
@@ -84,8 +124,8 @@ export const assignUnlinkedMember = (campaignId, unlinkedMemberId, userId) =>
     body: JSON.stringify({ user_id: userId }),
   });
 
-export const searchNonMembers = (campaignId, q) =>
-  request(`${BASE}/${campaignId}/members/search?q=${encodeURIComponent(q)}`);
+export const searchNonMembers = (campaignId, q, options = {}) =>
+  request(`${BASE}/${campaignId}/members/search?q=${encodeURIComponent(q)}`, options);
 
 export const searchSessionMemory = (campaignId, q, { includeTranscripts = false } = {}) => {
   const params = new URLSearchParams({ q });
@@ -178,6 +218,17 @@ export const activateCharacter = (campaignId, userId, characterId) =>
  * across the campaign (#118). GM-of-campaign or instance-admin only. Runs
  * async in the background — the 202 response just confirms it was queued.
  */
+/**
+ * What erasing a member's recordings would remove, counted by the erase's own
+ * plan (#778): `{ sessions, recordings, transcripts, quotes }`. Not cached —
+ * it is read as the confirmation opens, and an erase changes it.
+ */
+export const fetchMemberRecordings = (campaignId, memberUserId, options = {}) =>
+  request(`${BASE}/${campaignId}/members/${memberUserId}/recordings`, {
+    cache: false,
+    ...options,
+  });
+
 export const eraseMemberRecordings = (campaignId, memberUserId, { regenerate_summaries = false } = {}) =>
   request(`${BASE}/${campaignId}/members/${memberUserId}/erase-recordings`, {
     method: "POST",

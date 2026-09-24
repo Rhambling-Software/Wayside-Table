@@ -132,6 +132,18 @@ const findCards = () =>
   });
 const findCard = async () => (await findCards())[0];
 
+/*
+ * Load the page's module once, before any test waits on it. `App.jsx` imports
+ * Home lazily, so the first test to render the route used to pay the cold
+ * import inside its own five-second wait. On a loaded CI runner that was not
+ * always enough: the route was still showing its "Loading…" fallback when
+ * the wait ran out, and whichever test ran first failed (#793's run #10457).
+ * Warming it here moves that cost out of every assertion's wait.
+ */
+beforeAll(async () => {
+  await import("./Home.jsx");
+});
+
 beforeEach(() => {
   api.fetchHome.mockResolvedValue(EMPTY);
   api.fetchAttention.mockResolvedValue({ items: [] });
@@ -377,11 +389,45 @@ describe("Home · your campaigns", () => {
     expect(card).toHaveTextContent("1 member · you run it");
     expect(within(card).getByText("Nothing scheduled yet")).toBeInTheDocument();
     expect(within(card).queryByText("Last time")).toBeNull();
+    // Each straight to the page that does it (B12), not to the campaign's
+    // front door with the step somewhere behind it.
     expect(within(card).getByRole("link", { name: "Schedule the first session" })).toHaveAttribute(
       "href",
-      "/campaigns/c9",
+      "/campaigns/c9/sessions/new",
     );
-    expect(within(card).getByRole("link", { name: "Invite players" })).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Invite players" })).toHaveAttribute(
+      "href",
+      "/campaigns/c9/settings/invites",
+    );
+  });
+
+  // Both of those pages are the GM's, so a player in a campaign nobody has
+  // scheduled yet is offered the campaign itself rather than two stops.
+  it("offers a player in a fresh campaign the way in, not the GM's next steps", async () => {
+    api.fetchHome.mockResolvedValue({
+      ...EMPTY,
+      campaigns: [
+        {
+          id: "c9",
+          name: "Tidewater Nights",
+          game_system: "Mothership",
+          rules_linked: false,
+          member_count: 2,
+          my_role: "player",
+          is_one_shot: false,
+          created_at: new Date().toISOString(),
+          this_week: null,
+          last_time: null,
+        },
+      ],
+    });
+    renderAt();
+
+    const card = await findCard();
+    expect(within(card).getByText("Nothing scheduled yet")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/campaigns/c9");
+    expect(within(card).queryByRole("link", { name: "Schedule the first session" })).toBeNull();
+    expect(within(card).queryByRole("link", { name: "Invite players" })).toBeNull();
   });
 
   it("says a session is being played instead of counting down to one", async () => {

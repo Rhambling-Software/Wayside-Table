@@ -801,10 +801,15 @@ Lists all campaigns the authenticated user belongs to.
     "game_system": "string | null",
     "description": "string | null",
     "created_at": "datetime",
-    "my_role": "gm | player"
+    "my_role": "gm | player",
+    "is_owner": "boolean"
   }
 ]
 ```
+
+`is_owner` is relative to the caller, as on the detail response. Ownership and the GM
+role are orthogonal (#644), so an owner may be a `player` here; the shell's Contents
+reads the pair to decide which Settings sections to list (D93).
 
 ---
 
@@ -982,7 +987,11 @@ settable here either; see `GET` above.
 audio or transcripts longer than the instance's cap is refused with `400` and a
 sentence naming the cap, rather than being quietly narrowed to fit. The check
 is on the pair the campaign would end up with, so a lone `audio_retention_days`
-over a stored mode is refused too. An instance that has not set a cap refuses
+over a stored mode is refused too. Only a field whose value **changes** is
+checked (#778): one sent equal to what the campaign stores is not a change, so
+a campaign whose override predates the cap can still save everything else
+(the stored value is clamped on read, and that is what the sweep obeys). An
+instance that has not set a cap refuses
 nothing — an absent cap means "keep it as long as you like", which is what
 every instance did before D24. The cap itself comes back read-only on
 `CampaignResponse.retention_caps`:
@@ -994,6 +1003,33 @@ every instance did before D24. The cap itself comes back read-only on
 ```
 
 **Response `200`:** Updated `CampaignResponse`.
+
+---
+
+### `GET /api/campaigns/{campaign_id}/retention-preview`
+
+What a retention pair would take **before it is saved** (#778, `IS-313`). GM
+only. The query is the four retention fields exactly as the PATCH above would
+carry them — `audio_mode`, `audio_days`, `transcript_mode`,
+`transcript_months` — and one left out means "the instance's", as a null does
+on the campaign. Nothing is written.
+
+The answer is the nightly `enforce_retention` sweep's **own selection**, run
+with that pair (resolved and clamped to the cap exactly as the sweep resolves
+a stored one): the sessions whose audio would go to the bin, and those whose
+transcript would be cleared, the next time it runs. Audio already in the bin
+and transcripts already gone are not in it. Under `trash_after_processing` the
+audio side is every already-transcribed recording regardless of age (#778),
+plus any failed run older than `audio_days`. Newest first; `date` is when the
+session was played, or when it was made if it never had a time.
+
+```json
+{ "audio": [ { "id": "…", "title": "Kettlebridge", "date": "2019-05-04T19:00:00Z" } ],
+  "transcripts": [] }
+```
+
+**Error responses:** `400` — the pair is over the instance cap; the `detail` is
+the same sentence the PATCH gives · `403` — not a GM · `422` — an unknown mode
 
 ---
 
@@ -1628,6 +1664,27 @@ cancelled.
 **Error responses:**
 - `400` — Removing yourself, removing the owner, or not a member
 - `403` — Caller is neither a GM nor the owner, or a GM removing another GM
+
+---
+
+### `GET /api/campaigns/{campaign_id}/members/{user_id}/recordings`
+
+What `POST …/members/{user_id}/erase-recordings` would remove if it ran now
+(#778, `CA-203`), counted by **the erase's own plan** — the erase applies that
+same plan, so this is its number rather than an estimate. Counts only. Same
+authorisation as the erase: this campaign's GM, or an instance admin.
+
+```json
+{ "sessions": 11, "recordings": 11, "transcripts": 9, "quotes": 2 }
+```
+
+`sessions` is every session the erase would change at all; `recordings` (the
+member's per-speaker WAV is on disk) and `transcripts` (their lines would be
+redacted) split it, and one session can be in both. `quotes` is the quote
+highlights it would delete. A member with no verified Discord link has no WAV
+that is theirs, so `recordings` is `0` — the erase skips audio for them too.
+
+**Error responses:** `403` — not the GM or an admin · `404` — not a member
 
 ---
 

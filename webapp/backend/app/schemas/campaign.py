@@ -365,6 +365,41 @@ class EraseRecordingsRequest(BaseModel):
     regenerate_summaries: bool = False
 
 
+class MemberRecordingsCount(BaseModel):
+    """What erasing a member's recordings would remove (#778, CA-203).
+
+    Counted by the erase's own plan, so it is the erase's number rather than an
+    estimate beside it. One session can be in both ``recordings`` and
+    ``transcripts``; ``sessions`` counts it once.
+    """
+
+    sessions: int
+    recordings: int
+    transcripts: int
+    quotes: int
+
+
+class RetentionPreviewSession(BaseModel):
+    """One session a proposed retention window would take something from."""
+
+    id: uuid.UUID
+    title: str | None
+    # When it was played, or when it was made if it never had a time.
+    date: datetime
+
+
+class RetentionPreviewResponse(BaseModel):
+    """What a proposed retention pair would take, per side (#778, IS-313).
+
+    ``audio`` is the sessions whose recordings would go to the bin, and
+    ``transcripts`` those whose transcripts would be cleared, the next time the
+    nightly sweep runs — decided by the sweep's own selection. Newest first.
+    """
+
+    audio: list[RetentionPreviewSession]
+    transcripts: list[RetentionPreviewSession]
+
+
 # ── Output schemas ────────────────────────────────────────────────────────────
 
 
@@ -396,6 +431,11 @@ class CampaignSummary(BaseModel):
     is_one_shot: bool = False
     created_at: datetime
     my_role: MemberRole
+    # Relative to the caller, as on the detail response (#644, D93). The owner
+    # may hold the Player role and Settings' Ownership and Archive sections are
+    # still theirs; the shell's Contents reads this row rather than the detail,
+    # so without it an owner who only plays had no door to either.
+    is_owner: bool = False
 
 
 class RetentionCaps(BaseModel):

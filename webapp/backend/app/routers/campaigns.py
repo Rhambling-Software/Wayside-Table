@@ -63,7 +63,10 @@ from app.schemas.campaign import (
     JoinResponse,
     MemberResponse,
     MemberRoleUpdate,
+    MemberRecordingsCount,
     MemberUpdate,
+    RetentionPreviewResponse,
+    RetentionPreviewSession,
     CampaignLiveRecording,
     CampaignLiveResponse,
     CampaignLiveSession,
@@ -1041,6 +1044,66 @@ async def update_campaign(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return await campaign_service.to_campaign_response(db, campaign, current_user)
+
+
+def _preview_session(session: Session) -> RetentionPreviewSession:
+    return RetentionPreviewSession(
+        id=session.id,
+        title=session.title,
+        date=session.confirmed_time or session.created_at,
+    )
+
+
+@router.get("/{campaign_id}/retention-preview", response_model=RetentionPreviewResponse)
+async def retention_preview(
+    campaign_id: uuid.UUID,
+    audio_mode: Literal["trash_after_processing", "retain_days", "retain_indefinitely"]
+    | None = Query(default=None),
+    audio_days: int | None = Query(default=None, ge=1),
+    transcript_mode: Literal["retain_months", "retain_indefinitely"] | None = Query(
+        default=None
+    ),
+    transcript_months: int | None = Query(default=None, ge=1),
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> RetentionPreviewResponse:
+    """What a retention pair the GM has typed would take, before saving (#778).
+
+    The four parameters are the four retention fields the settings page would
+    PATCH; one left out is "the instance's", as a null is on the campaign. The
+    answer is the nightly sweep's own selection (``retention.
+    select_retention_catch``) run with that pair: the sessions whose audio would
+    go to the bin, and those whose transcript would be cleared.
+
+    An over-cap pair is refused with the same 400 and the same sentence
+    ``PATCH /api/campaigns/{id}`` gives, so the page can say so before anyone
+    saves. Nothing is written.
+    """
+    campaign = await campaign_service.get_campaign(db, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+    try:
+        catch = await campaign_service.preview_retention(
+            db,
+            campaign,
+            audio_mode=audio_mode,
+            audio_days=audio_days,
+            transcript_mode=transcript_mode,
+            transcript_months=transcript_months,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    def newest_first(sessions):
+        items = [_preview_session(s) for s in sessions]
+        return sorted(items, key=lambda s: (s.date, str(s.id)), reverse=True)
+
+    return RetentionPreviewResponse(
+        audio=newest_first(catch.audio),
+        transcripts=newest_first(catch.transcripts),
+    )
 
 
 class DiscordTestRequest(BaseModel):
@@ -2496,6 +2559,66 @@ async def activate_member_character(
     return character
 
 
+async def _authorise_member_erasure(
+    db: AsyncSession, campaign_id: uuid.UUID, member_id: uuid.UUID, user: User
+) -> None:
+    """The erase's gate, and its count's: this campaign's GM or an admin (#118).
+
+    One check for both, so whoever may see what an erase would take is exactly
+    whoever may run it.
+    """
+    is_gm = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == user.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+    )
+    if not user.is_admin and is_gm is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="GM role or admin required for this campaign",
+        )
+
+    target = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == member_id,
+        )
+    )
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Member not found in this campaign",
+        )
+
+
+@router.get(
+    "/{campaign_id}/members/{member_id}/recordings",
+    response_model=MemberRecordingsCount,
+)
+async def member_recordings_count(
+    campaign_id: uuid.UUID,
+    member_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MemberRecordingsCount:
+    """What erasing this member's recordings would remove, counted (#778).
+
+    For the erase confirmation (CA-203): "Ade's audio from 11 sessions". The
+    count is the erase's own plan (``reminder_tasks.plan_member_erasure``), not
+    a second reading of the data, so it is what the erase will do if it runs
+    now. Counts only — no names, no text.
+    """
+    await _authorise_member_erasure(db, campaign_id, member_id, current_user)
+
+    from app.tasks.reminder_tasks import count_member_erasure
+
+    return MemberRecordingsCount(
+        **await count_member_erasure(db, campaign_id, member_id)
+    )
+
+
 @router.post(
     "/{campaign_id}/members/{member_id}/erase-recordings",
     status_code=status.HTTP_202_ACCEPTED,
@@ -2513,30 +2636,7 @@ async def erase_member_recordings_endpoint(
     target member exists in the campaign, then enqueues the erasure task and
     returns 202. ``member_id`` is the member's ``user_id`` (CampaignMember PK).
     """
-    is_gm = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == current_user.id,
-            CampaignMember.role == MemberRole.gm,
-        )
-    )
-    if not current_user.is_admin and is_gm is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="GM role or admin required for this campaign",
-        )
-
-    target = await db.scalar(
-        sel(CampaignMember).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.user_id == member_id,
-        )
-    )
-    if target is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Member not found in this campaign",
-        )
+    await _authorise_member_erasure(db, campaign_id, member_id, current_user)
 
     regenerate = body.regenerate_summaries if body is not None else False
     from app.tasks.reminder_tasks import erase_member_recordings

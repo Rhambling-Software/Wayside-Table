@@ -73,6 +73,40 @@ export function clearApiCache() {
   responseCache.clear();
 }
 
+// ── Writes, announced ─────────────────────────────────────────────────────────
+//
+// Clearing the cache makes the *next* read fresh, but a reader that is already
+// on screen does not read again by itself. The shell's Contents is the case
+// that matters: it lives across every page, so a campaign renamed in Settings
+// or stepped down from on Members stayed wrong in the rail until something
+// else made the frame ask (B11). Listeners hear about a write after it
+// succeeded and after the cache was cleared, so a read they start is fresh.
+
+/** Listeners for successful writes: `({ method, path }) => void`. */
+const writeListeners = new Set();
+
+/**
+ * Be told about every successful non-GET request. Returns an unsubscribe.
+ * A listener that throws is its own problem: it cannot fail the write.
+ */
+export function onApiWrite(listener) {
+  writeListeners.add(listener);
+  return () => {
+    writeListeners.delete(listener);
+  };
+}
+
+function announceWrite(method, path) {
+  for (const listener of writeListeners) {
+    try {
+      listener({ method, path });
+    } catch {
+      // The write has already happened; a broken listener must not undo the
+      // caller's success.
+    }
+  }
+}
+
 function cacheKey(method, path, responseType) {
   return `${method} ${path} ${responseType}`;
 }
@@ -238,7 +272,10 @@ export async function apiRequest(path, options = {}) {
     const value = await subscribe(key, entry, signal);
     // A successful write can invalidate any cached read, so drop the lot rather
     // than try to guess which keys a mutation touched.
-    if (!isGet) clearApiCache();
+    if (!isGet) {
+      clearApiCache();
+      announceWrite(method, path);
+    }
     return value;
   }
 
