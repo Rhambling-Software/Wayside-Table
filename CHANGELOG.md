@@ -12,6 +12,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Corrections that survive a reload, and every version of a summary** (lane 4,
+  D31, IS-379/D51; server only — the Review tab that uses it comes next). A GM's pending
+  strikes, rewrites, relabels and emphases are now saved on the server, one set per
+  session shared by every GM of the campaign and each marked with who made it:
+  `GET`/`DELETE /api/sessions/{id}/pending-corrections` and
+  `PUT …/pending-corrections/{beat_id}`, where an empty list is Undo. Every save is checked
+  against the rules a regenerate applies, and a set made against an older summary (a
+  reprocess since) is flagged `stale` and can only be discarded. `recompose` takes
+  `{"use_pending": true}`, and the job deletes the saved corrections only once the new
+  summary is saved — a failed regenerate keeps them. Separately, every write of a
+  session's summary — the first transcription, a reprocess, a regenerate, a hand edit
+  that changes the words, a restore, an import — now records a version, and
+  `GET /api/sessions/{id}/summary-versions` lists them newest first; any of them can be
+  put back with `POST …/summary-versions/{version_id}/put-back`, which fires what a hand
+  edit fires and refuses while a regenerate runs or when the page is out of date. The
+  upgrade keeps what already existed: each summarised session's current summary and the
+  text every earlier regenerate replaced become its first versions. `sessions.summary`
+  is unchanged for players and the bot, and erasing a member leaves versions as it leaves
+  summaries (D94).
 - **[frontend] A title per page, and the scroll position resets between them** (#796,
   WCAG 2.4.2 Page Titled). `document.title` now changes with the address: every
   signed-in page reads "This week · The Amberwake Accord · Quest Board", built from the
