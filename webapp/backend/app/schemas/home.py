@@ -45,6 +45,8 @@ class HomeThisWeek(BaseModel):
     """
 
     session_id: uuid.UUID
+    # "Session 14" (#760, D86) — what the card's This week line leads with.
+    number: int | None = None
     title: str | None = None
     status: str
     confirmed_time: datetime | None = None
@@ -60,6 +62,7 @@ class HomeLastTime(BaseModel):
     """The most recent session that has been played, and its recap's first line."""
 
     session_id: uuid.UUID
+    number: int | None = None
     title: str | None = None
     # The first sentence of the session summary — J6's recap line on the card.
     # Null when the session has no summary yet, which the card reads as "No

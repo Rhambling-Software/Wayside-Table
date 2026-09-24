@@ -701,11 +701,9 @@ class CampaignLiveSession(BaseModel):
     """The session being played right now, if one is."""
 
     id: uuid.UUID
-    # Always null today. Quest Board has no per-campaign session numbering —
-    # nothing in the schema, the API or the frontend numbers a session — and an
-    # ordinal computed here (the nth by date) would be a second identity that
-    # changed whenever a session was cancelled. The field is in the shape so
-    # that adding real numbering later is additive.
+    # "Session 14" — the session's own number (#760, D86), which the live bar
+    # leads with. Given at creation and never changed, so it is not an ordinal
+    # computed here: the nth by date would shift whenever one was cancelled.
     number: int | None = None
     title: str | None = None
     status: str

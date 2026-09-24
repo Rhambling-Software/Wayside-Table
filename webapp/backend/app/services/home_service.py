@@ -264,6 +264,7 @@ def _this_week_for(
         vote = HomeVote(options=options.get(session.id, 0), closes_at=closes_at)
     return HomeThisWeek(
         session_id=session.id,
+        number=session.number,
         title=session.title,
         status=session.status.value,
         confirmed_time=session.confirmed_time,
@@ -329,6 +330,7 @@ async def get_home(db: AsyncSession, user_id: uuid.UUID) -> HomeResponse:
                 last_time=(
                     HomeLastTime(
                         session_id=played.id,
+                        number=played.number,
                         title=played.title,
                         recap_line=first_sentence(played.summary),
                     )

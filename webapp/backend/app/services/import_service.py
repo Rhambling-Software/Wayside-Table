@@ -46,6 +46,7 @@ from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
+from app.services.session_numbering import allocate_session_number
 
 SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9", "10"}
 
@@ -68,6 +69,56 @@ def _require(obj: dict, key: str, context: str):
     if key not in obj:
         raise ImportError(f"Missing required field '{key}' in {context}")
     return obj[key]
+
+
+def _plan_session_numbers(
+    sessions_data: list[dict],
+) -> tuple[dict[int, int], list[int]]:
+    """Which imported sessions keep their number, and the order the rest get one.
+
+    A bundle written since #760 carries each session's ``number``, and a
+    restored campaign should read "Session 14" wherever the old one did — the
+    number is what recaps, the wiki and Discord cite. So a usable number is
+    kept: a positive integer that no earlier session in the bundle has
+    already claimed. The first claimant wins a clash, in bundle order.
+
+    Everything else — a bundle from before #760, or a number that is missing,
+    malformed or taken — is numbered after the kept ones, in the same order
+    the migration's backfill used (``f3a4b5c6d7e8``): when the session was
+    made, then when it was, then where it sits in the bundle. So an old bundle
+    imports with the numbers its own instance would have given it.
+
+    Returns ``{bundle index: kept number}`` and the bundle indices still to
+    number, in the order they should be numbered.
+    """
+    kept: dict[int, int] = {}
+    taken: set[int] = set()
+    rest: list[int] = []
+    for index, s in enumerate(sessions_data):
+        number = s.get("number")
+        # ``bool`` is an ``int`` to Python and never a session number.
+        usable = (
+            isinstance(number, int)
+            and not isinstance(number, bool)
+            and number >= 1
+            and number not in taken
+        )
+        if usable:
+            kept[index] = number
+            taken.add(number)
+        else:
+            rest.append(index)
+
+    def when(index: int) -> tuple:
+        s = sessions_data[index]
+        made = _parse_dt(s.get("created_at"))
+        held = _parse_dt(s.get("confirmed_time"))
+        return (made is None, made or _EPOCH, held is None, held or _EPOCH, index)
+
+    return kept, sorted(rest, key=when)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def _first_present(obj: dict, *keys: str):
@@ -183,6 +234,8 @@ async def import_campaign(
     if not isinstance(name, str) or not name.strip():
         raise ImportError("Campaign name must be a non-empty string.")
 
+    kept_numbers, to_number = _plan_session_numbers(sessions_data)
+
     # ── Campaign ──────────────────────────────────────────────────────────────
     campaign = Campaign(
         id=uuid.uuid4(),
@@ -201,6 +254,9 @@ async def import_campaign(
         recap_email_enabled=bool(campaign_data.get("recap_email_enabled", False)),
         journal_entry_enabled=bool(campaign_data.get("journal_entry_enabled", False)),
         narrative_style=campaign_data.get("narrative_style"),
+        # Past every number the bundle keeps, so nothing allocated below — or
+        # created in this campaign afterwards — can land on one (#760).
+        next_session_number=max(kept_numbers.values(), default=0) + 1,
     )
     db.add(campaign)
 
@@ -244,8 +300,17 @@ async def import_campaign(
             stub_character_lore_key[key] = str(char_fields["lore_entry_key"])
 
     # ── Sessions ──────────────────────────────────────────────────────────────
+    # Numbers first, from the campaign's counter and in date order rather than
+    # in the loop's bundle order. The counter's row has to exist for that, so
+    # the campaign is flushed here — still inside the import's one transaction.
+    numbers = dict(kept_numbers)
+    if to_number:
+        await db.flush()
+        for index in to_number:
+            numbers[index] = await allocate_session_number(db, campaign.id)
+
     session_by_key: dict[str, Session] = {}
-    for s in sessions_data:
+    for index, s in enumerate(sessions_data):
         key = str(_require(s, "key", "session"))
         status_str = s.get("status", "proposed")
         try:
@@ -265,6 +330,7 @@ async def import_campaign(
         session = Session(
             id=uuid.uuid4(),
             campaign_id=campaign.id,
+            number=numbers[index],
             title=s.get("title"),
             description=s.get("description"),
             scheduling_mode=sched_mode,

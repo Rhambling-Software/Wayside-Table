@@ -214,6 +214,7 @@ async def get_this_week(
         session=(
             ThisWeekSession(
                 id=session.id,
+                number=session.number,
                 title=session.title,
                 status=session.status.value,
                 scheduling_mode=session.scheduling_mode.value,
@@ -235,6 +236,7 @@ async def get_this_week(
         last_time=(
             HomeLastTime(
                 session_id=played.id,
+                number=played.number,
                 title=played.title,
                 recap_line=home_service.first_sentence(played.summary),
             )

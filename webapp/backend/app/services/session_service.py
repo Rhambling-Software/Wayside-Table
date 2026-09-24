@@ -21,6 +21,7 @@ from app.schemas.session import (
 )
 from app.models.session_reminder_sent import SessionReminderSent
 from app.services import settings_service
+from app.services.session_numbering import allocate_session_number
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -142,6 +143,8 @@ async def create_session(
 
     session = Session(
         campaign_id=campaign_id,
+        # Claimed in this transaction, under the campaign row's lock (#760).
+        number=await allocate_session_number(db, campaign_id),
         title=data.title,
         description=data.description,
         scheduling_mode=data.scheduling_mode,
@@ -313,6 +316,7 @@ async def build_session_response(
     return SessionResponse(
         id=session.id,
         campaign_id=session.campaign_id,
+        number=session.number,
         title=session.title,
         description=session.description,
         scheduling_mode=session.scheduling_mode,

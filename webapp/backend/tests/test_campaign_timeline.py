@@ -523,7 +523,8 @@ async def test_a_sessions_line_is_the_first_sentence_of_its_recap(
     body = (await gm_client.get(_url(campaign))).json()
 
     assert body[0]["line"] == "A flooded passage, and a ledger with a wren on it."
-    assert body[0]["session_number"] is None
+    # The session's number (#760, D86): the first in a new campaign.
+    assert body[0]["session_number"] == 1
 
 
 # ── The filter ────────────────────────────────────────────────────────────────

@@ -219,6 +219,7 @@ async def list_series_sessions(
         items.append(
             SeriesSessionItem(
                 id=session.id,
+                number=session.number,
                 title=session.title,
                 status=session.status.value,
                 confirmed_time=session.confirmed_time,

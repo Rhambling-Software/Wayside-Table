@@ -661,6 +661,8 @@ class NextSessionResponse(BaseModel):
     campaign_id: uuid.UUID
     campaign_name: str
     game_system: str | None
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime
 
@@ -699,6 +701,7 @@ async def bot_guild_next_session(
         campaign_id=campaign.id,
         campaign_name=campaign.name,
         game_system=game_system_service.resolve_effective_system_name(campaign),
+        number=session.number,
         title=session.title,
         confirmed_time=session.confirmed_time,
     )
@@ -860,6 +863,8 @@ async def bot_guild_gms(
 
 class SessionHistoryItem(BaseModel):
     session_id: uuid.UUID
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     summary: str
@@ -869,6 +874,8 @@ class SessionListItem(BaseModel):
     """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/list."""
 
     session_id: uuid.UUID
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     has_summary: bool
@@ -902,6 +909,7 @@ async def bot_guild_session_list(
     return [
         SessionListItem(
             session_id=s.id,
+            number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
             has_summary=bool(s.summary),
@@ -920,6 +928,8 @@ class GuildRecordableSession(BaseModel):
     """
 
     session_id: uuid.UUID
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     status: SessionStatus
@@ -969,6 +979,7 @@ async def bot_guild_recordable_sessions(
     return [
         GuildRecordableSession(
             session_id=s.id,
+            number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
             status=s.status,
@@ -1003,6 +1014,7 @@ async def bot_guild_session_history(
     return [
         SessionHistoryItem(
             session_id=s.id,
+            number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
             summary=s.summary,
@@ -1023,6 +1035,8 @@ class FeedbackCounts(BaseModel):
 class SessionSummaryResponse(BaseModel):
     session_id: uuid.UUID
     campaign_name: str
+    # "Session 14" (#760, D86). Additive: no contract bump.
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     summary: str | None
@@ -1094,6 +1108,7 @@ async def bot_session_summary(
     return SessionSummaryResponse(
         session_id=session.id,
         campaign_name=campaign.name if campaign else "",
+        number=session.number,
         title=session.title,
         confirmed_time=session.confirmed_time,
         summary=session.summary,
