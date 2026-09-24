@@ -627,7 +627,7 @@ export default function CampaignDetail() {
   }, [id, isGm, linkedSystemId]);
 
   // Availability conflict hints for the new-session proposed times (#104,
-  // lighter-weight sibling of the VotingGrid overlay).
+  // lighter-weight sibling of the session page vote grid's clash line).
   useEffect(() => {
     if (!showNewSession || makeRecurring) {
       setSessionTimeConflicts({});

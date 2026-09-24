@@ -7,6 +7,7 @@ import * as sessionsApi from "../api/sessions.js";
 import * as lootApi from "../api/loot.js";
 import * as highlightsApi from "../api/highlights.js";
 import * as shelfApi from "../api/shelf.js";
+import { whenText } from "../utils/when.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", display_name: "GM", is_admin: false };
@@ -32,10 +33,6 @@ vi.mock("../components/DateTimePicker.jsx", () => ({
       onChange={(e) => onChange(e.target.value)}
     />
   ),
-}));
-
-vi.mock("../components/VotingGrid.jsx", () => ({
-  default: () => <div data-testid="voting-grid" />,
 }));
 
 vi.mock("../api/campaigns.js", () => ({
@@ -230,22 +227,11 @@ describe("SessionDetail", () => {
     expect(await screen.findByRole("button", { name: "Suggest wiki updates" })).toBeInTheDocument();
   });
 
-  // ── RSVP panel wiring (#370) ───────────────────────────────────────────────
-  // The panel's own behaviour is covered in SessionRsvp.test.jsx; these two
-  // guard that the page actually mounts it, and mounts it with the session.
+  // ── RSVP (#370) ────────────────────────────────────────────────────────────
+  // "Are you in?" is the new session page's now (#730, `AreYouIn`); this page
+  // only draws a played session, which asks nobody.
 
-  it("mounts the RSVP control on a confirmed session", async () => {
-    sessionsApi.fetchRsvps.mockResolvedValue([
-      { user_id: "user-1", display_name: "GM", status: null, responded_at: null },
-    ]);
-
-    await renderPage("confirmed");
-
-    expect(await screen.findByRole("heading", { name: "Are you in?" })).toBeInTheDocument();
-    expect(sessionsApi.fetchRsvps).toHaveBeenCalledWith("session-1", expect.anything());
-  });
-
-  it("does not mount the RSVP control on a completed session", async () => {
+  it("does not ask a played session whether anyone is in", async () => {
     await renderPage("completed");
 
     expect(await screen.findByRole("heading", { level: 2, name: "Session One" })).toBeInTheDocument();
@@ -306,18 +292,14 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: "Cancel Session" })).not.toBeInTheDocument();
   });
 
-  it("renders the confirmed time in the campaign zone with a 'your time' secondary line (#95)", async () => {
-    // Viewer in Tokyo, campaign in America/Chicago. confirmed_time
-    // 2026-04-21T20:00:00Z = 3:00 PM CDT (campaign) = 5:00 AM JST next day.
-    mockUser = { id: "user-1", display_name: "GM", is_admin: false, timezone: "Asia/Tokyo" };
+  it("gives the time once, in the reader's own zone with its abbreviation (D17)", async () => {
+    // The campaign is in Chicago; the time is the reader's, and there is no
+    // second "your time" line (`viewerSecondaryTime` is gone, #730).
     await renderPage("confirmed");
 
     const confirmed = await screen.findByText(/Confirmed:/);
-    expect(confirmed.textContent).toMatch(/3:00\s?PM/);
-    expect(confirmed.textContent).toMatch(/CDT/);
-
-    const secondary = await screen.findByText(/your time:/i);
-    expect(secondary.textContent).toMatch(/5:00\s?AM/);
+    expect(confirmed.textContent).toBe(`Confirmed: ${whenText(buildSession("confirmed").confirmed_time)}`);
+    expect(screen.queryByText(/your time:/i)).not.toBeInTheDocument();
   });
 
   it("reopens a confirmed session for voting with the new proposed times", async () => {

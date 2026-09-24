@@ -14,7 +14,6 @@ import {
   formatZoned,
   zoneShortLabel,
   formatSessionTime,
-  viewerSecondaryTime,
   floatingDateToUtcIso,
   formatFloatingDate,
   utcIsoToDateInput,
@@ -177,26 +176,6 @@ describe("formatSessionTime — labelled campaign-zone display", () => {
     expect(formatSessionTime(instant, "America/Chicago")).not.toBe(
       formatSessionTime(instant, "Asia/Tokyo"),
     );
-  });
-});
-
-describe("viewerSecondaryTime", () => {
-  const instant = "2026-08-05T00:00:00.000Z";
-
-  it("is null when the viewer zone equals the campaign zone", () => {
-    expect(
-      viewerSecondaryTime(instant, "America/Chicago", "America/Chicago"),
-    ).toBeNull();
-  });
-
-  it("renders the viewer's zone when it differs", () => {
-    const out = viewerSecondaryTime(instant, "America/Chicago", "Asia/Tokyo");
-    expect(out).toBeTruthy();
-    expect(out).toBe(formatSessionTime(instant, "Asia/Tokyo"));
-  });
-
-  it("is null when neither zone is set (both fall back to browser)", () => {
-    expect(viewerSecondaryTime(instant, null, null)).toBeNull();
   });
 });
 
