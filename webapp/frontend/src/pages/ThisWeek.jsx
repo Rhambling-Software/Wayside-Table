@@ -67,9 +67,10 @@ import {
   SectionBoundary,
   useAsync,
 } from "../ui/index.js";
-import AnswerButtons from "../components/session/AnswerButtons.jsx";
-import Roster from "../components/session/Roster.jsx";
-import { nameOf, rsvpOpen, tallyOf } from "../components/session/roster.js";
+import AreYouIn from "../components/session/AreYouIn.jsx";
+import PreviouslyOn from "../components/session/PreviouslyOn.jsx";
+import { CalendarPanel } from "../components/session/calendar.jsx";
+import { nameOf, tallyOf } from "../components/session/roster.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import {
   fetchCampaign,
@@ -78,11 +79,9 @@ import {
   fetchThisWeek,
   restoreCampaign,
 } from "../api/campaigns.js";
-import { setMyRsvp } from "../api/sessions.js";
-import { fetchShelfColdOpen } from "../api/shelf.js";
 import { usePoll } from "../shell/usePoll.js";
 import { dayKey, gap, tableDay, useMinute, whenText, zoneShift } from "../utils/when.js";
-import { THIS_WEEK, sessionLabel } from "../vocabulary.js";
+import { ARE_YOU_IN, THIS_WEEK, sessionLabel } from "../vocabulary.js";
 import "./ThisWeek.css";
 
 /** How often the recording state is asked for, and only while a session is on. */
@@ -160,188 +159,11 @@ function Hero({ session, timezone, isGm, live, routed }) {
   );
 }
 
-/* ── Are you in? (IS-011, SE-025, SE-026, SE-027, IS-231) ─────────────────── */
-
-const SAID = {
-  yes: "Saved — you are in.",
-  maybe: "Saved — a maybe.",
-  no: "Saved — you are out.",
-};
-
-/**
- * The same answer control the session page draws, in the same words, because
- * it is the same control (SE-025). A failure says it did not save and leaves
- * the answer the server still has on screen, rather than the one that did not
- * stick.
- */
-function AreYouIn({ session, roster, me, onSaved }) {
-  const mine = roster.find((r) => r.user_id === me);
-  const tally = tallyOf(roster);
-  const open = rsvpOpen(session);
-
-  // The answer the server has, until a save of our own lands — and, while one
-  // is in flight, which button is the one doing the work.
-  const [saved, setSaved] = useState(null);
-  const [asking, setAsking] = useState(null);
-  const pick = saved ?? mine?.status ?? null;
-
-  const answer = useAsync(async (status) => {
-    await setMyRsvp(session.id, status);
-    setSaved(status);
-    await onSaved();
-    return status;
-  });
-
-  const say = (status) => {
-    setAsking(status);
-    answer.run(status);
-  };
-
-  return (
-    <Section title="Are you in?" className="qb-week__rsvp">
-      {open && mine && (
-        <>
-          <AnswerButtons
-            label="Are you in?"
-            pick={pick}
-            saving={answer.busy ? asking : null}
-            onPick={say}
-          />
-          {answer.busy ? (
-            <Busy className="qb-week__said">Saving…</Busy>
-          ) : answer.failed ? (
-            <Banner
-              kind="warn"
-              title="That did not save"
-              className="qb-week__said"
-              actions={
-                <Button size="sm" onClick={answer.retry}>
-                  Try again
-                </Button>
-              }
-            >
-              It still says what it said before.
-            </Banner>
-          ) : (
-            <p className="qb-week__said">
-              {pick ? (
-                <>
-                  <Icon name="good" /> {SAID[pick]}{" "}
-                </>
-              ) : (
-                "Nobody has heard from you yet. "
-              )}
-              <b>
-                {tally.answered} of {tally.of} have answered.
-              </b>
-            </p>
-          )}
-        </>
-      )}
-
-      {!open && (
-        <p className="qb-week__said">
-          <b>
-            {tally.answered} of {tally.of} have answered.
-          </b>{" "}
-          {session.vote
-            ? "The vote on a time is where you say whether you are coming."
-            : "Answers open once the time is settled."}
-        </p>
-      )}
-
-      <Roster roster={roster} />
-    </Section>
-  );
-}
-
-/* ── Previously on (IS-006, SE-006) ───────────────────────────────────────── */
-
-const recapKey = (sessionId) => `qb:thisweek:recapHidden:${sessionId}`;
-
-function readHidden(sessionId) {
-  try {
-    return localStorage.getItem(recapKey(sessionId)) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The recap of the session before this one, from the cold open the shelf
- * already computes (#388) — which is why this is its own request and its own
- * failure. Loading and "nothing to recap" both render nothing at all: a
- * campaign with no last session has no section, rather than an empty one. A
- * failure says so and offers a retry, with no Hide — hiding an error is not
- * the same as hiding the recap, and it would come back next visit anyway.
- *
- * Hide is remembered against the *recapped* session, on this device, so next
- * week's recap turns up as usual. Like every other localStorage preference in
- * the app it may simply not persist in a private window, and then the section
- * comes back with nothing lost and nothing said.
- */
-function Recap({ recap, routed }) {
-  const [hidden, setHidden] = useState(() => readHidden(recap.session_id));
-  if (hidden) return null;
-
-  const hide = () => {
-    setHidden(true);
-    try {
-      localStorage.setItem(recapKey(recap.session_id), "1");
-    } catch {
-      // Hidden for this page view either way; it will simply come back.
-    }
-  };
-
-  return (
-    <Section title={<><Icon name="recap" /> Previously on</>}>
-      <div className="prose">
-        <p>{recap.summary}</p>
-      </div>
-      <div className="row-wrap">
-        <Button variant="ghost" size="sm" {...routed(`/sessions/${recap.session_id}`)}>
-          Read the full recap
-        </Button>
-        <Button variant="ghost" size="sm" onClick={hide}>
-          Hide this
-        </Button>
-      </div>
-    </Section>
-  );
-}
-
-function PreviouslyOn({ sessionId, routed }) {
-  const cold = useAsync(fetchShelfColdOpen);
-  const { run } = cold;
-
-  useEffect(() => {
-    if (sessionId) run(sessionId);
-  }, [sessionId, run]);
-
-  if (cold.failed) {
-    return (
-      <Section title={<><Icon name="recap" /> Previously on</>}>
-        <Banner
-          kind="warn"
-          title="Last time’s recap would not load"
-          actions={
-            <Button size="sm" onClick={cold.retry}>
-              Try again
-            </Button>
-          }
-        >
-          The rest of this page is fine.
-        </Banner>
-      </Section>
-    );
-  }
-
-  const recap = cold.status === "done" ? cold.result?.previously_on : null;
-  if (!recap) return null;
-  // Keyed on the session being recapped: "Hide this" is about *this* recap,
-  // so next week's turns up as usual and a second campaign's is its own.
-  return <Recap key={recap.session_id} recap={recap} routed={routed} />;
-}
+/* ── Are you in? and Previously on ────────────────────────────────────────── */
+/* Both are `components/session/` now (#730): the session page asks the same
+   question and reads the same recap, so there is one of each — `AreYouIn`
+   counts everybody on the line it confirms the answer on, as this page always
+   did, and `PreviouslyOn` draws this page's cut of the recap. */
 
 /* ── Still needed (the right column's first block) ────────────────────────── */
 
@@ -433,57 +255,8 @@ function StillNeeded({ campaignId, session, roster, gm, routed }) {
 }
 
 /* ── The right column's other blocks ──────────────────────────────────────── */
-
-/** YYYYMMDDTHHMMSSZ, which is what Google's template URL wants. */
-const gcalStamp = (date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-
-function googleCalendarUrl(session) {
-  const start = new Date(session.confirmed_time);
-  const end = session.end_time
-    ? new Date(session.end_time)
-    : new Date(start.getTime() + 4 * 60 * 60 * 1000);
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    text: session.title || "Game session",
-    dates: `${gcalStamp(start)}/${gcalStamp(end)}`,
-  });
-  return `https://calendar.google.com/calendar/render?${params.toString()}`;
-}
-
-/**
- * Add to your calendar (SE-147, SE-148, SE-150). Only while there is a time to
- * add and the evening has not started — "gone mid-session" is the drawing's
- * own rule, and an invitation to an event under way is no use to anyone.
- *
- * D20 retired the `.ics` compatibility note (SE-149): it is true, it is read
- * once, and on a page opened twice a week it is furniture from then on.
- *
- * The `.ics` is a plain download from the backend rather than a blob built
- * here, so the event's times are computed once, server-side, from the same
- * fields the subscription feed and the emailed invites use.
- */
-function CalendarPanel({ session }) {
-  return (
-    <div>
-      <span className="label">
-        <Icon name="calendar-add" /> Add to your calendar
-      </span>
-      <div className="row-wrap">
-        <Button
-          size="sm"
-          href={googleCalendarUrl(session)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Google Calendar
-        </Button>
-        <Button size="sm" href={`/api/sessions/${session.id}/calendar.ics`} download>
-          Download .ics
-        </Button>
-      </div>
-    </div>
-  );
-}
+/* Add to your calendar is `components/session/calendar.jsx`'s `CalendarPanel`
+   (#730), with the session page's menu beside it. */
 
 /**
  * The table (TABLE-2's door). While a session is being played it is the only
@@ -1059,7 +832,15 @@ export default function ThisWeek() {
 
           {!live && (
             <SectionBoundary name="Are you in?">
-              <AreYouIn session={session} roster={roster} me={user?.id} onSaved={refresh} />
+              <Section title={ARE_YOU_IN} className="qb-week__rsvp">
+                <AreYouIn
+                  session={session}
+                  roster={roster}
+                  me={user?.id}
+                  onSaved={refresh}
+                  saidClass="qb-week__said"
+                />
+              </Section>
             </SectionBoundary>
           )}
 
