@@ -61,19 +61,12 @@ const LEAD = "Anyone with a working link can join. You decide whether they wait 
 /** How long "Copied" stays before the button says Copy again. */
 const COPIED_FOR = 2000;
 
-/**
- * The expiries the server will take.
- *
- * The drawing offers a fourth, "Never". `InviteCreate.expires_in_days` is
- * `int = Field(default=7, ge=1, le=30)` — not optional and capped at a month —
- * so a link that never expires cannot be made, and offering it would be a
- * control that 422s. Following the server; see the PR for the one-line schema
- * change it would take.
- */
+/** The expiries the server will take (D92). "" means never. */
 const EXPIRIES = [
   { value: "1", label: "1 day" },
   { value: "7", label: "7 days" },
   { value: "30", label: "30 days" },
+  { value: "", label: "Never" },
 ];
 const USES = [
   { value: "1", label: "Once" },
@@ -192,7 +185,7 @@ function NewLink({ onCreate, busy, failed, onRetry }) {
       onSubmit={() =>
         onCreate({
           label: label.trim() || null,
-          expires_in_days: Number(days),
+          expires_in_days: days === "" ? null : Number(days),
           max_uses: uses === "" ? null : Number(uses),
         })
       }

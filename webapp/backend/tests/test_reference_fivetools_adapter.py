@@ -7,6 +7,7 @@ book or from 5etools' own data. See CLAUDE.md, "What NOT to do".
 """
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -340,3 +341,21 @@ def test_malformed_files_raise_adapter_error(adapter, tmp_path, content, fragmen
 def test_a_missing_file_raises_adapter_error(adapter, tmp_path):
     with pytest.raises(AdapterError):
         adapter.read(tmp_path / "nope.json", system_hint=None)
+
+
+def test_an_unreadable_file_names_no_library_and_logs_the_cause(
+    adapter, tmp_path, caplog
+):
+    """#781 — `OSError`'s own text (a path, an errno) never reaches the
+    message; the exception is logged for whoever has to debug it."""
+    path = tmp_path / "nope.json"
+    with caplog.at_level(logging.WARNING, logger="app.reference.adapters.fivetools"):
+        with pytest.raises(AdapterError) as caught:
+            adapter.read(path, system_hint=None)
+
+    message = str(caught.value)
+    assert "OSError" not in message
+    assert "FileNotFoundError" not in message
+    assert "Errno" not in message
+    assert path.name in message
+    assert any(path.name in r.getMessage() for r in caplog.records)

@@ -179,6 +179,24 @@ async def test_list_sessions_counts_a_votes_times(
     assert by_id[str(confirmed_session.id)]["time_slot_count"] == 0
 
 
+async def test_list_sessions_carries_the_recap_line(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    confirmed_session: Session,
+    ready_audio_session: Session,
+):
+    """D91 — a played session's row carries the summary's first sentence.
+
+    Same cut as Home's card (home_service.first_sentence); null when there is
+    no summary yet.
+    """
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/sessions")
+    assert resp.status_code == 200
+    by_id = {row["id"]: row for row in resp.json()}
+    assert by_id[str(ready_audio_session.id)]["recap_line"] == "AI-generated summary."
+    assert by_id[str(confirmed_session.id)]["recap_line"] is None
+
+
 async def test_list_sessions_non_member_forbidden(
     player_client: AsyncClient, campaign: Campaign
 ):

@@ -75,14 +75,6 @@ const UPCOMING = new Set(["proposed", "confirmed", "in_progress"]);
 const tabOf = (s) =>
   UPCOMING.has(s.status) ? "upcoming" : s.status === "completed" ? "completed" : "cancelled";
 
-/** The first sentence of a recap, which is the whole of a played row's line. */
-export function firstSentence(text) {
-  if (!text) return null;
-  const trimmed = text.trim();
-  const stop = trimmed.search(/[.!?](\s|$)/);
-  return stop === -1 ? trimmed : trimmed.slice(0, stop + 1);
-}
-
 /** What a row is called. There is no session numbering (#760). */
 const titleOf = (s) => s.title || null;
 
@@ -123,7 +115,7 @@ function SessionRow({ session, now, isGm, campaignId, routed, busyId, onAct, ser
     </span>
   ) : played ? (
     <span className="slist__line">
-      {firstSentence(session.summary) ?? <span className="faint">No recap yet</span>}
+      {session.recap_line ?? <span className="faint">No recap yet</span>}
     </span>
   ) : null;
 
@@ -453,7 +445,7 @@ export default function Sessions() {
   const term = q.trim().toLowerCase();
   const filtered = term
     ? shown.filter((s) =>
-        [titleOf(s), s.description, s.summary]
+        [titleOf(s), s.recap_line]
           .filter(Boolean)
           .join(" ")
           .toLowerCase()

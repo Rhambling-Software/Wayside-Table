@@ -11,7 +11,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import Sessions, { firstSentence } from "./Sessions.jsx";
+import Sessions from "./Sessions.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as sessionsApi from "../api/sessions.js";
 import * as seriesApi from "../api/series.js";
@@ -63,11 +63,10 @@ const CAMPAIGN = {
 const s = (o) => ({
   id: "s-x",
   title: null,
-  description: null,
   scheduling_mode: "direct",
   status: "confirmed",
   confirmed_time: null,
-  summary: null,
+  recap_line: null,
   time_slot_count: 0,
   ...o,
 });
@@ -102,12 +101,11 @@ const PLAYED = s({
   title: "The Drowned Halls",
   status: "completed",
   confirmed_time: "2026-09-15T01:00:00Z",
-  summary: "Flooded passage, an abandoned camp, and a ledger with a wren on it. Then the water rose.",
+  recap_line: "Flooded passage, an abandoned camp, and a ledger with a wren on it.",
 });
 const CANCELLED = s({
   id: "s-9",
   title: "A Civil Matter",
-  description: "The assayer is still waiting.",
   status: "cancelled",
 });
 
@@ -236,7 +234,7 @@ describe("Sessions · a row per status", () => {
     expect(campaignsApi.fetchCampaign).toHaveBeenCalledWith("campaign-1");
   });
 
-  it("gives a played row its recap's first line, and says when there is none", async () => {
+  it("gives a played row its recap line, and says when there is none (D91)", async () => {
     const user = userEvent.setup();
     setup({ items: [PLAYED, s({ id: "s-12", title: "Kettlebridge", status: "completed" })] });
 
@@ -246,7 +244,6 @@ describe("Sessions · a row per status", () => {
     expect(played).toHaveTextContent(
       "Flooded passage, an abandoned camp, and a ledger with a wren on it.",
     );
-    expect(played).not.toHaveTextContent("Then the water rose");
     expect(await rowFor("Kettlebridge")).toHaveTextContent("No recap yet");
   });
 
@@ -480,6 +477,17 @@ describe("Sessions · the filter", () => {
     await screen.findByRole("tab", { name: /Upcoming/ });
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
+
+  it("also matches a played row's recap line, not only its title (D91)", async () => {
+    const user = userEvent.setup();
+    setup({ items: [PLAYED, s({ id: "s-12", title: "Kettlebridge", status: "completed" })] });
+
+    await user.click(await screen.findByRole("tab", { name: /Completed/ }));
+    await user.type(screen.getByRole("searchbox"), "abandoned camp");
+
+    expect(screen.getByText("The Drowned Halls")).toBeInTheDocument();
+    expect(screen.queryByText("Kettlebridge")).not.toBeInTheDocument();
+  });
 });
 
 /* ── Empty, and the ways of saying so (CA-143) ────────────────────────────── */
@@ -696,14 +704,5 @@ describe("Sessions · a recurring series", () => {
 
     await screen.findByText("The Coast Road");
     expect(screen.queryByText("Series made")).not.toBeInTheDocument();
-  });
-});
-
-describe("firstSentence", () => {
-  it("stops at the first full stop, and copes with none", () => {
-    expect(firstSentence("One. Two.")).toBe("One.");
-    expect(firstSentence("No stop at all")).toBe("No stop at all");
-    expect(firstSentence("")).toBeNull();
-    expect(firstSentence(null)).toBeNull();
   });
 });

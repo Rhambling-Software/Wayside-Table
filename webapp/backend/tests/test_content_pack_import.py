@@ -12,6 +12,7 @@ missing.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 
 import pytest
@@ -280,6 +281,43 @@ async def test_a_qbpack_without_records_says_which_member_is_missing(
     )
     assert resp.status_code == 400
     assert "records.jsonl" in resp.json()["detail"]
+
+
+async def test_a_file_that_will_not_open_passes_through_the_adapters_own_message(
+    admin_client: AsyncClient, game_systems, caplog
+):
+    """#781, `read_pack` — the adapter's own message (written for the
+    importer) still reaches `detail` unchanged; the exception is logged too,
+    so the exact cause is on record even though the message isn't raw."""
+    with caplog.at_level(logging.WARNING, logger="app.reference.import_service"):
+        resp = await admin_client.post(
+            "/api/admin/content-packs",
+            files=upload_files(b"PK\x03\x04 not really a zip", "broken.qbpack"),
+            data={"system_key": "dnd5e", **AFFIRMED},
+        )
+
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert "not a zip" in detail
+    assert any("broken.qbpack" in record.getMessage() for record in caplog.records)
+
+
+async def test_a_bad_record_partway_through_passes_through_the_adapters_own_message(
+    admin_client: AsyncClient, game_systems, caplog
+):
+    """#781, `import_from_path` — same as `read_pack`: the record-level
+    reader's own message passes through, and the exception is logged."""
+    with caplog.at_level(logging.WARNING, logger="app.reference.import_service"):
+        resp = await admin_client.post(
+            "/api/admin/content-packs",
+            files=upload_files(b'[{"level": 3}]', "nameless.json"),
+            data={"system_key": "dnd5e", "format": "questboard", **AFFIRMED},
+        )
+
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert "has no name" in detail
+    assert any("nameless.json" in record.getMessage() for record in caplog.records)
 
 
 # ── Sanitisation ──────────────────────────────────────────────────────────────

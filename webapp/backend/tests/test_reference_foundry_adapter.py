@@ -14,6 +14,7 @@ tests exist to catch.
 """
 
 import json
+import logging
 import zipfile
 from pathlib import Path
 
@@ -850,3 +851,67 @@ def test_an_oversized_zip_entry_is_refused_before_it_is_decompressed(
     with pytest.raises(AdapterError) as caught:
         read_all(archive_path)
     assert "limit for a single document file" in str(caught.value)
+
+
+# ── #781: no library text in the message, the cause is logged ───────────────
+
+
+def test_a_zip_that_will_not_open_names_no_library_and_logs_the_cause(
+    tmp_path, monkeypatch, caplog
+):
+    """`zipfile.ZipFile()` failing after `is_zipfile()` said yes is rare in
+    practice (truncation between the two checks, a damaged central
+    directory) but the message still must not be `zipfile`'s own."""
+    archive_path = zip_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.zip")
+
+    def _raise(*_args, **_kwargs):
+        raise zipfile.BadZipFile("Bad magic number for central directory")
+
+    monkeypatch.setattr(foundry.zipfile, "ZipFile", _raise)
+    with caplog.at_level(logging.WARNING, logger="app.reference.adapters.foundry"):
+        with pytest.raises(AdapterError) as caught:
+            list(foundry._iter_zip_documents(archive_path))
+
+    message = str(caught.value)
+    assert "BadZipFile" not in message
+    assert "magic number" not in message
+    assert archive_path.name in message
+    assert any(archive_path.name in r.getMessage() for r in caplog.records)
+
+
+def test_an_entry_that_will_not_read_names_no_library_and_logs_the_cause(
+    tmp_path, monkeypatch, caplog
+):
+    """A CRC failure or a truncated read on one entry inside an otherwise
+    openable zip — `zipfile`/`OSError`/`EOFError`'s own text must not reach
+    the importer either."""
+    archive_path = zip_of(PF2E_PACK, tmp_path / "pf2e-invented-pack.zip")
+
+    real_zipfile = zipfile.ZipFile
+
+    class _BadEntry:
+        def __init__(self, real):
+            self._real = real
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return False
+
+        def read(self, *_args, **_kwargs):
+            raise zipfile.BadZipFile("Bad CRC-32 for file 'packs/invented/x.json'")
+
+    class _Archive(real_zipfile):
+        def open(self, *args, **kwargs):
+            return _BadEntry(self)
+
+    monkeypatch.setattr(foundry.zipfile, "ZipFile", _Archive)
+    with caplog.at_level(logging.WARNING, logger="app.reference.adapters.foundry"):
+        with pytest.raises(AdapterError) as caught:
+            list(foundry._iter_zip_documents(archive_path))
+
+    message = str(caught.value)
+    assert "BadZipFile" not in message
+    assert "CRC" not in message
+    assert any("could not be read" in r.getMessage() for r in caplog.records)

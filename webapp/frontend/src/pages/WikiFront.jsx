@@ -482,6 +482,10 @@ export default function WikiFront() {
                 {storyline.body.split("\n\n").map((para, i) => {
                   const trimmed = para.trim();
                   if (!trimmed) return null;
+                  // A markdown thematic break (`---`, `***`, a run of em
+                  // dashes) is not prose and not a heading — drop it rather
+                  // than print a literal line of dashes (#773).
+                  if (/^[-–—*_\s]{3,}$/.test(trimmed)) return null;
                   const isChapter = /^Chapter\s+\d+\s+[—–-]/i.test(trimmed);
                   return isChapter ? (
                     <h2 key={i} className="text-lg font-semibold text-gray-900 dark:text-gray-100 mt-8 mb-3 first:mt-0">

@@ -175,6 +175,16 @@ describe("Invites · the links (CA-219, CA-220, CA-221)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByText(`${window.location.origin}/join/7qK2vR`)).toBeInTheDocument();
   });
+
+  it("says a never-expiring link never expires (D92)", async () => {
+    api.listCampaignInvites.mockResolvedValue([
+      { ...LIVE, id: "i5", code: "nvR9zQ", label: "No end date", expires_at: null },
+    ]);
+    renderPage();
+
+    const row = (await screen.findByText("No end date")).closest("li");
+    expect(within(row).getByText("never expires")).toBeInTheDocument();
+  });
 });
 
 describe("Invites · two tiers (D12)", () => {
@@ -291,6 +301,31 @@ describe("Invites · making one (CA-223)", () => {
       expect(api.createCampaignInvite).toHaveBeenCalledWith(CAMPAIGN, {
         label: null,
         expires_in_days: 7,
+        max_uses: 5,
+      }),
+    );
+  });
+
+  it("offers Never, and sends no expiry when it is chosen (D92)", async () => {
+    const user = userEvent.setup();
+    api.createCampaignInvite.mockResolvedValue({
+      id: "i10",
+      code: "nevercode",
+      label: null,
+      expires_at: null,
+      max_uses: 5,
+      use_count: 0,
+      is_live: true,
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole("radio", { name: "Never" }));
+    await user.click(screen.getByRole("button", { name: "Make the link" }));
+
+    await waitFor(() =>
+      expect(api.createCampaignInvite).toHaveBeenCalledWith(CAMPAIGN, {
+        label: null,
+        expires_in_days: null,
         max_uses: 5,
       }),
     );

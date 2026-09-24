@@ -10,6 +10,7 @@ user typed.
 
 from __future__ import annotations
 
+import logging
 import socket
 
 import httpx
@@ -236,6 +237,30 @@ async def test_a_good_url_returns_the_body_and_a_filename(public_dns):
         )
     assert data == payload
     assert filename == "emberhollow.json"
+
+
+async def test_a_connection_failure_says_nothing_the_library_said(public_dns, caplog):
+    """#781 — a raw httpx exception must not reach the importer as `detail`.
+
+    The message is plain words about the request, not `str(httpx.ConnectError)`;
+    the real exception is logged server-side instead.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Connection reset by peer", request=request)
+
+    async with _client(handler) as client:
+        with caplog.at_level(logging.WARNING, logger="app.reference.import_service"):
+            with pytest.raises(PackFetchError) as caught:
+                await fetch_pack("https://example.invalid/pack.json", client=client)
+
+    detail = str(caught.value)
+    assert "ConnectError" not in detail
+    assert "Connection reset by peer" not in detail
+    assert "Could not fetch that URL" in detail
+    assert any(
+        "Connection reset by peer" in record.getMessage() for record in caplog.records
+    )
 
 
 # ── The endpoint that uses it ─────────────────────────────────────────────────

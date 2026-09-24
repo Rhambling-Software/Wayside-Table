@@ -259,7 +259,15 @@ async def fetch_pack(
                         chunks.append(chunk)
                     return b"".join(chunks), _filename_from_url(current)
             except httpx.HTTPError as exc:
-                raise PackFetchError(f"Could not fetch that URL: {exc}") from exc
+                # #781: httpx's own message (a connection/timeout library
+                # detail) must not reach the importer — say what happened to
+                # the request, not which library or how it failed inside.
+                logger.warning("Content pack fetch failed for %s: %s", current, exc)
+                raise PackFetchError(
+                    "Could not fetch that URL — the server did not respond, or "
+                    "the connection was interrupted. Check the link works in a "
+                    "browser, or upload the file directly instead."
+                ) from exc
         raise PackFetchError(f"That URL redirected more than {MAX_REDIRECTS} times.")
     finally:
         if owns_client:
@@ -336,6 +344,16 @@ def read_pack(
     try:
         meta, records = adapter.read(path, system_hint=system_hint)
     except AdapterError as exc:
+        # AdapterError's own message is written for the importer (see its
+        # docstring) and is passed through as-is — "Record 1 has no name." is
+        # exactly what a GM needs to fix their file. Logged too, so the exact
+        # exception is on record for whoever has to debug the pack (#781).
+        logger.warning(
+            "Content pack %r could not be opened as %s: %s",
+            filename,
+            adapter.format_id,
+            exc,
+        )
         raise PackImportError(str(exc)) from exc
     return adapter, meta, records
 
@@ -722,6 +740,13 @@ async def import_from_path(
     except AdapterError as exc:
         # Raised lazily, from inside the record iterator, once reading has
         # already started — a malformed line halfway down records.jsonl.
+        # As at read_pack: the adapter's own message is written for the
+        # importer and passes through; logged for the exact exception (#781).
+        logger.warning(
+            "Content pack %r failed partway through its records: %s",
+            filename,
+            exc,
+        )
         raise PackImportError(str(exc)) from exc
 
     written = await persist(

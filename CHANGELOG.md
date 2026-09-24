@@ -740,6 +740,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now counts over twelve months as well as thirty days (D89), which the shared
   page has said since #728. A milestone's mark is also now checked against the
   eight the timeline can draw, on write.
+- **[webapp] An invite link can be set never to expire** (D92, #729): alongside
+  1, 7 and 30 days — still the default — "Never" leaves the link live until it
+  is revoked or runs out of uses. `InviteCreate.expires_in_days` takes `null`
+  for it, and every existing check of `expires_at` already treated `None` as
+  live forever.
 
 **Changed**
 
@@ -842,6 +847,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A played session's row shows its recap, instead of always saying
+  "No recap yet"** (D91, #729): the sessions list computed its first-sentence
+  cut from `session.summary`, a field the list endpoint has never sent, so
+  every played row fell back to the empty state regardless of whether the
+  session had a summary. `GET /api/campaigns/{id}/sessions` now returns
+  `recap_line` — the same cut Home's card already shows, via the one function
+  both read — and the list's filter matches it alongside the title.
+- **[frontend] The story's chapters no longer print a literal `---` between
+  them** (#773): a markdown thematic break an LLM sometimes drops between
+  sections was rendered as its own paragraph of dashes, on both the storyline
+  page and the wiki front page. A paragraph that is only rule characters is
+  dropped now, on both.
+- **[webapp] Content-pack import errors no longer show raw exception text**
+  (#781): a failed URL fetch built its 400 response from `str(exc)` —
+  `httpx`'s own wording, unreviewed for what it might say to an importer — and
+  five places across the orcbrew, Foundry and 5etools adapters did the same
+  from inside their own `AdapterError` message (a corrupt zip, an unreadable
+  file, EDN that will not parse). All six now say what went wrong with the
+  file in plain words instead, and log the real exception for debugging. A
+  reader-facing `AdapterError` message that was already written for the
+  importer — "Record 1 has no name.", "A .qbpack must contain records.jsonl…"
+  — is unchanged; those already said the right thing.
+- **[webapp] Archive, export & delete names the bin's actual grace period,
+  not a fixed thirty days** (#729): the page's "30 days" was a front-end
+  constant nothing kept in sync with `settings_service.get_trash_retention_days`,
+  which an administrator can change (floored at 7). `GET /api/campaigns/{id}`
+  now carries `trash_retention_days`, and the page reads it.
 - **[frontend] More dark-only colours: alert banners, bare status words, and
   VotingGrid's grey** (#794, WCAG 1.4.3). Follows #793's sweep. About twenty full-width
   error/success/warning banners in Admin, the campaign page and the wiki front had no
