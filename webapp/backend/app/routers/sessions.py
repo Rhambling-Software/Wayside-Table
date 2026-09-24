@@ -35,6 +35,7 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.session_attendance import RsvpStatus
+from app.models.session_note import NOTE_GM, NOTE_MINE, NOTE_TABLE, SessionNote
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session_beat import (
@@ -641,18 +642,57 @@ async def select_canonical_name(
     return await session_service.build_session_response(refreshed, is_gm=True)
 
 
-# ── Per-user session notes ─────────────────────────────────────────────────────
+# ── The old page's notes (before D97) ─────────────────────────────────────────
+#
+# The old session page speaks "private" and "public". Until lane 4's pages
+# replace it, these two map them onto D97's audiences (``routers/
+# session_notes.py`` is the new API):
+#
+#   a player's private → their "just me and the GM" note (``mine``)
+#   a GM's private     → the GMs' note (``gm``) — a GM has no ``mine``
+#   a GM's public      → the table note (``table``)
+#   a player's public  → downgraded to private, as it always was
+
+
+def _legacy_audience(visibility: str, *, gm: bool) -> str:
+    if visibility == "public" and gm:
+        return NOTE_TABLE
+    return NOTE_GM if gm else NOTE_MINE
+
+
+def _legacy_response(note: SessionNote) -> SessionNoteResponse:
+    return SessionNoteResponse(
+        id=note.id,
+        session_id=note.session_id,
+        user_id=note.user_id,
+        content=note.content,
+        visibility="public" if note.visibility == NOTE_TABLE else "private",
+        created_at=note.created_at,
+        updated_at=note.updated_at,
+    )
 
 
 @router.get("/sessions/{session_id}/my-notes", response_model=list[SessionNoteResponse])
 async def get_my_notes(
     session_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    _: Session = Depends(get_session_for_member),
+    session: Session = Depends(get_session_for_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[SessionNoteResponse]:
-    """Return all of the current user's notes for this session (private + public)."""
-    return await session_note_service.get_notes(db, session_id, current_user.id)
+    """The reader's notes as the old page knows them: private, and for a GM
+    public. See the mapping above."""
+    gm = await session_note_service.is_gm(db, session.campaign_id, current_user.id)
+    audiences = [_legacy_audience("private", gm=gm)]
+    if gm:
+        audiences.append(NOTE_TABLE)
+    notes = []
+    for audience in audiences:
+        note = await session_note_service.get_note(
+            db, session.id, audience, current_user.id
+        )
+        if note is not None:
+            notes.append(_legacy_response(note))
+    return notes
 
 
 @router.put("/sessions/{session_id}/my-note", response_model=SessionNoteResponse)
@@ -663,45 +703,41 @@ async def upsert_my_note(
     session: Session = Depends(get_session_for_member),
     db: AsyncSession = Depends(get_db),
 ) -> SessionNoteResponse:
-    """Create or update the current user's note for this session.
+    """Replace one of the reader's notes, as the old page names them.
 
-    Players can only save private notes.  GMs may also set visibility=public
-    to share notes with all campaign members in the aggregated journal view.
+    A player's ``public`` is saved as private, as it always was. A save of
+    the table's or the GMs' note is kept as a version, with who (D97).
     """
-    from app.models.campaign import CampaignMember, MemberRole
-    from app.models.session_note import NoteVisibility
-    from sqlalchemy import select
-
-    # Only GMs are allowed to create public notes
-    visibility = data.visibility
-    if visibility == NoteVisibility.public:
-        member = await db.scalar(
-            select(CampaignMember).where(
-                CampaignMember.campaign_id == session.campaign_id,
-                CampaignMember.user_id == current_user.id,
-                CampaignMember.role == MemberRole.gm,
-            )
-        )
-        if not member:
-            visibility = NoteVisibility.private
+    gm = await session_note_service.is_gm(db, session.campaign_id, current_user.id)
+    audience = _legacy_audience(data.visibility, gm=gm)
 
     # #403 — this is a full replacement, and the Discord `/note` command
     # appends to the same row. Without the check, a page loaded before the
     # session and saved after it erases everything typed from a phone in
     # between. `expected_updated_at` is absent on a first write (there is no
-    # row yet) and on clients that never sent one.
+    # row yet) and on clients that never sent one — the old contract, kept.
     existing = await session_note_service.get_note(
-        db, session_id, current_user.id, visibility
+        db, session.id, audience, current_user.id
     )
     require_unmodified_since(
         existing.updated_at if existing else None,
         data.expected_updated_at,
         what="note",
     )
-
-    return await session_note_service.upsert_note(
-        db, session_id, current_user.id, data.content, visibility
-    )
+    try:
+        note = await session_note_service.save(
+            db, session, audience, data.content, actor_id=current_user.id
+        )
+    except session_note_service.NoteConflict as exc:
+        # Two first saves of one shared note at once: the other one won.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This note was changed somewhere else since you opened it. "
+                "Reload to see the current version before saving."
+            ),
+        ) from exc
+    return _legacy_response(note)
 
 
 # ── One star, one wish (#727, IS-213) ──────────────────────────────────────────

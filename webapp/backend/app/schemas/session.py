@@ -5,7 +5,11 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.session import SchedulingMode, SessionStatus
-from app.models.session_note import NoteVisibility
+
+#: The old page's two note kinds (before D97). ``/my-notes`` and ``/my-note``
+#: still speak them: ``private`` is a player's "just me and the GM" note or a
+#: GM's "GMs only" one, ``public`` is the table note.
+LegacyNoteVisibility = Literal["private", "public"]
 
 
 # ── Timeslot ──────────────────────────────────────────────────────────────────
@@ -67,7 +71,7 @@ class SessionUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     session_notes: str | None = Field(
         default=None, max_length=50000
-    )  # GM adds post-session notes
+    )  # the table note (D97): saved as the notes panel saves it, versioned
     end_time: datetime | None = None
     # For editing proposed times on a non-confirmed session (vote mode)
     proposed_times: list[datetime] | None = None
@@ -412,12 +416,15 @@ class CanonicalNameSelectRequest(BaseModel):
     options: list[NameOption] = Field(default_factory=list)
 
 
-# ── Session notes ──────────────────────────────────────────────────────────────
+# ── Session notes, as the old page speaks them ─────────────────────────────────
+#
+# Kept until lane 4's pages replace the old session page. The notes themselves
+# are D97's three audiences now (``app.schemas.session_note``).
 
 
 class SessionNoteUpsert(BaseModel):
     content: str = Field(max_length=50000)
-    visibility: NoteVisibility = NoteVisibility.private
+    visibility: LegacyNoteVisibility = "private"
     # The updated_at the client last saw (#403). Optional: the bot appends
     # server-side and needs no token, and older clients keep working. Sent by
     # any client that replaces the whole note, which is what could clobber a
@@ -430,11 +437,9 @@ class SessionNoteResponse(BaseModel):
     session_id: uuid.UUID
     user_id: uuid.UUID
     content: str
-    visibility: NoteVisibility
+    visibility: LegacyNoteVisibility
     created_at: datetime
     updated_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 # ── Attendance ──────────────────────────────────────────────────────────────────
@@ -513,7 +518,7 @@ class CampaignNoteEntry(BaseModel):
     session_id: uuid.UUID
     session_title: str | None
     confirmed_time: datetime | None
-    my_notes: list[str]  # all of the user's own notes (private + public)
+    my_notes: list[str]  # the reader's own "just me and the GM" note (D97)
     # Every GM's public note, not one (#411). This was a single field, and the
     # query behind it used scalar_one_or_none() against a per-GM row set — so
     # any campaign with co-GMs 500'd the whole journal for every member.

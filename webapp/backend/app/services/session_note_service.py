@@ -1,88 +1,323 @@
-"""Session note business logic (per-user notes per session + campaign journal)."""
+"""A session's notes: one model, three audiences (D30, D97, D106).
+
+See :mod:`app.models.session_note` for the model. This module is every write to
+it and the reads the endpoints share:
+
+* :func:`save` replaces a note's text — the page's editor, the old page's
+  editors, ``PATCH /sessions/{id} {session_notes}`` and the Sessions list's
+  "Move these notes". A shared note (``table``, ``gm``) records a version in
+  the same transaction, with who saved it.
+* :func:`append` adds a line — the bot's ``/note``.
+* :func:`put_back` shows an earlier version of a shared note again, through
+  #808's generic :mod:`app.services.text_versions`.
+
+Who may write which audience is decided here too (:func:`audience_error`), so
+the new endpoints, the old ones and the bot cannot drift apart. The rule (D97):
+a player writes ``mine`` or ``table``; a GM writes ``gm`` or ``table``; nothing
+is hidden from the GMs, who can read every ``mine`` too.
+
+The concurrency check differs from the old ``/my-note``'s: ``None`` there meant
+"no claim, write anyway" (#403, for older clients). The new endpoint has no
+older clients, and a shared note is exactly where two people write at once, so
+there ``None`` means "I saw no note" — see :func:`is_stale`.
+"""
+
+from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
-from app.models.session_note import NoteVisibility, SessionNote
+from app.models.session_note import (
+    NOTE_GM,
+    NOTE_MINE,
+    NOTE_TABLE,
+    SHARED_AUDIENCES,
+    SOURCE_EDIT,
+    SessionNote,
+    SessionNoteVersion,
+)
 from app.models.user import User
 from app.schemas.session import CampaignNoteEntry, GmPublicNote
+from app.services import text_versions
+
+#: The 422 for a GM writing ``mine`` (D97).
+GM_HAS_NO_MINE = "A GM's notes are for GMs only or the table."
+#: The 403 for a player reading or writing ``gm``.
+GM_ONLY = "Only the campaign's GMs can read or write the GMs' notes."
 
 
-async def upsert_note(
-    db: AsyncSession,
-    session_id: uuid.UUID,
-    user_id: uuid.UUID,
-    content: str,
-    visibility: NoteVisibility = NoteVisibility.private,
-) -> SessionNote:
-    """Create or update the note for this (session, user, visibility) triplet.
+class NoteConflict(Exception):
+    """Someone saved the note since the writer loaded it. Carries it."""
 
-    Each user may have at most one private note and one public note per
-    session.  Upserting with visibility='private' never touches their public
-    note, and vice-versa.
-    """
-    result = await db.execute(
-        select(SessionNote).where(
-            SessionNote.session_id == session_id,
-            SessionNote.user_id == user_id,
-            SessionNote.visibility == visibility,
+    def __init__(self, current: SessionNote | None):
+        super().__init__("The note changed since it was loaded.")
+        self.current = current
+
+
+# ── Who and what ─────────────────────────────────────────────────────────────
+
+
+async def is_gm(db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    return bool(
+        await db.scalar(
+            select(CampaignMember.user_id).where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id == user_id,
+                CampaignMember.role == MemberRole.gm,
+            )
         )
     )
-    note = result.scalar_one_or_none()
-    if note is None:
-        note = SessionNote(
-            session_id=session_id,
-            user_id=user_id,
-            content=content,
-            visibility=visibility,
-        )
-        db.add(note)
-    else:
-        note.content = content
-        note.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(note)
-    return note
+
+
+def audience_error(audience: str, *, gm: bool) -> tuple[int, str] | None:
+    """``(status, detail)`` when this reader may not use *audience*, else None."""
+    if audience == NOTE_GM and not gm:
+        return 403, GM_ONLY
+    if audience == NOTE_MINE and gm:
+        return 422, GM_HAS_NO_MINE
+    return None
 
 
 async def get_note(
-    db: AsyncSession,
-    session_id: uuid.UUID,
-    user_id: uuid.UUID,
-    visibility: NoteVisibility,
+    db: AsyncSession, session_id: uuid.UUID, audience: str, user_id: uuid.UUID
 ) -> SessionNote | None:
-    """Return the one note for this (session, user, visibility), or None.
-
-    Split out for the conditional-write check (#403), which needs the current
-    row's ``updated_at`` before ``upsert_note`` overwrites it.
-    """
-    return await db.scalar(
-        select(SessionNote).where(
-            SessionNote.session_id == session_id,
-            SessionNote.user_id == user_id,
-            SessionNote.visibility == visibility,
-        )
+    """The one note *audience* names: *user_id*'s own for ``mine``, else the
+    session's."""
+    query = select(SessionNote).where(
+        SessionNote.session_id == session_id, SessionNote.visibility == audience
     )
+    if audience == NOTE_MINE:
+        query = query.where(SessionNote.user_id == user_id)
+    return await db.scalar(query)
 
 
-async def get_notes(
+def is_stale(note: SessionNote | None, expected: datetime | None) -> bool:
+    """Whether a save based on *expected* would overwrite something unseen.
+
+    *expected* is the ``updated_at`` the writer loaded, or None for "there was
+    no note". Compared exactly, as #403 does: both sides are microsecond
+    timestamps that survive JSON intact.
+    """
+    if note is None:
+        return expected is not None
+    if expected is None:
+        return True
+    return _utc(note.updated_at) != _utc(expected)
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+# ── Writes ───────────────────────────────────────────────────────────────────
+
+
+async def _new_note(
     db: AsyncSession,
     session_id: uuid.UUID,
+    audience: str,
+    *,
     user_id: uuid.UUID,
-) -> list[SessionNote]:
-    """Return all notes (private and/or public) for this (session, user) pair."""
-    result = await db.execute(
-        select(SessionNote).where(
-            SessionNote.session_id == session_id,
-            SessionNote.user_id == user_id,
-        )
+    content: str,
+    now: datetime,
+) -> SessionNote:
+    """Insert a note, or raise :class:`NoteConflict` if another writer's
+    insert of the same shared note won the race."""
+    note = SessionNote(
+        session_id=session_id,
+        user_id=user_id,
+        visibility=audience,
+        content=content,
+        updated_by_id=user_id,
+        created_at=now,
+        updated_at=now,
     )
-    return list(result.scalars().all())
+    try:
+        async with db.begin_nested():
+            db.add(note)
+            await db.flush()
+    except IntegrityError:
+        raise NoteConflict(await get_note(db, session_id, audience, user_id))
+    return note
+
+
+def _record(
+    db: AsyncSession, note: SessionNote, *, source: str, actor_id: uuid.UUID | None
+) -> SessionNoteVersion | None:
+    if note.visibility not in SHARED_AUDIENCES:
+        return None  # ``mine`` keeps no history (D97)
+    return text_versions.record(
+        db,
+        SessionNoteVersion,
+        parent_id=note.id,
+        text=note.content,
+        source=source,
+        created_by_id=actor_id,
+    )
+
+
+async def save(
+    db: AsyncSession,
+    session: Session,
+    audience: str,
+    content: str,
+    *,
+    actor_id: uuid.UUID,
+    source: str = SOURCE_EDIT,
+    check: bool = False,
+    expected_updated_at: datetime | None = None,
+    commit: bool = True,
+) -> SessionNote:
+    """Replace a note's text, creating the note on the first save.
+
+    Empty *content* clears it: the row stays, so a shared note's history shows
+    the clear, as #808's summaries record a hand-cleared text. With *check*,
+    raises :class:`NoteConflict` when :func:`is_stale` says the writer missed a
+    save. The caller has already decided the writer may use *audience*.
+    """
+    note = await get_note(db, session.id, audience, actor_id)
+    if check and is_stale(note, expected_updated_at):
+        raise NoteConflict(note)
+    now = datetime.now(timezone.utc)
+    if note is None:
+        note = await _new_note(
+            db, session.id, audience, user_id=actor_id, content=content, now=now
+        )
+    else:
+        note.content = content
+        note.updated_at = now
+        note.updated_by_id = actor_id
+    _record(db, note, source=source, actor_id=actor_id)
+    if audience == NOTE_TABLE:
+        # The session's read-only view of this note (Session.session_notes),
+        # which an object already in this session would otherwise keep stale.
+        set_committed_value(session, "session_notes", content)
+    if commit:
+        await db.commit()
+    return note
+
+
+async def append(
+    db: AsyncSession,
+    session: Session,
+    audience: str,
+    line: str,
+    *,
+    actor_id: uuid.UUID,
+) -> SessionNote:
+    """Add *line* to the end of a note, on its own line (the bot's ``/note``).
+
+    Needs no concurrency token: nothing already written is replaced.
+    """
+    note = await get_note(db, session.id, audience, actor_id)
+    if note is None:
+        return await save(db, session, audience, line, actor_id=actor_id)
+    content = f"{note.content}\n{line}" if note.content else line
+    return await save(db, session, audience, content, actor_id=actor_id)
+
+
+async def put_back(
+    db: AsyncSession,
+    note: SessionNote,
+    version_id: uuid.UUID,
+    *,
+    actor_id: uuid.UUID,
+) -> text_versions.PutBack | None:
+    """Show an earlier version of a shared note again.
+
+    None when the version is not this note's. A version that already reads as
+    the note does writes nothing (#808's rule). Otherwise the note takes its
+    text, a ``put_back`` version records who, and the note is committed.
+    """
+    result = await text_versions.put_back(
+        db,
+        SessionNoteVersion,
+        parent_id=note.id,
+        version_id=version_id,
+        current_text=note.content,
+        created_by_id=actor_id,
+    )
+    if result is None or result.written is None:
+        return result
+    note.content = result.version.text
+    note.updated_at = datetime.now(timezone.utc)
+    note.updated_by_id = actor_id
+    await db.commit()
+    return result
+
+
+async def list_versions(
+    db: AsyncSession, note: SessionNote | None
+) -> list[SessionNoteVersion]:
+    if note is None:
+        return []
+    return await text_versions.list_versions(db, SessionNoteVersion, note.id)
+
+
+# ── Reads ────────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class NotesView:
+    """What ``GET /sessions/{id}/notes`` returns, before shaping."""
+
+    mine: SessionNote | None
+    table: SessionNote | None
+    gm: SessionNote | None
+    players: list[tuple[SessionNote, User]]
+    is_gm: bool
+
+
+async def view(db: AsyncSession, session: Session, user_id: uuid.UUID) -> NotesView:
+    """Every note *user_id* may read on *session* (D97, D106).
+
+    A player: their own ``mine`` and the table's. A GM, besides: the GMs'
+    note and every player's ``mine``. A GM's own ``mine`` is only ever one
+    they wrote as a player before being made a GM; it is shown to them as
+    theirs rather than hidden.
+    """
+    gm = await is_gm(db, session.campaign_id, user_id)
+    rows = list(
+        (
+            await db.scalars(
+                select(SessionNote).where(SessionNote.session_id == session.id)
+            )
+        ).all()
+    )
+    mine = next(
+        (n for n in rows if n.visibility == NOTE_MINE and n.user_id == user_id), None
+    )
+    table = next((n for n in rows if n.visibility == NOTE_TABLE), None)
+    gm_note = next((n for n in rows if n.visibility == NOTE_GM), None) if gm else None
+    players: list[tuple[SessionNote, User]] = []
+    if gm:
+        others = [
+            n
+            for n in rows
+            if n.visibility == NOTE_MINE and n.user_id != user_id and n.content.strip()
+        ]
+        if others:
+            users = {
+                u.id: u
+                for u in (
+                    await db.scalars(
+                        select(User).where(User.id.in_({n.user_id for n in others}))
+                    )
+                ).all()
+            }
+            players = sorted(
+                ((n, users[n.user_id]) for n in others if n.user_id in users),
+                key=lambda pair: pair[1].effective_display_name.casefold(),
+            )
+    return NotesView(mine=mine, table=table, gm=gm_note, players=players, is_gm=gm)
 
 
 async def get_campaign_notes(
@@ -90,94 +325,95 @@ async def get_campaign_notes(
     user_id: uuid.UUID,
     campaign_id: uuid.UUID,
 ) -> list[CampaignNoteEntry]:
-    """Return an aggregated journal for a user across all sessions in a campaign.
+    """The old campaign journal (D47 retired it), answered from the new model.
 
-    Each entry contains:
-      - All of the user's own notes for that session (private + public).
-      - Every *other* GM's public note for that session, attributed (#411).
-        Co-GM campaigns are supported everywhere else in the app, and this
-        query assumed exactly one GM.
-
-    Sessions are ordered by confirmed_time ascending (chronological journal).
-    Sessions with no notes at all are omitted.
+    Kept until the old campaign page stops asking. Per session: the reader's
+    own ``mine`` note as ``my_notes``, and the table note as the one entry of
+    ``gm_public_notes``, credited to whoever saved it last (or created it).
+    Sessions are in date order; a session with neither is left out, as before.
     """
-    # Fetch all sessions in the campaign that are not cancelled
-    sessions_result = await db.execute(
-        select(Session)
-        .where(
-            Session.campaign_id == campaign_id,
-            Session.status != SessionStatus.cancelled,
-        )
-        .order_by(Session.confirmed_time.asc().nullslast(), Session.created_at.asc())
+    sessions = list(
+        (
+            await db.scalars(
+                select(Session)
+                .where(
+                    Session.campaign_id == campaign_id,
+                    Session.status != SessionStatus.cancelled,
+                )
+                .order_by(
+                    Session.confirmed_time.asc().nullslast(), Session.created_at.asc()
+                )
+            )
+        ).all()
     )
-    sessions = list(sessions_result.scalars().all())
     if not sessions:
         return []
-
-    session_ids = [s.id for s in sessions]
-
-    # Every GM of this campaign, not "the" GM (#411). This used
-    # scalar_one_or_none() against a query returning one row per GM, so a
-    # campaign with co-GMs raised MultipleResultsFound and 500'd the journal
-    # for every member of that campaign — a read-path crash surfacing as
-    # "my notes are gone".
-    gm_result = await db.execute(
-        select(CampaignMember.user_id).where(
-            CampaignMember.campaign_id == campaign_id,
-            CampaignMember.role == MemberRole.gm,
-        )
-    )
-    gm_ids: set[uuid.UUID] = set(gm_result.scalars().all())
-
-    # Fetch ALL of the current user's notes for sessions in this campaign
-    my_notes_result = await db.execute(
-        select(SessionNote).where(
-            SessionNote.session_id.in_(session_ids),
-            SessionNote.user_id == user_id,
-        )
-    )
-    # Group by session_id — a user can now have up to 2 notes per session
-    my_notes_by_session: dict[uuid.UUID, list[SessionNote]] = {}
-    for n in my_notes_result.scalars().all():
-        my_notes_by_session.setdefault(n.session_id, []).append(n)
-
-    # Every GM's public notes for these sessions, excluding the reader's own —
-    # those already appear under `my_notes`, and repeating them would read as
-    # the journal duplicating itself.
-    gm_public_notes: dict[uuid.UUID, list[GmPublicNote]] = {}
-    other_gm_ids = gm_ids - {user_id}
-    if other_gm_ids:
-        gm_notes_result = await db.execute(
-            select(SessionNote, User)
-            .join(User, User.id == SessionNote.user_id)
-            .where(
-                SessionNote.session_id.in_(session_ids),
-                SessionNote.user_id.in_(other_gm_ids),
-                SessionNote.visibility == NoteVisibility.public,
+    notes = list(
+        (
+            await db.scalars(
+                select(SessionNote).where(
+                    SessionNote.session_id.in_([s.id for s in sessions]),
+                    (
+                        (SessionNote.visibility == NOTE_TABLE)
+                        | (
+                            (SessionNote.visibility == NOTE_MINE)
+                            & (SessionNote.user_id == user_id)
+                        )
+                    ),
+                )
             )
-            .order_by(SessionNote.created_at)
-        )
-        for note, author in gm_notes_result:
-            gm_public_notes.setdefault(note.session_id, []).append(
-                GmPublicNote(author=author.effective_display_name, content=note.content)
-            )
+        ).all()
+    )
+    names = await text_versions.people(
+        db, (n.updated_by_id or n.user_id for n in notes if n.visibility == NOTE_TABLE)
+    )
+    mine_by_session = {n.session_id: n for n in notes if n.visibility == NOTE_MINE}
+    table_by_session = {n.session_id: n for n in notes if n.visibility == NOTE_TABLE}
 
     entries: list[CampaignNoteEntry] = []
     for session in sessions:
-        my_notes = my_notes_by_session.get(session.id, [])
-        gm_notes = gm_public_notes.get(session.id, [])
-        if not my_notes and not gm_notes:
+        mine = mine_by_session.get(session.id)
+        table = table_by_session.get(session.id)
+        my_notes = [mine.content] if mine and mine.content.strip() else []
+        shared = []
+        if table and table.content.strip():
+            author = names.get(table.updated_by_id or table.user_id)
+            shared = [
+                GmPublicNote(
+                    author=author["name"] if author else "Someone",
+                    content=table.content,
+                )
+            ]
+        if not my_notes and not shared:
             continue
         entries.append(
             CampaignNoteEntry(
                 session_id=session.id,
                 session_title=session.title,
                 confirmed_time=session.confirmed_time,
-                my_notes=[
-                    n.content for n in sorted(my_notes, key=lambda n: n.created_at)
-                ],
-                gm_public_notes=gm_notes,
+                my_notes=my_notes,
+                gm_public_notes=shared,
             )
         )
-
     return entries
+
+
+# ── Combining texts (the upgrade's rule, for an import) ──────────────────────
+
+
+def combine(parts: list[tuple[str | None, str, bool]]) -> str:
+    """Join several notes into one, so nothing is lost and it is clear who
+    wrote what — the rule migration ``e9a0b1c2d3f4`` applied.
+
+    *parts* are ``(label, text, always_label)``. Blank texts are dropped. One
+    part left reads as itself unless it asked to be labelled; otherwise each
+    labelled part is headed by a line ``— {label}``.
+    """
+    kept = [(label, text, force) for label, text, force in parts if text.strip()]
+    if not kept:
+        return ""
+    if len(kept) == 1 and not (kept[0][2] and kept[0][0]):
+        return kept[0][1]
+    return "\n\n".join(
+        f"— {label}\n{text}" if label else text for label, text, _ in kept
+    )

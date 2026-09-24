@@ -1130,7 +1130,8 @@ function Models({ campaignId, ai, wasOff }) {
 
 function seed(campaign) {
   return {
-    journal: Boolean(campaign.journal_entry_enabled),
+    // No journal entry (D98): the automatic entry stopped, so its switch went.
+    // The campaign keeps the column; this form neither shows nor sends it.
     recapEmail: Boolean(campaign.recap_email_enabled),
     previously: Boolean(campaign.recap_in_reminder),
     loot: Boolean(campaign.players_can_add_loot),
@@ -1240,7 +1241,6 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
   const refusal = refusalOf(preview.current);
 
   const body = () => ({
-    journal_entry_enabled: form.journal,
     recap_email_enabled: form.recapEmail,
     recap_in_reminder: form.previously,
     players_can_add_loot: form.loot,
@@ -1350,12 +1350,6 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
                 between the *sections*, so without this the rows here sit flush
                 against one another. */}
             <div className="qb-set__rows">
-              <Toggle
-                label="Write a journal entry"
-                hint="From the transcript, once you have approved the summary. Needs the bot and a summariser."
-                checked={form.journal}
-                onChange={(journal) => set({ journal })}
-              />
               <Toggle
                 label="Email everyone a recap"
                 hint="Reaches only the people who have also asked for recap emails in their own settings."

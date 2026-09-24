@@ -118,7 +118,7 @@ async def test_recap_with_notes_and_an_unapproved_summary_shows_no_summary_text(
     assert embed.description is None
     fields = {f.name: f.value for f in embed.fields}
     assert fields["Summary"] == "Waiting for the GM's approval."
-    assert fields["GM Notes"] == "GM notes here."
+    assert fields["Table notes"] == "GM notes here."
 
 
 async def test_recap_of_an_approved_summary_shows_it(
@@ -184,6 +184,43 @@ async def test_note_saves_to_next_session(cog, bot, interaction, platform_link_r
     )
     msg = interaction.followup.send.call_args.args[0]
     assert "✅" in msg
+    # D97: a player's notes are "just me and the GM" — the reply says so.
+    assert "Saved to your notes for" in msg
+    assert "Your GM can read them." in msg
+    assert "private" not in msg.lower()
+
+
+def test_note_never_calls_the_note_private():
+    """Every GM of the campaign can read a player's notes (D97, D106), so the
+    command's description and the /help line must not promise privacy."""
+    import inspect
+    import re
+
+    from questboard_bot.cogs import sessions
+    from questboard_bot.cogs.help import COMMANDS
+
+    # The shim in conftest drops app_commands' arguments, so the description
+    # is read from the source.
+    source = inspect.getsource(sessions)
+    [description] = re.findall(
+        r'name="note",\s*description="([^"]+)"', source
+    )
+    assert "private" not in description.lower()
+    assert "Your GM can read them." in description
+    assert len(description) <= 100  # Discord's limit for a command description
+    assert "private" not in dict(COMMANDS)["/note <text>"].lower()
+
+
+async def test_recap_calls_the_session_notes_table_notes(
+    cog, bot, interaction, session_summary_response
+):
+    """The recap's notes are the table note, which anyone at the table writes."""
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.recap(interaction, str(session_summary_response.session_id))
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    names = [field.name for field in embed.fields]
+    assert "Table notes" in names
+    assert "GM Notes" not in names
 
 
 async def test_note_saves_to_explicit_session_id(cog, bot, interaction, platform_link_response):

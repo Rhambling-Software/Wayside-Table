@@ -128,15 +128,16 @@ async def test_marking_never_raises_on_an_unknown_task(
 # ── The fan-out writes "queued" ───────────────────────────────────────────────
 
 
-async def test_the_fanout_queues_all_four_on_a_first_transcription(
+async def test_the_fanout_queues_all_three_on_a_first_transcription(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
+    """Three, not four: the journal entry is not queued any more (D98)."""
     s = await _summarised_session(db, campaign, gm_user)
 
     await pst.record_fanout(db, s.id, first_time=True, failed=set())
 
     tasks = await _tasks(db, s.id)
-    assert set(tasks) == set(pst.TASK_KEYS)
+    assert set(tasks) == set(pst.TASK_KEYS) - {pst.JOURNAL_ENTRY}
     assert all(t["status"] == pst.QUEUED for t in tasks.values())
 
 
@@ -154,7 +155,7 @@ async def test_the_fanout_leaves_the_recap_email_alone_on_a_summary_edit(
     tasks = await _tasks(db, s.id)
     assert tasks[pst.RECAP_EMAIL]["status"] == pst.SUCCEEDED
     assert tasks[pst.CAMPAIGN_STORYLINE]["status"] == pst.QUEUED
-    assert tasks[pst.JOURNAL_ENTRY]["status"] == pst.QUEUED
+    assert pst.JOURNAL_ENTRY not in tasks
     assert tasks[pst.TITLE_SUGGESTIONS]["status"] == pst.QUEUED
 
 
@@ -170,7 +171,7 @@ async def test_a_refused_enqueue_is_recorded_as_failed_not_queued(
     tasks = await _tasks(db, s.id)
     assert tasks[pst.RECAP_EMAIL]["status"] == pst.FAILED
     assert "broker" in tasks[pst.RECAP_EMAIL]["error"]
-    assert tasks[pst.JOURNAL_ENTRY]["status"] == pst.QUEUED
+    assert tasks[pst.CAMPAIGN_STORYLINE]["status"] == pst.QUEUED
 
 
 async def test_the_fanout_key_map_covers_every_task_the_fanout_fires(db: AsyncSession):
@@ -197,7 +198,11 @@ async def test_the_fanout_key_map_covers_every_task_the_fanout_fires(db: AsyncSe
     assert fired_edit - tracked == {"clear_wiki_suggestions"}
     assert tracked - fired_edit == {"send_recap_email"}
 
-    assert set(pst.CELERY_TASK_KEYS.values()) == set(pst.TASK_KEYS)
+    # Every key but the journal entry's, which nothing queues since D98 and
+    # which stays a known key only so old sessions' records still read.
+    assert set(pst.CELERY_TASK_KEYS.values()) == set(pst.TASK_KEYS) - {
+        pst.JOURNAL_ENTRY
+    }
 
 
 # ── Per-task transitions ──────────────────────────────────────────────────────
@@ -242,78 +247,40 @@ async def test_the_storyline_rebuild_records_skipped_when_hand_edited(
     assert "hand" in tasks[pst.CAMPAIGN_STORYLINE]["error"]
 
 
-async def test_the_journal_entry_records_skipped_when_the_campaign_disables_it(
-    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session, llm_cfg
-):
-    from app.tasks.reminder_tasks import _generate_journal_entry_async
-
-    campaign.journal_entry_enabled = False
-    s = await _summarised_session(db, campaign, gm_user)
-
-    with patch("app.services.settings_service.get_llm_config", return_value=llm_cfg):
-        await _generate_journal_entry_async(str(s.id))
-
-    tasks = await _tasks(db, s.id)
-    assert tasks[pst.JOURNAL_ENTRY]["status"] == pst.SKIPPED
-    assert "turned off" in tasks[pst.JOURNAL_ENTRY]["error"]
+# ── The journal entry, retired (D98) ─────────────────────────────────────────
 
 
-async def test_the_journal_entry_records_skipped_when_no_llm_is_configured(
+async def test_a_queued_journal_entry_does_nothing_and_records_nothing(
     db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
 ):
-    """The decorator's SKIP policy still runs — the body writes the reason down
-    on the way past and re-raises the sentinel."""
-    from app.tasks.reminder_tasks import _generate_journal_entry_async
+    """A message already on the broker when the upgrade lands must not crash,
+    write a note, or claim a status: the task is a no-op."""
+    from app.models.session_note import SessionNote
+    from app.tasks.reminder_tasks import (
+        backfill_journal_entries,
+        generate_journal_entry,
+    )
 
     campaign.journal_entry_enabled = True
     s = await _summarised_session(db, campaign, gm_user)
 
-    with patch("app.services.settings_service.get_llm_config", return_value=None):
-        await _generate_journal_entry_async(str(s.id))
+    generate_journal_entry.run(str(s.id))
+    backfill_journal_entries.run()
 
-    tasks = await _tasks(db, s.id)
-    assert tasks[pst.JOURNAL_ENTRY]["status"] == pst.SKIPPED
-    assert "LLM" in tasks[pst.JOURNAL_ENTRY]["error"]
+    assert await _tasks(db, s.id) == {}
+    assert (
+        await db.scalar(select(SessionNote).where(SessionNote.session_id == s.id))
+    ) is None
 
 
-async def test_the_journal_entry_records_failed_when_the_ai_call_fails(
-    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session, llm_cfg
+async def test_an_old_journal_entry_status_is_still_read_as_it_was(
+    db: AsyncSession, campaign: Campaign, gm_user: User
 ):
-    from app.tasks.reminder_tasks import _generate_journal_entry_async
-
-    campaign.journal_entry_enabled = True
+    """Sessions summarised before D98 keep what they recorded."""
     s = await _summarised_session(db, campaign, gm_user)
+    await pst.mark(db, s.id, pst.JOURNAL_ENTRY, pst.SUCCEEDED)
 
-    with (
-        patch("app.services.settings_service.get_llm_config", return_value=llm_cfg),
-        patch(
-            "app.services.audio_service.generate_structured_text",
-            side_effect=RuntimeError("gateway timeout"),
-        ),
-    ):
-        await _generate_journal_entry_async(str(s.id))
-
-    tasks = await _tasks(db, s.id)
-    assert tasks[pst.JOURNAL_ENTRY]["status"] == pst.FAILED
-    assert "RuntimeError" in tasks[pst.JOURNAL_ENTRY]["error"]
-
-
-async def test_the_journal_entry_records_succeeded(
-    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session, llm_cfg
-):
-    from app.tasks.reminder_tasks import _generate_journal_entry_async
-
-    campaign.journal_entry_enabled = True
-    s = await _summarised_session(db, campaign, gm_user)
-
-    with (
-        patch("app.services.settings_service.get_llm_config", return_value=llm_cfg),
-        patch(
-            "app.services.audio_service.generate_structured_text",
-            return_value="They crossed the river at dusk.",
-        ),
-    ):
-        await _generate_journal_entry_async(str(s.id))
+    await pst.record_fanout(db, s.id, first_time=False, failed=set())
 
     tasks = await _tasks(db, s.id)
     assert tasks[pst.JOURNAL_ENTRY]["status"] == pst.SUCCEEDED
@@ -402,7 +369,8 @@ async def test_the_session_response_carries_the_task_statuses(
 
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body["post_session_tasks"]) == set(pst.TASK_KEYS)
+    # Three: the journal entry is not queued any more (D98).
+    assert set(body["post_session_tasks"]) == set(pst.TASK_KEYS) - {pst.JOURNAL_ENTRY}
     assert body["post_session_tasks"][pst.RECAP_EMAIL]["status"] == pst.FAILED
     assert body["post_session_tasks"][pst.CAMPAIGN_STORYLINE]["status"] == pst.QUEUED
 

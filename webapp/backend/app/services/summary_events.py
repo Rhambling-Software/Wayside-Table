@@ -58,9 +58,12 @@ def _safe_delay(task, task_name: str, *args) -> bool:
 # and nothing else, and ``post_session_tasks.record_fanout`` needs the same list
 # to know which statuses to write — deriving it from a second hand-maintained
 # copy is how the two drift and a task ends up permanently "queued".
+#
+# The journal entry is not in it any more (D98): the journal it fed is gone
+# (D47), and under D97 its note read as a table note the GM never wrote. The
+# task is still registered, as a no-op, for messages already queued.
 _ALWAYS = (
     "update_campaign_storyline",
-    "generate_journal_entry",
     "generate_session_title_suggestions",
 )
 _FIRST_TIME_ONLY = ("send_recap_email",)
@@ -86,9 +89,6 @@ def on_session_summary_available(
     Always enqueued (safe to re-fire on every edit):
       - update_campaign_storyline — rebuilds the campaign storyline chapter
         for this session from the latest summary text.
-      - generate_journal_entry — self-guards: no-ops unless
-        campaign.journal_entry_enabled (reminder_tasks.py:4113) and skips if
-        a public journal note already exists for this session.
       - generate_session_title_suggestions — idempotent: always replaces the
         stored suggestion set with the latest generation attempt, so
         regenerating on an edit is harmless.
@@ -109,7 +109,6 @@ def on_session_summary_available(
     """
     from app.tasks.reminder_tasks import (
         clear_wiki_suggestions,
-        generate_journal_entry,
         generate_session_title_suggestions,
         send_recap_email,
         update_campaign_storyline,
@@ -122,7 +121,6 @@ def on_session_summary_available(
             failed.add(name)
 
     _fire(update_campaign_storyline, "update_campaign_storyline", session_id)
-    _fire(generate_journal_entry, "generate_journal_entry", session_id)
     # session_id rides along so the task can record its own status against the
     # session whose summary triggered it (#380) — the campaign is what it
     # generates *for*, but the session is where a GM looks for "did this run?".

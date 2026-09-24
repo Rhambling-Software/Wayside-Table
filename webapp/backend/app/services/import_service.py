@@ -8,8 +8,10 @@ Design invariants:
   rolls back so no partial data is left behind.
 - Members are created as UnlinkedMember stubs; the GM assigns them to real user
   accounts from the campaign settings page after import.
-- Session note authorship is preserved by prepending "[Author Name]" to the
-  content, since stubs have no user_id yet.
+- Session notes become D97's table and GMs-only notes, the importer's (they
+  are the GM, and a GM has no "just me" note). A member's own note is put in
+  the GMs' note under a "— Name" line, since a stub has no account to own it
+  and nothing is hidden from the GMs (D106). See ``_plan_notes``.
 - Attendance records reference stubs via the export member key; user_id is set
   to the importing user as a placeholder (kept consistent with session notes).
 - Discord IDs, invite codes, and analytics tokens are deliberately NOT imported.
@@ -40,15 +42,25 @@ from app.models.milestone import Milestone
 from app.models.npc import NPC, NPCAppearance
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
-from app.models.session_note import NoteVisibility, SessionNote
+from app.models.session_note import (
+    NOTE_GM,
+    NOTE_TABLE,
+    SessionNote,
+    SessionNoteVersion,
+)
 from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.services.campaign_character_service import normalise_heard_as
 from app.services.image_service import ImageError, restore_exported_image
+from app.services.session_note_service import combine
 from app.services.session_numbering import allocate_session_number
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9", "10"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "11"}
+
+#: The label the upgrade gave the old ``sessions.session_notes`` text when it
+#: shared a note with others (migration ``e9a0b1c2d3f4``).
+SESSION_NOTES_LABEL = "Session notes"
 
 
 class ImportError(Exception):
@@ -119,6 +131,43 @@ def _plan_session_numbers(
 
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _plan_notes(s: dict, stub_by_key: dict) -> dict[str, str]:
+    """One exported session's notes as ``{audience: text}`` (D97, D106).
+
+    Both shapes, as the upgrade maps them:
+
+    * v11: ``table`` and ``gm`` are the session's two shared notes; a member's
+      ``mine`` joins the GMs' note under their name.
+    * v2–10: ``session_notes`` and every ``public`` note make the table note;
+      every ``private`` note joins the GMs' note under its author's name. The
+      upgrade kept a player's private note as theirs, but an import has no
+      account to give it to — and the GMs could read it after the upgrade
+      anyway (D106).
+
+    More than one text in a note are separated by ``— Name`` lines, so nothing
+    is lost and it is clear who wrote what.
+    """
+    table: list[tuple[str | None, str, bool]] = []
+    gm: list[tuple[str | None, str, bool]] = []
+    if isinstance(s.get("session_notes"), str):
+        table.append((SESSION_NOTES_LABEL, s["session_notes"], False))
+    for n in s.get("notes", []):
+        audience = str(n.get("visibility") or "private")
+        author = stub_by_key.get(str(n.get("author_member_key", "")))
+        name = author.display_name if author else None
+        content = str(n.get("content") or "")
+        if audience == NOTE_TABLE:
+            table.insert(0, (None, content, False))
+        elif audience == "public":
+            table.append((name, content, False))
+        elif audience == NOTE_GM:
+            gm.insert(0, (None, content, False))
+        else:  # mine, private, or anything unknown: somebody's own note
+            gm.append((name, content, True))
+    planned = {NOTE_TABLE: combine(table), NOTE_GM: combine(gm)}
+    return {audience: text for audience, text in planned.items() if text}
 
 
 def _first_present(obj: dict, *keys: str):
@@ -310,6 +359,8 @@ async def import_campaign(
             numbers[index] = await allocate_session_number(db, campaign.id)
 
     session_by_key: dict[str, Session] = {}
+    # A session's notes, as {audience: text}, written once the sessions exist.
+    imported_notes: dict[uuid.UUID, dict[str, str]] = {}
     for index, s in enumerate(sessions_data):
         key = str(_require(s, "key", "session"))
         status_str = s.get("status", "proposed")
@@ -337,7 +388,6 @@ async def import_campaign(
             status=sess_status,
             confirmed_time=_parse_dt(s.get("confirmed_time")),
             end_time=_parse_dt(s.get("end_time")),
-            session_notes=s.get("session_notes"),
             created_by=importing_user.id,
             recording_url=s.get("recording_url"),
             transcript=s.get("transcript"),
@@ -354,31 +404,7 @@ async def import_campaign(
             if legacy_ref is not None:
                 session_by_key[str(legacy_ref)] = session
 
-        # Notes — the unique constraint is (session_id, user_id, visibility), so we
-        # merge all notes of the same visibility into one, attributing each with
-        # "[Author Name]" so authorship survives until stubs are linked.
-        notes_by_vis: dict[NoteVisibility, list[str]] = {}
-        for n in s.get("notes", []):
-            vis_str = n.get("visibility", "private")
-            try:
-                vis = NoteVisibility(vis_str)
-            except ValueError:
-                vis = NoteVisibility.private
-            author_stub = stub_by_key.get(str(n.get("author_member_key", "")))
-            content = str(n.get("content") or "")
-            if author_stub:
-                content = f"[{author_stub.display_name}] {content}"
-            notes_by_vis.setdefault(vis, []).append(content)
-        for vis, parts in notes_by_vis.items():
-            db.add(
-                SessionNote(
-                    id=uuid.uuid4(),
-                    session_id=session.id,
-                    user_id=importing_user.id,
-                    content="\n\n".join(parts),
-                    visibility=vis,
-                )
-            )
+        imported_notes[session.id] = _plan_notes(s, stub_by_key)
 
         # Attendance — unique constraint (session_id, user_id) means we can only
         # store one record per session until stubs are linked to real users.
@@ -410,6 +436,39 @@ async def import_campaign(
         if session.summary is not None:
             summary_versions.record(
                 db, session, source=SOURCE_IMPORT, created_by_id=importing_user.id
+            )
+
+    # ── Notes (D97) ─────────────────────────────────────────────────────────
+    # The importer's, as the campaign is: the members are stubs, not accounts,
+    # so no note can be theirs. A shared note starts its history with the text
+    # it arrived with, as a ``legacy`` version.
+    from app.models.session_note import SHARED_AUDIENCES, SOURCE_LEGACY
+    from app.services import text_versions
+
+    written_notes: list[SessionNote] = []
+    for session_id, texts in imported_notes.items():
+        for audience, content in texts.items():
+            note = SessionNote(
+                id=uuid.uuid4(),
+                session_id=session_id,
+                user_id=importing_user.id,
+                updated_by_id=importing_user.id,
+                content=content,
+                visibility=audience,
+                updated_at=datetime.now(timezone.utc),
+            )
+            db.add(note)
+            written_notes.append(note)
+    await db.flush()
+    for note in written_notes:
+        if note.visibility in SHARED_AUDIENCES:
+            text_versions.record(
+                db,
+                SessionNoteVersion,
+                parent_id=note.id,
+                text=note.content,
+                source=SOURCE_LEGACY,
+                created_by_id=importing_user.id,
             )
 
     # ── Milestones ────────────────────────────────────────────────────────────

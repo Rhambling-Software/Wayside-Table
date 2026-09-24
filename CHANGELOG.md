@@ -834,6 +834,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] GMs can now read every session note, including notes that were private
+  before (D97, D106).** A session's notes are now one model with three audiences (lane 4,
+  D30). A player writes for **Just me and the GM** or **The table**; a GM writes for
+  **GMs only** or **The table**. Anyone at the table can edit the table note, and every
+  save of the table note and the GMs' note is kept, with who and when, and can be put
+  back. New endpoints: `GET /api/sessions/{id}/notes`, `PUT …/notes/{audience}` (a save
+  over someone else's newer note is a 409 that carries theirs), and
+  `GET …/notes/{audience}/versions` with `POST …/versions/{version_id}/put-back`. The
+  upgrade (migration `e9a0b1c2d3f4`) moves what exists: a player's private note becomes
+  their "Just me and the GM" note; the old **Session notes** and every GM's public note
+  (the automatic journal entries included) become the session's table note; every GM's
+  private note becomes the GMs' note. Where several texts meet in one note, each is headed
+  by a line naming who wrote it (`— Dana Whitlock`), so nothing is lost. The old session
+  page, the Sessions list's "Move these notes", the bot's `/note` and `/recap` and the
+  campaign export all work on the new notes; an export is now schema version 11, and an
+  import still takes older exports. A downgrade keeps every word but not who wrote it:
+  the table note goes back to the session's notes, and the GMs' note becomes the private
+  note of the GM who started it.
+- **[webapp] The automatic journal entry stops** (D98). It wrote a paragraph after each
+  approved session under the GM's name, for a journal D47 already retired; entries
+  already written are ordinary table notes now. The "Write a journal entry" switch is
+  gone from Settings → Recording, and from the old campaign page.
+- **[bot] `/note` says who can read it.** It said the note was private; since D97 a
+  player's notes are "Just me and the GM", so the reply is now "Saved to your notes for
+  *…*. Your GM can read them." and `/help` and the command's description say the same. A
+  GM's `/note` lines go to the GMs' note. `/recap` calls the session's notes "Table notes"
+  rather than "GM Notes", because anyone at the table can write them. Text only: the bot
+  API is unchanged, so there is no contract bump.
 - **[webapp] [bot] A session's summary goes to Discord when the GM approves it, not
   before** (D96, #730). **`BOT_CONTRACT_VERSION` is now 2 — upgrade the backend and the
   bot together**; a bot from before this refuses to start against this backend, and says

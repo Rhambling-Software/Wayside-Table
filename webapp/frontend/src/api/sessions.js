@@ -122,26 +122,31 @@ export const submitVote = (sessionId, slotId, availability) =>
 export const deleteVote = (sessionId, slotId) =>
   request(`/api/sessions/${sessionId}/timeslots/${slotId}/vote`, { method: "DELETE" });
 
-// ── Session notes (D97, D106) ──────────────────────────────────────────────────
+// ── Session notes (D30, D97) ───────────────────────────────────────────────────
 //
-// One model: a player writes for `mine` ("just me and the GM") or `table`; a
-// GM for `gm` ("GMs only") or `table`. The read is `{ mine, table, gm?,
-// players? }`, each note `{ content, updated_at, updated_by: { id, name } |
-// null }` — `gm` and `players` (every player's own note, read-only) only for a
-// GM. A save sends the version it loaded; a 409 carries the server's note as
-// `current`, on the error's `body`, so the page can offer to show it.
-
+// One notes model, three audiences: "mine" (just me and the GM), "table" and
+// "gm" (GMs only). `{mine, table}` for a player, plus `{gm, players}` for a GM;
+// each note is `{content, updated_at, updated_by}` or null.
 export const fetchSessionNotes = (sessionId) =>
   request(`/api/sessions/${sessionId}/notes`, { cache: false });
 
-export const saveSessionNote = (sessionId, audience, content, expectedUpdatedAt) =>
+// expectedUpdatedAt is required, and null means "there was no note": a save
+// over someone else's newer note is a 409 whose body carries theirs as
+// `current`. source "moved" marks the Sessions list's "Move these notes".
+export const saveSessionNote = (
+  sessionId,
+  audience,
+  content,
+  expectedUpdatedAt = null,
+  source = "edit",
+) =>
   request(`/api/sessions/${sessionId}/notes/${audience}`, {
     method: "PUT",
-    body: JSON.stringify({ content, expected_updated_at: expectedUpdatedAt ?? null }),
+    body: JSON.stringify({ content, expected_updated_at: expectedUpdatedAt, source }),
   });
 
-// The old page's notes, until lane 4's pages replace it.
-
+// The old session page's shapes ("private"/"public"), mapped onto the same
+// notes by the server until lane 4's pages replace it.
 export const fetchMyNotes = (sessionId) =>
   request(`/api/sessions/${sessionId}/my-notes`);
 

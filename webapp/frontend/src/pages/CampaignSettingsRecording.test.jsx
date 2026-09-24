@@ -158,7 +158,7 @@ function renderPage() {
 }
 
 /** The page is settled once its first control is on screen. */
-const settled = () => screen.findByLabelText("Write a journal entry");
+const settled = () => screen.findByLabelText("Email everyone a recap");
 
 // "The instance's" and "Keep for" are choices in **both** retention strips, so
 // every query for one says which strip it means. Each strip is one radio
@@ -267,7 +267,7 @@ describe("Recording · whose section it is", () => {
     renderPage();
 
     expect(await screen.findByText("Not for you")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Write a journal entry")).toBeNull();
+    expect(screen.queryByLabelText("Email everyone a recap")).toBeNull();
     expect(screen.queryByLabelText("Days to keep recordings")).toBeNull();
   });
 });
@@ -275,14 +275,12 @@ describe("Recording · whose section it is", () => {
 /* ── After a session ──────────────────────────────────────────────────────── */
 
 describe("Recording · after a session", () => {
-  it("is the four switches, who was there, the language and the quotes", async () => {
+  it("is the three switches, who was there, the language and the quotes", async () => {
     renderPage();
 
-    expect(await screen.findByLabelText("Write a journal entry")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    expect(screen.getByLabelText("Email everyone a recap")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Email everyone a recap")).toBeInTheDocument();
+    // The journal entry stopped (D98), so its switch is gone.
+    expect(screen.queryByLabelText("Write a journal entry")).toBeNull();
     expect(screen.getByLabelText("Open the next session with “previously on”")).toBeInTheDocument();
     expect(screen.getByLabelText("Players can add loot and XP")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Suggest it to me" })).toHaveAttribute(
@@ -313,13 +311,14 @@ describe("Recording · after a session", () => {
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     const [, body] = api.updateCampaign.mock.calls[0];
     expect(body).toMatchObject({
-      journal_entry_enabled: true,
       recap_email_enabled: false,
       attendance_autofill: "auto_apply",
       transcription_language: "en",
       highlights_max_quotes: 8,
     });
     expect(Object.keys(body)).not.toContain("discord_webhook_url");
+    // Not shown any more (D98), so not re-sent either: whatever it holds stays.
+    expect(Object.keys(body)).not.toContain("journal_entry_enabled");
     expect(Object.keys(body)).not.toContain("name");
     // Retention nobody touched is not re-sent (#778): see the next test.
     expect(Object.keys(body).filter((k) => k.includes("retention"))).toEqual([]);

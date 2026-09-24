@@ -33,11 +33,11 @@ vi.mock("../api/campaigns.js", () => ({
 }));
 vi.mock("../api/sessions.js", () => ({
   completeSession: vi.fn(),
-  fetchMyNotes: vi.fn(),
+  fetchSessionNotes: vi.fn(),
   fetchSessionsPage: vi.fn(),
+  saveSessionNote: vi.fn(),
   uncancelSession: vi.fn(),
   uncompleteSession: vi.fn(),
-  upsertMyNote: vi.fn(),
 }));
 /* The series is read here now (CAMP-4, `IS-368`): the card above the list is
    the GM's, the "every other Monday" on a row is everyone's. */
@@ -397,7 +397,7 @@ describe("Sessions · moving a cancelled session's notes", () => {
     const user = userEvent.setup();
     setup();
     let release;
-    sessionsApi.fetchMyNotes.mockImplementation(
+    sessionsApi.fetchSessionNotes.mockImplementation(
       () => new Promise((resolve) => { release = resolve; }),
     );
 
@@ -405,15 +405,20 @@ describe("Sessions · moving a cancelled session's notes", () => {
 
     expect(await screen.findByText("Loading note…")).toBeInTheDocument();
     expect(screen.getByText("The note is still being fetched.")).toBeInTheDocument();
-    release([]);
+    release({ mine: null, table: null });
+  });
+
+  /* The table note (D97) is what moves: the one note of a session everyone
+     at the table reads. */
+  const tableNote = (content, updated_at = "2026-09-20T19:00:00Z") => ({
+    mine: null,
+    table: { content, updated_at, updated_by: { id: "u-dana", name: "Dana Whitlock" } },
   });
 
   it("says it replaces, because it does — and only once there is a target", async () => {
     const user = userEvent.setup();
     setup();
-    sessionsApi.fetchMyNotes.mockResolvedValue([
-      { visibility: "public", content: "Nobody could make Monday." },
-    ]);
+    sessionsApi.fetchSessionNotes.mockResolvedValue(tableNote("Nobody could make Monday."));
 
     await openMerge(user);
 
@@ -423,37 +428,61 @@ describe("Sessions · moving a cancelled session's notes", () => {
 
     await user.selectOptions(screen.getByLabelText("Move it into"), "s-13");
     expect(
-      screen.getByText("This replaces The Drowned Halls’s existing note."),
+      screen.getByText("This replaces The Drowned Halls’s table note."),
     ).toBeInTheDocument();
   });
 
-  it("moves the note into the session chosen", async () => {
+  it("moves the note into the chosen session's table note, replacing it", async () => {
     const user = userEvent.setup();
     setup();
-    sessionsApi.fetchMyNotes.mockResolvedValue([
-      { visibility: "public", content: "Nobody could make Monday." },
-    ]);
-    sessionsApi.upsertMyNote.mockResolvedValue({});
+    sessionsApi.fetchSessionNotes.mockImplementation(async (id) =>
+      id === "s-17"
+        ? tableNote("What was there.", "2026-09-21T08:00:00Z")
+        : tableNote("Nobody could make Monday."),
+    );
+    sessionsApi.saveSessionNote.mockResolvedValue({});
 
     await openMerge(user);
     await screen.findByDisplayValue("Nobody could make Monday.");
     await user.selectOptions(screen.getByLabelText("Move it into"), "s-17");
     await user.click(screen.getByRole("button", { name: "Move the notes" }));
 
-    expect(sessionsApi.upsertMyNote).toHaveBeenCalledWith(
+    expect(sessionsApi.saveSessionNote).toHaveBeenCalledWith(
       "s-17",
+      "table",
       "Nobody could make Monday.",
-      "public",
+      "2026-09-21T08:00:00Z",
+      "moved",
+    );
+  });
+
+  it("moves into a session with no table note yet", async () => {
+    const user = userEvent.setup();
+    setup();
+    sessionsApi.fetchSessionNotes.mockImplementation(async (id) =>
+      id === "s-17" ? { mine: null, table: null } : tableNote("Nobody could make Monday."),
+    );
+    sessionsApi.saveSessionNote.mockResolvedValue({});
+
+    await openMerge(user);
+    await screen.findByDisplayValue("Nobody could make Monday.");
+    await user.selectOptions(screen.getByLabelText("Move it into"), "s-17");
+    await user.click(screen.getByRole("button", { name: "Move the notes" }));
+
+    expect(sessionsApi.saveSessionNote).toHaveBeenCalledWith(
+      "s-17",
+      "table",
+      "Nobody could make Monday.",
+      null,
+      "moved",
     );
   });
 
   it("says nothing was changed when it did not move", async () => {
     const user = userEvent.setup();
     setup();
-    sessionsApi.fetchMyNotes.mockResolvedValue([
-      { visibility: "public", content: "Nobody could make Monday." },
-    ]);
-    sessionsApi.upsertMyNote.mockRejectedValue(new Error("network down"));
+    sessionsApi.fetchSessionNotes.mockResolvedValue(tableNote("Nobody could make Monday."));
+    sessionsApi.saveSessionNote.mockRejectedValue(new Error("network down"));
 
     await openMerge(user);
     await screen.findByDisplayValue("Nobody could make Monday.");
