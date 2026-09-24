@@ -44,6 +44,13 @@ export const campaign = fiction.campaign;
 export const canon = fiction.canon;
 
 /**
+ * J5's recorded session — its title and number, the lines its transcript holds,
+ * the beats the fake extracts and the recap it writes. The seed checks the
+ * pipeline produced exactly these, so a spec can assert them.
+ */
+export const recording = fiction.recording;
+
+/**
  * The fake issuer. Exported for the one journey that has to sign somebody in
  * through a page's own door rather than `signInAs` — J1's invitation, whose
  * "Sign in to join" carries a `next` back to the invite — and so has to tell

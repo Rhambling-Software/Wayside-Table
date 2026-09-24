@@ -251,12 +251,23 @@ services:
     env_file: !override [.env.e2e]
     environment:
       E2E_IDENTITIES_PATH: /e2e/identities.json
+    # J5's recording is written here, where the backend and the worker read it,
+    # exactly as the bot writes it (seed.py, "J5's recording"). A named volume,
+    # not a host path: the WAVs are made at run time and `down -v` takes them
+    # away, so no audio ever touches the checkout.
+    volumes:
+      - audio_temp:/tmp/questboard-audio
     depends_on:
       backend:
         condition: service_healthy
       frontend:
         condition: service_healthy
       oidc:
+        condition: service_healthy
+      # The recording is processed by the worker, against the fake AI.
+      worker:
+        condition: service_started
+      fake-ai:
         condition: service_healthy
     command: python /e2e/seed/seed.py
     restart: "no"

@@ -271,8 +271,17 @@ capability declaration rather than a transport, so there is no LLM adapter to
 swap in at all. Faking the endpoint runs the real adapters instead, and needs no
 product change.
 
+Three calls are **scripted** instead, from the `recording` block of
+`identities.json`, because J5 reads what they produce: the transcript (one
+script per track, recognised by the Discord user id in the uploaded file's
+name), the beats (recognised by their schema; each cites the stamp of the line
+holding its phrase in the prompt it was sent, and one cites a second no line
+starts on, so it fails verification), the highlights, and the recap — written
+from the list of events the compose prompt carries, so a GM's strike or
+rewording changes the next version.
+
 `GET /__e2e/requests` records what it was asked, including which field the
-campaign's vocabulary arrived in (#577).
+campaign's vocabulary arrived in (#577) and which scripted answer it gave.
 
 ### `mailpit` — the mail catcher
 
@@ -321,7 +330,11 @@ What it makes:
   server agrees;
 - and what the campaign has *kept* — the `canon` block in `identities.json`,
   which J6 reads: the two recaps, four approved highlights over the two played
-  sessions, a milestone, and one wiki entry carrying four timeline events.
+  sessions, a milestone, and one wiki entry carrying four timeline events;
+- **Session 4, "The Customs House at Low Tide"**, played ten days ago (between
+  Sessions 1 and 2, so `Last time` and `Previously on` stay Session 2's) and
+  **recorded** — J5's fixture, the `recording` block in `identities.json`. See
+  "The recording" below.
 
 Two of those wiki events are `gm` and `player_private`, and they are seeded **so
 that they can be absent**: the server filters a timeline by its reader, and a
@@ -347,6 +360,42 @@ that is what puts its notifications on the durable path. A journey that needs th
 no-Discord case — the brief's constraint 3, "a group that does not use Discord
 must be able to schedule by email" — creates a campaign of its own without a
 guild.
+
+### The recording (J5's fixture)
+
+J5 is "after the session: the checklist, transcript and summary review", and
+there is nothing to review unless the backend has transcribed, extracted,
+validated and composed something. So the seed plays the bot at `/record stop`:
+
+1. **Priya's Discord account is linked through the bot's own flow.** The seed
+   stores a one-time token as the bot does (`POST /api/bot/linking-tokens`,
+   which lands as `discord_link:<token>` in Redis DB 0), opens
+   `/auth/link?token=` as Priya, and polls `GET /api/bot/link-status/{token}`.
+   Dana's is left unlinked, so one track resolves to a campaign member and the
+   other stays an unmatched speaker (SE-142).
+2. **It writes the tracks at run time.** One 16 kHz mono WAV per speaker, named
+   by the Discord user id, and a `speakers.json`, into
+   `/tmp/questboard-audio/<session_id>/` — the **named** `audio_temp` volume,
+   which the `seed` service mounts as the backend and worker do. Each track is a
+   quiet tone while its speaker's lines are spoken and silence elsewhere: the
+   fake transcriber never listens, but the pipeline drops a track with no
+   audible sample in it (#348). **No audio is ever committed** (repo
+   `CLAUDE.md`); these files exist for the length of one run and `down -v`
+   removes them. The `e2e-fakes` image owns the directory, as the bot's image
+   does, because a fresh volume takes its owner from the first image that has
+   the path and the product images do not.
+3. **It hands them over as the bot does**, `POST /api/bot/sessions/{id}/audio`
+   on the backend's own address with `X-Bot-Key` from `.env.e2e`, and waits for
+   `audio_processing_status` to leave `processing`.
+4. **It asserts what came out**: `trashed`, because the instance default is
+   "bin once transcribed" (worked out from the retention settings, not
+   assumed); every scripted line in the transcript; the recap's paragraphs;
+   the run's beats — four that verify, one of them `table_admin`, and one that
+   fails; Priya proposed as having spoken and `Dana` unmatched; and every
+   post-session task settled, none failed.
+
+The fake AI scripts all of it from the same `recording` block (see
+`fakes/fake_ai.py`), so a spec can assert the strings.
 
 It is deliberately not a reconciler: run against a stack whose volumes survived,
 it finds what exists and leaves it alone, but it will not repair a half-seeded

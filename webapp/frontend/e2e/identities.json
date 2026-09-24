@@ -174,5 +174,148 @@
         }
       ]
     }
+  },
+  "recording": {
+    "_comment": [
+      "J5's fixture (#730): a played session with a recording that went through",
+      "the real pipeline, awaiting the GM's review. The seed makes the session,",
+      "writes one short WAV per track at run time with the stdlib `wave` module",
+      "(nothing here is audio, and no audio is committed — see the repo's",
+      "CLAUDE.md), and hands the directory to the backend exactly as the bot",
+      "does: `POST /api/bot/sessions/{id}/audio`.",
+      "",
+      "The fake AI reads this block too, so the transcript it returns, the beats",
+      "it extracts and the recap it writes are the same strings the seed checks",
+      "and J5 asserts. Every line is invented for the fixture.",
+      "",
+      "**Two tracks, one matched.** Priya's Discord account is linked through the",
+      "bot's own link-token flow, so her track resolves to a campaign member and",
+      "attendance proposes her as having spoken. Dana's is not linked, so her",
+      "track stays an unmatched speaker — SE-142's \"matched nobody\" row. (A GM",
+      "who never linked Discord is an ordinary table; it is also why the",
+      "transcript calls her `Dana` and not `GM`.)",
+      "",
+      "**Played ten days ago, numbered 4.** The number is the next the campaign",
+      "hands out (#760, D86), since the seed makes it after the other three.",
+      "The date sits between Sessions 1 and 2 on purpose: `Last time` on Home and",
+      "`Previously on` are the most recent played session, and a recap that is",
+      "still unreviewed must not become the one every other journey reads.",
+      "",
+      "Lines start at `at` seconds and last 0.4 s a word (the fake's own rate);",
+      "the starts are spaced so no two lines overlap. `beats[].cite` is a phrase",
+      "from one line — the fake finds that line in the prompt it is sent and",
+      "cites its stamp, so a beat verifies against whatever the pipeline's",
+      "compaction made of the transcript. The one with `cite: null` cites a stamp",
+      "no line has, and is the beat that fails verification (IS-240); the",
+      "`table_admin` one is SE-070's. `recap` is the paragraph the fake writes for",
+      "that beat when the compose prompt lists it, so a GM who strikes a beat and",
+      "rewrites gets a recap without it."
+    ],
+    "session_title": "The Customs House at Low Tide",
+    "session_number": 4,
+    "days_ago": 10,
+    "duration_seconds": 80,
+    "tracks": [
+      {
+        "key": "dana",
+        "discord_user_id": "900000000000000101",
+        "speaker_name": "Dana",
+        "linked": false
+      },
+      {
+        "key": "priya",
+        "discord_user_id": "900000000000000102",
+        "speaker_name": "Priya",
+        "linked": true
+      }
+    ],
+    "lines": [
+      {
+        "at": 2,
+        "who": "dana",
+        "text": "The customs house floods to the ankles at low tide, and the ledger room smells of salt and old ink."
+      },
+      {
+        "at": 12,
+        "who": "priya",
+        "text": "Ossian lifts the loose board under the clerk's desk and looks for the missing pages."
+      },
+      {
+        "at": 20,
+        "who": "dana",
+        "text": "Under the board is a tin box sealed with the harbour master's wax, and it is still warm."
+      },
+      {
+        "at": 30,
+        "who": "priya",
+        "text": "I break the seal. If the accord was signed twice I want to see both hands."
+      },
+      {
+        "at": 40,
+        "who": "dana",
+        "text": "Hang on, that is a Thievery check to open it quietly, roll it with your bonus."
+      },
+      {
+        "at": 48,
+        "who": "priya",
+        "text": "Seventeen on the die, so twenty six with everything added on."
+      },
+      {
+        "at": 56,
+        "who": "dana",
+        "text": "The box opens without a sound, and inside are four pages in Sister Quill's hand."
+      },
+      {
+        "at": 66,
+        "who": "priya",
+        "text": "Ossian pockets the pages and we leave by the water gate before the tide turns."
+      }
+    ],
+    "beats": [
+      {
+        "cite": "loose board under the clerk's desk",
+        "type": "decision",
+        "summary": "Ossian searched under the clerk's desk in the flooded customs house for the missing pages.",
+        "recap": "At low tide Ossian searched beneath the clerk's desk in the flooded customs house, looking for the pages missing from the ledger."
+      },
+      {
+        "cite": "tin box sealed with the harbour master's wax",
+        "type": "reveal",
+        "summary": "A tin box sealed with the harbour master's wax was hidden under the board, still warm.",
+        "recap": "Under a loose board lay a tin box sealed with the harbour master's wax, and it was still warm."
+      },
+      {
+        "cite": "Thievery check to open it quietly",
+        "type": "table_admin",
+        "summary": "Dana asked for a Thievery check to open the box quietly."
+      },
+      {
+        "cite": "four pages in Sister Quill's hand",
+        "type": "reveal",
+        "summary": "The box held four pages written in Sister Quill's hand.",
+        "recap": "The box held four pages written in Sister Quill's hand."
+      },
+      {
+        "cite": "leave by the water gate",
+        "type": "travel",
+        "summary": "Ossian pocketed the pages and the party left by the water gate before the tide turned.",
+        "recap": "Ossian pocketed the pages, and the party left by the water gate before the tide turned."
+      },
+      {
+        "cite": null,
+        "cited_by": "priya",
+        "type": "decision",
+        "summary": "Ossian burned the harbour master's seal in the ledger room.",
+        "recap": "Ossian burned the harbour master's seal in the ledger room."
+      }
+    ],
+    "whats_next": "What's next? Four pages in Sister Quill's hand, and whoever sealed them in a box that was still warm.",
+    "highlights": {
+      "quotes": [
+        "If the accord was signed twice I want to see both hands.",
+        "The customs house floods to the ankles at low tide"
+      ],
+      "moments": ["The missing pages turned up in a tin box under the clerk's desk."]
+    }
   }
 }

@@ -31,7 +31,20 @@
 // is as the value a date must **not** be — the day a quote was kept, which is
 // exactly the bug the Highlights page exists not to have.
 
-import { test, expect, campaign, canon, people } from "./fixtures.js";
+import { test, expect, campaign, canon, people, recording } from "./fixtures.js";
+
+/**
+ * Every session that has been played, and so is a chapter of the story and a
+ * row of the timeline: the two J6 is about, and J5's recorded one between them
+ * (played ten days ago, numbered 4 — see `recording` in identities.json). Its
+ * recap is unreviewed, which is J5's business; the story is written from every
+ * summarised session, reviewed or not, so it is a chapter here all the same.
+ */
+const PLAYED = [
+  campaign.earlier_session_title,
+  recording.session_title,
+  campaign.past_session_title,
+];
 
 /**
  * The first sentence, as `home_service.first_sentence` cuts it — the line a
@@ -276,7 +289,7 @@ test.describe("J6 a player finds out what happened", () => {
 
     // The story is written from the recaps, a chapter to a session, and it
     // says so at the foot rather than claiming to be anybody's prose.
-    await expect(story.getByRole("heading", { level: 3 })).toHaveCount(2);
+    await expect(story.getByRole("heading", { level: 3 })).toHaveCount(PLAYED.length);
     await expect(story).toContainText(campaign.earlier_session_title);
     await expect(story).toContainText(campaign.past_session_title);
     await expect(story).toContainText(canon.recaps.earlier);
@@ -294,10 +307,11 @@ test.describe("J6 a player finds out what happened", () => {
     const rows = timeline.getByRole("listitem");
     const publicEvents = canon.wiki.events.filter((e) => e.visibility === "public");
     const hidden = canon.wiki.events.filter((e) => e.visibility !== "public");
-    await expect(rows).toHaveCount(2 + 1 + publicEvents.length);
+    await expect(rows).toHaveCount(PLAYED.length + 1 + publicEvents.length);
 
     // Newest first, and the ordering is the seed's rather than the clock's:
-    // Session 2 was played a week after Session 1, so it is above it.
+    // Session 2 was played a week after Session 1, so it is above it — and
+    // above J5's Session 4 too, which was played between them.
     await expect(rows.first()).toContainText(campaign.past_session_title);
     await expect(rows.filter({ hasText: campaign.earlier_session_title })).toHaveCount(1);
     // The same date the Highlights page printed under the same session — two
@@ -359,11 +373,11 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(rows).toHaveCount(publicEvents.length);
 
     await show.getByRole("button", { name: "Sessions" }).press("Enter");
-    await expect(rows).toHaveCount(2);
+    await expect(rows).toHaveCount(PLAYED.length);
     await expect(rows.first()).toContainText(campaign.past_session_title);
 
     await show.getByRole("button", { name: "Everything" }).press("Enter");
-    await expect(rows).toHaveCount(2 + 1 + publicEvents.length);
+    await expect(rows).toHaveCount(PLAYED.length + 1 + publicEvents.length);
 
     // A player's timeline is read-only all the way down: `editable` is the
     // server's answer and every row here is false, so no row grew a control.
