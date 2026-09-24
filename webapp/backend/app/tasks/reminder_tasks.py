@@ -3640,7 +3640,7 @@ def process_audio(
                     )
 
                 # Single fan-out point for "summary is now available": recap
-                # email, storyline chapter, journal entry, and title
+                # email, storyline chapter, and title
                 # suggestions. This is the initial transcription, so
                 # first_time=True fires the once-only side effect (the recap
                 # email) too. Wiki-suggestion generation is deliberately NOT
@@ -6728,209 +6728,29 @@ async def _update_campaign_storyline_async(
     )
 
 
-# ── Campaign journal auto-entry ───────────────────────────────────────────────
-
-_JOURNAL_SYSTEM_PROMPT = (
-    "You are a campaign scribe. Write a single short paragraph (3-5 sentences) summarising "
-    "the key events of the session. Plain prose only — no headings, no bullet points."
-)
+# ── Campaign journal auto-entry (retired, D98) ────────────────────────────────
 
 
 @celery_app.task(
     name="app.tasks.reminder_tasks.generate_journal_entry",
     bind=True,
-    max_retries=2,
-    default_retry_delay=60,
 )
 def generate_journal_entry(self, session_id: str) -> None:
-    """Generate a short public journal entry from an approved session summary.
+    """Retired (D98): does nothing, and records nothing.
 
-    Creates a public SessionNote attributed to the session creator (the GM).
-    Skips silently if a public note already exists for this session so the
-    task is safe to call multiple times (e.g. from the backfill on startup).
+    It wrote a short public note from each approved summary under the GM's
+    name. The journal it fed is gone (D47), and under D97 that note would read
+    as a table note "last changed by Dana" that Dana never wrote — so it
+    stopped. The summary fan-out no longer queues it; the entries already
+    written became ordinary table notes in the upgrade.
+
+    Kept registered so a message already on the broker when the upgrade lands
+    is acknowledged rather than refused as an unknown task. A session's old
+    ``journal_entry`` status in ``post_session_tasks`` is left as it was.
     """
-    import asyncio
-
-    try:
-        asyncio.run(_generate_journal_entry_async(session_id))
-    except Exception as exc:
-        pst.mark_sync(
-            session_id,
-            pst.JOURNAL_ENTRY,
-            pst.FAILED,
-            f"{type(exc).__name__}: {exc}",
-        )
-        raise
-
-
-@llm_task(
-    task_name="generate_journal_entry",
-    subject="session",
-    loads=Session,
-    llm=LlmPolicy.SKIP,
-)
-async def _generate_journal_entry_async(db, session, llm) -> None:
-    from sqlalchemy import select
-
-    from app.models.campaign import CampaignMember
-    from app.models.session_note import NoteVisibility, SessionNote
-
-    await pst.mark(db, session.id, pst.JOURNAL_ENTRY, pst.RUNNING)
-
-    if not session.summary:
-        logger.info(
-            "generate_journal_entry: session %s has no summary, skipping",
-            session.id,
-        )
-        await pst.mark(
-            db,
-            session.id,
-            pst.JOURNAL_ENTRY,
-            pst.SKIPPED,
-            "This session has no summary to write from.",
-        )
-        return
-
-    # Skip if a public note already exists for this session.
-    existing = await db.scalar(
-        select(SessionNote).where(
-            SessionNote.session_id == session.id,
-            SessionNote.visibility == NoteVisibility.public,
-        )
-    )
-    if existing is not None:
-        logger.info(
-            "generate_journal_entry: public note already exists for session %s, skipping",
-            session.id,
-        )
-        await pst.mark(
-            db,
-            session.id,
-            pst.JOURNAL_ENTRY,
-            pst.SKIPPED,
-            "A public journal note already exists for this session.",
-        )
-        return
-
-    # Policy 3 (skip, with a warning) — the journal entry is an optional
-    # narrative extra, gated separately by campaign.journal_entry_enabled.
-    #
-    # Re-raised, never swallowed (#380): llm_task catches its own private
-    # sentinel here to apply the SKIP policy, and a body that ate it would hide
-    # the policy from ever running. This only writes down what happened first.
-    try:
-        llm_cfg = await llm()
-    except Exception:
-        await pst.mark(
-            db,
-            session.id,
-            pst.JOURNAL_ENTRY,
-            pst.SKIPPED,
-            "No LLM is configured — set one in Admin → Bot Settings.",
-        )
-        raise
-
-    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-    if campaign is None or not campaign.journal_entry_enabled:
-        logger.info(
-            "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
-            session.campaign_id,
-            session.id,
-        )
-        await pst.mark(
-            db,
-            session.id,
-            pst.JOURNAL_ENTRY,
-            pst.SKIPPED,
-            "Journal entries are turned off for this campaign.",
-        )
-        return
-
-    # Fetch member pronouns to guide the LLM.
-    members = list(
-        (
-            await db.execute(
-                select(CampaignMember).where(
-                    CampaignMember.campaign_id == session.campaign_id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    pc_pronouns = [
-        f"{m.character_name} ({m.character_pronouns})"
-        for m in members
-        if m.character_name and m.character_pronouns
-    ]
-
-    # Truncate long summaries so the prompt stays well within context limits.
-    summary_words = session.summary.split()
-    summary_excerpt = " ".join(summary_words[:800])
-
-    prompt_parts = [
-        f"Session title: {session.title or 'Untitled Session'}",
-    ]
-    if pc_pronouns:
-        prompt_parts.append("Character pronouns: " + "; ".join(pc_pronouns))
-    prompt_parts += [
-        summary_excerpt,
-        "Write one short paragraph summarising this session. Use the correct pronouns for each character.",
-    ]
-    prompt = "\n\n".join(prompt_parts)
-
-    from app.config import ai_timeouts
-    from app.services.audio_service import generate_structured_text
-
-    try:
-        raw = await generate_structured_text(
-            prompt,
-            llm_cfg,
-            system_prompt=_JOURNAL_SYSTEM_PROMPT,
-            max_tokens=4096,
-            json_mode=False,
-            timeout=ai_timeouts().prose_seconds,
-        )
-        entry_text = raw.strip()
-    except Exception as exc:
-        logger.error(
-            "generate_journal_entry: LLM call failed for session %s: %s",
-            session.id,
-            exc,
-        )
-        await pst.mark(
-            db,
-            session.id,
-            pst.JOURNAL_ENTRY,
-            pst.FAILED,
-            f"The AI call failed: {type(exc).__name__}",
-        )
-        return
-
-    if not entry_text:
-        logger.warning(
-            "generate_journal_entry: empty LLM response for session %s", session.id
-        )
-        await pst.mark(
-            db,
-            session.id,
-            pst.JOURNAL_ENTRY,
-            pst.FAILED,
-            "The AI returned an empty journal entry.",
-        )
-        return
-
-    note = SessionNote(
-        session_id=session.id,
-        user_id=session.created_by,
-        content=entry_text,
-        visibility=NoteVisibility.public,
-    )
-    db.add(note)
-    await db.commit()
-    await pst.mark(db, session.id, pst.JOURNAL_ENTRY, pst.SUCCEEDED)
     logger.info(
-        "generate_journal_entry: journal entry created for session %s", session.id
+        "generate_journal_entry: retired (D98), nothing written for session %s",
+        session_id,
     )
 
 
@@ -7025,7 +6845,7 @@ async def _generate_session_title_suggestions_async(
     # docstring.
     #
     # Re-raised, never swallowed: llm_task catches its own sentinel here to
-    # apply the SKIP policy. See generate_journal_entry for the same shape.
+    # apply the SKIP policy.
     try:
         llm_cfg = await llm()
     except Exception:
@@ -7123,58 +6943,18 @@ async def _generate_session_title_suggestions_async(
     )
 
 
-# ── Startup backfill ──────────────────────────────────────────────────────────
+# ── Startup backfill (retired, D98) ───────────────────────────────────────────
 
 
 @celery_app.task(name="app.tasks.reminder_tasks.backfill_journal_entries")
 def backfill_journal_entries() -> None:
-    """Queue generate_journal_entry for any session that has a summary but no public note.
+    """Retired with the journal entry (D98): does nothing.
 
-    Called once on worker startup so test/dev sessions created before this
-    feature shipped are automatically caught up.
+    It queued ``generate_journal_entry`` for every summarised session without
+    a public note. Kept registered so a message already on the broker is
+    acknowledged rather than refused as an unknown task.
     """
-    import asyncio
-
-    asyncio.run(_backfill_journal_entries_async())
-
-
-async def _backfill_journal_entries_async() -> None:
-    from sqlalchemy import select, exists
-
-    from app.database import task_session
-    from app.models.campaign import Campaign
-    from app.models.session import Session
-    from app.models.session_note import NoteVisibility, SessionNote
-
-    async with task_session() as db:
-        # Find sessions with a summary but no public note yet, on campaigns
-        # where journal entry generation is enabled.
-        missing = list(
-            (
-                await db.execute(
-                    select(Session.id)
-                    .join(Campaign, Campaign.id == Session.campaign_id)
-                    .where(
-                        Campaign.journal_entry_enabled.is_(True),
-                        Session.summary.isnot(None),
-                        ~exists().where(
-                            SessionNote.session_id == Session.id,
-                            SessionNote.visibility == NoteVisibility.public,
-                        ),
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-
-    if not missing:
-        logger.info("backfill_journal_entries: nothing to backfill")
-        return
-
-    logger.info("backfill_journal_entries: queuing %d session(s)", len(missing))
-    for sid in missing:
-        generate_journal_entry.delay(str(sid))
+    logger.info("backfill_journal_entries: retired (D98), nothing to do")
 
 
 @celery_app.task(
@@ -7363,14 +7143,8 @@ async def _materialize_session_series_async() -> None:
             )
 
 
-try:
-    from celery.signals import worker_ready
-
-    @worker_ready.connect
-    def _on_worker_ready(sender, **kwargs):
-        backfill_journal_entries.delay()
-except Exception:
-    pass
+# The worker used to queue ``backfill_journal_entries`` as it started. The
+# journal entry stopped (D98), so nothing is queued at start any more.
 
 
 async def _resolve_capability_gaps(whisper_cfg, llm_cfg) -> list[dict] | None:
