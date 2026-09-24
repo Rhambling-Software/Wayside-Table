@@ -450,7 +450,8 @@ When routing through the bot, the `event_type` field in the `POST /notify` paylo
 | `session_cancelled` | Post cancellation embed |
 | `session_completed` | Post completion embed; prompt GM to record if no transcript |
 | `vote_update` | Post live vote-count embed |
-| `session_summarised` | Post summary embed (with 👍/⚠️/❌ feedback reactions) after the backend completes transcription |
+| `session_summarised` | No longer sent (D96). Posted a draft summary embed with 👍/⚠️/❌ feedback reactions when transcription finished; the handler stays for events queued before the upgrade |
+| `session_summary_approved` | Post the approved summary — since D96 the first time a summary reaches Discord. Deletes the pre-D96 draft first when the event carries its message id |
 
 ---
 
@@ -478,10 +479,15 @@ GM runs /record stop  (or auto-stop after MAX_RECORDING_HOURS)
       3. Merge per-speaker segments into one attributed transcript, sorted by timestamp
       4. Summarise the merged transcript with the configured LLM
       5. Save transcript + summary to the sessions table
-      6. POST {bot_url}/notify  { event_type: "session_summarised", ... }
+      6. Notify in Quest Board: the GMs have a transcript to review, everyone
+         has a recap to read (on failure: the GMs only, that it failed)
           │
           ▼
-    Bot posts summary embed (with 👍/⚠️/❌ feedback reactions) to Discord
+    Nothing goes to Discord yet (D96). Members answer "Does this look right?"
+    in Quest Board; the GM reviews, with the tally, and approves
+          │
+          ▼
+    Approve → session_summary_approved → bot posts the approved summary
 ```
 
 The per-session audio directory is **not** deleted when processing completes — it is kept until a GM approves the session, so it can be re-processed if transcription fails; `cleanup_trashed_audio` (Celery Beat) removes it after a retention window once the GM trashes it. The bot's own startup sweep of `audio_temp` skips any directory it has marked as handed off, so it never deletes recordings the backend owns.

@@ -767,6 +767,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] A session's summary goes to Discord when the GM approves it, not before**
+  (D96, #730). Processing used to post a draft to the campaign's channel the moment it
+  finished, with 👍 / ⚠️ / ❌ for the table to say whether it looked right; now the table
+  reads the summary in Quest Board as soon as it is done, and nothing reaches the channel
+  until a GM approves it — approving is the first and only post. A session processed
+  before this still has its draft in the channel, and approving it deletes that draft
+  first, as before. A failed transcription, or one that never got a turn on the
+  transcriber, now tells the campaign's GMs in the bell ("A recording could not be
+  transcribed") instead of telling the channel. The accuracy question moves into Quest
+  Board: `PUT` / `DELETE /api/sessions/{id}/transcript-feedback` answers it, any member,
+  until approval; the session carries each member's own answer (`my_feedback`), and the
+  tally (`transcript_feedback_counts`) is now the GM's only. The page that asks "Does this
+  look right?" is lane 4's Read tab, which is not built yet — until it lands nobody is
+  asked. No bot change and no contract bump: the bot already posts without deleting when
+  there is no draft.
 - **[webapp] Erasing a member's recordings no longer offers to regenerate summaries** (D94,
   #797). It never could: the guard that protects a GM's edited summary (#397) refused
   every session an erase touches, so the option ran nothing and only looked live. Recaps
