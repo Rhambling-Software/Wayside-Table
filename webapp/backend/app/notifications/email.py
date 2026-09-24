@@ -194,12 +194,21 @@ class EmailNotificationBackend:
     def _load_config(self) -> "SmtpConfig | None":  # noqa: F821
         """Load SMTP config synchronously from the database.
 
-        Celery tasks run in a separate process without an async event loop,
-        so we use a dedicated sync DB session here.
+        Every caller is a Celery task, which has no running event loop, so this
+        runs the read on a loop of its own and closes it afterwards.
+
+        **Through ``task_session()``, never the pooled engine** (#129). It used
+        ``AsyncSessionLocal``, whose pool outlives the loop: the first call in
+        a worker process left a connection bound to a loop it then closed, and
+        every later call in that process failed with "attached to a different
+        loop" — logged as a warning and returned as "no SMTP", so the send was
+        silently skipped. A campaign without Discord therefore got its
+        confirmation email only if the worker process had never loaded the
+        config before. Found by J2's no-Discord journey (#730).
         """
         try:
             import asyncio
-            from app.database import AsyncSessionLocal
+            from app.database import task_session
             from app.services.settings_service import get_smtp_config
 
             # Celery tasks have no running event loop; spin up a temporary one.
@@ -207,7 +216,7 @@ class EmailNotificationBackend:
             try:
 
                 async def _fetch():
-                    async with AsyncSessionLocal() as db:
+                    async with task_session() as db:
                         return await get_smtp_config(db)
 
                 return loop.run_until_complete(_fetch())

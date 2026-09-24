@@ -32,15 +32,26 @@ what ``make journeys`` does before it starts Playwright.
 from __future__ import annotations
 
 import json
+import math
 import os
+import secrets
+import struct
 import sys
 import time
+import wave
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 
 APP = os.environ.get("E2E_APP_ORIGIN", "http://frontend").rstrip("/")
+# The bot's own door. The real bot calls the backend by service name
+# (QUESTBOARD_API_URL), not through nginx, and the recording is handed over the
+# way the bot hands it over.
+BACKEND = os.environ.get("QUESTBOARD_API_URL", "http://backend:8000").rstrip("/")
+BOT_API_KEY = os.environ.get("BOT_API_KEY", "")
+# Where the `audio_temp` volume is mounted, here and in the backend and worker.
+AUDIO_ROOT = Path(os.environ.get("AUDIO_TEMP_DIR", "/tmp/questboard-audio"))
 OIDC = os.environ.get("E2E_OIDC_ORIGIN", "http://oidc:9000").rstrip("/")
 FAKEBOT = os.environ.get("E2E_FAKEBOT_ORIGIN", "http://fakebot:8080").rstrip("/")
 FAKE_AI = os.environ.get("E2E_FAKE_AI_ORIGIN", "http://fake-ai:9100").rstrip("/")
@@ -52,6 +63,7 @@ IDENTITIES_PATH = Path(os.environ.get("E2E_IDENTITIES_PATH", "/e2e/identities.js
 
 FICTION = json.loads(IDENTITIES_PATH.read_text(encoding="utf-8"))
 CAMPAIGN = FICTION["campaign"]
+RECORDING = FICTION["recording"]
 PEOPLE = {person["key"]: person for person in FICTION["identities"]}
 
 
@@ -420,6 +432,8 @@ def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict]
     # the specs assert. Made in this order into a fresh campaign they are 1, 2
     # and 3; anything else means the fiction and the stack have drifted apart,
     # and a spec failing on "Session 3" later would say so far less clearly.
+    # (J5's recorded session is made after these and checked as 4 where it is
+    # made — see `seed_recording`.)
     for key in ("earlier", "past", "next"):
         want = CAMPAIGN[f"{key}_session_number"]
         got = sessions[key].get("number")
@@ -584,6 +598,361 @@ def wait_for_storyline(
     )
 
 
+# ── J5's recording ────────────────────────────────────────────────────────────
+#
+# A played session whose audio went through the real pipeline: J5 is "after
+# the session: the checklist, transcript and summary review", and there is
+# nothing to review unless the backend transcribed, extracted, validated and
+# composed something. So the seed does what the bot does at `/record stop` —
+# writes one WAV per speaker and a speakers.json into the shared `audio_temp`
+# volume, then tells the backend where they are — and the worker does the rest
+# against the fake AI, which scripts what it hears and writes (fakes/fake_ai.py).
+#
+# **No audio is committed.** The WAVs are written here, at run time, by the
+# stdlib `wave` module, into a named volume that `down -v` removes. They are a
+# tone where each line is spoken and silence elsewhere: the fake transcriber
+# never listens, but the pipeline drops a track with no audible sample in it
+# (#348), and a tone is the least that is not silence.
+
+#: What the bot writes: 16 kHz, mono, 16-bit (repo CLAUDE.md, "Recording
+#: architecture").
+SAMPLE_RATE = 16_000
+#: The fake transcriber's pace, so a line's tone lasts as long as its words.
+WORD_SECONDS = 0.4
+#: One cycle of a quiet 400 Hz tone — forty samples at 16 kHz, so it repeats
+#: with no seam.
+_TONE = b"".join(
+    struct.pack("<h", int(3000 * math.sin(2 * math.pi * i / 40))) for i in range(40)
+)
+
+
+def bot_call(method: str, path: str, **kwargs) -> httpx.Response:
+    """Call the backend as the bot does: by service name, with `X-Bot-Key`.
+
+    The key is `.env.e2e`'s, which the backend accepts and the fake bot checks
+    (see `configure_instance`). It is sent and never logged.
+    """
+    if not BOT_API_KEY:
+        fail("BOT_API_KEY is not in the seed's environment; it comes from .env.e2e")
+    return httpx.request(
+        method,
+        f"{BACKEND}{path}",
+        headers={"X-Bot-Key": BOT_API_KEY},
+        timeout=30.0,
+        **kwargs,
+    )
+
+
+def link_discord(
+    client: httpx.Client, who: str, discord_user_id: str, user_id: str
+) -> None:
+    """Give *who* a verified Discord link through the product's own flow.
+
+    What `/link` does in Discord, step for step: the bot stores a one-time token
+    for the Discord account (`POST /api/bot/linking-tokens`, which lands as
+    `discord_link:<token>` in Redis DB 0), the person opens `/auth/link?token=`
+    while signed in, and the backend writes a verified `platform_link` and
+    records the outcome for the bot to poll. Nothing is written behind the
+    product's back, so attribution below resolves the track the way it would
+    for a real table.
+    """
+    token = secrets.token_urlsafe(24)
+    expect(
+        bot_call(
+            "POST",
+            "/api/bot/linking-tokens",
+            json={"token": token, "discord_user_id": discord_user_id},
+        ),
+        201,
+    )
+    landed = client.get(f"{APP}/auth/link", params={"token": token})
+    if landed.status_code != 200 or "linked=discord" not in str(landed.url):
+        fail(
+            f"linking {who}'s Discord ended at {landed.url} "
+            f"(HTTP {landed.status_code}), not on Profile with linked=discord"
+        )
+    status = expect(bot_call("GET", f"/api/bot/link-status/{token}"), 200)
+    if not status.get("linked") or status.get("user_id") != user_id:
+        fail(f"the bot's poll says {who}'s link did not happen: {status}")
+    log(f"{who}'s Discord account is linked, through the bot's link-token flow")
+
+
+def write_track(path: Path, spans: list[tuple[float, float]], seconds: int) -> None:
+    """One speaker's track: the tone inside *spans*, silence everywhere else.
+
+    Session-length, like every track the bot writes — each one is padded from
+    the session's start, so the tracks are aligned with each other (#320).
+    """
+    total = SAMPLE_RATE * seconds
+    frames = bytearray(total * 2)
+    for start, end in spans:
+        first = int(start * SAMPLE_RATE)
+        last = min(total, int(end * SAMPLE_RATE))
+        count = max(0, last - first)
+        tone = (_TONE * (count // 40 + 1))[: count * 2]
+        frames[first * 2 : first * 2 + len(tone)] = tone
+    with wave.open(str(path), "wb") as track:
+        track.setnchannels(1)
+        track.setsampwidth(2)
+        track.setframerate(SAMPLE_RATE)
+        track.writeframes(bytes(frames))
+
+
+def write_recording(session_id: str) -> Path:
+    """Write the session's directory as the bot leaves it at `/record stop`."""
+    session_dir = AUDIO_ROOT / session_id
+    try:
+        session_dir.mkdir(parents=True, exist_ok=True)
+    except PermissionError:
+        fail(
+            f"cannot write to {AUDIO_ROOT}. The seed plays the bot here, so its "
+            "image owns the audio directory as the bot's does (Dockerfile, "
+            "`e2e-fakes`); a volume some other image created first is root's."
+        )
+    seconds = int(RECORDING["duration_seconds"])
+    speakers: dict[str, str] = {}
+    for track in RECORDING["tracks"]:
+        spans = [
+            (float(line["at"]), line["at"] + len(line["text"].split()) * WORD_SECONDS)
+            for line in RECORDING["lines"]
+            if line["who"] == track["key"]
+        ]
+        write_track(session_dir / f"{track['discord_user_id']}.wav", spans, seconds)
+        speakers[track["discord_user_id"]] = track["speaker_name"]
+    (session_dir / "speakers.json").write_text(json.dumps(speakers), encoding="utf-8")
+    log(
+        f"wrote {len(speakers)} track(s) of {seconds}s and speakers.json to "
+        f"{session_dir}"
+    )
+    return session_dir
+
+
+def expected_audio_status(dana: httpx.Client, campaign_id: str) -> str:
+    """What the recording's status should be once it is processed, and why.
+
+    "Bin once transcribed" (`trash_after_processing`, the instance default)
+    moves the audio to the bin the moment the transcript is saved (#427) —
+    `trashed`, with the bytes still on disk until the sweep. Every other mode
+    keeps it — `ready`. Worked out from what the campaign and the instance say
+    rather than assumed, so a change to the default says so here.
+    """
+    policy = expect(dana.get(f"{APP}/api/admin/settings/retention"), 200)
+    campaign = expect(dana.get(f"{APP}/api/campaigns/{campaign_id}"), 200)
+    mode = campaign.get("audio_retention_mode") or policy.get("audio_mode")
+    trash = {"trash_after_processing", "delete_after_processing"}
+    binned = mode in trash or policy.get("max_audio_mode") in trash
+    log(
+        f"audio retention is {mode!r} (cap {policy.get('max_audio_mode')!r}), so the "
+        f"recording should end {'trashed' if binned else 'ready'}"
+    )
+    return "trashed" if binned else "ready"
+
+
+def wait_for_processing(
+    dana: httpx.Client, session_id: str, timeout_seconds: float = 120.0
+) -> dict:
+    """Block until the worker has finished with the recording, either way."""
+    deadline = time.monotonic() + timeout_seconds
+    status = None
+    while time.monotonic() < deadline:
+        session = expect(dana.get(f"{APP}/api/sessions/{session_id}"), 200)
+        status = session.get("audio_processing_status")
+        if status == "failed":
+            fail(
+                "the pipeline failed on the seeded recording: "
+                f"{session.get('audio_processing_error')!r}"
+            )
+        if status not in (None, "processing"):
+            return session
+        time.sleep(1.0)
+    fail(
+        f"the recording was still {status!r} after {timeout_seconds}s — the worker "
+        "is not running, or it is waiting for a transcription slot that never frees"
+    )
+    raise AssertionError  # unreachable
+
+
+def wait_for_checklist(
+    dana: httpx.Client, session_id: str, timeout_seconds: float = 90.0
+) -> dict:
+    """Block until every post-session task has an outcome (#380).
+
+    The summary fans out to the storyline, the journal entry, the title
+    suggestions and the recap email; each records how it went on the session.
+    J5 reads that checklist, so the seed waits for it to settle rather than
+    handing J5 a row that is still running.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    tasks: dict = {}
+    while time.monotonic() < deadline:
+        session = expect(dana.get(f"{APP}/api/sessions/{session_id}"), 200)
+        tasks = session.get("post_session_tasks") or {}
+        if tasks and all(
+            (entry or {}).get("status") in ("succeeded", "failed", "skipped")
+            for entry in tasks.values()
+        ):
+            failed = {k: v for k, v in tasks.items() if v.get("status") == "failed"}
+            if failed:
+                fail(f"a post-session task failed on the seeded recording: {failed}")
+            log(
+                "post-session checklist: "
+                + ", ".join(f"{k} {v.get('status')}" for k, v in sorted(tasks.items()))
+            )
+            return session
+        time.sleep(1.0)
+    fail(f"the post-session tasks never settled within {timeout_seconds}s: {tasks}")
+    raise AssertionError  # unreachable
+
+
+def check_review_material(dana: httpx.Client, session: dict) -> None:
+    """Assert the pipeline produced what J5 reads, from the scripted fakes.
+
+    Each of these is one line and each names its own failure: a fake that has
+    drifted from a wire shape, or a pipeline change that altered what a GM is
+    handed, is found here rather than as a J5 step failing for a reason nobody
+    can see.
+    """
+    session_id = session["id"]
+    transcript = session.get("transcript") or ""
+    for line in RECORDING["lines"]:
+        if line["text"] not in transcript:
+            fail(f"the transcript is missing a scripted line: {line['text']!r}")
+
+    summary = session.get("summary") or ""
+    for beat in RECORDING["beats"]:
+        if beat.get("cite") and beat.get("recap") and beat["recap"] not in summary:
+            fail(
+                f"the recap is missing a verified event's paragraph: {beat['recap']!r}"
+            )
+    if not summary.rstrip().endswith(RECORDING["whats_next"]):
+        fail(f"the recap does not end on What's next: {summary[-200:]!r}")
+
+    run = expect(
+        dana.get(f"{APP}/api/sessions/{session_id}/summarisation-runs/latest"), 200
+    )
+    if not run.get("used_beats"):
+        fail(f"the summary did not come from beats — it fell back to prose: {run}")
+    beats = run.get("beats") or []
+    want_ok = sum(1 for beat in RECORDING["beats"] if beat.get("cite"))
+    verified = [beat for beat in beats if beat.get("verified")]
+    failed = [beat for beat in beats if not beat.get("verified")]
+    admin = [beat for beat in verified if beat.get("kind") == "table_admin"]
+    if len(verified) != want_ok or len(failed) != 1 or len(admin) != 1:
+        fail(
+            f"expected {want_ok} verified beats (one table_admin) and 1 that fails "
+            f"verification; the run has {len(verified)} verified, {len(admin)} "
+            f"table_admin and {len(failed)} failed: "
+            f"{[(b.get('kind'), b.get('verified'), b.get('problems')) for b in beats]}"
+        )
+    log(
+        f"run: {len(verified)} beat(s) verified ({len(admin)} table_admin), "
+        f"{len(failed)} failed — {failed[0].get('problems')}"
+    )
+
+    proposals = expect(
+        dana.get(f"{APP}/api/sessions/{session_id}/attendance-proposals"), 200
+    )
+    proposed = {
+        p.get("display_name"): p.get("source") for p in proposals.get("proposals", [])
+    }
+    unmatched = proposals.get("unmatched_speakers") or []
+    for track in RECORDING["tracks"]:
+        person = PEOPLE[track["key"]]
+        if track["linked"] and proposed.get(person["name"]) != "spoke":
+            fail(f"{person['name']} was not proposed as having spoken: {proposals}")
+        if not track["linked"] and track["speaker_name"] not in unmatched:
+            fail(
+                f"{track['speaker_name']!r} should be an unmatched speaker: {proposals}"
+            )
+    log(f"attendance: proposed {proposed}, unmatched {unmatched}")
+
+
+def seed_recording(
+    clients: dict[str, httpx.Client], ids: dict[str, str], campaign_id: str
+) -> dict:
+    """Session 4, played ten days ago, recorded, transcribed and summarised.
+
+    Returns the session as the GM reads it once the pipeline is done.
+    """
+    dana = clients["dana"]
+    title = RECORDING["session_title"]
+    existing = {
+        item.get("title"): item
+        for item in expect(dana.get(f"{APP}/api/campaigns/{campaign_id}/sessions"), 200)
+    }
+    if title in existing:
+        session = expect(dana.get(f"{APP}/api/sessions/{existing[title]['id']}"), 200)
+        if not session.get("transcript"):
+            fail(
+                f"{title!r} exists but was never transcribed. The seed does not "
+                "repair a half-seeded stack; `make journeys` starts from `down -v`."
+            )
+        log(f"{title!r} is already recorded — leaving it alone")
+        return session
+
+    # Whose Discord accounts are linked, the product's way.
+    for track in RECORDING["tracks"]:
+        if track["linked"]:
+            key = track["key"]
+            link_discord(clients[key], key, track["discord_user_id"], ids[key])
+
+    # The evening itself — made and played as the other two were, after them,
+    # so it takes the next number (#760, D86).
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    session = expect(
+        dana.post(
+            f"{APP}/api/campaigns/{campaign_id}/sessions",
+            json={
+                "title": title,
+                "description": (
+                    "Back to the customs house at low tide, for the pages the "
+                    "ledger is missing."
+                ),
+                "scheduling_mode": "direct",
+                "proposed_times": [
+                    (now - timedelta(days=int(RECORDING["days_ago"]))).isoformat()
+                ],
+            },
+        ),
+        201,
+    )
+    if session.get("number") != RECORDING["session_number"]:
+        fail(
+            f"the recorded session is numbered {session.get('number')!r}; "
+            f"identities.json says {RECORDING['session_number']}"
+        )
+    expect(dana.post(f"{APP}/api/sessions/{session['id']}/complete"), 200)
+    log(f"created and completed {title!r} (Session {session['number']})")
+
+    expected = expected_audio_status(dana, campaign_id)
+    session_dir = write_recording(session["id"])
+
+    # The hand-off, exactly as the bot's recording cog makes it at stop.
+    expect(
+        bot_call(
+            "POST",
+            f"/api/bot/sessions/{session['id']}/audio",
+            json={
+                "session_dir": str(session_dir),
+                "guild_id": CAMPAIGN["guild_id"],
+                "channel_id": CAMPAIGN["notification_channel_id"],
+                "duration_seconds": int(RECORDING["duration_seconds"]),
+            },
+        ),
+        202,
+    )
+    log("handed the recording to the backend, as the bot does")
+
+    processed = wait_for_processing(dana, session["id"])
+    status = processed.get("audio_processing_status")
+    if status != expected:
+        fail(f"the recording ended {status!r}; the retention policy says {expected!r}")
+    log(f"the recording was transcribed and summarised, and is {status}")
+
+    check_review_material(dana, processed)
+    return wait_for_checklist(dana, session["id"])
+
+
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 
@@ -623,6 +992,25 @@ def main() -> None:
     campaign = seed_campaign(dana, priya_id)
     sessions, created_upcoming = seed_sessions(dana, campaign["id"])
     seed_canon(dana, campaign["id"], sessions)
+
+    # J5's: after the three, so it is Session 4.
+    dana_id = expect(dana.get(f"{APP}/api/me"), 200)["id"]
+    seed_recording(
+        {"dana": dana, "priya": priya},
+        {"dana": dana_id, "priya": priya_id},
+        campaign["id"],
+    )
+    # Its recap is a third chapter of the story, written by the same fan-out
+    # the other two were. J6 counts the chapters, so the seed waits for it.
+    wait_for_storyline(
+        dana,
+        campaign["id"],
+        [
+            CAMPAIGN["earlier_session_title"],
+            RECORDING["session_title"],
+            CAMPAIGN["past_session_title"],
+        ],
+    )
 
     if created_upcoming:
         # Confirming Session 3 published a `session_confirmed` event, and the
