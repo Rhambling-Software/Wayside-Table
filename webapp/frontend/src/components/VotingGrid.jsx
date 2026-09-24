@@ -30,9 +30,9 @@ import InlineError from "./InlineError.jsx";
 import { formatSessionTime, viewerSecondaryTime } from "../utils/datetime.js";
 
 const AVAIL_STYLES = {
-  yes:   "bg-green-700/60 text-green-300",
-  maybe: "bg-yellow-700/40 text-yellow-300",
-  no:    "bg-red-900/40 text-red-400",
+  yes:   "bg-green-100 text-green-800 dark:bg-green-700/60 dark:text-green-300",
+  maybe: "bg-yellow-100 text-yellow-800 dark:bg-yellow-700/40 dark:text-yellow-300",
+  no:    "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-400",
 };
 
 const AVAIL_LABEL = { yes: "✓", maybe: "~", no: "✗" };
@@ -264,7 +264,7 @@ export default function VotingGrid({
                           className={`w-8 h-7 rounded text-xs font-medium transition ${
                             avail
                               ? AVAIL_STYLES[avail]
-                              : "border border-dashed border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-600 hover:border-indigo-600 hover:text-indigo-400"
+                              : "border border-dashed border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-600 hover:border-indigo-600 hover:text-indigo-600 dark:hover:text-indigo-400"
                           } ${
                             busy === slot.id
                               ? "opacity-50 cursor-wait"

@@ -160,7 +160,7 @@ export default function SessionTable() {
                 <h2 className="text-base font-semibold text-gray-900 dark:text-white">
                   {reveal.title}
                 </h2>
-                <span className="shrink-0 text-[11px] text-gray-400 dark:text-gray-600">
+                <span className="shrink-0 text-[11px] text-gray-500 dark:text-gray-400">
                   {revealedAtLabel(reveal.revealed_at)}
                 </span>
               </div>
