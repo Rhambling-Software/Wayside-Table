@@ -39,7 +39,8 @@ import { Busy, useAsync } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { PROJECT_URL } from "../shell/publicLinks.js";
 import { fetchPublicPolicies } from "../api/policies.js";
-import { LICENCES_AND_NOTICES } from "../vocabulary.js";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
+import { LICENCES_AND_NOTICES, pageTitle } from "../vocabulary.js";
 
 /* ── Where to write ───────────────────────────────────────────────────────── */
 
@@ -103,6 +104,7 @@ export default function Licences() {
   const policies = useAsync(fetchPublicPolicies, { immediate: true });
   const settled = policies.status === "done" || policies.status === "failed";
   const way = noticeWay(policies.status === "done" ? policies.result : null);
+  useDocumentTitle(pageTitle(LICENCES_AND_NOTICES));
 
   return (
     <PublicPage>

@@ -37,6 +37,11 @@ from app.tasks.reminder_tasks import _enforce_retention_async
 
 REF = datetime(2020, 6, 15, 12, 0, tzinfo=timezone.utc)
 
+#: Sessions first processed when "old" was, whose transcript was touched since
+#: — by a member erase, a reprocess, or a reprocess that failed (#791). Their
+#: retention clock is the first processing, so they go exactly when "old" does.
+OLD_CLOCK = {"erased", "reprocessed", "failed_reprocess"}
+
 
 @pytest.fixture
 def pinned(monkeypatch):
@@ -72,6 +77,7 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             audio_file_path=_path("old"),
             audio_processing_status=AudioProcessingStatus.ready,
             transcript="[00:00:01] Dana: Welcome back.",
+            audio_processed_at=REF - timedelta(days=100),
             transcript_updated_at=REF - timedelta(days=100),
         ),
         # Ten days old: a 30-day window spares it, a 7-day one does not.
@@ -82,6 +88,7 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             audio_file_path=_path("recent"),
             audio_processing_status=AudioProcessingStatus.ready,
             transcript="[00:00:01] Dana: Where were we?",
+            audio_processed_at=REF - timedelta(days=10),
             transcript_updated_at=REF - timedelta(days=10),
         ),
         # Audio already in the trash belongs to the grace pass, never to a
@@ -93,10 +100,58 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             audio_processing_status=AudioProcessingStatus.trashed,
             audio_trashed_at=REF - timedelta(days=1),
             transcript="[00:00:01] Dana: A quiet one.",
+            audio_processed_at=REF - timedelta(days=100),
             transcript_updated_at=REF - timedelta(days=100),
         ),
-        # A failed run never set transcript_updated_at: its window counts from
-        # the last update.
+        # Processed as long ago as "old", and a member erased from it
+        # yesterday (#791). The erase rewrote transcript_updated_at; the
+        # retention clock is the first processing, so it goes when "old" goes.
+        "erased": make(
+            "erased",
+            confirmed_time=REF - timedelta(days=103),
+            audio_file_path=_path("erased"),
+            audio_processing_status=AudioProcessingStatus.ready,
+            transcript="[00:00:01] Dana: [removed]",
+            audio_processed_at=REF - timedelta(days=100),
+            transcript_updated_at=REF - timedelta(days=1),
+        ),
+        # The same, reprocessed two days ago: a new transcript, the old clock.
+        "reprocessed": make(
+            "reprocessed",
+            confirmed_time=REF - timedelta(days=104),
+            audio_file_path=_path("reprocessed"),
+            audio_processing_status=AudioProcessingStatus.ready,
+            transcript="[00:00:01] Dana: Welcome back, again.",
+            audio_processed_at=REF - timedelta(days=100),
+            transcript_updated_at=REF - timedelta(days=2),
+        ),
+        # Being reprocessed right now, with every date past every window: never
+        # caught, on either side, whatever the policy (#791).
+        "reprocessing": make(
+            "reprocessing",
+            confirmed_time=REF - timedelta(days=401),
+            audio_file_path=_path("reprocessing"),
+            audio_processing_status=AudioProcessingStatus.processing,
+            transcript="[00:00:01] Dana: Being read again.",
+            audio_processed_at=REF - timedelta(days=400),
+            transcript_updated_at=REF - timedelta(days=400),
+            updated_at=REF - timedelta(days=400),
+        ),
+        # A reprocess of an old session that failed yesterday: the earlier
+        # run's transcript is still there, and the clock is still that run's —
+        # not the failure's updated_at, which it never was.
+        "failed_reprocess": make(
+            "failed_reprocess",
+            confirmed_time=REF - timedelta(days=105),
+            audio_file_path=_path("failed_reprocess"),
+            audio_processing_status=AudioProcessingStatus.failed,
+            transcript="[00:00:01] Dana: The first run's words.",
+            audio_processed_at=REF - timedelta(days=100),
+            transcript_updated_at=REF - timedelta(days=100),
+            updated_at=REF - timedelta(days=1),
+        ),
+        # A failed run was never processed successfully: its window counts from
+        # the last update, as it always did.
         "failed": make(
             "failed",
             confirmed_time=REF - timedelta(days=51),
@@ -129,7 +184,8 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             audio_file_path=_path("uploading"),
             audio_processing_status=AudioProcessingStatus.processing,
         ),
-        # Words only, long ago.
+        # Words only, long ago — imported from an export written before #791,
+        # so never stamped: its clock falls back to transcript_updated_at.
         "words": make(
             "words",
             title="The assayer’s ledger",
@@ -142,6 +198,7 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             "cleared",
             confirmed_time=REF - timedelta(days=401),
             transcript=None,
+            audio_processed_at=REF - timedelta(days=400),
             transcript_updated_at=REF - timedelta(days=400),
         ),
         # No confirmed time: the date falls back to when it was made.
@@ -150,6 +207,7 @@ async def _seed_sessions(db, campaign: Campaign, gm: User) -> dict[str, Session]
             title=None,
             created_at=REF - timedelta(days=200),
             transcript="[00:00:01] Dana: Untimed.",
+            audio_processed_at=REF - timedelta(days=200),
             transcript_updated_at=REF - timedelta(days=200),
         ),
     }
@@ -192,8 +250,17 @@ async def test_it_names_the_sessions_each_side_would_take(
     assert resp.status_code == 200
     body = resp.json()
     assert set(body) == {"audio", "transcripts"}
-    assert _ids(body["audio"], rows) == {"old", "failed"}
-    assert _ids(body["transcripts"], rows) == {"old", "binned", "words", "untimed"}
+    assert _ids(body["audio"], rows) == {"old", "failed"} | OLD_CLOCK
+    assert (
+        _ids(body["transcripts"], rows)
+        == {
+            "old",
+            "binned",
+            "words",
+            "untimed",
+        }
+        | OLD_CLOCK
+    )
     first = body["audio"][0]
     assert set(first) == {"id", "title", "date"}
 
@@ -211,7 +278,18 @@ async def test_it_lists_newest_first_and_dates_an_untimed_session_by_its_making(
     ).json()
 
     order = [item["id"] for item in body["transcripts"]]
-    assert order == [str(rows[k].id) for k in ("old", "binned", "untimed", "words")]
+    assert order == [
+        str(rows[k].id)
+        for k in (
+            "old",
+            "binned",
+            "erased",
+            "reprocessed",
+            "failed_reprocess",
+            "untimed",
+            "words",
+        )
+    ]
     untimed = next(i for i in body["transcripts"] if i["id"] == str(rows["untimed"].id))
     assert untimed["title"] is None
     assert untimed["date"].startswith("2019-11-28")
@@ -229,7 +307,7 @@ async def test_a_seven_day_window_reaches_the_recent_session_too(
         )
     ).json()
 
-    assert _ids(body["audio"], rows) == {"old", "recent", "failed"}
+    assert _ids(body["audio"], rows) == {"old", "recent", "failed"} | OLD_CLOCK
 
 
 async def test_keeping_it_for_good_takes_nothing(
@@ -268,7 +346,7 @@ async def test_binning_on_success_takes_every_transcribed_recording_at_once(
         )
     ).json()
 
-    assert _ids(body["audio"], rows) == {"old", "recent", "failed"}
+    assert _ids(body["audio"], rows) == {"old", "recent", "failed"} | OLD_CLOCK
 
 
 async def test_left_out_is_the_instances(
@@ -431,7 +509,15 @@ async def test_the_cap_narrows_a_pair_it_allows_exactly_as_the_sweep_does(
     )
 
     assert resp.status_code == 200
-    assert _ids(resp.json()["audio"], rows) == {"old", "recent", "failed"}
+    assert (
+        _ids(resp.json()["audio"], rows)
+        == {
+            "old",
+            "recent",
+            "failed",
+        }
+        | OLD_CLOCK
+    )
 
 
 async def test_with_no_cap_nothing_is_refused(
@@ -475,6 +561,11 @@ async def test_a_mode_it_does_not_know_is_refused(
 # compare what the sweep actually took with what the GM was told. Several
 # pairs, including one the cap narrows, because the thing being proved is that
 # there is one decision — not that one pair happens to line up.
+#
+# Since #791 the seeds include a session a member was erased from, one that was
+# reprocessed, one whose reprocess failed and one being reprocessed now, so the
+# two also agree that neither an erase nor a reprocess restarts the clock and
+# that nothing mid-processing is ever taken.
 
 _PAIRS = [
     ("retain_days", 30, "retain_months", 3),
@@ -555,8 +646,20 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
     assert _ids(told["audio"], rows) == binned
     assert _ids(told["transcripts"], rows) == cleared
     if pair == _PAIRS[0]:
-        # Not agreement by both taking nothing: this pair reaches both sides.
+        # Not agreement by both taking nothing: this pair reaches both sides,
+        # and the erased and reprocessed sessions on both.
         assert binned and cleared
+        assert OLD_CLOCK <= binned and OLD_CLOCK <= cleared
+    # The retention clock is the first processing (#791). An erase, a
+    # reprocess, or a reprocess that failed does not move it: each goes on both
+    # sides exactly when "old", processed the same day, goes — never later.
+    for key in OLD_CLOCK:
+        assert (key in binned) == ("old" in binned), key
+        assert (key in cleared) == ("old" in cleared), key
+    # A session mid-processing is never caught, whatever its dates say — and
+    # every one of its dates is past every window here.
+    assert "reprocessing" not in binned
+    assert "reprocessing" not in cleared
     if audio_mode == "trash_after_processing" or audio_mode is None:
         # Binning on success, chosen here or inherited from the instance's
         # default (#778): the ten-day-old transcribed session goes at once,

@@ -31,13 +31,16 @@
 import { Button, Stop } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { FRONT_DOOR, HELP, HOME } from "../vocabulary.js";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
+import { FRONT_DOOR, HELP, HOME, pageTitle } from "../vocabulary.js";
 
 export const LOST_VOICE = "There is no such place on the map.";
 export const LOST_TEXT = "The link may be old, or mistyped. Nothing has gone wrong.";
+const NOT_FOUND = "Not found";
 
 export default function NotFound() {
   const { user, loading } = useAuth();
+  useDocumentTitle(pageTitle(NOT_FOUND));
 
   return (
     <PublicPage>
