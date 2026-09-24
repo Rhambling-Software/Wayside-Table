@@ -745,6 +745,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is revoked or runs out of uses. `InviteCreate.expires_in_days` takes `null`
   for it, and every existing check of `expires_at` already treated `None` as
   live forever.
+- **[webapp] GMs can approve new members before they get in** (#643). Turn on
+  **New members need my approval** beside a campaign's invite links, and
+  someone who uses a link waits under **Waiting for approval** in the member
+  list — with the link they came through — instead of joining straight away.
+  **Approve** makes them a player; **Decline** turns them away. Until then they
+  can see nothing of the campaign: they are kept apart from its members
+  entirely rather than marked as pending among them. Their invite page and
+  dashboard tell them the request has been sent. Off by default, so nothing
+  changes for a campaign that does not ask for it.
+
+- **The eval harness can now fail a summary for saying something that never
+  happened** (#586). Its four existing measures all ask whether the summary
+  got the real events right; none of them could mark it down for *adding* a
+  false one, so a summary that placed the party in a town they had only
+  discussed scored perfectly on every measure and was caught by a person
+  reading it instead. Fixtures can now list claims a summary must not make,
+  and the harness reports a `precision` score alongside coverage. Nothing
+  about how sessions are summarised changes — this is the harness that checks
+  the summariser, not the summariser.
 
 **Changed**
 
@@ -1164,31 +1183,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   keep one. Exports now carry the list, the placeholder holds it, and assigning
   the placeholder puts it back on the character. Older exports still import
   exactly as before — they simply have no list to carry.
-
-**Added**
-
-- **[webapp] GMs can approve new members before they get in** (#643). Turn on
-  **New members need my approval** beside a campaign's invite links, and
-  someone who uses a link waits under **Waiting for approval** in the member
-  list — with the link they came through — instead of joining straight away.
-  **Approve** makes them a player; **Decline** turns them away. Until then they
-  can see nothing of the campaign: they are kept apart from its members
-  entirely rather than marked as pending among them. Their invite page and
-  dashboard tell them the request has been sent. Off by default, so nothing
-  changes for a campaign that does not ask for it.
-
-- **The eval harness can now fail a summary for saying something that never
-  happened** (#586). Its four existing measures all ask whether the summary
-  got the real events right; none of them could mark it down for *adding* a
-  false one, so a summary that placed the party in a town they had only
-  discussed scored perfectly on every measure and was caught by a person
-  reading it instead. Fixtures can now list claims a summary must not make,
-  and the harness reports a `precision` score alongside coverage. Nothing
-  about how sessions are summarised changes — this is the harness that checks
-  the summariser, not the summariser.
-
-**Fixed**
-
 - **Fewer phantom lines in a transcript, and your names spelled the way you
   wrote them** (#574, #576). Quest Board tells the transcriber your campaign's
   names before it listens, which makes it far better at getting them right — but
