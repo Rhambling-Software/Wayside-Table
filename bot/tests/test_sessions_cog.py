@@ -118,7 +118,7 @@ async def test_recap_with_notes_and_an_unapproved_summary_shows_no_summary_text(
     assert embed.description is None
     fields = {f.name: f.value for f in embed.fields}
     assert fields["Summary"] == "Waiting for the GM's approval."
-    assert fields["GM Notes"] == "GM notes here."
+    assert fields["Table notes"] == "GM notes here."
 
 
 async def test_recap_of_an_approved_summary_shows_it(
