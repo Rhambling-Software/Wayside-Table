@@ -482,6 +482,34 @@ async def test_a_new_invite_takes_the_offered_expiry_uses_and_label(
     assert expires - datetime.now(timezone.utc) < timedelta(days=1, minutes=1)
 
 
+async def test_a_never_expiring_invite_can_be_created_joined_and_stays_listed_live(
+    gm_client: AsyncClient, db, campaign, player_user
+):
+    """D92 — an invite can be set never to expire.
+
+    ``expires_in_days: null`` leaves ``expires_at`` null, which
+    ``invite_is_live`` (and every other expiry check) already treats as live
+    forever.
+    """
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/invites",
+        json={"expires_in_days": None},
+    )
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["expires_at"] is None
+    assert body["is_live"] is True
+
+    redemption = await invite_service.redeem_invite(db, body["code"], player_user)
+    assert redemption.outcome == "joined"
+
+    listed = await gm_client.get(f"/api/campaigns/{campaign.id}/invites")
+    [row] = [r for r in listed.json() if r["code"] == body["code"]]
+    assert row["expires_at"] is None
+    assert row["is_live"] is True
+
+
 @pytest.mark.parametrize(
     "body",
     [

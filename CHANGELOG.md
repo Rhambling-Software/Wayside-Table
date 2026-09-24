@@ -692,6 +692,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now counts over twelve months as well as thirty days (D89), which the shared
   page has said since #728. A milestone's mark is also now checked against the
   eight the timeline can draw, on write.
+- **[webapp] An invite link can be set never to expire** (D92, #729): alongside
+  1, 7 and 30 days — still the default — "Never" leaves the link live until it
+  is revoked or runs out of uses. `InviteCreate.expires_in_days` takes `null`
+  for it, and every existing check of `expires_at` already treated `None` as
+  live forever.
 
 **Changed**
 
@@ -775,6 +780,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A played session's row shows its recap, instead of always saying
+  "No recap yet"** (D91, #729): the sessions list computed its first-sentence
+  cut from `session.summary`, a field the list endpoint has never sent, so
+  every played row fell back to the empty state regardless of whether the
+  session had a summary. `GET /api/campaigns/{id}/sessions` now returns
+  `recap_line` — the same cut Home's card already shows, via the one function
+  both read — and the list's filter matches it alongside the title.
+- **[frontend] The story's chapters no longer print a literal `---` between
+  them** (#773): a markdown thematic break an LLM sometimes drops between
+  sections was rendered as its own paragraph of dashes, on both the storyline
+  page and the wiki front page. A paragraph that is only rule characters is
+  dropped now, on both.
+- **[webapp] Content-pack import errors no longer show raw exception text**
+  (#781): a URL that failed to fetch, a file that would not open, and a
+  record that failed partway through a pack each built their 400 response
+  from `str(exc)` — a library's own wording, unreviewed for what it might say
+  to an importer. All three now say what went wrong with the file in plain
+  words that do not depend on which library raised, and log the real
+  exception for debugging.
+- **[webapp] Archive, export & delete names the bin's actual grace period,
+  not a fixed thirty days** (#729): the page's "30 days" was a front-end
+  constant nothing kept in sync with `settings_service.get_trash_retention_days`,
+  which an administrator can change (floored at 7). `GET /api/campaigns/{id}`
+  now carries `trash_retention_days`, and the page reads it.
 - **[frontend] Settings → Discord no longer wipes what you typed when you test the
   channel** (#729): a test re-read the campaign by going back through the page's
   loading state, which took the form down and drew a fresh one from what was stored —

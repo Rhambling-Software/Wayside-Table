@@ -252,6 +252,10 @@ async def to_campaign_response(
     # the page already has rather than the (empty, until typed into) search
     # response.
     member_search_scope = await settings_service.get_member_search_scope(db)
+    # The bin's grace period: Archive & delete said "30 days" as a page-local
+    # constant nothing kept in sync with the server's actual setting. One
+    # more settings read alongside the two above.
+    trash_retention_days = await settings_service.get_trash_retention_days(db)
     return CampaignResponse(
         id=campaign.id,
         name=campaign.name,
@@ -311,6 +315,7 @@ async def to_campaign_response(
         is_archived=campaign.is_archived,
         archived_at=campaign.archived_at,
         created_at=campaign.created_at,
+        trash_retention_days=trash_retention_days,
     )
 
 

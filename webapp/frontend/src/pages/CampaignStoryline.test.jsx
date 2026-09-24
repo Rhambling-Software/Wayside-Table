@@ -183,6 +183,43 @@ describe("Storyline · the story (WK-021, WK-025)", () => {
     ]);
   });
 
+  it("drops a paragraph that is only rule characters, not prose (#773)", () => {
+    expect(
+      chapters(
+        "Chapter 2 — The Accord\n\n---\n\nIt was read aloud.\n\n***\n\nAnd sealed.",
+      ),
+    ).toEqual([
+      { heading: true, text: "Chapter 2 — The Accord" },
+      { heading: false, text: "It was read aloud." },
+      { heading: false, text: "And sealed." },
+    ]);
+  });
+
+  it("renders the chapters as headings and prose with no literal rule line (#773)", async () => {
+    api.fetchStoryline.mockResolvedValue(
+      storyline({
+        body: [
+          "Chapter 1 — A ledger nobody asked for",
+          "Five strangers met over a crate that should have been empty.",
+          "---",
+          "Chapter 2 — The Accord",
+          "The Amberwake Accord was read aloud in full.",
+        ].join("\n\n"),
+      }),
+    );
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Chapter 1 — A ledger nobody asked for" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Chapter 2 — The Accord" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Five strangers met over a crate/)).toBeInTheDocument();
+    expect(screen.getByText(/The Amberwake Accord was read aloud/)).toBeInTheDocument();
+    expect(document.querySelector(".qb-story__prose").textContent).not.toMatch(/---/);
+  });
+
   it("gives a player the story and none of the controls", async () => {
     renderPage();
     await screen.findByRole("heading", { name: /Chapter 1/ });

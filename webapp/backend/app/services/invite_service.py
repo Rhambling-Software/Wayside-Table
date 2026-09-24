@@ -263,11 +263,16 @@ async def create_invite(
     campaign: Campaign,
     creator: User,
     *,
-    expires_in_days: int,
+    expires_in_days: int | None,
     max_uses: int | None,
     label: str | None,
 ) -> CampaignInvite:
-    """Issue a new invite link for *campaign*. The caller commits."""
+    """Issue a new invite link for *campaign*. The caller commits.
+
+    ``expires_in_days=None`` means the link never expires (D92) —
+    ``expires_at`` is left ``None``, which ``invite_is_live`` already treats
+    as live forever.
+    """
     invite = CampaignInvite(
         campaign_id=campaign.id,
         code=generate_code(),
@@ -275,7 +280,11 @@ async def create_invite(
         created_by=creator.id,
         # Python-side, so the response can carry it without a refresh.
         created_at=_utcnow(),
-        expires_at=_utcnow() + timedelta(days=expires_in_days),
+        expires_at=(
+            _utcnow() + timedelta(days=expires_in_days)
+            if expires_in_days is not None
+            else None
+        ),
         max_uses=max_uses,
         use_count=0,
     )

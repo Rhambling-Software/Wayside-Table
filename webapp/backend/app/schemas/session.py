@@ -126,6 +126,9 @@ class SessionListItem(BaseModel):
     # need a second round trip just to learn the version it is editing — and
     # cannot save unconditionally in the window before that trip returns.
     updated_at: datetime | None = None
+    # The summary's first sentence (D91) — the same cut Home's card shows.
+    # Null when there is no summary yet.
+    recap_line: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -133,9 +136,15 @@ class SessionListItem(BaseModel):
     def from_session(
         cls, session: object, time_slot_count: int = 0
     ) -> "SessionListItem":
+        # Local import: home_service is where the summary-to-recap-line cut
+        # lives, and the sessions list must not answer that question
+        # differently than Home's card does (see home_service module docstring).
+        from app.services.home_service import first_sentence
+
         data = cls.model_validate(session)
         data.has_summary = bool(session.summary)
         data.time_slot_count = time_slot_count
+        data.recap_line = first_sentence(session.summary)
         return data
 
 

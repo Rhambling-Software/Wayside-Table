@@ -470,3 +470,30 @@ async def test_the_grace_period_is_a_floor_not_a_default(
     # 3 days > the 1 day configured, but < the 7-day floor.
     assert counts["purged"] == 0
     assert await db.scalar(select(Campaign).where(Campaign.id == campaign.id))
+
+
+async def test_the_campaign_reports_the_default_trash_retention(
+    gm_client: AsyncClient, campaign: Campaign
+):
+    """The Archive & delete page reads this rather than assuming thirty days."""
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+
+    assert resp.status_code == 200
+    assert resp.json()["trash_retention_days"] == 30
+
+
+async def test_the_campaign_reports_a_configured_trash_retention_floored(
+    gm_client: AsyncClient, db, campaign: Campaign
+):
+    """A configured value below the 7-day floor is clamped, same as the purge
+    task itself honours (`test_the_grace_period_is_a_floor_not_a_default`) —
+    the two must never disagree about what "the grace period" is."""
+    from app.services.settings_service import KEY_TRASH_RETENTION_DAYS, set_setting
+
+    await set_setting(db, KEY_TRASH_RETENTION_DAYS, {"days": 1})
+    await db.commit()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+
+    assert resp.status_code == 200
+    assert resp.json()["trash_retention_days"] == 7

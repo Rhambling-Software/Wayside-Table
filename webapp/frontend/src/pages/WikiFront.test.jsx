@@ -192,6 +192,36 @@ describe("WikiFront — failures stay local, destruction asks first (#395)", () 
   });
 });
 
+describe("WikiFront — the story's chapters (#773)", () => {
+  beforeEach(() => {
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  it("renders the chapters as headings and prose with no literal rule line", async () => {
+    await renderStoryline({
+      storyline: {
+        body: [
+          "Chapter 1 — The Road",
+          "They set out.",
+          "---",
+          "Chapter 2 — The Accord",
+          "It was read aloud.",
+        ].join("\n\n"),
+        generated_at: null,
+      },
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "Chapter 1 — The Road" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Chapter 2 — The Accord" })).toBeInTheDocument();
+    expect(screen.getByText("They set out.")).toBeInTheDocument();
+    expect(screen.getByText("It was read aloud.")).toBeInTheDocument();
+    expect(document.querySelector(".prose").textContent).not.toMatch(/---/);
+  });
+});
+
 describe("WikiFront — search and the complete tree (#396)", () => {
   beforeEach(() => {
     mockUser = { id: "user-1", is_admin: false, display_name: "GM" };

@@ -41,6 +41,7 @@ const campaign = (over = {}) => ({
   is_owner: true,
   is_archived: false,
   archived_at: null,
+  trash_retention_days: 30,
   ...over,
 });
 const broke = () => Object.assign(new Error("Internal Server Error: IntegrityError"), { status: 500 });
@@ -95,6 +96,14 @@ describe("Archive, export & delete · deleting takes the typed name", () => {
       "You have 30 days to change your mind. Until then it waits in the bin on Home, and you can put it back. After that it is gone for good.",
     );
     expect(dialog).toHaveTextContent(`Type ${NAME} to confirm`);
+  });
+
+  it("says what the server's grace period actually is, not a fixed thirty", async () => {
+    api.fetchCampaign.mockResolvedValue(campaign({ trash_retention_days: 14 }));
+    renderPage();
+    const dialog = await openDelete();
+    expect(dialog).toHaveTextContent("You have 14 days to change your mind.");
+    expect(screen.getByText(/after 14 days this is not/)).toBeInTheDocument();
   });
 
   it("refuses a near miss and takes the exact name", async () => {

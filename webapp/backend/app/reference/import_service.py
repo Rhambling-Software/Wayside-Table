@@ -259,7 +259,15 @@ async def fetch_pack(
                         chunks.append(chunk)
                     return b"".join(chunks), _filename_from_url(current)
             except httpx.HTTPError as exc:
-                raise PackFetchError(f"Could not fetch that URL: {exc}") from exc
+                # #781: httpx's own message (a connection/timeout library
+                # detail) must not reach the importer — say what happened to
+                # the request, not which library or how it failed inside.
+                logger.warning("Content pack fetch failed for %s: %s", current, exc)
+                raise PackFetchError(
+                    "Could not fetch that URL — the server did not respond, or "
+                    "the connection was interrupted. Check the link works in a "
+                    "browser, or upload the file directly instead."
+                ) from exc
         raise PackFetchError(f"That URL redirected more than {MAX_REDIRECTS} times.")
     finally:
         if owns_client:
@@ -336,7 +344,21 @@ def read_pack(
     try:
         meta, records = adapter.read(path, system_hint=system_hint)
     except AdapterError as exc:
-        raise PackImportError(str(exc)) from exc
+        # #781: an adapter's own AdapterError message can itself embed a raw
+        # library exception (a corrupt zip, a stdlib json error) — never hand
+        # that through as-is. Say what the importer can do about it; log the
+        # real cause for whoever has to debug the pack.
+        logger.warning(
+            "Content pack %r could not be opened as %s: %s",
+            filename,
+            adapter.format_id,
+            exc,
+        )
+        raise PackImportError(
+            "This file could not be opened as a content pack. Check it "
+            "matches the format you chose (or let Quest Board detect it), "
+            "and that it is not corrupted or truncated."
+        ) from exc
     return adapter, meta, records
 
 
@@ -722,7 +744,18 @@ async def import_from_path(
     except AdapterError as exc:
         # Raised lazily, from inside the record iterator, once reading has
         # already started — a malformed line halfway down records.jsonl.
-        raise PackImportError(str(exc)) from exc
+        # #781: as at read_pack, this is a library-shaped message by the
+        # time it gets here; log it and say the actionable part instead.
+        logger.warning(
+            "Content pack %r failed partway through its records: %s",
+            filename,
+            exc,
+        )
+        raise PackImportError(
+            "One of the pack's records could not be read partway through "
+            "the file. It may be malformed or truncated — check it opens "
+            "correctly in its original tool and re-export it."
+        ) from exc
 
     written = await persist(
         db,

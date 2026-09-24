@@ -16,11 +16,12 @@
  * campaign is trashed, not dropped (#405): `DELETE /campaigns/{id}` sets
  * `deleted_at`, the campaign is absent everywhere at once, and
  * `purge_trashed_campaigns` removes it for good once `get_trash_retention_days`
- * has passed. That is 30 days — `_DEFAULT_TRASH_RETENTION_DAYS` — and nothing
- * in the app writes another value, so 30 is what every server does today.
- * Until then the owner (or an administrator) can put it back from the bin on
- * Home (`/undelete`). The drawing for SH-7 says "a week"; that is the audio
- * bin's number, not this one.
+ * has passed. The campaign response carries that number as
+ * `trash_retention_days` (30 by default, floored at 7), so this page says
+ * whatever the server would actually do rather than a constant that could
+ * drift out of sync with it. Until then the owner (or an administrator) can
+ * put it back from the bin on Home (`/undelete`). The drawing for SH-7 says
+ * "a week"; that is the audio bin's number, not this one.
  *
  * **Not built: cloning (`IS-224`–`IS-226`, #125).** There is no clone
  * endpoint, so "Start another one from this" would be a button that does
@@ -39,7 +40,9 @@ import { formatZoned } from "../utils/datetime.js";
 const SECTION = settingsSection("archive");
 const LEAD = "Take a copy of the campaign, put it away, or end it.";
 
-/** How long a deleted campaign waits in the bin: the server's default, which nothing overrides. */
+/** Fallback only: used before the campaign has loaded and carries its own
+ * `trash_retention_days` (`settings_service.get_trash_retention_days`,
+ * floored at 7 days). Once it has, that value is what is shown. */
 export const TRASH_DAYS = 30;
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -167,6 +170,7 @@ function EndIt({ campaign }) {
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
   const copy = useAsync(() => exportCampaign(campaign.id, campaign.name));
+  const trashDays = campaign.trash_retention_days ?? TRASH_DAYS;
   const del = useAsync(async () => {
     await deleteCampaign(campaign.id, campaign.name);
     // It is absent everywhere now (#405), this page included; Home is where
@@ -185,7 +189,7 @@ function EndIt({ campaign }) {
     >
       <p className="muted qb-set__lead">
         Deleting takes the campaign and everything in it. If you are not sure, archive it instead — that is
-        reversible, and after {TRASH_DAYS} days this is not.
+        reversible, and after {trashDays} days this is not.
       </p>
       <div className="row-wrap qb-set__acts">
         <Button
@@ -217,7 +221,7 @@ function EndIt({ campaign }) {
           every note; every loot and XP entry; and the campaign itself. Everyone in it loses access at once.
         </p>
         <p>
-          <b>You have {TRASH_DAYS} days to change your mind.</b> Until then it waits in the bin on Home, and you can
+          <b>You have {trashDays} days to change your mind.</b> Until then it waits in the bin on Home, and you can
           put it back. After that it is gone for good.
         </p>
         {/* `CA-200`: the one moment the offer of a copy is actually useful. */}

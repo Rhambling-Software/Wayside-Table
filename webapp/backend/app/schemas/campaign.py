@@ -272,10 +272,11 @@ class JoinResponse(BaseModel):
 
 
 class InviteCreate(BaseModel):
-    """A new invite link (#643). The UI offers 1/7/30 days and 1/5/10/unlimited uses."""
+    """A new invite link (#643). The UI offers 1/7/30/never days and 1/5/10/unlimited uses."""
 
     label: str | None = Field(default=None, max_length=100)
-    expires_in_days: int = Field(default=7, ge=1, le=30)
+    # None = never expires (D92).
+    expires_in_days: int | None = Field(default=7, ge=1, le=30)
     # None = unlimited.
     max_uses: int | None = Field(default=None, ge=1, le=100)
 
@@ -504,6 +505,12 @@ class CampaignResponse(BaseModel):
     is_archived: bool = False
     archived_at: datetime | None = None
     created_at: datetime
+    # How long a deleted campaign waits in the bin before it is purged for
+    # good (#408). The instance's setting, read-only here — the same value
+    # `settings_service.get_trash_retention_days` returns, floored at 7 days.
+    # Carried on the campaign payload the Archive & delete page already reads,
+    # rather than left as a page-local constant nothing kept in sync with it.
+    trash_retention_days: int = 30
 
     model_config = {"from_attributes": True}
 
