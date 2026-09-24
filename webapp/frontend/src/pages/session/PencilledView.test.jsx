@@ -18,6 +18,8 @@ process.env.TZ = "America/Chicago";
 let mockUser = { id: "u-priya", display_name: "Priya Raghunathan" };
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
 vi.mock("../../api/sessions.js", () => ({
+  // Read by a played session only; here it only has to exist (#730).
+  fetchAttendance: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   submitVote: vi.fn(),

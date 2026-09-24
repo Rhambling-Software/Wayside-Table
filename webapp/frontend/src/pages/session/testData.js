@@ -132,6 +132,118 @@ export const RSVPS = rsvpsFrom({
   "u-ines": "maybe",
 });
 
+/* ── SESS-3 (#730, the third page PR): Session 13, played ──────────────────── */
+
+/** "Now", for the Read tab: Thu 10 Sep, noon CDT — three days after Session 13. */
+export const LATER = Date.parse("2026-09-10T17:00:00Z");
+
+/**
+ * Session 13, "The Drowned Halls": played Mon 7 Sep at 8:00 PM CDT, ran 3h
+ * 42m, summarised at 12:40 AM that night and approved by Dana on 8 September.
+ * Its recording is kept (no audio state): the drawing's "Ready".
+ */
+export const playedSession = (o = {}) =>
+  voteSession({
+    id: "s-13",
+    number: 13,
+    title: "The Drowned Halls",
+    description: "Back into the Halls for whatever the tide left behind.",
+    scheduling_mode: "direct",
+    status: "completed",
+    confirmed_time: "2026-09-08T01:00:00Z", // Mon 7 Sep, 8:00 PM CDT
+    time_slots: [],
+    recorded_seconds: 3 * 3600 + 42 * 60,
+    summary:
+      "The party woke to find the marked passage flooded and the chalk arrows gone.\n\nUnder a stone at the tideline, Bastian found the ledger, with a wren on its board.",
+    transcript_updated_at: "2026-09-08T05:40:00Z", // Tue 8 Sep, 12:40 AM CDT
+    content_approved_at: "2026-09-08T15:00:00Z", // Tue 8 Sep, 10:00 AM CDT
+    content_approved_by_id: "u-dana",
+    audio_processing_status: null,
+    audio_processing_error: null,
+    audio_permanent_deletion_at: null,
+    audio_deleted_at: null,
+    audio_retention_days: null,
+    processing_wait: null,
+    pre_timeline_fix: false,
+    summary_limits: [],
+    my_feedback: null,
+    post_session_tasks: null,
+    lore_generation_status: null,
+    ...o,
+  });
+
+/** `GET …/attendance`: everyone but Ade (Sister Quill) was there. */
+export const ATTENDANCE = MEMBERS.map((m) => ({
+  user_id: m.user_id,
+  display_name: m.display_name,
+  attended: m.user_id !== "u-ade",
+}));
+
+/** Nobody has marked anybody: attendance was never taken. */
+export const NO_ATTENDANCE = MEMBERS.map((m) => ({
+  user_id: m.user_id,
+  display_name: m.display_name,
+  attended: false,
+}));
+
+const EVENT = (t, kind, actors, summary, o = {}) => ({
+  timestamp: t,
+  range_label: `${t}-${t}`,
+  kind,
+  actors,
+  summary,
+  beat_id: `b-${t}`,
+  ...o,
+});
+
+/** Twelve moments and one table note, as the drawing's log has them. */
+export const EVENTS = [
+  EVENT("00:04:10", "other", ["Ossian Vale"], "Woke to find the marked passage flooded and the chalk arrows gone."),
+  EVENT("00:11:02", "reveal", ["Dana"], "The tide had turned overnight; the lower gallery is under four feet of water."),
+  EVENT("00:19:40", "other", ["Wren Halloway"], "Read the water and found it deeper, colder and faster than it looked."),
+  EVENT("00:26:15", "decision", ["the party"], "Agreed nobody would enter the water."),
+  EVENT("00:38:12", "other", ["Ossian Vale"], "Roped to Wren, tried the ledge and fell in."),
+  EVENT("00:45:30", "other", [], "Someone asked whether the ledge had ever held anyone."),
+  EVENT("00:52:00", "travel", ["Bastian Crowe"], "Found a dry stair down to the lower gallery."),
+  EVENT("00:58:20", "table_admin", ["Dana"], "Moved the tokens onto the stair."),
+  EVENT("01:03:44", "reveal", ["Bastian Crowe"], "Found a camp abandoned in a hurry."),
+  EVENT("01:09:05", "reveal", ["Nix Tallow"], "Knew the torn scrap's half-mark for the assay office's split-key."),
+  EVENT("01:20:00", "decision", ["the party"], "Chose to follow the stair rather than the water."),
+  EVENT("02:41:07", "reveal", ["Bastian Crowe"], "Found the ledger under a stone at the tideline."),
+  EVENT("02:49:30", "social", ["Sister Quill"], "Would not say where she had been."),
+];
+
+/** The same log as a GM gets it: one moment they struck. */
+export const GM_EVENTS = EVENTS.map((e) =>
+  e.timestamp === "02:49:30" ? { ...e, gm_action: "struck" } : { ...e, gm_action: null },
+);
+
+export const HIGHLIGHTS = [
+  { id: "h-1", kind: "quote", speaker: "Nix Tallow", text: "I'm not saying it's a conspiracy. I'm saying it's a filing system.", timestamp_ref: "01:10:02", approved: true },
+  { id: "h-2", kind: "quote", speaker: "Ossian Vale", text: "The rope was my idea. The falling was collaborative.", timestamp_ref: "00:38:40", approved: true },
+  { id: "h-3", kind: "moment", speaker: null, text: "The whole table went quiet when the ledger fell open on the coastal map.", timestamp_ref: "02:41:07", approved: true },
+];
+
+/** What was shown at the table: newest first, as the server sends it. */
+export const REVEALS = [
+  { id: "r-2", session_id: "s-13", shelf_card_id: "c-2", title: "The Tidewatch wren-and-key", player_text: "A wren, and a key, pressed into the board.", targets: ["players"], revealed_at: "2026-09-08T02:49:00Z", revoked_at: null },
+  { id: "r-1", session_id: "s-13", shelf_card_id: "c-1", title: "The ledger's coastal map", player_text: "A dozen unmarked landings along the coast.", targets: ["players"], revealed_at: "2026-09-08T02:41:00Z", revoked_at: null },
+];
+
+export const LOOT = [
+  { id: "l-1", name: "Brass split-key", qty: 1, est_value: null, currency: null, holder_user_id: "u-ines" },
+  { id: "l-2", name: "Blackfen antidote", qty: 2, est_value: "90", currency: "sp", holder_user_id: null },
+];
+export const XP = [
+  { id: "x-1", amount: 480, scope: "party", member_user_id: null, note: null },
+  { id: "x-2", amount: 40, scope: "member", member_user_id: "u-priya", note: "for the ledge" },
+];
+export const GOLD = [
+  { id: "g-1", amount: "1250.00", currency: "sp", description: "The abandoned camp", member_user_id: null },
+  { id: "g-2", amount: "0.00", currency: "sp", description: "A ferryman who would not take coin", member_user_id: null },
+  { id: "g-3", amount: "-12.00", currency: "sp", description: "Rope, lost in the gallery", member_user_id: null },
+];
+
 /** The cold open (#388): last session's recap, what is still open, the shelf. */
 export const COLD = {
   previously_on: {

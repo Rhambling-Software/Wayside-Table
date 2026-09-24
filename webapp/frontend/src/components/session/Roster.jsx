@@ -11,6 +11,11 @@
  * "are you in?" — a vote's is whether someone has answered at all. It returns
  * `undefined` to keep a row's usual answer, and `null` for nothing: the GM who
  * was not asked.
+ *
+ * After the session the roster answers another question again — who was
+ * *there* (SESS-3) — so the GM's line can say what they did ("ran it", as
+ * `gmSub`) and `off` can say which discs are dimmed, when that is not "did not
+ * answer yes".
  */
 
 import { List, ListRow, PersonDisc } from "../../ui/index.js";
@@ -26,7 +31,7 @@ export function AnswerMark({ dot, word }) {
   );
 }
 
-export default function Roster({ roster, end }) {
+export default function Roster({ roster, end, off, gmSub = "runs the table" }) {
   const rows = rosterOrder(roster);
   return (
     <List>
@@ -41,7 +46,7 @@ export default function Roster({ roster, end }) {
               <PersonDisc
                 initial={(nameOf(row) || "?").trim().charAt(0).toUpperCase()}
                 gm={gm}
-                off={!gm && (row.status === "no" || row.status == null)}
+                off={off ? off(row) : !gm && (row.status === "no" || row.status == null)}
                 pc={(i % 6) + 1}
               />
             }
@@ -51,7 +56,7 @@ export default function Roster({ roster, end }) {
                 {pronounsOf(row) && <span className="mem__pron"> {pronounsOf(row)}</span>}
               </span>
             }
-            sub={gm ? "runs the table" : row.character_name ? row.display_name : "no character yet"}
+            sub={gm ? gmSub : row.character_name ? row.display_name : "no character yet"}
             end={custom !== undefined ? custom : <AnswerMark dot={a.dot} word={a.word} />}
           />
         );

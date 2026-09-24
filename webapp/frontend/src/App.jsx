@@ -303,6 +303,9 @@ export const routes = createRoutesFromElements(
           it carries. */}
       <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
       <Route path="/sessions/:id" element={<SessionPage />} />
+      {/* A played session's Review tab (D27, SESS-4): the GM's, beside Read.
+          A player who opens it is sent to the session itself. */}
+      <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
       {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
           address rather than the campaign's, because a session is reached from
           its own page and not from a list of its campaign's. */}

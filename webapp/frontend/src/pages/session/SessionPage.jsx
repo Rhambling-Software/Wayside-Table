@@ -5,10 +5,13 @@
  * **The rollout rule.** A session still finding its time (SESS-1) — a
  * **vote**, and one **pencilled in** (D50) — and, since the second page PR, a
  * **confirmed** session, one **being played** (SESS-2) and a **cancelled** one
- * (SESS-5) are drawn here. A played session, and anything this page does not
- * know, still renders the old `SessionDetail` exactly as it did, which loads
- * itself, until the Read and Review tabs replace it. So main stays deployable
- * at every step, and nothing a person relies on waits for the whole lane.
+ * (SESS-5) are drawn here; since the third, a **played** one's **Read** tab
+ * (SESS-3). Its **Review** tab, `/sessions/:id/review` (D27), is the GM's: it
+ * draws this page's head and tabs over the old `SessionDetail`, until the
+ * next page PR draws Review itself; a player who opens it is sent to Read.
+ * Anything this page does not know still renders the old page exactly as it
+ * did. So main stays deployable at every step, and nothing a person relies on
+ * waits for the whole lane.
  *
  * What the page owns, whichever state it draws:
  *
@@ -26,7 +29,7 @@
  */
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, useAsync } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
 import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
@@ -51,12 +54,16 @@ import {
   FINDING_A_TIME,
   NOTES,
   PENCILLED_IN,
+  PLAYED,
   PREVIOUSLY_ON,
+  READ,
   RECORDING,
+  REVIEW,
   WHEN,
   YOUR_CAMPAIGNS,
   sessionLabel,
 } from "../../vocabulary.js";
+import SessionTabs from "../../components/session/SessionTabs.jsx";
 import { SECTION_ALIASES } from "../../shell/useContents.js";
 import { SessionHead } from "./SessionHead.jsx";
 import VoteView, { VOTE_SECTIONS } from "./VoteView.jsx";
@@ -64,6 +71,8 @@ import PencilledView, { PENCILLED_SECTIONS, pencilledAt } from "./PencilledView.
 import ConfirmedView from "./ConfirmedView.jsx";
 import LiveView from "./LiveView.jsx";
 import CancelledView, { cancelledSections } from "./CancelledView.jsx";
+import ReadView, { leadFor, useReadData } from "./ReadView.jsx";
+import { readSections, toDoCount } from "./read.js";
 import { CancelSession, EditDetails, MarkPlayed, PutBack } from "./forms.jsx";
 import { weekdayOf } from "./sessionText.js";
 import { useRouted } from "./useRouted.js";
@@ -76,8 +85,8 @@ const SessionDetail = lazy(() => import("../SessionDetail.jsx"));
 
 /**
  * Which drawing a session gets: `vote`, `pencilled`, `confirmed`, `live`,
- * `cancelled`, or the old page — which is a played session's until the Read
- * and Review tabs replace it, and anything this page does not know.
+ * `cancelled`, `read` (played), or the old page — for anything this page does
+ * not know.
  */
 export function viewOf(session) {
   switch (session?.status) {
@@ -91,6 +100,8 @@ export function viewOf(session) {
       return "live";
     case "cancelled":
       return "cancelled";
+    case "completed":
+      return "read";
     default:
       return "legacy";
   }
@@ -102,7 +113,26 @@ const CHIPS = {
   confirmed: { kind: "on", word: CONFIRMED },
   live: { kind: "live", word: BEING_PLAYED_NOW },
   cancelled: { kind: "default", word: CANCELLED },
+  read: { kind: "default", word: PLAYED },
 };
+
+/**
+ * A played session's tabs, for the GM (D27): Read, and Review with what is
+ * still to do on it ("3 to do") — said on Read, where it is news, and not on
+ * Review itself, which lists them. A list, so lane 7's Talk is one more entry.
+ */
+export function afterTabs(session, active) {
+  return [
+    { id: "read", label: READ, icon: "recap", href: `/sessions/${session.id}` },
+    {
+      id: "review",
+      label: REVIEW,
+      icon: "edit",
+      href: `/sessions/${session.id}/review`,
+      count: active === "review" ? null : toDoCount(session),
+    },
+  ];
+}
 
 /**
  * A confirmed session's headings, for the Contents — "When · Are you in? ·
@@ -248,7 +278,7 @@ function useSessionData(id) {
 
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
-export default function SessionPage() {
+export default function SessionPage({ tab = "read" }) {
   const { id } = useParams();
   const { hash } = useLocation();
   const { user } = useAuth();
@@ -257,6 +287,8 @@ export default function SessionPage() {
   const view = session ? viewOf(session) : null;
   const isGm = session?.my_role === "gm";
   const routed = useRouted();
+  // `/sessions/:id/review` is a played session's, and the GM's.
+  const reviewing = tab === "review" && view === "read" && isGm;
 
   // Two reads whose answers decide which headings there are, so they are made
   // here, where the headings are declared, and handed to the view: the recap
@@ -272,6 +304,12 @@ export default function SessionPage() {
   const hasTableNote =
     cancelledNotes.status === "done" &&
     Boolean((cancelledNotes.result?.table?.content || "").trim());
+  // A played session's other reads: who was there on both tabs (the lead
+  // counts them), and on Read what was shown, the highlights and the loot —
+  // whose answers decide which of Read's headings there are.
+  const readData = useReadData(view === "read" ? session.id : null, {
+    full: view === "read" && tab !== "review",
+  });
 
   const sections =
     view === "vote"
@@ -284,7 +322,9 @@ export default function SessionPage() {
             ? liveSections({ isGm })
             : view === "cancelled"
               ? cancelledSections(session, hasTableNote)
-              : null;
+              : view === "read" && tab !== "review"
+                ? readSections(readData)
+                : null;
 
   // The frame: which campaign, which session, and — for a rebuilt state — the
   // headings the Contents hangs under Sessions.
@@ -341,6 +381,10 @@ export default function SessionPage() {
   if (!session && !error) return <Loading />;
   if (!session && (error?.status === 404 || error?.status === 403)) return <NotHere />;
   if (!session) return <CouldNotLoad onRetry={load} />;
+
+  // Review is a played session's, and the GM's; anybody else — or any other
+  // session — gets the session itself.
+  if (tab === "review" && !reviewing) return <Navigate to={`/sessions/${id}`} replace />;
 
   if (view === "legacy") {
     return (
@@ -411,6 +455,7 @@ export default function SessionPage() {
     ],
     live: [[EDIT, PLAYED], [CANCEL]],
     cancelled: [],
+    read: [],
   };
 
   const manage = {
@@ -462,6 +507,26 @@ export default function SessionPage() {
     routed,
   };
 
+  const tabsFor = (active) =>
+    isGm ? <SessionTabs tabs={afterTabs(session, active)} active={active} routed={routed} /> : null;
+
+  // The GM's Review tab: this page's head and tabs, over the old page — which
+  // is still the one that approves, corrects and marks attendance until the
+  // next page PR draws Review itself (SESS-4). It loads itself.
+  if (reviewing) {
+    return (
+      <>
+        <Doc className="qb qb-sess sess-review">
+          {head(leadFor(session, members, readData))}
+          {tabsFor("review")}
+        </Doc>
+        <Suspense fallback={<Busy>Loading the review…</Busy>}>
+          <SessionDetail />
+        </Suspense>
+      </>
+    );
+  }
+
   return (
     <Doc className="qb qb-sess">
       {failed && (
@@ -490,6 +555,7 @@ export default function SessionPage() {
       {view === "cancelled" && (
         <CancelledView {...shared} notes={cancelledNotes} onPutBack={ask("putback")} />
       )}
+      {view === "read" && <ReadView {...shared} data={readData} tabs={tabsFor("read")} />}
 
       {asking === "edit" && (
         <EditDetails

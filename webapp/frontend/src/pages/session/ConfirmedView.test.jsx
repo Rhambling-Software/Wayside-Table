@@ -36,6 +36,8 @@ process.env.TZ = "America/Chicago";
 let mockUser = { id: "u-priya", display_name: "Priya Raghunathan" };
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
 vi.mock("../../api/sessions.js", () => ({
+  // Read by a played session only; here it only has to exist (#730).
+  fetchAttendance: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   confirmSession: vi.fn(),
@@ -50,10 +52,17 @@ vi.mock("../../api/sessions.js", () => ({
   fetchReschedulePreview: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
-vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
 vi.mock("../../api/series.js", () => ({
   fetchCampaignSeries: vi.fn(),
   detachSeriesFromSession: vi.fn(),
+}));
+/* What a played session reads, for the one test that plays it (#730). */
+vi.mock("../../api/highlights.js", () => ({ fetchSessionHighlights: vi.fn(async () => []) }));
+vi.mock("../../api/loot.js", () => ({
+  fetchSessionLoot: vi.fn(async () => []),
+  fetchSessionXp: vi.fn(async () => []),
+  fetchSessionGold: vi.fn(async () => []),
 }));
 vi.mock("../../components/RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
@@ -489,7 +498,9 @@ describe("Manage, for the GM", () => {
     sessionsApi.fetchSession.mockResolvedValue(confirmedSession({ status: "completed", my_role: "gm" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Mark as played" }));
     expect(sessionsApi.completeSession).toHaveBeenCalledWith("s-14");
-    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    // A played session is the Read tab's now (SESS-3).
+    expect(await screen.findByRole("heading", { level: 2, name: "What happened" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 }).parentElement).toHaveTextContent("Played");
   });
 
   it("says when marking it played did not go through, and that it is still on", async () => {

@@ -350,13 +350,19 @@ async def build_session_response(
         audio_processing_started_at=session.audio_processing_started_at,
         content_approved_at=session.content_approved_at,
         content_approved_by_id=session.content_approved_by_id,
-        post_session_tasks=session.post_session_tasks,
+        # D28: the post-session checklist is the GM's. A player still reads
+        # whether each task ran — the status — but not the failure text, which
+        # is the GM's housekeeping and can name the provider behind it.
+        post_session_tasks=post_session_tasks_for(session.post_session_tasks, is_gm),
         lore_generation_status=(
             session.lore_generation_status.value
             if session.lore_generation_status is not None
             else None
         ),
-        lore_generation_error=session.lore_generation_error,
+        # D28 again: why the wiki suggestions failed is the GM's to read.
+        # ``audio_processing_error`` stays for everyone — the page tells a
+        # player why their session could not be transcribed.
+        lore_generation_error=session.lore_generation_error if is_gm else None,
         lore_generation_progress_at=session.lore_generation_progress_at,
         # #118 erasure notices are a transparency notice for every member, and
         # the note text is deliberately anonymous ("Contributions from a former
@@ -381,7 +387,83 @@ async def build_session_response(
         cancelled_by=session.cancelled_by,
         uncancelled_at=session.uncancelled_at,
         recorded_seconds=session.recorded_seconds,
+        audio_deleted_at=session.audio_deleted_at,
     )
+
+
+def post_session_tasks_for(tasks: dict | None, is_gm: bool) -> dict | None:
+    """The post-session checklist as *this* reader may see it (D28).
+
+    A GM gets it whole. Anybody else gets each task's status and when, with
+    ``error`` nulled: whether the recap email went is a fact about the
+    session, and why it did not is the GM's.
+    """
+    if is_gm or not tasks:
+        return tasks
+    return {
+        name: ({**entry, "error": None} if isinstance(entry, dict) else entry)
+        for name, entry in tasks.items()
+    }
+
+
+async def summary_limits(db: AsyncSession, session: Session) -> list[str]:
+    """What the configured providers could not do when this summary was written.
+
+    The titles of the latest summarisation run's ``capability_gaps`` (#358),
+    for the page's "Summarised with a limited setup" (SESS-3, #730), which
+    every member reads. The consequences stay on the GM-only run detail.
+
+    Empty when there is no summary to qualify, no recorded run, or a run that
+    recorded no gaps (or never recorded them at all: ``NULL`` is "not known",
+    and the page says nothing it does not know).
+    """
+    if not session.summary:
+        return []
+    from app.models.session_beat import SummarisationRun
+
+    gaps = await db.scalar(
+        select(SummarisationRun.capability_gaps)
+        .where(SummarisationRun.session_id == session.id)
+        .order_by(SummarisationRun.created_at.desc())
+        .limit(1)
+    )
+    titles: list[str] = []
+    for gap in gaps or []:
+        title = gap.get("title") if isinstance(gap, dict) else None
+        if title and title not in titles:
+            titles.append(title)
+    return titles
+
+
+async def deleted_recording_window(db: AsyncSession, session: Session) -> int | None:
+    """The "90" in "Deleted on 12 June, after the 90 days this campaign keeps
+    recordings" (SESS-3, #730) — or None when that sentence would not be true.
+
+    Only for a recording that is gone (the terminal ``approved`` state), only
+    when the campaign's effective policy (capped, as the sweep caps it) keeps
+    recordings for a number of days, and not when the recording is known to
+    have gone before that window was up: an approval's trash removed it then,
+    not the window, and the page would be naming the wrong reason.
+    """
+    from app.models.session import AudioProcessingStatus
+    from app.services.settings_service import (
+        AUDIO_RETENTION_RETAIN_DAYS,
+        get_effective_retention,
+    )
+
+    if session.audio_processing_status != AudioProcessingStatus.approved:
+        return None
+    campaign = await db.get(Campaign, session.campaign_id)
+    policy = await get_effective_retention(db, campaign)
+    if policy["audio_mode"] != AUDIO_RETENTION_RETAIN_DAYS:
+        return None
+    days = policy["audio_days"]
+    if not days:
+        return None
+    gone, anchor = session.audio_deleted_at, session.audio_processed_at
+    if gone is not None and anchor is not None and gone - anchor < timedelta(days=days):
+        return None
+    return int(days)
 
 
 async def list_campaign_sessions(

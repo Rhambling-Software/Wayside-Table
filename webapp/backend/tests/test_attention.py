@@ -368,7 +368,8 @@ async def test_a_transcript_awaiting_approval_appears_for_the_gm(
 
     approvals = _of_kind(body, "approve_transcript")
     assert len(approvals) == 1
-    assert approvals[0]["href"] == f"/sessions/{s.id}"
+    # The GM's Review tab, where approving is done (#730).
+    assert approvals[0]["href"] == f"/sessions/{s.id}/review"
 
 
 async def test_a_transcript_awaiting_approval_does_not_appear_for_a_player(

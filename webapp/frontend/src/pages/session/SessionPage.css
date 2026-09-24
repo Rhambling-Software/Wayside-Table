@@ -467,3 +467,273 @@ p.sess__said {
 .startvote__row .form__row {
   margin: 0;
 }
+
+/* ── After the session: Read (SESS-3) ─────────────────────────────────────── */
+/* Ported from the drawing's `shared/shell.css` ("SESS-3 · is the summary
+   ready?", the event log, highlights and the ledger) and `kit.css`'s event
+   rows, with the library's tokens. */
+
+/* How the time was picked, between the lead and the tabs. */
+.sess__picked {
+  margin: var(--sp-4) 0 0;
+}
+.sess__picked .log {
+  margin-top: 0;
+}
+
+/* The Review tab's head sits over the old page, so it must not stretch. */
+.qb-sess.sess-review {
+  flex: none;
+  padding-bottom: 0;
+}
+.sess-review .sess-tabs {
+  margin-bottom: 0;
+}
+
+/* Is it ready? An icon, a word and a sentence — never a colour alone. */
+.tstate {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--rule-strong);
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  background: var(--paper-raised);
+}
+.tstate__body {
+  display: grid;
+  gap: 0.15rem;
+}
+.tstate__i {
+  flex: none;
+  line-height: 1.4;
+}
+.tstate--ready {
+  border-left-color: var(--good);
+}
+.tstate--processing {
+  border-left-color: var(--warn);
+}
+.tstate--failed {
+  border-left-color: var(--live);
+}
+.tstate--gone {
+  border-left-color: var(--rule-strong);
+  background: var(--paper-sunk);
+}
+.tstate .busy {
+  margin: 0;
+}
+.tstate .form__hint {
+  margin: 0;
+}
+
+/* The summary, as a plate of reading text. */
+.sess-plate {
+  margin-top: var(--sp-4);
+  max-width: 64ch;
+}
+.qb .sess-plate__p {
+  margin: 0;
+  white-space: pre-line;
+}
+.qb .sess-plate__p + .sess-plate__p {
+  margin-top: var(--sp-4);
+}
+.sess-read__none {
+  margin: var(--sp-4) 0 0;
+}
+.sess-read__limits {
+  margin-top: var(--sp-3);
+}
+
+/* Does this look right? (D96) */
+.looksright {
+  margin-top: var(--sp-5);
+}
+.looksright__q {
+  font-weight: 600;
+  margin: 0 0 var(--sp-2);
+}
+.looksright .rsvp {
+  max-width: 30rem;
+}
+
+/* Everything that happened. */
+.sess-log {
+  margin-top: var(--sp-5);
+}
+.log__filters {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-3);
+}
+.qb-sess .events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+}
+.qb-sess .events__row {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+}
+.qb-sess .events__row:focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: -2px;
+}
+.events__t {
+  font: var(--step--1) / 1.5 var(--mono);
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+.events__what {
+  font-size: var(--step-0);
+  min-width: 0;
+}
+.events__who {
+  color: var(--ink-soft);
+}
+.events__who.faint {
+  color: var(--ink-faint);
+  font-style: italic;
+}
+.ev-kind {
+  display: inline-block;
+  margin-left: var(--sp-2);
+  font: 600 var(--step--1) / 1 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.ev-kind--reveal {
+  color: var(--accent-ink);
+}
+.ev-kind--decision {
+  color: var(--warn);
+}
+.events__row--struck .events__what {
+  color: var(--ink-faint);
+  text-decoration: line-through;
+}
+.ev-struck {
+  display: inline-block;
+  margin-left: var(--sp-2);
+  font: 600 var(--step--1) / 1 var(--sans);
+  color: var(--gm, var(--accent-ink));
+}
+/* Only the sentence is struck; what says so is not. */
+.events__row--struck .ev-struck,
+.events__row--struck .ev-kind,
+.events__row--struck .events__who {
+  display: inline-block;
+  text-decoration: none;
+}
+
+/* Shown at the table. */
+.qb-sess #shown .list .qi {
+  flex: none;
+  color: var(--ink-soft);
+}
+.sess-shown__text {
+  white-space: pre-wrap;
+}
+
+/* Highlights: a quote with who said it; a moment with when. */
+.sess-hl .hl {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+}
+.sess-hl .quote {
+  font: italic var(--step-1) / 1.5 var(--serif);
+  border-left: 3px solid var(--rule-strong);
+  padding-left: var(--sp-4);
+  margin: 0 0 var(--sp-4);
+  max-width: 60ch;
+}
+.sess-hl .quote cite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  font: 500 var(--step--1) / 1.3 var(--sans);
+  color: var(--ink-faint);
+  font-style: normal;
+  margin-top: var(--sp-1);
+}
+.sess-hl .moment {
+  margin: 0 0 var(--sp-4);
+  max-width: 60ch;
+  padding-left: var(--sp-4);
+  border-left: 3px dotted var(--rule-strong);
+  font: var(--step-1) / 1.5 var(--serif);
+}
+.sess-hl .moment__t {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+  font: 500 var(--step--1) / 1.3 var(--sans);
+  color: var(--ink-faint);
+}
+
+/* Loot & XP: itemised, read-only; the sign is a word as well as a colour. */
+.ledger {
+  display: grid;
+  gap: var(--sp-4);
+}
+.ledger__two {
+  display: grid;
+  gap: var(--sp-4);
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  align-items: start;
+}
+.sess-grid {
+  border-collapse: collapse;
+  width: 100%;
+}
+.sess-grid th,
+.sess-grid td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: middle;
+}
+.sess-grid thead th {
+  font: 600 var(--step--1) / 1.2 var(--sans);
+  color: var(--ink-soft);
+}
+.sess-grid tbody th {
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.sess-grid .sub {
+  display: block;
+  font: 400 var(--step--1) / 1.35 var(--sans);
+  color: var(--ink-soft);
+}
+.amt {
+  font-variant-numeric: tabular-nums;
+}
+.amt--plus {
+  color: var(--good);
+  font-weight: 600;
+}
+.amt--minus {
+  color: var(--warn);
+  font-weight: 600;
+}
+.ledger__all {
+  margin: 0;
+}

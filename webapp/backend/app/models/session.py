@@ -282,6 +282,16 @@ class Session(Base):
     audio_deletion_warned_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # When the audio was removed from disk for good (SESS-3, #730): stamped
+    # beside the move to the terminal ``approved`` state by both sweeps that
+    # delete it (``cleanup_trashed_audio`` and the retention sweep's first
+    # pass). The session page says "Deleted on 12 June". NULL for audio deleted
+    # before the column existed — the date was never recorded — and for audio
+    # that is still somewhere; it means something only while the status is
+    # ``approved``.
+    audio_deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # ── Content approval (GM sign-off on transcript/summary) ───────────────────
     # Deliberately independent of audio_processing_status, which tracks only

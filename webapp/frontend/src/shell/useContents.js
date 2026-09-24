@@ -30,6 +30,7 @@ import {
   PREP,
   PROFILE,
   QUESTS_AND_LOOT,
+  REVIEW,
   SESSIONS,
   SETTINGS,
   STORYLINE,
@@ -386,7 +387,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
 
 /* ── The bar above it ────────────────────────────────────────────────────── */
 
-const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit))?$/;
+const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review))?$/;
 
 /** The session id a session address is about, or null if it is not one. */
 function sessionIdOf(pathname) {
@@ -417,6 +418,8 @@ function sessionTrail(pathname, session, campaignId) {
   if (m[2] === "table") return [list, here, { label: TABLE_MODE }];
   // Editing one (CAMP-3) is a page of its own, so it is a step of its own.
   if (m[2] === "edit") return [list, here, { label: "Editing it" }];
+  // So is a played session's Review tab (D27): its own address, the GM's.
+  if (m[2] === "review") return [list, here, { label: REVIEW }];
   return [list, { label }];
 }
 

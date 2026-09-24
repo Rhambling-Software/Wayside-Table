@@ -248,6 +248,13 @@ export const PENCILLED_IN = "Pencilled in";
 export const CONFIRMED = "Confirmed";
 export const BEING_PLAYED_NOW = "Being played now";
 export const CANCELLED = "Cancelled";
+// Once it has been played: the one status that no longer changes (SESS-3).
+export const PLAYED = "Played";
+
+// After the session, its two tabs (D27): what everybody reads, and the GM's
+// machinery beside it rather than on top of it. Lane 7 adds Talk (D59).
+export const READ = "Read";
+export const REVIEW = "Review";
 
 // The session page's headings, which are also the Contents' sub-list under
 // Sessions while you are on one — the page declares them to the frame, so the
@@ -265,6 +272,19 @@ export const RECORDING = "Recording";
 export const WHY = "Why";
 /** A cancelled session's table note, and where it can go (D9, CA-149). */
 export const THE_NOTES_FROM_IT = "The notes from it";
+// After the session (SESS-3): the Read tab's headings.
+export const WHAT_HAPPENED = "What happened";
+/** What the GM revealed during play, findable the next morning (IS-017). */
+export const SHOWN_AT_THE_TABLE = "Shown at the table";
+/** What the session brought in, itemised and read-only (SE-133). */
+export const LOOT_AND_XP = "Loot & XP";
+/** Who actually came — attendance, not who said they would (SE-145). */
+export const WHO_WAS_THERE = "Who was there";
+/**
+ * "Does this look right?" (D96): the table's three answers about a summary,
+ * in the words the page says them. The keys are the API's.
+ */
+export const FEEDBACK_WORDS = { accurate: "Accurate", issues: "Some issues", wrong: "Wrong" };
 
 // D52: the GM's rarer actions, in one menu.
 export const MANAGE = "Manage";

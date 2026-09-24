@@ -243,6 +243,7 @@ async def test_trashed_audio_is_deleted_once_the_grace_has_elapsed(engine):
             await db.commit()
             session_id = session.id
 
+        before = datetime.now(timezone.utc)
         await _enforce_retention_async()
 
         assert not session_dir.exists()
@@ -250,6 +251,9 @@ async def test_trashed_audio_is_deleted_once_the_grace_has_elapsed(engine):
             refreshed = await db.get(Session, session_id)
             assert refreshed.audio_file_path is None
             assert refreshed.audio_processing_status == AudioProcessingStatus.approved
+            # And when (SESS-3, #730): the page says "Deleted on 12 June".
+            assert refreshed.audio_deleted_at is not None
+            assert refreshed.audio_deleted_at >= before
     finally:
         import shutil
 

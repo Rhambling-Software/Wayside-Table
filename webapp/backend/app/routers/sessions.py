@@ -234,6 +234,12 @@ async def get_session(
     )
     response.my_role = role.value if role is not None else None
     response.at_risk_detail = at_risk_detail
+    # After the session (SESS-3): what the summary was written without, which
+    # every member reads, and the window behind a deleted recording.
+    response.summary_limits = await session_service.summary_limits(db, session)
+    response.audio_retention_days = await session_service.deleted_recording_window(
+        db, session
+    )
     return response
 
 
