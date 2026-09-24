@@ -748,6 +748,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Erasing a member's recordings no longer offers to regenerate summaries** (D94,
+  #797). It never could: the guard that protects a GM's edited summary (#397) refused
+  every session an erase touches, so the option ran nothing and only looked live. Recaps
+  and summaries are left exactly as written, and the erase dialog now says so plainly —
+  the recordings and that member's lines in each transcript are removed, best-effort, and
+  the story that was told stays whole.
 - **[frontend] A fresh campaign's two buttons on Home go straight to the step** (B12):
   **Schedule the first session** opens the session form and **Invite players** Settings →
   Invites & joining, rather than both landing on the campaign's front page. Both are the
