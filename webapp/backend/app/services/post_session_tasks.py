@@ -79,12 +79,18 @@ STATUSES = (QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED)
 _MAX_DETAIL_CHARS = 300
 
 
-def _entry(status: str, detail: str | None) -> dict:
-    return {
+def _entry(status: str, detail: str | None, sent: int | None = None) -> dict:
+    entry = {
         "status": status,
         "error": detail[:_MAX_DETAIL_CHARS] if detail else None,
         "at": datetime.now(timezone.utc).isoformat(),
     }
+    # How many people a message reached — the recap email's "To four people"
+    # on the GM's checklist (SESS-4, #730). Only when there is a count to say,
+    # so every other task's entry keeps the three keys it always had.
+    if sent is not None:
+        entry["sent"] = sent
+    return entry
 
 
 async def mark(
@@ -95,6 +101,7 @@ async def mark(
     detail: str | None = None,
     *,
     commit: bool = True,
+    sent: int | None = None,
 ) -> None:
     """Record ``task``'s status on ``session_id``, merging into the column.
 
@@ -114,7 +121,7 @@ async def mark(
                 "WHERE id = CAST(:session_id AS uuid)"
             ),
             {
-                "patch": json.dumps({task: _entry(status, detail)}),
+                "patch": json.dumps({task: _entry(status, detail, sent)}),
                 "session_id": str(session_id),
             },
         )
@@ -135,6 +142,8 @@ def mark_sync(
     task: str,
     status: str,
     detail: str | None = None,
+    *,
+    sent: int | None = None,
 ) -> None:
     """Sync wrapper opening its own session, for Celery bodies that are not
     already inside one (the recap email's failure path, the storyline task's
@@ -150,7 +159,7 @@ def mark_sync(
         from app.database import task_session
 
         async with task_session() as db:
-            await mark(db, session_id, task, status, detail)
+            await mark(db, session_id, task, status, detail, sent=sent)
 
     try:
         asyncio.run(_run())

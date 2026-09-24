@@ -114,6 +114,21 @@ async def test_remarking_a_task_replaces_only_that_task(
     assert tasks[pst.TITLE_SUGGESTIONS]["status"] == pst.QUEUED
 
 
+async def test_a_count_is_recorded_only_when_there_is_one(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """The recap email says how many it reached ("To four people", SESS-4);
+    every other task's entry keeps the three keys it always had."""
+    s = await _summarised_session(db, campaign, gm_user)
+
+    await pst.mark(db, s.id, pst.RECAP_EMAIL, pst.SUCCEEDED, sent=4)
+    await pst.mark(db, s.id, pst.CAMPAIGN_STORYLINE, pst.SUCCEEDED)
+
+    tasks = await _tasks(db, s.id)
+    assert tasks[pst.RECAP_EMAIL]["sent"] == 4
+    assert set(tasks[pst.CAMPAIGN_STORYLINE]) == {"status", "error", "at"}
+
+
 async def test_marking_never_raises_on_an_unknown_task(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):

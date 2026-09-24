@@ -580,6 +580,7 @@ async def test_every_kind_renders_a_sentence(
         "member_joined": ("membership", player_user.id),
     }
     sentences: dict[str, str] = {}
+    hrefs: dict[str, str] = {}
     for kind in NotificationKind:
         subject_type, subject_id = subjects.get(kind.value, ("session", session.id))
         notification = await _row(
@@ -596,6 +597,7 @@ async def test_every_kind_renders_a_sentence(
         assert rendered.href, kind
         assert campaign_with_player.name in (rendered.meta or ""), kind
         sentences[kind.value] = rendered.what
+        hrefs[kind.value] = rendered.href
         # The number rides alongside the sentence for every row about a
         # session, and only for those (#760).
         expected = 14 if subject_type == "session" else None
@@ -613,6 +615,10 @@ async def test_every_kind_renders_a_sentence(
     assert sentences["vote_opened"] == "A time vote opened for Session 14 — 3 options"
     assert sentences["rsvp_requested"].startswith("Are you in? Session 14, ")
     assert sentences["transcript_ready"] == "A transcript to review · Session 14"
+    # Straight to the GM's Review tab, where approving is done (SESS-4, #730),
+    # as Home's "approve the transcript" item is.
+    assert hrefs["transcript_ready"] == f"/sessions/{session.id}/review"
+    assert hrefs["summary_ready"] == f"/sessions/{session.id}"
     assert sentences["transcript_failed"] == (
         "A recording could not be transcribed · Session 14"
     )

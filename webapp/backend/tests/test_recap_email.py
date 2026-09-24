@@ -362,6 +362,8 @@ async def test_a_sent_recap_records_itself_as_succeeded(engine):
 
     assert status is not None
     assert status["status"] == "succeeded"
+    # And to how many: the GM's checklist says "To one person" (SESS-4).
+    assert status["sent"] == 1
 
 
 async def test_an_archived_campaign_records_the_recap_as_skipped_not_failed(engine):
