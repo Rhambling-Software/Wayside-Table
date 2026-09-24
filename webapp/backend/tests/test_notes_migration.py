@@ -38,8 +38,8 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see test_notifications).
 
-    It moved here from ``test_cancel_reason_migration`` when this landed on top
-    of ``d7e8f9a0b1c3`` (D101). A second head is how a deploy ends up with half
+    It moved here from ``test_summary_on_approval`` when this landed on top
+    of ``d6e7f8a9b1c2`` (D96). A second head is how a deploy ends up with half
     a schema, and Alembic reports it as a warning rather than an error.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
@@ -47,7 +47,7 @@ def test_this_migration_is_the_one_head():
     scripts = ScriptDirectory.from_config(config)
 
     assert list(scripts.get_heads()) == ["e9a0b1c2d3f4"]
-    assert scripts.get_revision("e9a0b1c2d3f4").down_revision == "d7e8f9a0b1c3"
+    assert scripts.get_revision("e9a0b1c2d3f4").down_revision == "d6e7f8a9b1c2"
 
 
 def test_the_migration_follows_the_house_style():

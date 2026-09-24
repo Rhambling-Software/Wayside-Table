@@ -614,6 +614,27 @@ describe("the bell", () => {
     expect(within(panel).queryByText("Nothing needs you.")).not.toBeInTheDocument();
   });
 
+  it("draws a failed transcription for the GM", async () => {
+    // D96 moved this out of the campaign's Discord channel and into the GMs'
+    // bell. Unmapped, it would be the same "1 unread · Nothing needs you".
+    const user = userEvent.setup();
+    api.fetchUnreadCount.mockResolvedValue({ unread: 1 });
+    api.fetchNotifications.mockResolvedValue({
+      items: [
+        { id: "n1", kind: "transcript_failed", what: "A recording could not be transcribed · The Amberwake Accord", meta: "The Amberwake Accord · just now", href: "/sessions/s1", unread: true },
+      ],
+      unread: 1,
+    });
+    renderAt("/dashboard");
+
+    await user.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    const panel = await screen.findByRole("dialog", { name: "Notifications" });
+    expect(
+      await within(panel).findByText("A recording could not be transcribed · The Amberwake Accord"),
+    ).toBeInTheDocument();
+    expect(within(panel).queryByText("Nothing needs you.")).not.toBeInTheDocument();
+  });
+
   it("still drops a kind nobody has heard of", async () => {
     const user = userEvent.setup();
     api.fetchUnreadCount.mockResolvedValue({ unread: 1 });

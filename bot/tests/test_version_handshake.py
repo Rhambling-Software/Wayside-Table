@@ -114,4 +114,4 @@ async def test_handshake_network_error_proceeds():
 
 
 def test_bot_contract_version_is_expected_value():
-    assert BOT_CONTRACT_VERSION == 1
+    assert BOT_CONTRACT_VERSION == 2

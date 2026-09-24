@@ -845,6 +845,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   GM's `/note` lines go to the GMs' note. `/recap` calls the session's notes "Table notes"
   rather than "GM Notes", because anyone at the table can write them. Text only: the bot
   API is unchanged, so there is no contract bump.
+- **[webapp] [bot] A session's summary goes to Discord when the GM approves it, not
+  before** (D96, #730). **`BOT_CONTRACT_VERSION` is now 2 — upgrade the backend and the
+  bot together**; a bot from before this refuses to start against this backend, and says
+  so. Processing used to post a draft to the campaign's channel the moment it
+  finished, with 👍 / ⚠️ / ❌ for the table to say whether it looked right; now the table
+  reads the summary in Quest Board as soon as it is done, and nothing reaches the channel
+  until a GM approves it — approving is the first and only post. A session processed
+  before this still has its draft in the channel, and approving it deletes that draft
+  first, as before. A failed transcription, or one that never got a turn on the
+  transcriber, now tells the campaign's GMs in the bell ("A recording could not be
+  transcribed") instead of telling the channel. The accuracy question moves into Quest
+  Board: `PUT` / `DELETE /api/sessions/{id}/transcript-feedback` answers it, any member,
+  until approval; the session carries each member's own answer (`my_feedback`), and the
+  tally (`transcript_feedback_counts`) is now the GM's only. The page that asks "Does this
+  look right?" is lane 4's Read tab, which is not built yet — until it lands nobody is
+  asked. The same rule now holds for every other way summary text reached Discord: the
+  final reminder's "Previously on" excerpt, the session-completed post, `/recap`,
+  `/history`'s ✦ and `/ask` show a summary only once it is cleared for Discord: approved by
+  a GM — the GM's sign-off, where the reminder used to take a binned recording as
+  approval — or **already posted to the channel before this upgrade**. Those summaries are
+  public already, so they keep showing in `/recap` and everywhere else exactly as before;
+  only summaries that have never been posted wait for approval. `/recap` and the
+  session-completed post say a summary is waiting for the GM rather than that nothing was
+  recorded, and `/ask` says the same when every summary is still waiting; that wording is
+  the bot change, and the reason for the contract bump. `/recap` no longer posts the
+  accuracy tally. A summary that was neither approved nor posted — for example one
+  written by hand and never approved — stays out of Discord until a GM approves it.
 - **[webapp] Moving a session asks everyone again** (D99, #804). The yes, maybe and no
   answers were about the old time, so a move clears them — who attended is kept — sends
   the usual "session is on" notice, and **Are you in?** comes back to Needs you. Moving a

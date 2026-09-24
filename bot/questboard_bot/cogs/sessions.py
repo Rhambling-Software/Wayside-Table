@@ -229,6 +229,17 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         has_summary = bool(session.summary and session.summary.strip())
         has_notes = bool(session.session_notes and session.session_notes.strip())
+        # D96: the backend withholds a summary until a GM approves it. "Nothing
+        # was recorded" would be false, and would send someone to re-record.
+        awaiting_approval = session.summary_status == "awaiting_approval"
+
+        if not has_summary and not has_notes and awaiting_approval:
+            await interaction.followup.send(
+                "This session's summary is waiting for the GM's approval. "
+                "It will be here once they approve it in Quest Board.",
+                ephemeral=True,
+            )
+            return
 
         if not has_summary and not has_notes:
             await interaction.followup.send(
@@ -250,6 +261,12 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if has_summary:
             embed.description = session.summary
+        elif awaiting_approval:
+            embed.add_field(
+                name="Summary",
+                value="Waiting for the GM's approval.",
+                inline=False,
+            )
 
         if has_notes:
             embed.add_field(
@@ -494,6 +511,16 @@ class SessionsCog(commands.Cog, name="Sessions"):
         # sentence shaped like an answer. The empty test is kept for a backend
         # that predates the field.
         reason: str = result.get("reason") or ""
+
+        if reason == "awaiting_approval":
+            # D96: summaries exist, and none is approved yet, so there is
+            # nothing the bot may answer from.
+            await interaction.followup.send(
+                "This campaign's session summaries are waiting for the GM's "
+                "approval. I can answer questions about a session once its "
+                "summary has been approved in Quest Board.",
+            )
+            return
 
         if reason == "no_transcripts" or not answer.strip():
             await interaction.followup.send(

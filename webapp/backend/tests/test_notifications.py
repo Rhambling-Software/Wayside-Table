@@ -102,6 +102,7 @@ async def _bot(db: AsyncSession) -> None:
 _VERSIONS = Path(__file__).resolve().parent.parent / "alembic" / "versions"
 _MIGRATION = _VERSIONS / "f5a6b7c8d9eb_notifications.py"
 _RECAPS_MIGRATION = _VERSIONS / "b8c9d0e1f2a3_recaps_notification_category.py"
+_FAILED_KIND_MIGRATION = _VERSIONS / "d6e7f8a9b1c2_notification_transcript_failed.py"
 
 
 def _module(path: Path, name: str):
@@ -121,6 +122,10 @@ def _recaps_migration_module():
     return _module(_RECAPS_MIGRATION, "b8c9d0e1f2a3")
 
 
+def _failed_kind_migration_module():
+    return _module(_FAILED_KIND_MIGRATION, "d6e7f8a9b1c2")
+
+
 def _values(sql: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'") for part in sql.split(","))
 
@@ -129,14 +134,23 @@ def test_the_checks_in_the_migration_are_the_lists_in_the_model():
     """The CHECK is what constrains the column, so the model's tuple has to be
     the same list or one of the two is lying about what a kind can be.
 
-    Categories are checked against ``b8c9d0e1f2a3`` rather than here, because
-    that migration widened the CHECK and its list is the one in force;
-    ``f5a6b7c8d9eb``'s is a historical fact and is asserted as such below.
+    Categories are checked against ``b8c9d0e1f2a3`` and kinds against
+    ``d6e7f8a9b1c2`` rather than here, because those migrations widened the
+    CHECKs and their lists are the ones in force; ``f5a6b7c8d9eb``'s are
+    historical facts and are asserted as such below.
     """
     module = _migration_module()
 
-    assert _values(module.KINDS_SQL) == NOTIFICATION_KINDS
     assert _values(module.CHANNELS_SQL) == NOTIFICATION_CHANNELS
+
+
+def test_the_widened_kind_check_is_the_list_in_the_model():
+    """``transcript_failed`` exists in both places or in neither (D96)."""
+    widened = _failed_kind_migration_module()
+
+    assert _values(widened.KINDS_SQL) == NOTIFICATION_KINDS
+    # What a downgrade narrows back to is exactly what the older one wrote.
+    assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
 
 
 def test_the_widened_category_check_is_the_list_in_the_model():
@@ -163,6 +177,7 @@ def test_this_migration_is_still_in_the_chain():
     to ``test_session_number`` with ``f3a4b5c6d7e8`` (#760), and on to
     ``test_review_tables_migration`` with ``c5d6e7f8a9b1`` (lane 4), and on to
     ``test_cancel_reason_migration`` with ``d7e8f9a0b1c3`` (D101), and on to
+    ``test_summary_on_approval`` with ``d6e7f8a9b1c2`` (D96), and on to
     ``test_notes_migration`` with ``e9a0b1c2d3f4`` (D97).
     """
     from alembic.config import Config
@@ -178,7 +193,7 @@ def test_this_migration_is_still_in_the_chain():
 
 
 def test_the_migration_follows_the_house_style():
-    for path in (_MIGRATION, _RECAPS_MIGRATION):
+    for path in (_MIGRATION, _RECAPS_MIGRATION, _FAILED_KIND_MIGRATION):
         source = path.read_text(encoding="utf-8")
         assert "op.create_table(" not in source
         assert "op.add_column(" not in source
@@ -516,7 +531,7 @@ async def test_every_kind_renders_a_sentence(
 ):
     """One sentence per kind, for a reader who may see all of it.
 
-    The GM is the reader because three kinds are GM-only; the sentences are
+    The GM is the reader because four kinds are GM-only; the sentences are
     asserted on for shape rather than character-for-character, except where the
     wording *is* the contract (the counts, the "is on:" date).
     """
@@ -597,6 +612,9 @@ async def test_every_kind_renders_a_sentence(
     assert sentences["vote_opened"] == "A time vote opened for Session 14 — 3 options"
     assert sentences["rsvp_requested"].startswith("Are you in? Session 14, ")
     assert sentences["transcript_ready"] == "A transcript to review · Session 14"
+    assert sentences["transcript_failed"] == (
+        "A recording could not be transcribed · Session 14"
+    )
     assert sentences["summary_ready"] == "Session 14's recap is ready"
     assert (
         sentences["wiki_suggestions"]

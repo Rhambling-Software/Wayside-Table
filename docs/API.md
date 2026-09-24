@@ -482,7 +482,7 @@ A page of the caller's notifications, newest first.
   "items": [
     {
       "id": "uuid",
-      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite",
+      "kind": "session_scheduled | session_confirmed | session_cancelled | vote_opened | rsvp_requested | transcript_ready | transcript_failed | summary_ready | wiki_suggestions | member_joined | ownership_offer | ownership_answered | calendar_invite",
       "what": "A transcript to review · The Amberwake Accord",
       "meta": "The Amberwake Accord · 2 hours ago",
       "href": "/sessions/{id}",
@@ -553,8 +553,12 @@ badge does not count.
 
 Kind → category: **sessions** = `session_*`, `vote_opened`, `rsvp_requested`,
 `calendar_invite`; **recaps** = `summary_ready`; **wiki** = `wiki_suggestions`;
-**gm_tasks** = `transcript_ready`, `member_joined`, `ownership_*`;
-**discussions** is reserved for #654.
+**gm_tasks** = `transcript_ready`, `transcript_failed`, `member_joined`,
+`ownership_*`; **discussions** is reserved for #654.
+
+`transcript_failed` (D96) is a recording that could not be transcribed or
+summarised, or never got a turn on the transcriber. It goes to the campaign's
+GMs only. Until D96 it was a notice in the campaign's Discord channel.
 
 `recaps` is the post-session write-up on its own row (D48, #727). It was inside
 `sessions` until migration `b8c9d0e1f2a3`, which moved every
@@ -1932,6 +1936,14 @@ key** means "no record" — never "failed". `skipped` is a deliberate no-op (the
 campaign is archived, journal entries are off, the storyline was hand-edited)
 and is distinct from `failed`, whose `error` says what went wrong.
 
+`transcript_feedback_counts` is the table's answers to "Does this look right?"
+about the summary (D96, see
+[`PUT …/transcript-feedback`](#put-apisessionssession_idtranscript-feedback)).
+It is **GM-only**: a counts object for a GM (zeros before anyone has answered)
+and `null` for everyone else. `my_feedback` is the caller's own answer —
+`"accurate" | "issues" | "wrong"`, or `null` if they have not given one — for
+any member. Both are set on the session **detail** endpoint only.
+
 `processing_wait` is null except while this session's processing is queued
 behind a provider's concurrency cap (#356) — the ordinary case is null. It is
 set only on the session **detail** endpoint, not in list responses. See
@@ -2995,6 +3007,49 @@ otherwise).
 - Dismissals are not listed. A refusal is feedback about the prompt, not about
   the session.
 - Ordered by `created_at`.
+
+---
+
+### `PUT /api/sessions/{session_id}/transcript-feedback`
+
+"Does this look right?" — the caller's answer about this session's AI summary
+(D96). Any member of the campaign; one answer per member, and answering again
+replaces it.
+
+Until D96 the question was 👍 / ⚠️ / ❌ reactions on a draft the bot posted to
+the campaign's channel as soon as processing finished. Nothing reaches Discord
+before the GM approves now, so the question is asked in Quest Board. Answers
+and the older reactions share one row per member, so a draft still in a channel
+from before D96 and an answer here overwrite each other rather than counting
+twice. The caller's answer comes back on the session as `my_feedback`, and the
+tally, for GMs only, as `transcript_feedback_counts`.
+
+A separate path from `…/feedback`, which is the star-and-wish prompt's.
+
+**Request body:**
+```json
+{ "rating": "accurate | issues | wrong" }
+```
+
+**Response `200`:** `{"rating": "accurate | issues | wrong"}`
+
+**Error responses:**
+- `403` — not a member of the campaign
+- `409` — the session has no summary yet (`"This session has no summary to
+  rate yet."`), or the GM has approved it (`"The GM has already approved this
+  summary."`): approval closes the question, and the tally stays as it was
+  when the GM approved
+- `422` — any other `rating`
+
+---
+
+### `DELETE /api/sessions/{session_id}/transcript-feedback`
+
+Takes the caller's answer back. Only ever the caller's own.
+
+**Response `204 No Content`** — also when there was no answer to take back.
+
+`403` and `409` on the same terms as `PUT`.
 
 ---
 

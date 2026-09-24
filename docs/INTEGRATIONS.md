@@ -161,8 +161,8 @@ bot is down is delivered when it comes back rather than lost.
 | `session_cancelled` | A session is cancelled |
 | `session_completed` | A session auto-transitions to completed |
 | `session_at_risk` | A confirmed session is likely below quorum |
-| `session_summarised` | Transcription and summarisation finish; carries 👍/⚠️/❌ accuracy reactions |
-| `session_summary_approved` | The GM approves the transcript |
+| `session_summarised` | No longer sent since D96. It posted a draft summary, with 👍/⚠️/❌ accuracy reactions, when processing finished |
+| `session_summary_approved` | The GM approves the summary — since D96 the first and only time a summary is posted |
 | `vote_update` | A vote is cast, or all members have voted |
 | `shelf_reveal` | The GM reveals a Session Reference Shelf card to the table |
 

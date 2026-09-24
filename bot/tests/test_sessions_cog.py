@@ -90,6 +90,48 @@ async def test_recap_no_summary_no_notes_returns_ephemeral(
     assert args.kwargs.get("ephemeral") is True
 
 
+async def test_recap_of_a_summary_awaiting_approval_says_so(
+    cog, bot, interaction, session_summary_response
+):
+    """D96: the backend withholds the text. "Nothing was recorded" would be
+    false and would send someone to record the session again."""
+    session_summary_response.summary = None
+    session_summary_response.session_notes = None
+    session_summary_response.summary_status = "awaiting_approval"
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.recap(interaction, str(session_summary_response.session_id))
+    args = interaction.followup.send.call_args
+    assert args.kwargs.get("ephemeral") is True
+    message = args.args[0]
+    assert "waiting for the GM's approval" in message
+    assert "/record start" not in message
+
+
+async def test_recap_with_notes_and_an_unapproved_summary_shows_no_summary_text(
+    cog, bot, interaction, session_summary_response
+):
+    session_summary_response.summary = None
+    session_summary_response.summary_status = "awaiting_approval"
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.recap(interaction, str(session_summary_response.session_id))
+    embed = interaction.followup.send.call_args.kwargs["embed"]
+    assert embed.description is None
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields["Summary"] == "Waiting for the GM's approval."
+    assert fields["GM Notes"] == "GM notes here."
+
+
+async def test_recap_of_an_approved_summary_shows_it(
+    cog, bot, interaction, session_summary_response
+):
+    session_summary_response.summary_status = "approved"
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.recap(interaction, str(session_summary_response.session_id))
+    embed = interaction.followup.send.call_args.kwargs["embed"]
+    assert embed.description == "The party defeated the dragon."
+    assert "Summary" not in {f.name for f in embed.fields}
+
+
 async def test_recap_api_error_sends_ephemeral_error(cog, bot, interaction):
     bot.api.get_session_summary.side_effect = Exception("not found")
     await cog.recap(interaction, str(uuid.uuid4()))
@@ -216,6 +258,24 @@ async def test_ask_empty_answer_returns_message(cog, bot, interaction):
     interaction.followup.send.assert_called_once()
     # No embed — just a plain message explaining no data.
     assert "embed" not in (interaction.followup.send.call_args.kwargs or {})
+
+
+async def test_ask_with_only_unapproved_summaries_says_they_await_the_gm(
+    cog, bot, interaction
+):
+    """D96: the backend answers from approved summaries only, and says when
+    there are summaries but none approved — not "record a session"."""
+    bot.api.ask_question.return_value = {
+        "answer": "This campaign's session summaries are waiting for the GM to approve them.",
+        "sessions_searched": 0,
+        "reason": "awaiting_approval",
+    }
+    await cog.ask(interaction, "What happened?")
+    interaction.followup.send.assert_called_once()
+    assert "embed" not in (interaction.followup.send.call_args.kwargs or {})
+    message = interaction.followup.send.call_args.args[0]
+    assert "waiting for the GM's approval" in message
+    assert "/record start" not in message
 
 
 async def test_ask_returns_embed_with_answer(cog, bot, interaction):

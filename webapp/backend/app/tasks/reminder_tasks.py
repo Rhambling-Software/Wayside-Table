@@ -1868,9 +1868,16 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     """Assemble the "Previously on..." recap block for the FINAL pre-session
     reminder only (#110).
 
-    Returns ``{}`` when there is nothing to show — no approved-side session
-    summary exists yet for this campaign. Never logs summary or thread text,
-    counts only.
+    Returns ``{}`` when there is nothing to show — no session summary cleared
+    for Discord exists yet for this campaign. Never logs summary or thread
+    text, counts only.
+
+    "Cleared" is ``app.services.discord_summary``'s rule (D96): approved by a
+    GM, or already posted to the channel before D96. This used to read the
+    audio's status instead — ``trashed`` or ``approved`` — as a stand-in for
+    approval, which stopped meaning approval once "bin it once transcribed"
+    started trashing audio the moment processing finished: an unreviewed
+    summary could open the next session's reminder.
 
     ``open_threads`` is filtered to ``player_visible == True`` threads only —
     the reminder is posted to the players' Discord channel, so GM-private
@@ -1879,7 +1886,8 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     from sqlalchemy import select
 
     from app.models.plot_thread import PlotThread, QuestStatus
-    from app.models.session import AudioProcessingStatus, Session
+    from app.models.session import Session
+    from app.services.discord_summary import summary_cleared_for_discord_sql
 
     recap: dict = {}
 
@@ -1888,9 +1896,7 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
         .where(
             Session.campaign_id == campaign.id,
             Session.id != upcoming_session_id,
-            Session.audio_processing_status.in_(
-                (AudioProcessingStatus.trashed, AudioProcessingStatus.approved)
-            ),
+            summary_cleared_for_discord_sql(),
             Session.summary.is_not(None),
             Session.summary != "",
         )
@@ -2649,9 +2655,14 @@ def process_audio(
     all segments are merged into a single attributed transcript sorted by
     timestamp before summarisation.
 
-    On success the transcript and summary are saved to the session and a
-    session_summarised notify is sent to the bot.  On failure the error is
-    stored and the bot is notified so it can post a failure embed.
+    On success the transcript and summary are saved to the session and the
+    campaign is told in Quest Board (the GMs have a transcript to review,
+    everyone has a recap to read). On failure the error is stored and the GMs
+    are told, in Quest Board. Neither posts to Discord (D96): the summary
+    reaches the channel when a GM approves it. ``guild_id`` and ``channel_id``
+    are therefore unused. They stay in the signature because a task queued by
+    an older backend, still sitting in the broker across an upgrade, carries
+    them positionally.
 
     The session directory is NEVER deleted here — it stays until a GM approves it.
     """
@@ -3659,22 +3670,13 @@ def process_audio(
                     db, session.id, first_time=True, failed=enqueue_failures
                 )
 
+                # Nothing goes to Discord here (D96). The summary reaches the
+                # campaign's channel when a GM approves it — the approve
+                # endpoint is the first and only post — and until then the
+                # table reads it in Quest Board. The GMs were told above, by
+                # the transcript_ready row, which is also what Home's "Needs
+                # you" reads (as the session's `ready` status).
                 word_count = len(transcript.split())
-                title = session.title or "Untitled Session"
-
-                await _notify_bot_summarised(
-                    db,
-                    session_id_str,
-                    guild_id,
-                    channel_id,
-                    extra={
-                        "title": title,
-                        "campaign_name": campaign_name,
-                        "summary": summary,
-                        "duration_seconds": duration_seconds,
-                        "word_count": word_count,
-                    },
-                )
                 logger.info(
                     "process_audio success: session=%s words=%d speakers=%d",
                     session_id_str,
@@ -3719,29 +3721,10 @@ def process_audio(
 
                 await db.commit()
 
-                await _notify_bot_summarised(
-                    db,
-                    session_id_str,
-                    guild_id,
-                    channel_id,
-                    # Name the session even though there is no summary (#372).
-                    # The bot posts a failure notice rather than a "Summary
-                    # Ready" embed, and a notice nobody can trace back to a
-                    # session is not actionable. `title` is deliberately the
-                    # raw value — "" when unset — so the bot can fall back to
-                    # the campaign and date instead of printing "Untitled
-                    # Session" at a GM.
-                    extra={
-                        "error": error_msg,
-                        "title": session.title or "",
-                        "campaign_name": campaign_name,
-                        **(
-                            {"confirmed_time": session.confirmed_time.isoformat()}
-                            if session.confirmed_time
-                            else {}
-                        ),
-                    },
-                )
+                # The GMs hear about it, in Quest Board; the channel does not
+                # (D96). It used to be a notice to the whole table (#372), for
+                # a problem only a GM can act on.
+                await _notify_gms_processing_failed(db, session)
                 raise
             finally:
                 # A no-op on the ordinary path — the ASR phase released it
@@ -3813,17 +3796,11 @@ def process_audio(
                 self.request.retries,
                 requeue.reason,
             )
-            asyncio.run(
-                _record_audio_queue_timeout(
-                    session_id_str, guild_id, channel_id, requeue.reason
-                )
-            )
+            asyncio.run(_record_audio_queue_timeout(session_id_str, requeue.reason))
             raise
 
 
-async def _record_audio_queue_timeout(
-    session_id_str: str, guild_id: str, channel_id: str, reason: str
-) -> None:
+async def _record_audio_queue_timeout(session_id_str: str, reason: str) -> None:
     """Mark a session failed after it never got onto the transcriber (#356).
 
     Deliberately worded as a capacity problem rather than a transcription one:
@@ -3853,24 +3830,8 @@ async def _record_audio_queue_timeout(
             session.audio_processing_status = AudioProcessingStatus.failed
             session.audio_processing_error = message
             await db.commit()
-            await _notify_bot_summarised(
-                db,
-                session_id_str,
-                guild_id,
-                channel_id,
-                # Same reasoning as the generic failure path (#372): the bot
-                # posts a failure notice, so it needs enough to name the
-                # session it is about.
-                extra={
-                    "error": message,
-                    "title": session.title or "",
-                    **(
-                        {"confirmed_time": session.confirmed_time.isoformat()}
-                        if session.confirmed_time
-                        else {}
-                    ),
-                },
-            )
+            # Same as the generic failure path: the GMs, in the app (D96).
+            await _notify_gms_processing_failed(db, session)
         await provider_slots.clear_session_wait(session_id_str)
     except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).error(
@@ -3880,32 +3841,41 @@ async def _record_audio_queue_timeout(
         )
 
 
-async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra):
-    """Publish a session_summarised event for the bot.
+async def _notify_gms_processing_failed(db, session) -> None:
+    """Tell each GM of the campaign, in Quest Board, that a recording failed (D96).
 
-    The deep link is added here rather than at each caller (#391) so all three
-    paths into this function — success, failure, and the queue timeout — carry
-    it, and none of them can be the one that forgets.
+    Both of ``process_audio``'s failure paths end here — a run that raised, and
+    one that never got a turn on the transcriber (#356). Until D96 they
+    published ``session_summarised`` with an ``error``, and the bot posted a
+    "Summary Failed" notice to the campaign's channel (#372): to the whole
+    table, about something only a GM can retry. Nothing goes to Discord now.
+    A DM would be the other place for it, and the bot has no notification DM
+    path yet (lane 10, #736) — when it does, this row is what it delivers.
+
+    Called after the commit that marked the session failed, so the row is
+    written about a failure that is already true. Best-effort: the failure is
+    recorded on the session whatever happens here, and a notification is never
+    worth masking the error that is about to be re-raised.
     """
-    if not guild_id:
-        return
-    try:
-        publish_bot_event(
-            {
-                "event_type": "session_summarised",
-                "session_id": session_id_str,
-                "guild_id": guild_id,
-                "channel_id": channel_id,
-                "extra": {**extra, **session_url_extra(session_id_str)},
-            },
-        )
-    except Exception as exc:
-        import logging
+    import logging
 
-        bot_event_delivery_failed_total.inc()
+    try:
+        from app.models.notification import NotificationKind
+        from app.services import notification_service
+
+        await notification_service.notify_campaign(
+            db,
+            kind=NotificationKind.transcript_failed,
+            campaign_id=session.campaign_id,
+            subject_type="session",
+            subject_id=session.id,
+            gm_only=True,
+        )
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
         logging.getLogger(__name__).warning(
-            "Failed to notify bot of session_summarised (session=%s): %s",
-            session_id_str,
+            "process_audio: could not tell the GMs of a failure (session=%s): %s",
+            getattr(session, "id", None),
             exc,
         )
 

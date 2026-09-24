@@ -48,15 +48,15 @@ def test_this_migration_is_still_in_the_chain():
     """Where this revision sits.
 
     The "one head" pin follows the newest migration (see test_notifications):
-    it lived here until ``e9a0b1c2d3f4`` (D97, one notes model) landed on top,
-    and moved to ``test_notes_migration``.
+    it lived here until ``d6e7f8a9b1c2`` (D96) landed on top, and moved to
+    ``test_summary_on_approval``.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
+    assert scripts.get_revision("d6e7f8a9b1c2").down_revision == "d7e8f9a0b1c3"
     assert scripts.get_revision("d7e8f9a0b1c3").down_revision == "c5d6e7f8a9b1"
-    assert scripts.get_revision("e9a0b1c2d3f4").down_revision == "d7e8f9a0b1c3"
 
 
 def test_the_migration_follows_the_house_style():

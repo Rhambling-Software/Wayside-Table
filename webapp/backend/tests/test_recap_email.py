@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from email import message_from_string
 from email.header import decode_header
 from unittest.mock import patch
@@ -431,6 +432,8 @@ async def test_ask_returns_generic_error_and_logs_the_exception(
         status=SessionStatus.completed,
         created_by=gm_user.id,
         summary="Something happened.",
+        # /ask answers from approved summaries only (D96).
+        content_approved_at=datetime.now(timezone.utc),
     )
     db.add(session)
     await db.flush()

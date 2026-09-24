@@ -63,7 +63,7 @@ line but belongs to one person, the other GMs lose sight of the old GMs' note,
 and the history goes.
 
 Revision ID: e9a0b1c2d3f4
-Revises: d7e8f9a0b1c3
+Revises: d6e7f8a9b1c2
 Create Date: 2026-09-24
 
 """
@@ -72,7 +72,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "e9a0b1c2d3f4"
-down_revision = "d7e8f9a0b1c3"
+down_revision = "d6e7f8a9b1c2"
 branch_labels = None
 depends_on = None
 

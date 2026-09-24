@@ -14,4 +14,7 @@ and refuses to run on a mismatch.
 """
 
 APP_VERSION = "4.4.1"
-BOT_CONTRACT_VERSION = 1
+# 2 (D96): /api/bot/sessions/{id}/summary returns `summary: null` until a GM
+#   approves it, with `summary_status` saying so, and never the accuracy tally.
+#   A version-1 bot would read that null as "nothing was recorded".
+BOT_CONTRACT_VERSION = 2

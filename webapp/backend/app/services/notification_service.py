@@ -57,6 +57,7 @@ logger = logging.getLogger(__name__)
 GM_ONLY_KINDS: frozenset[NotificationKind] = frozenset(
     {
         NotificationKind.transcript_ready,
+        NotificationKind.transcript_failed,
         NotificationKind.wiki_suggestions,
         NotificationKind.member_joined,
     }
@@ -533,6 +534,11 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
 
     if kind is NotificationKind.transcript_ready:
         return f"A transcript to review · {title}", session_href
+
+    if kind is NotificationKind.transcript_failed:
+        # The session page says why and carries the retry; the sentence only
+        # has to say that there is something to do there (D96).
+        return f"A recording could not be transcribed · {title}", session_href
 
     if kind is NotificationKind.summary_ready:
         return f"{title}'s recap is ready", session_href

@@ -56,7 +56,19 @@ async def _make_session(
     summary: str | None,
     confirmed_time: datetime | None = None,
     created_at: datetime | None = None,
+    approved: bool | None = None,
+    posted: bool = False,
 ) -> Session:
+    """A past session. ``approved`` is the GM's sign-off (``content_approved_at``),
+    which is what the recap selects on since D96. Left unset, it follows the
+    audio status these tests were written against — ``approved`` and
+    ``trashed`` were the old stand-in for sign-off — so each older test still
+    describes the session it meant to."""
+    if approved is None:
+        approved = audio_processing_status in (
+            AudioProcessingStatus.approved,
+            AudioProcessingStatus.trashed,
+        )
     s = Session(
         campaign_id=campaign.id,
         title="Past Session",
@@ -66,6 +78,10 @@ async def _make_session(
         audio_processing_status=audio_processing_status,
         summary=summary,
         confirmed_time=confirmed_time,
+        content_approved_at=datetime.now(timezone.utc) if approved else None,
+        content_approved_by_id=gm_user.id if approved else None,
+        # A draft the bot posted before D96 — public already, so cleared.
+        summary_discord_message_id="555444333222111000" if posted else None,
     )
     if created_at is not None:
         s.created_at = created_at
@@ -141,6 +157,68 @@ async def test_recap_excludes_ready_and_empty_summary_sessions(
     )
     recap = await _build_reminder_recap(db, campaign, upcoming.id)
     assert recap == {}
+
+
+async def test_recap_skips_a_summary_whose_audio_was_binned_but_not_approved(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """D96. "Bin it once transcribed" trashes the audio the moment processing
+    finishes, so ``trashed`` no longer means the GM has looked. The summary is
+    unreviewed, and must not open the next session's reminder in Discord."""
+    upcoming = await _make_session(
+        db, campaign, gm_user, audio_processing_status=None, summary=None
+    )
+    await _make_session(
+        db,
+        campaign,
+        gm_user,
+        audio_processing_status=AudioProcessingStatus.trashed,
+        summary="Unreviewed: the accord was signed at the amber gate.",
+        approved=False,
+    )
+    recap = await _build_reminder_recap(db, campaign, upcoming.id)
+    assert recap == {}
+
+
+async def test_recap_uses_an_approved_summary_whatever_the_audio_did(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """The sign-off is the test, not the audio: a summary the GM wrote by hand
+    and approved (no recording at all) is as good as a transcribed one."""
+    upcoming = await _make_session(
+        db, campaign, gm_user, audio_processing_status=None, summary=None
+    )
+    approved = await _make_session(
+        db,
+        campaign,
+        gm_user,
+        audio_processing_status=None,
+        summary="Approved: Ossian Vale kept the second copy.",
+        approved=True,
+    )
+    recap = await _build_reminder_recap(db, campaign, upcoming.id)
+    assert recap["recap_excerpt"] == approved.summary
+
+
+async def test_recap_uses_a_summary_already_posted_before_d96(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Its draft is in the channel already, so it is cleared for Discord
+    without an approval (the owner's call on D96)."""
+    upcoming = await _make_session(
+        db, campaign, gm_user, audio_processing_status=None, summary=None
+    )
+    posted = await _make_session(
+        db,
+        campaign,
+        gm_user,
+        audio_processing_status=AudioProcessingStatus.ready,
+        summary="Posted: the accord was read aloud at the amber gate.",
+        approved=False,
+        posted=True,
+    )
+    recap = await _build_reminder_recap(db, campaign, upcoming.id)
+    assert recap["recap_excerpt"] == posted.summary
 
 
 async def test_recap_excerpt_is_truncated_to_1024_chars(
