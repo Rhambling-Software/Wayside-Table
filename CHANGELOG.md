@@ -829,6 +829,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] Tests that waited for the first thing and asserted a later one**:
+  an audit of the frontend suite for the race behind this week's flaky runs —
+  a wait that ends on something drawn at first paint, then a read of something
+  a request or a timer later. Twenty tests in five files were in that shape:
+  the frame's footer read its version (from `/api/meta`) straight after the
+  footer appeared; Profile's and Notifications' tests read sections and the
+  grid straight after the page's first paint, while each was still behind its
+  Busy line, so both `open()` helpers now wait until nothing on the page is
+  loading; New campaign's tests paid the page's cold lazy import inside their
+  first wait, and now warm it in a `beforeAll`, as Home's do; and the
+  Generator panel asserted an exact elapsed second against a clock that also
+  moves with real time. Separately, `test_backup_tasks.py` and
+  `test_audio_tasks.py` failed when run on their own — they write through the
+  app's own session and never asked for the fixture that builds the schema —
+  and now depend on it, as `test_backup_offsite.py` already did.
 - **[frontend] Two more contrast sweeps: the faint-line grey, and a set of
   status chips with no light-mode colour at all** (#772, #775): sixteen sites
   across the shelf, planning and session pages used `text-gray-400

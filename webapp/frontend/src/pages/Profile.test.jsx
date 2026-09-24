@@ -118,15 +118,25 @@ function settings({ email = true, dm = false, calendar = { email: false }, mutes
  * the first render is Suspense's fallback and the chunk arrives a tick (or,
  * the first time a module is transformed, rather more than a tick) later.
  * Waiting here rather than in each test keeps the timeout in one place.
+ *
+ * And wait for the sections, not only the page. `.doc` is there on the page's
+ * first paint, but When you can play, Connected accounts and Calendar each
+ * read their own data after mounting and show a Busy line until it lands, a
+ * render or more later. Tests read those sections straight after `open()`, so
+ * a wait that ended at `.doc` raced every one of those reads.
  */
 async function open(path = "/profile") {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   await act(async () => {
     render(<RouterProvider router={router} />);
   });
-  await waitFor(() => expect(document.querySelector(".doc")).not.toBeNull(), {
-    timeout: 5000,
-  });
+  await waitFor(
+    () => {
+      expect(document.querySelector(".doc")).not.toBeNull();
+      expect(document.querySelector(".doc .busy")).toBeNull();
+    },
+    { timeout: 5000 },
+  );
   return router;
 }
 

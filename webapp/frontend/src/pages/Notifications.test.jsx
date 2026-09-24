@@ -85,12 +85,27 @@ function settings({
   };
 }
 
+/**
+ * Mount the page and wait until its settings have arrived.
+ *
+ * The page's title is on its first paint; the grid waits for
+ * `fetchNotificationSettings`, which `useAsync`'s `immediate` starts a tick
+ * after that paint, behind a Busy line. So waiting for `.doc`, or for the
+ * "Notifications" heading, and then reading the grid raced the request. Wait
+ * until nothing on the page is still loading.
+ */
 async function open(path = "/profile/notifications") {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   await act(async () => {
     render(<RouterProvider router={router} />);
   });
-  await waitFor(() => expect(document.querySelector(".doc")).not.toBeNull(), { timeout: 5000 });
+  await waitFor(
+    () => {
+      expect(document.querySelector(".doc")).not.toBeNull();
+      expect(document.querySelector(".doc .busy")).toBeNull();
+    },
+    { timeout: 5000 },
+  );
   return router;
 }
 

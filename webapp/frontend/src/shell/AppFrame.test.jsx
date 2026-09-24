@@ -217,8 +217,14 @@ describe("Home", () => {
   it("puts the version and all six doors in the footer", async () => {
     renderAt("/dashboard");
 
-    const foot = await screen.findByRole("contentinfo");
-    expect(foot).toHaveTextContent("Quest Board 4.5.0");
+    // Wait for the version, not the footer. The footer is on the first paint;
+    // the version comes from /api/meta a render later, so finding the footer
+    // and then reading the version raced that request.
+    const foot = await waitFor(() => {
+      const footer = screen.getByRole("contentinfo");
+      expect(footer).toHaveTextContent("Quest Board 4.5.0");
+      return footer;
+    });
     expect(within(foot).getAllByRole("link").map((a) => a.textContent)).toEqual([
       "The project",
       "Help",
