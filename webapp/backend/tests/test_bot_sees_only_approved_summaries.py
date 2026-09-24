@@ -15,6 +15,12 @@ text, because anything the bot receives it can post:
 
 The final reminder's "Previously on" excerpt is in test_previously_on_recap.
 Each route is tested both ways: unapproved gives no text, approved gives it.
+
+"Approved" here is really "cleared for Discord" (``app.services.discord_summary``):
+a summary whose draft the bot already posted before D96 is public already, and
+the owner decided it counts as cleared. So each route also has a case with no
+approval and a stored ``summary_discord_message_id``, which is shown, beside
+the one with neither, which waits.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -59,7 +65,10 @@ async def _session(
     summary: str | None,
     approved: bool,
     days_ago: int = 7,
+    posted: bool = False,
 ) -> Session:
+    """``posted`` is a draft the bot put in the channel before D96: its message
+    id is stored, and nobody has approved the summary since."""
     session = Session(
         campaign_id=campaign.id,
         title="The Amberwake Accord",
@@ -73,6 +82,7 @@ async def _session(
         summary=summary,
         content_approved_at=datetime.now(timezone.utc) if approved else None,
         content_approved_by_id=gm_user.id if approved else None,
+        summary_discord_message_id="555444333222111000" if posted else None,
     )
     db.add(session)
     await db.flush()
@@ -248,3 +258,110 @@ async def test_ask_with_nothing_summarised_is_still_no_transcripts(
 
     assert resp.status_code == 200
     assert resp.json()["reason"] == "no_transcripts"
+
+
+# ── Already posted before D96: public already, so cleared ─────────────────────
+
+POSTED = "Posted before D96: the accord was read aloud at the amber gate."
+
+
+async def test_the_rule_is_approved_or_already_posted():
+    from app.services.discord_summary import summary_cleared_for_discord
+
+    def _s(approved: bool, posted: bool) -> Session:
+        return Session(
+            content_approved_at=datetime.now(timezone.utc) if approved else None,
+            summary_discord_message_id="555444333222111000" if posted else None,
+        )
+
+    assert summary_cleared_for_discord(_s(approved=True, posted=False))
+    assert summary_cleared_for_discord(_s(approved=False, posted=True))
+    assert summary_cleared_for_discord(_s(approved=True, posted=True))
+    assert not summary_cleared_for_discord(_s(approved=False, posted=False))
+
+
+async def test_recap_shows_a_summary_already_posted(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    campaign = await _campaign(db, gm_user)
+    session = await _session(
+        db, campaign, gm_user, summary=POSTED, approved=False, posted=True
+    )
+
+    data = (await bot_client.get(f"/api/bot/sessions/{session.id}/summary")).json()
+
+    assert data["summary"] == POSTED
+    # The bot only tests for "awaiting_approval"; cleared needs no third value.
+    assert data["summary_status"] == "approved"
+
+
+async def test_the_history_list_marks_a_summary_already_posted(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    campaign = await _campaign(db, gm_user)
+    posted = await _session(
+        db, campaign, gm_user, summary=POSTED, approved=False, posted=True, days_ago=1
+    )
+    waiting = await _session(
+        db, campaign, gm_user, summary=DRAFT, approved=False, days_ago=8
+    )
+
+    items = (await bot_client.get(f"/api/bot/guilds/{GUILD}/sessions/list")).json()
+
+    marked = {item["session_id"]: item["has_summary"] for item in items}
+    assert marked == {str(posted.id): True, str(waiting.id): False}
+
+
+async def test_the_summary_history_carries_a_summary_already_posted(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    campaign = await _campaign(db, gm_user)
+    posted = await _session(
+        db, campaign, gm_user, summary=POSTED, approved=False, posted=True, days_ago=1
+    )
+    await _session(db, campaign, gm_user, summary=DRAFT, approved=False, days_ago=8)
+
+    items = (await bot_client.get(f"/api/bot/guilds/{GUILD}/sessions/history")).json()
+
+    assert [item["session_id"] for item in items] == [str(posted.id)]
+    assert [item["summary"] for item in items] == [POSTED]
+
+
+async def test_ask_draws_on_a_summary_already_posted(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    campaign = await _campaign(db, gm_user)
+    await _session(
+        db, campaign, gm_user, summary=POSTED, approved=False, posted=True, days_ago=1
+    )
+    await _session(db, campaign, gm_user, summary=DRAFT, approved=False, days_ago=8)
+
+    llm, qa, answer = _answering()
+    with llm, qa:
+        resp = await bot_client.post(
+            f"/api/bot/guilds/{GUILD}/sessions/ask",
+            json={"question": "Who read the accord aloud?"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["sessions_searched"] == 1
+    assert [s["summary"] for s in answer.await_args.args[1]] == [POSTED]
+
+
+async def test_ask_counts_a_posted_summary_as_available_not_awaiting(
+    bot_client: AsyncClient, db: AsyncSession, gm_user: User
+):
+    """The "awaiting approval" empty must not count a summary that is cleared:
+    with only a posted one, /ask answers rather than saying it waits."""
+    campaign = await _campaign(db, gm_user)
+    await _session(db, campaign, gm_user, summary=POSTED, approved=False, posted=True)
+
+    llm, qa, answer = _answering()
+    with llm, qa:
+        resp = await bot_client.post(
+            f"/api/bot/guilds/{GUILD}/sessions/ask",
+            json={"question": "Who read the accord aloud?"},
+        )
+
+    assert resp.json().get("reason") is None
+    answer.assert_awaited_once()

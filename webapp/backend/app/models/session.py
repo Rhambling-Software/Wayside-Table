@@ -276,6 +276,8 @@ class Session(Base):
     # summary so Discord reflects the GM-edited version, not the raw draft.
     # Legacy since D96: no draft is posted any more, so this is only ever set
     # on sessions processed before it, and approval deletes that old draft.
+    # It also marks the summary as public already, so cleared for Discord
+    # without an approval (app.services.discord_summary). Nothing clears it.
     summary_discord_message_id: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # ── Lore generation pipeline ───────────────────────────────────────────────

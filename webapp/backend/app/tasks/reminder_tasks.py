@@ -1868,16 +1868,16 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
     """Assemble the "Previously on..." recap block for the FINAL pre-session
     reminder only (#110).
 
-    Returns ``{}`` when there is nothing to show — no GM-approved session
-    summary exists yet for this campaign. Never logs summary or thread text,
-    counts only.
+    Returns ``{}`` when there is nothing to show — no session summary cleared
+    for Discord exists yet for this campaign. Never logs summary or thread
+    text, counts only.
 
-    "Approved" is ``content_approved_at``, the GM's sign-off, and nothing
-    else (D96: no summary text reaches Discord before it). This used to read
-    the audio's status instead — ``trashed`` or ``approved`` — as a stand-in,
-    which stopped meaning approval once "bin it once transcribed" started
-    trashing audio the moment processing finished: an unreviewed summary
-    could open the next session's reminder.
+    "Cleared" is ``app.services.discord_summary``'s rule (D96): approved by a
+    GM, or already posted to the channel before D96. This used to read the
+    audio's status instead — ``trashed`` or ``approved`` — as a stand-in for
+    approval, which stopped meaning approval once "bin it once transcribed"
+    started trashing audio the moment processing finished: an unreviewed
+    summary could open the next session's reminder.
 
     ``open_threads`` is filtered to ``player_visible == True`` threads only —
     the reminder is posted to the players' Discord channel, so GM-private
@@ -1887,6 +1887,7 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
 
     from app.models.plot_thread import PlotThread, QuestStatus
     from app.models.session import Session
+    from app.services.discord_summary import summary_cleared_for_discord_sql
 
     recap: dict = {}
 
@@ -1895,7 +1896,7 @@ async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
         .where(
             Session.campaign_id == campaign.id,
             Session.id != upcoming_session_id,
-            Session.content_approved_at.is_not(None),
+            summary_cleared_for_discord_sql(),
             Session.summary.is_not(None),
             Session.summary != "",
         )

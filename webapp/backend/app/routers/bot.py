@@ -30,6 +30,10 @@ from app.services import (
     discord_delivery_service,
     game_system_service,
 )
+from app.services.discord_summary import (
+    summary_cleared_for_discord,
+    summary_cleared_for_discord_sql,
+)
 from app.version import APP_VERSION, BOT_CONTRACT_VERSION
 
 logger = logging.getLogger(__name__)
@@ -912,8 +916,8 @@ async def bot_guild_session_list(
             number=s.number,
             title=s.title,
             confirmed_time=s.confirmed_time,
-            # The ✦ that sends a reader to /recap, which shows an approved
-            # summary only (D96) — so it marks approved summaries only.
+            # The ✦ that sends a reader to /recap, which shows a summary
+            # cleared for Discord only (D96) — so it marks exactly those.
             has_summary=_summary_for_discord(s)[1] == "approved",
         )
         for s in rows.scalars().all()
@@ -1002,8 +1006,9 @@ async def bot_guild_session_history(
 ) -> list[SessionHistoryItem]:
     """Return recent completed sessions with approved summaries.
 
-    Approved only (D96): a summary no GM has signed off is not the bot's to
-    show. Filtered in the query rather than nulled, because ``summary`` is a
+    Summaries cleared for Discord only (D96, ``app.services.discord_summary``):
+    approved by a GM, or already posted before D96. Filtered in the query
+    rather than nulled, because ``summary`` is a
     required string in this shape and the bot's model says so too.
     """
     limit = min(limit, 20)
@@ -1014,7 +1019,7 @@ async def bot_guild_session_history(
             Campaign.guild_id == guild_id,
             Session.status == SessionStatus.completed,
             Session.summary.isnot(None),
-            Session.content_approved_at.isnot(None),
+            summary_cleared_for_discord_sql(),
         )
         .order_by(Session.confirmed_time.desc())
         .limit(limit)
@@ -1041,24 +1046,28 @@ class FeedbackCounts(BaseModel):
 
 
 #: Where a session's summary stands, as far as Discord is concerned (D96).
+#: "approved" means cleared for Discord — approved by a GM, or already posted
+#: to the channel as a draft before D96 (``discord_summary``). The bot only
+#: ever tests for "awaiting_approval", so the two need no separate value.
 SummaryStatus = Literal["approved", "awaiting_approval"]
 
 
 def _summary_for_discord(session: Session) -> tuple[str | None, SummaryStatus | None]:
     """The summary text the bot may show, and why it may not when it may not.
 
-    D96: nothing of a summary reaches Discord before a GM has approved it
-    (``content_approved_at``). Every ``/api/bot/*`` response that carries
-    summary text goes through here, because everything the bot receives it
-    can post — ``/recap`` and the session-completed embed both do — and the
-    bot has no way to tell a draft from an approved summary on its own.
+    D96: nothing of a summary reaches Discord before it is cleared for it —
+    see ``app.services.discord_summary`` for the rule. Every ``/api/bot/*``
+    response that carries summary text goes through here or that module's
+    SQL form, because everything the bot receives it can post — ``/recap``
+    and the session-completed embed both do — and the bot has no way to tell
+    a draft from a cleared summary on its own.
 
     Returns ``(text, "approved")``, ``(None, "awaiting_approval")`` for a
-    summary nobody has approved, or ``(None, None)`` when there is none.
+    summary not yet cleared, or ``(None, None)`` when there is none.
     """
     if not session.summary:
         return None, None
-    if session.content_approved_at is None:
+    if not summary_cleared_for_discord(session):
         return None, "awaiting_approval"
     return session.summary, "approved"
 
@@ -1070,17 +1079,19 @@ class SessionSummaryResponse(BaseModel):
     number: int | None = None
     title: str | None
     confirmed_time: datetime | None
-    # Null until a GM approves the summary (D96), even when one exists —
-    # `summary_status` says which of the two a null means.
+    # Null until the summary is cleared for Discord (D96) — approved by a GM,
+    # or already posted before D96 — even when one exists. `summary_status`
+    # says which of the two a null means.
     summary: str | None
     session_notes: str | None
     # Always null since D96. The table's accuracy tally is the reviewing GM's,
     # read in Quest Board; /recap posted it to the channel. Kept, as null, so
     # the shape is unchanged.
     feedback_counts: FeedbackCounts | None = None
-    # "approved" (summary is the approved text), "awaiting_approval" (there is
-    # a summary and nobody has approved it, so `summary` is null), or null
-    # (there is no summary). The reason BOT_CONTRACT_VERSION is 2: a bot that
+    # "approved" (summary is cleared for Discord and carried: approved, or
+    # already posted before D96), "awaiting_approval" (there is a summary not
+    # yet cleared, so `summary` is null), or null (there is no summary). The
+    # reason BOT_CONTRACT_VERSION is 2: a bot that
     # does not read this shows a withheld summary as "nothing was recorded".
     summary_status: SummaryStatus | None = None
     # Which Discord guild owns this session (#399). Additive, and free — the
@@ -1114,10 +1125,12 @@ async def bot_session_summary(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> SessionSummaryResponse:
-    """Return a session's approved summary and GM notes (for /recap, and the
-    session-completed embed).
+    """Return a session's summary, if cleared for Discord, and GM notes (for
+    /recap, and the session-completed embed).
 
-    The summary is withheld until a GM approves it (D96), and the accuracy
+    The summary is withheld until it is cleared (D96,
+    ``app.services.discord_summary``: approved, or already posted before
+    D96), and the accuracy
     tally is never sent: both are the reviewing GM's, in Quest Board, and
     anything returned here can end up in the channel.
     """
@@ -1542,10 +1555,10 @@ async def bot_ask_question(
     from app.services.audio_service import answer_question
     from app.services.settings_service import get_llm_config
 
-    # Fetch up to 10 completed sessions with *approved* summaries for this
-    # guild. The answer is posted to the channel, so a summary no GM has
-    # approved must not be what it is drawn from (D96) — paraphrased is still
-    # published.
+    # Fetch up to 10 completed sessions with summaries cleared for Discord
+    # for this guild (app.services.discord_summary). The answer is posted to
+    # the channel, so a summary not yet cleared must not be what it is drawn
+    # from (D96) — paraphrased is still published.
     rows = await db.execute(
         select(Session, Campaign)
         .join(Campaign, Campaign.id == Session.campaign_id)
@@ -1553,7 +1566,7 @@ async def bot_ask_question(
             Campaign.guild_id == guild_id,
             Session.status == SessionStatus.completed,
             Session.summary.isnot(None),
-            Session.content_approved_at.isnot(None),
+            summary_cleared_for_discord_sql(),
         )
         .order_by(Session.confirmed_time.desc())
         .limit(10)
@@ -1571,7 +1584,7 @@ async def bot_ask_question(
                 Campaign.guild_id == guild_id,
                 Session.status == SessionStatus.completed,
                 Session.summary.isnot(None),
-                Session.content_approved_at.is_(None),
+                ~summary_cleared_for_discord_sql(),
             )
         )
         if awaiting:

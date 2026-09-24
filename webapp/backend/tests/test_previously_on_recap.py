@@ -57,6 +57,7 @@ async def _make_session(
     confirmed_time: datetime | None = None,
     created_at: datetime | None = None,
     approved: bool | None = None,
+    posted: bool = False,
 ) -> Session:
     """A past session. ``approved`` is the GM's sign-off (``content_approved_at``),
     which is what the recap selects on since D96. Left unset, it follows the
@@ -79,6 +80,8 @@ async def _make_session(
         confirmed_time=confirmed_time,
         content_approved_at=datetime.now(timezone.utc) if approved else None,
         content_approved_by_id=gm_user.id if approved else None,
+        # A draft the bot posted before D96 — public already, so cleared.
+        summary_discord_message_id="555444333222111000" if posted else None,
     )
     if created_at is not None:
         s.created_at = created_at
@@ -195,6 +198,27 @@ async def test_recap_uses_an_approved_summary_whatever_the_audio_did(
     )
     recap = await _build_reminder_recap(db, campaign, upcoming.id)
     assert recap["recap_excerpt"] == approved.summary
+
+
+async def test_recap_uses_a_summary_already_posted_before_d96(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Its draft is in the channel already, so it is cleared for Discord
+    without an approval (the owner's call on D96)."""
+    upcoming = await _make_session(
+        db, campaign, gm_user, audio_processing_status=None, summary=None
+    )
+    posted = await _make_session(
+        db,
+        campaign,
+        gm_user,
+        audio_processing_status=AudioProcessingStatus.ready,
+        summary="Posted: the accord was read aloud at the amber gate.",
+        approved=False,
+        posted=True,
+    )
+    recap = await _build_reminder_recap(db, campaign, upcoming.id)
+    assert recap["recap_excerpt"] == posted.summary
 
 
 async def test_recap_excerpt_is_truncated_to_1024_chars(
