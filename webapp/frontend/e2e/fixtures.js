@@ -118,6 +118,41 @@ export async function signInAs(page, who) {
   return people[who];
 }
 
+/**
+ * A second browser, signed in as `who`, for a journey with two people in it.
+ *
+ * J2's lane 4 half is a conversation — Dana puts times up, Priya answers, Dana
+ * confirms, Priya is told — and signing one page out and back in at every turn
+ * would cost a sign-in per turn against a limiter that allows ten a minute
+ * (see `signInAs`). So each person gets a context of their own, signed in
+ * once, for as long as the journey needs them.
+ *
+ * The context is this project's: the same viewport, touch and device as the
+ * `page` fixture would have had. And in the `keyboard` project its page is
+ * guarded exactly as the fixture's is, so a second person cannot become the
+ * way a pointer gets back into the keyboard project.
+ *
+ * Returns `{ context, page, person }`; close the context when done.
+ */
+export async function openAs(browser, testInfo, who) {
+  const use = testInfo.project.use ?? {};
+  const options = {
+    baseURL: use.baseURL ?? process.env.PLAYWRIGHT_BASE_URL ?? "http://frontend",
+    viewport: use.viewport,
+    userAgent: use.userAgent,
+    deviceScaleFactor: use.deviceScaleFactor,
+    isMobile: use.isMobile,
+    hasTouch: use.hasTouch,
+  };
+  const context = await browser.newContext(
+    Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)),
+  );
+  const raw = await context.newPage();
+  const page = testInfo.project.name === "keyboard" ? guard(raw, "page") : raw;
+  const person = await signInAs(page, who);
+  return { context, page, person };
+}
+
 /** Sign out through the product, and forget the issuer's session too. */
 export async function signOut(page) {
   await page.goto("/auth/logout");

@@ -406,8 +406,10 @@ that matters.
 run.** The seeded campaign, its three sessions and its canon are read-only
 scenery. A spec that renames Session 3, or approves a recap that is seeded
 unapproved, breaks every other spec — in an order-dependent way, because the
-three projects share one database and run one after another. J0, J2 and J6 are
-all deliberately read-only for that reason.
+three projects share one database and run one after another. J0 and J6 are
+deliberately read-only for that reason, and so is J2's first test; J2's lane 4
+half creates the sessions it votes on, and the campaign without Discord it
+schedules by email, under names unique to the run.
 
 ---
 
@@ -469,7 +471,14 @@ Rules, all of which have a reason:
 | `botRequests(path?, since?)` | what the backend asked the bot to do |
 | `mail()` | what Mailpit has caught |
 
-Also exported: `expect`, `people`, `campaign`, `canon`, `fiction`, `signOut(page)`, and
+And one for a journey with two people in it: `openAs(browser, testInfo, who)`
+opens a second browser context with this project's device, signs `who` in, and
+returns `{ context, page, person }` — guarded in the `keyboard` project exactly
+as the fixture's `page` is. J2 uses it for Dana and Priya taking turns, signed
+in once each for the whole act: a sign-out and back in at every turn would cost
+a sign-in per turn against the limiter.
+
+Also exported: `expect`, `people`, `campaign`, `canon`, `recording`, `fiction`, `signOut(page)`, and
 the origins (`FAKEBOT_ORIGIN`, `FAKE_AI_ORIGIN`, `MAILPIT_ORIGIN`, and
 `OIDC_ORIGIN` for a journey that signs in through a page's own door).
 

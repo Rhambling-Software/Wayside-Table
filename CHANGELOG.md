@@ -12,6 +12,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] J2 walks the session page, and the seed records a session for J5** (lane 4,
+  #730, #726). J2's lane 4 half is executable: Dana puts three times up, Priya is told
+  (the bell and Needs you, and the bot is sent the vote), follows the bell to the
+  session and votes — on the grid on a desktop, the list on a phone (D29), and with
+  Space and Tab alone in the keyboard project — Dana confirms the time ahead, the bot is
+  told over the durable stream (and no email goes, because the bot took it), and Priya
+  is told again, answers **Yes**, and her Needs you row goes. Then a session pencilled
+  in, where Priya's **maybe** carries over when Dana confirms (D50), and a campaign with
+  no Discord, where the confirmation arrives by email and nothing reaches a bot. The
+  vote page, the confirmed page and the roster are scanned once their last request is
+  in. Two people take turns, so `openAs` gives each a signed-in browser of their own for
+  the whole act. Asking a question is lane 7's and left as a TODO (#733). **The seed now
+  makes Session 4, "The Customs House at Low Tide", with a real recording**: it links
+  Priya's Discord through the bot's own link-token flow, writes two short WAVs at run
+  time (a tone, never committed — the files live in the `audio_temp` volume and go with
+  `down -v`) and hands them over as the bot does, `POST /api/bot/sessions/{id}/audio`;
+  the worker transcribes, extracts, validates and composes against the fake AI, which
+  now scripts a transcript per track, beats that verify, one that does not (IS-240) and
+  one table note (SE-070), the highlights and a recap written from the events it is
+  given. The seed asserts the audio ends `trashed` under the default "bin once
+  transcribed", Priya is proposed as having spoken and Dana is the unmatched speaker
+  (SE-142), and every post-session task has settled — so J5 only has to be written. J6
+  counts the story's third chapter and the timeline's third evening.
 - **[frontend] A confirmed session, one being played, and a cancelled one** (lane 4,
   #730, SESS-2, SESS-5). All three now open on the redesigned session page; only a
   played session still opens the old one. **Confirmed** leads with the day and the
