@@ -129,6 +129,7 @@ const MONDAY = "2026-09-22T01:00:00Z";
 
 const session = (o = {}) => ({
   id: "s-14",
+  number: 14,
   title: "The Coast Road",
   status: "confirmed",
   scheduling_mode: "direct",
@@ -152,6 +153,7 @@ const week = (o = {}) => ({
   at_risk: null,
   last_time: {
     session_id: "s-13",
+    number: 13,
     title: "The Drowned Halls",
     recap_line: "Flooded passage, an abandoned camp, and a ledger with a wren on it.",
   },
@@ -289,15 +291,26 @@ describe("This week · when", () => {
     expect(screen.queryByText(/The table calls this/)).not.toBeInTheDocument();
   });
 
-  it("says a session has no title rather than giving it a number (#760)", async () => {
+  it("heads the page with the title, and puts the number above it (#760, D86)", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "The Coast Road", level: 1 }),
+    ).toBeInTheDocument();
+    expect(within(doc()).getByText("This week · Session 14")).toHaveClass("label");
+  });
+
+  it("heads an untitled session by its number, and says once that it has none", async () => {
     campaignsApi.fetchThisWeek.mockResolvedValue(week({ session: session({ title: null }) }));
     renderPage();
 
     expect(
-      await screen.findByRole("heading", { name: "This week’s session", level: 1 }),
+      await screen.findByRole("heading", { name: "Session 14", level: 1 }),
     ).toBeInTheDocument();
-    expect(doc().textContent).not.toMatch(/Session 1\d/);
+    // The label does not say the number twice.
+    expect(within(doc()).getAllByText(/Session 14/)).toHaveLength(1);
     // The GM is told, once, where there is something to do about it.
+    expect(screen.getAllByText(/no title yet/i)).toHaveLength(1);
     expect(screen.getByText("No title yet")).toBeInTheDocument();
     expect(screen.getByText("4 ideas are waiting")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Name it" })).toHaveAttribute(
@@ -620,7 +633,8 @@ describe("This week · the doing", () => {
   it("points at the last session's recap", async () => {
     renderPage();
 
-    const last = (await screen.findByText("The Drowned Halls.")).closest("div");
+    // By number and title both, as the drawing's Last time has it (D86).
+    const last = (await screen.findByText("Session 13 · The Drowned Halls.")).closest("div");
     expect(last).toHaveTextContent("Flooded passage, an abandoned camp");
     expect(within(last).getByRole("link", { name: /Read the recap/ })).toHaveAttribute(
       "href",
@@ -662,7 +676,7 @@ describe("This week · being played now", () => {
     renderPage();
 
     expect(
-      await screen.findByText("The Coast Road is being recorded right now."),
+      await screen.findByText("Session 14 is being recorded right now."),
     ).toBeInTheDocument();
   });
 
@@ -671,7 +685,7 @@ describe("This week · being played now", () => {
     renderPage();
 
     expect(
-      await screen.findByText("The Coast Road is in progress. Nothing is being recorded."),
+      await screen.findByText("Session 14 is in progress. Nothing is being recorded."),
     ).toBeInTheDocument();
   });
 });
@@ -783,7 +797,7 @@ describe("This week · an archived campaign", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/nothing can be scheduled/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /The last session/ })).toBeInTheDocument();
-    expect(screen.getByText("The Drowned Halls.")).toBeInTheDocument();
+    expect(screen.getByText("Session 13 · The Drowned Halls.")).toBeInTheDocument();
     expect(doc().querySelector(".about")).toHaveTextContent("The Amberwake Accord");
     // Nothing to answer, nothing to prep, no checklist.
     expect(screen.queryByRole("heading", { name: "Are you in?" })).not.toBeInTheDocument();

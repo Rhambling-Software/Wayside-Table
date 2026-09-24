@@ -86,7 +86,10 @@ test.describe("J6 a player finds out what happened", () => {
       })
       .first();
     await expect(card.getByText("Last time")).toBeVisible();
-    await expect(card).toContainText(campaign.past_session_title);
+    // By its number and its title both (#760, D86).
+    await expect(card).toContainText(
+      `Session ${campaign.past_session_number}, “${campaign.past_session_title}”`,
+    );
     await expect(card).toContainText(firstLine(canon.recaps.past));
 
     // Scanned here as well as in J2, which also starts on Home: the rule is a
@@ -103,9 +106,13 @@ test.describe("J6 a player finds out what happened", () => {
     const campaignId = new URL(page.url()).pathname.split("/")[2];
 
     // This week is the session that is coming, and under it the one that has
-    // been. The heading is the session's title: there is no numbering (#760).
+    // been. The heading is the session's title, and its number is the label
+    // above it (#760, D86).
     await expect(
       page.getByRole("heading", { level: 1, name: campaign.next_session_title }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(`This week · Session ${campaign.next_session_number}`, { exact: true }),
     ).toBeVisible();
 
     const previously = sectionOf(page, "Previously on");
@@ -290,7 +297,7 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(rows).toHaveCount(2 + 1 + publicEvents.length);
 
     // Newest first, and the ordering is the seed's rather than the clock's:
-    // Session 13 was played a week after Session 12, so it is above it.
+    // Session 2 was played a week after Session 1, so it is above it.
     await expect(rows.first()).toContainText(campaign.past_session_title);
     await expect(rows.filter({ hasText: campaign.earlier_session_title })).toHaveCount(1);
     // The same date the Highlights page printed under the same session — two

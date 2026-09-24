@@ -34,10 +34,11 @@
  * (`CampaignHighlights` asks for `session`); here the four buttons are four
  * views of one answer, so pressing one is instant and cannot fail.
  *
- * **No session numbering** (#760). The drawing's rows read "S13" and its
- * footer "last updated after Session 13". A session has no ordinal in Quest
- * Board — `session_number` on the timeline is deliberately always null — so a
- * row is its date, and the footer names the session by its title.
+ * **Session numbers** (#760). The drawing's rows read "S13" and its footer
+ * "last updated after Session 13". Sessions have numbers now and the timeline
+ * carries `session_number`, but this page was built before they did: a row is
+ * still its date and the footer names the session by its title. Drawing the
+ * number here is the storyline's own follow-up, not D86's four places.
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";

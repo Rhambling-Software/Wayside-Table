@@ -239,6 +239,13 @@ class Campaign(Base):
     transcript_retention_months: Mapped[int | None] = mapped_column(
         Integer, nullable=True
     )
+    # The number the campaign's next session gets (#760, D86). A counter rather
+    # than ``max(number) + 1``: deleting the newest session must not hand its
+    # number to the next one. Advanced only by
+    # ``app.services.session_numbering``, under the row lock its UPDATE takes.
+    next_session_number: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

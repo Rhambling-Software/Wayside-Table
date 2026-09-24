@@ -7177,6 +7177,7 @@ async def _materialize_session_series_async() -> None:
         compute_occurrence_times,
         iter_series_occurrences,
     )
+    from app.services.session_numbering import allocate_session_number
 
     today = datetime.now(timezone.utc).date()
     window_end = today + timedelta(days=SERIES_MATERIALIZE_WINDOW_DAYS)
@@ -7238,9 +7239,23 @@ async def _materialize_session_series_async() -> None:
             tz_name = campaign.timezone
             # Rolling window: never materialize before today or the series start.
             window_start = max(series.start_date, today)
+            # What this series has already made in the window. Asked first
+            # because an occurrence now takes a number from the campaign's
+            # counter (#760), and letting ON CONFLICT discover the duplicate
+            # would burn one per existing occurrence on every hourly run.
+            existing = set(
+                (
+                    await db.execute(
+                        select(Session.series_occurrence_date).where(
+                            Session.series_id == series.id,
+                            Session.series_occurrence_date >= window_start,
+                        )
+                    )
+                ).scalars()
+            )
 
             for _ordinal, occ_date in iter_series_occurrences(series, window_end):
-                if occ_date < window_start:
+                if occ_date < window_start or occ_date in existing:
                     continue
                 confirmed, end = compute_occurrence_times(
                     occ_date,
@@ -7248,10 +7263,18 @@ async def _materialize_session_series_async() -> None:
                     tz_name,
                     series.default_duration_minutes,
                 )
+                # A Core INSERT, so the ORM's numbering hook never sees it: the
+                # number is claimed here. ON CONFLICT DO NOTHING still guards a
+                # concurrent run that inserts the same occurrence between the
+                # check above and this statement; that race throws away the
+                # number just claimed, which D86 allows — the sequence may have
+                # gaps, it may never repeat or move.
+                number = await allocate_session_number(db, series.campaign_id)
                 stmt = (
                     pg_insert(Session)
                     .values(
                         campaign_id=series.campaign_id,
+                        number=number,
                         series_id=series.id,
                         series_occurrence_date=occ_date,
                         status=SessionStatus.confirmed,

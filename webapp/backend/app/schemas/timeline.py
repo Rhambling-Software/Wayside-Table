@@ -62,10 +62,8 @@ class TimelineEntry(BaseModel):
     title: str | None = None
     line: str | None = None
     session_id: uuid.UUID | None = None
-    # Always null today. Quest Board has no per-campaign session numbering —
-    # #760 is where that is decided — and inventing an ordinal here would make
-    # the timeline the place it was invented. The field exists so the page can
-    # be built once and start showing a number the day there is one.
+    # The number of the session this line hangs off (#760, D86) — "Session
+    # 13" — for every kind that has a ``session_id``; null when it has none.
     session_number: int | None = None
     at: datetime
     # The milestone's icon, when it is one of the eight the page can draw.

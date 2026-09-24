@@ -57,12 +57,18 @@
       "and wiki events. Neither is testable against a single played session —",
       "one group is always correctly grouped and always correctly ordered.",
       "",
-      "The titles carry an ordinal because the GM typed one. Quest Board has no",
-      "session numbering (#760) and no surface derives these from a column."
+      "Each has the number the product gives it (#760, D86): per campaign, at",
+      "creation, never reused. The seed makes them in this order into a fresh",
+      "campaign, so they are 1, 2 and 3 — not the prototype's 12 to 14, which",
+      "would need a history this stack does not have. The seed checks what the",
+      "server said against these, so a spec can assert them without guessing."
     ],
-    "earlier_session_title": "Session 12: The Salt Marshal",
-    "past_session_title": "Session 13: The Tidewright's Bargain",
-    "next_session_title": "Session 14: The Amberwake Council",
+    "earlier_session_title": "The Salt Marshal",
+    "earlier_session_number": 1,
+    "past_session_title": "The Tidewright's Bargain",
+    "past_session_number": 2,
+    "next_session_title": "The Amberwake Council",
+    "next_session_number": 3,
     "_discord_comment": [
       "The seeded campaign is a Discord group, as the prototype's is. That is",
       "what makes its notifications take the durable path — published to the",

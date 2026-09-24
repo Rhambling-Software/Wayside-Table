@@ -45,20 +45,44 @@ export function CampaignProvider({ children }) {
 /**
  * Declare the campaign this page belongs to, for pages whose route does not
  * carry a campaign id. Safe to call with `null` until the data arrives.
+ *
+ * A session page passes the session as well (#760, D86), so the frame can name
+ * it — "Session 14" in the crumb and the Contents — without a request of its
+ * own. Only its `id`, `number` and `title` are kept.
  */
-export function useDeclareCampaign(campaignId) {
+export function useDeclareCampaign(campaignId, session = null) {
   const ctx = useContext(CampaignContext);
   const setDeclared = ctx?.setDeclared;
   const { pathname } = useLocation();
+  const sessionId = session?.id ?? null;
+  const number = session?.number ?? null;
+  const title = session?.title ?? null;
 
   useEffect(() => {
     if (!campaignId || !setDeclared) return;
+    const named = sessionId ? { id: sessionId, number, title } : null;
     setDeclared((prev) =>
-      prev?.pathname === pathname && prev?.campaignId === campaignId
+      prev?.pathname === pathname &&
+      prev?.campaignId === campaignId &&
+      prev?.session?.id === named?.id &&
+      prev?.session?.number === named?.number &&
+      prev?.session?.title === named?.title
         ? prev // same claim as last time — don't churn context consumers
-        : { pathname, campaignId },
+        : { pathname, campaignId, session: named },
     );
-  }, [campaignId, pathname, setDeclared]);
+  }, [campaignId, pathname, setDeclared, sessionId, number, title]);
+}
+
+/**
+ * The session the page on screen declared, or null — `{ id, number, title }`.
+ * Held to the same rule as the campaign: a declaration made on another path
+ * stops counting the moment the address changes.
+ */
+export function useActiveSession() {
+  const ctx = useContext(CampaignContext);
+  const { pathname } = useLocation();
+  const declared = ctx?.declared;
+  return declared?.pathname === pathname ? (declared.session ?? null) : null;
 }
 
 /**
