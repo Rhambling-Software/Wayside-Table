@@ -5,9 +5,10 @@ memory from within Discord:
 
   /next          — upcoming confirmed session with countdown
   /quests        — active, player-visible quests for the campaign
-  /recap <id>    — summary and GM notes for a specific session
+  /recap <id>    — summary and table notes for a specific session
   /history       — list of recent completed sessions with their IDs
-  /note <text>   — append a private note to the next (or a specified) session
+  /note <text>   — add to your notes on the next (or a specified) session;
+                   the GM can read them (D97)
   /ask <question>— answer a question using campaign session history
 
 /note and /ask require the user to have linked their Discord account to Quest
@@ -191,11 +192,15 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
     @app_commands.command(
         name="recap",
-        description="Show the summary and GM notes for a session.",
+        description="Show the summary and table notes for a session.",
     )
     @app_commands.describe(session_id="Quest Board session ID (UUID from the session page URL).")
     async def recap(self, interaction: discord.Interaction, session_id: str) -> None:
-        """Fetch and post a session's stored summary and/or GM notes."""
+        """Fetch and post a session's stored summary and/or table notes.
+
+        ``session_notes`` is the session's table note (D97): anyone at the
+        table can write it, so it is not labelled as the GM's.
+        """
         try:
             session_uuid = uuid.UUID(session_id)
         except ValueError:
@@ -227,7 +232,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if not has_summary and not has_notes:
             await interaction.followup.send(
-                "No transcript or GM notes have been recorded for this session yet.\n"
+                "No transcript or table notes have been recorded for this session yet.\n"
                 "Use `/record start` during a session to generate a summary automatically.",
                 ephemeral=True,
             )
@@ -248,7 +253,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         if has_notes:
             embed.add_field(
-                name="GM Notes",
+                name="Table notes",
                 value=session.session_notes,
                 inline=False,
             )
@@ -331,7 +336,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
     @app_commands.command(
         name="note",
-        description="Add a private note to the next session (or a specific one).",
+        description="Add to your notes on the next session (or a specific one). Your GM can read them.",
     )
     @app_commands.describe(
         text="The note to save.",
@@ -343,7 +348,12 @@ class SessionsCog(commands.Cog, name="Sessions"):
         text: str,
         session_id: str | None = None,
     ) -> None:
-        """Append a private note to a session on behalf of the linked Discord user."""
+        """Add a line to the linked user's own notes on a session.
+
+        A player's go to their "just me and the GM" note, which every GM of the
+        campaign can read (D97, D106); a GM's go to the GMs' note. Nothing here
+        says the note is private, because it is not.
+        """
         if interaction.guild is None:
             await interaction.response.send_message(
                 "This command must be used in a server.", ephemeral=True
@@ -352,7 +362,8 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         discord_user_id = str(interaction.user.id)
 
-        # All responses are ephemeral — notes are private.
+        # All responses are ephemeral: nobody else in the channel needs to see
+        # someone's note being saved.
         await interaction.response.defer(ephemeral=True)
 
         # Verify the user is linked.
@@ -439,7 +450,8 @@ class SessionsCog(commands.Cog, name="Sessions"):
             return
 
         await interaction.followup.send(
-            f"✅ Note saved to {session_title}.", ephemeral=True
+            f"✅ Saved to your notes for {session_title}. Your GM can read them.",
+            ephemeral=True,
         )
 
     # ── /ask ──────────────────────────────────────────────────────────────────

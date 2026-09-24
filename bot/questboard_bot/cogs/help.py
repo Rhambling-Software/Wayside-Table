@@ -38,9 +38,12 @@ COMMANDS: list[tuple[str, str]] = [
     ("/next", "The next confirmed session for this server, with a countdown."),
     ("/quests", "The campaign's active quests, as the players see them."),
     ("/history", "The last ten completed sessions, with their session IDs."),
-    ("/recap <session_id>", "The summary and GM notes for one session."),
+    ("/recap <session_id>", "The summary and table notes for one session."),
     ("/ask <question>", "Ask a question about the campaign's history."),
-    ("/note <text>", "Save a private note on the next session. Needs `/link`."),
+    (
+        "/note <text>",
+        "Add to your notes on the next session. Your GM can read them. Needs `/link`.",
+    ),
     ("/link", "Connect your Discord account to Quest Board."),
     ("/unlink", "Disconnect your Discord account from Quest Board."),
     (
