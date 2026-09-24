@@ -460,6 +460,20 @@ element, with who fixes it. Anything not on that list fails the run — includin
 a new violation of the same rule on the same page, because a tolerated entry has
 to name every element the violation reports.
 
+Keys are exact pathnames, `"*"` for something the shell puts on every page, or
+a **pattern** in react-router's own `:param` spelling — `/campaigns/:id` — for
+a page whose address carries a per-run id or UUID that no literal key could
+ever match. Lookup for a pathname tries the exact key first, then the first
+pattern key (declaration order) whose shape matches; `"*"`'s entries are not
+part of that fallback and apply in addition, always, because a shell-wide
+defect isn't about which page you're on.
+
+**Every entry must name the issue that clears it**, inside `owner` (e.g.
+`owner: "lane 2 (#728) rebuilds the signed-out pages"`). This is enforced at
+import time — an entry with no `#<number>` in its `owner` throws as soon as
+the module loads, failing every test file, rather than sitting as debt nobody
+is on the hook for.
+
 Entries come in two kinds and the difference is the point:
 
 - **`legacy`** — a page the redesign has not reached. Expected to fail; the lane

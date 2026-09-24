@@ -72,10 +72,10 @@ import { HOME } from "../vocabulary.js";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
-  proposed:  "bg-blue-900/50 text-blue-300",
-  confirmed: "bg-green-900/50 text-green-300",
+  proposed:  "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300",
+  confirmed: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300",
   completed: "bg-gray-800 text-gray-400",
-  cancelled: "bg-red-900/40 text-red-400",
+  cancelled: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-400",
 };
 
 /** Session/slot time in the campaign zone, with an explicit zone label. */
@@ -109,19 +109,19 @@ function googleCalendarUrl(session) {
 }
 
 const AUDIO_STATUS_LABELS = {
-  processing: { label: "Processing…", cls: "bg-yellow-900/50 text-yellow-300" },
-  ready:      { label: "Ready for review", cls: "bg-blue-900/50 text-blue-300" },
-  failed:     { label: "Processing failed", cls: "bg-red-900/50 text-red-300" },
+  processing: { label: "Processing…", cls: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300" },
+  ready:      { label: "Ready for review", cls: "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300" },
+  failed:     { label: "Processing failed", cls: "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300" },
   trashed:    { label: "Approved (in trash)", cls: "bg-gray-800 text-gray-400" },
-  approved:   { label: "Approved", cls: "bg-green-900/50 text-green-300" },
+  approved:   { label: "Approved", cls: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300" },
 };
 
 const LORE_STATUS_LABELS = {
-  pending:    { label: "Looking for wiki updates…",     cls: "bg-amber-900/50 text-amber-300" },
-  extracting: { label: "Reading the transcript…",       cls: "bg-amber-900/50 text-amber-300" },
-  matching:   { label: "Matching against the wiki…",    cls: "bg-amber-900/50 text-amber-300" },
-  ready:      { label: "Suggested wiki updates ready",  cls: "bg-emerald-900/50 text-emerald-300" },
-  failed:     { label: "Wiki suggestions failed",       cls: "bg-red-900/50 text-red-300" },
+  pending:    { label: "Looking for wiki updates…",     cls: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300" },
+  extracting: { label: "Reading the transcript…",       cls: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300" },
+  matching:   { label: "Matching against the wiki…",    cls: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300" },
+  ready:      { label: "Suggested wiki updates ready",  cls: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300" },
+  failed:     { label: "Wiki suggestions failed",       cls: "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300" },
 };
 
 const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
@@ -936,7 +936,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
                         ) : (
                           <span
                             className={
-                              struck ? "line-through text-gray-400 dark:text-gray-600" : undefined
+                              struck ? "line-through text-gray-500 dark:text-gray-400" : undefined
                             }
                           >
                             {shown}
@@ -1726,7 +1726,7 @@ export default function SessionDetail() {
     return (
       <div className="flex h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4">
         <p className="text-red-400">{error ?? "Session not found."}</p>
-        <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">
+        <Link to="/dashboard" className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
           {HOME}
         </Link>
       </div>
@@ -1874,13 +1874,13 @@ export default function SessionDetail() {
                   {/* Confirmed time — campaign zone, with the viewer's local
                       time as a secondary line when their zone differs. */}
                   {session.confirmed_time && (
-                    <div className="mt-4 text-sm text-green-300 font-medium">
+                    <div className="mt-4 text-sm text-green-800 dark:text-green-300 font-medium">
                       <p>
                         {isScheduled ? "Confirmed:" : "Tentative:"}{" "}
                         {fmt(session.confirmed_time, campaignTz)}
                       </p>
                       {viewerSecondaryTime(session.confirmed_time, campaignTz, userTz) && (
-                        <p className="text-xs font-normal text-gray-400">
+                        <p className="text-xs font-normal text-gray-600 dark:text-gray-400">
                           your time: {viewerSecondaryTime(session.confirmed_time, campaignTz, userTz)}
                         </p>
                       )}
@@ -1922,7 +1922,7 @@ export default function SessionDetail() {
                             </div>
                           ))}
                           {reopenTimes.length < 5 && (
-                            <button type="button" onClick={addReopenTimeSlot} className="text-xs text-indigo-400 hover:text-indigo-300 transition">+ Add time slot</button>
+                            <button type="button" onClick={addReopenTimeSlot} className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition">+ Add time slot</button>
                           )}
                           <div className="flex items-center gap-2">
                             <button type="submit" disabled={savingReopen} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingReopen ? "…" : "Reopen for Voting"}</button>
@@ -1931,8 +1931,8 @@ export default function SessionDetail() {
                         </form>
                       ) : (
                         <div className="flex items-center gap-3">
-                          <button onClick={() => setEditingTime(true)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Reschedule</button>
-                          <button onClick={() => setEditingReopen(true)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Reopen for voting</button>
+                          <button onClick={() => setEditingTime(true)} className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition">Reschedule</button>
+                          <button onClick={() => setEditingReopen(true)} className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition">Reopen for voting</button>
                         </div>
                       )}
                     </div>
@@ -2056,19 +2056,19 @@ export default function SessionDetail() {
                         key={slot.id}
                         className={`flex items-center justify-between rounded-lg px-4 py-3 ${
                           isWinner
-                            ? "border border-green-800 bg-green-900/20"
+                            ? "border border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-900/20"
                             : "bg-gray-200/40 dark:bg-gray-800/60"
                         }`}
                       >
                         <span className="text-sm">{fmt(slot.proposed_time, campaignTz)}</span>
                         <div className="flex items-center gap-3">
                           {isWinner && (
-                            <span className="text-xs text-green-400 font-medium">Confirmed</span>
+                            <span className="text-xs text-green-800 dark:text-green-300 font-medium">Confirmed</span>
                           )}
                           {isGm && isProposed && isVote && (
                             <button
                               onClick={() => handleConfirm(slot.id)}
-                              className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                              className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
                             >
                               Confirm this slot
                             </button>
@@ -2122,7 +2122,7 @@ export default function SessionDetail() {
                   ) : session.time_slots.length < 5 ? (
                     <button
                       onClick={() => setAddingSlot(true)}
-                      className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                      className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
                     >
                       + Add another time option
                     </button>
@@ -2160,7 +2160,7 @@ export default function SessionDetail() {
                 {isGm && !editingNotes && (
                   <button
                     onClick={() => setEditingNotes(true)}
-                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                    className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
                   >
                     {session.session_notes ? "Edit" : "Add notes"}
                   </button>
@@ -2280,7 +2280,7 @@ export default function SessionDetail() {
                     {!editingPrivate && (
                       <button
                         onClick={() => setEditingPrivate(true)}
-                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
                       >
                         {privateNote ? "Edit" : "Add note"}
                       </button>
@@ -2344,12 +2344,12 @@ export default function SessionDetail() {
                 <section className="rounded-xl border border-amber-900/40 bg-gray-50 dark:bg-gray-900 p-5">
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">GM Notes
-                      <span className="ml-2 text-xs rounded-full bg-amber-900/50 text-amber-300 px-2 py-0.5">Public — shared with players</span>
+                      <span className="ml-2 text-xs rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 px-2 py-0.5">Public — shared with players</span>
                     </h3>
                     {!editingPublic && (
                       <button
                         onClick={() => setEditingPublic(true)}
-                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                        className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
                       >
                         {publicNote ? "Edit" : "Add note"}
                       </button>
@@ -2509,8 +2509,8 @@ export default function SessionDetail() {
                             disabled={attendanceBusy === a.user_id}
                             className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
                               a.attended
-                                ? "bg-green-900/50 text-green-300 hover:bg-green-900/70"
-                                : "bg-gray-800 text-gray-500 hover:bg-gray-700"
+                                ? "bg-green-100 text-green-800 hover:bg-green-200 dark:bg-green-900/50 dark:text-green-300 dark:hover:bg-green-900/70"
+                                : "bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
                             }`}
                           >
                             {attendanceBusy === a.user_id ? "…" : a.attended ? "Present" : "Absent"}

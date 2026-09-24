@@ -132,6 +132,18 @@ const findCards = () =>
   });
 const findCard = async () => (await findCards())[0];
 
+/*
+ * Load the page's module once, before any test waits on it. `App.jsx` imports
+ * Home lazily, so the first test to render the route used to pay the cold
+ * import inside its own five-second wait. On a loaded CI runner that was not
+ * always enough: the route was still showing its "Loading…" fallback when
+ * the wait ran out, and whichever test ran first failed (#793's run #10457).
+ * Warming it here moves that cost out of every assertion's wait.
+ */
+beforeAll(async () => {
+  await import("./Home.jsx");
+});
+
 beforeEach(() => {
   api.fetchHome.mockResolvedValue(EMPTY);
   api.fetchAttention.mockResolvedValue({ items: [] });

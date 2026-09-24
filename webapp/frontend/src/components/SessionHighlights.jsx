@@ -149,7 +149,7 @@ export default function SessionHighlights({ sessionId, isGm }) {
           <button
             type="button"
             onClick={() => setShowAddForm(true)}
-            className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+            className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
           >
             + Add highlight
           </button>
@@ -270,7 +270,7 @@ export default function SessionHighlights({ sessionId, isGm }) {
                     <button type="button" onClick={() => setEditingId(null)} className="text-xs text-gray-500 hover:text-gray-300 transition">
                       Cancel
                     </button>
-                    <button type="submit" disabled={savingEdit} className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition">
+                    <button type="submit" disabled={savingEdit} className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 disabled:opacity-50 transition">
                       {savingEdit ? "Saving…" : "Save"}
                     </button>
                   </div>
@@ -301,7 +301,7 @@ export default function SessionHighlights({ sessionId, isGm }) {
                   </div>
                   {isGm && (
                     <div className="flex items-center gap-2 shrink-0">
-                      <button type="button" onClick={() => startEdit(row)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">
+                      <button type="button" onClick={() => startEdit(row)} className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition">
                         Edit
                       </button>
                       <button type="button" onClick={() => handleDelete(row.id)} className="text-xs text-red-400 hover:text-red-300 transition">

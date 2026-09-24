@@ -843,6 +843,37 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   which now waits for its run to land — nothing is kept or deleted differently on the day
   of the upgrade; a session already erased or reprocessed before it keeps the later date
   it had. A failed run still counts from its last update, as before.
+- **[frontend] Two more contrast sweeps: the faint-line grey, and a set of
+  status chips with no light-mode colour at all** (#772, #775): sixteen sites
+  across the shelf, planning and session pages used `text-gray-400
+  dark:text-gray-600` for a hint, a count or a "carried" note — 2.6:1 in light,
+  2.7:1 in dark, against a 4.5:1 requirement for normal text — and are
+  `text-gray-500 dark:text-gray-400` now, the pair #770 established for
+  `WikiFront.jsx`. Separately, about twenty status chips (RSVP, the
+  post-session checklist, content packs, votes, recordings, wiki suggestions,
+  Admin's "Configured" and "Admin" pills) were built dark-only —
+  `bg-{color}-900/50 text-{color}-300` with no `dark:` in front of either
+  class — so a light-mode reader saw a near-black chip at as little as 1.2:1.
+  Each now has an opaque light pair (`bg-{color}-100 text-{color}-800`) behind
+  a `dark:` prefix on the classes that were already there, keeping the colour's
+  meaning (amber = maybe/running, green = yes/done, red = no/failed) and every
+  ratio checked against Tailwind's own oklch palette, composited over its
+  paper where the dark background is translucent: every pair is at least
+  5.5:1 in both modes. Also fixed on `SessionDetail.jsx` and the children it
+  renders (`ColdOpenPanel`, `SessionHighlights`, `TitleSuggestions`,
+  `VotingGrid`): a winning time slot's "Confirmed" label and its `green-900/20`
+  panel (1.2:1), the confirmed-time line and its "your time" secondary line,
+  and every plain `text-indigo-400` link and heading, which was 3.0:1 on white
+  and, on the one still using `indigo-500`, 4.4:1 in dark as well.
+- **[frontend] An a11y-baseline entry can now target a campaign page** (#771):
+  `A11Y_BASELINE` looked itself up by exact pathname, which cannot match a
+  campaign address carrying that run's UUID. A key may be a `:param` pattern
+  now, react-router's own spelling (`/campaigns/:id/planning`) — looked up
+  exact-first, then the first matching pattern, with `"*"` layered on in
+  addition as before. And an entry with no issue reference in its `owner` text
+  now throws at import time rather than sitting as debt nobody is named
+  against. The baseline itself stays empty; this sweep left it with nothing to
+  list.
 - **[frontend] The Contents keeps up with what you do in the same tab** (B11). It read
   the campaign list once per visit, so a campaign made, joined, left or renamed was
   missing from the rail — or wrong in it — until a reload. It now reads the list again

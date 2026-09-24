@@ -90,12 +90,78 @@
 // be written down (React's `useId` produces `#_r_e_` and friends, which move
 // with the component tree).
 //
-// The key is a URL pathname, or "*" for something the shell puts on every page.
+// The key is a URL pathname, "*" for something the shell puts on every page,
+// or a **pattern** — react-router's own `:param` spelling, the one every route
+// in `App.jsx` already uses (`/campaigns/:id/planning`) — for a page whose
+// address carries a per-run id or UUID a literal key could never match. A
+// pattern matches one path segment per `:name`; `/campaigns/:id` matches
+// `/campaigns/3f2a…` but not `/campaigns/3f2a…/planning`. Looked up in this
+// order for a given pathname: the exact key, then the first pattern key (in
+// the order this object declares them) whose shape matches. "*" is not part
+// of that fallback chain — it is layered on in addition, always, because a
+// shell-wide entry is not about which page you're on.
+//
+// **Every entry must name the issue that clears it**, inside `owner` — e.g.
+// `owner: "lane 2 (#728) rebuilds the signed-out pages"`. Enforced below: a
+// commit that adds an entry with no `#<number>` in its `owner` fails every
+// test file that imports this module, at import time, rather than quietly
+// keeping a violation nobody is on the hook for.
 
 // Empty since lane 2 (#728), and the machinery above is kept for the lane that
 // next needs it rather than deleted with the last entry — the redesign has
 // five lanes still to land on pages a journey walks.
 export const A11Y_BASELINE = {};
+
+const ISSUE_REF = /#\d+/;
+
+// Fails the moment this module loads — before any test runs — rather than
+// letting an unnamed entry sit quietly tolerated. `owner` already doubles as
+// the human-readable reason (`console.warn` in fixtures.js prints it
+// verbatim); this only adds the requirement that somewhere in that text is
+// the issue whose lane is on the hook for the entry.
+for (const [key, entries] of Object.entries(A11Y_BASELINE)) {
+  for (const entry of entries) {
+    if (!ISSUE_REF.test(entry.owner ?? "")) {
+      throw new Error(
+        `a11y-baseline: the "${key}" entry for rule "${entry.rule}" names no ` +
+          `issue in its owner text. Every entry must name the issue that ` +
+          `clears it, e.g. owner: "lane 2 (#728) rebuilds the signed-out pages".`,
+      );
+    }
+  }
+}
+
+/** Whether `key` is a `:param` pattern rather than an exact pathname or "*". */
+function isPattern(key) {
+  return key !== "*" && key.includes(":");
+}
+
+/** Compile a `:param` pattern into a RegExp matching one path segment per param. */
+function patternRegExp(pattern) {
+  const body = pattern
+    .split("/")
+    .map((segment) =>
+      segment.startsWith(":") ? "[^/]+" : segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    )
+    .join("/");
+  return new RegExp(`^${body}$`);
+}
+
+/**
+ * The entries specific to `pathname`: its own exact key if `A11Y_BASELINE`
+ * has one, else the first pattern key (declaration order) whose shape
+ * matches, else none. "*" is handled separately in `splitViolations` — it is
+ * not part of this fallback.
+ */
+function pageEntries(pathname) {
+  if (Object.prototype.hasOwnProperty.call(A11Y_BASELINE, pathname)) {
+    return A11Y_BASELINE[pathname];
+  }
+  for (const [key, entries] of Object.entries(A11Y_BASELINE)) {
+    if (isPattern(key) && patternRegExp(key).test(pathname)) return entries;
+  }
+  return [];
+}
 
 /**
  * Split *violations* into the ones this page is allowed to still have and the
@@ -108,8 +174,9 @@ export const A11Y_BASELINE = {};
 export function splitViolations(pathname, violations, { strict = false } = {}) {
   if (strict) return { failing: violations, tolerated: [] };
 
-  // "*" first: the shell's entries apply wherever the journey is.
-  const entries = [...(A11Y_BASELINE["*"] ?? []), ...(A11Y_BASELINE[pathname] ?? [])];
+  // "*" always applies, in addition to whatever this page matched — see the
+  // header note above.
+  const entries = [...(A11Y_BASELINE["*"] ?? []), ...pageEntries(pathname)];
   const failing = [];
   const tolerated = [];
 
