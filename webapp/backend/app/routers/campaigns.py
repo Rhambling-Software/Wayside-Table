@@ -5475,6 +5475,9 @@ async def export_campaign(
                 "summary": s.summary,
                 "canonical_names": s.canonical_names or [],
                 "transcript_updated_at": _iso(s.transcript_updated_at),
+                # The retention clock (#791), so a restored campaign's words
+                # keep their original age rather than starting again.
+                "audio_processed_at": _iso(s.audio_processed_at),
                 "created_at": _iso(s.created_at),
                 "notes": [
                     {

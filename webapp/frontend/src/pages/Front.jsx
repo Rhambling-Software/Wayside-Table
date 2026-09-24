@@ -36,10 +36,11 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { Button, Icon, useAsync } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { PROJECT_URL } from "../shell/publicLinks.js";
 import { fetchPublicSite } from "../api/site.js";
-import { HELP, SIGN_IN } from "../vocabulary.js";
+import { HELP, SIGN_IN, pageTitle } from "../vocabulary.js";
 import "./Front.css";
 
 /* ── The words ────────────────────────────────────────────────────────────── */
@@ -200,6 +201,8 @@ function ThisServer({ site }) {
 export default function Front() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
+  // The front door is the site itself, so its tab is the brand alone (#796).
+  useDocumentTitle(pageTitle());
 
   useEffect(() => {
     if (!loading && user) navigate("/dashboard", { replace: true });

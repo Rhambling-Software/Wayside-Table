@@ -465,6 +465,7 @@ def fake_task_db(monkeypatch):
         id=session_id,
         campaign_id=uuid.uuid4(),
         transcript_updated_at=None,
+        audio_processed_at=None,
         canonical_names=[],
         audio_processing_status=AudioProcessingStatus.processing,
         audio_processing_error=None,

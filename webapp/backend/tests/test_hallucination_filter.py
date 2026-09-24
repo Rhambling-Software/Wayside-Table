@@ -721,7 +721,16 @@ FAKE_SEGMENTS = [
 
 @pytest.fixture
 def seam(monkeypatch, tmp_path):
-    """``process_audio`` with everything except the filter stubbed out.
+    """``process_audio`` with everything except the filter stubbed out."""
+    return build_seam(monkeypatch, tmp_path)
+
+
+def build_seam(monkeypatch, tmp_path) -> dict:
+    """The body of :func:`seam`, callable from another module's fixture.
+
+    ``tests/test_retention_anchor.py`` drives the same success path to prove
+    what it stamps (#791); importing a fixture by name would trip ruff's
+    redefinition check, so the harness is shared as a plain function.
 
     Returns the captured artifacts: the transcript ``summarise`` was handed, and
     the record ``_persist_summarisation_run`` was asked to store.
@@ -861,6 +870,7 @@ def seam(monkeypatch, tmp_path):
         id=session_id,
         campaign_id=uuid.uuid4(),
         transcript_updated_at=None,
+        audio_processed_at=None,
         canonical_names=[],
         audio_processing_status=AudioProcessingStatus.processing,
         audio_processing_error=None,

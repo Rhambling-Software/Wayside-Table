@@ -27,7 +27,8 @@
 
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { PROJECT_URL } from "../shell/publicLinks.js";
-import { ACCESSIBILITY } from "../vocabulary.js";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
+import { ACCESSIBILITY, pageTitle } from "../vocabulary.js";
 import "./Accessibility.css";
 
 const DONE = [
@@ -49,6 +50,7 @@ const GAPS = [
 ];
 
 export default function Accessibility() {
+  useDocumentTitle(pageTitle(ACCESSIBILITY));
   return (
     <PublicPage className="puba11y">
       <span className="label">{ACCESSIBILITY}</span>

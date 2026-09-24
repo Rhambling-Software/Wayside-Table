@@ -1064,3 +1064,93 @@ describe("the keyboard's way through the frame", () => {
     expect(screen.getByRole("main")).not.toHaveFocus();
   });
 });
+
+/* ── The browser tab's title (#796, WCAG 2.4.2) ───────────────────────────── */
+
+describe("the browser tab's title", () => {
+  it("names Home, plain, before anything else has a name to add", async () => {
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+    expect(document.title).toBe("Home · Quest Board");
+  });
+
+  it("names This week under the campaign it belongs to", async () => {
+    renderAt("/campaigns/c1");
+    await screen.findByText("This week page");
+    await crumbToCampaign();
+    expect(document.title).toBe("This week · The Amberwake Accord · Quest Board");
+  });
+
+  it("names Sessions the same way", async () => {
+    renderAt("/campaigns/c1/sessions");
+    await screen.findByText("Sessions page");
+    await crumbToCampaign();
+    expect(document.title).toBe("Sessions · The Amberwake Accord · Quest Board");
+  });
+
+  // The grouping word first, the specific section second — the same order the
+  // crumb already reads them in, moved ahead of the campaign it sits under.
+  it("names a Settings section with the cupboard and the section both", async () => {
+    renderAt("/campaigns/c1/settings/invites");
+    await screen.findByText("Invites page");
+    await crumbToCampaign();
+    expect(document.title).toBe("Settings · Invites & joining · The Amberwake Accord · Quest Board");
+  });
+
+  // The campaign's name arrives with the campaign list, a request later than
+  // the page itself — so the title has to be sensible before it, and never
+  // read "undefined" while it waits.
+  it("never reads undefined while the campaign's name is still loading", async () => {
+    renderAt("/campaigns/c1");
+    await screen.findByText("This week page");
+    expect(document.title).not.toMatch(/undefined/);
+    expect(document.title).toBe("This week · Campaign · Quest Board");
+    await crumbToCampaign();
+    expect(document.title).toBe("This week · The Amberwake Accord · Quest Board");
+  });
+});
+
+/* ── The player-owner's Contents line (D93, #789) ─────────────────────────── */
+
+describe("the campaign meta line", () => {
+  it("tells an owner who only plays that they own the campaign", async () => {
+    api.fetchCampaigns.mockResolvedValue([RUNS, { ...PLAYS, is_owner: true }]);
+    renderAt("/campaigns/c2");
+
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("Hollow & Ash");
+      return nav;
+    });
+    // Regex, not the exact string: the game system and this line share one
+    // element, `<br/>`-joined (`meta` in `AppFrame.jsx`), so the element's own
+    // text is both lines run together.
+    expect(
+      within(toc).getByText(/You're a player, and you own this campaign\./),
+    ).toBeInTheDocument();
+  });
+
+  it("leaves a GM's line alone even when they own the campaign", async () => {
+    renderAt("/campaigns/c1");
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("The Amberwake Accord");
+      return nav;
+    });
+    expect(within(toc).getByText(/You run it/)).toBeInTheDocument();
+    expect(within(toc).queryByText(/own this campaign/)).not.toBeInTheDocument();
+  });
+
+  it("leaves a plain player's line alone", async () => {
+    renderAt("/campaigns/c2");
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText("Hollow & Ash");
+      return nav;
+    });
+    // The `$` is what tells the plain line apart from the owner's, which
+    // shares the same "You're a player" opening.
+    expect(within(toc).getByText(/You're a player$/)).toBeInTheDocument();
+    expect(within(toc).queryByText(/own this campaign/)).not.toBeInTheDocument();
+  });
+});

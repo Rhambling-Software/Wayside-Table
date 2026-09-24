@@ -3369,7 +3369,14 @@ def process_audio(
 
                 session.transcript = transcript
                 session.summary = summary
-                session.transcript_updated_at = datetime.now(timezone.utc)
+                processed_at = datetime.now(timezone.utc)
+                session.transcript_updated_at = processed_at
+                # Write-once (#791): the retention clock starts at the first
+                # successful run and a reprocess never restarts it — it is how
+                # long we have held this recording, not when its transcript was
+                # last rewritten.
+                if session.audio_processed_at is None:
+                    session.audio_processed_at = processed_at
                 session.audio_processing_status = AudioProcessingStatus.ready
                 session.audio_processing_error = None
                 # Wiki-suggestion generation no longer starts here (#610) — it
@@ -4707,7 +4714,7 @@ async def _enforce_retention_async() -> None:
             skip_campaign_ids=trashed_campaign_ids,
         )
 
-        # ── 2. Audio: policy-driven, anchored on processing-complete ──────────
+        # ── 2. Audio: policy-driven, anchored on first processing (#791) ──────
         # retain_days bins N days after processing REGARDLESS of approval state
         # (fixes never-approved hoarding). trash_after_processing reaches here
         # only for audio its success path did not trash: already-transcribed

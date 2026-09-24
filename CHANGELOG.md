@@ -12,6 +12,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] A title per page, and the scroll position resets between them** (#796,
+  WCAG 2.4.2 Page Titled). `document.title` now changes with the address: every
+  signed-in page reads "This week · The Amberwake Accord · Quest Board", built from the
+  Contents' own breadcrumb, set once in the frame on every navigation; the dozen pages
+  outside it — the front door, sign in, help, privacy, licences & notices, accessibility,
+  setting up a server, an invitation, not found — each set their own with a small
+  `useDocumentTitle` hook. A title that depends on data still loading shows a sensible
+  one meanwhile and never "undefined". Alongside it, a forward navigation now scrolls
+  `.book__main` back to the top — or to the element a fragment names — instead of opening
+  wherever the last page left the scrollbar; a browser back or forward restores the
+  position it was left at. And a reader who both plays in and owns a campaign now reads
+  **"You're a player, and you own this campaign."** in the Contents, rather than the
+  plain player's line that did not say so (D93, #789).
 - **[frontend] Skip to the page, and focus that follows you to the next page** (#780;
   SH-7, `IS-292`, `IS-296`, WCAG 2.4.1). Every signed-in page now starts with a **Skip to
   the page** link — out of sight until the first Tab reaches it, then drawn over the
@@ -861,6 +874,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   constant nothing kept in sync with `settings_service.get_trash_retention_days`,
   which an administrator can change (floored at 7). `GET /api/campaigns/{id}`
   now carries `trash_retention_days`, and the page reads it.
+- **[webapp] Erasing one member no longer keeps everybody else's recordings longer**
+  (#791, R1). Both retention windows counted from when a session's transcript was last
+  *touched*, and a member erase rewrites that on every session it scrubs — so erasing
+  Ade from a 25-day-old session under a 30-day policy kept everyone else's audio and
+  words from it for another 30 days. A reprocess restarted the clock the same way.
+  Retention now counts from **when the session's audio was first processed**, a new
+  write-once stamp (`sessions.audio_processed_at`) that neither an erase nor a reprocess
+  moves; the nightly sweep and the retention preview move together. A session whose
+  audio is being processed is never caught either, whatever its dates, so the sweep can
+  no longer bin a recording out from under its own reprocess. The migration copies each
+  row's existing anchor into the new stamp, so — apart from a session mid-processing,
+  which now waits for its run to land — nothing is kept or deleted differently on the day
+  of the upgrade; a session already erased or reprocessed before it keeps the later date
+  it had. A failed run still counts from its last update, as before.
 - **[frontend] Two more contrast sweeps: the faint-line grey, and a set of
   status chips with no light-mode colour at all** (#772, #775): sixteen sites
   across the shelf, planning and session pages used `text-gray-400
