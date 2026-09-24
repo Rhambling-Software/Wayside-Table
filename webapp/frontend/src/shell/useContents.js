@@ -270,6 +270,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
   // Only for the session the page itself declared, so a stale declaration
   // can never put the wrong number there.
   const onSession = Boolean(session) && sessionIdOf(pathname) === session.id;
+  const onReview = onSession && SESSION_ADDRESS.exec(pathname)?.[2] === "review";
   // The sections this reader may open, which is also whether Settings is
   // there at all: a GM's, an owner's, or both (D93). Nobody's is none.
   const mine = settingsFor({ gm, owner: Boolean(campaign?.is_owner) });
@@ -297,7 +298,10 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
                 sub: session.sections.map((s) => ({
                   id: s.id,
                   label: s.label,
-                  href: `/sessions/${session.id}#${s.id}`,
+                  // On the GM's Review tab (D27) its own headings are its
+                  // own address's: "Still to do" is a place on Review, not a
+                  // jump back to Read.
+                  href: `/sessions/${session.id}${onReview ? "/review" : ""}#${s.id}`,
                 })),
               }
             : {}),

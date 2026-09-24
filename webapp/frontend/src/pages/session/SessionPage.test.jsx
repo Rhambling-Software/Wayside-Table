@@ -64,10 +64,19 @@ vi.mock("../../api/sessions.js", () => ({
   completeSession: vi.fn(),
   uncancelSession: vi.fn(),
   fetchSessions: vi.fn(),
+  // The GM's Review tab (SESS-4).
+  fetchPendingCorrections: vi.fn(),
+  fetchSummaryVersions: vi.fn(),
+  fetchSummaryRecomposeStatus: vi.fn(),
+  fetchSpeakerStats: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../api/availability.js", () => ({ fetchCampaignAvailability: vi.fn() }));
-vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({
+  fetchShelf: vi.fn(),
+  fetchShelfColdOpen: vi.fn(),
+  fetchSessionReveals: vi.fn(),
+}));
 vi.mock("../../api/series.js", () => ({
   fetchCampaignSeries: vi.fn(),
   detachSeriesFromSession: vi.fn(),
@@ -131,6 +140,11 @@ beforeEach(() => {
   sessionsApi.fetchSessionEventLog.mockResolvedValue({ run_id: null, created_at: null, events: [] });
   shelfApi.fetchSessionReveals.mockResolvedValue([]);
   highlightsApi.fetchSessionHighlights.mockResolvedValue([]);
+  sessionsApi.fetchPendingCorrections.mockResolvedValue({ corrections: [] });
+  sessionsApi.fetchSummaryVersions.mockResolvedValue([]);
+  sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: null });
+  sessionsApi.fetchSpeakerStats.mockResolvedValue([]);
+  shelfApi.fetchShelf.mockResolvedValue([]);
   lootApi.fetchSessionLoot.mockResolvedValue([]);
   lootApi.fetchSessionXp.mockResolvedValue([]);
   lootApi.fetchSessionGold.mockResolvedValue([]);
@@ -212,10 +226,14 @@ describe("the dispatcher", () => {
 /* ── A played session's Review tab (D27) ──────────────────────────────────── */
 
 describe("the Review tab", () => {
-  it("gives the GM the head and the tabs over the old review page, for now", async () => {
+  it("gives the GM the head, the tabs and Review's own sections, with the old page's rest below", async () => {
     asGm();
     sessionsApi.fetchSession.mockResolvedValue(playedSession({ my_role: "gm" }));
     renderPage("/sessions/s-13/review");
+    expect(await screen.findByRole("heading", { level: 2, name: "Still to do" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "The recording" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "The summary" })).toBeInTheDocument();
+    // The events, who was there and the highlights are still the old page's.
     expect(await screen.findByText("The old session page")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "The Drowned Halls" })).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "This session" });
