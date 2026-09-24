@@ -451,7 +451,10 @@ async def test_the_gms_bell_says_there_is_a_transcript_to_review(
     await db.flush()
 
     bell = (await gm_client.get("/api/me/notifications")).json()["items"]
-    assert "A transcript to review · The Amberwake Accord" in [i["what"] for i in bell]
+    # A bell row names the session by its number (#760, D86).
+    assert f"A transcript to review · Session {session.number}" in [
+        i["what"] for i in bell
+    ]
 
     attention = (await gm_client.get("/api/me/attention")).json()["items"]
     waiting = [i for i in attention if i["kind"] == "approve_transcript"]
@@ -477,7 +480,7 @@ async def test_the_gms_bell_says_a_recording_failed(
     bell = (await gm_client.get("/api/me/notifications")).json()["items"]
     failed = [i for i in bell if i["kind"] == "transcript_failed"]
     assert [i["what"] for i in failed] == [
-        "A recording could not be transcribed · The Amberwake Accord"
+        f"A recording could not be transcribed · Session {session.number}"
     ]
     assert failed[0]["href"] == f"/sessions/{session.id}"
 
