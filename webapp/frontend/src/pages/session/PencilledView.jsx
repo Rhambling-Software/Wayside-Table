@@ -19,10 +19,10 @@ import AnswerButtons from "../../components/session/AnswerButtons.jsx";
 import NotesPanel from "../../components/session/NotesPanel.jsx";
 import Roster from "../../components/session/Roster.jsx";
 import { COULD_YOU_MAKE_IT, NOTES, WHEN } from "../../vocabulary.js";
-import { whenText } from "../../utils/when.js";
 import { ManageMenu } from "./SessionHead.jsx";
 import { MoveIt, StartVote } from "./forms.jsx";
-import { tableDayIfOther, weekdayOf } from "./sessionText.js";
+import { weekdayOf } from "./sessionText.js";
+import WhenLine from "./WhenLine.jsx";
 
 /** The sections this view draws, in order, for the Contents (#730). */
 export const PENCILLED_SECTIONS = [
@@ -40,27 +40,6 @@ export function pencilledLead(session) {
   return at ? `Pencilled in for ${weekdayOf(at)}. Not fixed yet.` : "Pencilled in, with no time yet.";
 }
 
-/**
- * "Mon, Sep 22, 8:00 PM CDT" — `whenText`, split so the zone can be drawn
- * faint as the drawing does, without ever being dropped.
- */
-function WhenLine({ at }) {
-  const text = whenText(at);
-  const m = /^(.*?)(\s+\S+)$/.exec(text);
-  return (
-    <p className="hero__when sess__when">
-      {m ? (
-        <>
-          {m[1]}
-          <span className="faint">{m[2]}</span>
-        </>
-      ) : (
-        text
-      )}
-    </p>
-  );
-}
-
 export default function PencilledView({
   session,
   members,
@@ -72,7 +51,6 @@ export default function PencilledView({
   voteQuestion,
 }) {
   const at = pencilledAt(session);
-  const theirs = at ? tableDayIfOther(at, session.campaign_timezone) : null;
 
   /* ── Who could make it ────────────────────────────────────────────────── */
   const [rsvps, setRsvps] = useState(null);
@@ -114,14 +92,7 @@ export default function PencilledView({
 
       <Section first id="when" title={<><Icon name="clock" /> {WHEN}</>}>
         {at ? (
-          <>
-            <WhenLine at={at} />
-            {theirs && (
-              <p className="form__hint">
-                <Icon name="warning" /> The table calls this {theirs}’s session.
-              </p>
-            )}
-          </>
+          <WhenLine at={at} tableZone={session.campaign_timezone} />
         ) : (
           <p className="muted sess__empty">No time yet.</p>
         )}

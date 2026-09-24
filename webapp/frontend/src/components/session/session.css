@@ -51,6 +51,31 @@
   max-width: 70ch;
 }
 
+/* ── Previously on, on the session page (SESS-2) ──────────────────────────── */
+/* Where the story stopped, as a plate of reading text; then the quests still
+   open, and the cards the shelf carried (the drawing's `prevOn`). */
+.prevon__plate {
+  max-width: 62ch;
+}
+.prevon__p {
+  margin: 0;
+}
+.prevon__p + .prevon__p {
+  margin-top: var(--sp-3);
+}
+.prevon__more {
+  margin: var(--sp-3) 0 0;
+}
+.prevon__quests {
+  margin-top: var(--sp-4);
+}
+.prevon__quests .list {
+  margin-top: var(--sp-2);
+}
+.prevon__carried {
+  margin-top: var(--sp-3);
+}
+
 /* ── The roster ───────────────────────────────────────────────────────────── */
 /* The row's bold name is the character's (or the person's, for whoever runs
    the table), in the reading face — the pronouns beside it are the kit's

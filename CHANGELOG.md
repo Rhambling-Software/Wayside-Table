@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] A confirmed session, one being played, and a cancelled one** (lane 4,
+  #730, SESS-2, SESS-5). All three now open on the redesigned session page; only a
+  played session still opens the old one. **Confirmed** leads with the day and the
+  count ("Monday, in five days. Three in, one maybe."), says when it is at risk in the
+  words each reader needs ("below the four you set" / "this campaign needs"), gives the
+  one time in your own zone, an **Add to your calendar** menu whose event lasts as long
+  as the session or its series is planned for, how the time was picked (folded, the
+  winner marked), **Are you in?** with the roster and each character's own pronouns,
+  **Previously on** (where last time ended, the quests still open, the cards carried),
+  the GM's **Recording** at `#recording`, and the notes. A session just confirmed from
+  pencilled in tells the GM the answers carried over (D50). **Manage** holds Edit, Mark
+  as played and Take it out of the series, then Back to voting and Cancel, apart (D52);
+  Move it re-asks everyone and shows what else in the series moves (D99). **Being
+  played** puts the table first and asks nobody whether they are in. **Cancelled** says
+  when it would have been, why and who called it off (D101), lets anyone move its table
+  note into another session, and lets the GM put it back — and has nothing else (D9,
+  D10). "Are you in?", "Previously on" and the calendar are shared with This week now.
+  `GET /api/sessions/{id}/rsvps` rows add `pronouns`, `role`, `character_name` and
+  `character_pronouns`; `GET /api/sessions/{id}` adds `at_risk_detail`; the cold open
+  adds `closing_paragraphs` and `new_last_time`.
 - **[frontend] The session page, still finding its time** (lane 4, #730, SESS-1). A
   session being voted on or pencilled in now opens on the redesigned page; every other
   status still opens the old one, unchanged, until the pages after this replace it. **A

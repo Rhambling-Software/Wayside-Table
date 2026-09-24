@@ -140,6 +140,92 @@ async def test_recap_is_truncated_with_a_flag(
     assert recap["truncated"] is True
 
 
+async def test_recap_carries_its_last_two_paragraphs_whole(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """The session page leads with where the story stopped (#730) — the end of
+    the recap, which is the part a long one's 1,200-character cut loses."""
+    summary = "\n\n".join(
+        [
+            "The road north. " * 40,
+            "The flooded halls. " * 40,
+            "The ledger.",
+            "The wren.",
+        ]
+    )
+    previous = _session(campaign, gm_user, days=-7, title="Long", summary=summary)
+    tonight = _session(
+        campaign, gm_user, days=1, title="Tonight", status=SessionStatus.confirmed
+    )
+    db.add_all([previous, tonight])
+    await db.flush()
+
+    recap = (await gm_client.get(f"/api/sessions/{tonight.id}/shelf/cold-open")).json()[
+        "previously_on"
+    ]
+    assert recap["truncated"] is True
+    assert recap["closing_paragraphs"] == ["The ledger.", "The wren."]
+
+
+async def test_a_thread_opened_since_the_last_session_is_new_last_time(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    previous = _session(campaign, gm_user, days=-7, title="Last", summary="Recent.")
+    tonight = _session(
+        campaign, gm_user, days=1, title="Tonight", status=SessionStatus.confirmed
+    )
+    db.add_all(
+        [
+            previous,
+            tonight,
+            PlotThread(
+                campaign_id=campaign.id,
+                title="The Tidewatch ledger",
+                status=QuestStatus.active,
+                created_at=_NOW - timedelta(days=30),
+            ),
+            PlotThread(
+                campaign_id=campaign.id,
+                title="Where Sister Quill has been",
+                status=QuestStatus.active,
+                created_at=_NOW - timedelta(days=6),
+            ),
+        ]
+    )
+    await db.flush()
+
+    loops = (await gm_client.get(f"/api/sessions/{tonight.id}/shelf/cold-open")).json()[
+        "open_loops"
+    ]
+    new = {loop["title"]: loop["new_last_time"] for loop in loops}
+    assert new == {"The Tidewatch ledger": False, "Where Sister Quill has been": True}
+
+
+async def test_nothing_is_new_before_a_first_session(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+):
+    db.add(
+        PlotThread(
+            campaign_id=campaign.id, title="A rumour", status=QuestStatus.rumored
+        )
+    )
+    await db.flush()
+
+    loops = (
+        await gm_client.get(f"/api/sessions/{confirmed_session.id}/shelf/cold-open")
+    ).json()["open_loops"]
+    assert [loop["new_last_time"] for loop in loops] == [False]
+
+
 async def test_open_loops_lists_only_unresolved_threads(
     gm_client: AsyncClient,
     confirmed_session: Session,

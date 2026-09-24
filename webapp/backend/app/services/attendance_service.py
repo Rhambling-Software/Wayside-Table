@@ -156,12 +156,21 @@ async def set_rsvp_from_reaction(
 
 
 async def get_session_rsvps(
-    db: AsyncSession, session_id: uuid.UUID, campaign_id: uuid.UUID
+    db: AsyncSession, session_id: uuid.UUID | None, campaign_id: uuid.UUID
 ) -> list[RsvpEntry]:
-    """Return the RSVP roster: one entry per campaign member.
+    """Return the RSVP roster: one entry per campaign member, in joining order.
 
     ``status`` is None for a member who has not answered — which is why this
-    reads the whole membership rather than only the rows that exist.
+    reads the whole membership rather than only the rows that exist. With no
+    session (``session_id`` None) everybody's is None: the roster is still who
+    is at the table.
+
+    The one roster builder (lane 4, #730): This week's roster
+    (``this_week_service``) and the session page's (``GET …/rsvps``) are this,
+    so the two pages cannot count the same table two ways. Each row carries the
+    person's pronouns and role and the character they play, with its own
+    pronouns, because the roster prints the character for a player and the
+    person for the GM, and a player's pronouns are not their character's.
     """
     members = list(
         (
@@ -169,18 +178,23 @@ async def get_session_rsvps(
                 select(CampaignMember)
                 .where(CampaignMember.campaign_id == campaign_id)
                 .options(selectinload(CampaignMember.user))
+                .order_by(CampaignMember.joined_at)
             )
         )
         .scalars()
         .all()
     )
 
-    rows = (
-        await db.execute(
-            select(SessionAttendance).where(SessionAttendance.session_id == session_id)
-        )
-    ).scalars()
-    by_user = {row.user_id: row for row in rows}
+    by_user: dict[uuid.UUID, SessionAttendance] = {}
+    if session_id is not None:
+        rows = (
+            await db.execute(
+                select(SessionAttendance).where(
+                    SessionAttendance.session_id == session_id
+                )
+            )
+        ).scalars()
+        by_user = {row.user_id: row for row in rows}
 
     entries: list[RsvpEntry] = []
     for m in members:
@@ -191,6 +205,10 @@ async def get_session_rsvps(
                 display_name=m.user.effective_display_name,
                 status=row.rsvp_status.value if row and row.rsvp_status else None,
                 responded_at=row.rsvp_at if row else None,
+                pronouns=m.user.pronouns,
+                role=m.role.value,
+                character_name=m.character_name,
+                character_pronouns=m.character_pronouns,
             )
         )
     return entries

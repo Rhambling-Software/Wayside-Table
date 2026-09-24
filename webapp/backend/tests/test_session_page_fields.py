@@ -12,7 +12,10 @@ needs two facts the session row does not carry:
 Both are additive: null on every other response that shares the schema.
 """
 
+from datetime import datetime, timezone
+
 from app.models.campaign import CampaignMember, MemberRole
+from app.models.session_attendance import RsvpStatus, SessionAttendance
 
 
 async def test_the_page_learns_the_table_zone_and_that_the_reader_runs_it(
@@ -66,3 +69,57 @@ async def test_only_the_page_read_carries_them(gm_client, campaign, vote_session
     assert r.status_code == 200
     assert r.json()["campaign_timezone"] is None
     assert r.json()["my_role"] is None
+
+
+# ── At risk, in numbers (#730) ────────────────────────────────────────────────
+#
+# The page words the warning as "below the four you set", so it needs the
+# quorum as well as the flag — the same numbers This week's ``at_risk`` and the
+# Discord warning carry, from the one evaluation.
+
+
+async def test_an_at_risk_session_says_by_how_much(
+    player_client, db, campaign_with_player, player_user, confirmed_session
+):
+    campaign_with_player.quorum_min_players = 2
+    db.add(
+        SessionAttendance(
+            session_id=confirmed_session.id,
+            user_id=player_user.id,
+            rsvp_status=RsvpStatus.no,
+            rsvp_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+
+    body = (await player_client.get(f"/api/sessions/{confirmed_session.id}")).json()
+
+    assert body["at_risk"] is True
+    assert body["at_risk_detail"] == {"likely_attendance": 1, "quorum_min_players": 2}
+
+
+async def test_a_session_that_is_not_at_risk_has_no_numbers(
+    gm_client, db, campaign, confirmed_session
+):
+    # No quorum set: the feature is off, and there is nothing to be below.
+    body = (await gm_client.get(f"/api/sessions/{confirmed_session.id}")).json()
+    assert body["at_risk"] is False
+    assert body["at_risk_detail"] is None
+
+    # A quorum the table clears.
+    campaign.quorum_min_players = 1
+    await db.flush()
+    body = (await gm_client.get(f"/api/sessions/{confirmed_session.id}")).json()
+    assert body["at_risk"] is False
+    assert body["at_risk_detail"] is None
+
+
+async def test_only_a_confirmed_session_is_judged(
+    gm_client, db, campaign, vote_session
+):
+    campaign.quorum_min_players = 5
+    await db.flush()
+
+    body = (await gm_client.get(f"/api/sessions/{vote_session.id}")).json()
+
+    assert body["at_risk_detail"] is None

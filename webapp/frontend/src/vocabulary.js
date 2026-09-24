@@ -242,6 +242,12 @@ export function sessionLabel(session) {
 // badge goes). "Finding a time" is a vote; "Pencilled in" is D50's tentative.
 export const FINDING_A_TIME = "Finding a time";
 export const PENCILLED_IN = "Pencilled in";
+// A time that was simply set is "Confirmed" from the start; one being played
+// is the one status that matters while it is happening, and today's badge gave
+// it no colour at all (SE-013); one called off is a fact, not a workspace (D9).
+export const CONFIRMED = "Confirmed";
+export const BEING_PLAYED_NOW = "Being played now";
+export const CANCELLED = "Cancelled";
 
 // The session page's headings, which are also the Contents' sub-list under
 // Sessions while you are on one — the page declares them to the frame, so the
@@ -251,6 +257,14 @@ export const WHO_IS_IN = "Who is in";
 export const WHEN = "When";
 export const COULD_YOU_MAKE_IT = "Could you make it?";
 export const NOTES = "Notes";
+export const ARE_YOU_IN = "Are you in?";
+export const PREVIOUSLY_ON = "Previously on";
+/** The GM's recording section (D10, D35). Lane 5 redraws what is in it. */
+export const RECORDING = "Recording";
+/** Why a cancelled session was called off (D101). */
+export const WHY = "Why";
+/** A cancelled session's table note, and where it can go (D9, CA-149). */
+export const THE_NOTES_FROM_IT = "The notes from it";
 
 // D52: the GM's rarer actions, in one menu.
 export const MANAGE = "Manage";

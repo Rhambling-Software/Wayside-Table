@@ -189,24 +189,6 @@ export function formatSessionTime(instant, timeZone, options = {}) {
   return label ? `${body} ${label}` : body;
 }
 
-/**
- * A secondary "your time" rendering for when the viewer's zone differs from the
- * campaign zone, else null (so callers can omit the line entirely). The viewer
- * zone is `user.timezone` when set, otherwise the browser zone.
- */
-export function viewerSecondaryTime(
-  instant,
-  campaignTimeZone,
-  userTimeZone,
-  options = {},
-) {
-  if (!instant) return null;
-  const campaignZone = effectiveZone(campaignTimeZone);
-  const viewerZone = effectiveZone(userTimeZone);
-  if (viewerZone === campaignZone) return null;
-  return formatSessionTime(instant, viewerZone, options);
-}
-
 // ── Floating (date-only) values — milestones ─────────────────────────────────
 //
 // Milestone dates are calendar dates, not instants: "the Duke's ball is on

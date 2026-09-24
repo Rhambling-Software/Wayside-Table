@@ -271,6 +271,45 @@ async def test_roster_lists_every_member_including_non_responders(
     assert entries[str(player_user.id)]["responded_at"] is None
 
 
+async def test_roster_says_who_each_row_is_as_the_page_prints_it(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    player_user: User,
+    db: AsyncSession,
+):
+    """The session page's roster prints the character for a player and the
+    person for the GM (#730), so each row carries both — and a player's
+    pronouns are not their character's (IS-231)."""
+    from app.services import campaign_character_service
+
+    player_user.pronouns = "she/her"
+    await db.flush()
+    await campaign_character_service.create_character(
+        db,
+        campaign_id=campaign_with_player.id,
+        user_id=player_user.id,
+        name="Ossian Vale",
+        pronouns="he/him",
+        link_lore=False,
+    )
+    s = await _session_on(db, campaign_with_player, gm_user)
+
+    resp = await player_client.get(f"/api/sessions/{s.id}/rsvps")
+
+    assert resp.status_code == 200
+    rows = resp.json()
+    # In the order people joined, so the GM who made the campaign leads.
+    assert [r["user_id"] for r in rows] == [str(gm_user.id), str(player_user.id)]
+    gm_row, player_row = rows
+    assert gm_row["role"] == "gm"
+    assert gm_row["character_name"] is None
+    assert player_row["role"] == "player"
+    assert player_row["pronouns"] == "she/her"
+    assert player_row["character_name"] == "Ossian Vale"
+    assert player_row["character_pronouns"] == "he/him"
+
+
 async def test_roster_ignores_an_attendance_row_with_no_rsvp(
     player_client: AsyncClient,
     campaign_with_player: Campaign,

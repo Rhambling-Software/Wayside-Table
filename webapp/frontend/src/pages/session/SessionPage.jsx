@@ -2,13 +2,13 @@
  * The session page (#730, lane 4): `/sessions/:id`, one route, drawn by
  * status.
  *
- * **The rollout rule.** This PR rebuilds a session still finding its time
- * (SESS-1): a **vote**, and one **pencilled in** (D50). Every other status —
- * confirmed, being played, played, cancelled — still renders the old
- * `SessionDetail` exactly as it did, which loads itself; each later page PR
- * moves one more status across, and the last one deletes the old page. So
- * main stays deployable at every step, and nothing a person relies on waits
- * for the whole lane.
+ * **The rollout rule.** A session still finding its time (SESS-1) — a
+ * **vote**, and one **pencilled in** (D50) — and, since the second page PR, a
+ * **confirmed** session, one **being played** (SESS-2) and a **cancelled** one
+ * (SESS-5) are drawn here. A played session, and anything this page does not
+ * know, still renders the old `SessionDetail` exactly as it did, which loads
+ * itself, until the Read and Review tabs replace it. So main stays deployable
+ * at every step, and nothing a person relies on waits for the whole lane.
  *
  * What the page owns, whichever state it draws:
  *
@@ -33,36 +33,106 @@ import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { fetchMembers } from "../../api/campaigns.js";
 import {
   cancelSession,
+  completeSession,
   confirmSession,
   fetchSession,
+  fetchSessionNotes,
   reopenForVoting,
+  uncancelSession,
   updateSession,
 } from "../../api/sessions.js";
-import { FINDING_A_TIME, PENCILLED_IN, YOUR_CAMPAIGNS, sessionLabel } from "../../vocabulary.js";
+import { TakeOut } from "../../components/SeriesManager.jsx";
+import { hasRecap, useColdOpen } from "../../components/session/PreviouslyOn.jsx";
+import {
+  ARE_YOU_IN,
+  BEING_PLAYED_NOW,
+  CANCELLED,
+  CONFIRMED,
+  FINDING_A_TIME,
+  NOTES,
+  PENCILLED_IN,
+  PREVIOUSLY_ON,
+  RECORDING,
+  WHEN,
+  YOUR_CAMPAIGNS,
+  sessionLabel,
+} from "../../vocabulary.js";
 import { SECTION_ALIASES } from "../../shell/useContents.js";
 import { SessionHead } from "./SessionHead.jsx";
 import VoteView, { VOTE_SECTIONS } from "./VoteView.jsx";
 import PencilledView, { PENCILLED_SECTIONS, pencilledAt } from "./PencilledView.jsx";
-import { CancelSession, EditDetails } from "./forms.jsx";
+import ConfirmedView from "./ConfirmedView.jsx";
+import LiveView from "./LiveView.jsx";
+import CancelledView, { cancelledSections } from "./CancelledView.jsx";
+import { CancelSession, EditDetails, MarkPlayed, PutBack } from "./forms.jsx";
 import { weekdayOf } from "./sessionText.js";
+import { useRouted } from "./useRouted.js";
 import "../../components/session/session.css";
 import "./SessionPage.css";
 
 /* The old page, for every state not yet rebuilt. Its own chunk: a reader of a
-   vote never downloads it. */
+   rebuilt state never downloads it. */
 const SessionDetail = lazy(() => import("../SessionDetail.jsx"));
 
-/** Which drawing a session gets: `vote`, `pencilled`, or the old page. */
+/**
+ * Which drawing a session gets: `vote`, `pencilled`, `confirmed`, `live`,
+ * `cancelled`, or the old page — which is a played session's until the Read
+ * and Review tabs replace it, and anything this page does not know.
+ */
 export function viewOf(session) {
-  if (session?.status !== "proposed") return "legacy";
-  if (session.scheduling_mode === "vote") return "vote";
-  if (session.scheduling_mode === "tentative") return "pencilled";
-  return "legacy";
+  switch (session?.status) {
+    case "proposed":
+      if (session.scheduling_mode === "vote") return "vote";
+      if (session.scheduling_mode === "tentative") return "pencilled";
+      return "legacy";
+    case "confirmed":
+      return "confirmed";
+    case "in_progress":
+      return "live";
+    case "cancelled":
+      return "cancelled";
+    default:
+      return "legacy";
+  }
 }
 
 const CHIPS = {
   vote: { kind: "warn", word: FINDING_A_TIME },
   pencilled: { kind: "warn", word: PENCILLED_IN },
+  confirmed: { kind: "on", word: CONFIRMED },
+  live: { kind: "live", word: BEING_PLAYED_NOW },
+  cancelled: { kind: "default", word: CANCELLED },
+};
+
+/**
+ * A confirmed session's headings, for the Contents — "When · Are you in? ·
+ * Previously on · Notes", with the GM's Recording before Notes. Previously on
+ * only once there is a recap (or a failure to say), because a first session
+ * has none.
+ */
+export function confirmedSections({ isGm, recap }) {
+  return [
+    { id: "when", label: WHEN },
+    { id: "who", label: ARE_YOU_IN },
+    ...(recap ? [{ id: "prev", label: PREVIOUSLY_ON }] : []),
+    ...(isGm ? [{ id: "recording", label: RECORDING }] : []),
+    { id: "notes", label: NOTES },
+  ];
+}
+
+/** Being played: the notes, and the GM's recording before them. */
+export const liveSections = ({ isGm }) => [
+  ...(isGm ? [{ id: "recording", label: RECORDING }] : []),
+  { id: "notes", label: NOTES },
+];
+
+/** What the GM is told stayed as it was when an action did not go through. */
+const STILL = {
+  vote: "The vote is still open and nothing changed — try again.",
+  pencilled: "It is still pencilled in and nothing changed — try again.",
+  confirmed: "It is still confirmed and nothing changed — try again.",
+  live: "It is still being played and nothing changed — try again.",
+  cancelled: "It is still cancelled and nothing changed — try again.",
 };
 
 /* ── The page's own states ────────────────────────────────────────────────── */
@@ -185,8 +255,36 @@ export default function SessionPage() {
   const me = user?.id ?? null;
   const { session, members, error, load } = useSessionData(id);
   const view = session ? viewOf(session) : null;
+  const isGm = session?.my_role === "gm";
+  const routed = useRouted();
+
+  // Two reads whose answers decide which headings there are, so they are made
+  // here, where the headings are declared, and handed to the view: the recap
+  // (a first session has none) and a cancelled session's table note (the
+  // section for it is there only when there is one).
+  const cold = useColdOpen(view === "confirmed" ? session.id : null);
+  const cancelledNotes = useAsync(fetchSessionNotes);
+  const { run: readNotes } = cancelledNotes;
+  const cancelledId = view === "cancelled" ? session.id : null;
+  useEffect(() => {
+    if (cancelledId) readNotes(cancelledId);
+  }, [cancelledId, readNotes]);
+  const hasTableNote =
+    cancelledNotes.status === "done" &&
+    Boolean((cancelledNotes.result?.table?.content || "").trim());
+
   const sections =
-    view === "vote" ? VOTE_SECTIONS : view === "pencilled" ? PENCILLED_SECTIONS : null;
+    view === "vote"
+      ? VOTE_SECTIONS
+      : view === "pencilled"
+        ? PENCILLED_SECTIONS
+        : view === "confirmed"
+          ? confirmedSections({ isGm, recap: hasRecap(cold) })
+          : view === "live"
+            ? liveSections({ isGm })
+            : view === "cancelled"
+              ? cancelledSections(session, hasTableNote)
+              : null;
 
   // The frame: which campaign, which session, and — for a rebuilt state — the
   // headings the Contents hangs under Sessions.
@@ -210,7 +308,8 @@ export default function SessionPage() {
   /* ── The GM's actions ───────────────────────────────────────────────── */
   const [failed, setFailed] = useState(null);
   const [busy, setBusy] = useState(null);
-  const [asking, setAsking] = useState(null); // "edit" | "cancel" | "vote"
+  // "edit" | "cancel" | "vote" | "played" | "putback" | "detach"
+  const [asking, setAsking] = useState(null);
   const [voteError, setVoteError] = useState(null);
 
   /**
@@ -251,16 +350,14 @@ export default function SessionPage() {
     );
   }
 
-  const isGm = session.my_role === "gm";
   const label = sessionLabel(session);
-  const at = view === "pencilled" ? pencilledAt(session) : null;
+  // The one time a GM's Move it moves, and the day a cancel is asked by.
+  const at =
+    view === "pencilled" ? pencilledAt(session) : view === "confirmed" ? session.confirmed_time : null;
   const day = at ? weekdayOf(at) : null;
   const gm = members.find((m) => m.role === "gm");
   const gmName = gm ? gm.display_name.split(" ")[0] : null;
-  const still =
-    view === "vote"
-      ? "The vote is still open and nothing changed — try again."
-      : "It is still pencilled in and nothing changed — try again.";
+  const still = STILL[view];
 
   /* Putting it to a vote is asked by the view, which knows how many answers it
      would cost and — for a vote — can offer "add one instead". */
@@ -294,6 +391,28 @@ export default function SessionPage() {
     },
   };
 
+  const ask = (what) => () => setAsking(what);
+  const EDIT = { label: "Edit the title and description", onSelect: ask("edit") };
+  const CANCEL = { label: "Cancel the session", danger: true, onSelect: ask("cancel") };
+  const PLAYED = { label: "Mark as played", onSelect: ask("played") };
+  /* D52: the everyday first, the destructive last and apart. */
+  const GROUPS = {
+    vote: [[EDIT], [{ label: "Start the vote again", danger: true, onSelect: ask("vote") }, CANCEL]],
+    pencilled: [[EDIT, { label: "Let the table vote instead", onSelect: ask("vote") }], [CANCEL]],
+    confirmed: [
+      [
+        EDIT,
+        PLAYED,
+        ...(session.series_id
+          ? [{ label: "Take it out of the series", onSelect: ask("detach") }]
+          : []),
+      ],
+      [{ label: "Back to voting", danger: true, onSelect: ask("vote") }, CANCEL],
+    ],
+    live: [[EDIT, PLAYED], [CANCEL]],
+    cancelled: [],
+  };
+
   const manage = {
     busy: busy === "move",
     confirm: (slot) =>
@@ -323,29 +442,25 @@ export default function SessionPage() {
                 expected_updated_at: session.updated_at,
               }),
       ),
-    groups:
-      view === "vote"
-        ? [
-            [{ label: "Edit the title and description", onSelect: () => setAsking("edit") }],
-            [
-              { label: "Start the vote again", danger: true, onSelect: () => setAsking("vote") },
-              { label: "Cancel the session", danger: true, onSelect: () => setAsking("cancel") },
-            ],
-          ]
-        : [
-            [
-              { label: "Edit the title and description", onSelect: () => setAsking("edit") },
-              { label: "Let the table vote instead", onSelect: () => setAsking("vote") },
-            ],
-            [{ label: "Cancel the session", danger: true, onSelect: () => setAsking("cancel") }],
-          ],
+    groups: GROUPS[view],
   };
 
   const head = (lead) => (
     <SessionHead session={session} chip={CHIPS[view]} lead={lead} />
   );
 
-  const shared = { session, members, me, isGm, gmName, head, onChanged: load, manage, voteQuestion };
+  const shared = {
+    session,
+    members,
+    me,
+    isGm,
+    gmName,
+    head,
+    onChanged: load,
+    manage,
+    voteQuestion,
+    routed,
+  };
 
   return (
     <Doc className="qb qb-sess">
@@ -368,7 +483,13 @@ export default function SessionPage() {
         </Banner>
       )}
 
-      {view === "vote" ? <VoteView {...shared} /> : <PencilledView {...shared} />}
+      {view === "vote" && <VoteView {...shared} />}
+      {view === "pencilled" && <PencilledView {...shared} />}
+      {view === "confirmed" && <ConfirmedView {...shared} cold={cold} />}
+      {view === "live" && <LiveView {...shared} />}
+      {view === "cancelled" && (
+        <CancelledView {...shared} notes={cancelledNotes} onPutBack={ask("putback")} />
+      )}
 
       {asking === "edit" && (
         <EditDetails
@@ -396,6 +517,52 @@ export default function SessionPage() {
               () => cancelSession(session.id, reason),
             );
             setAsking(null);
+          }}
+        />
+      )}
+      {asking === "played" && (
+        <MarkPlayed
+          open
+          label={label}
+          busy={busy === "played"}
+          onKeep={() => setAsking(null)}
+          onMark={async () => {
+            await act(
+              "played",
+              { title: `${label} was not marked as played`, body: still },
+              () => completeSession(session.id),
+            );
+            setAsking(null);
+          }}
+        />
+      )}
+      {asking === "putback" && (
+        <PutBack
+          open
+          label={label}
+          busy={busy === "putback"}
+          onKeep={() => setAsking(null)}
+          onPutBack={async () => {
+            await act(
+              "putback",
+              {
+                title: `${label} was not put back on the calendar`,
+                body: "It is still cancelled, and nobody has been told — try again.",
+              },
+              () => uncancelSession(session.id),
+            );
+            setAsking(null);
+          }}
+        />
+      )}
+      {asking === "detach" && (
+        <TakeOut
+          session={session}
+          name={label}
+          onClose={() => setAsking(null)}
+          onDone={async () => {
+            setAsking(null);
+            await load();
           }}
         />
       )}

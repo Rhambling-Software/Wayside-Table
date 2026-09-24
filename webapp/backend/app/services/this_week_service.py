@@ -10,9 +10,9 @@ that already existed:
 ``session.vote``    the session's ``time_slots``, counted, and the
                     campaign's ``vote_auto_close_hours``, as ``HomeVote``
 ``roster``          the campaign's members joined to this session's
-                    ``session_attendance`` rows — what
-                    ``attendance_service.get_session_rsvps`` returns, plus
-                    the role and character the drawing prints
+                    ``session_attendance`` rows —
+                    ``attendance_service.get_session_rsvps``, which the
+                    session page's roster reads too (#730)
 ``at_risk``         ``availability_service.evaluate_session_at_risk``, the
                     evaluation the at-risk Discord warning is sent on
 ``last_time``       ``home_service.last_played_by_campaign`` +
@@ -34,12 +34,10 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from app.models.campaign import Campaign, CampaignMember
+from app.models.campaign import Campaign
 from app.models.generation_result import GenerationResult
 from app.models.session import Session, SessionStatus
-from app.models.session_attendance import SessionAttendance
 from app.models.shelf_card import ShelfCard
 from app.models.timeslot import TimeSlot
 from app.schemas.home import HomeLastTime, HomeVote
@@ -51,7 +49,7 @@ from app.schemas.this_week import (
     ThisWeekRsvp,
     ThisWeekSession,
 )
-from app.services import availability_service, home_service
+from app.services import attendance_service, availability_service, home_service
 
 
 async def _roster(
@@ -59,56 +57,15 @@ async def _roster(
 ) -> list[ThisWeekRsvp]:
     """Every member of the campaign, with their answer if they have given one.
 
-    Driven by the membership rather than by the answers, exactly as
-    ``attendance_service.get_session_rsvps`` is: a member who has not answered
-    has no row to find, and they are the ones the page is trying to show. With
-    no session to answer about, everybody's ``status`` is null — the roster is
-    still who is at this table.
+    ``attendance_service.get_session_rsvps``, which the session page's roster
+    reads too (#730): one builder, so the two pages count the same table the
+    same way. Driven by the membership rather than by the answers — a member
+    who has not answered has no row to find, and they are the ones the page is
+    trying to show. With no session to answer about, everybody's ``status`` is
+    null; the roster is still who is at this table.
     """
-    members = (
-        (
-            await db.execute(
-                select(CampaignMember)
-                .options(selectinload(CampaignMember.user))
-                .where(CampaignMember.campaign_id == campaign_id)
-                .order_by(CampaignMember.joined_at)
-            )
-        )
-        .scalars()
-        .all()
-    )
-
-    answers: dict[uuid.UUID, SessionAttendance] = {}
-    if session_id is not None:
-        rows = (
-            await db.execute(
-                select(SessionAttendance).where(
-                    SessionAttendance.session_id == session_id
-                )
-            )
-        ).scalars()
-        answers = {row.user_id: row for row in rows}
-
-    roster: list[ThisWeekRsvp] = []
-    for member in members:
-        answer = answers.get(member.user_id)
-        roster.append(
-            ThisWeekRsvp(
-                user_id=member.user_id,
-                display_name=member.user.effective_display_name,
-                pronouns=member.user.pronouns,
-                role=member.role,
-                character_name=member.character_name,
-                character_pronouns=member.character_pronouns,
-                status=(
-                    answer.rsvp_status.value
-                    if answer is not None and answer.rsvp_status
-                    else None
-                ),
-                responded_at=answer.rsvp_at if answer is not None else None,
-            )
-        )
-    return roster
+    entries = await attendance_service.get_session_rsvps(db, session_id, campaign_id)
+    return [ThisWeekRsvp.model_validate(entry.model_dump()) for entry in entries]
 
 
 async def _vote(

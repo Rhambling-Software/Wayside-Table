@@ -9,6 +9,7 @@
 
 import { dayKey, tableDay } from "../../utils/when.js";
 import { effectiveZone, zoneShortLabel } from "../../utils/datetime.js";
+import { countWord, countWordCap } from "../../components/session/words.js";
 
 /** "Tue, Sep 23" — the date of a time, in the reader's zone. */
 export const slotDay = (iso) =>
@@ -55,13 +56,38 @@ export function tableDayIfOther(iso, timeZone) {
 export const authoringZone = (timeZone, at = new Date()) =>
   zoneShortLabel(at, effectiveZone(timeZone));
 
-const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/* Counts as words live with the session pieces This week shares. */
+export { countWord, countWordCap };
 
-/** "four", or "12": a count written out while it is small enough to read as a word. */
-export const countWord = (n) => (n >= 0 && n < WORDS.length ? WORDS[n] : String(n));
+/**
+ * How far off a day is, the way a person says it — "today", "tomorrow", "in
+ * five days" — counted in the reader's own calendar days (D17), not in
+ * 24-hour blocks: Monday evening is "tomorrow" on Sunday morning. Null for a
+ * day already gone.
+ */
+export function daysAway(iso, now = Date.now()) {
+  const day = (v) => {
+    const [y, m, d] = dayKey(v, undefined).split("-").map(Number);
+    return Date.UTC(y, m - 1, d) / 86_400_000;
+  };
+  const n = day(iso) - day(new Date(now).toISOString());
+  if (n < 0) return null;
+  if (n === 0) return "today";
+  if (n === 1) return "tomorrow";
+  return `in ${countWord(n)} days`;
+}
 
-/** The same, starting a sentence. */
-export const countWordCap = (n) => {
-  const w = countWord(n);
-  return w.charAt(0).toUpperCase() + w.slice(1);
-};
+/** "Monday, July 14 at 8:00 PM CDT" — a whole time, in the reader's zone (D17). */
+export const longWhen = (iso) =>
+  new Date(iso).toLocaleString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+
+/** "July 14" — a day of the year, in the reader's zone. */
+export const dayOfYear = (iso) =>
+  new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "long" });

@@ -56,11 +56,11 @@ import {
   completeSession,
   fetchSessionNotes,
   fetchSessionsPage,
-  saveSessionNote,
   uncancelSession,
   uncompleteSession,
 } from "../api/sessions.js";
 import SeriesManager, { useCampaignSeries } from "../components/SeriesManager.jsx";
+import { moveTableNote } from "../components/session/moveNotes.js";
 import { lowerFirst, ruleLine } from "../components/seriesText.js";
 import { dayText, plural, useMinute, whenText } from "../utils/when.js";
 import { PREP, SESSIONS, sessionLabel } from "../vocabulary.js";
@@ -244,16 +244,9 @@ function MergeNotes({ source, targets, onClose, onDone }) {
     return content;
   });
   const move = useAsync(async () => {
-    // It replaces the target's table note, on purpose (the hint says so), so
-    // the save claims the version it is replacing rather than refusing it.
-    const current = await fetchSessionNotes(target);
-    await saveSessionNote(
-      target,
-      "table",
-      text.trim(),
-      current?.table?.updated_at ?? null,
-      "moved",
-    );
+    // It replaces the target's table note, on purpose (the hint says so) —
+    // the one way a note moves, shared with the cancelled session's page.
+    await moveTableNote(target, text);
     await onDone();
   });
 

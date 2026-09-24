@@ -1,8 +1,11 @@
 /**
  * SessionDetail — detail page for a single game session.
  *
- * Displays session status, proposed time slots, and (for vote-mode proposed
- * sessions) an interactive VotingGrid where players register availability.
+ * **Since lane 4's second page PR (#730) it draws only a played session**:
+ * every other status is `pages/session/`'s. The vote's grid and "Are you
+ * in?" left with them, and much of what is below — the slate, the
+ * reschedule — is no longer reachable here; it goes with the page when the
+ * Read and Review tabs replace it.
  *
  * GMs see additional controls:
  *   - Confirm tentative sessions (no slot selection needed)
@@ -22,11 +25,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useUnsavedChangesPrompt } from "../hooks/useUnsavedChangesWarning.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
-import {
-  formatSessionTime,
-  viewerSecondaryTime,
-  zonedNaiveToUtcIso,
-} from "../utils/datetime.js";
+import { formatSessionTime, zonedNaiveToUtcIso } from "../utils/datetime.js";
+import { whenText } from "../utils/when.js";
 import {
   addTimeslot,
   applyAttendanceProposals,
@@ -58,14 +58,12 @@ import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import InlineError from "../components/InlineError.jsx";
 import { SeriesUnderTitle } from "../components/SeriesManager.jsx";
-import VotingGrid from "../components/VotingGrid.jsx";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import RecordingPanel from "../components/RecordingPanel.jsx";
 import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
-import SessionRsvp from "../components/SessionRsvp.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 import { HOME } from "../vocabulary.js";
@@ -1794,9 +1792,8 @@ export default function SessionDetail() {
   const isScheduled = ["confirmed", "in_progress", "completed"].includes(session.status);
   const isVote = session.scheduling_mode === "vote";
   const isTentative = session.scheduling_mode === "tentative";
-  // Canonical scheduling zone (#95); viewer zone drives the "your time" line.
+  // Canonical scheduling zone (#95), which times are entered in.
   const campaignTz = campaign?.timezone;
-  const userTz = user?.timezone;
   const timeZoneHint = campaignTz
     ? `Enter times in campaign time (${campaignTz})`
     : "Enter times in your device's timezone";
@@ -1926,19 +1923,14 @@ export default function SessionDetail() {
                     </div>
                   </div>
 
-                  {/* Confirmed time — campaign zone, with the viewer's local
-                      time as a secondary line when their zone differs. */}
+                  {/* The time — the reader's own, with its abbreviation (D17).
+                      The "your time" second line went with
+                      `viewerSecondaryTime` (#730): one time, not two. */}
                   {session.confirmed_time && (
                     <div className="mt-4 text-sm text-green-800 dark:text-green-300 font-medium">
                       <p>
-                        {isScheduled ? "Confirmed:" : "Tentative:"}{" "}
-                        {fmt(session.confirmed_time, campaignTz)}
+                        {isScheduled ? "Confirmed:" : "Tentative:"} {whenText(session.confirmed_time)}
                       </p>
-                      {viewerSecondaryTime(session.confirmed_time, campaignTz, userTz) && (
-                        <p className="text-xs font-normal text-gray-600 dark:text-gray-400">
-                          your time: {viewerSecondaryTime(session.confirmed_time, campaignTz, userTz)}
-                        </p>
-                      )}
                     </div>
                   )}
 
@@ -2049,10 +2041,9 @@ export default function SessionDetail() {
 
           {/* ── MIDDLE COLUMN ─────────────────────────────────────────────── */}
           <div className="min-w-0 space-y-6">
-            {/* "Are you in?" (#370) — first thing in the column, because on a
-                confirmed session it is the only thing on this page a player is
-                being asked to do. Renders nothing on any other status. */}
-            <SessionRsvp session={session} currentUserId={user?.id} />
+            {/* "Are you in?" (#370) and the vote's grid are the new session
+                page's now (#730): this page only draws a played session, which
+                has neither. */}
 
             {/* Erasure notices (#118) — transparency notice for all members. */}
             {Array.isArray(session.erasure_notes) && session.erasure_notes.length > 0 && (
@@ -2194,24 +2185,6 @@ export default function SessionDetail() {
                       A vote can offer at most 5 times.
                     </p>
                   )}
-                </div>
-              )}
-
-              {/* Voting grid — vote-mode proposed sessions */}
-              {isVote && isProposed && members.length > 0 && (
-                <div className="mt-4 border-t border-gray-200 dark:border-gray-800 pt-4">
-                  <p className="text-xs text-gray-500 dark:text-gray-500 mb-3">
-                    Click your cell to vote &mdash; cycles Yes → Maybe → No → (clear)
-                  </p>
-                  <VotingGrid
-                    session={session}
-                    members={members}
-                    currentUser={user}
-                    initialVotes={votes}
-                    campaignTimeZone={campaignTz}
-                    userTimeZone={userTz}
-                    campaignId={session.campaign_id}
-                  />
                 </div>
               )}
             </section>
