@@ -29,12 +29,12 @@ import { RECAP, STORYLINE, SUGGESTED_WIKI_UPDATES } from "../vocabulary.js";
 
 /** The five states any row can be in, and how each reads. */
 const STATE_META = {
-  none: { label: "No record", cls: "bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-500" },
+  none: { label: "No record", cls: "bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-400" },
   queued: { label: "Queued", cls: "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400" },
-  running: { label: "Running…", cls: "bg-amber-900/50 text-amber-300" },
-  succeeded: { label: "Done", cls: "bg-green-900/50 text-green-300" },
-  skipped: { label: "Skipped", cls: "bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-500" },
-  failed: { label: "Failed", cls: "bg-red-900/50 text-red-300" },
+  running: { label: "Running…", cls: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300" },
+  succeeded: { label: "Done", cls: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300" },
+  skipped: { label: "Skipped", cls: "bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-400" },
+  failed: { label: "Failed", cls: "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300" },
 };
 
 /** audio_processing_status → a checklist state, with its own wording. */

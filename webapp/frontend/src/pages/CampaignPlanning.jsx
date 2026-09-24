@@ -1041,7 +1041,7 @@ export default function CampaignPlanning() {
           <span className="text-gray-400 dark:text-gray-700 shrink-0">/</span>
           <h1 className="text-sm font-semibold text-gray-900 dark:text-white shrink-0">{PREP}</h1>
           {prefetchStatus === "queued" && (
-            <span className="hidden lg:inline text-xs text-gray-400 dark:text-gray-600 shrink-0 whitespace-nowrap">
+            <span className="hidden lg:inline text-xs text-gray-500 dark:text-gray-400 shrink-0 whitespace-nowrap">
               Pre-generating name suggestions…
             </span>
           )}

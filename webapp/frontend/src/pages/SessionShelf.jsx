@@ -178,7 +178,7 @@ function SceneBar({ cards, scenes, active, onPick }) {
             {label}
             <span
               className={`ml-1.5 ${
-                isActive ? "text-indigo-100" : "text-gray-400 dark:text-gray-600"
+                isActive ? "text-indigo-100" : "text-gray-500 dark:text-gray-400"
               }`}
             >
               {count}
@@ -350,7 +350,7 @@ function RevealedStrip({ reveals, busyId, error, onUnreveal, onRetry }) {
           <li key={reveal.id} className="flex items-baseline justify-between gap-3">
             <span className="min-w-0 truncate text-xs text-gray-700 dark:text-gray-300">
               {reveal.title}
-              <span className="ml-2 text-gray-400 dark:text-gray-600">
+              <span className="ml-2 text-gray-500 dark:text-gray-400">
                 {reveal.targets?.join(", ")}
               </span>
             </span>
@@ -440,7 +440,7 @@ function RevealModal({ card, sessionId, onRevealed, onError, onClose }) {
           />
 
           <fieldset className="space-y-1.5">
-            <legend className="text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-600">
+            <legend className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
               Show on
             </legend>
             {REVEAL_TARGET_OPTIONS.map(({ value, label, hint }) => (
@@ -453,7 +453,7 @@ function RevealModal({ card, sessionId, onRevealed, onError, onClose }) {
                 />
                 <span>
                   <span className="text-gray-700 dark:text-gray-300">{label}</span>
-                  <span className="ml-1.5 text-gray-400 dark:text-gray-600">{hint}</span>
+                  <span className="ml-1.5 text-gray-500 dark:text-gray-400">{hint}</span>
                 </span>
               </label>
             ))}
@@ -606,7 +606,7 @@ function ShelfCard({
         {card.pin_origin_session_id && card.pin_origin_session_id !== sessionId && (
           <span
             title="Carried forward from an earlier session"
-            className="ml-1.5 text-[10px] font-normal normal-case tracking-normal text-gray-400 dark:text-gray-600"
+            className="ml-1.5 text-[10px] font-normal normal-case tracking-normal text-gray-500 dark:text-gray-400"
           >
             · carried
           </span>
@@ -710,7 +710,7 @@ function SpotlightStage({ card, position, total, onClose, onPrev, onNext, onSave
           {/* `position` is 0 when the staged card sits outside the active scene
               — it stays on stage, but there is no position to count off. */}
           {total > 1 && position > 0 && (
-            <span className="text-[10px] text-gray-400 dark:text-gray-600">
+            <span className="text-[10px] text-gray-500 dark:text-gray-400">
               {position} / {total}
             </span>
           )}
@@ -883,7 +883,7 @@ function SweepPanel({ cards, sessionId, campaignId, setCards, setError, onClose 
                       Carried ✓
                     </span>
                   ) : st.done === "discarded" ? (
-                    <span className="shrink-0 text-xs font-medium text-gray-400 dark:text-gray-600">
+                    <span className="shrink-0 text-xs font-medium text-gray-500 dark:text-gray-400">
                       Discarded ✓
                     </span>
                   ) : (

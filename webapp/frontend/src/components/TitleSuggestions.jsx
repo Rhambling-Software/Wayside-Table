@@ -75,7 +75,7 @@ export default function TitleSuggestions({ campaignId, isGm, onSelect }) {
           type="button"
           title={s.description || undefined}
           onClick={() => onSelect(s.title)}
-          className="rounded-full bg-indigo-600/10 text-indigo-400 border border-indigo-500/30 px-2 py-0.5 text-xs hover:bg-indigo-600/20 transition"
+          className="rounded-full bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 px-2 py-0.5 text-xs hover:bg-indigo-600/20 transition"
         >
           {s.title}
         </button>
@@ -92,7 +92,7 @@ export default function TitleSuggestions({ campaignId, isGm, onSelect }) {
             type="button"
             onClick={handleRegenerate}
             disabled={regenerating}
-            className="text-indigo-400 hover:text-indigo-300 transition disabled:opacity-50"
+            className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition disabled:opacity-50"
           >
             {regenerating ? "Requesting…" : "↻ Regenerate"}
           </button>
@@ -102,7 +102,7 @@ export default function TitleSuggestions({ campaignId, isGm, onSelect }) {
               <button
                 type="button"
                 onClick={handleRefresh}
-                className="text-indigo-400 hover:text-indigo-300 underline"
+                className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 underline"
               >
                 Refresh
               </button>

@@ -154,7 +154,7 @@ function ColdOpen({ sessionId, collapsible }) {
           type="button"
           onClick={() => setFolded(false)}
           aria-expanded={false}
-          className="text-[11px] font-semibold uppercase tracking-wide text-indigo-500 transition hover:text-indigo-400"
+          className="text-[11px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400 transition hover:text-indigo-700 dark:hover:text-indigo-300"
         >
           Previously on — show
         </button>
@@ -184,7 +184,7 @@ function ColdOpen({ sessionId, collapsible }) {
                     {"… "}
                     <Link
                       to={`/sessions/${recap.session_id}`}
-                      className="font-medium text-indigo-400 transition hover:text-indigo-300"
+                      className="font-medium text-indigo-600 dark:text-indigo-400 transition hover:text-indigo-700 dark:hover:text-indigo-300"
                     >
                       read the full recap
                     </Link>
@@ -206,7 +206,7 @@ function ColdOpen({ sessionId, collapsible }) {
                     className="text-xs text-gray-600 dark:text-gray-400"
                   >
                     {quest.title}
-                    <span className="ml-1 text-gray-400 dark:text-gray-600">
+                    <span className="ml-1 text-gray-500 dark:text-gray-400">
                       ({quest.status})
                     </span>
                   </li>
