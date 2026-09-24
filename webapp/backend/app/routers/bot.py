@@ -1135,7 +1135,16 @@ async def bot_session_summary(
     tally is never sent: both are the reviewing GM's, in Quest Board, and
     anything returned here can end up in the channel.
     """
-    session = await db.get(Session, session_id)
+    # A full row load, not ``db.get``: the table note is a column_property
+    # (D97), and an instance already in the identity map may not carry it,
+    # where reading it would lazy-load outside the greenlet.
+    session = (
+        await db.execute(
+            select(Session)
+            .where(Session.id == session_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
