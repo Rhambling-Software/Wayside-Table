@@ -666,6 +666,7 @@ async def cold_open(
         summary = (previous.summary or "").strip()
         previously_on = {
             "session_id": previous.id,
+            "number": previous.number,
             "title": previous.title,
             "confirmed_time": previous.confirmed_time,
             "summary": summary[:_RECAP_MAX],

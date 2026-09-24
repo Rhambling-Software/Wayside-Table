@@ -41,6 +41,7 @@ import {
   WIKI_FRONT,
   YOU,
   pageTitle,
+  sessionLabel,
 } from "../vocabulary.js";
 import { settingsFor, settingsSection } from "./settingsSections.js";
 
@@ -66,12 +67,20 @@ export function currentHref(entries, pathname) {
   return best;
 }
 
-/** Turn the flat definitions into the groups `Contents` draws. */
-function toGroups(defs, pathname, section) {
-  const here = currentHref(
-    defs.flatMap((g) => g.items),
-    pathname,
-  );
+/**
+ * Turn the flat definitions into the groups `Contents` draws.
+ *
+ * `inside` names an entry that is current whatever the address says: a
+ * session's own pages live at `/sessions/:id`, under no campaign address, yet
+ * you are inside that campaign's Sessions while you are on one (#760).
+ */
+function toGroups(defs, pathname, section, inside = null) {
+  const here = inside
+    ? defs.flatMap((g) => g.items).find((i) => i.id === inside)?.href
+    : currentHref(
+        defs.flatMap((g) => g.items),
+        pathname,
+      );
   return defs
     .filter((g) => g.items.length > 0)
     .map((g) => ({
@@ -88,6 +97,8 @@ function toGroups(defs, pathname, section) {
         // A page with sections hangs them under its own entry, and only while
         // you are on it — `Contents` draws `sub` for the current entry alone.
         sub: item.sub?.map((s) => ({ ...s, current: s.id === section })),
+        // What the sub-list is *of* — "Session 14" under Sessions (#760).
+        ...(item.subHead ? { subHead: item.subHead } : {}),
       })),
     }));
 }
@@ -245,9 +256,14 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * flag; the rest are still on the old campaign page at `…/manage`, which
  * lane 3 is taking apart a surface at a time.
  */
-export function campaignContents({ campaign, campaignId, pathname, section }) {
+export function campaignContents({ campaign, campaignId, pathname, section, session = null }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
+  // On one of a session's own pages, Sessions is where you are, and the rail
+  // names the session under it the way the drawing does: "Session 14" (D86).
+  // Only for the session the page itself declared, so a stale declaration
+  // can never put the wrong number there.
+  const onSession = Boolean(session) && sessionIdOf(pathname) === session.id;
   // The sections this reader may open, which is also whether Settings is
   // there at all: a GM's, an owner's, or both (D93). Nobody's is none.
   const mine = settingsFor({ gm, owner: Boolean(campaign?.is_owner) });
@@ -260,7 +276,13 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
         // Current for the new-session form under it too (CAMP-3): the form is
         // reached from this list and Cancel goes back to it, so it is the
         // entry a person is still inside while they fill it in.
-        { id: "sessions", label: SESSIONS, href: at("/sessions"), prefix: true },
+        {
+          id: "sessions",
+          label: SESSIONS,
+          href: at("/sessions"),
+          prefix: true,
+          ...(onSession ? { subHead: sessionLabel(session) } : {}),
+        },
         // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
@@ -338,7 +360,7 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
       campaign?.game_system,
       gm ? "You run it" : campaign?.is_owner ? "You're a player, and you own this campaign." : "You're a player",
     ].filter(Boolean),
-    groups: toGroups(defs, pathname, section),
+    groups: toGroups(defs, pathname, section, onSession ? "sessions" : null),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
   };
@@ -346,17 +368,30 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
 
 /* ── The bar above it ────────────────────────────────────────────────────── */
 
-/** The trail a session address gets in the crumb, or null if it is not one. */
-function sessionTrail(pathname) {
-  const m = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit))?$/.exec(pathname);
+const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit))?$/;
+
+/** The session id a session address is about, or null if it is not one. */
+function sessionIdOf(pathname) {
+  return SESSION_ADDRESS.exec(pathname)?.[1] ?? null;
+}
+
+/**
+ * The trail a session address gets in the crumb, or null if it is not one.
+ *
+ * The session is named by its number — "Session 14" — once the page has said
+ * which session it is (D86: a title is neither short nor stable, and the crumb
+ * is the tightest place there is). Until then, and for a declaration left over
+ * from another address, it is plain "Session".
+ */
+function sessionTrail(pathname, session) {
+  const m = SESSION_ADDRESS.exec(pathname);
   if (!m) return null;
-  // A session has no number to show until the redesign's session record has
-  // one, so "Session" is the whole of it; lane 4 makes it "Session 14".
-  if (m[2] === "shelf") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: THE_SHELF }];
-  if (m[2] === "table") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: TABLE_MODE }];
+  const label = session?.id === m[1] ? sessionLabel(session) : "Session";
+  if (m[2] === "shelf") return [{ label, href: `/sessions/${m[1]}` }, { label: THE_SHELF }];
+  if (m[2] === "table") return [{ label, href: `/sessions/${m[1]}` }, { label: TABLE_MODE }];
   // Editing one (CAMP-3) is a page of its own, so it is a step of its own.
-  if (m[2] === "edit") return [{ label: "Session", href: `/sessions/${m[1]}` }, { label: "Editing it" }];
-  return [{ label: "Session" }];
+  if (m[2] === "edit") return [{ label, href: `/sessions/${m[1]}` }, { label: "Editing it" }];
+  return [{ label }];
 }
 
 /**
@@ -409,7 +444,7 @@ const OUTSIDE = {
  * they are the same fact in two shapes and the container query, not the
  * caller, decides which is drawn.
  */
-export function barFor({ pathname, campaign, campaignId, defs }) {
+export function barFor({ pathname, campaign, campaignId, defs, session = null }) {
   if (!campaignId) {
     const outside = OUTSIDE[pathname];
     if (outside) {
@@ -431,7 +466,7 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
   // an address inside a campaign that no entry claims is still somewhere in
   // this week's campaign rather than nowhere.
   const trail =
-    sessionTrail(pathname) ??
+    sessionTrail(pathname, session) ??
     settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
@@ -476,10 +511,11 @@ export function useShellPlace({
   needs,
   billing,
   section,
+  session = null,
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname, section })
+      ? campaignContents({ campaign, campaignId, pathname, section, session })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,
@@ -488,6 +524,6 @@ export function useShellPlace({
           billing,
           section,
         });
-    return { contents, bar: barFor({ pathname, campaign, campaignId, defs }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section]);
+    return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session }) };
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session]);
 }

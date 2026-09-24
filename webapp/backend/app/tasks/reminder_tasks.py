@@ -2831,15 +2831,16 @@ def process_audio(
             #
             # This check used to live only in the bot-upload router, but there
             # are four ways into this task and the router guarded one of them.
-            # Erasing one member's recordings with regenerate_summaries=True
-            # reached here directly and silently replaced a *different* GM's
-            # edited summary — the same loss the router was added to prevent,
-            # through a door it did not cover.
+            # Member erasure used to be able to ask for summaries to be
+            # regenerated after scrubbing, which reached here directly and
+            # would have silently replaced a *different* GM's edited summary —
+            # the same loss the router was added to prevent, through a door it
+            # did not cover. That option is gone (D94, #797): erasure never
+            # touches a summary, so it never asks this task to replace one.
             #
             # So the rule lives with the write it protects. A caller that
             # genuinely means to replace existing content says so; retry and
-            # admin reprocess do, and erasure does not, which makes the
-            # dangerous case the one that has to be spelled out.
+            # admin reprocess do.
             if session.transcript_updated_at is not None and not replace_existing:
                 logger.warning(
                     "process_audio: session %s already has a transcript "
@@ -5090,6 +5091,10 @@ def _scrub_transcript_for_labels(
 def erase_member_recordings(
     campaign_id: str,
     member_user_id: str,
+    # Accepted-but-ignored (D94, #797): a rolling deploy can leave a task queued
+    # by the old router, which still serialises this positional argument. It
+    # must stay in this position so an in-flight message unpickles cleanly;
+    # nothing in this task reads it any more.
     regenerate_summaries: bool = False,
     actor_id: str | None = None,
 ) -> None:
@@ -5110,7 +5115,6 @@ def erase_member_recordings(
                 db,
                 _uuid.UUID(campaign_id),
                 _uuid.UUID(member_user_id),
-                regenerate_summaries=regenerate_summaries,
                 actor_id=_uuid.UUID(actor_id) if actor_id else None,
             )
 
@@ -5121,7 +5125,6 @@ async def run_member_erasure(
     db,
     campaign_id,
     member_user_id,
-    regenerate_summaries: bool = False,
     actor_id=None,
 ) -> dict:
     """Erase a member's contributions from a campaign's sessions.
@@ -5143,7 +5146,6 @@ async def run_member_erasure(
     from app.models.lore_extract_cache import LoreExtractCache
     from app.models.session_highlight import HighlightKind, SessionHighlight
     from app.services import audit_service
-    from app.services.audio_path_service import validate_audio_path
 
     logger = logging.getLogger(__name__)
 
@@ -5253,7 +5255,7 @@ async def run_member_erasure(
 
     changed_anything = bool(affected_ids) or quotes_deleted > 0 or cache_rows > 0
 
-    # ── 7. Append the erasure note to each affected session ───────────────────
+    # ── 6. Append the erasure note to each affected session ───────────────────
     if affected_ids:
         erased_at = _dt.now(_tz.utc)
         note = {
@@ -5269,25 +5271,7 @@ async def run_member_erasure(
                 # Reassign a new list so SQLAlchemy marks the JSONB column dirty.
                 session.erasure_notes = list(session.erasure_notes or []) + [note]
 
-    # ── 6. Optional summary regeneration (best-effort) ────────────────────────
-    if regenerate_summaries and scrubbed_ids:
-        campaign = await campaign_service.get_live_campaign(db, campaign_id)
-        guild_id = (campaign.guild_id or "") if campaign else ""
-        channel_id = (campaign.notification_channel_id or "") if campaign else ""
-        for session in sessions:
-            if session.id not in scrubbed_ids or not session.audio_file_path:
-                continue
-            try:
-                audio_dir = validate_audio_path(
-                    session.audio_file_path, require_exists=True, require_directory=True
-                )
-            except ValueError:
-                continue
-            process_audio.delay(
-                str(session.id), str(audio_dir), guild_id, channel_id, 0
-            )
-
-    # ── 8. One audit entry — only when something actually changed ─────────────
+    # ── 7. One audit entry — only when something actually changed ─────────────
     if changed_anything:
         await audit_service.log_event(
             db,
@@ -7207,6 +7191,7 @@ async def _materialize_session_series_async() -> None:
         compute_occurrence_times,
         iter_series_occurrences,
     )
+    from app.services.session_numbering import allocate_session_number
 
     today = datetime.now(timezone.utc).date()
     window_end = today + timedelta(days=SERIES_MATERIALIZE_WINDOW_DAYS)
@@ -7268,9 +7253,23 @@ async def _materialize_session_series_async() -> None:
             tz_name = campaign.timezone
             # Rolling window: never materialize before today or the series start.
             window_start = max(series.start_date, today)
+            # What this series has already made in the window. Asked first
+            # because an occurrence now takes a number from the campaign's
+            # counter (#760), and letting ON CONFLICT discover the duplicate
+            # would burn one per existing occurrence on every hourly run.
+            existing = set(
+                (
+                    await db.execute(
+                        select(Session.series_occurrence_date).where(
+                            Session.series_id == series.id,
+                            Session.series_occurrence_date >= window_start,
+                        )
+                    )
+                ).scalars()
+            )
 
             for _ordinal, occ_date in iter_series_occurrences(series, window_end):
-                if occ_date < window_start:
+                if occ_date < window_start or occ_date in existing:
                     continue
                 confirmed, end = compute_occurrence_times(
                     occ_date,
@@ -7278,10 +7277,18 @@ async def _materialize_session_series_async() -> None:
                     tz_name,
                     series.default_duration_minutes,
                 )
+                # A Core INSERT, so the ORM's numbering hook never sees it: the
+                # number is claimed here. ON CONFLICT DO NOTHING still guards a
+                # concurrent run that inserts the same occurrence between the
+                # check above and this statement; that race throws away the
+                # number just claimed, which D86 allows — the sequence may have
+                # gaps, it may never repeat or move.
+                number = await allocate_session_number(db, series.campaign_id)
                 stmt = (
                     pg_insert(Session)
                     .values(
                         campaign_id=series.campaign_id,
+                        number=number,
                         series_id=series.id,
                         series_occurrence_date=occ_date,
                         status=SessionStatus.confirmed,

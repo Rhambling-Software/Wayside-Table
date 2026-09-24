@@ -639,7 +639,7 @@ describe("CampaignDetail", () => {
     expect(confirmBtn).toBeEnabled();
   });
 
-  it("calls eraseMemberRecordings with the regenerate flag on confirm and shows a queued message", async () => {
+  it("calls eraseMemberRecordings on confirm and shows a queued message", async () => {
     const user = userEvent.setup();
     campaignsApi.eraseMemberRecordings.mockResolvedValue({ detail: "Erasure queued" });
     await renderPage({}, [
@@ -649,17 +649,27 @@ describe("CampaignDetail", () => {
 
     await user.click(await screen.findByRole("button", { name: "Erase recordings" }));
     await user.type(screen.getByLabelText("Type member name to confirm erasure"), "Player Two");
-    await user.click(screen.getByRole("checkbox", { name: /Regenerate session summaries/ }));
 
     const confirmBtn = screen.getByRole("button", { name: "Confirm erasure" });
     await user.click(confirmBtn);
 
-    expect(campaignsApi.eraseMemberRecordings).toHaveBeenCalledWith(
-      "campaign-1",
-      "user-2",
-      { regenerate_summaries: true }
-    );
+    expect(campaignsApi.eraseMemberRecordings).toHaveBeenCalledWith("campaign-1", "user-2");
     expect(await screen.findByText(/Erasure queued — it runs in the background/)).toBeInTheDocument();
+  });
+
+  // D94, #797: the option to regenerate summaries afterwards is gone — the
+  // dialog says plainly what happens instead.
+  it("says what erasure does and offers no regenerate control", async () => {
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two" },
+    ]);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Erase recordings" }));
+
+    expect(
+      screen.getByText(/Recaps stay as written, so the story that was told stays whole\./)
+    ).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /Regenerate session summaries/ })).not.toBeInTheDocument();
   });
 

@@ -50,17 +50,22 @@ export default function SessionTable() {
   // its freshness is in doubt, so this is a header indicator rather than an
   // error in place of the content (#377).
   const [stale, setStale] = useState(false);
-  // Only ever read for `campaign_id`. A failure here is deliberately quiet:
+  // Only ever read for `campaign_id` and the session's number, both for the
+  // frame rather than for this page. A failure here is deliberately quiet:
   // nothing on this page renders from it, and the two things that do fetch —
   // the reveal list and the recap strip — each report their own failure. The
   // visible cost of a miss is the nav bar's campaign links, not this page.
   const [campaignId, setCampaignId] = useState(null);
+  // …and for its number, which the frame's crumb names it by (#760).
+  const [named, setNamed] = useState(null);
 
   useEffect(() => {
     let aborted = false;
     fetchSession(sessionId)
       .then((s) => {
-        if (!aborted) setCampaignId(s?.campaign_id ?? null);
+        if (aborted) return;
+        setCampaignId(s?.campaign_id ?? null);
+        setNamed(s ?? null);
       })
       .catch(() => {});
     return () => {
@@ -68,7 +73,7 @@ export default function SessionTable() {
     };
   }, [sessionId]);
 
-  useDeclareCampaign(campaignId);
+  useDeclareCampaign(campaignId, named);
 
   const load = useCallback(
     ({ initial = false } = {}) =>

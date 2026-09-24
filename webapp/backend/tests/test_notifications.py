@@ -160,7 +160,8 @@ def test_this_migration_is_still_in_the_chain():
     with ``b8c9d0e1f2a3``, moved to ``test_backup_log_migration`` when
     ``d0e1f2a3b4c5`` (#753) landed on top of that, on to
     ``test_audio_processed_at_migration`` with ``e1f2a3b4c5d6`` (#791), and on
-    to ``test_review_tables_migration`` with ``c5d6e7f8a9b1`` (lane 4).
+    to ``test_session_number`` with ``f3a4b5c6d7e8`` (#760), and on to
+    ``test_review_tables_migration`` with ``c5d6e7f8a9b1`` (lane 4).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
@@ -520,7 +521,9 @@ async def test_every_kind_renders_a_sentence(
     now = datetime.now(timezone.utc)
     session = Session(
         campaign_id=campaign_with_player.id,
-        title="The Amberwake Accord",
+        # Numbered by hand so the sentences read the way a long campaign's do.
+        number=14,
+        title="The Amberwake Council",
         scheduling_mode=SchedulingMode.vote,
         status=SessionStatus.proposed,
         confirmed_time=now + timedelta(days=1),
@@ -575,23 +578,29 @@ async def test_every_kind_renders_a_sentence(
         assert rendered.href, kind
         assert campaign_with_player.name in (rendered.meta or ""), kind
         sentences[kind.value] = rendered.what
+        # The number rides alongside the sentence for every row about a
+        # session, and only for those (#760).
+        expected = 14 if subject_type == "session" else None
+        assert rendered.session_number == expected, kind
 
-    assert sentences["session_scheduled"] == "A new session: The Amberwake Accord"
-    assert sentences["session_confirmed"].startswith("The Amberwake Accord is on: ")
-    assert sentences["session_cancelled"] == "The Amberwake Accord is cancelled"
+    # A bell row names a session by its number (#760, D86) — the drawing's
+    # "3 wiki suggestions are waiting from Session 13". The one exception is a
+    # new session, whose title is the news.
     assert (
-        sentences["vote_opened"]
-        == "A time vote opened for The Amberwake Accord — 3 options"
+        sentences["session_scheduled"]
+        == "A new session: Session 14 · The Amberwake Council"
     )
-    assert sentences["rsvp_requested"].startswith("Are you in? The Amberwake Accord, ")
-    assert (
-        sentences["transcript_ready"] == "A transcript to review · The Amberwake Accord"
-    )
-    assert sentences["summary_ready"] == "The Amberwake Accord's recap is ready"
+    assert sentences["session_confirmed"].startswith("Session 14 is on: ")
+    assert sentences["session_cancelled"] == "Session 14 is cancelled"
+    assert sentences["vote_opened"] == "A time vote opened for Session 14 — 3 options"
+    assert sentences["rsvp_requested"].startswith("Are you in? Session 14, ")
+    assert sentences["transcript_ready"] == "A transcript to review · Session 14"
+    assert sentences["summary_ready"] == "Session 14's recap is ready"
     assert (
         sentences["wiki_suggestions"]
-        == "2 wiki suggestions are waiting from The Amberwake Accord"
+        == "2 wiki suggestions are waiting from Session 14"
     )
+    assert sentences["calendar_invite"] == "A calendar invite for Session 14"
     assert sentences["member_joined"] == (
         f"{player_user.effective_display_name} joined {campaign_with_player.name}"
     )
@@ -626,11 +635,11 @@ async def test_the_sentence_is_in_the_readers_own_time(
 
     gm_user.timezone = "America/New_York"
     rendered = await notification_service.render(db, notification, gm_user)
-    assert rendered.what == "Nightfall is on: Mon 21 Sep, 3:00 PM"
+    assert rendered.what == f"Session {session.number} is on: Mon 21 Sep, 3:00 PM"
 
     gm_user.timezone = "Europe/London"
     rendered = await notification_service.render(db, notification, gm_user)
-    assert rendered.what == "Nightfall is on: Mon 21 Sep, 8:00 PM"
+    assert rendered.what == f"Session {session.number} is on: Mon 21 Sep, 8:00 PM"
 
 
 # ── Settings ──────────────────────────────────────────────────────────────────
@@ -999,7 +1008,8 @@ async def test_an_enabled_email_channel_sends_one_short_line_and_a_link(
     sent = await _deliver(notification.id)
     assert len(sent) == 1
     assert sent[0]["to_address"] == player_user.email
-    assert sent[0]["line"].startswith(confirmed_session.title)
+    # The bell's sentence, so the session by its number (#760).
+    assert sent[0]["line"].startswith(f"Session {confirmed_session.number} is on")
     assert sent[0]["url"].endswith(f"/sessions/{confirmed_session.id}")
     # Nothing of the session's content rides along.
     assert "summary" not in sent[0]["line"].lower()

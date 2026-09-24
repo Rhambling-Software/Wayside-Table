@@ -79,6 +79,22 @@ describe("Contents (the rail)", () => {
     expect(screen.getByRole("link", { name: "Moments" })).not.toHaveAttribute("aria-current");
   });
 
+  it("says what the current entry is inside even before it has headings of its own", () => {
+    // A session's page names the session under Sessions (#760) while the
+    // page's own sections are still to come.
+    const bare = [
+      {
+        items: [
+          { id: "sessions", label: "Sessions", href: "/c/1/sessions", current: true, subHead: "Session 14" },
+        ],
+      },
+    ];
+    const { container } = render(<Contents groups={bare} />);
+    const sub = container.querySelector(".toc--sub");
+    expect(sub).toHaveTextContent("Session 14");
+    expect(sub.querySelectorAll("a")).toHaveLength(0);
+  });
+
   it("keeps a closed entry's headings closed", () => {
     const shut = [{ items: [{ ...GROUPS[0].items[2], current: false }] }];
     const { container } = render(<Contents groups={shut} />);

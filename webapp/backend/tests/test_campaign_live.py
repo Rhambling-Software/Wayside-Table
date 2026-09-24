@@ -100,9 +100,9 @@ async def test_a_session_in_progress_is_the_live_one(
     assert body["session"]["title"] == "Tonight"
     assert body["session"]["status"] == "in_progress"
     assert body["session"]["started_at"] is not None
-    # No per-campaign session numbering exists, so this is honestly null rather
-    # than an invented ordinal.
-    assert body["session"]["number"] is None
+    # The session's own number (#760, D86) — the live bar's "Session 14".
+    assert body["session"]["number"] == session.number
+    assert body["session"]["number"] == 1
 
 
 async def test_another_campaigns_live_session_is_not_this_ones(

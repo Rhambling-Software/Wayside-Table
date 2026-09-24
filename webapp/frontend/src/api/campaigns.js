@@ -214,11 +214,6 @@ export const activateCharacter = (campaignId, userId, characterId) =>
   });
 
 /**
- * Erase a member's transcript lines, voice recordings, and attributed quotes
- * across the campaign (#118). GM-of-campaign or instance-admin only. Runs
- * async in the background — the 202 response just confirms it was queued.
- */
-/**
  * What erasing a member's recordings would remove, counted by the erase's own
  * plan (#778): `{ sessions, recordings, transcripts, quotes }`. Not cached —
  * it is read as the confirmation opens, and an erase changes it.
@@ -229,10 +224,16 @@ export const fetchMemberRecordings = (campaignId, memberUserId, options = {}) =>
     ...options,
   });
 
-export const eraseMemberRecordings = (campaignId, memberUserId, { regenerate_summaries = false } = {}) =>
+/**
+ * Erase a member's transcript lines, voice recordings, and attributed quotes
+ * across the campaign (#118). GM-of-campaign or instance-admin only. Runs
+ * async in the background — the 202 response just confirms it was queued.
+ * Recaps and summaries are left as written (D94, #797) — there is nothing
+ * left to configure, so this takes no body.
+ */
+export const eraseMemberRecordings = (campaignId, memberUserId) =>
   request(`${BASE}/${campaignId}/members/${memberUserId}/erase-recordings`, {
     method: "POST",
-    body: JSON.stringify({ regenerate_summaries }),
   });
 
 export const fetchNextSession = (campaignId, options = {}) =>

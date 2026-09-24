@@ -267,7 +267,7 @@ export default function SessionForm({ editing = false }) {
   /* The session route carries no campaign id, so the page tells the frame
      which campaign it is inside — otherwise the Contents empties on the way
      in and fills again on the way out. */
-  useDeclareCampaign(campaignId ?? null);
+  useDeclareCampaign(campaignId ?? null, editing ? session.result : null);
 
   const timezone = campaign.result?.timezone ?? null;
   const isGm = mine.status === "done" && mine.result?.my_role === "gm";

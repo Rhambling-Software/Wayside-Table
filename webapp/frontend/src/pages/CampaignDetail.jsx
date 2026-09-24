@@ -381,7 +381,6 @@ export default function CampaignDetail() {
   // ── Erase member recordings (#118) ─────────────────────────────────────────
   const [eraseTarget, setEraseTarget]               = useState(null); // member obj or null
   const [eraseConfirmText, setEraseConfirmText]     = useState("");
-  const [eraseRegenerate, setEraseRegenerate]       = useState(false);
   const [eraseSaving, setEraseSaving]               = useState(false);
   const [eraseError, setEraseError]                 = useState(null);
   const [eraseSuccess, setEraseSuccess]             = useState(null);
@@ -1144,7 +1143,6 @@ export default function CampaignDetail() {
   const startEraseMember = (member) => {
     setEraseTarget(member);
     setEraseConfirmText("");
-    setEraseRegenerate(false);
     setEraseError(null);
     setEraseSuccess(null);
   };
@@ -1152,7 +1150,6 @@ export default function CampaignDetail() {
   const cancelEraseMember = () => {
     setEraseTarget(null);
     setEraseConfirmText("");
-    setEraseRegenerate(false);
     setEraseError(null);
   };
 
@@ -1161,10 +1158,9 @@ export default function CampaignDetail() {
     setEraseSaving(true);
     setEraseError(null);
     try {
-      await eraseMemberRecordings(id, eraseTarget.user_id, { regenerate_summaries: eraseRegenerate });
+      await eraseMemberRecordings(id, eraseTarget.user_id);
       setEraseTarget(null);
       setEraseConfirmText("");
-      setEraseRegenerate(false);
       setEraseSuccess("Erasure queued — it runs in the background and may take a few minutes.");
     } catch (e) {
       setEraseError(e.message);
@@ -3331,7 +3327,7 @@ export default function CampaignDetail() {
                 Erase {eraseTarget.display_name}'s recordings
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-500">
-                Replaces this member's transcript lines with [removed], deletes their voice recordings and attributed quotes across this campaign. This cannot be undone.
+                Replaces this member's transcript lines with [removed], deletes their voice recordings and attributed quotes across this campaign. Recaps stay as written, so the story that was told stays whole. This cannot be undone.
               </p>
             </div>
 
@@ -3348,20 +3344,6 @@ export default function CampaignDetail() {
                 className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
               />
             </div>
-
-            <label className="flex items-start gap-2 text-xs text-gray-500 dark:text-gray-500">
-              <input
-                type="checkbox"
-                checked={eraseRegenerate}
-                onChange={(e) => setEraseRegenerate(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                Regenerate session summaries
-                <br />
-                Re-runs the LLM on affected sessions and may change approved summaries.
-              </span>
-            </label>
 
             {eraseError && (
               <p className="text-sm text-red-400">{eraseError}</p>

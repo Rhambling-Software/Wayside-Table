@@ -26,7 +26,9 @@ from sqlalchemy import (
     Enum as SAEnum,
     ForeignKey,
     Index,
+    Integer,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -99,6 +101,8 @@ class Session(Base):
             "summary_recompose_status IN ('pending', 'done', 'failed')",
             name="ck_sessions_summary_recompose_status",
         ),
+        # A session's number is its campaign's to give, once (#760, D86).
+        UniqueConstraint("campaign_id", "number", name="uq_sessions_campaign_number"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -110,6 +114,13 @@ class Session(Base):
         nullable=False,
         index=True,
     )
+    # "Session 14" (#760, D86): given when the session is created, from the
+    # campaign's own counter, and never changed or reused afterwards. A
+    # cancelled session keeps its number, so a campaign's sequence has gaps —
+    # a number that skips is honest, one that shifts would contradict every
+    # recap and wiki page that already cites it. Allocated by
+    # ``app.services.session_numbering``; nothing else writes it.
+    number: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     scheduling_mode: Mapped[SchedulingMode] = mapped_column(

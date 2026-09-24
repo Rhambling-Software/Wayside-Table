@@ -79,8 +79,8 @@ def _mark(icon: str | None) -> str | None:
 
 async def _sessions(
     db: AsyncSession, campaign_id: uuid.UUID
-) -> tuple[list[TimelineEntry], dict[uuid.UUID, datetime]]:
-    """The played sessions, and every session's time for the other two kinds.
+) -> tuple[list[TimelineEntry], dict[uuid.UUID, datetime], dict[uuid.UUID, int]]:
+    """The played sessions, and every session's time and number for the others.
 
     The time map covers *all* of this campaign's sessions, not only the played
     ones: a milestone or a wiki event may point at a session that has not been
@@ -99,6 +99,7 @@ async def _sessions(
                     # summary.
                     load_only(
                         Session.id,
+                        Session.number,
                         Session.title,
                         Session.summary,
                         Session.status,
@@ -113,6 +114,7 @@ async def _sessions(
         .all()
     )
     times = {s.id: _utc(s.confirmed_time or s.created_at) for s in rows}
+    numbers = {s.id: s.number for s in rows}
     entries = [
         TimelineEntry(
             kind="session",
@@ -126,7 +128,7 @@ async def _sessions(
         for s in rows
         if s.status in _PLAYED
     ]
-    return entries, times
+    return entries, times, numbers
 
 
 async def _milestones(
@@ -287,7 +289,7 @@ async def get_timeline(
     kinds: tuple[str, ...] = TIMELINE_KINDS,
 ) -> list[TimelineEntry]:
     """The campaign's timeline, newest first, as *viewer_user_id* may read it."""
-    session_entries, session_times = await _sessions(db, campaign_id)
+    session_entries, session_times, session_numbers = await _sessions(db, campaign_id)
 
     entries: list[TimelineEntry] = []
     if "session" in kinds:
@@ -304,6 +306,12 @@ async def get_timeline(
                 viewer_user_id=viewer_user_id,
             )
         )
+
+    # Every line that hangs off a session says which one (#760, D86) — the
+    # session's own line, and a milestone or wiki event recorded against it.
+    for entry in entries:
+        if entry.session_id is not None:
+            entry.session_number = session_numbers.get(entry.session_id)
 
     entries.sort(key=lambda e: (-e.at.timestamp(), _KIND_ORDER[e.kind], e.id))
     return entries

@@ -452,6 +452,29 @@ async def test_erase_endpoint_gm_allowed(gm_client, db, campaign, player_user):
     with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
         resp = await gm_client.post(
             f"/api/campaigns/{campaign.id}/members/{player_user.id}/erase-recordings",
+        )
+    assert resp.status_code == 202
+    mock_delay.assert_called_once()
+
+
+async def test_erase_endpoint_tolerates_old_regenerate_summaries_body(
+    gm_client, db, campaign, player_user
+):
+    """A pre-D94 client still sending ``regenerate_summaries`` must not 422.
+
+    The option is gone (#797) and the endpoint takes no body, so FastAPI never
+    parses this request's JSON at all — it is simply ignored.
+    """
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
+    await db.flush()
+
+    with patch("app.tasks.reminder_tasks.erase_member_recordings.delay") as mock_delay:
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/members/{player_user.id}/erase-recordings",
             json={"regenerate_summaries": False},
         )
     assert resp.status_code == 202
@@ -498,22 +521,21 @@ async def test_erase_endpoint_unknown_member_404(gm_client, campaign):
 # ── Erasing one member must not destroy another's written work (#397) ────────
 
 
-async def test_a_gm_edited_summary_survives_erasure_with_regeneration(db):
-    """The gap the router-level guard did not cover.
+async def test_erasure_never_calls_process_audio(db):
+    """Erasure no longer touches summaries at all (D94, #797).
 
-    `run_member_erasure(regenerate_summaries=True)` queues `process_audio`
-    directly, bypassing the bot-upload endpoint where the overwrite check used
-    to live. So erasing one member's recordings silently replaced a *different*
-    GM's edited summary — the same loss #397 was filed for, through a door the
-    guard did not cover. The check now lives with the write it protects.
+    The erase dialog used to offer to regenerate summaries afterwards, which
+    queued `process_audio` directly, bypassing the bot-upload endpoint where
+    the overwrite check used to live — silently replacing a *different* GM's
+    edited summary, the same loss #397 was filed for. The option is gone: a
+    recap or summary a GM wrote stays exactly as written, so `run_member_erasure`
+    must never reach for `process_audio` at all, with anything erased or not.
     """
     from app.tasks import reminder_tasks
 
-    # Must live under the configured audio root, or validate_audio_path refuses
-    # it and the regeneration loop skips the session entirely.
     root = Path(settings.audio_temp_dir)
     root.mkdir(parents=True, exist_ok=True)
-    audio_dir = root / f"erase-regen-{uuid.uuid4()}"
+    audio_dir = root / f"erase-noregen-{uuid.uuid4()}"
     audio_dir.mkdir(parents=True, exist_ok=True)
     (audio_dir / f"{_DISCORD_ID}.wav").write_bytes(b"RIFFmember")
     (audio_dir / "speakers.json").write_text("{}")
@@ -524,27 +546,10 @@ async def test_a_gm_edited_summary_survives_erasure_with_regeneration(db):
     session.audio_processing_status = AudioProcessingStatus.ready
     await db.flush()
 
-    queued: list[tuple] = []
+    with patch.object(reminder_tasks, "process_audio") as mock_process_audio:
+        await run_member_erasure(db, data["campaign"].id, data["member"].id)
 
-    class _Recorder:
-        @staticmethod
-        def delay(*args):
-            queued.append(args)
-
-    with patch.object(reminder_tasks, "process_audio", _Recorder):
-        await run_member_erasure(
-            db,
-            data["campaign"].id,
-            data["member"].id,
-            regenerate_summaries=True,
-        )
-
-    assert queued, "regeneration should have queued process_audio"
-    # Five positional args, not six: erasure never asks to replace existing
-    # content. The task's own default then refuses, so a GM-edited summary on
-    # a scrubbed session survives being caught up in someone else's erasure.
-    for call in queued:
-        assert len(call) == 5, f"erasure must not pass replace_existing; got {call!r}"
+    mock_process_audio.delay.assert_not_called()
 
 
 async def test_reprocessing_deliberately_still_replaces():

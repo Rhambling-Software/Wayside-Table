@@ -54,7 +54,6 @@ from app.schemas.campaign import (
     CharacterCreate,
     CharacterResponse,
     CharacterUpdate,
-    EraseRecordingsRequest,
     InviteCreate,
     InviteResponse,
     JoinApprovalUpdate,
@@ -149,6 +148,7 @@ class CampaignAnalyticsResponse(BaseModel):
 
 class CampaignSessionSearchResult(BaseModel):
     session_id: uuid.UUID
+    session_number: int | None = None
     session_title: str | None = None
     occurred_at: datetime | None = None
     snippet: str
@@ -2027,6 +2027,7 @@ async def search_session_memory(
         await db.execute(
             sel(
                 Session.id,
+                Session.number,
                 Session.title,
                 occurred_at.label("occurred_at"),
                 func.ts_headline(
@@ -2049,6 +2050,7 @@ async def search_session_memory(
     for row in summary_rows:
         results_by_session[row.id] = CampaignSessionSearchResult(
             session_id=row.id,
+            session_number=row.number,
             session_title=row.title,
             occurred_at=row.occurred_at,
             snippet=row.snippet,
@@ -2059,6 +2061,7 @@ async def search_session_memory(
             await db.execute(
                 sel(
                     Session.id,
+                    Session.number,
                     Session.title,
                     occurred_at.label("occurred_at"),
                     func.ts_headline(
@@ -2083,6 +2086,7 @@ async def search_session_memory(
                 row.id,
                 CampaignSessionSearchResult(
                     session_id=row.id,
+                    session_number=row.number,
                     session_title=row.title,
                     occurred_at=row.occurred_at,
                     snippet=row.snippet,
@@ -2626,7 +2630,6 @@ async def member_recordings_count(
 async def erase_member_recordings_endpoint(
     campaign_id: uuid.UUID,
     member_id: uuid.UUID,
-    body: EraseRecordingsRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -2635,16 +2638,20 @@ async def erase_member_recordings_endpoint(
     Authorised for the GM of *this* campaign or an instance admin. Validates the
     target member exists in the campaign, then enqueues the erasure task and
     returns 202. ``member_id`` is the member's ``user_id`` (CampaignMember PK).
+
+    Takes no body: erasure never regenerates summaries (D94, #797), so there is
+    nothing left to configure. Undeclared here, FastAPI never parses the
+    request body, so an older client still sending
+    ``{"regenerate_summaries": false}`` is simply ignored rather than
+    rejected.
     """
     await _authorise_member_erasure(db, campaign_id, member_id, current_user)
 
-    regenerate = body.regenerate_summaries if body is not None else False
     from app.tasks.reminder_tasks import erase_member_recordings
 
     erase_member_recordings.delay(
         str(campaign_id),
         str(member_id),
-        regenerate,
         actor_id=str(current_user.id),
     )
     return {"detail": "Recording erasure has been queued."}
@@ -2780,9 +2787,7 @@ async def get_campaign_live(
     live_session = (
         CampaignLiveSession(
             id=session.id,
-            # The app has no per-campaign session numbering — see the response
-            # model — so this is always null rather than an invented ordinal.
-            number=None,
+            number=session.number,
             title=session.title,
             status=session.status.value,
             # A session becomes in_progress when its confirmed time passes
@@ -5463,6 +5468,9 @@ async def export_campaign(
         "sessions": [
             {
                 "key": session_key[s.id],
+                # "Session 14" (#760). Kept on import when it is free, so a
+                # restored campaign cites its sessions the way the old one did.
+                "number": s.number,
                 "title": s.title,
                 "description": s.description,
                 "scheduling_mode": s.scheduling_mode.value,

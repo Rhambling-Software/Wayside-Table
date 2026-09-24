@@ -77,7 +77,10 @@ const THEMES = [
 
 function TocItem({ item }) {
   const icon = item.icon ?? CONTENTS_ICONS[item.id];
-  const sub = item.current && item.sub?.length ? item.sub : null;
+  // A current entry with a sub-head but no rows under it yet still says what
+  // it is inside — "Session 14" under Sessions (#760) — so the head is drawn
+  // on its own rather than dropped with the empty list.
+  const sub = item.current && (item.sub?.length || item.subHead) ? (item.sub ?? []) : null;
   return (
     <li>
       <a href={item.href} aria-current={item.current ? "page" : undefined}>

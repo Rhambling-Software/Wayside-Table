@@ -42,7 +42,7 @@ allowed values are module constants so a test can compare them with the
 models'.
 
 Revision ID: c5d6e7f8a9b1
-Revises: e1f2a3b4c5d6
+Revises: f3a4b5c6d7e8
 Create Date: 2026-09-24
 
 """
@@ -51,7 +51,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "c5d6e7f8a9b1"
-down_revision = "e1f2a3b4c5d6"
+down_revision = "f3a4b5c6d7e8"
 branch_labels = None
 depends_on = None
 

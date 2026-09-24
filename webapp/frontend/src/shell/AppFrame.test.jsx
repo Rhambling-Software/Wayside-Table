@@ -71,9 +71,19 @@ vi.mock("../pages/Sessions.jsx", () => page("Sessions page"));
    and it is what the crumb below is drawn from. */
 vi.mock("../pages/SessionForm.jsx", async () => {
   const { useDeclareCampaign } = await vi.importActual("../components/CampaignContext.jsx");
+  const { useParams } = await vi.importActual("react-router");
   return {
     default: function SessionFormStub() {
-      useDeclareCampaign("c1");
+      // The session too, as the real page does once it has loaded it (#760):
+      // that is what the crumb names it by. `s-unnumbered` stands for a
+      // response cached from before sessions had numbers.
+      const { id } = useParams();
+      useDeclareCampaign(
+        "c1",
+        id === "s-unnumbered"
+          ? { id, title: "The Salt Marshal" }
+          : { id, number: 14, title: "The Amberwake Council" },
+      );
       return <div>Session form</div>;
     },
   };
@@ -823,18 +833,48 @@ describe("the pages inside it", () => {
   });
 
   // Editing one is a page of its own (`SE-011`), so it is a step of its own in
-  // the trail. The session is still "Session" until it has a number to show
-  // (#760 / D86, lane 4).
+  // the trail — and the session is named by its number (#760, D86).
   it("gives editing a session its own step in the trail", async () => {
     renderAt("/sessions/s-14/edit");
 
     expect(await screen.findByText("Session form")).toBeInTheDocument();
-    const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
-    expect(within(crumb).getByRole("link", { name: "Session" })).toHaveAttribute(
+    const crumb = await crumbToCampaign();
+    expect(within(crumb).getByRole("link", { name: "Session 14" })).toHaveAttribute(
       "href",
       "/sessions/s-14",
     );
     expect(within(crumb).getByText("Editing it")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("names the session in the Contents, under Sessions (#760, D86)", async () => {
+    renderAt("/sessions/s-14/edit");
+    await crumbToCampaign();
+
+    // Sessions is where a session's pages are, and the rail says which one.
+    const sessions = within(rail()).getByRole("link", { name: /^Sessions/ });
+    expect(sessions).toHaveAttribute("aria-current", "page");
+    expect(rail().querySelector(".toc--sub")).toHaveTextContent("Session 14");
+    // The title is not the short name: it stays on the page, out of the chrome.
+    expect(rail()).not.toHaveTextContent("The Amberwake Council");
+  });
+
+  it("titles the tab by the session's number, the page and the campaign", async () => {
+    renderAt("/sessions/s-14/edit");
+    await crumbToCampaign();
+
+    await waitFor(() =>
+      expect(document.title).toBe("Session 14 · Editing it · The Amberwake Accord · Quest Board"),
+    );
+  });
+
+  it("falls back to the title for a session with no number to show", async () => {
+    renderAt("/sessions/s-unnumbered/edit");
+
+    const crumb = await crumbToCampaign();
+    expect(within(crumb).getByRole("link", { name: "The Salt Marshal" })).toHaveAttribute(
+      "href",
+      "/sessions/s-unnumbered",
+    );
   });
 
   it("keeps every route under the frame working", async () => {

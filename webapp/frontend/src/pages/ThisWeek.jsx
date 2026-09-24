@@ -80,7 +80,7 @@ import { setMyRsvp } from "../api/sessions.js";
 import { fetchShelfColdOpen } from "../api/shelf.js";
 import { usePoll } from "../shell/usePoll.js";
 import { dayKey, gap, tableDay, useMinute, whenText, zoneShift } from "../utils/when.js";
-import { THIS_WEEK } from "../vocabulary.js";
+import { THIS_WEEK, sessionLabel } from "../vocabulary.js";
 import "./ThisWeek.css";
 
 /** How often the recording state is asked for, and only while a session is on. */
@@ -571,7 +571,9 @@ function CalendarPanel({ session }) {
  * when the bot says it is (IS-306).
  */
 function TableCard({ session, live, recording, isGm, routed }) {
-  const what = session.title || "This session";
+  // "Session 14 is being recorded right now." — by number, as the drawing has
+  // it (D86); the title only for a response from before there were numbers.
+  const what = session.number != null ? sessionLabel(session) : session.title || "This session";
   if (live) {
     return (
       <Card className="qb-week__live">
@@ -609,6 +611,15 @@ function TableCard({ session, live, recording, isGm, routed }) {
   );
 }
 
+/**
+ * The last session, as Last time names it: "Session 13 · The Drowned Halls"
+ * (D86) — the number and the title both, or whichever there is.
+ */
+function lastName(last) {
+  if (last.number == null) return last.title || "A session";
+  return last.title ? `${sessionLabel(last)} · ${last.title}` : sessionLabel(last);
+}
+
 function LastTime({ last, label, routed }) {
   return (
     <div>
@@ -616,7 +627,7 @@ function LastTime({ last, label, routed }) {
         <Icon name="recap" /> {label}
       </span>
       <p className="camp__last">
-        <b>{last.title || "A session"}.</b>{" "}
+        <b>{lastName(last)}.</b>{" "}
         {last.recap_line || <span className="faint">No recap yet.</span>}
       </p>
       <Button
@@ -983,7 +994,7 @@ export default function ThisWeek() {
               {data?.last_time ? (
                 <>
                   <p className="camp__last">
-                    <b>{data.last_time.title || "A session"}.</b>{" "}
+                    <b>{lastName(data.last_time)}.</b>{" "}
                     {data.last_time.recap_line || <span className="faint">No recap yet.</span>}
                   </p>
                   <Button
@@ -1046,11 +1057,16 @@ export default function ThisWeek() {
   }
 
   /* ── The ordinary page ──────────────────────────────────────────────────── */
-  /* The drawing's heading is "Session 14 · no title yet". There is no session
-     numbering (#760), so an untitled session is said rather than numbered —
-     and said once: "No title yet", with Name it beside it, is a row in Still
-     needed, and repeating it in the heading would be the same sentence twice. */
-  const title = session.title || "This week’s session";
+  /* The title is the heading (D86). An untitled session is headed by its
+     number, as the drawing's "Session 14 · no title yet" is — but without the
+     "no title yet": that is a row in Still needed, with Name it beside it, and
+     saying it twice would be the same sentence twice. A titled session's
+     number rides in the label above its heading instead: "This week ·
+     Session 14". */
+  const title =
+    session.title || (session.number != null ? sessionLabel(session) : "This week’s session");
+  const label =
+    session.title && session.number != null ? `${THIS_WEEK} · ${sessionLabel(session)}` : THIS_WEEK;
   /* The countdown sits in the meta row beside the chip, as the drawing has it,
      and not under the time: the time is the fact, "in 5 days" is a reading of
      it, and the two one under the other said the same thing twice. */
@@ -1094,7 +1110,7 @@ export default function ThisWeek() {
   return (
     <Doc className="qb qb-week">
       <Banners items={banners} />
-      <span className="label">{THIS_WEEK}</span>
+      <span className="label">{label}</span>
       <h1>{title}</h1>
       <div className="doc__meta">{meta}</div>
 

@@ -31,6 +31,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   text every earlier regenerate replaced become its first versions. `sessions.summary`
   is unchanged for players and the bot, and erasing a member leaves versions as it leaves
   summaries (D94).
+- **[webapp] A session has a number: "Session 14"** (#760, D86). Every session gets one
+  when it is created — per campaign, from 1 — and keeps it: it never changes, and it is
+  never reused, so a cancelled session keeps its number and the campaign's sequence
+  reads 12, 13, 15. The number is what the tight places now show — the breadcrumb and
+  the tab, the Contents under Sessions, the live bar, the bell's rows ("Session 14 is on:
+  Mon 22 Sep"), Home's Needs you and campaign cards, and This week's label — while the
+  title stays the page heading and stays in the Sessions list, where each row now leads
+  with **S14**. The upgrade numbers existing sessions in the order they were made, and
+  says it is a reconstruction rather than a record: sessions an import restored at one
+  instant are ordered by when they were played. An export carries the numbers and an
+  import keeps them; an older export is numbered the way the upgrade would number it.
+  Creating sessions at the same moment cannot give two of them one number, and a
+  recurring series numbers its occurrences as it makes them without using one up on
+  every hourly check. The bot API gains the number too, additively (no contract bump);
+  Discord shows it from lane 10.
 - **[frontend] A title per page, and the scroll position resets between them** (#796,
   WCAG 2.4.2 Page Titled). `document.title` now changes with the address: every
   signed-in page reads "This week · The Amberwake Accord · Quest Board", built from the
@@ -786,6 +801,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Erasing a member's recordings no longer offers to regenerate summaries** (D94,
+  #797). It never could: the guard that protects a GM's edited summary (#397) refused
+  every session an erase touches, so the option ran nothing and only looked live. Recaps
+  and summaries are left exactly as written, and the erase dialog now says so plainly —
+  the recordings and that member's lines in each transcript are removed, best-effort, and
+  the story that was told stays whole.
 - **[frontend] A fresh campaign's two buttons on Home go straight to the step** (B12):
   **Schedule the first session** opens the session form and **Invite players** Settings →
   Invites & joining, rather than both landing on the campaign's front page. Both are the
