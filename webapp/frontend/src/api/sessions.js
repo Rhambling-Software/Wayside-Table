@@ -65,6 +65,17 @@ export const uncompleteSession = (sessionId) =>
 export const uncancelSession = (sessionId) =>
   request(`/api/sessions/${sessionId}/uncancel`, { method: "POST" });
 
+/**
+ * What moving a session to `to` would take with it, before the GM saves (#804,
+ * D99): `{ moves: [{ number, title, from, to }], stopped_at: { number, title,
+ * when, reason } | null }`. Nothing is written. Uncached: the answer depends on
+ * a time the GM is still choosing.
+ */
+export const fetchReschedulePreview = (sessionId, to) =>
+  request(`/api/sessions/${sessionId}/reschedule-preview?to=${encodeURIComponent(to)}`, {
+    cache: false,
+  });
+
 export const reopenForVoting = (sessionId, proposedTimes) =>
   request(`/api/sessions/${sessionId}/reopen-for-voting`, {
     method: "POST",
@@ -117,7 +128,7 @@ export const deleteVote = (sessionId, slotId) =>
 // "gm" (GMs only). `{mine, table}` for a player, plus `{gm, players}` for a GM;
 // each note is `{content, updated_at, updated_by}` or null.
 export const fetchSessionNotes = (sessionId) =>
-  request(`/api/sessions/${sessionId}/notes`);
+  request(`/api/sessions/${sessionId}/notes`, { cache: false });
 
 // expectedUpdatedAt is required, and null means "there was no note": a save
 // over someone else's newer note is a 409 whose body carries theirs as

@@ -122,6 +122,10 @@ export default [
       "src/pages/Plan.jsx",
       "src/pages/ThisWeek.jsx",
       "src/pages/Sessions.jsx",
+      // Lane 4 (#730): the session page as it is rebuilt, and the pieces it
+      // shares with This week.
+      "src/pages/session/**/*.{js,jsx}",
+      "src/components/session/**/*.{js,jsx}",
     ],
     rules: jsxA11y.flatConfigs.recommended.rules,
   },

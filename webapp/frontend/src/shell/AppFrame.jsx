@@ -459,12 +459,17 @@ export default function AppFrame() {
   const gm = campaign?.my_role === "gm";
   const inTable = /^\/sessions\/[^/]+\/table$/.test(pathname);
 
-  // Only Profile has sections to list today, so only Profile is observed;
-  // an empty list means the hook does nothing at all.
-  const sectionIds = useMemo(
-    () => (pathname === "/profile" ? PROFILE_SUB.map((s) => s.id) : []),
-    [pathname],
-  );
+  // Profile's sections, and a session page's (#730) — the ones that page
+  // declared, since they differ by the session's state. Anything else has
+  // none, and an empty list means the hook does nothing at all.
+  const sessionSections = activeSession?.sections;
+  const sectionIds = useMemo(() => {
+    if (pathname === "/profile") return PROFILE_SUB.map((s) => s.id);
+    if (sessionSections?.length && pathname === `/sessions/${activeSession.id}`) {
+      return sessionSections.map((s) => s.id);
+    }
+    return [];
+  }, [pathname, sessionSections, activeSession?.id]);
   const fragment = hash.replace(/^#/, "");
   const inView = useSectionInView(sectionIds, SECTION_ALIASES[fragment] ?? fragment);
   // A settings section is a page, not a place on one (`IS-310`), so which one

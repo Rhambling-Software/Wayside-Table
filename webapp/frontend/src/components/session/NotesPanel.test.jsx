@@ -1,0 +1,193 @@
+/**
+ * A session's notes (SESS-7; D97, D106; #730). The API is mocked with the
+ * shapes the notes contract gives the server (`GET …/notes` → `{ mine, table,
+ * gm?, players? }`; a 409 carries `current`).
+ *
+ * The fiction is the prototype's: Dana Whitlock runs the table; Priya
+ * Raghunathan and Marcus play.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import NotesPanel from "./NotesPanel.jsx";
+import * as sessionsApi from "../../api/sessions.js";
+import { ApiError } from "../../api/client.js";
+
+vi.mock("../../api/sessions.js", () => ({
+  fetchSessionNotes: vi.fn(),
+  saveSessionNote: vi.fn(),
+}));
+
+const MEMBERS = [
+  { user_id: "u-dana", display_name: "Dana Whitlock", pronouns: "she/her", role: "gm" },
+  { user_id: "u-priya", display_name: "Priya Raghunathan", pronouns: "she/her", role: "player" },
+  { user_id: "u-marcus", display_name: "Marcus", pronouns: "he/him", role: "player" },
+];
+
+const note = (content, o = {}) => ({
+  content,
+  updated_at: "2026-09-21T18:00:00Z",
+  updated_by: null,
+  ...o,
+});
+
+const PLAYER_NOTES = {
+  mine: note("Ask Dana about the split-key mark."),
+  table: note("Ledger found under a stone at the tideline.", {
+    updated_by: { id: "u-marcus", name: "Marcus" },
+  }),
+};
+
+const GM_NOTES = {
+  mine: note(""),
+  table: note("Ledger found under a stone at the tideline.", {
+    updated_by: { id: "u-marcus", name: "Marcus" },
+  }),
+  gm: note("They have not worked out that the ninety miles is the point."),
+  players: [
+    { user: { id: "u-priya", name: "Priya Raghunathan" }, content: "Two doses of antidote left.", updated_at: "2026-09-21T18:00:00Z" },
+    { user: { id: "u-marcus", name: "Marcus" }, content: "", updated_at: null },
+  ],
+};
+
+function renderAs(me, { isGm = false } = {}) {
+  return render(
+    <NotesPanel
+      sessionId="s-14"
+      isGm={isGm}
+      me={me}
+      members={MEMBERS}
+      placeholder="Anything to remember before Monday"
+    />,
+  );
+}
+
+const box = () => screen.getByRole("textbox");
+
+beforeEach(() => {
+  sessionsApi.fetchSessionNotes.mockReset();
+  sessionsApi.saveSessionNote.mockReset();
+});
+
+describe("a player", () => {
+  beforeEach(() => sessionsApi.fetchSessionNotes.mockResolvedValue(PLAYER_NOTES));
+
+  it("writes for just them and the GM, or for the table — never for GMs only", async () => {
+    renderAs("u-priya");
+    const picker = await screen.findByRole("radiogroup", { name: "Who can read this note" });
+    const options = within(picker).getAllByRole("radio").map((r) => r.textContent);
+    expect(options).toEqual(["Just you and the GM", "Everyone at the table"]);
+    expect(within(picker).queryByText("GMs only")).not.toBeInTheDocument();
+  });
+
+  it("says in words who reads the note, naming the GM", async () => {
+    renderAs("u-priya");
+    await waitFor(() => expect(box()).toHaveValue("Ask Dana about the split-key mark."));
+    expect(screen.getByText("You and Dana can read this. Nobody else at the table can.")).toBeInTheDocument();
+    expect(box()).toHaveAttribute("placeholder", "Anything to remember before Monday");
+  });
+
+  it("shows the table note with who changed it last and when", async () => {
+    renderAs("u-priya");
+    await screen.findByRole("radiogroup", { name: "Who can read this note" });
+    await userEvent.click(screen.getByRole("radio", { name: "Everyone at the table" }));
+
+    expect(box()).toHaveValue("Ledger found under a stone at the tideline.");
+    expect(screen.getByText("Everyone in the campaign can read this, and change it.")).toBeInTheDocument();
+    expect(screen.getByText(/^Last changed by Marcus on /)).toBeInTheDocument();
+  });
+
+  it("saves the note it is on, against the version it loaded", async () => {
+    sessionsApi.saveSessionNote.mockResolvedValue(
+      note("Ledger, and the wren.", { updated_by: { id: "u-priya", name: "Priya Raghunathan" } }),
+    );
+    renderAs("u-priya");
+    await screen.findByRole("radiogroup", { name: "Who can read this note" });
+    await userEvent.click(screen.getByRole("radio", { name: "Everyone at the table" }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), "Ledger, and the wren.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(sessionsApi.saveSessionNote).toHaveBeenCalledWith(
+        "s-14",
+        "table",
+        "Ledger, and the wren.",
+        "2026-09-21T18:00:00Z",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps what was typed when someone else saved first, and shows theirs only on request", async () => {
+    const theirs = note("Marcus's version of the ledger note.", {
+      updated_at: "2026-09-22T09:00:00Z",
+      updated_by: { id: "u-marcus", name: "Marcus" },
+    });
+    sessionsApi.saveSessionNote.mockRejectedValue(
+      new ApiError("The note changed", 409, { detail: "The note changed", current: theirs }),
+    );
+    renderAs("u-priya");
+    await screen.findByRole("radiogroup", { name: "Who can read this note" });
+    await userEvent.click(screen.getByRole("radio", { name: "Everyone at the table" }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), "My own words.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Marcus saved this note while you were writing");
+    // His, from Marcus's own pronouns.
+    expect(alert).toHaveTextContent(
+      "What you have typed is still here and has not been sent. Read his version first, then decide — loading it will replace what is in the box.",
+    );
+    expect(box()).toHaveValue("My own words.");
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Show me his" }));
+    expect(box()).toHaveValue("Marcus's version of the ledger note.");
+    expect(screen.queryByText(/saved this note while you were writing/)).not.toBeInTheDocument();
+  });
+
+  it("does not offer the players' own notes", async () => {
+    renderAs("u-priya");
+    await screen.findByRole("radiogroup", { name: "Who can read this note" });
+    expect(screen.queryByText("Players’ own notes")).not.toBeInTheDocument();
+  });
+});
+
+describe("a GM", () => {
+  beforeEach(() => sessionsApi.fetchSessionNotes.mockResolvedValue(GM_NOTES));
+
+  it("writes for GMs only or the table, and has no private note", async () => {
+    renderAs("u-dana", { isGm: true });
+    const picker = await screen.findByRole("radiogroup", { name: "Who can read this note" });
+    const options = within(picker).getAllByRole("radio").map((r) => r.textContent);
+    expect(options).toEqual(["GMs only", "Everyone at the table"]);
+    expect(box()).toHaveValue("They have not worked out that the ninety miles is the point.");
+    expect(screen.getByText("Yours, and any other GM of this campaign.")).toBeInTheDocument();
+  });
+
+  it("reads each player's own note under their name (D97, D106)", async () => {
+    renderAs("u-dana", { isGm: true });
+    const fold = (await screen.findByText("Players’ own notes")).closest("details");
+    expect(within(fold).getByText("Priya Raghunathan")).toBeInTheDocument();
+    expect(within(fold).getByText("Two doses of antidote left.")).toBeInTheDocument();
+    // Read-only: there is nothing in the fold to type into.
+    expect(within(fold).queryByRole("textbox")).not.toBeInTheDocument();
+    // A player who has written nothing is not listed as an empty note.
+    expect(within(fold).queryByText("Marcus")).not.toBeInTheDocument();
+  });
+});
+
+it("says the notes would not load, and tries again", async () => {
+  sessionsApi.fetchSessionNotes
+    .mockRejectedValueOnce(new ApiError("Server error", 500))
+    .mockResolvedValue(PLAYER_NOTES);
+  renderAs("u-priya");
+
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("The notes would not load");
+  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(box()).toHaveValue("Ask Dana about the split-key mark."));
+});

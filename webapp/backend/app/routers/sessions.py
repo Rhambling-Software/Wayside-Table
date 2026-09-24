@@ -182,16 +182,15 @@ async def get_session(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
-    # Check if the current user is a GM of the campaign (transcript visibility gating)
-    is_gm = bool(
-        await db.scalar(
-            select(CampaignMember).where(
-                CampaignMember.campaign_id == session.campaign_id,
-                CampaignMember.user_id == current_user.id,
-                CampaignMember.role == MemberRole.gm,
-            )
+    # The reader's role in the campaign: GM-only fields are stripped for anyone
+    # else (transcript visibility gating), and the page draws from it (#730).
+    role = await db.scalar(
+        select(CampaignMember.role).where(
+            CampaignMember.campaign_id == session.campaign_id,
+            CampaignMember.user_id == current_user.id,
         )
     )
+    is_gm = role == MemberRole.gm
     # Dashboard at-risk flag: only meaningful for confirmed sessions; the service
     # returns False when the campaign has no quorum configured.
     at_risk = False
@@ -209,7 +208,7 @@ async def get_session(
     processing_wait = None
     if session.audio_processing_status == AudioProcessingStatus.processing:
         processing_wait = await provider_slots.read_session_wait(str(session.id))
-    return await session_service.build_session_response(
+    response = await session_service.build_session_response(
         session,
         is_gm=is_gm,
         at_risk=at_risk,
@@ -217,6 +216,14 @@ async def get_session(
         processing_wait=processing_wait,
         viewer_id=current_user.id,
     )
+    # Facts about the reader and the campaign rather than the session, so they
+    # are set here, on the page's own read, and nowhere else (#730): the zone
+    # D17's reconciling line is drawn from, and which drawing the reader gets.
+    response.campaign_timezone = await db.scalar(
+        select(Campaign.timezone).where(Campaign.id == session.campaign_id)
+    )
+    response.my_role = role.value if role is not None else None
+    return response
 
 
 @router.patch("/sessions/{session_id}", response_model=SessionResponse)

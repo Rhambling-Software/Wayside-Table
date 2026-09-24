@@ -1,0 +1,77 @@
+/*
+ * What a session's pieces draw, wherever they are drawn — This week (CAMP-1)
+ * and the session page (SESS-1…). Moved here from `ThisWeek.css` when the
+ * second page wanted them (#730), as that file said it would be.
+ */
+
+/* ── The three answers ────────────────────────────────────────────────────── */
+/* Three equal choices, each already past the 44 px target through `.btn`. */
+.rsvp {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.rsvp .btn {
+  flex: 1 1 6rem;
+}
+.rsvp .btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ── Notes (SESS-7) ───────────────────────────────────────────────────────── */
+.notes__who {
+  margin: var(--sp-2) 0 0;
+}
+.notes__box {
+  margin: var(--sp-2) 0 0;
+}
+.notes__box textarea {
+  min-height: 9rem;
+  font: var(--step-0) / 1.6 var(--sans);
+}
+.notes__said {
+  margin-top: var(--sp-4);
+}
+.notes__players {
+  margin-top: var(--sp-5);
+}
+.notes__list {
+  list-style: none;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-4);
+}
+.notes__text {
+  margin: var(--sp-1) 0 0;
+  white-space: pre-wrap;
+  max-width: 70ch;
+}
+
+/* ── The roster ───────────────────────────────────────────────────────────── */
+/* The row's bold name is the character's (or the person's, for whoever runs
+   the table), in the reading face — the pronouns beside it are the kit's
+   `.mem__pron` and are never bold, because they belong to whichever noun is
+   on the line and not to the row. */
+.roster__char {
+  font: 600 var(--step-0) / 1.2 var(--serif);
+}
+
+/* The status dot (kit.css "Controls"). `LiveBar.css` ported the base and the
+   live variant; the three answers are the rest of the same block. Each is
+   beside its word — the colour is never what says it (IS-295). */
+.dot--yes {
+  background: var(--good);
+}
+.dot--no {
+  background: var(--live);
+}
+.dot--maybe {
+  background: var(--warn);
+}
+.dot--none {
+  background: var(--rule-strong);
+}

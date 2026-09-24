@@ -1,0 +1,361 @@
+/*
+ * The session page's own placement (SESS-1, #730). Ported from the lane 3
+ * drawing's rules in `shared/shell.css` ("SESS-1 · the voting grid" and "Lane
+ * 3's backfill"), with the library's tokens; everything else it draws is the
+ * library's.
+ */
+
+/* The paper reaches the foot of the Book, as on This week. */
+.qb-sess {
+  flex: 1;
+}
+
+/* ── The head ─────────────────────────────────────────────────────────────── */
+.sess__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+.sess__head h1 {
+  margin-bottom: 0;
+}
+.sess__desc {
+  margin: var(--sp-2) 0;
+  max-width: 62ch;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+.qb-sess .doc__lead {
+  margin-top: var(--sp-2);
+}
+/* The failed action names itself above everything, the eyebrow included. */
+.sess__failed {
+  margin-bottom: var(--sp-4);
+}
+
+/* ── The rows of actions, and Manage ──────────────────────────────────────── */
+.sess__acts {
+  margin-top: var(--sp-4);
+  align-items: center;
+}
+.sess__manageat {
+  margin-left: auto;
+}
+.qb-sess .menu__danger {
+  color: var(--warn);
+}
+.sess__empty {
+  max-width: 60ch;
+  margin: 0;
+}
+.sess__said {
+  margin-top: var(--sp-3);
+}
+
+/* ── When (pencilled in) ──────────────────────────────────────────────────── */
+.sess__when {
+  margin: 0;
+  font: 600 var(--step-3) / 1.15 var(--serif);
+  text-wrap: balance;
+}
+.sess__when .faint {
+  font-weight: 400;
+}
+.sess__sofar {
+  margin: var(--sp-5) 0 var(--sp-2);
+  align-items: baseline;
+}
+.sess__sofar .faint {
+  font-size: var(--step--1);
+}
+.qb-sess .rsvp {
+  max-width: 26rem;
+}
+/* Three across, always: on a phone `.rsvp`'s 6rem basis wraps the third
+   answer onto a line of its own, and No then reads as the odd one out. */
+.qb-sess .rsvp .btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ── The vote: a grid, or on a narrow page a list (D29) ───────────────────── */
+/* The section is the container, so the switch follows the width the vote
+   actually has — a desktop with the Contents open, a phone, a tablet — rather
+   than a guess about the device. */
+.qb-vote {
+  container: qbvote / inline-size;
+}
+.qb-vote__list {
+  display: none;
+}
+@container qbvote (max-width: 36rem) {
+  .qb-vote__grid {
+    display: none;
+  }
+  .qb-vote__list {
+    display: block;
+  }
+}
+.qb-vote__failed {
+  margin-top: var(--sp-3);
+}
+
+/* A real table, because it is one. */
+.vg-wrap {
+  overflow-x: auto;
+}
+.vg {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-width: 34rem;
+}
+.vg th,
+.vg td {
+  border-bottom: 1px solid var(--rule);
+  padding: var(--sp-2) var(--sp-3);
+}
+.vg__corner {
+  width: 12rem;
+  border-bottom-color: var(--rule-strong);
+}
+.vg__slot {
+  vertical-align: top;
+  text-align: left;
+  border-bottom: 2px solid var(--rule-strong);
+  min-width: 6.5rem;
+  font-weight: 400;
+}
+/* The time ahead is marked three ways — a tick, a tint and a heavier rule —
+   because on a five-column grid it must survive being skimmed, and colour
+   alone is IS-295's failure. */
+.vg__slot--best {
+  background: var(--accent-soft);
+  border-bottom-color: var(--accent);
+}
+.vg__star {
+  color: var(--accent);
+  display: inline-flex;
+  vertical-align: -0.1em;
+}
+.vg__d {
+  display: block;
+  font: 600 var(--step-0) / 1.25 var(--sans);
+}
+.vg__t {
+  display: block;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.vg__away {
+  display: block;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+  font-style: italic;
+}
+.vg__score {
+  display: block;
+  margin-top: 0.2rem;
+  font: 600 var(--step--1) / 1 var(--mono);
+  color: var(--ink-faint);
+}
+.vg__score abbr {
+  text-decoration: none;
+  border-bottom: 1px dotted var(--rule-strong);
+  cursor: help;
+}
+.vg__clash {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: var(--step--1);
+  color: var(--warn);
+}
+.vg__rm {
+  display: block;
+  margin-top: 0.3rem;
+}
+.vg__who {
+  text-align: left;
+  font-weight: 500;
+  white-space: nowrap;
+}
+/* The disc sits beside the name, as the drawing's does: a disc is a grid box
+   of its own, and in a table cell that would put it on a line by itself. */
+.vg__who .who__disc {
+  display: inline-grid;
+  margin-right: var(--sp-2);
+  vertical-align: middle;
+}
+.vg__cell {
+  text-align: center;
+}
+.vg__cell--mine {
+  background: var(--paper-sunk);
+  white-space: nowrap;
+}
+.vg__cell--failed {
+  box-shadow: inset 0 -2px 0 var(--warn);
+}
+.vg__said {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.vg__btn {
+  width: 100%;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+  font: 500 var(--step--1) / 1 var(--sans);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-2);
+  color: inherit;
+}
+.vg__btn:hover {
+  border-color: var(--accent);
+}
+.vg__btn:focus-visible {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 2px;
+}
+.vg__fail {
+  display: inline-flex;
+  margin-left: var(--sp-1);
+  color: var(--warn);
+  vertical-align: middle;
+}
+.vg-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  align-items: center;
+  margin: var(--sp-3) 0 0;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.vg-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* The phone's list: one time a row, your answer inline, everyone else's a
+   tally. */
+.vl {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.vl__row {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+}
+.vl__row--best {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.vl__when {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.vl__when b {
+  font: 600 var(--step-0) / 1.25 var(--sans);
+}
+.vl__when > span:not(.chip) {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.vl__away {
+  font-style: italic;
+}
+.vl__tally {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+}
+.vl__dots {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.vl__clash {
+  color: var(--warn);
+  margin-left: var(--sp-2);
+}
+.vl__fail {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+  margin: 0;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.vl__fail .qi {
+  color: var(--warn);
+}
+.vl__mine {
+  margin-top: var(--sp-1);
+}
+
+/* ── Adding a time, moving one ────────────────────────────────────────────── */
+.addtime {
+  display: grid;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+  padding: var(--sp-4);
+  max-width: 34rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  background: var(--paper-sunk);
+}
+.addtime .form__row,
+.addtime .form__acts {
+  margin: 0;
+}
+.addtime__cap {
+  margin: 0;
+}
+.form__zone {
+  font-weight: 400;
+}
+.ripple p {
+  margin: 0;
+}
+.ripple p + p {
+  margin-top: var(--sp-1);
+}
+
+/* ── Putting it to a vote ─────────────────────────────────────────────────── */
+.startvote__times {
+  display: grid;
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+}
+.startvote__row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.startvote__row .form__row {
+  margin: 0;
+}

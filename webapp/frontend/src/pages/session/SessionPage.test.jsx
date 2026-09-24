@@ -1,0 +1,390 @@
+/**
+ * The session page (#730): which drawing a session gets, the page's own
+ * states, its head, and the GM's actions through Manage.
+ *
+ * The fiction is the prototype's (`testData.js`): Dana Whitlock runs The
+ * Amberwake Accord; Priya Raghunathan plays Ossian Vale. The reader's zone is
+ * pinned to Chicago, which is also the table's.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import SessionPage, { viewOf } from "./SessionPage.jsx";
+import * as sessionsApi from "../../api/sessions.js";
+import * as campaignsApi from "../../api/campaigns.js";
+import * as availabilityApi from "../../api/availability.js";
+import { ApiError } from "../../api/client.js";
+import { MEMBERS, MON, NOTES, TUE, VOTES, pencilledSession, voteSession } from "./testData.js";
+
+process.env.TZ = "America/Chicago";
+
+let mockUser = { id: "u-priya", display_name: "Priya Raghunathan" };
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
+
+vi.mock("../../api/sessions.js", () => ({
+  fetchSession: vi.fn(),
+  fetchVotes: vi.fn(),
+  submitVote: vi.fn(),
+  deleteVote: vi.fn(),
+  addTimeslot: vi.fn(),
+  removeTimeslot: vi.fn(),
+  confirmSession: vi.fn(),
+  cancelSession: vi.fn(),
+  reopenForVoting: vi.fn(),
+  updateSession: vi.fn(),
+  fetchRsvps: vi.fn(),
+  setMyRsvp: vi.fn(),
+  fetchSessionNotes: vi.fn(),
+  saveSessionNote: vi.fn(),
+  fetchReschedulePreview: vi.fn(),
+}));
+vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
+vi.mock("../../api/availability.js", () => ({ fetchCampaignAvailability: vi.fn() }));
+/* The old page, for every state not rebuilt yet. It loads itself; here it only
+   has to say that it is the one on screen. */
+vi.mock("../SessionDetail.jsx", () => ({ default: () => <div>The old session page</div> }));
+
+beforeAll(async () => {
+  // Warm the lazily-loaded legacy page, so a test waits for data, not a chunk.
+  await import("../SessionDetail.jsx");
+});
+
+function renderPage(path = "/sessions/s-14") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/sessions/:id" element={<SessionPage />} />
+        <Route path="/dashboard" element={<div>Your campaigns page</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const asGm = () => {
+  mockUser = { id: "u-dana", display_name: "Dana Whitlock" };
+};
+
+beforeEach(() => {
+  mockUser = { id: "u-priya", display_name: "Priya Raghunathan" };
+  vi.clearAllMocks();
+  sessionsApi.fetchSession.mockResolvedValue(voteSession());
+  sessionsApi.fetchVotes.mockResolvedValue(VOTES);
+  sessionsApi.fetchRsvps.mockResolvedValue([]);
+  sessionsApi.fetchSessionNotes.mockResolvedValue(NOTES);
+  campaignsApi.fetchMembers.mockResolvedValue(MEMBERS);
+  availabilityApi.fetchCampaignAvailability.mockResolvedValue({ members: [] });
+});
+
+/* ── Which drawing ────────────────────────────────────────────────────────── */
+
+describe("the dispatcher", () => {
+  it("draws a vote for a proposed session in vote mode", async () => {
+    renderPage();
+    expect(await screen.findByRole("heading", { level: 1, name: "Session 14" })).toBeInTheDocument();
+    expect(screen.getByText("Finding a time")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Times to vote on" })).toBeInTheDocument();
+  });
+
+  it("draws pencilled in for a proposed session in tentative mode", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(pencilledSession());
+    renderPage();
+    expect(await screen.findByText("Pencilled in")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "When" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Could you make it?" })).toBeInTheDocument();
+  });
+
+  it.each(["confirmed", "in_progress", "completed", "cancelled"])(
+    "hands a %s session to the old page, unchanged",
+    async (status) => {
+      sessionsApi.fetchSession.mockResolvedValue(
+        voteSession({ status, scheduling_mode: "direct", confirmed_time: MON }),
+      );
+      renderPage();
+      expect(await screen.findByText("The old session page")).toBeInTheDocument();
+      expect(screen.queryByText("Finding a time")).not.toBeInTheDocument();
+      // The old page asks for its own members; this one does not ask for it.
+      expect(campaignsApi.fetchMembers).not.toHaveBeenCalled();
+    },
+  );
+
+  it("names the drawings by status and mode", () => {
+    expect(viewOf({ status: "proposed", scheduling_mode: "vote" })).toBe("vote");
+    expect(viewOf({ status: "proposed", scheduling_mode: "tentative" })).toBe("pencilled");
+    expect(viewOf({ status: "proposed", scheduling_mode: "direct" })).toBe("legacy");
+    expect(viewOf({ status: "confirmed", scheduling_mode: "vote" })).toBe("legacy");
+  });
+});
+
+/* ── The page's own states ────────────────────────────────────────────────── */
+
+describe("the page's states", () => {
+  it("says it is loading the session", async () => {
+    sessionsApi.fetchSession.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(screen.getByText("Session")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading the session…");
+  });
+
+  it.each([404, 403])("says a %s session is not here, with two ways on", async (code) => {
+    sessionsApi.fetchSession.mockRejectedValue(new ApiError("Nope", code));
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "This session is not here" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("It may have been deleted, or the link is from another campaign."),
+    ).toBeInTheDocument();
+    // Arrived from outside (an email, a bookmark): there is no list to go
+    // back to that the server would name, so it goes to the reader's
+    // campaigns.
+    expect(screen.getByRole("link", { name: "Back to Sessions" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Your campaigns" }));
+    expect(await screen.findByText("Your campaigns page")).toBeInTheDocument();
+  });
+
+  it("says when it could not load for its own reasons, and tries again", async () => {
+    sessionsApi.fetchSession
+      .mockRejectedValueOnce(new ApiError("Server error", 500))
+      .mockResolvedValue(voteSession());
+    renderPage();
+    await screen.findByText("Something went wrong on our side");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Finding a time")).toBeInTheDocument();
+  });
+});
+
+/* ── The head ─────────────────────────────────────────────────────────────── */
+
+describe("the head", () => {
+  it("labels the session by number, heads it by its title, and says what it is about", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ title: "The Coast Road" }));
+    renderPage();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "The Coast Road" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Session 14")).toBeInTheDocument();
+    expect(
+      screen.getByText("Kettlebridge, and whoever keeps the assay office’s books. Bring the ledger."),
+    ).toBeInTheDocument();
+  });
+
+  it("leads a vote with who has answered", async () => {
+    renderPage();
+    expect(
+      await screen.findByText("No time yet. Five people need to answer, and four have."),
+    ).toBeInTheDocument();
+  });
+
+  it("gives a player no Manage", async () => {
+    renderPage();
+    await screen.findByText("Finding a time");
+    expect(screen.queryByRole("button", { name: /Manage/ })).not.toBeInTheDocument();
+  });
+});
+
+/* ── Manage (D52) ─────────────────────────────────────────────────────────── */
+
+async function openManage() {
+  await userEvent.click(await screen.findByRole("button", { name: /Manage/ }));
+  return screen.getByRole("menu", { name: "Manage" });
+}
+
+describe("Manage, for the GM", () => {
+  beforeEach(() => {
+    asGm();
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ my_role: "gm" }));
+  });
+
+  it("holds a vote's rarer actions, the destructive ones last and apart", async () => {
+    renderPage();
+    const menu = await openManage();
+    const items = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+    expect(items).toEqual([
+      "Edit the title and description",
+      "Start the vote again",
+      "Cancel the session",
+    ]);
+    const groups = menu.querySelectorAll(".menu__list");
+    expect(groups).toHaveLength(2);
+    expect(groups[1]).toHaveTextContent("Start the vote againCancel the session");
+  });
+
+  it("holds pencilled in's, with letting the table vote among the everyday ones", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(pencilledSession({ my_role: "gm" }));
+    renderPage();
+    const menu = await openManage();
+    const groups = menu.querySelectorAll(".menu__list");
+    expect(groups[0]).toHaveTextContent("Edit the title and descriptionLet the table vote instead");
+    expect(groups[1]).toHaveTextContent("Cancel the session");
+  });
+
+  it("edits the title and description against the version it loaded", async () => {
+    sessionsApi.updateSession.mockResolvedValue({});
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
+    await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(sessionsApi.updateSession).toHaveBeenCalledWith("s-14", {
+        title: "The Coast Road",
+        description: "Kettlebridge, and whoever keeps the assay office’s books. Bring the ledger.",
+        expected_updated_at: "2026-09-12T00:00:00Z",
+      }),
+    );
+  });
+
+  it("keeps what was typed when someone else saved first", async () => {
+    sessionsApi.updateSession.mockRejectedValue(new ApiError("Changed", 409));
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit the title and description" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit the title and description" });
+    await userEvent.type(within(dialog).getByLabelText("Title"), "The Coast Road");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    expect(
+      await within(dialog).findByText("Someone else changed this session while you were editing"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Title")).toHaveValue("The Coast Road");
+  });
+
+  it("cancels, saying why, and then shows the cancelled session", async () => {
+    sessionsApi.cancelSession.mockResolvedValue({});
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Cancel the session" }));
+    // A vote has no day yet, so it is asked by number.
+    const dialog = screen.getByRole("dialog", { name: "Cancel Session 14?" });
+    expect(dialog).toHaveTextContent("The notes and the times stay");
+    const why = within(dialog).getByLabelText("Why, for the people you are telling");
+    expect(why).toHaveAttribute("placeholder", "Three of us are out and I have no voice");
+    await userEvent.type(why, "Three of us are out");
+
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ status: "cancelled", my_role: "gm" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel the session" }));
+
+    await waitFor(() =>
+      expect(sessionsApi.cancelSession).toHaveBeenCalledWith("s-14", "Three of us are out"),
+    );
+    // Cancelled is drawn by the old page until 5b.
+    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+  });
+
+  it("asks a pencilled-in session's cancel by the reader's weekday", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(pencilledSession({ my_role: "gm" }));
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Cancel the session" }));
+    expect(screen.getByRole("dialog", { name: "Cancel Monday’s session?" })).toBeInTheDocument();
+  });
+
+  it("starts the vote again, saying what it costs, with the times offered back", async () => {
+    sessionsApi.reopenForVoting.mockResolvedValue({});
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Start the vote again" }));
+    const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
+    expect(dialog).toHaveTextContent("The four answers you already have are deleted");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
+
+    await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalled());
+    const [, times] = sessionsApi.reopenForVoting.mock.calls[0];
+    expect(times.map((t) => Date.parse(t))).toEqual(
+      voteSession().time_slots.map((s) => Date.parse(s.proposed_time)),
+    );
+  });
+
+  it("shows the server's sentence when the vote could not start", async () => {
+    sessionsApi.reopenForVoting.mockRejectedValue(
+      new ApiError("A vote offers two to five times.", 422),
+    );
+    renderPage();
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Start the vote again" }));
+    const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
+    expect(await within(dialog).findByText("A vote offers two to five times.")).toBeInTheDocument();
+  });
+
+  it("lets the table vote instead of a pencilled-in time, saying the answers are cleared (D100)", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(pencilledSession({ my_role: "gm" }));
+    sessionsApi.fetchRsvps.mockResolvedValue([
+      { user_id: "u-priya", display_name: "Priya Raghunathan", status: "yes" },
+      { user_id: "u-marcus", display_name: "Marcus", status: "maybe" },
+      { user_id: "u-tomas", display_name: "Tomás", status: "no" },
+    ]);
+    sessionsApi.reopenForVoting.mockResolvedValue({});
+    renderPage();
+    await screen.findByText("3 of 5 have said");
+    const menu = await openManage();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Let the table vote instead" }));
+    const dialog = screen.getByRole("dialog", { name: "Let the table vote instead?" });
+    expect(dialog).toHaveTextContent("The three answers so far are cleared: the vote replaces them.");
+    // One time is not a vote.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
+    expect(within(dialog).getByText("Offer at least two times.")).toBeInTheDocument();
+    expect(sessionsApi.reopenForVoting).not.toHaveBeenCalled();
+  });
+});
+
+/* ── A GM action that failed (SE-153) ─────────────────────────────────────── */
+
+describe("a GM action that failed", () => {
+  beforeEach(() => {
+    asGm();
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ my_role: "gm" }));
+  });
+
+  it("says what did not happen and that nothing changed, over a page still all there", async () => {
+    sessionsApi.confirmSession.mockRejectedValueOnce(new ApiError("Server error", 500));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Confirm Monday" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Session 14 was not confirmed");
+    expect(alert).toHaveTextContent(
+      "Something went wrong on our side. The vote is still open and nothing changed — try again.",
+    );
+    expect(screen.getByRole("table")).toBeInTheDocument();
+
+    sessionsApi.confirmSession.mockResolvedValue({});
+    await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sessionsApi.confirmSession).toHaveBeenCalledTimes(2));
+    expect(sessionsApi.confirmSession).toHaveBeenLastCalledWith("s-14", "t-mon");
+  });
+
+  it("confirms the time ahead, named by its weekday, and then shows the confirmed session", async () => {
+    sessionsApi.confirmSession.mockResolvedValue({});
+    renderPage();
+    const confirm = await screen.findByRole("button", { name: "Confirm Monday" });
+    sessionsApi.fetchSession.mockResolvedValue(
+      voteSession({ status: "confirmed", confirmed_time: MON, my_role: "gm" }),
+    );
+    await userEvent.click(confirm);
+    expect(sessionsApi.confirmSession).toHaveBeenCalledWith("s-14", "t-mon");
+    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+  });
+
+  it("names the date as well when two times share the weekday", async () => {
+    const nextMon = "2026-09-29T01:00:00Z";
+    sessionsApi.fetchSession.mockResolvedValue(
+      voteSession({
+        my_role: "gm",
+        time_slots: [
+          { id: "t-mon", proposed_time: MON },
+          { id: "t-mon2", proposed_time: nextMon },
+          { id: "t-tue", proposed_time: TUE },
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByRole("button", { name: /^Confirm Mon, Sep 21/ })).toBeInTheDocument();
+  });
+});

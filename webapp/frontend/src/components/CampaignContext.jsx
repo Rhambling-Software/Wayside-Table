@@ -48,7 +48,16 @@ export function CampaignProvider({ children }) {
  *
  * A session page passes the session as well (#760, D86), so the frame can name
  * it — "Session 14" in the crumb and the Contents — without a request of its
- * own. Only its `id`, `number` and `title` are kept.
+ * own. Only its `id`, `number` and `title` are kept, and `sections` when the
+ * page has them.
+ *
+ * `sections` is the session page's place in the frame (#730, lane 4): the
+ * headings it draws, `[{ id, label }]`, in its own order — "Times to vote on ·
+ * Who is in · Notes" for a vote. They differ by the session's state, which is
+ * why the page says them rather than the shell knowing them: the shell would
+ * have to load the session to find out which list it is. The Contents hangs
+ * them under Sessions and follows the scroll through them, as it does
+ * Profile's.
  */
 export function useDeclareCampaign(campaignId, session = null) {
   const ctx = useContext(CampaignContext);
@@ -57,24 +66,34 @@ export function useDeclareCampaign(campaignId, session = null) {
   const sessionId = session?.id ?? null;
   const number = session?.number ?? null;
   const title = session?.title ?? null;
+  // Compared as a string, so a page that builds the list inline on every
+  // render does not re-declare the same place each time.
+  const sectionsKey = session?.sections?.length
+    ? JSON.stringify(session.sections.map((s) => [s.id, s.label]))
+    : "";
 
   useEffect(() => {
     if (!campaignId || !setDeclared) return;
-    const named = sessionId ? { id: sessionId, number, title } : null;
+    const sections = sectionsKey
+      ? JSON.parse(sectionsKey).map(([id, label]) => ({ id, label }))
+      : null;
+    const named = sessionId ? { id: sessionId, number, title, sections } : null;
     setDeclared((prev) =>
       prev?.pathname === pathname &&
       prev?.campaignId === campaignId &&
       prev?.session?.id === named?.id &&
       prev?.session?.number === named?.number &&
-      prev?.session?.title === named?.title
+      prev?.session?.title === named?.title &&
+      (prev?.sectionsKey ?? "") === sectionsKey
         ? prev // same claim as last time — don't churn context consumers
-        : { pathname, campaignId, session: named },
+        : { pathname, campaignId, session: named, sectionsKey },
     );
-  }, [campaignId, pathname, setDeclared, sessionId, number, title]);
+  }, [campaignId, pathname, setDeclared, sessionId, number, title, sectionsKey]);
 }
 
 /**
- * The session the page on screen declared, or null — `{ id, number, title }`.
+ * The session the page on screen declared, or null — `{ id, number, title,
+ * sections }`.
  * Held to the same rule as the campaign: a declaration made on another path
  * stops counting the moment the address changes.
  */

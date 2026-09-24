@@ -12,6 +12,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The session page, still finding its time** (lane 4, #730, SESS-1). A
+  session being voted on or pencilled in now opens on the redesigned page; every other
+  status still opens the old one, unchanged, until the pages after this replace it. **A
+  vote** is a grid on a desktop — times across, people down, your own row the only one
+  you can change, every answer a word as well as a colour, every time tied for the lead
+  starred, and who usually can't make a time written out — and a list on a phone (D29),
+  one time a row with your answer beside it. Every time is in your own zone with its
+  abbreviation, and says which day the table calls it only when that is another day
+  (D17). The GM adds a time, removes one (saying how many answers go with it) and
+  confirms the one ahead; starting the vote again and cancelling are in **Manage**,
+  apart (D52). **Pencilled in** (D50) shows the one time and asks players softly
+  whether they could make it; the GM is not asked, and gets Confirm it, Move it (with
+  what else in the series would move, #804) and "Let the table vote instead" (D100).
+  Both states carry the new **notes** panel — just you and the GM, GMs only, or the
+  table (D97) — and the page tells the shell where it is: "The Amberwake Accord ›
+  Sessions › Session 14" in the crumb, and its headings under Sessions in the Contents.
+  `GET /api/sessions/{id}` adds `campaign_timezone` and `my_role`.
 - **[webapp] What scheduling needs for the session page** (lane 4, #730). **Why it was
   cancelled** (D101): `POST /api/sessions/{id}/cancel` takes an optional `reason` (at
   most 500 characters) and records it with when and by whom; it goes into the

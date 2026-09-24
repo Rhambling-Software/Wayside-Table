@@ -81,7 +81,7 @@ vi.mock("../api/notifications.js", () => ({
 
 const page = (name) => ({ default: () => <div>{name}</div> });
 vi.mock("./CampaignDetail.jsx", () => page("Campaign page"));
-vi.mock("./SessionDetail.jsx", () => page("Session page"));
+vi.mock("./session/SessionPage.jsx", () => page("Session page"));
 
 const EMPTY = { campaigns: [], archived: [], bin: [] };
 
