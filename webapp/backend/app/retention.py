@@ -90,16 +90,57 @@ def subtract_months(dt: datetime, months: int) -> datetime:
     return dt.replace(year=year, month=month, day=day)
 
 
+def first_processed_at(session: Session) -> datetime | None:
+    """When this session's content was made: its first successful processing.
+
+    The clock both retention windows count from (#791, the owner's R1).
+    ``audio_processed_at`` is write-once — stamped by ``process_audio``'s
+    success path the first time only — so neither a member erase nor a
+    reprocess moves it. Anchoring on ``transcript_updated_at``, which both of
+    those rewrite, meant erasing one member from a session restarted the clock
+    on everybody else's audio and words in it: a privacy control that caused
+    more to be kept.
+
+    Falls back to ``transcript_updated_at`` only for a row that has a
+    transcript but was never stamped — one imported from an export written
+    before the column existed. That is the best date such a row carries, and
+    the alternative, no anchor, would keep its transcript for ever. The
+    migration backfilled every existing row, so nothing else reaches the
+    fallback. ``None`` means never successfully processed.
+    """
+    if session.audio_processed_at is not None:
+        return session.audio_processed_at
+    return session.transcript_updated_at
+
+
+def in_flight(session: Session) -> bool:
+    """Is this session's audio being processed right now? Never caught (#791).
+
+    A reprocess runs in ``processing`` while still carrying its earlier run's
+    dates, so without this the sweep could bin the audio out from under the
+    run that is reading it, and clear the transcript it is about to replace.
+    Whatever its dates, a session in flight waits for the run to land: its
+    windows are measured again the next night. A run that dies is moved to
+    ``failed`` by the stale-processing sweep, and is then caught as any failed
+    run is — so this cannot hold audio for ever.
+    """
+    return session.audio_processing_status == AudioProcessingStatus.processing
+
+
 def audio_retention_anchor(session: Session) -> datetime | None:
     """When an audio retention window starts counting for this session.
 
-    Processing-complete for a processed session; the last update for a run
-    whose processing failed (which never set ``transcript_updated_at``).
-    ``None`` for anything else — still uploading, say — which no window
+    The first successful processing for a processed session
+    (:func:`first_processed_at`); the last update for a run whose processing
+    has only ever failed, which has no such stamp. That second anchor is
+    unchanged by #791: ``updated_at`` moves on any write to the row, but a
+    failed run is kept so it can be reprocessed, and it always counted from
+    there. ``None`` for anything else — still uploading, say — which no window
     catches.
     """
-    if session.transcript_updated_at is not None:
-        return session.transcript_updated_at
+    processed_at = first_processed_at(session)
+    if processed_at is not None:
+        return processed_at
     if (
         session.audio_processing_status == AudioProcessingStatus.failed
         and session.updated_at is not None
@@ -111,21 +152,27 @@ def audio_retention_anchor(session: Session) -> datetime | None:
 def transcribed_successfully(session: Session) -> bool:
     """Is this the state ``process_audio``'s success path leaves a session in?
 
-    That path writes the transcript, stamps ``transcript_updated_at`` and sets
-    the status to ``ready`` — and it is exactly there, and only there, that
+    That path writes the transcript, stamps ``audio_processed_at`` (the first
+    time) and ``transcript_updated_at``, and sets the status to ``ready`` — and
+    it is exactly there, and only there, that
     ``apply_post_processing_audio_retention`` bins the audio under
     ``trash_after_processing``. So this is "the audio the post-processing step
     would have binned, had the mode been set at the time".
 
     Both halves are needed. ``ready`` alone is also what an administrator's
     restore from the bin leaves, and that bin can hold a *failed* run's audio
-    (pass 2 of the sweep bins those after the window) — which has no
-    ``transcript_updated_at`` and must stay out of this. A failed or
-    unfinished run (``failed``, ``processing``) is never ``ready``.
+    (pass 2 of the sweep bins those after the window) — which was never
+    processed successfully and must stay out of this. A failed or unfinished
+    run (``failed``, ``processing``) is never ``ready``.
+
+    Keyed on :func:`first_processed_at` since #791. That is not a change of
+    meaning: the stamp is only ever set alongside ``transcript_updated_at``
+    (by the success path, or copied from it by the migration), and neither is
+    ever cleared, so one is present exactly when the other is.
     """
     return (
         session.audio_processing_status == AudioProcessingStatus.ready
-        and session.transcript_updated_at is not None
+        and first_processed_at(session) is not None
     )
 
 
@@ -146,6 +193,9 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     path's own state. Anything else — a failed run kept so it can be
     reprocessed, above all — keeps exactly what it had before: swept after
     ``audio_days``, like a ``retain_days`` window.
+
+    A session whose audio is being processed is never caught (#791), whatever
+    its dates: see :func:`in_flight`.
     """
     from app.services.settings_service import (
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
@@ -153,6 +203,8 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     )
 
     if not session.audio_file_path:
+        return False
+    if in_flight(session):
         return False
     if session.audio_processing_status == AudioProcessingStatus.trashed:
         return False
@@ -172,17 +224,23 @@ def transcript_window_catches(session: Session, policy: dict, now: datetime) -> 
     """Would this policy clear this session's transcript at *now*?
 
     Only a session that still has transcript text: the sweep selects on the
-    column, and clears the structured rows alongside it.
+    column, and clears the structured rows alongside it. The window counts
+    from :func:`first_processed_at` — the same anchor as the audio's, so an
+    erase or a reprocess restarts neither (#791) — and a session in flight is
+    never caught, since a reprocess is about to rewrite this transcript.
     """
     from app.services.settings_service import TRANSCRIPT_RETENTION_RETAIN_MONTHS
 
-    if session.transcript is None or session.transcript_updated_at is None:
+    if session.transcript is None:
+        return False
+    if in_flight(session):
+        return False
+    anchor = first_processed_at(session)
+    if anchor is None:
         return False
     if policy["transcript_mode"] != TRANSCRIPT_RETENTION_RETAIN_MONTHS:
         return False
-    return session.transcript_updated_at < subtract_months(
-        now, policy["transcript_months"]
-    )
+    return anchor < subtract_months(now, policy["transcript_months"])
 
 
 @dataclass
@@ -217,11 +275,11 @@ async def select_retention_catch(
     ``policy_for`` is awaited with a session's ``campaign_id`` and returns the
     policy dict for it. Selecting never changes anything.
     """
+    # Coarse prefilters only; the functions above decide. The transcript side
+    # no longer filters on a date column, because its anchor is
+    # :func:`first_processed_at`, which reads two.
     audio_query = select(Session).where(Session.audio_file_path.isnot(None))
-    transcript_query = select(Session).where(
-        Session.transcript.isnot(None),
-        Session.transcript_updated_at.isnot(None),
-    )
+    transcript_query = select(Session).where(Session.transcript.isnot(None))
     if campaign_id is not None:
         audio_query = audio_query.where(Session.campaign_id == campaign_id)
         transcript_query = transcript_query.where(Session.campaign_id == campaign_id)
