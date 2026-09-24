@@ -5491,6 +5491,18 @@ def send_session_cancelled(
 
 # ── Scheduled database backup ──────────────────────────────────────────────────
 
+#: What retention may prune: a glob to find candidates and the exact name this
+#: task gives the files it writes (``%Y%m%dT%H%M%SZ``). Anything else in the
+#: directory — ``make backup-now``'s ``questboard_manual_*.dump`` above all —
+#: is not this task's to delete (#753).
+_SCHEDULED_BACKUP_NAMES = (
+    ("questboard_*.dump", _re.compile(r"^questboard_\d{8}T\d{6}Z\.dump$")),
+    (
+        "questboard_audio_*.tar.gz",
+        _re.compile(r"^questboard_audio_\d{8}T\d{6}Z\.tar\.gz$"),
+    ),
+)
+
 
 @celery_app.task(
     name="app.tasks.reminder_tasks.run_scheduled_backup",
@@ -5607,6 +5619,11 @@ async def _run_backup_async(*, force: bool = False) -> None:
 
             size = dest_path.stat().st_size
             artefacts = [dest_path]
+            # Where the dump is, recorded the moment it exists and never
+            # overwritten (#753). A run that fails after this point — the audio
+            # snapshot, or shipping — still leaves a readable dump on disk, and
+            # the row should say where rather than make an operator hunt for it.
+            log.destination = str(dest_path)
 
             # Snapshot the audio volume (#414). The dump cannot contain it —
             # the recordings are files, and only their metadata is in Postgres.
@@ -5624,9 +5641,23 @@ async def _run_backup_async(*, force: bool = False) -> None:
             # Enforce retention: keep only the N most recent backups. Applied
             # before shipping so a run that prunes then fails to ship still
             # leaves the local set consistent.
-            for pattern in ("questboard_*.dump", "questboard_audio_*.tar.gz"):
-                existing = sorted(dest_dir.glob(pattern))
-                for old in existing[: max(0, len(existing) - config.retention_count)]:
+            #
+            # Only files this task names are counted (#753). The glob alone
+            # also matches `make backup-now`'s `questboard_manual_<ts>.dump`,
+            # written to the same directory by default, and "manual" sorts
+            # after every digit — so each manual dump counted as the *newest*
+            # backup and pushed a scheduled one out. With as many manual dumps
+            # as the retention count (one per upgrade, at the default of 5),
+            # every run deleted the dump it had just written and recorded a
+            # success for a file that no longer existed. Manual dumps are the
+            # operator's, and this never deletes them. `max(1, …)` for the same
+            # reason: a stored count of 0 would prune this run's own dump.
+            keep = max(1, config.retention_count)
+            for pattern, scheduled_name in _SCHEDULED_BACKUP_NAMES:
+                existing = sorted(
+                    p for p in dest_dir.glob(pattern) if scheduled_name.match(p.name)
+                )
+                for old in existing[: max(0, len(existing) - keep)]:
                     try:
                         old.resolve().relative_to(get_backup_root())
                     except ValueError as exc:
@@ -5640,11 +5671,16 @@ async def _run_backup_async(*, force: bool = False) -> None:
             # backing up is exactly the state #414 exists to stop recording as
             # a success. The local files are kept regardless — the next run
             # copies them too, since rclone copy is additive.
-            destination = str(dest_path)
+            #
+            # The remote goes in its own column, beside the local path rather
+            # than over it (#753): ship_to_remote returns the *redacted* spec,
+            # which is right for a person to read and useless as a path, and
+            # writing it into `destination` lost the dump's filename for every
+            # instance that had done the job properly and shipped off-host.
             if config.remote:
                 from app.services.backup_offsite_service import ship_to_remote
 
-                destination = ship_to_remote(
+                log.remote_destination = ship_to_remote(
                     artefacts,
                     config.remote,
                     config_path=settings.rclone_config_path or None,
@@ -5653,7 +5689,6 @@ async def _run_backup_async(*, force: bool = False) -> None:
             log.status = BackupStatus.success
             log.completed_at = datetime.now(timezone.utc)
             log.size_bytes = size
-            log.destination = destination
 
         except Exception as exc:
             logger.error("run_scheduled_backup failed: %s", exc)
