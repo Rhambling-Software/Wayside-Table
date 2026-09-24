@@ -89,8 +89,12 @@ bot writes `speakers.json` + `.recording.json` manifest to the session dir →
 bot POSTs session directory path to `POST /api/bot/sessions/{id}/audio` →
 bot writes a `.handed-off` marker once the backend acks →
 backend Celery task runs Whisper + summarisation →
-backend calls `POST <bot_url>/notify` with `event_type: "session_summarised"` →
-bot posts summary embed with 👍/⚠️/❌ feedback reactions
+the GMs are told in Quest Board; **nothing is posted to Discord yet** (D96) →
+when a GM approves, the backend sends a `session_summary_approved` event →
+bot posts the approved summary embed (deleting an older draft first, if one was
+posted before D96). The 👍/⚠️/❌ accuracy check now lives in Quest Board;
+`session_summarised` is no longer sent, and its handler is kept only for events
+queued before the upgrade.
 
 Memory is bounded: nothing is buffered for the length of the session. The
 description above said "accumulates … in memory" until #176 — that was true

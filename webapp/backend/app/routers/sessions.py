@@ -69,6 +69,8 @@ from app.schemas.session import (
     SessionNoteUpsert,
     SessionResponse,
     SessionUpdate,
+    TranscriptFeedbackMine,
+    TranscriptFeedbackUpsert,
 )
 from app.models.lore_entry import LoreType
 from app.services import (
@@ -212,6 +214,7 @@ async def get_session(
         at_risk=at_risk,
         audio_permanent_deletion_at=deletion_at,
         processing_wait=processing_wait,
+        viewer_id=current_user.id,
     )
 
 
@@ -779,6 +782,110 @@ async def list_session_feedback(
     return await session_feedback_service.list_for_gm(db, session_id)
 
 
+# ── Does this look right? (D96) ────────────────────────────────────────────────
+#
+# The table's accuracy check on a summary. It used to be 👍 / ⚠️ / ❌ reactions
+# on a draft the bot posted to the campaign's channel the moment processing
+# finished; since D96 nothing reaches Discord until the GM approves, so the
+# question is asked here, under the summary, and the GM reads the tally
+# (`transcript_feedback_counts` on the session) while reviewing it.
+#
+# Its own path rather than `/feedback`, which is the star-and-wish prompt's
+# (#727): a `DELETE /feedback` there would read as withdrawing a star, which
+# that prompt deliberately never allows. Same table and the same one row per
+# (session, member) as the bot's reaction endpoints, which stay for drafts
+# posted before D96 — so a reaction and an answer here overwrite each other.
+
+
+def _require_open_accuracy_check(session: Session) -> None:
+    """409 unless the session has a summary that nobody has approved yet.
+
+    Before there is a summary there is nothing to rate; once the GM has
+    approved it the question has been answered for the table, and a late
+    answer would change a tally nobody is going to read again.
+    """
+    if not session.summary:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This session has no summary to rate yet.",
+        )
+    if session.content_approved_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The GM has already approved this summary.",
+        )
+
+
+@router.put(
+    "/sessions/{session_id}/transcript-feedback",
+    response_model=TranscriptFeedbackMine,
+)
+async def set_my_transcript_feedback(
+    data: TranscriptFeedbackUpsert,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> TranscriptFeedbackMine:
+    """Answer "Does this look right?" for this session's summary. Any member.
+
+    Replaces the caller's earlier answer, if any — one per member. `409` while
+    there is no summary, and once the GM has approved it.
+    """
+    from datetime import datetime, timezone
+
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+
+    _require_open_accuracy_check(session)
+    rating = TranscriptRating(data.rating)
+    # One statement rather than read-then-write: a double click is two
+    # requests, and the unique (session, user) constraint would turn the
+    # loser of that race into a 500.
+    await db.execute(
+        pg_insert(TranscriptFeedback)
+        .values(
+            id=uuid.uuid4(),
+            session_id=session.id,
+            user_id=current_user.id,
+            rating=rating,
+        )
+        .on_conflict_do_update(
+            constraint="uq_transcript_feedback_session_user",
+            set_={"rating": rating, "created_at": datetime.now(timezone.utc)},
+        )
+    )
+    await db.commit()
+    return TranscriptFeedbackMine(rating=rating.value)
+
+
+@router.delete(
+    "/sessions/{session_id}/transcript-feedback",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def clear_my_transcript_feedback(
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Take back the caller's answer. Idempotent while the question is open.
+
+    `409` on the same terms as answering: once the summary is approved the
+    tally is what the GM approved against, and it stays that way.
+    """
+    from app.models.transcript_feedback import TranscriptFeedback
+
+    _require_open_accuracy_check(session)
+    await db.execute(
+        delete(TranscriptFeedback).where(
+            TranscriptFeedback.session_id == session.id,
+            TranscriptFeedback.user_id == current_user.id,
+        )
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # ── Attendance ─────────────────────────────────────────────────────────────────
 
 
@@ -1053,7 +1160,10 @@ async def approve_session_content(
     This is a publication event, independent of where the audio file
     physically is (see ``Session.content_approved_at`` /
     ``AudioProcessingStatus``): it publishes the session's highlights to
-    players and reposts the approved summary to Discord. It does NOT fire the
+    players and posts the approved summary to Discord — the first time the
+    summary goes there at all (D96). It closes the table's accuracy check,
+    too: ``PUT /sessions/{id}/transcript-feedback`` answers 409 from here
+    on. It does NOT fire the
     summary-availability fan-out (journal/title/storyline/etc.) — those already
     ran when the summary was first generated or last edited; see
     ``app.services.summary_events``.
@@ -1160,8 +1270,15 @@ async def approve_session_content(
                 exc,
             )
 
-    # Fire-and-forget: ask the bot to delete the draft embed and repost the
-    # approved summary (without the feedback-reaction prompt).
+    # Ask the bot to post the approved summary to the campaign's channel.
+    # Since D96 this is the first and only time a summary reaches Discord:
+    # process_audio posts nothing. A session processed before D96 may still
+    # have a draft in the channel, and its stored message id travels with the
+    # event, so the bot deletes that draft before posting — exactly as it
+    # always has. Without an id the bot just posts: its handler already skips
+    # the delete when `summary_discord_message_id` is null
+    # (`_handle_summary_approved`, `if old_message_id:`), which is why this
+    # event needed no bot change.
     from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
 
     campaign = await db.get(Campaign, campaign_id)

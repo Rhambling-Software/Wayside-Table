@@ -523,6 +523,7 @@ async def test_bot_guild_session_history(
         confirmed_time=datetime.now(timezone.utc) - timedelta(days=7),
         created_by=gm_user.id,
         summary="It was a dark and stormy night.",
+        content_approved_at=datetime.now(timezone.utc),
     )
     db.add(s)
     await db.flush()
@@ -539,13 +540,18 @@ async def test_bot_guild_session_history(
 
 async def test_bot_session_summary(
     bot_client: AsyncClient,
+    db: AsyncSession,
     campaign: Campaign,
     ready_audio_session: Session,
 ):
+    ready_audio_session.content_approved_at = datetime.now(timezone.utc)
+    await db.flush()
+
     resp = await bot_client.get(f"/api/bot/sessions/{ready_audio_session.id}/summary")
     assert resp.status_code == 200
     data = resp.json()
     assert data["summary"] == "AI-generated summary."
+    assert data["summary_status"] == "approved"
 
 
 async def test_bot_session_summary_carries_guild_and_channel(

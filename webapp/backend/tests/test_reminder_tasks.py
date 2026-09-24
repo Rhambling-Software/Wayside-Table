@@ -21,7 +21,6 @@ from app.models.user import User
 from app.models.vote import Availability, Vote
 from app.tasks.celery_app import celery_app
 from app.tasks.reminder_tasks import (
-    _notify_bot_summarised,
     _send_vote_nonresponders_reminder_async,
     send_session_proposed,
 )
@@ -188,24 +187,6 @@ def test_send_session_proposed_total_delivery_failure_increments_counter(
             slot_ids=["slot-a"],
             bot_url="http://bot:8080",
             bot_key="secret",
-        )
-
-    assert bot_event_delivery_failed_total._value.get() == before + 1
-
-
-async def test_notify_bot_summarised_failure_increments_counter():
-    before = bot_event_delivery_failed_total._value.get()
-
-    with patch(
-        "app.tasks.reminder_tasks.publish_bot_event",
-        side_effect=RuntimeError("redis stream down"),
-    ):
-        await _notify_bot_summarised(
-            db=None,
-            session_id_str="session-1",
-            guild_id="guild-1",
-            channel_id="channel-1",
-            extra={},
         )
 
     assert bot_event_delivery_failed_total._value.get() == before + 1

@@ -1016,12 +1016,20 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 value += f"\n*…and {overflow} more*"
             embed.add_field(name=f"Absent ({len(absent)})", value=value, inline=True)
 
-        # Check whether a summary already exists; if not, nudge the GM.
+        # Check whether a summary already exists; if not, nudge the GM. The
+        # backend sends only an approved one (D96); one awaiting approval is
+        # said so, rather than nudging the GM to record a session they did.
         try:
             summary_resp = await self.bot.api.get_session_summary(uuid.UUID(session_id))
             if summary_resp.summary:
                 embed.description = summary_resp.summary[:500] + (
                     "…" if len(summary_resp.summary) > 500 else ""
+                )
+            elif summary_resp.summary_status == "awaiting_approval":
+                embed.add_field(
+                    name="Recap",
+                    value="Waiting for the GM's approval.",
+                    inline=False,
                 )
             else:
                 embed.add_field(

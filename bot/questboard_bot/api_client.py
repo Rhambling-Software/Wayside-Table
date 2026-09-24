@@ -22,7 +22,9 @@ from pydantic import BaseModel
 # (webapp/backend/app/version.py) and be bumped on BOTH sides, in the same
 # commit, whenever the bot API changes in a backwards-incompatible way.  The bot
 # refuses to start on a mismatch (see main.py's startup handshake).
-BOT_CONTRACT_VERSION = 1
+# 2 (D96): a session's summary arrives as null until a GM approves it, with
+# SessionSummaryResponse.summary_status saying why.
+BOT_CONTRACT_VERSION = 2
 
 # The backend app_version this bot build was released alongside.  A differing
 # backend app_version is only informational when the contract still matches; it
@@ -245,7 +247,11 @@ class SessionSummaryResponse(BaseModel):
     confirmed_time: datetime | None
     summary: str | None
     session_notes: str | None
+    # Always null from a contract-2 backend: the tally is the GM's (D96).
     feedback_counts: FeedbackCounts | None = None
+    # "approved", "awaiting_approval" (a summary exists and no GM has approved
+    # it, so `summary` is null), or None (there is no summary). D96.
+    summary_status: str | None = None
     # Which guild owns this session, and where its notifications go (#399).
     # Both are needed to recover a recording the bot died in the middle of:
     # the raw capture files carry only the session and user ids, so the guild

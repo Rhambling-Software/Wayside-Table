@@ -856,7 +856,7 @@ def build_seam(monkeypatch, tmp_path) -> dict:
         return None
 
     monkeypatch.setattr(post_session_tasks, "record_fanout", _fanout)
-    monkeypatch.setattr(reminder_tasks, "_notify_bot_summarised", _fanout)
+    monkeypatch.setattr(reminder_tasks, "_notify_gms_processing_failed", _fanout)
 
     async def _usage(db, *, status, **kwargs):
         captured.setdefault("usage", []).append(status)
