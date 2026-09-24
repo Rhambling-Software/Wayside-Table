@@ -202,7 +202,7 @@ The bot calls the backend REST API for all data operations.
 |----------|---------|
 | `GET /api/bot/sessions/upcoming` | Upcoming confirmed sessions (next 7 days) |
 | `GET /api/bot/sessions/{id}/timeslots` | Slots + vote counts + campaign metadata |
-| `GET /api/bot/sessions/{id}/summary` | Session summary and GM notes for `/recap` |
+| `GET /api/bot/sessions/{id}/summary` | Session summary and GM notes for `/recap`. The summary is null until a GM approves it, with `summary_status: "awaiting_approval"` (D96, contract 2) |
 | `POST /api/bot/sessions/{id}/notes` | Create/append a private session note via `/note` |
 | `POST /api/bot/sessions/{id}/transcript` | Upload transcript + summary (current recording flow) |
 | `PUT /api/bot/sessions/{id}/timeslots/{slot}/vote` | Submit a reaction vote |

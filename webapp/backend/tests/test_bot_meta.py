@@ -29,4 +29,4 @@ async def test_bot_contract_version_is_expected_value():
     # A one-sided bump of the contract version should fail review: this pins the
     # backend's expected value so it must be updated deliberately (and, per the
     # cross-component rule, together with the bot's own constant).
-    assert BOT_CONTRACT_VERSION == 1
+    assert BOT_CONTRACT_VERSION == 2

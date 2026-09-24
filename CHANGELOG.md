@@ -767,8 +767,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
-- **[webapp] A session's summary goes to Discord when the GM approves it, not before**
-  (D96, #730). Processing used to post a draft to the campaign's channel the moment it
+- **[webapp] [bot] A session's summary goes to Discord when the GM approves it, not
+  before** (D96, #730). **`BOT_CONTRACT_VERSION` is now 2 — upgrade the backend and the
+  bot together**; a bot from before this refuses to start against this backend, and says
+  so. Processing used to post a draft to the campaign's channel the moment it
   finished, with 👍 / ⚠️ / ❌ for the table to say whether it looked right; now the table
   reads the summary in Quest Board as soon as it is done, and nothing reaches the channel
   until a GM approves it — approving is the first and only post. A session processed
@@ -780,8 +782,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   until approval; the session carries each member's own answer (`my_feedback`), and the
   tally (`transcript_feedback_counts`) is now the GM's only. The page that asks "Does this
   look right?" is lane 4's Read tab, which is not built yet — until it lands nobody is
-  asked. No bot change and no contract bump: the bot already posts without deleting when
-  there is no draft.
+  asked. The same rule now holds for every other way summary text reached Discord: the
+  final reminder's "Previously on" excerpt, the session-completed post, `/recap`,
+  `/history`'s ✦ and `/ask` all use approved summaries only — "approved" meaning the GM's
+  sign-off, where the reminder used to take a binned recording as approval. `/recap` and
+  the session-completed post say a summary is waiting for the GM rather than that nothing
+  was recorded, and `/ask` says the same when every summary is still waiting; that
+  wording is the bot change, and the reason for the contract bump. `/recap` no longer
+  posts the accuracy tally. A session approved before content approval existed and never
+  re-approved has no approval on record, and its summary now stays out of Discord until a
+  GM approves it.
 - **[webapp] Erasing a member's recordings no longer offers to regenerate summaries** (D94,
   #797). It never could: the guard that protects a GM's edited summary (#397) refused
   every session an erase touches, so the option ran nothing and only looked live. Recaps

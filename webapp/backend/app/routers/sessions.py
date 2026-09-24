@@ -1203,7 +1203,7 @@ async def approve_session_content(
     # always has. Without an id the bot just posts: its handler already skips
     # the delete when `summary_discord_message_id` is null
     # (`_handle_summary_approved`, `if old_message_id:`), which is why this
-    # needed no bot change and no contract bump.
+    # event needed no bot change.
     from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
 
     campaign = await db.get(Campaign, campaign_id)

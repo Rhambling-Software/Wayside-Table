@@ -334,6 +334,23 @@ async def test_handle_session_completed_no_summary(cog, channel, bot, session_su
     channel.send.assert_called_once()
 
 
+async def test_handle_session_completed_summary_awaiting_approval(
+    cog, channel, bot, session_summary_response
+):
+    """D96: no text, and no nudge to record a session that was recorded."""
+    session_summary_response.summary = None
+    session_summary_response.summary_status = "awaiting_approval"
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.on_bot_notify(
+        _base_payload("session_completed", {"title": "Big Fight", "campaign_name": "C"})
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.description is None
+    fields = {f.name: f.value for f in embed.fields}
+    assert fields["Recap"] == "Waiting for the GM's approval."
+    assert "No recap yet" not in fields
+
+
 async def test_handle_session_completed_api_error(cog, channel, bot):
     bot.api.get_session_summary.side_effect = Exception("network error")
     await cog.on_bot_notify(
@@ -468,8 +485,8 @@ async def test_summarisation_failure_does_not_register_a_summary_message_id(
 # Since D96 the backend posts no draft when processing finishes, so approval is
 # the first post and usually arrives with no draft id. A session processed
 # before D96 still has one, and its draft is deleted before the post, as ever.
-# Neither case needed a handler change, which is why the contract version did
-# not move; these pin both.
+# Neither case needed a handler change (contract 2 is about the withheld
+# summary on /recap, not about this); these pin both.
 
 APPROVED_EXTRA = {
     "title": "The Amberwake Accord",

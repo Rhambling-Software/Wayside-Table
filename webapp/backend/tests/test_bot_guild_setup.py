@@ -134,6 +134,8 @@ async def test_ask_carries_no_reason_when_there_is_something_to_search(
             confirmed_time=datetime.now(timezone.utc) - timedelta(days=1),
             created_by=gm_user.id,
             summary="The party crossed the river.",
+            # /ask answers from approved summaries only (D96).
+            content_approved_at=datetime.now(timezone.utc),
         )
     )
     await db.flush()
