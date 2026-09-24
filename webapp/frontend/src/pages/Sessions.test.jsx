@@ -73,18 +73,21 @@ const s = (o) => ({
 
 const LIVE = s({
   id: "s-14",
+  number: 14,
   title: "The Coast Road",
   status: "in_progress",
   confirmed_time: "2026-09-22T01:00:00Z",
 });
 const VOTING = s({
   id: "s-15",
+  number: 15,
   status: "proposed",
   scheduling_mode: "vote",
   time_slot_count: 3,
 });
 const PENCILLED = s({
   id: "s-16",
+  number: 16,
   title: "A Bell, Slowly Rung",
   status: "proposed",
   scheduling_mode: "tentative",
@@ -92,12 +95,14 @@ const PENCILLED = s({
 });
 const CONFIRMED = s({
   id: "s-17",
+  number: 17,
   title: "Ninety Miles of Fog",
   status: "confirmed",
   confirmed_time: "2026-09-29T01:00:00Z",
 });
 const PLAYED = s({
   id: "s-13",
+  number: 13,
   title: "The Drowned Halls",
   status: "completed",
   confirmed_time: "2026-09-15T01:00:00Z",
@@ -105,6 +110,7 @@ const PLAYED = s({
 });
 const CANCELLED = s({
   id: "s-9",
+  number: 9,
   title: "A Civil Matter",
   status: "cancelled",
 });
@@ -198,7 +204,8 @@ describe("Sessions · a row per status", () => {
 
     // A session out to a vote has no time yet — it has times.
     const voting = rows().find((r) => r.textContent.includes("Voting"));
-    expect(voting).toHaveTextContent("Untitled session");
+    // No title yet, so it goes by its number until it has one (D86).
+    expect(voting).toHaveTextContent("Session 15 · no title yet");
     expect(voting).toHaveTextContent("3 times");
 
     expect(await rowFor("A Bell, Slowly Rung")).toHaveTextContent("Pencilled in");
@@ -258,15 +265,29 @@ describe("Sessions · a row per status", () => {
     expect(row.className).toContain("slist--x");
   });
 
-  it("names a session by its title and never by a number (#760)", async () => {
+  it("names a session by its title, with its number beside it (#760, D86)", async () => {
     setup();
 
-    await screen.findByText("The Coast Road");
-    expect(document.querySelector(".slist").textContent).not.toMatch(/\bS1\d\b/);
+    const row = await rowFor("The Coast Road");
+    // The drawing's leading column: "S14" to the eye, "Session 14" read out.
+    const n = row.querySelector(".slist__n");
+    expect(n).toHaveTextContent("S14");
+    expect(within(n).getByText("S14")).toHaveAttribute("aria-hidden", "true");
+    expect(within(n).getByText("Session 14")).toHaveClass("sr-only");
+    // The title stays the row's name, and the link's.
     expect(screen.getByRole("link", { name: "The Coast Road" })).toHaveAttribute(
       "href",
       "/sessions/s-14",
     );
+  });
+
+  it("keeps a cancelled session's number in its row: the gap is not closed up", async () => {
+    const user = userEvent.setup();
+    setup();
+
+    await user.click(await screen.findByRole("tab", { name: /Cancelled/ }));
+
+    expect((await rowFor("A Civil Matter")).querySelector(".slist__n")).toHaveTextContent("S9");
   });
 });
 

@@ -76,6 +76,10 @@ class RenderedNotification:
     unavailable: bool
     created_at: datetime
     campaign_id: uuid.UUID | None
+    # The number of the session it is about (#760, D86), when it is about one
+    # the reader can still see. ``what`` already says it; this is for a client
+    # that wants to draw it on its own.
+    session_number: int | None = None
 
 
 # ── The audience ──────────────────────────────────────────────────────────────
@@ -331,6 +335,20 @@ def _title(session_title: str | None) -> str:
     return session_title or "Untitled session"
 
 
+def _subject(session: Session | None) -> str:
+    """How a bell row names a session: "Session 14" (#760, D86).
+
+    The number, not the title, because a bell row is one of the tight places
+    D86 gives the number to — "3 wiki suggestions are waiting from Session
+    13" — and because it is the name that does not change under the reader
+    between the notification and the click. The title is the fallback for a
+    session that somehow has no number.
+    """
+    if session is not None and session.number is not None:
+        return f"Session {session.number}"
+    return _title(session.title if session else None)
+
+
 @dataclass
 class _Context:
     """Everything ``render`` needs, fetched once for a whole page of rows."""
@@ -472,11 +490,16 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
     """
     kind = NotificationKind(notification.kind)
     session = ctx.sessions.get(notification.subject_id)
-    title = _title(session.title if session else None)
+    title = _subject(session)
     session_href = f"/sessions/{notification.subject_id}"
     campaign_href = f"/campaigns/{notification.campaign_id}"
 
     if kind is NotificationKind.session_scheduled:
+        # The one row where the title is the news: nobody knows yet what the
+        # new session is about, and its number alone would not tell them.
+        named = session.title if session is not None else None
+        if named and named != title:
+            return f"A new session: {title} · {named}", session_href
         return f"A new session: {title}", session_href
 
     if kind is NotificationKind.session_confirmed:
@@ -593,6 +616,11 @@ async def render_many(
         what, href = _sentence(notification, ctx)
         when = _ago(notification.created_at, ctx.now)
         meta = f"{campaign_name} · {when}" if campaign_name else when
+        about = (
+            ctx.sessions.get(notification.subject_id)
+            if notification.subject_type == "session"
+            else None
+        )
         rendered.append(
             RenderedNotification(
                 id=notification.id,
@@ -604,6 +632,7 @@ async def render_many(
                 unavailable=False,
                 created_at=notification.created_at,
                 campaign_id=notification.campaign_id,
+                session_number=about.number if about is not None else None,
             )
         )
     return rendered

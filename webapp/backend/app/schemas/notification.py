@@ -28,6 +28,9 @@ class NotificationItem(BaseModel):
     unavailable: bool = False
     created_at: datetime
     campaign_id: uuid.UUID | None = None
+    # "Session 14" (#760, D86) for a row about a session the reader can still
+    # see; ``what`` already names it that way. Null for any other row.
+    session_number: int | None = None
 
 
 class NotificationPage(BaseModel):

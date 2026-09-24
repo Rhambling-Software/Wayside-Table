@@ -90,6 +90,12 @@ from app.models.session_beat import (
     SessionBeat as SessionBeat,
     SummarisationRun as SummarisationRun,
 )  # noqa: F401
+from app.models.session_summary_version import (
+    SessionSummaryVersion as SessionSummaryVersion,
+)  # noqa: F401
+from app.models.session_pending_correction import (
+    SessionPendingCorrection as SessionPendingCorrection,
+)  # noqa: F401
 from app.models.session_usage import SessionUsage as SessionUsage  # noqa: F401
 from app.models.campaign_ai_settings import (
     CampaignAiSettings as CampaignAiSettings,
@@ -114,3 +120,7 @@ from app.models.notification import (
     NotificationKind as NotificationKind,
     NotificationSetting as NotificationSetting,
 )  # noqa: F401
+
+# Last, once every model is mapped: registers the before-flush hook that gives
+# a new session its number (#760, D86), wherever in the app it was made.
+import app.services.session_numbering  # noqa: E402,F401

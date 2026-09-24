@@ -6,10 +6,10 @@
 // **As far as Home carries it.** Lane 1 built the two surfaces this journey
 // starts from — Needs you on Home, and the bell — so the first moment is
 // written here and asserts for real: Priya arrives and is told, in both of the
-// two places the product tells her, that Session 14 wants an answer from her.
+// two places the product tells her, that Session 3 wants an answer from her.
 // Voting and answering are lane 4's and are still the list of steps below.
 //
-// Deliberately read-only. The seeded Session 14 is confirmed a week out and
+// Deliberately read-only. The seeded Session 3 is confirmed a week out and
 // Priya has not answered it, which is exactly the state this moment needs; a
 // spec that answered it would take that state away from the next project, and
 // the three of them share one database. Lane 4's steps create their own
@@ -40,10 +40,12 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     const ask = main.getByRole("listitem").filter({ hasText: "Are you in?" });
     await expect(ask).toHaveCount(1);
     // The row says what it is in words beside its icon, then which session in
-    // which campaign and when (SH-043, SH-046) — and ends in the one thing to
-    // do about it (SH-047).
-    await expect(ask).toContainText(campaign.next_session_title);
-    await expect(ask).toContainText(campaign.name);
+    // which campaign and when (SH-043, SH-046) — the session by its number,
+    // which is what the drawing puts there (#760, D86) — and ends in the one
+    // thing to do about it (SH-047).
+    await expect(ask).toContainText(
+      `Session ${campaign.next_session_number} · ${campaign.name}`,
+    );
     await expect(ask.getByRole("link", { name: "Answer" })).toBeVisible();
 
     // Nothing a GM does is on a player's Home: the transcript to review and
@@ -59,11 +61,11 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       .filter({ has: page.getByRole("heading", { name: new RegExp(`^${campaign.name}\\b`) }) })
       .first();
     await expect(card.getByText("This week")).toBeVisible();
-    await expect(card).toContainText(campaign.next_session_title);
+    await expect(card).toContainText(`Session ${campaign.next_session_number} · `);
     // Priya plays in it; she does not run it. (The prototype's review caught
     // this exact line saying "you run it" on her Home.)
     await expect(card).toContainText("you play");
-    // Session 13 was played, so the card carries Last time as well as This
+    // Session 2 was played, so the card carries Last time as well as This
     // week — two evenings on one card, which is the shape HOME-3 draws. What
     // is written beside it is J6's: the seed recapped that session so the
     // recap surfaces have something to be about, and this line is about the
@@ -84,8 +86,9 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     // has to walk them (SH-5).
     const panel = page.getByRole("dialog", { name: "Notifications" });
     await expect(panel).toBeVisible();
+    // A bell row names the session by its number (#760, D86).
     await expect(
-      panel.getByText(new RegExp(`${campaign.next_session_title} is on`)),
+      panel.getByText(new RegExp(`^Session ${campaign.next_session_number} is on`)),
     ).toBeVisible();
     // Unread is carried in words as well as by the dot (IS-295).
     await expect(panel.getByText("unread").first()).toBeAttached();
@@ -104,7 +107,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     // TODO (lane 4 — #730), carrying on from the test above:
     //
     //  1. As Dana, propose a session in vote mode with candidate times, under a
-    //     name unique to this run. (Not the seeded Session 14: a spec that
+    //     name unique to this run. (Not the seeded Session 3: a spec that
     //     mutated it would make J0, J2 and J6 depend on the order they ran in.)
     //  2. Assert the notification actually left the building. The seeded
     //     campaign has a guild, so the event takes the durable path:

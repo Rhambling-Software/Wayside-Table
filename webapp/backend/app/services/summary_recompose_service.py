@@ -47,7 +47,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.session import Session
@@ -57,8 +57,11 @@ from app.models.session_beat import (
     SessionBeat,
     SummarisationRun,
 )
+from app.models.session_pending_correction import SessionPendingCorrection
+from app.models.session_summary_version import SOURCE_REWRITE
+from app.models.text_version import SOURCE_PUT_BACK
 from app.schemas.session_beat import MAX_REWRITE_CHARS
-from app.services import beat_service, session_beat_service
+from app.services import beat_service, session_beat_service, summary_versions
 
 log = logging.getLogger(__name__)
 
@@ -571,8 +574,16 @@ async def run_recompose(
     corrected_by_id: uuid.UUID | None,
     requested_at: datetime,
     expected_latest_run_id: uuid.UUID | None,
+    pending_correction_ids: list[uuid.UUID] | None = None,
 ) -> None:
     """The Celery job's body: compose, and only then write anything.
+
+    *pending_correction_ids* are the session's saved corrections this job was
+    asked to apply (D31, ``use_pending``). They are deleted in the same
+    transaction as the new summary is written, and only then: a job that fails
+    — or is superseded, or finds the session summarised again — leaves them
+    exactly where the GM left them, which is what "The summary was not
+    changed" has to mean.
 
     Every LLM call happens before a single row is written, so a failure at any
     point before the final block leaves the session exactly as it was — summary
@@ -654,6 +665,16 @@ async def run_recompose(
             )
             await db.flush()
             locked.summary = summary
+            # A version of every write (IS-379), in this same savepoint, so a
+            # summary is never saved without its history row or the reverse.
+            summary_versions.record(
+                db,
+                locked,
+                source=SOURCE_REWRITE,
+                created_by_id=corrected_by_id,
+                run_id=run.id,
+                correction_count=len(corrections),
+            )
             # The #403 concurrency token, stamped from the wall clock as the
             # hand-edit path does, so a GM with the editor open gets a 409
             # rather than silently overwriting what this just wrote.
@@ -661,6 +682,15 @@ async def run_recompose(
             locked.summary_recompose_status = STATUS_DONE
             locked.summary_recompose_error = None
             locked.summary_recompose_run_id = run.id
+            if pending_correction_ids:
+                # Applied, so no longer pending (D31). By id, not "all of this
+                # session's": a row saved while this job ran was not in it.
+                await db.execute(
+                    delete(SessionPendingCorrection).where(
+                        SessionPendingCorrection.session_id == session_id,
+                        SessionPendingCorrection.id.in_(pending_correction_ids),
+                    )
+                )
             await db.flush()
     except Exception as exc:  # noqa: BLE001 — the savepoint kept the summary
         log.warning(
@@ -723,15 +753,34 @@ async def announce_summary_changed(db: AsyncSession, session: Session) -> None:
 
 
 async def restore_previous_summary(
-    db: AsyncSession, session: Session, run: SummarisationRun
+    db: AsyncSession,
+    session: Session,
+    run: SummarisationRun,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> None:
     """Put *run*'s ``previous_summary`` back on *session*.
 
     The run is not touched: runs are append-only, and the summary being
     replaced here is the one the regenerate wrote (plus any edits since), which
     the GM can produce again by regenerating from the same corrected events.
+
+    Recorded as a ``put_back`` version (IS-379), naming the version it copied
+    when the history has one — the newest with that text from before the run.
+    Kept until the old session page goes; the versions list's put-back is its
+    replacement.
     """
+    restored = await summary_versions.version_restored_by(
+        db, session.id, run.previous_summary, before=run.created_at
+    )
     session.summary = run.previous_summary
+    summary_versions.record(
+        db,
+        session,
+        source=SOURCE_PUT_BACK,
+        created_by_id=actor_id,
+        restored_from_id=restored.id if restored is not None else None,
+    )
     session.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await announce_summary_changed(db, session)

@@ -111,7 +111,11 @@ async def get_attention_items(
     # ── A session is being played right now ───────────────────────────────────
     for row in await db.execute(
         select(
-            Session.id, Session.campaign_id, Session.title, Session.confirmed_time
+            Session.id,
+            Session.campaign_id,
+            Session.number,
+            Session.title,
+            Session.confirmed_time,
         ).where(
             Session.campaign_id.in_(all_ids),
             Session.status == SessionStatus.in_progress,
@@ -123,6 +127,7 @@ async def get_attention_items(
                 campaign_id=row.campaign_id,
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
+                session_number=row.number,
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.confirmed_time,
@@ -148,6 +153,7 @@ async def get_attention_items(
         select(
             Session.id,
             Session.campaign_id,
+            Session.number,
             Session.title,
             earliest_slot.label("earliest"),
         ).where(
@@ -163,6 +169,7 @@ async def get_attention_items(
                 campaign_id=row.campaign_id,
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
+                session_number=row.number,
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.earliest,
@@ -184,7 +191,11 @@ async def get_attention_items(
     )
     for row in await db.execute(
         select(
-            Session.id, Session.campaign_id, Session.title, Session.confirmed_time
+            Session.id,
+            Session.campaign_id,
+            Session.number,
+            Session.title,
+            Session.confirmed_time,
         ).where(
             Session.campaign_id.in_(all_ids),
             Session.status == SessionStatus.confirmed,
@@ -200,6 +211,7 @@ async def get_attention_items(
                 campaign_id=row.campaign_id,
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
+                session_number=row.number,
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.confirmed_time,
@@ -215,6 +227,7 @@ async def get_attention_items(
         select(
             Session.id,
             Session.campaign_id,
+            Session.number,
             Session.title,
             Session.transcript_updated_at,
         ).where(
@@ -228,6 +241,7 @@ async def get_attention_items(
                 campaign_id=row.campaign_id,
                 campaign_name=_name(row.campaign_id),
                 session_id=row.id,
+                session_number=row.number,
                 title=row.title or "Untitled Session",
                 href=f"/sessions/{row.id}",
                 when=row.transcript_updated_at,

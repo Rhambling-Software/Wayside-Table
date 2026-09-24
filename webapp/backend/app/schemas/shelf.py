@@ -110,6 +110,8 @@ class ColdOpenRecap(BaseModel):
     """The last session that actually has something to recap."""
 
     session_id: uuid.UUID
+    # "Session 13" (#760, D86).
+    number: int | None = None
     title: str | None
     confirmed_time: datetime | None
     summary: str

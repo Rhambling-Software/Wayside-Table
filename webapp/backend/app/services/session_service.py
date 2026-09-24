@@ -25,6 +25,7 @@ from app.schemas.session import (
 from app.models.session_reminder_sent import SessionReminderSent
 from app.services import series_service, settings_service
 from app.services.series_service import MovePlan
+from app.services.session_numbering import allocate_session_number
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -146,6 +147,8 @@ async def create_session(
 
     session = Session(
         campaign_id=campaign_id,
+        # Claimed in this transaction, under the campaign row's lock (#760).
+        number=await allocate_session_number(db, campaign_id),
         title=data.title,
         description=data.description,
         scheduling_mode=data.scheduling_mode,
@@ -317,6 +320,7 @@ async def build_session_response(
     return SessionResponse(
         id=session.id,
         campaign_id=session.campaign_id,
+        number=session.number,
         title=session.title,
         description=session.description,
         scheduling_mode=session.scheduling_mode,
@@ -607,13 +611,15 @@ async def update_session(
     db: AsyncSession,
     session: Session,
     data: SessionUpdate,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> Session:
     """Apply only the provided fields to the session (partial update).
 
     See ``update_session_with_plan``, which this wraps for callers that do not
     need to know what a move did to the sessions after it.
     """
-    updated, _ = await update_session_with_plan(db, session, data)
+    updated, _ = await update_session_with_plan(db, session, data, actor_id=actor_id)
     return updated
 
 
@@ -621,6 +627,8 @@ async def update_session_with_plan(
     db: AsyncSession,
     session: Session,
     data: SessionUpdate,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> tuple[Session, MovePlan | None]:
     """Apply only the provided fields to the session (partial update).
 
@@ -634,6 +642,8 @@ async def update_session_with_plan(
       re-asks everyone, and in a series moves the sessions after it where they
       would collide (D99, #804). Returns the plan it carried out; None when
       nothing moved.
+    - summary: a changed text is recorded as a ``gm_edit`` version, by
+      *actor_id* (IS-379)
     """
     updates = data.model_dump(exclude_unset=True)
     # Not a field to apply — the caller's concurrency token, already checked by
@@ -695,8 +705,19 @@ async def update_session_with_plan(
                 end_time = session.end_time
             await _apply_move(db, plan, end_time)
 
+    summary_before = session.summary
     for field, value in updates.items():
         setattr(session, field, value)
+    if "summary" in updates and (updates["summary"] or "") != (summary_before or ""):
+        # A hand edit is a version too (D51, IS-379) — the one a regenerate
+        # used to make unrecoverable. Only when the words changed: saving the
+        # form with the summary untouched is not an edit of it.
+        from app.models.session_summary_version import SOURCE_GM_EDIT
+        from app.services import summary_versions
+
+        summary_versions.record(
+            db, session, source=SOURCE_GM_EDIT, created_by_id=actor_id
+        )
     # Stamp the concurrency token from the wall clock rather than leaving it to
     # the column's `onupdate=func.now()` (#403). Postgres `now()` is
     # *transaction* start time, so two writes inside one transaction get

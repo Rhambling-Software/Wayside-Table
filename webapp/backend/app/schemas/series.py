@@ -82,6 +82,8 @@ class SeriesSessionItem(BaseModel):
     """
 
     id: uuid.UUID
+    # "Session 15" (#760, D86). Taken when the occurrence was materialised.
+    number: int | None = None
     title: str | None
     status: str
     confirmed_time: datetime | None

@@ -173,6 +173,8 @@ class SessionListItem(BaseModel):
 
     id: uuid.UUID
     campaign_id: uuid.UUID
+    # "Session 14" (#760, D86): per campaign, given at creation, never changed.
+    number: int
     title: str | None
     scheduling_mode: SchedulingMode
     status: SessionStatus
@@ -236,6 +238,8 @@ class SessionResponse(BaseModel):
 
     id: uuid.UUID
     campaign_id: uuid.UUID
+    # "Session 14" (#760, D86): per campaign, given at creation, never changed.
+    number: int
     title: str | None
     description: str | None
     scheduling_mode: SchedulingMode

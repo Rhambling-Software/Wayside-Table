@@ -21,7 +21,7 @@ page then repeats. The same for sessions recorded before it.
 **Downgrade** drops all five. Older code reads none of them.
 
 Revision ID: d7e8f9a0b1c3
-Revises: e1f2a3b4c5d6
+Revises: c5d6e7f8a9b1
 Create Date: 2026-09-24
 
 """
@@ -30,7 +30,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "d7e8f9a0b1c3"
-down_revision = "e1f2a3b4c5d6"
+down_revision = "c5d6e7f8a9b1"
 branch_labels = None
 depends_on = None
 

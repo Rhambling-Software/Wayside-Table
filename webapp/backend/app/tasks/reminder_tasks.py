@@ -3366,7 +3366,7 @@ def process_audio(
                 # They used to live for the length of this task and then not
                 # exist, which meant a beat "flagged rather than dropped" was
                 # flagged only into a log nobody reads.
-                await _persist_summarisation_run(
+                summarisation_run = await _persist_summarisation_run(
                     db,
                     session,
                     record=summarisation_record,
@@ -3376,8 +3376,22 @@ def process_audio(
 
                 from datetime import datetime, timezone
 
+                from app.models.session_summary_version import SOURCE_PIPELINE
+                from app.services import summary_versions
+
                 session.transcript = transcript
                 session.summary = summary
+                # Every write of the summary is a version (IS-379), committed
+                # with it below. A reprocess or a retry is a new one, not an
+                # overwrite of the old: the GM can put the old one back.
+                summary_versions.record(
+                    db,
+                    session,
+                    source=SOURCE_PIPELINE,
+                    run_id=(
+                        summarisation_run.id if summarisation_run is not None else None
+                    ),
+                )
                 processed_at = datetime.now(timezone.utc)
                 session.transcript_updated_at = processed_at
                 # Write-once (#791): the retention clock starts at the first
@@ -7194,6 +7208,7 @@ async def _materialize_session_series_async() -> None:
         iter_series_occurrences,
         materialize_floor,
     )
+    from app.services.session_numbering import allocate_session_number
 
     today = datetime.now(timezone.utc).date()
     window_end = today + timedelta(days=SERIES_MATERIALIZE_WINDOW_DAYS)
@@ -7276,9 +7291,23 @@ async def _materialize_session_series_async() -> None:
             floor = materialize_floor(
                 series, tz_name, *reached.get(series.id, (None, None))
             )
+            # What this series has already made in the window. Asked first
+            # because an occurrence now takes a number from the campaign's
+            # counter (#760), and letting ON CONFLICT discover the duplicate
+            # would burn one per existing occurrence on every hourly run.
+            existing = set(
+                (
+                    await db.execute(
+                        select(Session.series_occurrence_date).where(
+                            Session.series_id == series.id,
+                            Session.series_occurrence_date >= window_start,
+                        )
+                    )
+                ).scalars()
+            )
 
             for _ordinal, occ_date in iter_series_occurrences(series, window_end):
-                if occ_date < window_start:
+                if occ_date < window_start or occ_date in existing:
                     continue
                 if (
                     floor is not None
@@ -7291,10 +7320,18 @@ async def _materialize_session_series_async() -> None:
                     tz_name,
                     series.default_duration_minutes,
                 )
+                # A Core INSERT, so the ORM's numbering hook never sees it: the
+                # number is claimed here. ON CONFLICT DO NOTHING still guards a
+                # concurrent run that inserts the same occurrence between the
+                # check above and this statement; that race throws away the
+                # number just claimed, which D86 allows — the sequence may have
+                # gaps, it may never repeat or move.
+                number = await allocate_session_number(db, series.campaign_id)
                 stmt = (
                     pg_insert(Session)
                     .values(
                         campaign_id=series.campaign_id,
+                        number=number,
                         series_id=series.id,
                         series_occurrence_date=occ_date,
                         status=SessionStatus.confirmed,
@@ -7381,9 +7418,12 @@ async def _persist_summarisation_run(
     record,
     identities,
     model: str,
-) -> None:
+):
     """Store the events a summary was built from, the verdict on each, and
     whether the model ran out of budget before finishing the prose (#338).
+
+    Returns the run, or None when none was recorded — the summary version
+    process_audio writes names it (IS-379).
 
     Best-effort by design: a failure here must not fail audio processing. The
     summary is the thing the GM asked for, and losing it because a provenance
@@ -7410,7 +7450,7 @@ async def _persist_summarisation_run(
     # over time" cannot mean anything if the sessions that skipped validation
     # are invisible.
     if record is None:
-        return
+        return None
 
     from app.models.session_beat import SessionBeat, SummarisationRun
 
@@ -7527,6 +7567,8 @@ async def _persist_summarisation_run(
             session.id,
             exc,
         )
+        return None
+    return run
 
 
 # ── Summary recompose (#424) ──────────────────────────────────────────────────
@@ -7540,15 +7582,19 @@ def recompose_session_summary(
     corrected_by_id: str | None,
     requested_at: str,
     expected_latest_run_id: str | None = None,
+    pending_correction_ids: list | None = None,
 ) -> None:
     """Compose a session's summary again from a run's beats, as a GM corrected
     them (#424). Queued by ``POST .../summarisation-runs/{run_id}/recompose``.
 
     Compose only — no extraction, no transcription — so this is one to a few
     prose calls, not a pipeline. No automatic retry: a failure is recorded on
-    the session and shown to the GM, whose corrections are still on their
-    screen, and a silent second attempt would spend another compose on the same
-    fault. Everything else is in ``summary_recompose_service.run_recompose``.
+    the session and shown to the GM, whose corrections are still saved (D31),
+    and a silent second attempt would spend another compose on the same fault.
+    Everything else is in ``summary_recompose_service.run_recompose``.
+
+    *pending_correction_ids* is new with D31 and optional, so a message queued
+    by the release before it still runs.
     """
     import asyncio
 
@@ -7560,6 +7606,7 @@ def recompose_session_summary(
             corrected_by_id,
             requested_at,
             expected_latest_run_id,
+            pending_correction_ids,
         )
     )
 
@@ -7571,6 +7618,7 @@ async def _recompose_session_summary_async(
     corrected_by_id: str | None,
     requested_at: str,
     expected_latest_run_id: str | None = None,
+    pending_correction_ids: list | None = None,
 ) -> None:
     """The task body, separated so a test can await it on its own session."""
     import uuid as _uuid
@@ -7590,6 +7638,9 @@ async def _recompose_session_summary_async(
             expected_latest_run_id=(
                 _uuid.UUID(expected_latest_run_id) if expected_latest_run_id else None
             ),
+            pending_correction_ids=[
+                _uuid.UUID(str(row_id)) for row_id in pending_correction_ids or []
+            ],
         )
 
 

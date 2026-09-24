@@ -96,7 +96,8 @@ const AMBERWAKE = {
   created_at: "2026-01-04T12:00:00Z",
   this_week: {
     session_id: "s14",
-    title: "Session 14",
+    number: 14,
+    title: "The Amberwake Council",
     status: "confirmed",
     confirmed_time: new Date(Date.now() + 4 * 86400_000 + 3600_000).toISOString(),
     timezone: "America/Chicago",
@@ -105,7 +106,8 @@ const AMBERWAKE = {
   },
   last_time: {
     session_id: "s13",
-    title: "Session 13",
+    number: 13,
+    title: "The Drowned Halls",
     recap_line: "The party reached the Amberwake gate before dusk.",
   },
 };
@@ -180,7 +182,8 @@ describe("Home · Needs you", () => {
           campaign_id: "c1",
           campaign_name: "The Amberwake Accord",
           session_id: "s14",
-          title: "Session 14",
+          session_number: 14,
+          title: "The Amberwake Council",
           href: "/sessions/s14",
           when: "2026-09-22T01:00:00Z",
         },
@@ -198,6 +201,11 @@ describe("Home · Needs you", () => {
 
     expect(await screen.findByRole("heading", { name: "Needs you", level: 1 })).toBeInTheDocument();
     expect(screen.getByText("Are you in?")).toBeInTheDocument();
+    // The session by its number, then its campaign (D86): the drawing's
+    // "Session 14 · The Amberwake Accord". The title is the session page's.
+    const ask = screen.getByText("Are you in?").closest("li");
+    expect(ask).toHaveTextContent("Session 14 · The Amberwake Accord");
+    expect(ask).not.toHaveTextContent("The Amberwake Council");
     expect(screen.getByText("3 wiki suggestions")).toBeInTheDocument();
     const answer = screen.getByRole("link", { name: "Answer" });
     expect(answer).toHaveAttribute("href", "/sessions/s14");
@@ -355,6 +363,9 @@ describe("Home · your campaigns", () => {
     expect(card).toHaveTextContent("5 members · you run it");
     expect(within(card).getByText("This week")).toBeInTheDocument();
     expect(within(card).getByText(/in 4 days/)).toBeInTheDocument();
+    // D86: This week leads with the number; Last time names both.
+    expect(card).toHaveTextContent(/This week\s*Session 14 · /);
+    expect(within(card).getByText("Session 13, “The Drowned Halls”")).toBeInTheDocument();
     expect(
       within(card).getByText("The party reached the Amberwake gate before dusk."),
     ).toBeInTheDocument();
@@ -438,7 +449,8 @@ describe("Home · your campaigns", () => {
           ...AMBERWAKE,
           this_week: {
             session_id: "s14",
-            title: "Session 14",
+            number: 14,
+            title: "The Amberwake Council",
             status: "in_progress",
             confirmed_time: null,
             timezone: null,
@@ -452,6 +464,7 @@ describe("Home · your campaigns", () => {
 
     const card = await findCard();
     expect(within(card).getByText("being played now")).toBeInTheDocument();
+    expect(card).toHaveTextContent("Session 14 · being played now");
     expect(within(card).getByRole("link", { name: "Join the table" })).toHaveAttribute(
       "href",
       "/sessions/s14/table",
@@ -465,13 +478,16 @@ describe("Home · your campaigns", () => {
     api.fetchHome.mockResolvedValue({
       ...EMPTY,
       campaigns: [
-        { ...AMBERWAKE, last_time: { session_id: "s13", title: "Session 13", recap_line: null } },
+        {
+          ...AMBERWAKE,
+          last_time: { session_id: "s13", number: 13, title: "The Drowned Halls", recap_line: null },
+        },
       ],
     });
     renderAt();
 
     const card = await findCard();
-    expect(within(card).getByText("Session 13")).toBeInTheDocument();
+    expect(within(card).getByText("Session 13, “The Drowned Halls”")).toBeInTheDocument();
     expect(within(card).getByText("· no recap yet")).toBeInTheDocument();
     expect(within(card).queryByRole("link", { name: "Read the last recap" })).toBeNull();
   });
@@ -485,7 +501,8 @@ describe("Home · your campaigns", () => {
           last_time: null,
           this_week: {
             session_id: "s9",
-            title: "Session 9",
+            number: 9,
+            title: "A Civil Matter",
             status: "proposed",
             confirmed_time: null,
             timezone: null,
