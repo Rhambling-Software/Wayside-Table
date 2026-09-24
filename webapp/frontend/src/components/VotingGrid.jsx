@@ -264,7 +264,7 @@ export default function VotingGrid({
                           className={`w-8 h-7 rounded text-xs font-medium transition ${
                             avail
                               ? AVAIL_STYLES[avail]
-                              : "border border-dashed border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-600 hover:border-indigo-600 hover:text-indigo-400"
+                              : "border border-dashed border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400"
                           } ${
                             busy === slot.id
                               ? "opacity-50 cursor-wait"
@@ -289,7 +289,7 @@ export default function VotingGrid({
                 <td className="px-3 py-2.5 text-right">
                   <span
                     className={`text-xs font-semibold ${
-                      isWinner ? "text-green-400" : "text-gray-500"
+                      isWinner ? "text-green-700 dark:text-green-400" : "text-gray-500"
                     }`}
                   >
                     {scores[slotId]}

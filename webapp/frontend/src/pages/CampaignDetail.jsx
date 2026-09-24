@@ -1426,13 +1426,13 @@ export default function CampaignDetail() {
 
       <main className="mx-auto max-w-7xl px-4 py-6">
         {actionError && (
-          <p className="mb-4 rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+          <p className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-2 text-sm text-red-800 dark:bg-red-900/40 dark:border-red-800 dark:text-red-300">
             {actionError}
           </p>
         )}
 
         {eraseSuccess && (
-          <p className="mb-4 rounded-lg bg-green-900/40 border border-green-800 px-4 py-2 text-sm text-green-300">
+          <p className="mb-4 rounded-lg bg-green-50 border border-green-200 px-4 py-2 text-sm text-green-800 dark:bg-green-900/40 dark:border-green-800 dark:text-green-300">
             {eraseSuccess}
           </p>
         )}
@@ -1457,20 +1457,20 @@ export default function CampaignDetail() {
         {campaign.discord_delivery_status?.state === "failing" && (
           <section
             role="alert"
-            className="mb-4 rounded-xl border border-red-900/50 bg-red-950/30 px-5 py-4"
+            className="mb-4 rounded-xl border border-red-200 bg-red-50 px-5 py-4 dark:border-red-900/50 dark:bg-red-950/30"
           >
             <div className="flex items-start justify-between gap-4 flex-wrap">
               <div>
-                <p className="text-sm font-semibold text-red-300">
+                <p className="text-sm font-semibold text-red-800 dark:text-red-300">
                   Discord notifications are failing
                 </p>
-                <p className="mt-1 text-sm text-red-100/80">
+                <p className="mt-1 text-sm text-red-700 dark:text-red-100/80">
                   {campaign.discord_delivery_status.message ||
                     "The bot could not post to this campaign's notification channel."}
                   {" "}Check the channel ID in Edit campaign.
                 </p>
                 {campaign.discord_delivery_status.at && (
-                  <p className="mt-1 text-xs text-red-200/70">
+                  <p className="mt-1 text-xs text-red-700 dark:text-red-200/70">
                     Last attempt {new Date(campaign.discord_delivery_status.at).toLocaleString()}
                     {campaign.discord_delivery_status.channel_id
                       ? ` • channel ID ${campaign.discord_delivery_status.channel_id}`
@@ -1491,25 +1491,25 @@ export default function CampaignDetail() {
         )}
 
         {campaign.is_archived && (
-          <section className="mb-4 rounded-xl border border-amber-900/50 bg-amber-950/30 px-5 py-4">
+          <section className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 dark:border-amber-900/50 dark:bg-amber-950/30">
             <div className="flex items-center justify-between gap-4 flex-wrap">
               <div>
-                <p className="text-sm font-semibold text-amber-300">Archived campaign</p>
-                <p className="mt-1 text-sm text-amber-100/80">
+                <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Archived campaign</p>
+                <p className="mt-1 text-sm text-amber-700 dark:text-amber-100/80">
                   This campaign is hidden from the default active dashboard list, but its history stays available here for reference and export. Scheduled sessions stay put and stop sending reminders.
                 </p>
                 {/* Name who can undo it, for everyone who cannot (#382). Since
                     #644 that is the campaign's owner, and an instance admin
                     for a campaign whose owner has gone. */}
                 {!canRestoreArchivedCampaign && (
-                  <p className="mt-1 text-sm text-amber-100/80">
+                  <p className="mt-1 text-sm text-amber-700 dark:text-amber-100/80">
                     Restoring it takes the campaign&apos;s owner
                     {campaign.owner?.display_name ? `, ${campaign.owner.display_name}` : ""}, or
                     an instance administrator.
                   </p>
                 )}
                 {campaign.archived_at && (
-                  <p className="mt-1 text-xs text-amber-200/70">
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-200/70">
                     Archived on {new Date(campaign.archived_at).toLocaleString()}
                   </p>
                 )}
@@ -2073,13 +2073,13 @@ export default function CampaignDetail() {
                     </ul>
 
                     {isGm && unlinkedMembers.length > 0 && (
-                      <div className="mt-3 rounded-lg border border-amber-800/70 bg-amber-950/20 p-3">
+                      <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-800/70 dark:bg-amber-950/20">
                         <div className="flex items-center justify-between gap-3 mb-2">
                           <div>
-                            <p className="text-xs font-medium text-amber-300 uppercase tracking-wide">
+                            <p className="text-xs font-medium text-amber-800 dark:text-amber-300 uppercase tracking-wide">
                               Imported Member Stubs ({unlinkedMembers.length})
                             </p>
-                            <p className="text-xs text-amber-200/80 mt-1">
+                            <p className="text-xs text-amber-700 dark:text-amber-200/80 mt-1">
                               These came from an imported campaign and still need account assignment.
                             </p>
                           </div>
@@ -2640,7 +2640,7 @@ export default function CampaignDetail() {
 
               <div className="p-4 space-y-3">
                 {seriesSuccess && (
-                  <p className="rounded-lg bg-green-900/30 border border-green-800 px-3 py-2 text-sm text-green-300">
+                  <p className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800 dark:bg-green-900/30 dark:border-green-800 dark:text-green-300">
                     {seriesSuccess}
                   </p>
                 )}

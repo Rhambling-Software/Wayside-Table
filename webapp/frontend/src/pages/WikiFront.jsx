@@ -437,7 +437,7 @@ export default function WikiFront() {
 
           {/* Action feedback */}
           {actionMsg && (
-            <div className={`mb-4 rounded-lg px-4 py-2 text-sm ${actionMsg.type === "ok" ? "bg-green-950/30 text-green-400" : "bg-red-950/30 text-red-400"}`}>
+            <div className={`mb-4 rounded-lg px-4 py-2 text-sm ${actionMsg.type === "ok" ? "bg-green-50 text-green-800 dark:bg-green-950/30 dark:text-green-400" : "bg-red-50 text-red-800 dark:bg-red-950/30 dark:text-red-400"}`}>
               {actionMsg.text}
             </div>
           )}

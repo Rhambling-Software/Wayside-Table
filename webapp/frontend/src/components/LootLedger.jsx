@@ -66,7 +66,7 @@ function GoldAmount({ value }) {
   const str = String(value ?? "0");
   const isNegative = str.trim().startsWith("-");
   return (
-    <span className={isNegative ? "text-red-400" : "text-green-400"}>
+    <span className={isNegative ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400"}>
       {isNegative ? str : `+${str}`}
     </span>
   );
