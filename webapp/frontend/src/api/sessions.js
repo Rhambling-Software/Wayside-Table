@@ -40,8 +40,13 @@ export const updateSession = (sessionId, data) =>
     body: JSON.stringify(data),
   });
 
-export const cancelSession = (sessionId) =>
-  request(`/api/sessions/${sessionId}`, { method: "DELETE" });
+// Cancelling says why when the GM does (D101). The reason goes to the people
+// told — the email and the Discord notice — and stays on the session.
+export const cancelSession = (sessionId, reason = "") =>
+  request(`/api/sessions/${sessionId}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason.trim() || null }),
+  });
 
 export const confirmSession = (sessionId, timeSlotId = null) =>
   request(`/api/sessions/${sessionId}/confirm`, {
