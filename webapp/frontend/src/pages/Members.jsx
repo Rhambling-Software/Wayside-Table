@@ -48,9 +48,11 @@
  *   backend fetches a Foundry actor — the only Foundry code here imports
  *   *reference* content — so by D36 the target is not drawn at all rather than
  *   drawn dead. `IS-276`, the typed sheet link that is its fallback, is built.
- * - **The counts inside the erase confirmation** ("named in four approved
- *   summaries", "all 11 recorded sessions"). Neither is on the wire, and an
- *   invented number in a confirmation is worse than none.
+ * - **"Named in four approved summaries"**, inside the erase confirmation. It
+ *   is not on the wire, and an invented number in a confirmation is worse
+ *   than none. The *reach* of the erase is (#778): `GET …/members/{id}/
+ *   recordings` counts it with the erase's own plan, so the warning reads
+ *   "Ade's audio from 11 sessions" and means it.
  */
 
 import { useEffect, useState } from "react";
@@ -92,6 +94,7 @@ import {
   eraseMemberRecordings,
   fetchCampaign,
   fetchLoreEntries,
+  fetchMemberRecordings,
   fetchMembers,
   fetchOwnershipOffer,
   fetchUnlinkedMembers,
@@ -146,6 +149,8 @@ export function leadFor({ total, playing, past, alone }) {
 }
 
 const MINUTE = 60_000;
+/** The app bar's `SEARCH_DEBOUNCE` (`shell/AppFrame.jsx`), and for the same reason. */
+const SEARCH_DEBOUNCE = 250;
 
 /**
  * "2 hours ago", "yesterday" — how long a request has been waiting.
@@ -187,6 +192,34 @@ export function relationship(shared) {
   const kind = shared.is_one_shot ? ", a one-shot" : "";
   if (shared.is_archived) return `Played with you in “${shared.name}”${kind}`;
   return `Plays in “${shared.name}”, with you${kind}`;
+}
+
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/**
+ * The erase confirmation's warning, counted (#778, CA-203).
+ *
+ * `counted` is `GET …/members/{id}/recordings` — the erase's own plan, so
+ * every number here is what the erase will actually do. Until it has answered
+ * (or if it cannot), the sentence says what it always said, which is true
+ * without a number: the erase reaches every session this campaign recorded.
+ */
+export function eraseReach(name, counted) {
+  if (!counted) {
+    return "It cannot be undone, and it runs across every session this campaign has recorded.";
+  }
+  const { recordings = 0, transcripts = 0, quotes = 0 } = counted;
+  const parts = [];
+  if (recordings > 0) parts.push(`${name}’s audio from ${count(recordings, "session")}`);
+  if (transcripts > 0) {
+    parts.push(`${parts.length ? "their" : `${name}’s`} lines from ${count(transcripts, "transcript")}`);
+  }
+  if (quotes > 0) parts.push(`${count(quotes, "quote")} attributed to them`);
+  if (parts.length === 0) {
+    return `Nothing this campaign still holds has ${name} in it: no recording of their voice, no line in a transcript and no quote.`;
+  }
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+  return `It cannot be undone: it takes ${list}.`;
 }
 
 /** The scope line under an empty search box (D56, `IS-382`). */
@@ -331,12 +364,38 @@ function InviteLink({ campaignId, approval, compact = false }) {
  */
 function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty, invite }) {
   const [q, setQ] = useState("");
-  const search = useAsync(async (text) => searchNonMembers(campaignId, text));
-  const { run, reset } = search;
+  const [attempt, setAttempt] = useState(0);
+  // The answer is kept with the question it answers, so a slow reply to "Ad"
+  // is never shown as the answer to "Ade" — the app bar's search does the same.
+  const [answer, setAnswer] = useState({ key: null });
 
   const typed = q.trim();
-  const results = search.status === "done" && Array.isArray(search.result) ? search.result : [];
-  const nothing = search.status === "done" && typed && results.length === 0;
+  const key = typed ? `${attempt}|${typed}` : null;
+
+  // One request once the typing stops, not one per keystroke (#778): the app
+  // bar's SEARCH_DEBOUNCE, and a newer keystroke aborts the older request.
+  useEffect(() => {
+    if (key === null) return undefined;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      searchNonMembers(campaignId, typed, { signal: ctrl.signal })
+        .then((found) => {
+          if (!ctrl.signal.aborted) setAnswer({ key, found: Array.isArray(found) ? found : [] });
+        })
+        .catch((error) => {
+          if (!ctrl.signal.aborted && error?.name !== "AbortError") setAnswer({ key, failed: true });
+        });
+    }, SEARCH_DEBOUNCE);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [campaignId, key, typed]);
+
+  const answered = key !== null && answer.key === key;
+  const failed = answered && Boolean(answer.failed);
+  const results = answered && !failed ? answer.found : [];
+  const nothing = answered && !failed && results.length === 0;
 
   return (
     <div className="invp">
@@ -346,16 +405,13 @@ function FindSomeone({ campaignId, label, hint, addLabel, onPick, busyFor, empty
         value={q}
         hint={hint}
         autoComplete="off"
-        onChange={(e) => {
-          const text = e.target.value;
-          setQ(text);
-          if (text.trim()) run(text.trim());
-          else reset();
-        }}
+        onChange={(e) => setQ(e.target.value)}
       />
-      {search.busy && <p className="faint qb-mem__flat">Looking…</p>}
-      {search.failed && (
-        <InlineError onRetry={search.retry}>The search did not answer.</InlineError>
+      {key !== null && !answered && <p className="faint qb-mem__flat">Looking…</p>}
+      {failed && (
+        <InlineError onRetry={() => setAttempt((n) => n + 1)}>
+          The search did not answer.
+        </InlineError>
       )}
       {results.length > 0 && (
         <List>
@@ -838,6 +894,11 @@ export default function Members() {
     setQueued(member.display_name);
   });
 
+  // What the erase would take, counted by the erase's own plan (#778) and
+  // read as its confirmation opens — so "Ade's audio from 11 sessions" is the
+  // erase's number, not an estimate beside it.
+  const reach = useAsync(async (member) => fetchMemberRecordings(campaignId, member.user_id));
+
   const leave = useAsync(async () => {
     await leaveCampaign(campaignId);
     navigate("/dashboard");
@@ -851,6 +912,7 @@ export default function Members() {
     setQueued(null);
     setRegenerate(true);
     erase.reset();
+    reach.run(member);
     setAsking({ kind: "erase", member });
   };
 
@@ -1491,7 +1553,10 @@ export default function Members() {
           holds, redacts their lines from every transcript, and deletes any quote attributed to
           them.{" "}
           <b className="modal__danger">
-            It cannot be undone, and it runs across every session this campaign has recorded.
+            {eraseReach(
+              asking.member.display_name,
+              reach.status === "done" ? reach.result : null,
+            )}
           </b>
         </p>
         <Toggle

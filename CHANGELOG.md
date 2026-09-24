@@ -27,6 +27,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   theirs — Ownership, and Archive, export & delete — and nothing that is the GM's; a GM
   who does not own the campaign no longer sees Ownership there. `GET /api/campaigns` rows
   carry `is_owner`, relative to the caller, as the detail response already did.
+- **[webapp] Shortening a retention window says exactly what it would take**
+  (#778, #729; `IS-313`, `CA-203`). The confirmation in front of deleting people's
+  recorded voices no longer hedges. `GET /api/campaigns/{id}/retention-preview` takes
+  the pair a GM has typed and not saved (`audio_mode`, `audio_days`, `transcript_mode`,
+  `transcript_months`) and answers with the sessions that would actually lose audio and
+  those that would actually lose a transcript — id, title and date — from **the nightly
+  sweep's own selection**: `enforce_retention` and the preview now call one function,
+  `retention.select_retention_catch`, and a test runs the preview, saves, runs the
+  sweep at the same pinned instant and checks they took the same sessions. So "Three
+  sessions have audio older than that — Kettlebridge, The assayer's ledger and The
+  drowned road" is exact, a session whose audio is already in the bin or whose
+  transcript is already gone is not counted, and "nothing goes" is exact too. An
+  over-cap pair gets the same 400 and sentence as the PATCH, so Recording, retention &
+  AI shows the refusal while the value is still being typed; an instance with no cap
+  is unchanged. **Erasing a member's recordings is counted the same way:**
+  `GET …/members/{user_id}/recordings` returns `{sessions, recordings, transcripts,
+  quotes}` from the erase's own plan (`plan_member_erasure`, which the erase now
+  applies rather than deciding as it goes), and the confirmation reads "It cannot be
+  undone: it takes Ade's audio from 11 sessions, their lines from 9 transcripts and 2
+  quotes attributed to them."
 - **[frontend] Settings → Content packs, and Archive, export & delete** (#729, lane 3;
   CAMP-15, CAMP-17, `IS-012`, `IS-199`, D12, D36): the last two of Settings' sections
   that have a server, at `/campaigns/:id/settings/packs` and `…/settings/archive`.
@@ -714,6 +734,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Schedule the first session** opens the session form and **Invite players** Settings →
   Invites & joining, rather than both landing on the campaign's front page. Both are the
   GM's, so a player in a campaign nobody has scheduled yet gets **Open** instead.
+- **[webapp] "Bin it once transcribed" now bins every recording already transcribed, at
+  the next nightly sweep** (#778; the owner's decision, 2026-09-23). Choosing the mode
+  says "don't keep audio". The processing step already binned each new recording the
+  moment its transcript was written, but audio transcribed while the campaign was under
+  another mode waited out the instance's default number of days first; it now goes to
+  the bin on the next sweep, and the retention preview names it before the GM saves.
+  "Already transcribed" is exactly what the processing step would have binned — a run
+  that finished and is awaiting approval. **A failed or unfinished run is untouched**:
+  it is kept so it can be reprocessed, and is swept after the same window as before.
+  Audio already in the bin is not caught again, the bin's week and three days' warning
+  still apply, and transcripts are unaffected.
+- **[frontend] Finding someone on Members asks once the typing stops** (#778, #729):
+  "Add someone" and "Attach to an account" sent one search per keystroke; they now wait
+  for the app bar's 250 ms pause, abort the request a newer keystroke supersedes, and
+  never show an older answer as the answer to what is typed now.
 - **[repo] The synthetic-session harness runs on a pull request only when it touches the
   recording path.** It is CI's slowest job (12m 41s when measured), and while it holds a
   runner the journeys job — the one that gates a merge — waits for one: 4½ minutes on
@@ -804,6 +839,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   link** (D22): `/profile#notifications` is the Notifications section under another name,
   and the leave prompt now knows it, as the Contents already did — a jump down the page
   you are on is not leaving it.
+- **[webapp] A campaign kept above a later retention cap can save its settings again**
+  (#778, D24). A campaign whose stored retention override outlives a cap set after it was
+  written keeps that preference on purpose, but the Recording, retention & AI page sent
+  every retention field on every save and `PATCH /api/campaigns/{id}` checked every field
+  present — so not a single toggle on that page could be saved. The server now checks
+  only a retention field whose value actually changes, and the page sends only the ones
+  the GM changed. An over-cap value still cannot be newly set (same 400, same sentence),
+  and the stored one is still clamped on read, so the nightly sweep obeys the cap either
+  way.
 - **[webapp] A backup shipped off-host can be read back** (#753): a backup that was
   copied to an rclone remote recorded the (redacted) remote in place of the dump's local
   path, so its file could not be found again — and the setup wizard's and Admin's

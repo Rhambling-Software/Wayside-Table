@@ -541,6 +541,81 @@ async def test_patch_leaves_an_unrelated_edit_alone(
     assert resp.json()["name"] == "Still Editable"
 
 
+# The same campaign, saved by a client that sends every retention field on
+# every save — the Recording settings page did, and a GM whose override sat
+# above a later cap could not save a single toggle there (#778). A present
+# field equal to what is stored is not a change and is not checked.
+
+_OVER_CAP_STORED = {
+    "audio_retention_mode": FOREVER,
+    "audio_retention_days": None,
+    "transcript_retention_mode": None,
+    "transcript_retention_months": None,
+}
+
+
+async def _stored_over_the_cap(db, campaign: Campaign) -> None:
+    campaign.audio_retention_mode = FOREVER
+    await db.flush()
+    await _cap_audio_at_30_days(db)
+
+
+async def test_a_toggle_saves_with_the_unchanged_retention_fields_present(
+    db, gm_client: AsyncClient, campaign: Campaign
+):
+    await _stored_over_the_cap(db, campaign)
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"recap_email_enabled": False, **_OVER_CAP_STORED},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["recap_email_enabled"] is False
+    await db.refresh(campaign)
+    # The GM's stated preference is kept, exactly as it was.
+    assert campaign.audio_retention_mode == FOREVER
+    assert campaign.audio_retention_days is None
+
+
+async def test_saving_the_same_over_cap_value_again_is_not_refused(
+    db, gm_client: AsyncClient, campaign: Campaign
+):
+    await _stored_over_the_cap(db, campaign)
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"audio_retention_mode": FOREVER},
+    )
+
+    assert resp.status_code == 200, resp.text
+    # …and the sweep still reads it at the cap.
+    effective = await get_effective_retention(db, campaign)
+    assert (effective["audio_mode"], effective["audio_days"]) == (DAYS, 30)
+
+
+async def test_a_new_over_cap_value_is_still_refused_in_the_same_words(
+    db, gm_client: AsyncClient, campaign: Campaign
+):
+    await _stored_over_the_cap(db, campaign)
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={
+            **_OVER_CAP_STORED,
+            "audio_retention_mode": DAYS,
+            "audio_retention_days": 90,
+        },
+    )
+
+    assert resp.status_code == 400
+    assert resp.json() == {
+        "detail": settings_service.audio_cap_refusal(DAYS, 30),
+    }
+    await db.refresh(campaign)
+    assert campaign.audio_retention_mode == FOREVER
+
+
 async def test_with_no_cap_a_patch_behaves_exactly_as_it_does_today(
     gm_client: AsyncClient, campaign: Campaign
 ):
