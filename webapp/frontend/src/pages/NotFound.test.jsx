@@ -36,6 +36,11 @@ afterEach(() => {
 const stop = () => within(screen.getByRole("alert"));
 
 describe("NotFound", () => {
+  it("names itself in the tab (#796)", () => {
+    renderPage();
+    expect(document.title).toBe("Not found · Quest Board");
+  });
+
   it("opens in the world's voice, then says the plain thing", async () => {
     renderPage();
 

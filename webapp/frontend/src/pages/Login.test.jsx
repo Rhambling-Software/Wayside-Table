@@ -45,6 +45,11 @@ afterEach(() => {
 });
 
 describe("Sign in", () => {
+  it("names itself in the tab (#796)", () => {
+    renderLogin();
+    expect(document.title).toBe("Sign in · Quest Board");
+  });
+
   it("is Quest Board › Sign in, with one button (SH-075, SH-076)", () => {
     renderLogin();
 
