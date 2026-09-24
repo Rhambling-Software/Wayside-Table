@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] After the session, what everyone reads** (lane 4, #730, SESS-3). A
+  played session now opens on the redesigned page's **Read** tab. It leads with when
+  it was, how long it ran and how many were there ("four of five there", from
+  attendance), then how the time was picked. **What happened** says whether the
+  summary is ready in one line with nine states — ready, ready for the GM to look
+  over (players can read it now; approving posts it to Discord and publishes the
+  highlights), still working (with how long so far), waiting its turn, could not be
+  transcribed, approved or failed with the recording in the bin, recording deleted
+  (with its date and the campaign's window), and recorded before a timeline fix —
+  then the summary, a quiet "Summarised with a limited setup" when it was, **Does
+  this look right?** for players until the GM approves it (D96; players had no way
+  to answer since #810), and every moment the recording heard, folded, with All /
+  Reveals / Decisions and the GM's struck moments marked as theirs alone. Then what
+  was **shown at the table** (at the time it was shown, in your own zone),
+  **Highlights** (absent for a player with none approved), **Loot & XP** itemised
+  and read-only, **Who was there** (attendance, not RSVPs), and the notes. The
+  post-session checklist is gone from here (D28), and so is the calendar. A GM gets
+  **Read | Review** tabs (D27), Review counting what is still to do; `/sessions/{id}/review`
+  shows the GM the old review page under the new head until the next page PR, and
+  sends anyone else to Read.
 - **[webapp] What a played session's page reads, and the checklist is the GM's**
   (lane 4, #730, SESS-3, D28). `GET /api/sessions/{id}` adds `audio_deleted_at` (when
   the recording was deleted for good — a new `sessions` column, migration

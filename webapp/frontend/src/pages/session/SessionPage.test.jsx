@@ -29,8 +29,11 @@ import {
   confirmedSession,
   liveSession,
   pencilledSession,
+  playedSession,
   voteSession,
 } from "./testData.js";
+import * as highlightsApi from "../../api/highlights.js";
+import * as lootApi from "../../api/loot.js";
 
 process.env.TZ = "America/Chicago";
 
@@ -38,6 +41,11 @@ let mockUser = { id: "u-priya", display_name: "Priya Raghunathan" };
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
 
 vi.mock("../../api/sessions.js", () => ({
+  // A played session's reads (#730, SESS-3).
+  fetchAttendance: vi.fn(),
+  fetchSessionEventLog: vi.fn(),
+  setMyTranscriptFeedback: vi.fn(),
+  clearMyTranscriptFeedback: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   submitVote: vi.fn(),
@@ -59,10 +67,16 @@ vi.mock("../../api/sessions.js", () => ({
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../api/availability.js", () => ({ fetchCampaignAvailability: vi.fn() }));
-vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
 vi.mock("../../api/series.js", () => ({
   fetchCampaignSeries: vi.fn(),
   detachSeriesFromSession: vi.fn(),
+}));
+vi.mock("../../api/highlights.js", () => ({ fetchSessionHighlights: vi.fn() }));
+vi.mock("../../api/loot.js", () => ({
+  fetchSessionLoot: vi.fn(),
+  fetchSessionXp: vi.fn(),
+  fetchSessionGold: vi.fn(),
 }));
 /* The recording panel is lane 5's, mounted unchanged; here it only has to be
    there or not. */
@@ -83,6 +97,7 @@ function renderPage(path = "/sessions/s-14") {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/sessions/:id" element={<SessionPage />} />
+        <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
         <Route path="/dashboard" element={<div>Your campaigns page</div>} />
       </Routes>
     </MemoryRouter>,
@@ -112,6 +127,13 @@ beforeEach(() => {
   availabilityApi.fetchCampaignAvailability.mockResolvedValue({ members: [] });
   shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD);
   seriesApi.fetchCampaignSeries.mockResolvedValue([]);
+  sessionsApi.fetchAttendance.mockResolvedValue([]);
+  sessionsApi.fetchSessionEventLog.mockResolvedValue({ run_id: null, created_at: null, events: [] });
+  shelfApi.fetchSessionReveals.mockResolvedValue([]);
+  highlightsApi.fetchSessionHighlights.mockResolvedValue([]);
+  lootApi.fetchSessionLoot.mockResolvedValue([]);
+  lootApi.fetchSessionXp.mockResolvedValue([]);
+  lootApi.fetchSessionGold.mockResolvedValue([]);
 });
 
 /* ── Which drawing ────────────────────────────────────────────────────────── */
@@ -155,12 +177,17 @@ describe("the dispatcher", () => {
     expect(screen.getByRole("heading", { level: 1, name: "A Civil Matter" })).toBeInTheDocument();
   });
 
-  it.each([
-    ["completed", "a played session"],
-    ["archived", "a status the page does not know"],
-  ])("hands %s to the old page, unchanged (%s)", async (status) => {
+  it("draws a played session's Read tab (SESS-3)", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(playedSession());
+    renderPage("/sessions/s-13");
+    await chipSays("Played");
+    expect(screen.getByRole("heading", { level: 2, name: "What happened" })).toBeInTheDocument();
+    expect(screen.queryByText("The old session page")).not.toBeInTheDocument();
+  });
+
+  it("hands a status it does not know to the old page, unchanged", async () => {
     sessionsApi.fetchSession.mockResolvedValue(
-      voteSession({ status, scheduling_mode: "direct", confirmed_time: MON }),
+      voteSession({ status: "archived", scheduling_mode: "direct", confirmed_time: MON }),
     );
     renderPage();
     expect(await screen.findByText("The old session page")).toBeInTheDocument();
@@ -177,7 +204,40 @@ describe("the dispatcher", () => {
     expect(viewOf({ status: "confirmed", scheduling_mode: "tentative" })).toBe("confirmed");
     expect(viewOf({ status: "in_progress" })).toBe("live");
     expect(viewOf({ status: "cancelled" })).toBe("cancelled");
-    expect(viewOf({ status: "completed" })).toBe("legacy");
+    expect(viewOf({ status: "completed" })).toBe("read");
+    expect(viewOf({ status: "archived" })).toBe("legacy");
+  });
+});
+
+/* ── A played session's Review tab (D27) ──────────────────────────────────── */
+
+describe("the Review tab", () => {
+  it("gives the GM the head and the tabs over the old review page, for now", async () => {
+    asGm();
+    sessionsApi.fetchSession.mockResolvedValue(playedSession({ my_role: "gm" }));
+    renderPage("/sessions/s-13/review");
+    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "The Drowned Halls" })).toBeInTheDocument();
+    const tabs = screen.getByRole("navigation", { name: "This session" });
+    expect(within(tabs).getByRole("link", { name: "Review" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("href", "/sessions/s-13");
+    // Read is not drawn under it.
+    expect(screen.queryByRole("heading", { level: 2, name: "What happened" })).not.toBeInTheDocument();
+  });
+
+  it("sends a player who opens it to the session itself", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(playedSession());
+    renderPage("/sessions/s-13/review");
+    expect(await screen.findByRole("heading", { level: 2, name: "What happened" })).toBeInTheDocument();
+    expect(screen.queryByText("The old session page")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "This session" })).not.toBeInTheDocument();
+  });
+
+  it("sends anybody to the session itself when it has not been played", async () => {
+    asGm();
+    sessionsApi.fetchSession.mockResolvedValue(voteSession({ my_role: "gm" }));
+    renderPage("/sessions/s-14/review");
+    expect(await screen.findByRole("heading", { level: 2, name: "Times to vote on" })).toBeInTheDocument();
   });
 });
 

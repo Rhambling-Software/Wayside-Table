@@ -216,6 +216,20 @@ export const approveSessionContent = (sessionId) =>
 export const unapproveSessionContent = (sessionId) =>
   request(`/api/sessions/${sessionId}/unapprove`, { method: "POST" });
 
+// "Does this look right?" (D96, #810) — any member's own answer about a
+// summary nobody has approved yet: `accurate`, `issues` or `wrong`. Answering
+// again replaces it; the DELETE takes it back. Both answer 409 once the GM has
+// approved, and while there is no summary. The caller's answer comes back on
+// the session as `my_feedback`; the tally is the GM's.
+export const setMyTranscriptFeedback = (sessionId, rating) =>
+  request(`/api/sessions/${sessionId}/transcript-feedback`, {
+    method: "PUT",
+    body: JSON.stringify({ rating }),
+  });
+
+export const clearMyTranscriptFeedback = (sessionId) =>
+  request(`/api/sessions/${sessionId}/transcript-feedback`, { method: "DELETE" });
+
 export const retryAudio = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/retry`, { method: "POST" });
 

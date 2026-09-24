@@ -902,6 +902,27 @@ describe("the pages inside it", () => {
     );
   });
 
+  // A played session's Review tab is its own address (D27), so it is a step
+  // of its own, under the session — and the tab says which page it is.
+  it("gives a played session's Review tab its own step in the trail, and its title", async () => {
+    renderAt("/sessions/s-14/review");
+
+    expect(await screen.findByText("Session page")).toBeInTheDocument();
+    const crumb = await crumbToCampaign();
+    expect(within(crumb).getByRole("link", { name: "Session 14" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14",
+    );
+    expect(within(crumb).getByText("Review")).toHaveAttribute("aria-current", "page");
+    expect(within(rail()).getByRole("link", { name: /^Sessions/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await waitFor(() =>
+      expect(document.title).toBe("Session 14 · Review · The Amberwake Accord · Quest Board"),
+    );
+  });
+
   it("names the session in the Contents, under Sessions (#760, D86)", async () => {
     renderAt("/sessions/s-14/edit");
     await crumbToCampaign();

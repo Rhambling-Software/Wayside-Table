@@ -20,6 +20,8 @@ process.env.TZ = "America/Chicago";
 let mockUser = { id: "u-priya", display_name: "Priya Raghunathan" };
 vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: mockUser }) }));
 vi.mock("../../api/sessions.js", () => ({
+  // Read by a played session only; here it only has to exist (#730).
+  fetchAttendance: vi.fn(),
   fetchSession: vi.fn(),
   fetchSessions: vi.fn(),
   uncancelSession: vi.fn(),
@@ -29,7 +31,7 @@ vi.mock("../../api/sessions.js", () => ({
   fetchVotes: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
-vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn() }));
+vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSessionReveals: vi.fn() }));
 vi.mock("../../components/RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
