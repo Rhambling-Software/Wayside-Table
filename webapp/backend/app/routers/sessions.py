@@ -76,6 +76,7 @@ from app.services import (
     calendar_service,
     lore_service,
     loot_service,
+    pending_corrections_service,
     provider_slots,
     session_beat_service,
     session_feedback_service,
@@ -217,6 +218,7 @@ async def update_session(
     session_id: uuid.UUID,
     data: SessionUpdate,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SessionResponse:
     # #403 — a full-field update, so two GMs editing the same summary (or a GM
@@ -226,7 +228,9 @@ async def update_session(
         session.updated_at, data.expected_updated_at, what="session"
     )
     try:
-        return await session_service.update_session(db, session, data)
+        return await session_service.update_session(
+            db, session, data, actor_id=current_user.id
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -1911,10 +1915,38 @@ async def recompose_summary(
             detail="The summary is already being regenerated for this session.",
         )
 
-    corrections = [
-        summary_recompose_service.Correction.from_payload(item)
-        for item in body.corrections
-    ]
+    pending_ids: list[str] | None = None
+    if body.use_pending:
+        # The saved corrections (D31) rather than a list in the body. Refused
+        # when they were made against a summary other than this run's, or one
+        # the session no longer shows — composing from them would undo a
+        # reprocess or another GM's regenerate without anyone choosing to.
+        if body.corrections:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=("Send the corrections or ask for the saved ones, not both."),
+            )
+        rows = await pending_corrections_service.load(db, session.id)
+        if not rows:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="There are no saved corrections to apply.",
+            )
+        base_run_id = rows[0].base_run_id
+        if base_run_id != run.id or base_run_id != (
+            await session_beat_service.latest_run_id(db, session.id)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=pending_corrections_service.STALE_DETAIL,
+            )
+        corrections = pending_corrections_service.as_corrections(rows)
+        pending_ids = [str(row.id) for row in rows]
+    else:
+        corrections = [
+            summary_recompose_service.Correction.from_payload(item)
+            for item in body.corrections
+        ]
     try:
         # Validated here, against the run, so a bad request is refused now
         # rather than queued and failed. The task applies them again.
@@ -1955,6 +1987,9 @@ async def recompose_summary(
             str(current_user.id),
             requested_at.isoformat(),
             str(expected_latest) if expected_latest else None,
+            # Deleted by the task on success only (D31); None for a list sent
+            # in the body, which leaves any saved corrections alone.
+            pending_ids,
         )
     except Exception as exc:
         summary_recompose_service.mark_failed(
@@ -2042,7 +2077,9 @@ async def restore_previous_summary(
         target_type="session",
         target_id=str(session_id),
     )
-    await summary_recompose_service.restore_previous_summary(db, session, run)
+    await summary_recompose_service.restore_previous_summary(
+        db, session, run, actor_id=current_user.id
+    )
     return {"detail": "The summary from before was restored."}
 
 

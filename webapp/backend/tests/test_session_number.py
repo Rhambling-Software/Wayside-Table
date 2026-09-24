@@ -53,19 +53,19 @@ def _module():
 # ── The migration ─────────────────────────────────────────────────────────────
 
 
-def test_this_migration_is_the_one_head():
-    """The "one head" pin follows the newest migration (see test_notifications).
+def test_this_migration_is_still_in_the_chain():
+    """Where this revision sits.
 
-    It moved here from ``test_audio_processed_at_migration`` when this landed on
-    top of ``e1f2a3b4c5d6``. A second head is how a deploy ends up with half a
-    schema, and Alembic reports it as a warning rather than an error.
+    The "one head" pin follows the newest migration (see test_notifications):
+    it lived here until ``c5d6e7f8a9b1`` (lane 4, D31/D51) landed on top, and
+    moved to ``test_review_tables_migration``.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f3a4b5c6d7e8"]
     assert scripts.get_revision("f3a4b5c6d7e8").down_revision == "e1f2a3b4c5d6"
+    assert scripts.get_revision("c5d6e7f8a9b1").down_revision == "f3a4b5c6d7e8"
 
 
 def test_the_migration_follows_the_house_style():

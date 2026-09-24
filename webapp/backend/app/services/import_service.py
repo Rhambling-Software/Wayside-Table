@@ -398,6 +398,20 @@ async def import_campaign(
                 )
             )
 
+    # ── Summary versions (IS-379) ───────────────────────────────────────────
+    # An imported summary starts the session's history, as an ``import``
+    # version, so the Versions list is never empty under a summary that is
+    # there. After the sessions are flushed, which the version rows point at.
+    await db.flush()
+    from app.models.session_summary_version import SOURCE_IMPORT
+    from app.services import summary_versions
+
+    for session in {id(s): s for s in session_by_key.values()}.values():
+        if session.summary is not None:
+            summary_versions.record(
+                db, session, source=SOURCE_IMPORT, created_by_id=importing_user.id
+            )
+
     # ── Milestones ────────────────────────────────────────────────────────────
     await db.flush()
     milestone_by_key: dict[str, Milestone] = {}

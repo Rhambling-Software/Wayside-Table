@@ -160,7 +160,8 @@ def test_this_migration_is_still_in_the_chain():
     with ``b8c9d0e1f2a3``, moved to ``test_backup_log_migration`` when
     ``d0e1f2a3b4c5`` (#753) landed on top of that, on to
     ``test_audio_processed_at_migration`` with ``e1f2a3b4c5d6`` (#791), and on
-    to ``test_session_number`` with ``f3a4b5c6d7e8`` (#760).
+    to ``test_session_number`` with ``f3a4b5c6d7e8`` (#760), and on to
+    ``test_review_tables_migration`` with ``c5d6e7f8a9b1`` (lane 4).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

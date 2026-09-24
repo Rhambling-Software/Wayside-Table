@@ -2305,6 +2305,15 @@ produced an event that verified because it was said; this is how they fix it.
 
 An empty `corrections` list is a plain regenerate from the same events.
 
+**Or apply the saved corrections (D31):** `{"use_pending": true}` in place of
+the list composes from the session's saved corrections
+(`…/pending-corrections`, below). The job deletes them in the same transaction
+as it writes the new summary, and only then — a failed, superseded or
+overtaken job leaves them saved. `use_pending` with a non-empty `corrections`
+list is a `422`, as is `use_pending` with nothing saved; saved corrections made
+against a run other than this one, or other than the session's latest, are a
+`409` (stale). A list sent in the body leaves any saved corrections untouched.
+
 The actions:
 
 - `strike` — keep the event out of the summary.
@@ -2406,13 +2415,153 @@ reply, while `SessionResponse` is read by every member.
 Put back the summary a recompose replaced (#424). Requires GM role. Sets
 `sessions.summary` to that run's `previous_summary`; the run itself is not
 changed. Queues the same downstream tasks as a hand edit. The same approval
-rule as the recompose: none.
+rule as the recompose: none. Recorded as a `put_back` summary version (below).
+Kept for the old session page; `…/summary-versions/{id}/put-back` replaces it.
 
 **Response `200`:** `{"detail": "The summary from before was restored."}`
 
 **Error responses:**
 - `404` — The run kept no earlier summary (every pipeline run), or is not this session's
 - `409` — A recompose is pending for this session
+
+---
+
+### `GET /api/sessions/{session_id}/pending-corrections`
+
+The session's saved corrections (D31) — the pending set a regenerate will
+apply, kept on the server so a reload, another device or another GM of the
+campaign sees the same list. One set per session, shared by every GM; each
+correction says who made it. Requires GM role.
+
+**Response `200`:**
+```json
+{
+  "base_run_id": "uuid | null",
+  "stale": false,
+  "corrections": [
+    {
+      "beat_id": "uuid",
+      "action": "strike | rewrite | relabel | emphasise | unemphasise",
+      "summary": "string | null",
+      "kind": "string | null",
+      "created_by": { "id": "uuid", "name": "Dana Whitlock" },
+      "created_at": "datetime",
+      "updated_at": "datetime"
+    }
+  ],
+  "updated_at": "datetime | null"
+}
+```
+
+Oldest first. `base_run_id` is the run the corrections were made against — the
+session's latest when the first was saved. `stale` is `true` once the session
+has a newer run (a reprocess, or another regenerate): the corrections belong
+to an older summary, and can be seen and discarded but not added to or
+applied. `created_by` is `null` once the account has gone. Empty set:
+`base_run_id` and `updated_at` are `null`.
+
+---
+
+### `PUT /api/sessions/{session_id}/pending-corrections/{beat_id}`
+
+Replace one beat's saved corrections (D31). Requires GM role.
+
+**Request body:**
+```json
+{ "corrections": [ { "action": "rewrite", "summary": "The party had left Ironroot Hold" } ] }
+```
+
+The same fields as a recompose correction, less `beat_id` (the URL's). An empty
+list clears the beat — that is Undo. A correction already saved with the same
+action and text keeps its maker and time; a changed one takes the editor as
+its maker.
+
+Every save validates the **whole** saved set, with this change, by the rules a
+recompose applies, so the saved set is always one a regenerate would accept.
+
+**Response `200`:** the whole set, as `GET` returns it.
+
+**Error responses:**
+- `404` — The session has no summarisation run
+- `409` — A recompose is running; or the saved set is stale (only clearing a
+  beat, or `DELETE`, is allowed then)
+- `422` — The set with this change is one a recompose would refuse; `detail`
+  says why (the same sentences as the recompose's `422`)
+
+---
+
+### `DELETE /api/sessions/{session_id}/pending-corrections`
+
+Discard every saved correction on the session (D31). Requires GM role.
+Idempotent. **Response `204`.**
+
+---
+
+### `GET /api/sessions/{session_id}/summary-versions`
+
+Every text the session's summary has held (IS-379, D51), newest first. Requires
+GM role. `sessions.summary` stays the one text every reader uses; this is its
+history. Every writer of it records a version in the same transaction: the
+pipeline (`pipeline`), a regenerate (`rewrite`), a hand edit that changed the
+words (`gm_edit`), a put-back (`put_back`), an import (`import`); texts from
+before versions were kept are `legacy`. A member's erasure does not touch
+versions (D94).
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "source": "pipeline | rewrite | gm_edit | put_back | import | legacy",
+    "created_at": "datetime",
+    "created_by": { "id": "uuid", "name": "Dana Whitlock" },
+    "restored_from_id": "uuid | null",
+    "correction_count": 2,
+    "run_id": "uuid | null",
+    "showing": true,
+    "preview": "The first ~160 characters…"
+  }
+]
+```
+
+`showing` is `true` on the newest only. `created_by` is `null` for the
+pipeline, an import's history and the upgrade's backfill. `correction_count`
+is set on `rewrite` versions (0 for a plain regenerate); `run_id` on `pipeline`
+and `rewrite`; `restored_from_id` on `put_back`, when the original is known.
+
+---
+
+### `GET /api/sessions/{session_id}/summary-versions/{version_id}`
+
+One version, with the same fields plus its whole `text`. Requires GM role.
+`404` if it is not this session's.
+
+---
+
+### `POST /api/sessions/{session_id}/summary-versions/{version_id}/put-back`
+
+Show an earlier version again (IS-379, D51). Requires GM role.
+
+**Request body:** `{"expected_updated_at": "datetime"}` — required; the
+session's `updated_at` as the page last saw it (#403).
+
+Writes the version's text to `sessions.summary`, appends a `put_back` version
+with `restored_from_id`, stamps `updated_at`, and queues exactly what a hand
+edit queues. A version whose text already is the summary (the one showing, or
+an older copy of the same words) is a no-op: nothing is written or queued.
+
+**Response `200`:**
+```json
+{ "changed": true, "version": { "...": "the new put_back version" }, "updated_at": "datetime" }
+```
+
+`changed: false` and `version: null` for the no-op. `updated_at` is the token
+for the page's next write.
+
+**Error responses:**
+- `404` — The version is not this session's
+- `409` — A recompose is running; or `expected_updated_at` is stale
+- `422` — `expected_updated_at` is missing
 
 ---
 

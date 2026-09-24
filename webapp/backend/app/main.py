@@ -44,6 +44,7 @@ from app.routers import (
     public,
     search,
     series,
+    session_review,
     sessions,
     setup,
     shelf,
@@ -185,6 +186,8 @@ app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
 app.include_router(content_packs.router, prefix="/api")
 app.include_router(content_notices.router, prefix="/api")
 app.include_router(sessions.router, prefix="/api", tags=["sessions"])
+# The GM's review of a summary: saved corrections and versions (D31, D51).
+app.include_router(session_review.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 app.include_router(series.router, prefix="/api", tags=["series"])
 app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])

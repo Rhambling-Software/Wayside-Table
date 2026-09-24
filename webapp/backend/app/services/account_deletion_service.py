@@ -38,6 +38,7 @@ from app.models.session_feedback import SessionFeedback
 from app.models.session_highlight import SessionHighlight
 from app.models.session_note import NoteVisibility, SessionNote
 from app.models.session_series import SessionSeries
+from app.models.session_summary_version import SessionSummaryVersion
 from app.models.transcript_feedback import TranscriptFeedback
 from app.models.user import (
     TOMBSTONE_DISPLAY_NAME,
@@ -339,6 +340,15 @@ async def delete_user_account(
     )
     counts["lore_versions"] = await _repoint_column(
         db, LoreEntryVersion, LoreEntryVersion.edited_by, user_id=uid, tombstone_id=tid
+    )
+    # A summary version a departed GM wrote reads "Deleted user", as a wiki
+    # version does, rather than looking like the pipeline's (IS-379).
+    counts["summary_versions"] = await _repoint_column(
+        db,
+        SessionSummaryVersion,
+        SessionSummaryVersion.created_by,
+        user_id=uid,
+        tombstone_id=tid,
     )
     counts["lore_drafts"] = await _repoint_column(
         db, LoreEntryDraft, LoreEntryDraft.requested_by, user_id=uid, tombstone_id=tid

@@ -432,12 +432,16 @@ async def update_session(
     db: AsyncSession,
     session: Session,
     data: SessionUpdate,
+    *,
+    actor_id: uuid.UUID | None = None,
 ) -> Session:
     """Apply only the provided fields to the session (partial update).
 
     Special handling:
     - proposed_times: replaces all time slots on a non-confirmed session
     - reschedule_time: reschedules a confirmed session to a new time
+    - summary: a changed text is recorded as a ``gm_edit`` version, by
+      *actor_id* (IS-379)
     """
     updates = data.model_dump(exclude_unset=True)
     # Not a field to apply — the caller's concurrency token, already checked by
@@ -485,8 +489,19 @@ async def update_session(
             await db.delete(row)
         rescheduled = True
 
+    summary_before = session.summary
     for field, value in updates.items():
         setattr(session, field, value)
+    if "summary" in updates and (updates["summary"] or "") != (summary_before or ""):
+        # A hand edit is a version too (D51, IS-379) — the one a regenerate
+        # used to make unrecoverable. Only when the words changed: saving the
+        # form with the summary untouched is not an edit of it.
+        from app.models.session_summary_version import SOURCE_GM_EDIT
+        from app.services import summary_versions
+
+        summary_versions.record(
+            db, session, source=SOURCE_GM_EDIT, created_by_id=actor_id
+        )
     # Stamp the concurrency token from the wall clock rather than leaving it to
     # the column's `onupdate=func.now()` (#403). Postgres `now()` is
     # *transaction* start time, so two writes inside one transaction get
