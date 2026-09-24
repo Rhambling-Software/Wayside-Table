@@ -278,6 +278,9 @@ async def import_campaign(
             summary=s.get("summary"),
             canonical_names=s.get("canonical_names") or [],
             transcript_updated_at=_parse_dt(s.get("transcript_updated_at")),
+            # Absent from an export written before #791; retention then falls
+            # back to transcript_updated_at (retention.first_processed_at).
+            audio_processed_at=_parse_dt(s.get("audio_processed_at")),
         )
         db.add(session)
         session_by_key[key] = session

@@ -829,6 +829,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] Erasing one member no longer keeps everybody else's recordings longer**
+  (#791, R1). Both retention windows counted from when a session's transcript was last
+  *touched*, and a member erase rewrites that on every session it scrubs — so erasing
+  Ade from a 25-day-old session under a 30-day policy kept everyone else's audio and
+  words from it for another 30 days. A reprocess restarted the clock the same way.
+  Retention now counts from **when the session's audio was first processed**, a new
+  write-once stamp (`sessions.audio_processed_at`) that neither an erase nor a reprocess
+  moves; the nightly sweep and the retention preview move together. A session whose
+  audio is being processed is never caught either, whatever its dates, so the sweep can
+  no longer bin a recording out from under its own reprocess. The migration copies each
+  row's existing anchor into the new stamp, so — apart from a session mid-processing,
+  which now waits for its run to land — nothing is kept or deleted differently on the day
+  of the upgrade; a session already erased or reprocessed before it keeps the later date
+  it had. A failed run still counts from its last update, as before.
 - **[frontend] The Contents keeps up with what you do in the same tab** (B11). It read
   the campaign list once per visit, so a campaign made, joined, left or renamed was
   missing from the rail — or wrong in it — until a reload. It now reads the list again
