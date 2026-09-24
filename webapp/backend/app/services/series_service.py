@@ -9,9 +9,14 @@ This module owns two things:
    access makes them straightforward to unit-test.
 2. **Series CRUD** — create/list/update/deactivate plus per-session detach. DB
    access stays here so routers remain thin.
+3. **Moving a series session** (#804) — ``plan_series_move``, the walk that
+   moves the sessions after a moved one where they would collide, and
+   ``materialize_floor``, which keeps the hourly run from refilling the dates
+   the walk vacated.
 """
 
 import calendar
+from dataclasses import dataclass, field
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -20,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
-from app.models.session import Session, SessionStatus
+from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_series import SeriesCadence, SessionSeries
 from app.models.user import User
 from app.schemas.series import (
@@ -126,6 +131,342 @@ def _same_instant(a: datetime | None, b: datetime) -> bool:
     if a is None:
         return False
     return abs((a - b).total_seconds()) < 1
+
+
+# ── The pattern's days, and where a session sits on them (#804) ──────────────
+#
+# Moving a series session walks the sessions after it (``plan_series_move``),
+# and the materialiser declines to fill in behind a session the walk placed
+# (``materialize_floor``). Both measure in the campaign's **wall clock**, not
+# in UTC: "every other Monday at 7 PM" is a wall-clock rule, and a DST change
+# between two sessions must not make exactly half an interval read as an hour
+# short of it.
+
+#: Half of each cadence's interval. A monthly-by-weekday series has no fixed
+#: interval (four or five weeks), so half of it is taken as two weeks: a
+#: session a fortnight after the one before is far enough apart for a monthly
+#: game, and one sooner is not.
+_HALF_INTERVAL = {
+    SeriesCadence.weekly: timedelta(days=3, hours=12),
+    SeriesCadence.biweekly: timedelta(days=7),
+    SeriesCadence.monthly_by_weekday: timedelta(days=14),
+}
+
+
+def half_interval(series: SessionSeries) -> timedelta:
+    """How far after the session before it a session must sit (#804)."""
+    return _HALF_INTERVAL[SeriesCadence(series.cadence)]
+
+
+def _first_regular_day(series: SessionSeries) -> date:
+    start = series.start_date
+    return start + timedelta(days=(series.weekday - start.weekday()) % 7)
+
+
+def is_regular_day(series: SessionSeries, day: date) -> bool:
+    """Whether *day* is one of the pattern's days.
+
+    The pattern alone — ``count`` and ``until_date`` are not applied. A session
+    the walk moves already exists; the end condition says how many sessions the
+    series makes, not where an existing one may stand, and a series near its
+    end must still be able to push its last session one slot on rather than
+    leave it on top of the one before.
+    """
+    first = _first_regular_day(series)
+    if day < first or day.weekday() != series.weekday:
+        return False
+    cadence = SeriesCadence(series.cadence)
+    if cadence == SeriesCadence.weekly:
+        return True
+    if cadence == SeriesCadence.biweekly:
+        return (day - first).days % 14 == 0
+    n = (first.day - 1) // 7 + 1
+    return (day.day - 1) // 7 + 1 == n
+
+
+def _regular_days_from(series: SessionSeries, day: date):
+    """Yield the pattern's days on or after *day*, in order (end conditions
+    ignored, as in ``is_regular_day``)."""
+    first = _first_regular_day(series)
+    day = max(day, first)
+    cadence = SeriesCadence(series.cadence)
+    if cadence in (SeriesCadence.weekly, SeriesCadence.biweekly):
+        step = 7 if cadence == SeriesCadence.weekly else 14
+        current = first + timedelta(days=-(-(day - first).days // step) * step)
+        while True:
+            yield current
+            current += timedelta(days=step)
+    n = (first.day - 1) // 7 + 1
+    year, month = day.year, day.month
+    for _ in range(600):  # the same ~50-year bound as ``_raw_occurrences``
+        occ = _nth_weekday_of_month(year, month, series.weekday, n)
+        if occ is not None and occ >= day:
+            yield occ
+        month += 1
+        if month > 12:
+            year, month = year + 1, 1
+
+
+def _zone(tz_name: str | None) -> ZoneInfo:
+    return ZoneInfo(tz_name) if tz_name else ZoneInfo("UTC")
+
+
+def _wall(moment: datetime, tz_name: str | None) -> datetime:
+    """An aware instant as the campaign's naive wall-clock time."""
+    return moment.astimezone(_zone(tz_name)).replace(tzinfo=None)
+
+
+def _slot_wall(series: SessionSeries, day: date) -> datetime:
+    return datetime.combine(day, series.time_of_day)
+
+
+def first_regular_slot_after(series: SessionSeries, earliest: datetime) -> date:
+    """The first pattern day whose slot is at or after *earliest* (wall clock)."""
+    for day in _regular_days_from(series, earliest.date()):
+        if _slot_wall(series, day) >= earliest:
+            return day
+    raise ValueError("The series has no regular day after that")  # pragma: no cover
+
+
+def is_hand_moved(session: Session, series: SessionSeries, tz_name: str | None) -> bool:
+    """Whether a series session no longer sits on its own occurrence slot.
+
+    The same comparison ``list_series_sessions`` shows as "rescheduled", and
+    ``update_series`` makes before it moves anything: the session's time against
+    what the rule computes for its occurrence date. One with no occurrence date
+    has no slot to sit on, which is the same thing.
+    """
+    if session.series_occurrence_date is None:
+        return True
+    expected, _ = compute_occurrence_times(
+        session.series_occurrence_date,
+        series.time_of_day,
+        tz_name,
+        series.default_duration_minutes,
+    )
+    return not _same_instant(session.confirmed_time, expected)
+
+
+def _placed_at(
+    session: Session, series: SessionSeries, tz_name: str | None
+) -> datetime | None:
+    """Where a series session stands, in wall-clock time.
+
+    Its confirmed time when it has one. A series session put back to a vote has
+    none, and stands on its occurrence slot until the vote picks a time.
+    """
+    if session.confirmed_time is not None:
+        return _wall(session.confirmed_time, tz_name)
+    if session.series_occurrence_date is not None:
+        return _slot_wall(series, session.series_occurrence_date)
+    return None
+
+
+def materialize_floor(
+    series: SessionSeries,
+    tz_name: str | None,
+    latest_time: datetime | None,
+    latest_occurrence: date | None,
+) -> datetime | None:
+    """The earliest wall-clock slot the materialiser may still fill (#804).
+
+    The materialiser used to insert every pattern date in its window that no
+    session held. Once a move walks a series forward, the dates it vacated are
+    held by nobody, and the hourly run would put a new session straight back
+    on them — before the sessions the GM just moved past them.
+
+    So a series is only ever extended **past its latest placed session**, by
+    the walk's own rule: a new occurrence must sit at least half an interval
+    after the latest session the series has, wherever that session stands. That
+    leaves every vacated date alone without recording any of them, and it
+    needs no schema: the series' sessions already say where the series has got
+    to. *latest_time* is the latest ``confirmed_time`` among them and
+    *latest_occurrence* the latest occurrence date, since a session put back to
+    a vote has no time but still holds its slot.
+
+    None when the series has no sessions yet, which puts no floor on it.
+    """
+    placed = []
+    if latest_time is not None:
+        placed.append(_wall(latest_time, tz_name))
+    if latest_occurrence is not None:
+        placed.append(_slot_wall(series, latest_occurrence))
+    if not placed:
+        return None
+    return max(placed) + half_interval(series)
+
+
+@dataclass
+class RippleMove:
+    """One later session the walk moves, and the slot it takes (#804)."""
+
+    session: Session
+    from_time: datetime | None
+    to_time: datetime
+    to_end: datetime | None
+    target_day: date
+    new_occurrence_date: date | None = None
+
+
+@dataclass
+class RippleStop:
+    """The session the walk stopped at without moving, and why."""
+
+    session: Session
+    reason: str  # moved_by_hand | cancelled | played | voting | pencilled
+
+
+@dataclass
+class MovePlan:
+    """Everything one move does, worked out before any of it is done.
+
+    The preview endpoint returns this and the move applies it, so the two are
+    the same function's answer and cannot disagree (#804).
+    """
+
+    session: Session
+    from_time: datetime | None
+    to_time: datetime
+    new_occurrence_date: date | None
+    moves: list[RippleMove] = field(default_factory=list)
+    stop: RippleStop | None = None
+
+
+async def plan_series_move(
+    db: AsyncSession,
+    session: Session,
+    from_time: datetime | None,
+    to_time: datetime,
+) -> MovePlan:
+    """Work out what moving *session* from *from_time* to *to_time* does (#804).
+
+    A session outside a series moves alone. A series session moved **later**
+    walks the series' later sessions in date order:
+
+    - One that sits on a pattern day at least half an interval after the session
+      before it is already fine, and ends the walk.
+    - Otherwise it moves to the first pattern day that is, at the series' time,
+      keeping its own length.
+    - The walk **stops without moving it** at a session somebody deliberately
+      placed: one moved by hand (off its occurrence slot), cancelled, played or
+      being played, or out to a vote. The plan names it, so the GM is told.
+
+    A move **earlier** never moves anything after it.
+
+    Detached sessions are not the series' any more (detaching clears
+    ``series_id``), so the walk never sees them and never moves them.
+
+    Occurrence dates follow the sessions: each moved session takes its new
+    day's date, so it still reads as sitting on its slot. Where that date is
+    already held by a session that is not moving, it keeps the date it had, or
+    has none if that has been taken too; ``(series_id, series_occurrence_date)``
+    is unique and a clash would fail the whole move. The session moved directly
+    takes its new date only when that is a pattern day; otherwise it keeps its
+    old one, which is what marks it as moved by hand.
+    """
+    plan = MovePlan(
+        session=session,
+        from_time=from_time,
+        to_time=to_time,
+        new_occurrence_date=session.series_occurrence_date,
+    )
+    if session.series_id is None:
+        return plan
+    series = await db.get(SessionSeries, session.series_id)
+    if series is None:
+        return plan
+    campaign = await db.get(Campaign, session.campaign_id)
+    tz_name = campaign.timezone if campaign else None
+
+    siblings = list(
+        (
+            await db.execute(
+                select(Session).where(
+                    Session.series_id == series.id, Session.id != session.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if from_time is not None and to_time > from_time:
+        old_wall = _wall(from_time, tz_name)
+        later = sorted(
+            (
+                (placed, s)
+                for s in siblings
+                if (placed := _placed_at(s, series, tz_name)) is not None
+                and placed > old_wall
+            ),
+            key=lambda pair: (pair[0], pair[1].created_at),
+        )
+        half = half_interval(series)
+        before = _wall(to_time, tz_name)
+        for placed, s in later:
+            if is_regular_day(series, placed.date()) and placed >= before + half:
+                break  # already far enough on: the walk ends here
+            reason = None
+            if s.status == SessionStatus.cancelled:
+                reason = "cancelled"
+            elif s.status in (SessionStatus.completed, SessionStatus.in_progress):
+                reason = "played"
+            elif s.status == SessionStatus.proposed:
+                reason = (
+                    "voting"
+                    if s.scheduling_mode == SchedulingMode.vote
+                    else "pencilled"
+                )
+            elif is_hand_moved(s, series, tz_name):
+                reason = "moved_by_hand"
+            if reason is not None:
+                plan.stop = RippleStop(session=s, reason=reason)
+                break
+            day = first_regular_slot_after(series, before + half)
+            new_start, default_end = compute_occurrence_times(
+                day, series.time_of_day, tz_name, series.default_duration_minutes
+            )
+            if s.end_time is not None and s.confirmed_time is not None:
+                new_end = new_start + (s.end_time - s.confirmed_time)
+            else:
+                new_end = default_end
+            plan.moves.append(
+                RippleMove(
+                    session=s,
+                    from_time=s.confirmed_time,
+                    to_time=new_start,
+                    to_end=new_end,
+                    target_day=day,
+                )
+            )
+            before = _slot_wall(series, day)
+
+    # Occurrence dates, once every move is known. A date is free when no
+    # session that stays where it is holds it and no earlier move has taken it.
+    moving = {session.id} | {m.session.id for m in plan.moves}
+    taken = {
+        s.series_occurrence_date
+        for s in siblings
+        if s.id not in moving and s.series_occurrence_date is not None
+    }
+
+    def _take(wanted: date | None, had: date | None) -> date | None:
+        for candidate in (wanted, had):
+            if candidate is not None and candidate not in taken:
+                taken.add(candidate)
+                return candidate
+        return None
+
+    new_day = _wall(to_time, tz_name).date()
+    plan.new_occurrence_date = _take(
+        new_day if is_regular_day(series, new_day) else None,
+        session.series_occurrence_date,
+    )
+    for move in plan.moves:
+        move.new_occurrence_date = _take(
+            move.target_day, move.session.series_occurrence_date
+        )
+    return plan
 
 
 # ── Series CRUD ──────────────────────────────────────────────────────────────

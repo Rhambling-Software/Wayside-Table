@@ -69,6 +69,7 @@ import SessionRsvp from "../components/SessionRsvp.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 import { HOME } from "../vocabulary.js";
+import { Button, Icon, Modal, Textarea, useAsync } from "../ui/index.js";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
@@ -1249,6 +1250,63 @@ function AudioStatusSection({ session, isGm, onAction }) {
   );
 }
 
+/**
+ * Cancelling, with the drawing's words (SESS-2 "Cancelling", D101): what it
+ * costs, and a reason "for the people you are telling" that goes into the
+ * email and the Discord notice and stays on the session. The reason is
+ * optional; leaving it empty cancels without one.
+ */
+function CancelSession({ session, timeZone, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const day = session.confirmed_time
+    ? new Date(session.confirmed_time).toLocaleDateString(undefined, {
+        weekday: "long",
+        ...(timeZone ? { timeZone } : {}),
+      })
+    : null;
+  const cancel = useAsync(async () => {
+    await cancelSession(session.id, reason);
+    onDone();
+  });
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={day ? `Cancel ${day}’s session?` : "Cancel this session?"}
+      actions={
+        <>
+          <Button onClick={onClose} disabled={cancel.busy}>
+            Keep it
+          </Button>
+          <Button variant="danger" busy={cancel.busy} onClick={() => cancel.run()}>
+            Cancel the session
+          </Button>
+        </>
+      }
+    >
+      <p>
+        Everyone who said yes is told, on Discord and by email if they asked for it. The notes and
+        the times stay, so you can put it back on the calendar later.
+      </p>
+      <Textarea
+        label="Why, for the people you are telling"
+        placeholder="Three of us are out and I have no voice"
+        value={reason}
+        maxLength={500}
+        rows={2}
+        disabled={cancel.busy}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {cancel.failed && (
+        <p className="form__err" role="alert">
+          <Icon name="warning" /> It was not cancelled —{" "}
+          {cancel.error?.message ?? "the server did not answer"}. It is still on.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
 export default function SessionDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -1261,6 +1319,8 @@ export default function SessionDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
+  // The cancel dialog (D101), which asks why before it cancels.
+  const [cancelling, setCancelling] = useState(false);
 
   // GM session-notes form (stored on the session object)
   const [editingNotes, setEditingNotes] = useState(false);
@@ -1463,15 +1523,9 @@ export default function SessionDetail() {
     }
   };
 
-  const handleCancel = async () => {
-    if (!confirm("Cancel this session?")) return;
+  const handleCancel = () => {
     setActionError(null);
-    try {
-      await cancelSession(id);
-      navigate(`/campaigns/${session.campaign_id}`);
-    } catch (e) {
-      setActionError(e.message);
-    }
+    setCancelling(true);
   };
 
   const handleComplete = async () => {
@@ -1979,6 +2033,14 @@ export default function SessionDetail() {
                           says what happens rather than with the browser's
                           `confirm`. */}
                     </div>
+                  )}
+                  {cancelling && (
+                    <CancelSession
+                      session={session}
+                      timeZone={campaign?.timezone}
+                      onClose={() => setCancelling(false)}
+                      onDone={() => navigate(`/campaigns/${session.campaign_id}`)}
+                    />
                   )}
                 </>
               )}

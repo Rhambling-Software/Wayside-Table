@@ -270,6 +270,35 @@ describe("SessionDetail", () => {
     expect(await screen.findByRole("button", { name: "Cancel Session" })).toBeInTheDocument();
   });
 
+  it("asks why before cancelling, and sends the reason (D101)", async () => {
+    sessionsApi.cancelSession.mockResolvedValue({});
+    const user = userEvent.setup();
+    await renderPage("confirmed");
+
+    await user.click(await screen.findByRole("button", { name: "Cancel Session" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Everyone who said yes is told/)).toBeInTheDocument();
+    const why = within(dialog).getByLabelText("Why, for the people you are telling");
+    expect(why).toHaveAttribute("placeholder", "Three of us are out and I have no voice");
+    await user.type(why, "The ferry is not running");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel the session" }));
+
+    await waitFor(() =>
+      expect(sessionsApi.cancelSession).toHaveBeenCalledWith("session-1", "The ferry is not running"),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith("/campaigns/campaign-1");
+  });
+
+  it("keeps the session when the GM says keep it", async () => {
+    const user = userEvent.setup();
+    await renderPage("confirmed");
+
+    await user.click(await screen.findByRole("button", { name: "Cancel Session" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Keep it" }));
+
+    expect(sessionsApi.cancelSession).not.toHaveBeenCalled();
+  });
+
   it("hides the cancel control for completed sessions", async () => {
     await renderPage("completed");
 

@@ -12,6 +12,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] What scheduling needs for the session page** (lane 4, #730). **Why it was
+  cancelled** (D101): `POST /api/sessions/{id}/cancel` takes an optional `reason` (at
+  most 500 characters) and records it with when and by whom; it goes into the
+  cancellation email and, as an additive `reason`, the bot's cancel event (how Discord
+  shows it is lane 10's). `DELETE /api/sessions/{id}` still cancels, without one, and the
+  session page's cancel now asks "Why, for the people you are telling". Putting a
+  session back on the calendar keeps why it was called off, and says when it was put
+  back. **Pencilled in → a vote** (D100): `reopen-for-voting` now takes a pencilled-in
+  session, clearing its soft answers, and restarts an open vote properly — its votes
+  deleted, everyone asked again, the auto-close and the reminder rescheduled — and a vote
+  offers two to five times, in the drawing's words. Adding a time to a vote keeps every
+  answer already given. **What a move would do**:
+  `GET /api/sessions/{id}/reschedule-preview?to=` lists the later series sessions that
+  would move with it and where the walk would stop (#804), from the same function the
+  move uses. **How long it ran** (Q-14): the recording's length from the bot's upload, as
+  `recorded_seconds` on the session. Migration `d7e8f9a0b1c3`.
 - **[webapp] Corrections that survive a reload, and every version of a summary** (lane 4,
   D31, IS-379/D51; server only — the Review tab that uses it comes next). A GM's pending
   strikes, rewrites, relabels and emphases are now saved on the server, one set per
@@ -801,6 +817,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Moving a session asks everyone again** (D99, #804). The yes, maybe and no
+  answers were about the old time, so a move clears them — who attended is kept — sends
+  the usual "session is on" notice, and **Are you in?** comes back to Needs you. Moving a
+  pencilled-in session clears its soft answers the same way; a move to the time it
+  already had changes nothing. In a recurring series, the sessions after a moved one
+  move with it where they would collide, keeping the pattern: each lands on a regular day
+  of the series at least half an interval after the one before, keeps its title and notes,
+  and is re-asked and told. The walk stops, moving nothing further, at a session the GM
+  already moved by hand, or one cancelled, played or out to a vote, and says so; moving a
+  session earlier never moves the ones after it. The hourly series run no longer fills in
+  the dates a move vacated: a series is extended only past its latest session. The move
+  response carries a `ripple` saying what else moved and where the walk stopped.
 - **[webapp] Erasing a member's recordings no longer offers to regenerate summaries** (D94,
   #797). It never could: the guard that protects a GM's edited summary (#397) refused
   every session an erase touches, so the option ran nothing and only looked live. Recaps

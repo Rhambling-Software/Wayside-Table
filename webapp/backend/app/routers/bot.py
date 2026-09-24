@@ -1254,6 +1254,11 @@ async def bot_upload_audio(
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_started_at = datetime.now(timezone.utc)
     session.audio_processing_error = None
+    # How long it ran (Q-14). The bot has always sent this; it was passed to
+    # the task and never kept. Zero is what an older bot's default says, which
+    # is "not reported", so it does not overwrite a length already stored.
+    if data.duration_seconds > 0:
+        session.recorded_seconds = data.duration_seconds
     await db.commit()
 
     # Persist the silent (in-channel but uncaptured) member IDs next to
