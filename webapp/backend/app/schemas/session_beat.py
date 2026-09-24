@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.text_version import PersonRef
+
 
 class BeatEvidenceLine(BaseModel):
     """One transcript line a beat cited, resolved for display."""
@@ -367,9 +369,14 @@ class RecomposeRequest(BaseModel):
     """``POST .../summarisation-runs/{run_id}/recompose``.
 
     An empty list is a plain regenerate: the same beats, composed again.
+
+    ``use_pending: true`` (D31) applies the session's saved corrections
+    instead, and the job deletes them once the new summary is saved. It is an
+    alternative to ``corrections``, not an addition: sending both is refused.
     """
 
     corrections: list[BeatCorrection] = Field(default_factory=list, max_length=1000)
+    use_pending: bool = False
 
 
 class SummaryRecomposeStatusResponse(BaseModel):
@@ -390,3 +397,57 @@ class SummaryRecomposeStatusResponse(BaseModel):
     stale: bool = False
     """``pending`` for longer than a job can plausibly take. The backend will
     accept a new request over it, so a client may offer one."""
+
+
+# ── Saved corrections (D31) ──────────────────────────────────────────────────
+
+
+class PendingCorrectionItem(BaseModel):
+    """One correction to the beat a ``PUT .../pending-corrections/{beat_id}``
+    names. The same fields as :class:`BeatCorrection` less the beat, which is
+    the URL's."""
+
+    action: Literal["strike", "rewrite", "relabel", "emphasise", "unemphasise"]
+    summary: str | None = None
+    kind: str | None = None
+
+
+class PendingCorrectionsPut(BaseModel):
+    """Replace one beat's saved corrections. An empty list clears the beat,
+    which is how Undo works."""
+
+    # A beat takes at most one of each of the five; the service says so in a
+    # sentence, this only stops an absurd payload.
+    corrections: list[PendingCorrectionItem] = Field(
+        default_factory=list, max_length=10
+    )
+
+
+class PendingCorrectionResponse(BaseModel):
+    beat_id: uuid.UUID
+    action: str
+    summary: str | None = None
+    kind: str | None = None
+    created_by: PersonRef | None = None
+    """Null once the account that made it has gone."""
+
+    created_at: datetime
+    updated_at: datetime
+
+
+class PendingCorrectionsResponse(BaseModel):
+    """``GET /sessions/{id}/pending-corrections`` — the saved set, one per
+    session and shared by every GM of the campaign."""
+
+    base_run_id: uuid.UUID | None = None
+    """The run the corrections were made against; null when there are none."""
+
+    stale: bool = False
+    """True when the session's latest run is no longer ``base_run_id`` — a
+    reprocess, or another regenerate, since. The corrections were made against
+    an older summary: they are kept, to be seen and discarded, but cannot be
+    added to or applied."""
+
+    corrections: list[PendingCorrectionResponse] = Field(default_factory=list)
+    updated_at: datetime | None = None
+    """When the set last changed; null when it is empty."""
