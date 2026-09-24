@@ -54,11 +54,11 @@ import {
 import { fetchCampaign, fetchCampaigns } from "../api/campaigns.js";
 import {
   completeSession,
-  fetchMyNotes,
+  fetchSessionNotes,
   fetchSessionsPage,
+  saveSessionNote,
   uncancelSession,
   uncompleteSession,
-  upsertMyNote,
 } from "../api/sessions.js";
 import SeriesManager, { useCampaignSeries } from "../components/SeriesManager.jsx";
 import { lowerFirst, ruleLine } from "../components/seriesText.js";
@@ -235,14 +235,25 @@ function MergeNotes({ source, targets, onClose, onDone }) {
   const [text, setText] = useState("");
   const [target, setTarget] = useState("");
 
+  // The table note (D97): the one note of a session everyone at the table
+  // reads and may edit, so it is the one that moves.
   const note = useAsync(async (sessionId) => {
-    const notes = await fetchMyNotes(sessionId);
-    const pub = notes?.find?.((n) => n.visibility === "public");
-    setText(pub?.content ?? "");
-    return pub?.content ?? "";
+    const notes = await fetchSessionNotes(sessionId);
+    const content = notes?.table?.content ?? "";
+    setText(content);
+    return content;
   });
   const move = useAsync(async () => {
-    await upsertMyNote(target, text.trim(), "public");
+    // It replaces the target's table note, on purpose (the hint says so), so
+    // the save claims the version it is replacing rather than refusing it.
+    const current = await fetchSessionNotes(target);
+    await saveSessionNote(
+      target,
+      "table",
+      text.trim(),
+      current?.table?.updated_at ?? null,
+      "moved",
+    );
     await onDone();
   });
 
@@ -278,7 +289,7 @@ function MergeNotes({ source, targets, onClose, onDone }) {
       }
     >
       <p className="faint qb-sessions__source">
-        Cancelled. Its public note is below.
+        Cancelled. Its table note is below.
       </p>
       {loading ? (
         <Busy>Loading note…</Busy>
@@ -313,7 +324,7 @@ function MergeNotes({ source, targets, onClose, onDone }) {
         target && (
           <p className="form__hint">
             <Icon name="warning" />{" "}
-            <b>This replaces {titleOf(into) ?? "that session"}’s existing note.</b> It is not added
+            <b>This replaces {titleOf(into) ?? "that session"}’s table note.</b> It is not added
             to it.
           </p>
         )

@@ -111,8 +111,31 @@ export const submitVote = (sessionId, slotId, availability) =>
 export const deleteVote = (sessionId, slotId) =>
   request(`/api/sessions/${sessionId}/timeslots/${slotId}/vote`, { method: "DELETE" });
 
-// ── Session notes ──────────────────────────────────────────────────────────────
+// ── Session notes (D30, D97) ───────────────────────────────────────────────────
+//
+// One notes model, three audiences: "mine" (just me and the GM), "table" and
+// "gm" (GMs only). `{mine, table}` for a player, plus `{gm, players}` for a GM;
+// each note is `{content, updated_at, updated_by}` or null.
+export const fetchSessionNotes = (sessionId) =>
+  request(`/api/sessions/${sessionId}/notes`);
 
+// expectedUpdatedAt is required, and null means "there was no note": a save
+// over someone else's newer note is a 409 whose body carries theirs as
+// `current`. source "moved" marks the Sessions list's "Move these notes".
+export const saveSessionNote = (
+  sessionId,
+  audience,
+  content,
+  expectedUpdatedAt = null,
+  source = "edit",
+) =>
+  request(`/api/sessions/${sessionId}/notes/${audience}`, {
+    method: "PUT",
+    body: JSON.stringify({ content, expected_updated_at: expectedUpdatedAt, source }),
+  });
+
+// The old session page's shapes ("private"/"public"), mapped onto the same
+// notes by the server until lane 4's pages replace it.
 export const fetchMyNotes = (sessionId) =>
   request(`/api/sessions/${sessionId}/my-notes`);
 
