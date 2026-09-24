@@ -325,43 +325,10 @@ export const stillWorking = (session) => session.audio_processing_status === "pr
 
 /* ── The GM's checklist (D28) ─────────────────────────────────────────────── */
 
-const TASK_LABELS = {
-  campaign_storyline: "Campaign storyline",
-  title_suggestions: "Next-session titles",
-  recap_email: "Recap email",
-  // `journal_entry` is not a row: D47 retired the journal.
-};
-const UNFINISHED_TASK = new Set(["queued", "running", "failed"]);
-const LORE_UNFINISHED = new Set(["pending", "extracting", "matching", "failed"]);
-
-/**
- * The post-session checklist's rows that are not finished — queued, running
- * or failed — for the Review tab's count ("3 to do") and, in the next page PR,
- * its "Still to do". A row with no record is not counted: nothing was asked of
- * it. Read from the GM's session, which carries the checklist whole (D28).
- */
-export function stillToDo(session) {
-  const rows = [];
-  const summary = Boolean((session.summary ?? "").trim());
-  const status = session.audio_processing_status;
-  if (!session.content_approved_at && (summary || status === "processing" || status === "failed" || status === "ready")) {
-    rows.push({ id: "summary", label: "Transcript & summary" });
-  }
-  if (LORE_UNFINISHED.has(session.lore_generation_status)) {
-    rows.push({ id: "lore", label: "Suggested wiki updates" });
-  }
-  for (const [key, label] of Object.entries(TASK_LABELS)) {
-    const entry = session.post_session_tasks?.[key];
-    if (entry && UNFINISHED_TASK.has(entry.status)) rows.push({ id: key, label });
-  }
-  return rows;
-}
-
-/** "3 to do", or nothing when nothing is. */
-export function toDoCount(session) {
-  const n = stillToDo(session).length;
-  return n ? `${n} to do` : null;
-}
+// The checklist lives in `checklist.js`, the one source for both the Review
+// tab's rows and the "3 to do" counted from them (the Review tab's `Still to
+// do`); said again here for the callers that already read them from this file.
+export { stillToDo, toDoCount } from "./checklist.js";
 
 /* ── The page's headings ──────────────────────────────────────────────────── */
 
