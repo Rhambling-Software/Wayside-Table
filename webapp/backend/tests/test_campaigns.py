@@ -22,7 +22,7 @@ from app.models.lore_entry import (
 )
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import SchedulingMode, Session, SessionStatus
-from app.models.session_note import NoteVisibility, SessionNote
+from app.models.session_note import NOTE_GM, NOTE_MINE, NOTE_TABLE, SessionNote
 from app.models.user import User
 
 
@@ -2188,7 +2188,7 @@ async def test_export_data_json_schema_version(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "10"
+    assert data["schema_version"] == "11"
     assert "exported_at" in data
 
 
@@ -2963,7 +2963,7 @@ async def test_export_data_json_includes_session_notes(
             session_id=confirmed_session.id,
             user_id=gm_user.id,
             content="Private note",
-            visibility=NoteVisibility.private,
+            visibility=NOTE_GM,
         )
     )
     db.add(
@@ -2971,7 +2971,7 @@ async def test_export_data_json_includes_session_notes(
             session_id=confirmed_session.id,
             user_id=gm_user.id,
             content="Public note",
-            visibility=NoteVisibility.public,
+            visibility=NOTE_TABLE,
         )
     )
     await db.flush()
@@ -2981,8 +2981,8 @@ async def test_export_data_json_includes_session_notes(
     data = json.loads(zf.read("data.json"))
     session_export = data["sessions"][0]
     visibilities = {n["visibility"] for n in session_export["notes"]}
-    assert "private" in visibilities
-    assert "public" in visibilities
+    assert "gm" in visibilities
+    assert "table" in visibilities
     contents = {n["content"] for n in session_export["notes"]}
     assert "Private note" in contents
     assert "Public note" in contents
@@ -3004,7 +3004,7 @@ async def test_export_data_json_includes_player_and_gm_notes(
             session_id=confirmed_session.id,
             user_id=gm_user.id,
             content="GM secret",
-            visibility=NoteVisibility.private,
+            visibility=NOTE_GM,
         )
     )
     db.add(
@@ -3012,7 +3012,7 @@ async def test_export_data_json_includes_player_and_gm_notes(
             session_id=confirmed_session.id,
             user_id=player_user.id,
             content="Player journal",
-            visibility=NoteVisibility.private,
+            visibility=NOTE_MINE,
         )
     )
     db.add(
@@ -3020,7 +3020,7 @@ async def test_export_data_json_includes_player_and_gm_notes(
             session_id=confirmed_session.id,
             user_id=gm_user.id,
             content="Table recap",
-            visibility=NoteVisibility.public,
+            visibility=NOTE_TABLE,
         )
     )
     await db.flush()
@@ -3299,7 +3299,7 @@ async def test_import_restores_session_note_content(
             session_id=confirmed_session.id,
             user_id=gm_user.id,
             content="GM secret",
-            visibility=NoteVisibility.private,
+            visibility=NOTE_GM,
         )
     )
     db.add(
@@ -3307,7 +3307,7 @@ async def test_import_restores_session_note_content(
             session_id=confirmed_session.id,
             user_id=player_user.id,
             content="Player journal",
-            visibility=NoteVisibility.private,
+            visibility=NOTE_MINE,
         )
     )
     db.add(
@@ -3315,7 +3315,7 @@ async def test_import_restores_session_note_content(
             session_id=confirmed_session.id,
             user_id=gm_user.id,
             content="Shared recap",
-            visibility=NoteVisibility.public,
+            visibility=NOTE_TABLE,
         )
     )
     await db.flush()
@@ -3337,10 +3337,12 @@ async def test_import_restores_session_note_content(
     notes = note_result.scalars().all()
 
     assert len(notes) == 2
-    note_bodies = {note.visibility.value: note.content for note in notes}
-    assert "GM secret" in note_bodies["private"]
-    assert "Player journal" in note_bodies["private"]
-    assert "Shared recap" in note_bodies["public"]
+    note_bodies = {note.visibility: note.content for note in notes}
+    assert note_bodies["gm"].startswith("GM secret")
+    # A player's own note has no account to belong to here, so it joins the
+    # GMs' note under their name (D106).
+    assert note_bodies["gm"] == "GM secret\n\n— Test Player\nPlayer journal"
+    assert note_bodies["table"] == "Shared recap"
 
 
 async def test_import_creates_member_stubs(

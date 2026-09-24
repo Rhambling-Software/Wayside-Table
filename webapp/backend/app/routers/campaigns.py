@@ -2856,10 +2856,10 @@ async def get_campaign_notes(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[CampaignNoteEntry]:
-    """Return the current user's aggregated session journal for this campaign.
+    """The old campaign journal, which D47 retired, answered from D97's notes.
 
-    Includes the user's own notes (any visibility) and public GM notes,
-    ordered chronologically by session time.
+    Per session, the reader's own "just me and the GM" note and the table
+    note, in date order. Kept until the old campaign page stops asking.
     """
     return await session_note_service.get_campaign_notes(
         db, current_user.id, campaign_id
@@ -5121,7 +5121,12 @@ async def regenerate_session_title_suggestions(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "10"
+# 11 (D97): a session's notes carry their audience — ``mine``, ``table`` or
+# ``gm`` — in ``visibility``, and the session has no ``session_notes`` any more;
+# its text is the ``table`` note. An older Quest Board would read the new values
+# as private notes, so the version says so rather than letting it guess. The
+# import still takes 2–10's private/public notes and ``session_notes``.
+EXPORT_SCHEMA_VERSION = "11"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -5477,7 +5482,6 @@ async def export_campaign(
                 "status": s.status.value,
                 "confirmed_time": _iso(s.confirmed_time),
                 "end_time": _iso(s.end_time),
-                "session_notes": s.session_notes,
                 "recording_url": s.recording_url,
                 "transcript": s.transcript,
                 "summary": s.summary,
@@ -5487,11 +5491,17 @@ async def export_campaign(
                 # keep their original age rather than starting again.
                 "audio_processed_at": _iso(s.audio_processed_at),
                 "created_at": _iso(s.created_at),
+                # D97's audiences (v11). ``author_member_key`` is a ``mine``
+                # note's author, or who created a shared one;
+                # ``updated_by_member_key`` who saved it last.
                 "notes": [
                     {
                         "author_member_key": member_key.get(n.user_id),
+                        "updated_by_member_key": member_key.get(n.updated_by_id)
+                        if n.updated_by_id
+                        else None,
                         "content": n.content,
-                        "visibility": n.visibility.value,
+                        "visibility": n.visibility,
                         "created_at": _iso(n.created_at),
                         "updated_at": _iso(n.updated_at),
                     }
@@ -5731,9 +5741,13 @@ async def export_campaign(
         zf.writestr("README.md", "\n".join(readme_lines))
 
         # sessions/<date>_<title>.md
-        public_notes_by_session: dict[uuid.UUID, list[SessionNote]] = {
-            sid: [n for n in notes if n.visibility.value == "public"]
-            for sid, notes in notes_by_session.items()
+        # The table note: what everyone at the table could read (D97). The
+        # other two audiences stay in data.json, as private notes always did.
+        table_note_by_session: dict[uuid.UUID, SessionNote] = {
+            n.session_id: n
+            for notes in notes_by_session.values()
+            for n in notes
+            if n.visibility == "table" and n.content.strip()
         }
         for s in non_cancelled:
             date_prefix = (
@@ -5752,11 +5766,9 @@ async def export_campaign(
                 lines += ["", "## Summary", "", s.summary]
             if s.transcript:
                 lines += ["", "## Transcript", "", s.transcript]
-            pub_notes = public_notes_by_session.get(s.id, [])
-            if pub_notes:
-                lines += ["", "## GM Notes", ""]
-                for note in pub_notes:
-                    lines.append(f"- {note.content}")
+            table_note = table_note_by_session.get(s.id)
+            if table_note is not None:
+                lines += ["", "## Notes", "", table_note.content]
             zf.writestr(fname, "\n".join(lines))
 
         # wiki/<type>_<title>.md

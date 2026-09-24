@@ -12,12 +12,12 @@ every one of them.
 The second half is the failure mode of the obvious fix. `get_live_campaign` is
 the resolver every scheduled task shares, and most of its uses are not
 notifications. Folding "archived" into it would silence the pings *and* stop
-`process_audio` attributing speakers, stop `generate_journal_entry` ever writing
-an entry, and stop `warn_before_audio_deletion` warning — while retention went
-on deleting an archived campaign's only copy of a session. That trades an
-annoyance for silent data loss, so those three get a test each here, alongside
-the five suppressions, and they are the tests to read first if this file ever
-goes red.
+`process_audio` attributing speakers, and stop `warn_before_audio_deletion`
+warning — while retention went on deleting an archived campaign's only copy of
+a session. That trades an annoyance for silent data loss, so those two get a
+test each here, alongside the five suppressions, and they are the tests to read
+first if this file ever goes red. (The journal entry was a third, until D98
+retired it.)
 
 The recap-email half of the suppression lives in `test_recap_email.py`, with the
 SMTP harness it needs.
@@ -39,13 +39,11 @@ from app.models.session import (
     SessionStatus,
 )
 from app.models.session_at_risk_notified import SessionAtRiskNotified
-from app.models.session_note import NoteVisibility, SessionNote
 from app.models.session_reminder_sent import SessionReminderSent
 from app.models.session_series import SeriesCadence
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.user_availability import UserAbsence
-from app.providers.llm import LLMConfig
 from app.schemas.series import SeriesCreate
 from app.services import campaign_service, series_service
 
@@ -357,52 +355,6 @@ async def test_audio_processing_still_resolves_an_archived_campaign(
     body = ast.dump(ast.parse(inspect.getsource(reminder_tasks.process_audio)))
     assert "_archived_so_stays_quiet" not in body
     assert "campaign_accepts_outbound" not in body
-
-
-async def test_the_journal_entry_is_still_written_for_an_archived_campaign(
-    db: AsyncSession, campaign: Campaign, gm_user: User, same_task_session
-):
-    """The entry is written into the campaign, not sent out of it — an archived
-    campaign stays fully readable, so it still gets one."""
-    from app.tasks.reminder_tasks import _generate_journal_entry_async
-
-    campaign.journal_entry_enabled = True
-    session = Session(
-        campaign_id=campaign.id,
-        title="Last Session",
-        scheduling_mode=SchedulingMode.direct,
-        status=SessionStatus.completed,
-        created_by=gm_user.id,
-        summary="The party finally crossed the river.",
-    )
-    db.add(session)
-    await db.flush()
-    await _archive(db, campaign)
-
-    cfg = LLMConfig(
-        endpoint_url="https://api.openai.com/v1/chat/completions",
-        api_key="test-key",
-        model="gpt-4o-mini",
-        context_tokens=128_000,
-        provider="",
-    )
-    with patch(
-        "app.services.settings_service.get_llm_config",
-        new=AsyncMock(return_value=cfg),
-    ), patch(
-        "app.services.audio_service.generate_structured_text",
-        new=AsyncMock(return_value="They crossed the river at dusk."),
-    ):
-        await _generate_journal_entry_async(str(session.id))
-
-    note = await db.scalar(
-        select(SessionNote).where(
-            SessionNote.session_id == session.id,
-            SessionNote.visibility == NoteVisibility.public,
-        )
-    )
-    assert note is not None, "an archived campaign silently lost its journal entry"
-    assert note.content == "They crossed the river at dusk."
 
 
 async def test_the_audio_deletion_warning_still_fires_for_an_archived_campaign(

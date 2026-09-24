@@ -1514,7 +1514,7 @@ which the page could draw without.
 
 ### `GET /api/campaigns/{campaign_id}/my-notes`
 
-Returns the current user's aggregated session journal for this campaign: the user's own notes (any visibility) and public GM notes, ordered chronologically by session time.
+The old campaign journal (D47 retired it), kept until the old campaign page stops asking. Since D97 it is answered from the new notes: per session, the reader's own "just me and the GM" note (`my_notes`) and the table note as the one `gm_public_notes` entry, credited to whoever saved it last, ordered chronologically by session time.
 
 **Response `200`:**
 ```json
@@ -2773,9 +2773,124 @@ Detaches a single materialized session from its series, so future series edits o
 
 ## Session Notes
 
-### `GET /api/sessions/{session_id}/my-notes`
+One notes model with three audiences (D30, D97, D106). Nothing is ever hidden
+from the GMs.
 
-Returns all notes the current user has written for this session.
+| Audience | Who writes it | Who reads it | How many |
+|---|---|---|---|
+| `mine` — "Just me and the GM" | a player | that player and every GM | one per player per session |
+| `table` — "The table" | anyone at the table | everyone at the table | one per session |
+| `gm` — "GMs only" | a GM | the GMs | one per session |
+
+A GM has no `mine`. Every save of a `table` or `gm` note is kept as a version,
+with who and when, and any version can be put back. `mine` keeps no history.
+
+A note is `{content, updated_at, updated_by: {id, name} | null}`. `updated_by`
+is who saved it last; it is null on a note the upgrade assembled from older
+notes, and once that account has been deleted.
+
+### `GET /api/sessions/{session_id}/notes`
+
+Any member. Every note the reader may read.
+
+**Response `200`** (a player):
+```json
+{ "mine": "Note | null", "table": "Note | null" }
+```
+A GM also gets `gm` and `players`, every player's own note that has something
+in it, by name:
+```json
+{
+  "mine": null,
+  "table": "Note | null",
+  "gm": "Note | null",
+  "players": [
+    { "user": { "id": "uuid", "name": "string" }, "content": "string", "updated_at": "datetime" }
+  ]
+}
+```
+
+---
+
+### `PUT /api/sessions/{session_id}/notes/{audience}`
+
+Replace one note; `audience` is `mine`, `table` or `gm`. Empty `content`
+clears it (a shared note's history keeps the clear).
+
+**Request body:**
+```json
+{
+  "content": "string (<= 50000 chars)",
+  "expected_updated_at": "datetime | null (required)",
+  "source": "edit | moved (default edit)"
+}
+```
+`expected_updated_at` is the `updated_at` the page loaded, or `null` for "there
+was no note". `source: "moved"` marks the Sessions list's "Move these notes".
+
+**Response `200`:** the note.
+
+**Errors:**
+- `403` — a player writing `gm`.
+- `409` — someone saved it since; the body carries theirs:
+  ```json
+  { "detail": "Marcus saved this note while you were writing. Nothing was saved over it.",
+    "current": "Note | null" }
+  ```
+- `422` — a GM writing `mine`: `"A GM's notes are for GMs only or the table."`
+
+---
+
+### `GET /api/sessions/{session_id}/notes/{audience}/versions`
+
+`table` for any member, `gm` for GMs (`403` otherwise); `mine` is a `422`.
+Every save, newest — the one showing — first; `[]` when there is no note.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "source": "edit | put_back | moved | legacy | migrated",
+    "created_at": "datetime",
+    "created_by": { "id": "uuid", "name": "string" },
+    "restored_from_id": "uuid | null",
+    "showing": true,
+    "preview": "string",
+    "text": "string"
+  }
+]
+```
+`legacy` is a text from before versions were kept (the old session notes, or
+an import); `migrated` is what the D97 upgrade assembled from older notes.
+
+---
+
+### `POST /api/sessions/{session_id}/notes/{audience}/versions/{version_id}/put-back`
+
+Who may, as for the list. Shows that version again, recorded as a `put_back`
+version by the caller.
+
+**Request body:** `{ "expected_updated_at": "datetime" }` (required).
+
+**Response `200`:**
+```json
+{ "changed": true, "version": "the new put_back version | null", "note": "Note" }
+```
+`changed: false` when the version already reads as the note does: nothing is
+written.
+
+**Errors:** `404` — no such note, or the version is not its; `409` — as for
+`PUT`, with `current`.
+
+---
+
+### `GET /api/sessions/{session_id}/my-notes` — the old page's
+
+Kept until lane 4's pages replace the old session page. Returns the reader's
+notes in the old shape, mapped onto D97's audiences: a player's `private` is
+their `mine`; a GM's `private` is the `gm` note and their `public` the `table`
+note.
 
 **Response `200`:**
 ```json
@@ -2786,6 +2901,7 @@ Returns all notes the current user has written for this session.
     "user_id": "uuid",
     "content": "string",
     "visibility": "private | public",
+    "created_at": "datetime",
     "updated_at": "datetime"
   }
 ]
@@ -2793,21 +2909,25 @@ Returns all notes the current user has written for this session.
 
 ---
 
-### `PUT /api/sessions/{session_id}/my-note`
+### `PUT /api/sessions/{session_id}/my-note` — the old page's
 
-Creates or updates the current user's note for this session. Sending again replaces the previous note.
-
-Players can only save `private` notes. GMs may set `visibility: "public"` to share notes with all campaign members in the journal view; if a non-GM sends `public`, it is silently stored as `private`.
+Saves one of those, mapped as above. A player's `public` is saved as their
+own note, as it always was. `expected_updated_at` is optional here (#403): a
+mismatch is a `409`, and leaving it out writes anyway.
 
 **Request body:**
 ```json
 {
   "content": "string",
-  "visibility": "private | public"
+  "visibility": "private | public",
+  "expected_updated_at": "datetime | null"
 }
 ```
 
-**Response `200`:** Updated `SessionNoteResponse`.
+**Response `200`:** the note in the old shape.
+
+`PATCH /api/sessions/{session_id}` with `session_notes` saves the table note
+too, and `SessionResponse.session_notes` is the table note's text.
 
 ---
 
@@ -3613,7 +3733,8 @@ Returns the edit history for a lore entry, newest first. Requires GM role.
 Downloads a zip archive of all campaign data. Requires GM role. No request body.
 
 The archive contains:
-- `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, public GM notes)
+- `data.json` — everything, for `POST /api/campaigns/import` (schema version 11: a session's `notes` carry D97's audience in `visibility` — `mine`, `table` or `gm` — and there is no `session_notes`; the import still takes versions 2–10's `private`/`public` notes and `session_notes`)
+- `sessions/YYYY-MM-DD_<title>.md` — one file per non-cancelled session (title, date, summary, transcript if present, the table note under `## Notes`)
 - `wiki/<type>_<title>.md` — one file per approved lore entry
 - `milestones.md` — all milestones in chronological order
 - `members.md` — member roster with roles, character names, and sheet URLs

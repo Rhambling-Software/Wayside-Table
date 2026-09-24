@@ -36,7 +36,7 @@ from app.models.session import Session
 from app.models.session_attendance import SessionAttendance
 from app.models.session_feedback import SessionFeedback
 from app.models.session_highlight import SessionHighlight
-from app.models.session_note import NoteVisibility, SessionNote
+from app.models.session_note import NOTE_MINE, SessionNote, SessionNoteVersion
 from app.models.session_series import SessionSeries
 from app.models.session_summary_version import SessionSummaryVersion
 from app.models.transcript_feedback import TranscriptFeedback
@@ -274,11 +274,11 @@ async def delete_user_account(
     counts["attendance_proposals"] = await _delete_where(
         db, AttendanceProposal, AttendanceProposal.user_id == uid
     )
+    # Their "just me and the GM" notes (D97): personal, so they go.
     counts["private_notes_deleted"] = await _delete_where(
         db,
         SessionNote,
-        (SessionNote.user_id == uid)
-        & (SessionNote.visibility == NoteVisibility.private),
+        (SessionNote.user_id == uid) & (SessionNote.visibility == NOTE_MINE),
     )
     counts["campaign_memberships"] = await _delete_where(
         db, CampaignMember, CampaignMember.user_id == uid
@@ -301,18 +301,6 @@ async def delete_user_account(
         user_id=uid,
         tombstone_id=tid,
         conflict_cols=["session_id"],
-    )
-    # Only public/shared notes remain (private ones were deleted above).
-    # Merged rather than dropped: note text is the one thing here that is
-    # additive, and losing a departed GM's writing is indistinguishable from it
-    # never having been written.
-    counts["shared_notes"], counts["shared_notes_lost"] = await _repoint_anonymize(
-        db,
-        SessionNote,
-        user_id=uid,
-        tombstone_id=tid,
-        conflict_cols=["session_id", "visibility"],
-        merge_text_col="content",
     )
     counts["lore_owners"], counts["lore_owners_lost"] = await _repoint_anonymize(
         db,
@@ -347,6 +335,29 @@ async def delete_user_account(
         db,
         SessionSummaryVersion,
         SessionSummaryVersion.created_by,
+        user_id=uid,
+        tombstone_id=tid,
+    )
+    # The shared notes (D97): only the table's and the GMs' remain, one per
+    # session whoever wrote them, so there is nothing to collide with. A note
+    # they created reads "Deleted user"; one they saved last keeps its text and
+    # forgets who, and a version they saved reads "Deleted user", as a summary
+    # version does.
+    counts["shared_notes"] = await _repoint_column(
+        db, SessionNote, SessionNote.user_id, user_id=uid, tombstone_id=tid
+    )
+    counts["shared_notes_last_saved"] = (
+        await db.execute(
+            update(SessionNote)
+            .where(SessionNote.updated_by_id == uid)
+            .values(updated_by_id=None)
+            .execution_options(synchronize_session=False)
+        )
+    ).rowcount or 0
+    counts["note_versions"] = await _repoint_column(
+        db,
+        SessionNoteVersion,
+        SessionNoteVersion.created_by,
         user_id=uid,
         tombstone_id=tid,
     )

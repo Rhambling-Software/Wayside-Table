@@ -175,4 +175,4 @@ def test_one_broker_hiccup_still_does_not_block_the_other_enqueues():
         failed = on_session_summary_available("s", "c", first_time=True)
 
     assert failed == {"update_campaign_storyline"}
-    assert landed == ["journal", "titles", "recap"]
+    assert landed == ["titles", "recap"]  # the journal entry is not queued (D98)

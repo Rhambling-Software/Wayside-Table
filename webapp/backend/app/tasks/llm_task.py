@@ -26,8 +26,8 @@ That is load-bearing, not stylistic. The converted tasks each have their own
 set of cheap, task-specific guards (row not found, empty body, a note that
 already exists, a feature flag) and the LLM check has to be interleaved with
 them in a task-specific order — sometimes before all of them, sometimes
-before some and after others (see ``generate_journal_entry``, which checks
-"no summary" and "note already exists" before touching the LLM, but checks
+before some and after others (the journal entry, before D98 retired it,
+checked "no summary" and "note already exists" before touching the LLM, but
 the campaign's ``journal_entry_enabled`` flag after). If the decorator
 resolved the config eagerly and passed it in as a plain argument, that
 order would be fixed by the decorator instead of the body, and preserving

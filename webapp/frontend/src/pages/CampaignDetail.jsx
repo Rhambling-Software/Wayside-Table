@@ -458,7 +458,6 @@ export default function CampaignDetail() {
           vote_auto_close_hours: c.vote_auto_close_hours ?? "",
           quorum_min_players: c.quorum_min_players ?? "",
           recap_email_enabled: c.recap_email_enabled ?? false,
-          journal_entry_enabled: c.journal_entry_enabled ?? false,
           narrative_style: c.narrative_style ?? "",
           transcription_language: c.transcription_language ?? "",
           players_can_add_loot: c.players_can_add_loot ?? false,
@@ -688,7 +687,6 @@ export default function CampaignDetail() {
         vote_auto_close_hours: autoCloseHours > 0 ? autoCloseHours : null,
         quorum_min_players: quorumMinPlayers > 0 ? quorumMinPlayers : null,
         recap_email_enabled: editForm.recap_email_enabled,
-        journal_entry_enabled: editForm.journal_entry_enabled,
         narrative_style: editForm.narrative_style || null,
         transcription_language: editForm.transcription_language || null,
         players_can_add_loot: editForm.players_can_add_loot,
@@ -2367,18 +2365,8 @@ export default function CampaignDetail() {
                       <p className="text-xs text-gray-500 mt-0.5">Emails attendees a summary when the bot uploads a transcript (requires user opt-in in profile).</p>
                     </div>
                   </div>
-                  <div className="flex items-start gap-3 pt-1">
-                    <input
-                      id="journal_entry_enabled" type="checkbox"
-                      checked={editForm.journal_entry_enabled}
-                      onChange={(e) => setEditForm((f) => ({ ...f, journal_entry_enabled: e.target.checked }))}
-                      className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
-                    />
-                    <div>
-                      <label htmlFor="journal_entry_enabled" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Auto-generate session recaps</label>
-                      <p className="text-xs text-gray-500 mt-0.5">Adds a short paragraph of narrative after each session is approved (requires bot and LLM to be configured).</p>
-                    </div>
-                  </div>
+                  {/* "Auto-generate session recaps" (journal_entry_enabled) went
+                      with the automatic journal entry (D98). */}
                   <div className="flex items-start gap-3 pt-1">
                     <input
                       id="players_can_add_loot" type="checkbox"

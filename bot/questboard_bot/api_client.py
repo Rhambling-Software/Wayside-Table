@@ -657,7 +657,7 @@ class QuestBoardClient:
     async def post_session_note(
         self, session_id: uuid.UUID, discord_user_id: str, note: str
     ) -> dict:
-        """Create (or append to) a private SessionNote on behalf of a linked Discord user."""
+        """Append to a linked Discord user's own note on a session (the GM can read it)."""
         resp = await self._http.post(
             f"/api/bot/sessions/{session_id}/notes",
             json={"discord_user_id": discord_user_id, "note": note},

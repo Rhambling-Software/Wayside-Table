@@ -177,7 +177,8 @@ def test_this_migration_is_still_in_the_chain():
     to ``test_session_number`` with ``f3a4b5c6d7e8`` (#760), and on to
     ``test_review_tables_migration`` with ``c5d6e7f8a9b1`` (lane 4), and on to
     ``test_cancel_reason_migration`` with ``d7e8f9a0b1c3`` (D101), and on to
-    ``test_summary_on_approval`` with ``d6e7f8a9b1c2`` (D96).
+    ``test_summary_on_approval`` with ``d6e7f8a9b1c2`` (D96), and on to
+    ``test_notes_migration`` with ``e9a0b1c2d3f4`` (D97).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

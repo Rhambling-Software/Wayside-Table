@@ -44,6 +44,9 @@ logger = logging.getLogger(__name__)
 # self-reporting ones (audio, lore) are deliberately absent: they have their own
 # columns and duplicating them here would give the UI two sources for one fact.
 CAMPAIGN_STORYLINE = "campaign_storyline"
+# Retired (D98): the fan-out no longer queues the journal entry, so nothing
+# writes this key now. It stays a known key so the sessions that recorded one
+# before the upgrade still read as they did.
 JOURNAL_ENTRY = "journal_entry"
 TITLE_SUGGESTIONS = "title_suggestions"
 RECAP_EMAIL = "recap_email"
@@ -59,7 +62,6 @@ TASK_KEYS: tuple[str, ...] = (
 # this is the one place the two vocabularies meet.
 CELERY_TASK_KEYS: dict[str, str] = {
     "update_campaign_storyline": CAMPAIGN_STORYLINE,
-    "generate_journal_entry": JOURNAL_ENTRY,
     "generate_session_title_suggestions": TITLE_SUGGESTIONS,
     "send_recap_email": RECAP_EMAIL,
 }

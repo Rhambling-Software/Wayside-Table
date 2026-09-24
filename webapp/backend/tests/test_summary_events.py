@@ -31,7 +31,7 @@ async def test_first_time_fires_recap_but_not_clear_wiki_suggestions(
     on_session_summary_available("session-1", "campaign-1", first_time=True)
 
     mock_storyline.delay.assert_called_once_with("session-1")
-    mock_journal.delay.assert_called_once_with("session-1")
+    mock_journal.delay.assert_not_called()  # retired (D98)
     mock_titles.delay.assert_called_once_with("campaign-1", "session-1")
     mock_recap.delay.assert_called_once_with("session-1")
     mock_clear_wiki.delay.assert_not_called()
@@ -52,7 +52,7 @@ async def test_not_first_time_skips_recap_but_fires_clear_wiki_suggestions(
     on_session_summary_available("session-1", "campaign-1", first_time=False)
 
     mock_storyline.delay.assert_called_once_with("session-1")
-    mock_journal.delay.assert_called_once_with("session-1")
+    mock_journal.delay.assert_not_called()  # retired (D98)
     mock_titles.delay.assert_called_once_with("campaign-1", "session-1")
     mock_recap.delay.assert_not_called()
     mock_clear_wiki.delay.assert_called_once_with("session-1")
@@ -76,7 +76,7 @@ async def test_one_broker_failure_does_not_block_the_others(
     on_session_summary_available("session-1", "campaign-1", first_time=True)
 
     mock_storyline.delay.assert_called_once_with("session-1")
-    mock_journal.delay.assert_called_once_with("session-1")
+    mock_journal.delay.assert_not_called()  # retired (D98)
     mock_titles.delay.assert_called_once_with("campaign-1", "session-1")
     mock_recap.delay.assert_called_once_with("session-1")
 

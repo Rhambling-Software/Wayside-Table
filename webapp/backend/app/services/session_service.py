@@ -642,6 +642,7 @@ async def update_session_with_plan(
       re-asks everyone, and in a series moves the sessions after it where they
       would collide (D99, #804). Returns the plan it carried out; None when
       nothing moved.
+    - session_notes: saves the table note (D97), versioned, by *actor_id*
     - summary: a changed text is recorded as a ``gm_edit`` version, by
       *actor_id* (IS-379)
     """
@@ -704,6 +705,22 @@ async def update_session_with_plan(
             else:
                 end_time = session.end_time
             await _apply_move(db, plan, end_time)
+
+    if "session_notes" in updates:
+        # The old page's "Session notes" is the table note now (D97): the same
+        # save as the notes panel's, versioned, with who. Not a column any
+        # more, so it cannot be set like the fields below.
+        from app.models.session_note import NOTE_TABLE
+        from app.services import session_note_service
+
+        await session_note_service.save(
+            db,
+            session,
+            NOTE_TABLE,
+            updates.pop("session_notes") or "",
+            actor_id=actor_id or session.created_by,
+            commit=False,
+        )
 
     summary_before = session.summary
     for field, value in updates.items():

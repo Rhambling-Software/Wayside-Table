@@ -852,7 +852,7 @@ def campaign_accepts_outbound(campaign: Campaign) -> bool:
     Deliberately *not* folded into `get_live_campaign`. That helper resolves a
     campaign for every scheduled task, and most of those resolutions are not
     notifications: `process_audio` needs it for speaker attribution and the
-    system-prompt context, `generate_journal_entry` for the flag that says
+    system-prompt context, the journal entry (before D98) for the flag that said
     whether to write the entry at all, and `warn_before_audio_deletion` for the
     channel to warn in — retention still deletes an archived campaign's audio,
     so that warning matters *more* when nobody is watching, not less. Making

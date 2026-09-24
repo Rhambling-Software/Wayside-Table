@@ -28,7 +28,7 @@ from app.models.milestone import Milestone
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
-from app.models.session_note import NoteVisibility, SessionNote
+from app.models.session_note import NOTE_MINE, NOTE_TABLE, SessionNote
 from app.models.timeslot import TimeSlot
 from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
 from app.models.user import TOMBSTONE_USER_ID, User
@@ -102,13 +102,14 @@ async def _seed_member_contributions(db, campaign, gm_user, member):
         session_id=authored.id,
         user_id=member.id,
         content="my secret note",
-        visibility=NoteVisibility.private,
+        visibility=NOTE_MINE,
     )
     shared_note = SessionNote(
         session_id=authored.id,
         user_id=member.id,
         content="party-visible note",
-        visibility=NoteVisibility.public,
+        visibility=NOTE_TABLE,
+        updated_by_id=member.id,
     )
     link = PlatformLink(
         user_id=member.id,
@@ -316,14 +317,17 @@ async def test_cascade_repoints_and_deletes(
         await db.scalar(
             select(func.count())
             .select_from(SessionNote)
-            .where(SessionNote.visibility == NoteVisibility.private)
+            .where(SessionNote.visibility == NOTE_MINE)
             .where(SessionNote.user_id == player_user.id)
         )
     ) == 0
     shared = await db.scalar(
-        select(SessionNote).where(SessionNote.visibility == NoteVisibility.public)
+        select(SessionNote).where(SessionNote.visibility == NOTE_TABLE)
     )
     assert shared is not None and shared.user_id == TOMBSTONE_USER_ID
+    # The text stays; who saved it last is forgotten (D97).
+    assert shared.content == "party-visible note"
+    assert shared.updated_by_id is None
 
     # Historical rows repointed to the tombstone (still present).
     vote = await db.scalar(select(Vote).where(Vote.time_slot_id == seeded["slot"].id))

@@ -1083,6 +1083,7 @@ class SessionSummaryResponse(BaseModel):
     # or already posted before D96 — even when one exists. `summary_status`
     # says which of the two a null means.
     summary: str | None
+    # The table note (D97), as the old column was named. Same field, same shape.
     session_notes: str | None
     # Always null since D96. The table's accuracy tally is the reviewing GM's,
     # read in Quest Board; /recap posted it to the channel. Kept, as null, so
@@ -1125,8 +1126,8 @@ async def bot_session_summary(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> SessionSummaryResponse:
-    """Return a session's summary, if cleared for Discord, and GM notes (for
-    /recap, and the session-completed embed).
+    """Return a session's summary, if cleared for Discord, and its table note
+    (D97; for /recap, and the session-completed embed).
 
     The summary is withheld until it is cleared (D96,
     ``app.services.discord_summary``: approved, or already posted before
@@ -1134,7 +1135,16 @@ async def bot_session_summary(
     tally is never sent: both are the reviewing GM's, in Quest Board, and
     anything returned here can end up in the channel.
     """
-    session = await db.get(Session, session_id)
+    # A full row load, not ``db.get``: the table note is a column_property
+    # (D97), and an instance already in the identity map may not carry it,
+    # where reading it would lazy-load outside the greenlet.
+    session = (
+        await db.execute(
+            select(Session)
+            .where(Session.id == session_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
     if session is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
@@ -1173,9 +1183,15 @@ async def bot_create_note(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Create or append to a private session note on behalf of a Discord user (/note command)."""
-    from app.models.session_note import NoteVisibility, SessionNote
-    from datetime import datetime, timezone
+    """Append to a Discord user's own note on a session (the /note command).
+
+    A player's line goes to their "just me and the GM" note (D97) — the note
+    the web page calls theirs, which the campaign's GMs can read. A GM has no
+    such note, so a GM's line goes to the GMs' note, versioned like any save
+    of it. The request and the response are what they were (no contract bump).
+    """
+    from app.models.session_note import NOTE_GM, NOTE_MINE
+    from app.services import session_note_service
 
     link = await _get_verified_discord_link(db, data.discord_user_id)
     if link is None:
@@ -1190,26 +1206,18 @@ async def bot_create_note(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
 
-    existing = await db.scalar(
-        select(SessionNote).where(
-            SessionNote.session_id == session_id,
-            SessionNote.user_id == link.user_id,
-            SessionNote.visibility == NoteVisibility.private,
+    gm = await session_note_service.is_gm(db, session.campaign_id, link.user_id)
+    audience = NOTE_GM if gm else NOTE_MINE
+    try:
+        await session_note_service.append(
+            db, session, audience, data.note, actor_id=link.user_id
         )
-    )
-    if existing is None:
-        note = SessionNote(
-            session_id=session_id,
-            user_id=link.user_id,
-            content=data.note,
-            visibility=NoteVisibility.private,
+    except session_note_service.NoteConflict:
+        # Two first lines at the same moment: the other one made the note, so
+        # this one is added to it.
+        await session_note_service.append(
+            db, session, audience, data.note, actor_id=link.user_id
         )
-        db.add(note)
-    else:
-        existing.content = existing.content + "\n" + data.note
-        existing.updated_at = datetime.now(timezone.utc)
-
-    await db.commit()
     return {"detail": "Note saved"}
 
 

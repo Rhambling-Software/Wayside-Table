@@ -120,7 +120,7 @@ After linking:
 | `/history` | List recent completed sessions with their IDs |
 | `/recap <session_id>` | Show the stored recap for a session |
 | `/ask <question>` | Ask about campaign history |
-| `/note <text>` | Add a private note |
+| `/note <text>` | Add to your notes on the next session; your GM can read them (a GM's go to the GMs' note) |
 | `/link` | Connect your Discord account to Quest Board |
 | `/unlink` | Disconnect your Discord account |
 | `/record start <session>` | Start voice recording (GM; the session argument autocompletes) |
