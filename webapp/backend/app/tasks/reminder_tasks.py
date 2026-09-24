@@ -260,7 +260,7 @@ def lore_match_chunk_index(entry_type: str) -> int:
     return -(int(digest, 16) % 10_000 + 1)
 
 
-def _send_calendar_invites(session_id: str, method: str) -> None:
+def _send_calendar_invites(session_id: str, method: str, reason: str = "") -> None:
     """Email opted-in campaign members a per-member iCalendar (iTIP) invite.
 
     ``method`` is ``"REQUEST"`` (session confirmed or rescheduled — called
@@ -274,7 +274,7 @@ def _send_calendar_invites(session_id: str, method: str) -> None:
     directly with a synthetic session_id.
     """
     try:
-        _send_calendar_invites_impl(session_id, method)
+        _send_calendar_invites_impl(session_id, method, reason=reason)
     except Exception as exc:
         logger.warning(
             "Calendar invite dispatch failed (session=%s method=%s): %s",
@@ -284,7 +284,7 @@ def _send_calendar_invites(session_id: str, method: str) -> None:
         )
 
 
-def _send_calendar_invites_impl(session_id: str, method: str) -> None:
+def _send_calendar_invites_impl(session_id: str, method: str, reason: str = "") -> None:
     import asyncio
     import uuid as _uuid
 
@@ -349,11 +349,19 @@ def _send_calendar_invites_impl(session_id: str, method: str) -> None:
             # before interpolating them into the email body (they are free text).
             campaign_name_safe = html.escape(campaign.name)
             title_safe = html.escape(title)
+            # The GM's reason, on a cancellation that has one (D101). Free text
+            # too, so escaped like the rest.
+            why = (
+                f"<p><strong>Why:</strong> {html.escape(reason)}</p>"
+                if method == "CANCEL" and reason
+                else ""
+            )
             html_body = (
                 f"<h2>{heading}</h2>"
                 f"<p><strong>Campaign:</strong> {campaign_name_safe}</p>"
                 f"<p><strong>Session:</strong> {title_safe}</p>"
                 f"<p><strong>When:</strong> {when}</p>"
+                f"{why}"
                 f"<p>{action}</p>"
                 f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
                 f"To unsubscribe, uncheck <em>Email me calendar invites</em> in your "
@@ -5565,6 +5573,7 @@ def send_session_cancelled(
     notification_channel_id: str,
     bot_url: str = "",
     bot_key: str = "",
+    reason: str = "",
 ) -> None:
     """Notify the bot when a session is cancelled, and email calendar
     cancellations to opted-in members (issue #189).
@@ -5572,6 +5581,12 @@ def send_session_cancelled(
     The bot notification only fires when the campaign has a guild_id — the
     calendar step below fires unconditionally, since it's independent of
     Discord/bot configuration.
+
+    ``reason`` is the GM's "why, for the people you are telling" (D101), empty
+    when none was given. It is an additive ``extra.reason`` on the bot event —
+    an older bot ignores it, and how Discord shows it is lane 10's — and a
+    line in the email. A keyword with a default, so a task queued before this
+    change still runs.
     """
     if guild_id:
         try:
@@ -5585,6 +5600,7 @@ def send_session_cancelled(
                     "extra": {
                         "title": session_title,
                         "campaign_name": campaign_name,
+                        "reason": reason or None,
                         **session_url_extra(session_id),
                     },
                 },
@@ -5595,7 +5611,7 @@ def send_session_cancelled(
                 exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
             )
 
-    _send_calendar_invites(session_id, method="CANCEL")
+    _send_calendar_invites(session_id, method="CANCEL", reason=reason)
 
 
 # ── Scheduled database backup ──────────────────────────────────────────────────
@@ -7166,7 +7182,7 @@ def materialize_session_series() -> None:
 async def _materialize_session_series_async() -> None:
     from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import select, text
+    from sqlalchemy import func, select, text
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     from app.database import task_session
@@ -7176,6 +7192,7 @@ async def _materialize_session_series_async() -> None:
     from app.services.series_service import (
         compute_occurrence_times,
         iter_series_occurrences,
+        materialize_floor,
     )
 
     today = datetime.now(timezone.utc).date()
@@ -7201,6 +7218,24 @@ async def _materialize_session_series_async() -> None:
                 .where(SessionSeries.active.is_(True))
             )
         ).all()
+
+        # How far each series has got (#804): its latest session's time and
+        # its latest occurrence date, in one grouped read. A new occurrence
+        # must sit at least half an interval past that, so a date a move
+        # vacated — behind sessions the walk pushed on — is never filled in
+        # again. See ``series_service.materialize_floor``.
+        reached = {
+            row.series_id: (row.latest_time, row.latest_occurrence)
+            for row in await db.execute(
+                select(
+                    Session.series_id,
+                    func.max(Session.confirmed_time).label("latest_time"),
+                    func.max(Session.series_occurrence_date).label("latest_occurrence"),
+                )
+                .where(Session.series_id.in_([s.id for s, _ in rows]))
+                .group_by(Session.series_id)
+            )
+        }
 
         inserted = 0
         skipped = 0
@@ -7238,9 +7273,17 @@ async def _materialize_session_series_async() -> None:
             tz_name = campaign.timezone
             # Rolling window: never materialize before today or the series start.
             window_start = max(series.start_date, today)
+            floor = materialize_floor(
+                series, tz_name, *reached.get(series.id, (None, None))
+            )
 
             for _ordinal, occ_date in iter_series_occurrences(series, window_end):
                 if occ_date < window_start:
+                    continue
+                if (
+                    floor is not None
+                    and datetime.combine(occ_date, series.time_of_day) < floor
+                ):
                     continue
                 confirmed, end = compute_occurrence_times(
                     occ_date,

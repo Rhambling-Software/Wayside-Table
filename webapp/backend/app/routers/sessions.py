@@ -6,10 +6,10 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 
 import json
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,11 +54,13 @@ from app.schemas.session import (
     AttendanceProposalEntry,
     AttendanceProposalsResponse,
     AttendanceUpsert,
+    CancelRequest,
     CanonicalNameSelectRequest,
     ConfirmRequest,
     NameGenerationRequest,
     NameGenerationResponse,
     ReopenForVotingRequest,
+    RipplePreview,
     RsvpEntry,
     RsvpUpsert,
     SessionCreate,
@@ -226,7 +228,49 @@ async def update_session(
         session.updated_at, data.expected_updated_at, what="session"
     )
     try:
-        return await session_service.update_session(db, session, data)
+        updated, plan = await session_service.update_session_with_plan(
+            db, session, data
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    response = await session_service.build_session_response(updated, is_gm=True)
+    if plan is not None:
+        # What else the move took with it, and where it stopped (#804).
+        response.ripple = session_service.ripple_preview(plan)
+    return response
+
+
+@router.get("/sessions/{session_id}/reschedule-preview", response_model=RipplePreview)
+async def reschedule_preview(
+    session_id: uuid.UUID,
+    to: datetime = Query(..., description="The time the session would move to"),
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> RipplePreview:
+    """What moving this session to *to* would do, before the GM saves (GM only).
+
+    The later series sessions that would move with it, and where the walk
+    would stop without moving one, and why (#804). The same
+    ``session_service.plan_move`` the move itself calls, so what this says is
+    what the move does. Nothing is written.
+    """
+    if to.tzinfo is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The time needs a timezone offset.",
+        )
+    try:
+        plan = await session_service.plan_move(db, session, to)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return session_service.ripple_preview(plan)
+
+
+async def _cancel(
+    db: AsyncSession, session: Session, user: User, reason: str | None
+) -> Session:
+    try:
+        return await session_service.cancel_session(db, session, by=user, reason=reason)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -235,13 +279,35 @@ async def update_session(
 async def cancel_session(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Cancel a session (GM only). Sets status to 'cancelled'."""
-    try:
-        await session_service.cancel_session(db, session)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    """Cancel a session (GM only), without a reason.
+
+    The same operation as ``POST /sessions/{id}/cancel`` with no body, kept for
+    the clients that already call it.
+    """
+    await _cancel(db, session, current_user, None)
+
+
+@router.post("/sessions/{session_id}/cancel", response_model=SessionResponse)
+async def cancel_session_with_reason(
+    session_id: uuid.UUID,
+    body: CancelRequest | None = None,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Cancel a session (GM only), optionally saying why (D101).
+
+    Records the reason, when and by whom, and tells everyone as ``DELETE``
+    does — the reason goes into the cancellation email and the bot's
+    ``session_cancelled`` event. Returns the cancelled session.
+    """
+    cancelled = await _cancel(
+        db, session, current_user, body.reason if body is not None else None
+    )
+    return await session_service.build_session_response(cancelled, is_gm=True)
 
 
 @router.post("/sessions/{session_id}/confirm", response_model=SessionResponse)
@@ -269,15 +335,22 @@ async def reopen_session_for_voting(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
 ) -> SessionResponse:
-    """Reopen a confirmed/in-progress session for a fresh vote (GM only).
+    """Put a session to a fresh vote (GM only).
 
-    Replaces the time slots with the supplied candidates, switches the
-    session to vote mode, and moves it back to 'proposed' so players can
-    vote on a new time instead of the GM picking one directly.
+    Back to voting from confirmed or in progress, "Let the table vote instead"
+    from pencilled in (D100), and "Start the vote again" on an open vote
+    (Q-19). Replaces the time slots (deleting their votes), clears every
+    answer, switches the session to a proposed vote and tells everyone.
+
+    Two to five times: otherwise a 422 in the drawing's words.
     """
     try:
         return await session_service.reopen_session_for_voting(
             db, session, body.proposed_times
+        )
+    except session_service.VoteSizeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

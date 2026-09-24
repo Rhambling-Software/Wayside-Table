@@ -561,14 +561,19 @@ async def test_reopen_for_voting_requires_two_to_five_times(
     assert resp.status_code == 422
 
 
-async def test_reopen_for_voting_rejects_proposed_session(
+async def test_reopen_for_voting_rejects_a_played_session(
     gm_client: AsyncClient,
-    vote_session: Session,
+    confirmed_session: Session,
+    db: AsyncSession,
 ):
+    # An open vote may now be started again (Q-19, see
+    # test_scheduling_lane4.py); a session already played may not.
+    confirmed_session.status = SessionStatus.completed
+    await db.flush()
     future1 = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
     future2 = (datetime.now(timezone.utc) + timedelta(days=11)).isoformat()
     resp = await gm_client.post(
-        f"/api/sessions/{vote_session.id}/reopen-for-voting",
+        f"/api/sessions/{confirmed_session.id}/reopen-for-voting",
         json={"proposed_times": [future1, future2]},
     )
     assert resp.status_code == 400
