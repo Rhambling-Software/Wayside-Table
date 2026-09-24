@@ -65,6 +65,17 @@ export const uncompleteSession = (sessionId) =>
 export const uncancelSession = (sessionId) =>
   request(`/api/sessions/${sessionId}/uncancel`, { method: "POST" });
 
+/**
+ * What moving a session to `to` would take with it, before the GM saves (#804,
+ * D99): `{ moves: [{ number, title, from, to }], stopped_at: { number, title,
+ * when, reason } | null }`. Nothing is written. Uncached: the answer depends on
+ * a time the GM is still choosing.
+ */
+export const fetchReschedulePreview = (sessionId, to) =>
+  request(`/api/sessions/${sessionId}/reschedule-preview?to=${encodeURIComponent(to)}`, {
+    cache: false,
+  });
+
 export const reopenForVoting = (sessionId, proposedTimes) =>
   request(`/api/sessions/${sessionId}/reopen-for-voting`, {
     method: "POST",
@@ -111,7 +122,25 @@ export const submitVote = (sessionId, slotId, availability) =>
 export const deleteVote = (sessionId, slotId) =>
   request(`/api/sessions/${sessionId}/timeslots/${slotId}/vote`, { method: "DELETE" });
 
-// ── Session notes ──────────────────────────────────────────────────────────────
+// ── Session notes (D97, D106) ──────────────────────────────────────────────────
+//
+// One model: a player writes for `mine` ("just me and the GM") or `table`; a
+// GM for `gm` ("GMs only") or `table`. The read is `{ mine, table, gm?,
+// players? }`, each note `{ content, updated_at, updated_by: { id, name } |
+// null }` — `gm` and `players` (every player's own note, read-only) only for a
+// GM. A save sends the version it loaded; a 409 carries the server's note as
+// `current`, on the error's `body`, so the page can offer to show it.
+
+export const fetchSessionNotes = (sessionId) =>
+  request(`/api/sessions/${sessionId}/notes`, { cache: false });
+
+export const saveSessionNote = (sessionId, audience, content, expectedUpdatedAt) =>
+  request(`/api/sessions/${sessionId}/notes/${audience}`, {
+    method: "PUT",
+    body: JSON.stringify({ content, expected_updated_at: expectedUpdatedAt ?? null }),
+  });
+
+// The old page's notes, until lane 4's pages replace it.
 
 export const fetchMyNotes = (sessionId) =>
   request(`/api/sessions/${sessionId}/my-notes`);
