@@ -37,9 +37,9 @@ const STATUS_LABELS = {
 };
 
 const STATUS_CLASSES = {
-  yes: "bg-green-900/50 text-green-300",
-  maybe: "bg-amber-900/50 text-amber-300",
-  no: "bg-red-900/40 text-red-400",
+  yes: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300",
+  maybe: "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300",
+  no: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-400",
 };
 
 /** True when this session is at a point where an RSVP means something.
@@ -141,7 +141,7 @@ export default function SessionRsvp({ session, currentUserId }) {
       </div>
 
       {confirmation && (
-        <p role="status" className="text-xs text-green-400">
+        <p role="status" className="text-xs text-green-700 dark:text-green-400">
           {confirmation}
         </p>
       )}

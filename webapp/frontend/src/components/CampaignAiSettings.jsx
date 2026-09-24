@@ -76,7 +76,7 @@ function SideStatus({ usingDefault }) {
       Using instance default
     </span>
   ) : (
-    <span className="ml-2 rounded-full bg-green-900/50 text-green-400 px-2 py-0.5 text-xs font-normal normal-case">
+    <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 text-xs font-normal normal-case">
       This campaign&rsquo;s own
     </span>
   );

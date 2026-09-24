@@ -196,7 +196,7 @@ function NotificationSettings() {
         <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
           SMTP (Email Notifications)
           {settings?.smtp?.configured && (
-            <span className="ml-2 rounded-full bg-green-900/50 text-green-400 px-2 py-0.5 normal-case font-normal">
+            <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 normal-case font-normal">
               Configured
             </span>
           )}
@@ -636,7 +636,7 @@ function BotSettings() {
         <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-2">
           Bot API Key
           {settings?.api_key_configured && (
-            <span className="ml-2 rounded-full bg-green-900/50 text-green-400 px-2 py-0.5 normal-case font-normal">
+            <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 normal-case font-normal">
               Configured
             </span>
           )}
@@ -765,7 +765,7 @@ function BotSettings() {
         <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-2">
           Discord Bot Token
           {settings?.bot_token_configured && (
-            <span className="ml-2 rounded-full bg-green-900/50 text-green-400 px-2 py-0.5 normal-case font-normal">
+            <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 normal-case font-normal">
               Configured
             </span>
           )}
@@ -785,7 +785,7 @@ function BotSettings() {
         <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
           Whisper (Transcription)
           {settings?.whisper_configured && (
-            <span className="ml-2 rounded-full bg-green-900/50 text-green-400 px-2 py-0.5 normal-case font-normal">
+            <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 normal-case font-normal">
               Configured
             </span>
           )}
@@ -954,7 +954,7 @@ function BotSettings() {
         <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
           LLM (Summarisation)
           {settings?.llm_configured && (
-            <span className="ml-2 rounded-full bg-green-900/50 text-green-400 px-2 py-0.5 normal-case font-normal">
+            <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 normal-case font-normal">
               Configured
             </span>
           )}
@@ -1324,11 +1324,11 @@ function RetentionSection() {
 // ── Recordings section ─────────────────────────────────────────────────────────
 
 const AUDIO_STATUS_LABELS = {
-  processing: { label: "Processing", cls: "bg-yellow-900/50 text-yellow-300" },
-  ready:      { label: "Ready",      cls: "bg-blue-900/50 text-blue-300" },
-  failed:     { label: "Failed",     cls: "bg-red-900/50 text-red-300" },
+  processing: { label: "Processing", cls: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300" },
+  ready:      { label: "Ready",      cls: "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300" },
+  failed:     { label: "Failed",     cls: "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300" },
   trashed:    { label: "In trash",   cls: "bg-gray-800 text-gray-400" },
-  approved:   { label: "Approved",   cls: "bg-green-900/50 text-green-300" },
+  approved:   { label: "Approved",   cls: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300" },
 };
 
 function RecordingsSection() {
@@ -1594,9 +1594,9 @@ function SetupWaiting({ onGo }) {
 // ── Backup section ─────────────────────────────────────────────────────────────
 
 const BACKUP_STATUS_LABELS = {
-  pending: { label: "Pending",  cls: "bg-yellow-900/50 text-yellow-300" },
-  success: { label: "Success",  cls: "bg-green-900/50 text-green-300" },
-  failed:  { label: "Failed",   cls: "bg-red-900/50 text-red-300" },
+  pending: { label: "Pending",  cls: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300" },
+  success: { label: "Success",  cls: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300" },
+  failed:  { label: "Failed",   cls: "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300" },
 };
 
 function fmtBytes(bytes) {
@@ -2410,7 +2410,7 @@ export default function Admin() {
                           <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{fmt(u.created_at)}</td>
                           <td className="px-4 py-3">
                             {u.is_admin ? (
-                              <span className="rounded-full bg-amber-900/50 text-amber-300 px-2 py-0.5 text-xs font-medium">Admin</span>
+                              <span className="rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 px-2 py-0.5 text-xs font-medium">Admin</span>
                             ) : (
                               <span className="rounded-full bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400 px-2 py-0.5 text-xs font-medium">User</span>
                             )}
