@@ -335,7 +335,7 @@ def seed_campaign(dana: httpx.Client, priya_user_id: str) -> dict:
 
 
 def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict], bool]:
-    """Sessions 12 and 13 played, Session 14 a week out, confirmed.
+    """Sessions 1 and 2 played, Session 3 a week out, confirmed.
 
     All three are created in ``direct`` mode — one proposed time, confirmed on
     creation — because none of them is what J2 votes on. A journey that needs a
@@ -348,7 +348,7 @@ def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict]
     the page the way a real campaign would.
 
     Returns the three sessions by the key ``canon`` refers to them by, and
-    whether Session 14 was created on this run.
+    whether the upcoming session was created on this run.
     """
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     existing = {
@@ -415,6 +415,16 @@ def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict]
         log(f"created {next_title!r} for {upcoming.get('confirmed_time')}")
         sessions["next"] = upcoming
         created_upcoming = True
+
+    # The numbers the server gave them (#760, D86), checked against the ones
+    # the specs assert. Made in this order into a fresh campaign they are 1, 2
+    # and 3; anything else means the fiction and the stack have drifted apart,
+    # and a spec failing on "Session 3" later would say so far less clearly.
+    for key in ("earlier", "past", "next"):
+        want = CAMPAIGN[f"{key}_session_number"]
+        got = sessions[key].get("number")
+        if got != want:
+            fail(f"the {key} session is numbered {got!r}; identities.json says {want}")
 
     return sessions, created_upcoming
 
@@ -615,7 +625,7 @@ def main() -> None:
     seed_canon(dana, campaign["id"], sessions)
 
     if created_upcoming:
-        # Confirming Session 14 published a `session_confirmed` event, and the
+        # Confirming Session 3 published a `session_confirmed` event, and the
         # campaign has a guild, so it went down the durable Redis stream rather
         # than to email. Asserting it arrived is what proves the whole path —
         # Celery, the broker, the stream, and the fake bot's consumer group —
