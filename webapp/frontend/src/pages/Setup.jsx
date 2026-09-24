@@ -70,7 +70,9 @@ import {
   useAsync,
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
+import { pageTitle } from "../vocabulary.js";
 import {
   READY,
   SETUP_STEPS,
@@ -1020,6 +1022,10 @@ export default function Setup() {
      the no-address case — but a heading that says "Ready" for a moment on a
      server that has done nothing is worse than one that repeats the crumb. */
   const heading = (current === READY.id ? READY : step)?.title ?? TITLE;
+  // Same shape as a Settings section's tab title: the wizard's own name
+  // first, then which of its seven steps, or just the wizard's name while
+  // nothing is known yet — never "undefined" for a step not yet resolved.
+  useDocumentTitle(heading === TITLE ? pageTitle(TITLE) : pageTitle(TITLE, heading));
 
   /* The foot is a function rather than an element, so the step that has a gate
      — the key's checkbox — can say why the way on will not fire without

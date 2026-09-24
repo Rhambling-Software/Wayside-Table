@@ -22,13 +22,15 @@ import { useNavigate, useSearchParams } from "react-router";
 import { Banner, Busy, Button } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { DELETED, EXPIRED, clearSignInReason, peekSignInReason } from "../signInReason.js";
-import { SIGN_IN } from "../vocabulary.js";
+import { SIGN_IN, pageTitle } from "../vocabulary.js";
 
 export default function Login() {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  useDocumentTitle(pageTitle(SIGN_IN));
 
   // Already signed in: there is nothing to draw, so it goes to Home.
   useEffect(() => {

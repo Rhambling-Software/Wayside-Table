@@ -99,6 +99,20 @@ describe("JoinCampaign", () => {
     expect(screen.getByText("Dana")).toBeInTheDocument();
   });
 
+  it("names itself plainly while it is still looking the code up, then adds the campaign (#796)", async () => {
+    invitesApi.fetchInvite.mockReturnValue(new Promise(() => {}));
+    const looking = renderPage();
+
+    expect(document.title).toBe("An invitation · Quest Board");
+    expect(document.title).not.toMatch(/undefined/);
+    looking.unmount();
+
+    invitesApi.fetchInvite.mockResolvedValue(invite());
+    renderPage();
+    await screen.findByRole("heading", { name: "The Amberwake Accord" });
+    expect(document.title).toBe("An invitation · The Amberwake Accord · Quest Board");
+  });
+
   it("resolves the code without a session", async () => {
     invitesApi.fetchInvite.mockResolvedValue(invite());
 

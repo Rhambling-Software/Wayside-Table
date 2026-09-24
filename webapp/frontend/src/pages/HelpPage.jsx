@@ -42,7 +42,8 @@ import { useParams } from "react-router";
 import ReactMarkdown from "react-markdown";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { PROJECT_WIKI_URL } from "../shell/publicLinks.js";
-import { HELP } from "../vocabulary.js";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
+import { HELP, pageTitle } from "../vocabulary.js";
 import gmGuide from "../help/running-your-first-campaign.md?raw";
 import playerGuide from "../help/joining-a-campaign.md?raw";
 import "./HelpPage.css";
@@ -148,6 +149,11 @@ function Index({ unknown }) {
 export default function HelpPage() {
   const { guide: name } = useParams();
   const entry = GUIDES[name];
+  // The guide's own title, next to the index it sits under — mirrors how a
+  // Settings section reads ("Settings · Invites & joining"): the grouping
+  // word first, the specific one second, both before the campaign or, here,
+  // there is none, so straight to the brand.
+  useDocumentTitle(entry ? pageTitle(HELP, entry.title) : pageTitle(HELP));
 
   if (!entry) {
     return (

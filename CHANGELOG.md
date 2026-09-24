@@ -12,6 +12,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] A title per page, and the scroll position resets between them** (#796,
+  WCAG 2.4.2 Page Titled). `document.title` now changes with the address: every
+  signed-in page reads "This week · The Amberwake Accord · Quest Board", built from the
+  Contents' own breadcrumb, set once in the frame on every navigation; the dozen pages
+  outside it — the front door, sign in, help, privacy, licences & notices, accessibility,
+  setting up a server, an invitation, not found — each set their own with a small
+  `useDocumentTitle` hook. A title that depends on data still loading shows a sensible
+  one meanwhile and never "undefined". Alongside it, a forward navigation now scrolls
+  `.book__main` back to the top — or to the element a fragment names — instead of opening
+  wherever the last page left the scrollbar; a browser back or forward restores the
+  position it was left at. And a reader who both plays in and owns a campaign now reads
+  **"You're a player, and you own this campaign."** in the Contents, rather than the
+  plain player's line that did not say so (D93, #789).
 - **[frontend] Skip to the page, and focus that follows you to the next page** (#780;
   SH-7, `IS-292`, `IS-296`, WCAG 2.4.1). Every signed-in page now starts with a **Skip to
   the page** link — out of sight until the first Tab reaches it, then drawn over the

@@ -50,9 +50,13 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Banner, Busy, Button, Icon, InlineError, Stop, useAsync } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { fetchInvite } from "../api/invites.js";
 import { fetchCampaigns, joinCampaign } from "../api/campaigns.js";
-import { HOME } from "../vocabulary.js";
+import { HOME, pageTitle } from "../vocabulary.js";
+
+/** "An invitation", the way the page's own eyebrow reads (`Head`, below). */
+const AN_INVITATION = "An invitation";
 
 /* ── The words ────────────────────────────────────────────────────────────── */
 
@@ -111,7 +115,7 @@ function Meta({ invite }) {
 function Head({ name, invite }) {
   return (
     <>
-      <span className="label">An invitation</span>
+      <span className="label">{AN_INVITATION}</span>
       <h1>{name}</h1>
       {invite && <Meta invite={invite} />}
     </>
@@ -172,6 +176,10 @@ export default function JoinCampaign() {
     return () => controller.abort();
   }, [user, invite]);
 
+  // The campaign's name once the preview or the join has one; the eyebrow
+  // alone until then, and again for a dead link, which never gets a name.
+  useDocumentTitle(pageTitle(AN_INVITATION, invite?.campaign_name ?? requested?.campaignName ?? null));
+
   const join = useAsync(async () => {
     const result = await joinCampaign(code);
     if (result?.outcome === "requested") {
@@ -200,7 +208,7 @@ export default function JoinCampaign() {
     const gm = invite?.gm_display_name;
     return (
       <PublicPage>
-        {name ? <Head name={name} invite={invite} /> : <span className="label">An invitation</span>}
+        {name ? <Head name={name} invite={invite} /> : <span className="label">{AN_INVITATION}</span>}
         <Banner
           kind="quiet"
           title={`${gm || "The GM"} has been asked`}

@@ -213,3 +213,22 @@ export const TOOL_LABELS = {
  * backend before this map knows about it should read oddly, not disappear.
  */
 export const toolLabel = (toolId) => TOOL_LABELS[toolId] ?? toolId;
+
+// ── The browser tab (#796, WCAG 2.4.2 Page Titled) ────────────────────────────
+
+/** The name every title ends in. */
+export const BRAND = "Quest Board";
+
+/**
+ * A document title from its segments, most specific first, brand last.
+ *
+ * `pageTitle("Sign in")` → "Sign in · Quest Board". `pageTitle()` — no
+ * segments, the front door's own tab — is the brand alone. Falsy segments
+ * (a campaign name that has not loaded yet) are dropped rather than printed
+ * as an empty slot, which is what keeps a loading page's title sensible
+ * instead of reading "undefined" or "· Quest Board".
+ */
+export function pageTitle(...segments) {
+  const parts = segments.flat().filter(Boolean);
+  return parts.length ? `${parts.join(" · ")} · ${BRAND}` : BRAND;
+}

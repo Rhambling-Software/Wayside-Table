@@ -47,6 +47,7 @@ import {
 } from "../ui/index.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useTheme } from "../hooks/useTheme.jsx";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
 import { useActiveCampaignId } from "../components/CampaignContext.jsx";
 import { changesCampaignList, fetchCampaignLive, fetchCampaigns } from "../api/campaigns.js";
 import { onApiWrite } from "../api/client.js";
@@ -64,12 +65,14 @@ import {
   PROFILE_SUB,
   SECTION_ALIASES,
   SECTION_FOR_PATH,
+  titleFor,
   useShellPlace,
 } from "./useContents.js";
 import { useSectionInView } from "./useSectionInView.js";
 import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { useRouteFocus } from "./useRouteFocus.js";
+import { useScrollRestoration } from "./useScrollRestoration.js";
 import { HELP, PLAN_AND_BILLING, PROFILE } from "../vocabulary.js";
 // The same doors the public pages' footer carries (lane 2, #728); one copy, so
 // the two footers cannot drift apart.
@@ -417,6 +420,10 @@ export default function AppFrame() {
   // The page's region: where the skip link lands, and where focus goes after
   // a change of page (#780, `IS-292`, `IS-296`).
   const mainRef = useRef(null);
+  // Before `useRouteFocus`: `.book__main` is back where a new page wants it
+  // — the top, or a fragment's target — before focus moves onto the same
+  // target, so the two land together rather than fighting over it (#796).
+  useScrollRestoration(mainRef, pathname, hash);
   useRouteFocus(mainRef, pathname, hash);
 
   /**
@@ -470,6 +477,10 @@ export default function AppFrame() {
     billing: hosted,
     section,
   });
+  // The tab's title, set once here on every navigation rather than by each
+  // page (#796, WCAG 2.4.2) — the same crumb the bar already computed, read
+  // the other way round (`titleFor`).
+  useDocumentTitle(titleFor(bar.crumb));
   const notes = useNotifications();
   const search = useCampaignSearch(campaignId, gm);
   const live = useLiveSession(campaignId, !inTable);
