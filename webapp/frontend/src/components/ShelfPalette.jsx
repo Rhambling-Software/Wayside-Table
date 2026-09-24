@@ -137,7 +137,7 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
             return (
               <li key={`${item.type}:${item.id}`}>
                 {sectionLabel && (
-                  <p className="px-4 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-600">
+                  <p className="px-4 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                     {sectionLabel}
                   </p>
                 )}
@@ -152,7 +152,7 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
                   }`}
                 >
                   <span className="truncate">{item.label}</span>
-                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400 dark:text-gray-600">
+                  <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">
                     {item.type === "shelf" ? "Card" : item.sub || "Wiki"}
                   </span>
                 </button>
@@ -160,7 +160,7 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
             );
           })}
         </ul>
-        <div className="border-t border-gray-200 dark:border-gray-800 px-4 py-2 text-[10px] text-gray-400 dark:text-gray-600">
+        <div className="border-t border-gray-200 dark:border-gray-800 px-4 py-2 text-[10px] text-gray-500 dark:text-gray-400">
           ↑↓ to move · Enter to open · Esc to close
         </div>
       </div>

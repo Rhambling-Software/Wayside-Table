@@ -1791,7 +1791,7 @@ export default function CampaignDetail() {
                             {/* Row 1: role pill + name + (you) */}
                             <div className="flex items-center gap-2">
                               <span className={`rounded-full px-2 py-0.5 text-xs font-medium shrink-0 ${
-                                m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                m.role === "gm" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
                               }`}>
                                 {m.role === "gm" ? "GM" : "Player"}
                               </span>
@@ -1857,7 +1857,7 @@ export default function CampaignDetail() {
                                       }`}
                                     >
                                       {character.is_active ? (
-                                        <span className="shrink-0 rounded-full bg-emerald-900/50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                        <span className="shrink-0 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300 px-1.5 py-0.5 text-[10px] font-medium">
                                           Active
                                         </span>
                                       ) : (
