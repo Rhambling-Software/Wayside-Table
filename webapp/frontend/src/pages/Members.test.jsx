@@ -1079,29 +1079,23 @@ describe("Members · erasing a member's recordings (CA-203 to CA-206, CA-004)", 
     await user.type(within(dialog).getByLabelText(/Type/), " Bankole");
     await user.click(within(dialog).getByRole("button", { name: "Erase the recordings" }));
     await waitFor(() =>
-      expect(api.eraseMemberRecordings).toHaveBeenCalledWith(CAMPAIGN, ADE.id, {
-        regenerate_summaries: true,
-      }),
+      expect(api.eraseMemberRecordings).toHaveBeenCalledWith(CAMPAIGN, ADE.id),
     );
   });
 
-  it("lets the GM leave the summaries alone (CA-205)", async () => {
+  // D94, #797: erasure never regenerates summaries — recaps stay as written,
+  // and there is nothing left for a GM to toggle.
+  it("says recaps stay as written, and offers no regenerate control", async () => {
     const user = userEvent.setup();
-    api.eraseMemberRecordings.mockResolvedValue(undefined);
     renderPage();
     const dialog = await openErase(user);
 
-    const toggle = within(dialog).getByRole("switch", { name: "Rewrite the summaries afterwards" });
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    await user.click(toggle);
-
-    await user.type(within(dialog).getByLabelText(/Type/), "Ade Bankole");
-    await user.click(within(dialog).getByRole("button", { name: "Erase the recordings" }));
-    await waitFor(() =>
-      expect(api.eraseMemberRecordings).toHaveBeenCalledWith(CAMPAIGN, ADE.id, {
-        regenerate_summaries: false,
-      }),
+    expect(dialog).toHaveTextContent(
+      "Recaps and summaries stay as written, so the story that was told stays whole.",
     );
+    expect(
+      within(dialog).queryByRole("switch", { name: "Rewrite the summaries afterwards" }),
+    ).toBeNull();
   });
 
   // CA-004: it runs in the background, so the page says so and lets the GM go.

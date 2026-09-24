@@ -122,25 +122,13 @@ describe("campaigns API client — wiki draft mode and sidebar fields (#130)", (
 // ── Erase member recordings (#118) ──────────────────────────────────────────
 
 describe("campaigns API client — erase member recordings (#118)", () => {
-  it("defaults regenerate_summaries to false", () => {
+  // Recaps and summaries are left as written (D94, #797) — there is nothing
+  // left to configure, so this is a bare POST with no body.
+  it("sends no body", () => {
     eraseMemberRecordings("campaign-1", "user-2");
     expect(request).toHaveBeenCalledWith(
       "/api/campaigns/campaign-1/members/user-2/erase-recordings",
-      {
-        method: "POST",
-        body: JSON.stringify({ regenerate_summaries: false }),
-      }
-    );
-  });
-
-  it("passes regenerate_summaries through when set", () => {
-    eraseMemberRecordings("campaign-1", "user-2", { regenerate_summaries: true });
-    expect(request).toHaveBeenCalledWith(
-      "/api/campaigns/campaign-1/members/user-2/erase-recordings",
-      {
-        method: "POST",
-        body: JSON.stringify({ regenerate_summaries: true }),
-      }
+      { method: "POST" }
     );
   });
 });

@@ -78,7 +78,6 @@ import {
   SectionBoundary,
   Select,
   Textarea,
-  Toggle,
   useAsync,
   useLeaveGuard,
 } from "../ui/index.js";
@@ -632,7 +631,6 @@ export default function Members() {
   const [transfer, setTransfer] = useState(false);
   const [recipient, setRecipient] = useState("");
   const [asking, setAsking] = useState(null); // a modal: what is being asked
-  const [regenerate, setRegenerate] = useState(true);
   const [failure, setFailure] = useState(null);
   const [queued, setQueued] = useState(null);
   const [rowBusy, setRowBusy] = useState(null); // { userId, what }
@@ -889,7 +887,7 @@ export default function Members() {
   });
 
   const erase = useAsync(async (member) => {
-    await eraseMemberRecordings(campaignId, member.user_id, { regenerate_summaries: regenerate });
+    await eraseMemberRecordings(campaignId, member.user_id);
     setAsking(null);
     setQueued(member.display_name);
   });
@@ -910,7 +908,6 @@ export default function Members() {
     // CA-004: the banner stays until the next erase is opened, not on a timer
     // — it is still there if the GM looks away and comes back.
     setQueued(null);
-    setRegenerate(true);
     erase.reset();
     reach.run(member);
     setAsking({ kind: "erase", member });
@@ -1551,7 +1548,7 @@ export default function Members() {
         <p>
           This removes {asking.member.display_name}’s voice from every recording this campaign
           holds, redacts their lines from every transcript, and deletes any quote attributed to
-          them.{" "}
+          them. Recaps and summaries stay as written, so the story that was told stays whole.{" "}
           <b className="modal__danger">
             {eraseReach(
               asking.member.display_name,
@@ -1559,13 +1556,6 @@ export default function Members() {
             )}
           </b>
         </p>
-        <Toggle
-          label="Rewrite the summaries afterwards"
-          hint="Any summary that names them is written again. That will change wording you have already read and approved."
-          checked={regenerate}
-          disabled={erase.busy}
-          onChange={setRegenerate}
-        />
         {erase.failed && (
           <InlineError>
             {plainError(erase.error, "The erasure did not start. Nothing has been changed — try again.")}
