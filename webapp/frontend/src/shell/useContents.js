@@ -40,6 +40,7 @@ import {
   WIKI,
   WIKI_FRONT,
   YOU,
+  pageTitle,
 } from "../vocabulary.js";
 import { settingsFor, settingsSection } from "./settingsSections.js";
 
@@ -327,7 +328,16 @@ export function campaignContents({ campaign, campaignId, pathname, section }) {
     // one, so that would be a second request on every screen for one word. A
     // player is a player here, and Members & characters is where the answer
     // is (CAMP-8).
-    metaLines: [campaign?.game_system, gm ? "You run it" : "You're a player"].filter(Boolean),
+    //
+    // A player who also owns the campaign (`is_owner`, #789, D93) is still
+    // told so: ownership is what puts Ownership and Archive in their Settings
+    // even though the rest of it is not theirs, and a line that only ever
+    // said "You're a player" would leave that unexplained. A GM's line is
+    // unchanged either way — it already says the fuller thing a GM is.
+    metaLines: [
+      campaign?.game_system,
+      gm ? "You run it" : campaign?.is_owner ? "You're a player, and you own this campaign." : "You're a player",
+    ].filter(Boolean),
     groups: toGroups(defs, pathname, section),
     back: { label: ALL_CAMPAIGNS, href: "/dashboard" },
     defs,
@@ -428,6 +438,26 @@ export function barFor({ pathname, campaign, campaignId, defs }) {
     title: trail[trail.length - 1].label,
     sub: root.label,
   };
+}
+
+/**
+ * The browser tab's title, from the bar's own crumb (#796, WCAG 2.4.2).
+ *
+ * The crumb reads root first — campaign (or Home), then the trail down to the
+ * page you are on — because that is how a breadcrumb is read left to right.
+ * A tab title wants the opposite emphasis: the page first, the site last. So
+ * this keeps the trail in the crumb's own order (`Settings` before its
+ * section reads the same way whichever end you start from) and only moves
+ * the root past it, to sit just before the brand — "Settings · Invites &
+ * joining · The Amberwake Accord · Quest Board", "This week · The Amberwake
+ * Accord · Quest Board", "Home · Quest Board" for the one-item crumb Home
+ * itself gets, where there is no root to move.
+ */
+export function titleFor(crumb) {
+  if (!crumb?.length) return pageTitle();
+  const labels =
+    crumb.length > 1 ? [...crumb.slice(1).map((c) => c.label), crumb[0].label] : [crumb[0].label];
+  return pageTitle(...labels);
 }
 
 /**

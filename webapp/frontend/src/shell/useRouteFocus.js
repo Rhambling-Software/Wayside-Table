@@ -51,8 +51,14 @@ export const HEADING_WAIT = 10_000;
 const DIALOG = "dialog[open], [role='dialog'][aria-modal='true']";
 const FIELD = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
-/** The element the fragment names, honouring the one alias the shell knows. */
-function fragmentTarget(main, hash) {
+/**
+ * The element the fragment names, honouring the one alias the shell knows.
+ *
+ * Exported for `useScrollRestoration`, which wants the same element for the
+ * same reason this hook does — so a fragment navigation scrolls to and
+ * focuses the one place, not two the reader has to reconcile.
+ */
+export function fragmentTarget(main, hash) {
   const id = decodeURIComponent((hash || "").replace(/^#/, ""));
   if (!id) return null;
   const alias = Object.hasOwn(SECTION_ALIASES, id) ? SECTION_ALIASES[id] : null;

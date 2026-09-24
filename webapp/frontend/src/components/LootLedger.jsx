@@ -66,7 +66,7 @@ function GoldAmount({ value }) {
   const str = String(value ?? "0");
   const isNegative = str.trim().startsWith("-");
   return (
-    <span className={isNegative ? "text-red-400" : "text-green-400"}>
+    <span className={isNegative ? "text-red-700 dark:text-red-400" : "text-green-700 dark:text-green-400"}>
       {isNegative ? str : `+${str}`}
     </span>
   );
@@ -338,8 +338,8 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
       <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">
         Loot & XP
       </h3>
-      {error && <p className="text-sm text-red-400">{error}</p>}
-      {actionError && <p className="text-sm text-red-400">{actionError}</p>}
+      {error && <p className="text-sm text-red-700 dark:text-red-400">{error}</p>}
+      {actionError && <p className="text-sm text-red-700 dark:text-red-400">{actionError}</p>}
 
       {/* ── Loot ────────────────────────────────────────────────────────── */}
       <div className="space-y-3">
@@ -419,7 +419,7 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
               onChange={(e) => setLootForm((f) => ({ ...f, notes: e.target.value }))}
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
             />
-            {lootFormError && <p className="text-xs text-red-400">{lootFormError}</p>}
+            {lootFormError && <p className="text-xs text-red-700 dark:text-red-400">{lootFormError}</p>}
             <div className="flex gap-2 justify-end">
               <button
                 type="button"
@@ -543,7 +543,7 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
                               <button type="button" onClick={() => startEditLoot(entry)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">
                                 Edit
                               </button>
-                              <button type="button" onClick={() => handleDeleteLoot(entry.id)} className="text-xs text-red-400 hover:text-red-300 transition">
+                              <button type="button" onClick={() => handleDeleteLoot(entry.id)} className="text-xs text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 transition">
                                 Delete
                               </button>
                             </div>
@@ -607,7 +607,7 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
                       type="button"
                       onClick={() => handleDeleteXp(entry)}
                       aria-label={`Delete ${xpLabel(members, entry)}`}
-                      className="text-xs text-red-400 hover:text-red-300 transition"
+                      className="text-xs text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 transition"
                     >
                       Delete
                     </button>
@@ -660,7 +660,7 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
               onChange={(e) => setXpForm((f) => ({ ...f, note: e.target.value }))}
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            {xpFormError && <p className="text-xs text-red-400">{xpFormError}</p>}
+            {xpFormError && <p className="text-xs text-red-700 dark:text-red-400">{xpFormError}</p>}
             <div className="flex gap-2 justify-end">
               <button
                 type="button"
@@ -743,7 +743,7 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
               onChange={(e) => setGoldForm((f) => ({ ...f, description: e.target.value }))}
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            {goldFormError && <p className="text-xs text-red-400">{goldFormError}</p>}
+            {goldFormError && <p className="text-xs text-red-700 dark:text-red-400">{goldFormError}</p>}
             <div className="flex gap-2 justify-end">
               <button
                 type="button"
@@ -777,7 +777,7 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
                   <GoldAmount value={entry.amount} />
                   {entry.currency && <span className="text-xs text-gray-500">{entry.currency}</span>}
                   {canManage && (
-                    <button type="button" onClick={() => handleDeleteGold(entry.id)} className="text-xs text-red-400 hover:text-red-300 transition">
+                    <button type="button" onClick={() => handleDeleteGold(entry.id)} className="text-xs text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 transition">
                       Delete
                     </button>
                   )}

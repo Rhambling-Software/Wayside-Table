@@ -157,8 +157,9 @@ def test_this_migration_is_still_in_the_chain():
     The "one head" assertion follows the newest migration by convention: it
     lived here while ``f5a6b7c8d9eb`` was the tip, moved to
     ``test_campaign_templates`` when ``a6b7c8d9ebfc`` landed on top, came back
-    with ``b8c9d0e1f2a3``, and moved to ``test_backup_log_migration`` when
-    ``d0e1f2a3b4c5`` (#753) landed on top of that.
+    with ``b8c9d0e1f2a3``, moved to ``test_backup_log_migration`` when
+    ``d0e1f2a3b4c5`` (#753) landed on top of that, and on to
+    ``test_audio_processed_at_migration`` with ``e1f2a3b4c5d6`` (#791).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

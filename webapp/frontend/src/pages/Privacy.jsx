@@ -43,7 +43,8 @@
 import { Banner, Busy, Button, useAsync } from "../ui/index.js";
 import { PublicPage } from "../shell/PublicPage.jsx";
 import { fetchPublicPolicies } from "../api/policies.js";
-import { PRIVACY } from "../vocabulary.js";
+import { useDocumentTitle } from "../hooks/useDocumentTitle.js";
+import { PRIVACY, pageTitle } from "../vocabulary.js";
 
 /* ── For how long (`IS-387`) ──────────────────────────────────────────────── */
 
@@ -239,6 +240,7 @@ function WhoRuns({ policies }) {
 export default function Privacy() {
   const policies = useAsync(fetchPublicPolicies, { immediate: true });
   const site = policies.status === "done" ? policies.result : null;
+  useDocumentTitle(pageTitle(PRIVACY));
 
   return (
     <PublicPage>

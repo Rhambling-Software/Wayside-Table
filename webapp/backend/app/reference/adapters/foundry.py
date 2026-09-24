@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import re
 import zipfile
 from collections import Counter
@@ -56,6 +57,8 @@ from app.reference.adapters.foundry_maps import pf2e as pf2e_map
 from app.reference.adapters.foundry_maps.common import as_text, dig
 from app.reference.sanitize import sanitize_markdown, sanitize_summary
 from app.reference.slugs import slugify
+
+logger = logging.getLogger(__name__)
 
 # The stat-envelope version this adapter writes. The built-in schemas are v1
 # (app/game_systems/*/schema_v1.json); the import pipeline is free to re-stamp
@@ -436,8 +439,11 @@ def _iter_zip_documents(path: Path) -> Iterator[tuple[str, dict]]:
     try:
         archive = zipfile.ZipFile(path)
     except zipfile.BadZipFile as exc:
+        # #781: zipfile's own message is the library's, not the importer's.
+        logger.warning("foundry: %r is not a readable zip: %s", path.name, exc)
         raise AdapterError(
-            f"'{path.name}' is not a readable zip archive: {exc}"
+            f"'{path.name}' is not a readable zip archive. Check the export "
+            "finished and try uploading it again."
         ) from exc
     with archive:
         infos = sorted(
@@ -460,8 +466,17 @@ def _iter_zip_documents(path: Path) -> Iterator[tuple[str, dict]]:
                 with archive.open(info) as handle:
                     raw = handle.read(_MAX_ENTRY_BYTES + 1)
             except (zipfile.BadZipFile, OSError, EOFError) as exc:
+                # #781: as above, the caught exception's text is the
+                # library's — log it, keep the sentence about the file.
+                logger.warning(
+                    "foundry: %r could not be read from %r: %s",
+                    info.filename,
+                    path.name,
+                    exc,
+                )
                 raise AdapterError(
-                    f"'{info.filename}' could not be read from the archive: {exc}"
+                    f"'{info.filename}' could not be read from the archive. "
+                    "The zip may be truncated or corrupted — try re-exporting it."
                 ) from exc
             if len(raw) > _MAX_ENTRY_BYTES:
                 raise AdapterError(

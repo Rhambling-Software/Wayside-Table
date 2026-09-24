@@ -178,7 +178,21 @@ class Session(Base):
         nullable=False,
         server_default=text("'[]'::jsonb"),
     )
+    # When the transcript was last *touched*: written by a processing run, or
+    # rewritten by a member erase. Read by the upload guard (#397), the session
+    # page and the attention feed. Not a retention anchor any more (#791) —
+    # see ``audio_processed_at``.
     transcript_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # When this session's audio was **first** processed successfully (#791).
+    # Write-once: stamped by ``process_audio``'s success path only while it is
+    # NULL, so neither a reprocess nor a member erase moves it. It is the one
+    # anchor both retention windows measure from (``app.retention``), which is
+    # what the setting promises: how long we have held this recording. Anchoring
+    # on ``transcript_updated_at`` instead meant erasing one member restarted
+    # the clock on everybody else's audio and words.
+    audio_processed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     # True for sessions transcribed before the recording-clock fix (#320/#328).

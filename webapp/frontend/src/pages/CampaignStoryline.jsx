@@ -131,11 +131,18 @@ export function dateInstant(value) {
 /** The story, as the paragraphs and chapter headings it is written in. */
 const CHAPTER = /^Chapter\s+\d+\s*[—–-]/i;
 
+/** A paragraph that is only rule characters — a markdown thematic break
+ * (`---`, `***`, a run of em dashes) an LLM sometimes drops between
+ * sections. It is not prose and not a heading, so it is dropped rather than
+ * printed as a literal line of dashes (#773). */
+const RULE_ONLY = /^[-–—*_\s]{3,}$/;
+
 export function chapters(body) {
   return (body ?? "")
     .split(/\n{2,}/)
     .map((text) => text.trim())
     .filter(Boolean)
+    .filter((text) => !RULE_ONLY.test(text))
     .map((text) => ({ heading: CHAPTER.test(text), text }));
 }
 

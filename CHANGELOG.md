@@ -12,6 +12,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] A title per page, and the scroll position resets between them** (#796,
+  WCAG 2.4.2 Page Titled). `document.title` now changes with the address: every
+  signed-in page reads "This week · The Amberwake Accord · Quest Board", built from the
+  Contents' own breadcrumb, set once in the frame on every navigation; the dozen pages
+  outside it — the front door, sign in, help, privacy, licences & notices, accessibility,
+  setting up a server, an invitation, not found — each set their own with a small
+  `useDocumentTitle` hook. A title that depends on data still loading shows a sensible
+  one meanwhile and never "undefined". Alongside it, a forward navigation now scrolls
+  `.book__main` back to the top — or to the element a fragment names — instead of opening
+  wherever the last page left the scrollbar; a browser back or forward restores the
+  position it was left at. And a reader who both plays in and owns a campaign now reads
+  **"You're a player, and you own this campaign."** in the Contents, rather than the
+  plain player's line that did not say so (D93, #789).
 - **[frontend] Skip to the page, and focus that follows you to the next page** (#780;
   SH-7, `IS-292`, `IS-296`, WCAG 2.4.1). Every signed-in page now starts with a **Skip to
   the page** link — out of sight until the first Tab reaches it, then drawn over the
@@ -727,6 +740,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now counts over twelve months as well as thirty days (D89), which the shared
   page has said since #728. A milestone's mark is also now checked against the
   eight the timeline can draw, on write.
+- **[webapp] An invite link can be set never to expire** (D92, #729): alongside
+  1, 7 and 30 days — still the default — "Never" leaves the link live until it
+  is revoked or runs out of uses. `InviteCreate.expires_in_days` takes `null`
+  for it, and every existing check of `expires_at` already treated `None` as
+  live forever.
 
 **Changed**
 
@@ -844,6 +862,64 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `test_audio_tasks.py` failed when run on their own — they write through the
   app's own session and never asked for the fixture that builds the schema —
   and now depend on it, as `test_backup_offsite.py` already did.
+- **[webapp] A played session's row shows its recap, instead of always saying
+  "No recap yet"** (D91, #729): the sessions list computed its first-sentence
+  cut from `session.summary`, a field the list endpoint has never sent, so
+  every played row fell back to the empty state regardless of whether the
+  session had a summary. `GET /api/campaigns/{id}/sessions` now returns
+  `recap_line` — the same cut Home's card already shows, via the one function
+  both read — and the list's filter matches it alongside the title.
+- **[frontend] The story's chapters no longer print a literal `---` between
+  them** (#773): a markdown thematic break an LLM sometimes drops between
+  sections was rendered as its own paragraph of dashes, on both the storyline
+  page and the wiki front page. A paragraph that is only rule characters is
+  dropped now, on both.
+- **[webapp] Content-pack import errors no longer show raw exception text**
+  (#781): a failed URL fetch built its 400 response from `str(exc)` —
+  `httpx`'s own wording, unreviewed for what it might say to an importer — and
+  five places across the orcbrew, Foundry and 5etools adapters did the same
+  from inside their own `AdapterError` message (a corrupt zip, an unreadable
+  file, EDN that will not parse). All six now say what went wrong with the
+  file in plain words instead, and log the real exception for debugging. A
+  reader-facing `AdapterError` message that was already written for the
+  importer — "Record 1 has no name.", "A .qbpack must contain records.jsonl…"
+  — is unchanged; those already said the right thing.
+- **[webapp] Archive, export & delete names the bin's actual grace period,
+  not a fixed thirty days** (#729): the page's "30 days" was a front-end
+  constant nothing kept in sync with `settings_service.get_trash_retention_days`,
+  which an administrator can change (floored at 7). `GET /api/campaigns/{id}`
+  now carries `trash_retention_days`, and the page reads it.
+- **[frontend] More dark-only colours: alert banners, bare status words, and
+  VotingGrid's grey** (#794, WCAG 1.4.3). Follows #793's sweep. About twenty full-width
+  error/success/warning banners in Admin, the campaign page and the wiki front had no
+  light-mode pair (`bg-red-900/40 … text-red-300` and similar), so light mode showed
+  pale text on a translucent dark wash; they now carry a light pair (e.g. `bg-red-50
+  border-red-200 text-red-800`) with the dark look kept behind `dark:`. Bare status
+  words with no light pair (`text-green-400`, `text-red-400`) in the Quest Log, Prep's
+  arc and thread status labels, the Loot Ledger's gold amounts, the wiki's entry-type
+  colours, and VotingGrid's winning-slot score now have one too. VotingGrid's base grey
+  for an unvoted cell, `text-gray-500 dark:text-gray-600`, measured 2.66:1 in dark mode;
+  it's now `dark:text-gray-400` (7.73:1), the same pair #793 established elsewhere.
+  The Loot Ledger's and the wiki front's error lines and delete buttons, bare
+  `text-red-400` at about 3:1 on white, are `text-red-700 dark:text-red-400`. The wiki
+  front's amber text and its white-on-amber count badges have moved from amber-600 to
+  amber-700. Every pair was checked by computing WCAG contrast from Tailwind v4's `oklch` palette
+  in both modes, against the surface it actually sits on; translucent banners were
+  composited over the page first. Colour meaning is unchanged throughout.
+- **[webapp] Erasing one member no longer keeps everybody else's recordings longer**
+  (#791, R1). Both retention windows counted from when a session's transcript was last
+  *touched*, and a member erase rewrites that on every session it scrubs — so erasing
+  Ade from a 25-day-old session under a 30-day policy kept everyone else's audio and
+  words from it for another 30 days. A reprocess restarted the clock the same way.
+  Retention now counts from **when the session's audio was first processed**, a new
+  write-once stamp (`sessions.audio_processed_at`) that neither an erase nor a reprocess
+  moves; the nightly sweep and the retention preview move together. A session whose
+  audio is being processed is never caught either, whatever its dates, so the sweep can
+  no longer bin a recording out from under its own reprocess. The migration copies each
+  row's existing anchor into the new stamp, so — apart from a session mid-processing,
+  which now waits for its run to land — nothing is kept or deleted differently on the day
+  of the upgrade; a session already erased or reprocessed before it keeps the later date
+  it had. A failed run still counts from its last update, as before.
 - **[frontend] Two more contrast sweeps: the faint-line grey, and a set of
   status chips with no light-mode colour at all** (#772, #775): sixteen sites
   across the shelf, planning and session pages used `text-gray-400

@@ -1541,7 +1541,8 @@ async def create_invite(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> InviteResponse:
-    """Issue a new invite link that expires and, optionally, runs out."""
+    """Issue a new invite link — expires in N days, or never (D92) — and,
+    optionally, runs out after a number of uses."""
     invite = await invite_service.create_invite(
         db,
         campaign,
@@ -5474,6 +5475,9 @@ async def export_campaign(
                 "summary": s.summary,
                 "canonical_names": s.canonical_names or [],
                 "transcript_updated_at": _iso(s.transcript_updated_at),
+                # The retention clock (#791), so a restored campaign's words
+                # keep their original age rather than starting again.
+                "audio_processed_at": _iso(s.audio_processed_at),
                 "created_at": _iso(s.created_at),
                 "notes": [
                     {

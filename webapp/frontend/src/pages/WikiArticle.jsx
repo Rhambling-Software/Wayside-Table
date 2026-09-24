@@ -231,7 +231,7 @@ export function BodyWithLinks({ body, entryByTitle, campaignId }) {
         const ref = decodeURIComponent(href.slice(WIKI_LINK_PREFIX.length));
         const target = entryLookup[ref] ?? entryLookup[normaliseWikiRef(ref)];
         if (target) {
-          const colour = TYPE_COLOURS[target.entry_type]?.split(" ")[0] ?? "text-indigo-400";
+          const colour = TYPE_COLOURS[target.entry_type]?.split(" ").slice(0, 2).join(" ") ?? "text-indigo-700 dark:text-indigo-400";
           return (
             <Link to={`/campaigns/${campaignId}/wiki/${target.id}`} className={`${colour} hover:underline font-medium`}>
               {children}
@@ -568,7 +568,7 @@ function Infobox({ entry, relationships, sessions, allSessions, allEntries, camp
 
             {/* Outgoing relationships */}
             {outgoing.map((r) => {
-              const colour = TYPE_COLOURS[r.to_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+              const colour = TYPE_COLOURS[r.to_entry_type]?.split(" ").slice(0, 2).join(" ") ?? "text-indigo-700 dark:text-indigo-400";
               return (
                 <InfoRow key={r.id} label={r.relation_label}>
                   <Link
@@ -584,7 +584,7 @@ function Infobox({ entry, relationships, sessions, allSessions, allEntries, camp
             {/* Incoming relationships */}
             {incoming.map((r) => {
               const label = r.inverse_label || `← ${r.relation_label}`;
-              const colour = TYPE_COLOURS[r.from_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+              const colour = TYPE_COLOURS[r.from_entry_type]?.split(" ").slice(0, 2).join(" ") ?? "text-indigo-700 dark:text-indigo-400";
               return (
                 <InfoRow key={`in-${r.id}`} label={label}>
                   <Link
@@ -933,7 +933,7 @@ function RelationshipManager({
       {outgoing.length > 0 ? (
         <div className="space-y-2">
           {outgoing.map((rel) => {
-            const colour = TYPE_COLOURS[rel.to_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+            const colour = TYPE_COLOURS[rel.to_entry_type]?.split(" ").slice(0, 2).join(" ") ?? "text-indigo-700 dark:text-indigo-400";
             const isEditing = editingRelationshipId === rel.id;
             return (
               <div key={rel.id} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
@@ -1104,7 +1104,7 @@ function RelationshipManager({
           <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Incoming links</p>
           <div className="space-y-2">
             {incoming.map((rel) => {
-              const colour = TYPE_COLOURS[rel.from_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+              const colour = TYPE_COLOURS[rel.from_entry_type]?.split(" ").slice(0, 2).join(" ") ?? "text-indigo-700 dark:text-indigo-400";
               const label = rel.inverse_label || `← ${rel.relation_label}`;
               return (
                 <div key={`incoming-${rel.id}`} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
