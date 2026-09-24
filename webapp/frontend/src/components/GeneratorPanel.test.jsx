@@ -428,7 +428,13 @@ describe("GeneratorPanel", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4000);
     });
-    expect(screen.getByTestId("elapsed-timer")).toHaveTextContent("Elapsed 4s");
+    // At least four seconds, not exactly four. This file's clock is faked with
+    // `shouldAdvanceTime`, so it also moves with real time: the wait for the
+    // timer above is real time spent after the clock started, and on a loaded
+    // runner a second of it makes the honest reading "Elapsed 5s". The clock
+    // having counted the four seconds it was given is the behaviour; the
+    // exact count on top of the runner's own delay is not.
+    expect(screen.getByTestId("elapsed-timer")).toHaveTextContent(/Elapsed [4-9]s/);
   });
 
   it("falls back to a generic duration hint for a tool that declares none", async () => {

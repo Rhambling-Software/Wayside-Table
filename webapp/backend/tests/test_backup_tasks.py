@@ -3,14 +3,39 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import delete, select
 
 from app.database import AsyncSessionLocal
 from app.metrics import backup_failed_total
+from app.models.app_setting import AppSetting
 from app.models.backup_log import BackupLog, BackupStatus
 from app.tasks.reminder_tasks import _run_backup_async
 from app.services.backup_path_service import get_backup_root
 from app.services.settings_service import KEY_BACKUP_CONFIG, set_setting
+
+
+async def _forget_backup_config():
+    async with AsyncSessionLocal() as db:
+        await db.execute(delete(AppSetting).where(AppSetting.key == KEY_BACKUP_CONFIG))
+        await db.commit()
+
+
+@pytest.fixture(autouse=True)
+async def _schema_and_clean_config(engine):
+    """Build the schema, and leave no backup config behind.
+
+    These tests go through ``AsyncSessionLocal``, as the Celery task does, so
+    they request no fixture that creates the tables. Without ``engine`` here
+    the file failed on its own (``relation "app_settings" does not exist``) and
+    passed in a full run only because an earlier module had built the schema.
+
+    Their writes are real commits, not the ``db`` fixture's rolled-back ones,
+    so the config each test sets is cleared after it rather than left for
+    whatever runs next.
+    """
+    yield
+    await _forget_backup_config()
 
 
 async def test_run_backup_uses_scoped_destination_and_safe_pg_dump_args():

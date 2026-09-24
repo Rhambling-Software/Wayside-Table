@@ -28,7 +28,10 @@ async def _cleanup(session_id, campaign_id, user_id):
         await db.commit()
 
 
-async def test_cleanup_trashed_audio_quarantines_invalid_paths():
+async def test_cleanup_trashed_audio_quarantines_invalid_paths(engine):
+    # `engine` builds the schema. This test writes through `AsyncSessionLocal`,
+    # which no fixture sets up, so without it the file only passed when an
+    # earlier module had happened to create the tables first.
     invalid_root = Path(f"{settings.audio_temp_dir}-evil")
     invalid_path = invalid_root / str(uuid.uuid4())
     invalid_path.mkdir(parents=True, exist_ok=True)

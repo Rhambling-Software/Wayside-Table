@@ -92,6 +92,17 @@ function renderNew() {
 
 const form = () => document.querySelector(".qb-new");
 
+/*
+ * Load the page's module once, before any test waits on it. `App.jsx` imports
+ * New campaign lazily, and nothing else in this file imports it, so the first
+ * test to render the route paid the cold import inside its own wait and could
+ * see the "Loading…" fallback instead of the page on a loaded runner. The same
+ * warm-up Home's tests have.
+ */
+beforeAll(async () => {
+  await import("./NewCampaign.jsx");
+});
+
 beforeEach(() => {
   api.fetchHome.mockResolvedValue({ campaigns: [], archived: [], bin: [] });
   api.fetchAttention.mockResolvedValue({ items: [] });
