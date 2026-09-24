@@ -12,6 +12,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] A session has a number: "Session 14"** (#760, D86). Every session gets one
+  when it is created — per campaign, from 1 — and keeps it: it never changes, and it is
+  never reused, so a cancelled session keeps its number and the campaign's sequence
+  reads 12, 13, 15. The number is what the tight places now show — the breadcrumb and
+  the tab, the Contents under Sessions, the live bar, the bell's rows ("Session 14 is on:
+  Mon 22 Sep"), Home's Needs you and campaign cards, and This week's label — while the
+  title stays the page heading and stays in the Sessions list, where each row now leads
+  with **S14**. The upgrade numbers existing sessions in the order they were made, and
+  says it is a reconstruction rather than a record: sessions an import restored at one
+  instant are ordered by when they were played. An export carries the numbers and an
+  import keeps them; an older export is numbered the way the upgrade would number it.
+  Creating sessions at the same moment cannot give two of them one number, and a
+  recurring series numbers its occurrences as it makes them without using one up on
+  every hourly check. The bot API gains the number too, additively (no contract bump);
+  Discord shows it from lane 10.
 - **[frontend] A title per page, and the scroll position resets between them** (#796,
   WCAG 2.4.2 Page Titled). `document.title` now changes with the address: every
   signed-in page reads "This week · The Amberwake Accord · Quest Board", built from the
