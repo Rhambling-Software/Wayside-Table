@@ -127,10 +127,15 @@ export const PROFILE_SUB = [
  *
  * The bell's panel has linked to `/profile#notifications` since #655 and that
  * address is in people's history, so the page answers to it as well as to the
- * drawing's `p-notify` and the Contents follows suit. One alias, not a scheme:
- * when there are two of these, the fragment belongs in the section list.
+ * drawing's `p-notify` and the Contents follows suit.
+ *
+ * The session page has the second (#730): the vote email has linked to
+ * `/sessions/:id#vote` since before the page had sections
+ * (`notification_service.py`), and the section it means is now `times`, "Times
+ * to vote on". Two, not a scheme — each is an address already in people's
+ * inboxes, and a new section gets the id it is called by.
  */
-export const SECTION_ALIASES = { notifications: "p-notify" };
+export const SECTION_ALIASES = { notifications: "p-notify", vote: "times" };
 
 /**
  * A page that *is* one of another page's sections, and which one.
@@ -282,6 +287,19 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
           href: at("/sessions"),
           prefix: true,
           ...(onSession ? { subHead: sessionLabel(session) } : {}),
+          // And the session page's own headings under it, which the page says
+          // because they differ by its state (#730): a vote is "Times to vote
+          // on · Who is in · Notes", pencilled in is "When · Could you make
+          // it? · Notes". Anchors, so `section` is a scroll position here.
+          ...(onSession && session.sections?.length
+            ? {
+                sub: session.sections.map((s) => ({
+                  id: s.id,
+                  label: s.label,
+                  href: `/sessions/${session.id}#${s.id}`,
+                })),
+              }
+            : {}),
         },
         // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
@@ -382,16 +400,24 @@ function sessionIdOf(pathname) {
  * which session it is (D86: a title is neither short nor stable, and the crumb
  * is the tightest place there is). Until then, and for a declaration left over
  * from another address, it is plain "Session".
+ *
+ * It sits under **Sessions**, a link to the campaign's list, because that is
+ * where a session lives and where the Contents already says you are (#730):
+ * "The Amberwake Accord › Sessions › Session 14". That step is left out of the
+ * tab's title (`inTitle: false`) — "Session 14 · The Amberwake Accord" names
+ * the page, and "Sessions · Session 14" would say the same word twice.
  */
-function sessionTrail(pathname, session) {
+function sessionTrail(pathname, session, campaignId) {
   const m = SESSION_ADDRESS.exec(pathname);
   if (!m) return null;
   const label = session?.id === m[1] ? sessionLabel(session) : "Session";
-  if (m[2] === "shelf") return [{ label, href: `/sessions/${m[1]}` }, { label: THE_SHELF }];
-  if (m[2] === "table") return [{ label, href: `/sessions/${m[1]}` }, { label: TABLE_MODE }];
+  const list = { label: SESSIONS, href: `/campaigns/${campaignId}/sessions`, inTitle: false };
+  const here = { label, href: `/sessions/${m[1]}` };
+  if (m[2] === "shelf") return [list, here, { label: THE_SHELF }];
+  if (m[2] === "table") return [list, here, { label: TABLE_MODE }];
   // Editing one (CAMP-3) is a page of its own, so it is a step of its own.
-  if (m[2] === "edit") return [{ label, href: `/sessions/${m[1]}` }, { label: "Editing it" }];
-  return [{ label }];
+  if (m[2] === "edit") return [list, here, { label: "Editing it" }];
+  return [list, { label }];
 }
 
 /**
@@ -466,7 +492,7 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null })
   // an address inside a campaign that no entry claims is still somewhere in
   // this week's campaign rather than nowhere.
   const trail =
-    sessionTrail(pathname, session) ??
+    sessionTrail(pathname, session, campaignId) ??
     settingsTrail(pathname, campaignId) ?? [{ label: pageLabel(defs, pathname) ?? THIS_WEEK }];
   return {
     crumb: [root, ...trail],
@@ -487,11 +513,18 @@ export function barFor({ pathname, campaign, campaignId, defs, session = null })
  * joining · The Amberwake Accord · Quest Board", "This week · The Amberwake
  * Accord · Quest Board", "Home · Quest Board" for the one-item crumb Home
  * itself gets, where there is no root to move.
+ *
+ * A step marked `inTitle: false` is a place in the crumb and not a word in the
+ * tab: Sessions above a session (#730), whose tab reads "Session 14 · The
+ * Amberwake Accord" rather than "Sessions · Session 14 · …".
  */
 export function titleFor(crumb) {
   if (!crumb?.length) return pageTitle();
-  const labels =
-    crumb.length > 1 ? [...crumb.slice(1).map((c) => c.label), crumb[0].label] : [crumb[0].label];
+  const trail = crumb
+    .slice(1)
+    .filter((c) => c.inTitle !== false)
+    .map((c) => c.label);
+  const labels = crumb.length > 1 ? [...trail, crumb[0].label] : [crumb[0].label];
   return pageTitle(...labels);
 }
 

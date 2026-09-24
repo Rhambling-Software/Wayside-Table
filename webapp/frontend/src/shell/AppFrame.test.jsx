@@ -88,6 +88,36 @@ vi.mock("../pages/SessionForm.jsx", async () => {
     },
   };
 });
+/* The session page (#730) declares its place the way the real one does once
+   it has loaded: the campaign, the session's number, and the headings it
+   draws — which differ by the session's state, so the page says them. */
+vi.mock("../pages/session/SessionPage.jsx", async () => {
+  const { useDeclareCampaign } = await vi.importActual("../components/CampaignContext.jsx");
+  const { useParams } = await vi.importActual("react-router");
+  return {
+    default: function SessionPageStub() {
+      const { id } = useParams();
+      useDeclareCampaign("c1", {
+        id,
+        number: 14,
+        title: null,
+        sections: [
+          { id: "times", label: "Times to vote on" },
+          { id: "who", label: "Who is in" },
+          { id: "notes", label: "Notes" },
+        ],
+      });
+      return (
+        <div>
+          Session page
+          <section id="times" />
+          <section id="who" />
+          <section id="notes" />
+        </div>
+      );
+    },
+  };
+});
 vi.mock("../pages/CampaignDetail.jsx", () => page("Campaign page"));
 vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
@@ -865,6 +895,11 @@ describe("the pages inside it", () => {
       "/sessions/s-14",
     );
     expect(within(crumb).getByText("Editing it")).toHaveAttribute("aria-current", "page");
+    // Under Sessions, as the session page itself is (#730).
+    expect(within(crumb).getByRole("link", { name: "Sessions" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/sessions",
+    );
   });
 
   it("names the session in the Contents, under Sessions (#760, D86)", async () => {
@@ -885,6 +920,77 @@ describe("the pages inside it", () => {
 
     await waitFor(() =>
       expect(document.title).toBe("Session 14 · Editing it · The Amberwake Accord · Quest Board"),
+    );
+  });
+
+  /* ── The session page's place (#730, lane 4) ──────────────────────────── */
+
+  it("puts the session under Sessions in the crumb, named by its number (D86)", async () => {
+    renderAt("/sessions/s-14");
+
+    expect(await screen.findByText("Session page")).toBeInTheDocument();
+    const crumb = await crumbToCampaign();
+    // The Amberwake Accord › Sessions › Session 14 — Sessions a door back to
+    // the list, the session the page you are on.
+    expect(within(crumb).getByRole("link", { name: "Sessions" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/sessions",
+    );
+    await waitFor(() =>
+      expect(within(crumb).getByText("Session 14")).toHaveAttribute("aria-current", "page"),
+    );
+  });
+
+  it("hangs the session's own headings under Sessions, headed by its number", async () => {
+    renderAt("/sessions/s-14");
+    await crumbToCampaign();
+
+    const sub = await waitFor(() => {
+      const list = rail().querySelector(".toc--sub");
+      expect(list).toHaveTextContent("Times to vote on");
+      return list;
+    });
+    expect(sub).toHaveTextContent("Session 14");
+    expect(within(sub).getByRole("link", { name: "Times to vote on" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14#times",
+    );
+    expect(within(sub).getByRole("link", { name: "Who is in" })).toHaveAttribute(
+      "href",
+      "/sessions/s-14#who",
+    );
+    expect(within(sub).getByRole("link", { name: "Notes" })).toBeInTheDocument();
+    // Sessions is the entry you are inside, and the first heading is where a
+    // page read from the top is.
+    expect(within(rail()).getByRole("link", { name: /^Sessions/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(sub).getByRole("link", { name: "Times to vote on" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
+  });
+
+  it("follows the vote email's old #vote to Times to vote on", async () => {
+    // `notification_service.py` has linked to `#vote` since before the page
+    // had sections, and those links are in people's inboxes.
+    renderAt("/sessions/s-14#vote");
+    await crumbToCampaign();
+
+    await waitFor(() =>
+      expect(
+        within(rail().querySelector(".toc--sub")).getByRole("link", { name: "Times to vote on" }),
+      ).toHaveAttribute("aria-current", "location"),
+    );
+  });
+
+  it("titles the session page's tab by its number and campaign, not by Sessions", async () => {
+    renderAt("/sessions/s-14");
+    await crumbToCampaign();
+
+    await waitFor(() =>
+      expect(document.title).toBe("Session 14 · The Amberwake Accord · Quest Board"),
     );
   });
 
