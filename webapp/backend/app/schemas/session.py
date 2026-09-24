@@ -169,6 +169,18 @@ class SessionPerson(BaseModel):
     name: str | None = None
 
 
+class SessionAtRisk(BaseModel):
+    """Why a confirmed session is at risk, in the two numbers a person reads.
+
+    ``availability_service.evaluate_session_at_risk``'s own figures — the same
+    ones This week's ``ThisWeekAtRisk`` and the Discord warning carry, so the
+    three can never disagree about a session.
+    """
+
+    likely_attendance: int
+    quorum_min_players: int
+
+
 # ── Session output ────────────────────────────────────────────────────────────
 
 
@@ -355,6 +367,11 @@ class SessionResponse(BaseModel):
     # campaign quorum (see availability_service.evaluate_session_at_risk).
     # Always False for non-confirmed sessions or campaigns with no quorum set.
     at_risk: bool = False
+    # The numbers behind ``at_risk``, from the same evaluation (lane 4, #730):
+    # the session page says "below the four you set". Filled only by ``GET
+    # /sessions/{id}``, and only while ``at_risk`` is true there; null
+    # everywhere else. The shape is This week's ``at_risk``.
+    at_risk_detail: SessionAtRisk | None = None
     # Accumulating per-member erasure notes (#118); read-only. Each entry is
     # {note, member_user_id, erased_at}. Null/empty when nothing was erased.
     erasure_notes: list[dict] | None = None
@@ -472,6 +489,15 @@ class RsvpEntry(BaseModel):
     display_name: str
     status: Literal["yes", "maybe", "no"] | None = None
     responded_at: datetime | None = None
+    # Who the row is, as the roster prints it (lane 4, #730) — the shape
+    # ``ThisWeekRsvp`` has, from the same builder: the *person's* pronouns and
+    # role, and the character they play with its own pronouns, because a
+    # player's pronouns are not their character's (IS-231). Null on the answer
+    # ``PUT /rsvp`` echoes back, which is about the answer, not the row.
+    pronouns: str | None = None
+    role: Literal["gm", "player"] | None = None
+    character_name: str | None = None
+    character_pronouns: str | None = None
 
     model_config = {"from_attributes": True}
 

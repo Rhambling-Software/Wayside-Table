@@ -12,6 +12,7 @@ the current session and drops the now-orphaned future cards, sweeping any wiki
 notes on them into the entry's GM notes.
 """
 
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -609,6 +610,20 @@ async def copy_cards_from(
 
 _RECAP_MAX = 1200
 _OPEN_LOOP_STATUSES = (QuestStatus.rumored, QuestStatus.active)
+#: How many of the recap's closing paragraphs the session page leads with.
+_CLOSING_PARAGRAPHS = 2
+
+
+def _closing_paragraphs(summary: str) -> list[str]:
+    """The recap's last paragraphs, whole: where the story stopped (#730)."""
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", summary) if p.strip()]
+    return paragraphs[-_CLOSING_PARAGRAPHS:]
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 async def _previous_played_session(
@@ -671,7 +686,11 @@ async def cold_open(
             "confirmed_time": previous.confirmed_time,
             "summary": summary[:_RECAP_MAX],
             "truncated": len(summary) > _RECAP_MAX,
+            "closing_paragraphs": _closing_paragraphs(summary),
         }
+    # "New last time": opened since the last played session began. Nothing is
+    # new with no last session to be new since.
+    since = _aware(previous.confirmed_time) if previous is not None else None
 
     thread_query = select(PlotThread).where(
         PlotThread.campaign_id == session.campaign_id,
@@ -686,6 +705,9 @@ async def cold_open(
             "title": t.title,
             "status": t.status.value if hasattr(t.status, "value") else str(t.status),
             "player_visible": t.player_visible,
+            "new_last_time": since is not None
+            and t.created_at is not None
+            and _aware(t.created_at) >= since,
         }
         for t in rows.scalars()
     ]

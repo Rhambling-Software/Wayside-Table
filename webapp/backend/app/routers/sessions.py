@@ -64,6 +64,7 @@ from app.schemas.session import (
     RipplePreview,
     RsvpEntry,
     RsvpUpsert,
+    SessionAtRisk,
     SessionCreate,
     SessionListItem,
     SessionNoteResponse,
@@ -194,8 +195,17 @@ async def get_session(
     # Dashboard at-risk flag: only meaningful for confirmed sessions; the service
     # returns False when the campaign has no quorum configured.
     at_risk = False
+    at_risk_detail = None
     if session.status == SessionStatus.confirmed:
-        at_risk, _, _ = await availability_service.evaluate_session_at_risk(db, session)
+        at_risk, likely, quorum = await availability_service.evaluate_session_at_risk(
+            db, session
+        )
+        # The numbers the page words it with ("below the four you set"), from
+        # the one evaluation, so the flag and the sentence cannot disagree.
+        if at_risk and quorum is not None:
+            at_risk_detail = SessionAtRisk(
+                likely_attendance=likely, quorum_min_players=quorum
+            )
     # The countdown before retention removes the recording for good (#402).
     # Same helper the admin list and the warning task use, so the GM is not
     # shown a different deadline from the one the sweep enforces.
@@ -223,6 +233,7 @@ async def get_session(
         select(Campaign.timezone).where(Campaign.id == session.campaign_id)
     )
     response.my_role = role.value if role is not None else None
+    response.at_risk_detail = at_risk_detail
     return response
 
 

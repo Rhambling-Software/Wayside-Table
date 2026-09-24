@@ -116,6 +116,11 @@ class ColdOpenRecap(BaseModel):
     confirmed_time: datetime | None
     summary: str
     truncated: bool
+    # The recap's last two paragraphs, whole (lane 4, #730). The session page
+    # leads "Previously on" with where the story stopped, which is the *end* of
+    # the recap — and ``summary`` above is its first 1,200 characters, so on a
+    # long recap the ending is exactly the part that was cut.
+    closing_paragraphs: list[str] = Field(default_factory=list)
 
 
 class ColdOpenLoop(BaseModel):
@@ -125,6 +130,10 @@ class ColdOpenLoop(BaseModel):
     title: str
     status: str
     player_visible: bool
+    # True when the thread was opened since the last played session began —
+    # the session page's "New last time" chip (lane 4, #730). False when there
+    # is no last session to be new since.
+    new_last_time: bool = False
 
 
 class ColdOpenOut(BaseModel):
