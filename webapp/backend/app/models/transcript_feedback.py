@@ -1,10 +1,15 @@
 """ORM model for party accuracy feedback on AI-generated session transcripts.
 
-After the bot posts a session_summarised embed, party members react with
-👍 / ⚠️ / ❌ to indicate whether the summary looks accurate.  Those reactions
-are stored here so the GM can see them before deciding to approve the audio.
+Party members say whether the summary looks accurate — "accurate", "minor
+issues" or "wrong" — and the GM sees the tally before deciding to approve it.
 
-One row per (session, user) — reacting again overwrites the previous vote.
+Since D96 the question is asked in Quest Board, under the summary
+(``PUT/DELETE /api/sessions/{id}/transcript-feedback``), and closes when the
+GM approves. It used to be 👍 / ⚠️ / ❌ reactions on a draft the bot posted
+to the campaign's channel; the bot's reaction endpoints still write here for
+drafts posted before D96 that are still in a channel.
+
+One row per (session, user) — answering again overwrites the previous answer.
 """
 
 import enum

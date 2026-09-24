@@ -276,11 +276,14 @@ async def build_session_response(
     at_risk: bool = False,
     audio_permanent_deletion_at: datetime | None = None,
     processing_wait: dict | None = None,
+    viewer_id: uuid.UUID | None = None,
 ) -> SessionResponse:
     """Build a SessionResponse from a Session ORM object.
 
     - Strips the full transcript for non-GMs.
-    - Computes transcript_feedback_counts from the eagerly loaded relationship.
+    - Computes transcript_feedback_counts from the eagerly loaded relationship,
+      for GMs only, and ``my_feedback`` — ``viewer_id``'s own answer — for
+      anyone (D96). A caller that passes no ``viewer_id`` gets null there.
     - Serialises audio_processing_status as a string value or None.
     - ``at_risk`` is the caller-computed quorum flag (see availability_service);
       it defaults False so callers that don't need it can omit it.
@@ -290,25 +293,21 @@ async def build_session_response(
       list endpoints — which would need one Redis read per session to fill it —
       exactly as they were.
     """
+    # The accuracy check (D96): the tally is the GM's, the caller's own answer
+    # is everyone's. Both come off the one eagerly loaded relationship.
+    feedback = list(session.transcript_feedback or [])
     counts: TranscriptFeedbackCounts | None = None
-    if session.transcript_feedback:
+    if is_gm:
         counts = TranscriptFeedbackCounts(
-            accurate=sum(
-                1
-                for f in session.transcript_feedback
-                if f.rating == TranscriptRating.accurate
-            ),
-            issues=sum(
-                1
-                for f in session.transcript_feedback
-                if f.rating == TranscriptRating.issues
-            ),
-            wrong=sum(
-                1
-                for f in session.transcript_feedback
-                if f.rating == TranscriptRating.wrong
-            ),
+            accurate=sum(1 for f in feedback if f.rating == TranscriptRating.accurate),
+            issues=sum(1 for f in feedback if f.rating == TranscriptRating.issues),
+            wrong=sum(1 for f in feedback if f.rating == TranscriptRating.wrong),
         )
+    my_feedback = None
+    if viewer_id is not None:
+        mine = next((f for f in feedback if f.user_id == viewer_id), None)
+        if mine is not None:
+            my_feedback = TranscriptRating(mine.rating).value
 
     return SessionResponse(
         id=session.id,
@@ -362,6 +361,7 @@ async def build_session_response(
             if isinstance(note, dict)
         ],
         transcript_feedback_counts=counts,
+        my_feedback=my_feedback,
         updated_at=session.updated_at,
         # Passed in rather than computed here (#402): the deadline depends on
         # the configured trash grace, and this function has no db handle.

@@ -149,11 +149,32 @@ class SessionListItem(BaseModel):
 
 
 class TranscriptFeedbackCounts(BaseModel):
-    """Tally of party member accuracy reactions on the session summary embed."""
+    """The table's answers to "Does this look right?" about a summary (D96).
+
+    Each member's latest answer counts once. Answers given in Quest Board and
+    the older 👍 / ⚠️ / ❌ reactions on a Discord draft land in the same rows,
+    so this is one tally whichever way people answered.
+    """
 
     accurate: int = 0
     issues: int = 0
     wrong: int = 0
+
+
+#: The three answers, in the words the API uses. ``TranscriptRating``'s values.
+TranscriptRatingValue = Literal["accurate", "issues", "wrong"]
+
+
+class TranscriptFeedbackUpsert(BaseModel):
+    """``PUT /api/sessions/{id}/transcript-feedback`` — the caller's answer."""
+
+    rating: TranscriptRatingValue
+
+
+class TranscriptFeedbackMine(BaseModel):
+    """The caller's answer, as stored."""
+
+    rating: TranscriptRatingValue
 
 
 class NameOption(BaseModel):
@@ -224,7 +245,14 @@ class SessionResponse(BaseModel):
     # audio_processing_status (see app.models.session.Session).
     content_approved_at: datetime | None = None
     content_approved_by_id: uuid.UUID | None = None
+    # The table's accuracy check (D96). The tally is the GM's, for deciding
+    # whether to approve: always a counts object for a GM (zeros before anyone
+    # has answered), and null for everyone else, because D96 gives it to the
+    # GM reviewing the summary. `my_feedback` is the caller's own answer, for
+    # every member, null until they give one; it is what "Does this look
+    # right?" draws as already chosen.
     transcript_feedback_counts: TranscriptFeedbackCounts | None = None
+    my_feedback: TranscriptRatingValue | None = None
     # Status of the four post-session tasks that had none (#380): the
     # campaign-storyline rebuild, the journal entry, the next-session title
     # suggestions and the party recap email. Shaped
