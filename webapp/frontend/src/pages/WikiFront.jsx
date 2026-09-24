@@ -268,7 +268,7 @@ export default function WikiFront() {
   if (error) {
     return (
       <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center">
-        <p className="text-red-400">{error}</p>
+        <p className="text-red-700 dark:text-red-400">{error}</p>
       </div>
     );
   }
@@ -319,7 +319,7 @@ export default function WikiFront() {
               >
                 <span>{SUGGESTED_WIKI_UPDATES}</span>
                 {proposalCount > 0 && (
-                  <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
+                  <span className="rounded-full bg-amber-700 px-1.5 py-0.5 text-xs text-white leading-none">
                     {proposalCount}
                   </span>
                 )}
@@ -349,7 +349,7 @@ export default function WikiFront() {
             </button>
           )}
           {loadMoreError && (
-            <p className="mt-1 px-2 text-xs text-red-400">{loadMoreError}</p>
+            <p className="mt-1 px-2 text-xs text-red-700 dark:text-red-400">{loadMoreError}</p>
           )}
         </aside>
 
@@ -379,11 +379,11 @@ export default function WikiFront() {
                         screen size renders. */}
                     <Link
                       to={`/campaigns/${campaignId}/wiki/proposals`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700 text-amber-600 dark:text-amber-300 px-3 py-1.5 text-xs hover:bg-amber-50 dark:hover:bg-amber-950/30 transition"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700 text-amber-700 dark:text-amber-300 px-3 py-1.5 text-xs hover:bg-amber-50 dark:hover:bg-amber-950/30 transition"
                     >
                       {SUGGESTED_WIKI_UPDATES}
                       {proposalCount > 0 && (
-                        <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] leading-none text-white">
+                        <span className="rounded-full bg-amber-700 px-1.5 py-0.5 text-[10px] leading-none text-white">
                           {proposalCount}
                         </span>
                       )}
@@ -413,7 +413,7 @@ export default function WikiFront() {
                         if (!confirm("Regenerate the whole story from scratch? The story as it stands now will be replaced.")) return;
                         doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.");
                       }}
-                      className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                      className="rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-400 px-3 py-1.5 text-xs hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50 disabled:cursor-not-allowed transition"
                     >
                       {actionBusy ? "Working…" : "Full regenerate"}
                     </button>
@@ -432,12 +432,12 @@ export default function WikiFront() {
           {/* The suggestions read failed — say so beside the link it belongs
               to, rather than leaving the badge silently absent (#375). */}
           {isGm && proposalsError && (
-            <p className="mb-4 text-xs text-amber-600 dark:text-amber-400">{proposalsError}</p>
+            <p className="mb-4 text-xs text-amber-700 dark:text-amber-400">{proposalsError}</p>
           )}
 
           {/* Action feedback */}
           {actionMsg && (
-            <div className={`mb-4 rounded-lg px-4 py-2 text-sm ${actionMsg.type === "ok" ? "bg-green-950/30 text-green-400" : "bg-red-950/30 text-red-400"}`}>
+            <div className={`mb-4 rounded-lg px-4 py-2 text-sm ${actionMsg.type === "ok" ? "bg-green-50 text-green-800 dark:bg-green-950/30 dark:text-green-400" : "bg-red-50 text-red-800 dark:bg-red-950/30 dark:text-red-400"}`}>
               {actionMsg.text}
             </div>
           )}
@@ -455,7 +455,7 @@ export default function WikiFront() {
                   placeholder="The story begins…"
                 />
               </div>
-              {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+              {saveError && <p className="text-xs text-red-700 dark:text-red-400">{saveError}</p>}
               <div className="flex gap-3 justify-end">
                 <button
                   type="button"

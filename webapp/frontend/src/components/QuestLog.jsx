@@ -12,17 +12,17 @@ import { Link } from "react-router";
 import { fetchQuests } from "../api/planning.js";
 
 const QUEST_STATUS_LABELS = {
-  rumored:   { label: "Rumored",   color: "text-purple-400" },
-  active:    { label: "Active",    color: "text-green-400" },
-  completed: { label: "Completed", color: "text-blue-400" },
-  failed:    { label: "Failed",    color: "text-red-400" },
-  abandoned: { label: "Abandoned", color: "text-gray-400" },
+  rumored:   { label: "Rumored",   color: "text-purple-700 dark:text-purple-400" },
+  active:    { label: "Active",    color: "text-green-700 dark:text-green-400" },
+  completed: { label: "Completed", color: "text-blue-700 dark:text-blue-400" },
+  failed:    { label: "Failed",    color: "text-red-700 dark:text-red-400" },
+  abandoned: { label: "Abandoned", color: "text-gray-500 dark:text-gray-400" },
 };
 
 const RESOLVED_STATUSES = new Set(["completed", "failed", "abandoned"]);
 
 function StatusBadge({ status }) {
-  const opt = QUEST_STATUS_LABELS[status] ?? { label: status, color: "text-gray-400" };
+  const opt = QUEST_STATUS_LABELS[status] ?? { label: status, color: "text-gray-500 dark:text-gray-400" };
   return <span className={`text-xs ${opt.color}`}>{opt.label}</span>;
 }
 

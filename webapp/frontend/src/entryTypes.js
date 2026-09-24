@@ -52,19 +52,19 @@ export const ENTRY_TYPE_PLURAL_LABELS = {
 
 /** Tailwind text/background/border classes per entry type, for badges. */
 export const ENTRY_TYPE_COLOURS = {
-  player_character: "text-cyan-400 bg-cyan-950 border-cyan-800",
-  npc:              "text-sky-400 bg-sky-950 border-sky-800",
-  settlement:       "text-emerald-400 bg-emerald-950 border-emerald-800",
-  country:          "text-teal-400 bg-teal-950 border-teal-800",
-  geography:        "text-green-400 bg-green-950 border-green-800",
-  organization:     "text-violet-400 bg-violet-950 border-violet-800",
-  deity:            "text-yellow-400 bg-yellow-950 border-yellow-800",
-  business:         "text-orange-400 bg-orange-950 border-orange-800",
-  historical_event: "text-rose-400 bg-rose-950 border-rose-800",
-  artifact:         "text-amber-400 bg-amber-950 border-amber-800",
-  creature:         "text-red-400 bg-red-950 border-red-800",
-  concept:          "text-gray-400 bg-gray-900 border-gray-700",
-  document:         "text-slate-400 bg-slate-900 border-slate-700",
+  player_character: "text-cyan-800 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950 border-cyan-200 dark:border-cyan-800",
+  npc:              "text-sky-800 dark:text-sky-400 bg-sky-50 dark:bg-sky-950 border-sky-200 dark:border-sky-800",
+  settlement:       "text-emerald-800 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950 border-emerald-200 dark:border-emerald-800",
+  country:          "text-teal-800 dark:text-teal-400 bg-teal-50 dark:bg-teal-950 border-teal-200 dark:border-teal-800",
+  geography:        "text-green-800 dark:text-green-400 bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800",
+  organization:     "text-violet-800 dark:text-violet-400 bg-violet-50 dark:bg-violet-950 border-violet-200 dark:border-violet-800",
+  deity:            "text-yellow-800 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800",
+  business:         "text-orange-800 dark:text-orange-400 bg-orange-50 dark:bg-orange-950 border-orange-200 dark:border-orange-800",
+  historical_event: "text-rose-800 dark:text-rose-400 bg-rose-50 dark:bg-rose-950 border-rose-200 dark:border-rose-800",
+  artifact:         "text-amber-800 dark:text-amber-400 bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-800",
+  creature:         "text-red-800 dark:text-red-400 bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800",
+  concept:          "text-gray-700 dark:text-gray-400 bg-gray-100 dark:bg-gray-900 border-gray-300 dark:border-gray-700",
+  document:         "text-slate-700 dark:text-slate-400 bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700",
 };
 
 /**

@@ -842,6 +842,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[frontend] More dark-only colours: alert banners, bare status words, and
+  VotingGrid's grey** (#794, WCAG 1.4.3). Follows #793's sweep. About twenty full-width
+  error/success/warning banners in Admin, the campaign page and the wiki front had no
+  light-mode pair (`bg-red-900/40 … text-red-300` and similar), so light mode showed
+  pale text on a translucent dark wash; they now carry a light pair (e.g. `bg-red-50
+  border-red-200 text-red-800`) with the dark look kept behind `dark:`. Bare status
+  words with no light pair (`text-green-400`, `text-red-400`) in the Quest Log, Prep's
+  arc and thread status labels, the Loot Ledger's gold amounts, the wiki's entry-type
+  colours, and VotingGrid's winning-slot score now have one too. VotingGrid's base grey
+  for an unvoted cell, `text-gray-500 dark:text-gray-600`, measured 2.66:1 in dark mode;
+  it's now `dark:text-gray-400` (7.73:1), the same pair #793 established elsewhere.
+  The Loot Ledger's and the wiki front's error lines and delete buttons, bare
+  `text-red-400` at about 3:1 on white, are `text-red-700 dark:text-red-400`. The wiki
+  front's amber text and its white-on-amber count badges have moved from amber-600 to
+  amber-700. Every pair was checked by computing WCAG contrast from Tailwind v4's `oklch` palette
+  in both modes, against the surface it actually sits on; translucent banners were
+  composited over the page first. Colour meaning is unchanged throughout.
 - **[webapp] Erasing one member no longer keeps everybody else's recordings longer**
   (#791, R1). Both retention windows counted from when a session's transcript was last
   *touched*, and a member erase rewrites that on every session it scrubs — so erasing
