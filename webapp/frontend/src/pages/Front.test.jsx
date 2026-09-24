@@ -78,7 +78,7 @@ describe("running since", () => {
 describe("the front door", () => {
   it("names itself in the tab (#796)", () => {
     renderFront();
-    expect(document.title).toBe("The front door · Quest Board");
+    expect(document.title).toBe("Quest Board");
   });
 
   it("says what Quest Board is, how a night runs, and what you get (IS-384)", () => {
