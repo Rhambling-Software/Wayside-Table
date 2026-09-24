@@ -9,6 +9,7 @@ import {
   ApiError,
   apiRequest,
   clearApiCache,
+  onApiWrite,
   request,
   requestList,
   setUnauthorizedHandler,
@@ -249,6 +250,50 @@ describe("dedup and caching", () => {
     await request("/api/campaigns");
 
     expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  // B11: a reader already on screen (the shell's Contents) does not read again
+  // by itself, so it is told — after the cache is empty, so its read is real.
+  it("announces a successful write, after the cache is cleared", async () => {
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ v: 1 }));
+    await request("/api/campaigns");
+
+    const heard = [];
+    const stop = onApiWrite((write) => {
+      heard.push(write);
+      // Asked from inside the listener: it must go to the network.
+      request("/api/campaigns");
+    });
+    await request("/api/campaigns/c1", { method: "PATCH", body: "{}" });
+    stop();
+
+    expect(heard).toEqual([{ method: "PATCH", path: "/api/campaigns/c1" }]);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("announces neither a read nor a failed write, and stops when asked", async () => {
+    const heard = vi.fn();
+    const stop = onApiWrite(heard);
+
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ v: 1 }));
+    await request("/api/campaigns");
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ detail: "No" }, { status: 403 }));
+    await request("/api/campaigns/c1", { method: "PATCH", body: "{}" }).catch(() => {});
+    expect(heard).not.toHaveBeenCalled();
+
+    stop();
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ v: 1 }));
+    await request("/api/campaigns/c1", { method: "PATCH", body: "{}" });
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("does not let a broken listener fail the write", async () => {
+    global.fetch = vi.fn().mockResolvedValue(jsonResponse({ v: 1 }));
+    const stop = onApiWrite(() => {
+      throw new Error("listener broke");
+    });
+    await expect(request("/api/campaigns", { method: "POST", body: "{}" })).resolves.toEqual({ v: 1 });
+    stop();
   });
 
   it("honours cache:false", async () => {

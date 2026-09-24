@@ -45,11 +45,56 @@ export function AppShell({ className, children, ...rest }) {
   );
 }
 
-export function Book({ rail, className, children, ...rest }) {
+/**
+ * `mainId` makes the `<main>` a place focus can be sent: it gets the id a
+ * `SkipLink` names and `tabIndex={-1}`, which lets it take focus without
+ * joining the tab order. Only the app's own frame passes one — `/design` draws
+ * a dozen Books, and a dozen elements with one id is no target at all.
+ * `mainRef` is the element, for whoever moves focus to it.
+ */
+export function Book({ rail, className, children, mainId, mainRef, ...rest }) {
   return (
     <div className={cx("book", rail && "book--rail", className)} {...rest}>
       {rail}
-      <main className="book__main">{children}</main>
+      <main
+        className="book__main"
+        id={mainId}
+        ref={mainRef}
+        tabIndex={mainId ? -1 : undefined}
+      >
+        {children}
+      </main>
     </div>
+  );
+}
+
+/**
+ * Skip to the page (SH-7, `IS-292`, WCAG 2.4.1 Bypass Blocks).
+ *
+ * The first thing a keyboard reaches on every page, so the app bar and the
+ * Contents are one Tab and Enter away from being skipped rather than a dozen
+ * stops to walk through on every screen. Out of sight until it has focus, then
+ * drawn over the top-left of the app bar, as the kit draws it.
+ *
+ * A real `href="#…"`, so it is a link to every assistive technology and still
+ * works with no script — but pressing it moves focus itself rather than
+ * leaving that to the fragment, because a fragment change is an address change
+ * the router and the leave guard would both have to reason about, for a jump
+ * that goes nowhere. `target` is the id of the element to land on, which must
+ * be able to take focus (`Book`'s `mainId` makes it so).
+ *
+ * `shown` draws it in its focused state without focus, for `/design`.
+ */
+export function SkipLink({ target, shown = false, className, children = "Skip to the page", ...rest }) {
+  const onClick = (e) => {
+    const el = document.getElementById(target);
+    if (!el) return;
+    e.preventDefault();
+    el.focus();
+  };
+  return (
+    <a className={cx("skip", shown && "skip--shown", className)} href={`#${target}`} onClick={onClick} {...rest}>
+      {children}
+    </a>
   );
 }

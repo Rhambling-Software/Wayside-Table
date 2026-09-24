@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { AppShell, Book } from "./index.jsx";
+import userEvent from "@testing-library/user-event";
+import { AppShell, Book, SkipLink } from "./index.jsx";
 
 describe("AppShell", () => {
   it("is the query container every phone rule keys off", () => {
@@ -45,5 +46,60 @@ describe("Book", () => {
   it("gives the page a main landmark so a page does not have to", () => {
     render(<Book>the page</Book>);
     expect(screen.getByRole("main")).toHaveClass("book__main");
+  });
+
+  it("makes the main a place focus can be sent only when asked to", () => {
+    const { rerender } = render(<Book>the page</Book>);
+    expect(screen.getByRole("main")).not.toHaveAttribute("tabindex");
+    expect(screen.getByRole("main")).not.toHaveAttribute("id");
+
+    rerender(<Book mainId="main">the page</Book>);
+    expect(screen.getByRole("main")).toHaveAttribute("id", "main");
+    // Focusable, and not a stop in the tab order.
+    expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
+  });
+});
+
+describe("SkipLink", () => {
+  function Frame() {
+    return (
+      <AppShell>
+        <SkipLink target="main" />
+        <nav aria-label="Contents">
+          <a href="/a">A chapter</a>
+        </nav>
+        <Book mainId="main">
+          <a href="/b">The first thing on the page</a>
+        </Book>
+      </AppShell>
+    );
+  }
+
+  it("is the first thing a keyboard reaches, and says where it goes", async () => {
+    const user = userEvent.setup();
+    render(<Frame />);
+    await user.tab();
+    const skip = screen.getByRole("link", { name: "Skip to the page" });
+    expect(skip).toHaveFocus();
+    expect(skip).toHaveAttribute("href", "#main");
+  });
+
+  it("puts focus in the page when pressed, so the next Tab is the page's", async () => {
+    const user = userEvent.setup();
+    render(<Frame />);
+    await user.tab();
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByRole("main")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "The first thing on the page" })).toHaveFocus();
+  });
+
+  it("leaves the address alone", async () => {
+    const user = userEvent.setup();
+    const before = window.location.hash;
+    render(<Frame />);
+    await user.click(screen.getByRole("link", { name: "Skip to the page" }));
+    expect(window.location.hash).toBe(before);
   });
 });

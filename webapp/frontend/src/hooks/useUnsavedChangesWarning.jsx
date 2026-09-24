@@ -41,6 +41,7 @@ import {
   UNSAFE_DataRouterContext,
   UNSAFE_DataRouterStateContext,
 } from "react-router";
+import { SECTION_ALIASES } from "../shell/useContents.js";
 
 /** The dialog's title (`SH-036`). */
 export const LEAVE_TITLE = "Leave without saving?";
@@ -99,6 +100,12 @@ export function useUnsavedChangesWarning(isDirty) {
  * friends, jumps down one long page with every form still mounted, and
  * asking "Leave without saving?" there would be asking about a leave that is
  * not happening.
+ *
+ * A place goes by the shell's other names for it too (`SECTION_ALIASES`): the
+ * bell's panel has linked to `/profile#notifications` since #655, the page's
+ * section is `p-notify`, and the frame treats the two as one place. So does
+ * this, or a dirty Profile asked "Leave without saving?" of somebody following
+ * the bell's own link down the page they were already on.
  */
 export function leavesTheEdit(current, next) {
   if (current.pathname !== next.pathname) return true;
@@ -106,7 +113,10 @@ export function leavesTheEdit(current, next) {
   if (current.hash === next.hash) return false;
   const id = decodeURIComponent(next.hash.replace(/^#/, ""));
   if (!id) return false;
-  return typeof document === "undefined" || document.getElementById(id) === null;
+  if (typeof document === "undefined") return true;
+  const alias = Object.hasOwn(SECTION_ALIASES, id) ? SECTION_ALIASES[id] : null;
+  const here = document.getElementById(id) ?? (alias ? document.getElementById(alias) : null);
+  return here === null;
 }
 
 /**

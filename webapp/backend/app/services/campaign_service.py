@@ -585,6 +585,7 @@ async def list_user_campaigns(
             is_one_shot=campaign.is_one_shot,
             created_at=campaign.created_at,
             my_role=role,
+            is_owner=campaign.owner_id == user_id,
         )
         for campaign, role in result.all()
     ]

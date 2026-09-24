@@ -10,12 +10,13 @@
  * presence and its roles, which is what the query hides and shows.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { ThemeProvider } from "../hooks/useTheme.jsx";
 import { routes } from "../App.jsx";
+import { clearApiCache, request } from "../api/client.js";
 
 const api = vi.hoisted(() => ({
   user: { value: null },
@@ -37,9 +38,12 @@ vi.mock("../hooks/useAuth.jsx", () => ({
 }));
 vi.mock("../components/AuthGuard.jsx", () => ({ default: ({ children }) => children }));
 
-vi.mock("../api/campaigns.js", () => ({
+vi.mock("../api/campaigns.js", async () => ({
   fetchCampaigns: api.fetchCampaigns,
   fetchCampaignLive: api.fetchCampaignLive,
+  // The real rule: which writes the frame re-reads the list after is the
+  // thing under test in "the Contents keeps up", not something to stub.
+  changesCampaignList: (await vi.importActual("../api/campaigns.js")).changesCampaignList,
 }));
 vi.mock("../api/users.js", () => ({ fetchAttention: api.fetchAttention }));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
@@ -106,8 +110,20 @@ async function crumbToCampaign(name = "The Amberwake Accord") {
   });
 }
 
-const RUNS = { id: "c1", name: "The Amberwake Accord", game_system: "Pathfinder 2e", my_role: "gm" };
-const PLAYS = { id: "c2", name: "Hollow & Ash", game_system: "Blades", my_role: "player" };
+const RUNS = {
+  id: "c1",
+  name: "The Amberwake Accord",
+  game_system: "Pathfinder 2e",
+  my_role: "gm",
+  is_owner: true,
+};
+const PLAYS = {
+  id: "c2",
+  name: "Hollow & Ash",
+  game_system: "Blades",
+  my_role: "player",
+  is_owner: false,
+};
 
 function notFound() {
   const err = new Error("Not Found");
@@ -420,6 +436,54 @@ describe("inside a campaign", () => {
       "href",
       "/campaigns/c1/settings/ownership",
     );
+  });
+
+  /** The Settings sub-list's labels, once the campaign's row has arrived. */
+  async function settingsSub(name) {
+    const toc = await waitFor(() => {
+      const nav = rail();
+      within(nav).getByText(name);
+      within(nav).getByRole("link", { name: "Settings" });
+      return nav;
+    });
+    const settings = within(toc).getByRole("link", { name: "Settings" });
+    const sub = settings.closest("li").querySelector("ul");
+    return sub ? within(sub).getAllByRole("link").map((a) => a.textContent) : [];
+  }
+
+  // D93: a GM who owns the campaign gets every section that is built.
+  it("opens every built section to a GM who owns the campaign", async () => {
+    renderAt("/campaigns/c1/settings");
+    expect(await settingsSub("The Amberwake Accord")).toEqual([
+      "General",
+      "Invites & joining",
+      "Ownership",
+      "Discord",
+      "Recording, retention & AI",
+      "Content packs",
+      "Archive, export & delete",
+    ]);
+  });
+
+  // …a GM who does not own it, everything but the owner's own section…
+  it("leaves Ownership out for a GM who does not own the campaign", async () => {
+    api.fetchCampaigns.mockResolvedValue([{ ...RUNS, is_owner: false }, PLAYS]);
+    renderAt("/campaigns/c1/settings");
+    const sub = await settingsSub("The Amberwake Accord");
+    expect(sub).not.toContain("Ownership");
+    expect(sub).toContain("General");
+    // Split down the middle: the export half is the GM's.
+    expect(sub).toContain("Archive, export & delete");
+  });
+
+  // …and an owner who only plays (#644) the door, with exactly their two
+  // sections behind it and nothing that is the GM's (D93).
+  it("gives an owner who only plays Settings, with only the owner's sections", async () => {
+    api.fetchCampaigns.mockResolvedValue([RUNS, { ...PLAYS, is_owner: true }]);
+    renderAt("/campaigns/c2/settings");
+    expect(await settingsSub("Hollow & Ash")).toEqual(["Ownership", "Archive, export & delete"]);
+    // Still a player everywhere else: Running it is the GM's.
+    expect(within(rail()).queryByText("Running it")).not.toBeInTheDocument();
   });
 
   it("keeps the sections out of the Contents everywhere else", async () => {
@@ -906,5 +970,97 @@ describe("Plan & billing", () => {
     await user.click(screen.getByRole("button", { name: "Your account" }));
     const menu = await screen.findByRole("menu", { name: "Account" });
     expect(within(menu).queryByRole("menuitem", { name: "Plan & billing" })).toBeNull();
+  });
+});
+
+/* ── The Contents keeps up (B11) ──────────────────────────────────────────── */
+
+describe("the Contents keeps up with this tab", () => {
+  const MADE = {
+    id: "c9",
+    name: "The Tidewater Accord",
+    game_system: "Mothership",
+    my_role: "gm",
+    is_owner: true,
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearApiCache();
+  });
+
+  // J1 walked round this for a lane: the list was read once per app load, so
+  // a campaign made in this tab was missing from the rail until a reload.
+  it("lists a campaign made in this tab as soon as you are somewhere else", async () => {
+    const router = renderAt("/campaigns/new");
+    await screen.findByText("New campaign page");
+    await waitFor(() => within(rail()).getByRole("link", { name: /The Amberwake Accord/ }));
+    expect(within(rail()).queryByRole("link", { name: /The Tidewater Accord/ })).toBeNull();
+
+    // What New campaign does: make it, then go Home.
+    api.fetchCampaigns.mockResolvedValue([MADE, RUNS, PLAYS]);
+    await act(() => router.navigate("/dashboard"));
+
+    expect(
+      await within(rail()).findByRole("link", { name: /The Tidewater Accord/ }),
+    ).toHaveAttribute("href", "/campaigns/c9");
+  });
+
+  // A rename in Settings changes the list without going anywhere.
+  it("reads the list again after a write that changes it, without a navigation", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 204 }));
+    renderAt("/campaigns/c1");
+    await waitFor(() => within(rail()).getByText("The Amberwake Accord"));
+
+    api.fetchCampaigns.mockResolvedValue([{ ...RUNS, name: "The Amberwake Compact" }, PLAYS]);
+    await act(() => request("/api/campaigns/c1", { method: "PATCH", body: "{}" }));
+
+    expect(await within(rail()).findByText("The Amberwake Compact")).toBeInTheDocument();
+  });
+
+  it("does not read it again after a write that cannot change it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 204 }));
+    renderAt("/campaigns/c1");
+    await waitFor(() => within(rail()).getByText("The Amberwake Accord"));
+    const asked = api.fetchCampaigns.mock.calls.length;
+
+    await act(() => request("/api/campaigns/c1/lore", { method: "POST", body: "{}" }));
+    // A write the list ignores gives the frame nothing to re-render for, so
+    // there is no later moment to wait for: the answer is now.
+    expect(api.fetchCampaigns.mock.calls.length).toBe(asked);
+  });
+});
+
+/* ── Skip to the page, and focus that follows a navigation (#780) ─────────── */
+
+describe("the keyboard's way through the frame", () => {
+  it("offers the skip link as the first Tab, and it lands in the page", async () => {
+    const user = userEvent.setup();
+    renderAt("/dashboard");
+    await screen.findByText("Home page");
+
+    await user.tab();
+    const skip = screen.getByRole("link", { name: "Skip to the page" });
+    expect(skip).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
+  it("moves focus into the new page when a Contents entry is followed", async () => {
+    const user = userEvent.setup();
+    renderAt("/campaigns/c1");
+    const link = await waitFor(() => within(rail()).getByRole("link", { name: "Highlights" }));
+    await user.click(link);
+
+    await screen.findByText("Highlights page");
+    // The stub pages draw no heading, so the place held is the top of the
+    // page itself — never the rail entry that was pressed.
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
+  });
+
+  it("leaves focus alone on the first load", async () => {
+    renderAt("/campaigns/c1");
+    await screen.findByText("This week page");
+    expect(screen.getByRole("main")).not.toHaveFocus();
   });
 });

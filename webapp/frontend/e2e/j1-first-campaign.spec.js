@@ -238,8 +238,30 @@ test.describe("J1 a GM's first campaign", () => {
     await page.goto("/dashboard");
 
     const main = page.getByRole("main").first();
+    const another = main.getByRole("link", { name: "New campaign" });
+    await expect(another).toBeVisible();
+
+    // ── Skip to the page (SH-7, `IS-292`, #780) ─────────────────────────────
+    //
+    // A fresh document, so the first Tab is the first stop on the page — and
+    // it is the skip link, out of sight until then and drawn once it has
+    // focus. Enter puts the reader in the page, and the next Tab is the
+    // page's own first stop rather than the app bar's or the Contents'.
+    // Every key is a key: this is the keyboard project's to prove.
+    const skip = page.getByRole("link", { name: "Skip to the page" });
+    await page.keyboard.press("Tab");
+    await expect(skip).toBeFocused();
+    // Drawn, not merely present: hidden, it is a 1px clip.
+    expect((await skip.boundingBox())?.width ?? 0).toBeGreaterThan(40);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main#main")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("main#main :focus")).toHaveCount(1);
+    // And gone again once it has done its job.
+    expect((await skip.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+
     // She already runs one, so Home's head carries the way to another.
-    await main.getByRole("link", { name: "New campaign" }).press("Enter");
+    await another.press("Enter");
     await page.waitForURL(/\/campaigns\/new$/);
 
     // A page that opens on a choice (D46, IS-356): four ways in, each with the
@@ -288,10 +310,13 @@ test.describe("J1 a GM's first campaign", () => {
     await expect(first).toContainText("Mothership");
     await expect(first).toContainText("1 member · you run it");
     await expect(first.getByText("Nothing scheduled yet")).toBeVisible();
-    await expect(
-      first.getByRole("link", { name: "Schedule the first session" }),
-    ).toBeVisible();
-    await expect(first.getByRole("link", { name: "Invite players" })).toBeVisible();
+    // Each straight to the page that does it (B12).
+    const schedule = first.getByRole("link", { name: "Schedule the first session" });
+    await expect(schedule).toBeVisible();
+    await expect(schedule).toHaveAttribute("href", /^\/campaigns\/[0-9a-f-]{36}\/sessions\/new$/);
+    const invite = first.getByRole("link", { name: "Invite players" });
+    await expect(invite).toBeVisible();
+    await expect(invite).toHaveAttribute("href", /^\/campaigns\/[0-9a-f-]{36}\/settings\/invites$/);
 
     // The campaign she already runs is still there, below it.
     await expect(
@@ -375,29 +400,20 @@ test.describe("J1 a GM's first campaign", () => {
         await page.getByRole("button", { name: "Create the campaign" }).press("Enter");
         await page.waitForURL(/\/dashboard\b/);
 
-        // Into it by its card on Home. Both of a fresh card's doors open the
-        // campaign's This week, whose checklist is where each step lives.
-        //
-        // Not by its entry in the Contents, which is where it should also be
-        // and is not: the frame reads the campaign list once per app load
-        // (`AppFrame.jsx`, `useCampaigns`), so a campaign made in this tab is
-        // missing from the Contents until a reload. A finding, reported with
-        // the lane-3 PR rather than routed around silently.
-        await page
-          .getByRole("main")
-          .first()
-          .getByRole("article")
-          .filter({ has: page.getByRole("heading", { name: new RegExp(`^${name}`) }) })
-          .getByRole("link", { name: "Schedule the first session" })
-          .press("Enter");
-        await page.waitForURL(thisWeek);
+        // Into it by the Contents, where a campaign made in this tab is listed
+        // as soon as Home is drawn (B11): its This week, whose checklist is
+        // where each step lives.
+        await goVia(name, thisWeek);
         campaignId = new URL(page.url()).pathname.split("/")[2];
 
         // A campaign with nothing scheduled is its checklist: four things,
         // each a door to the page that does it.
-        await expect(
-          page.getByRole("heading", { level: 1, name: "Nothing scheduled yet" }),
-        ).toBeVisible();
+        const nothingYet = page.getByRole("heading", { level: 1, name: "Nothing scheduled yet" });
+        await expect(nothingYet).toBeVisible();
+        // And focus followed the navigation to it (#780, `IS-296`): the page's
+        // heading, which is what a screen reader reads out on arrival — not
+        // the Contents entry that was pressed, and not nowhere.
+        await expect(nothingYet).toBeFocused();
         await expect(page.getByText("About the campaign")).toBeVisible();
         await expect(todo(/Set the campaign.s timezone/)).toContainText("still to do");
         await axe();
