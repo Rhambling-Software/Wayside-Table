@@ -59,7 +59,7 @@ def test_the_failed_transcription_kind_is_the_one_head():
     """The "one head" pin follows the newest migration (see test_notifications).
 
     It moved here from ``test_audio_processed_at_migration`` when
-    ``f3a4b5c6d7e8`` landed on top of ``e1f2a3b4c5d6``. A second head is how a
+    ``d6e7f8a9b1c2`` landed on top of ``e1f2a3b4c5d6``. A second head is how a
     deploy ends up with half a schema, and Alembic only warns about it.
     """
     from alembic.config import Config
@@ -69,8 +69,8 @@ def test_the_failed_transcription_kind_is_the_one_head():
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert list(scripts.get_heads()) == ["f3a4b5c6d7e8"]
-    assert scripts.get_revision("f3a4b5c6d7e8").down_revision == "e1f2a3b4c5d6"
+    assert list(scripts.get_heads()) == ["d6e7f8a9b1c2"]
+    assert scripts.get_revision("d6e7f8a9b1c2").down_revision == "e1f2a3b4c5d6"
 
 
 # ── Processing: the seam ──────────────────────────────────────────────────────

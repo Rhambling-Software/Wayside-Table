@@ -102,7 +102,7 @@ async def _bot(db: AsyncSession) -> None:
 _VERSIONS = Path(__file__).resolve().parent.parent / "alembic" / "versions"
 _MIGRATION = _VERSIONS / "f5a6b7c8d9eb_notifications.py"
 _RECAPS_MIGRATION = _VERSIONS / "b8c9d0e1f2a3_recaps_notification_category.py"
-_FAILED_KIND_MIGRATION = _VERSIONS / "f3a4b5c6d7e8_notification_transcript_failed.py"
+_FAILED_KIND_MIGRATION = _VERSIONS / "d6e7f8a9b1c2_notification_transcript_failed.py"
 
 
 def _module(path: Path, name: str):
@@ -123,7 +123,7 @@ def _recaps_migration_module():
 
 
 def _failed_kind_migration_module():
-    return _module(_FAILED_KIND_MIGRATION, "f3a4b5c6d7e8")
+    return _module(_FAILED_KIND_MIGRATION, "d6e7f8a9b1c2")
 
 
 def _values(sql: str) -> tuple[str, ...]:
@@ -135,7 +135,7 @@ def test_the_checks_in_the_migration_are_the_lists_in_the_model():
     the same list or one of the two is lying about what a kind can be.
 
     Categories are checked against ``b8c9d0e1f2a3`` and kinds against
-    ``f3a4b5c6d7e8`` rather than here, because those migrations widened the
+    ``d6e7f8a9b1c2`` rather than here, because those migrations widened the
     CHECKs and their lists are the ones in force; ``f5a6b7c8d9eb``'s are
     historical facts and are asserted as such below.
     """
@@ -174,7 +174,7 @@ def test_this_migration_is_still_in_the_chain():
     with ``b8c9d0e1f2a3``, moved to ``test_backup_log_migration`` when
     ``d0e1f2a3b4c5`` (#753) landed on top of that, on to
     ``test_audio_processed_at_migration`` with ``e1f2a3b4c5d6`` (#791), and on
-    to ``test_summary_on_approval`` with ``f3a4b5c6d7e8`` (D96).
+    to ``test_summary_on_approval`` with ``d6e7f8a9b1c2`` (D96).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory

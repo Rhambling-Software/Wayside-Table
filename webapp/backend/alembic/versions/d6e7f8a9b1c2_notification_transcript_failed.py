@@ -16,7 +16,7 @@ widened to admit the new value — TEXT + CHECK rather than a PG enum, per the
 house rule, which is what makes this an ``ALTER … DROP CONSTRAINT`` and an
 ``ADD CONSTRAINT`` rather than an enum rewrite.
 
-Revision ID: f3a4b5c6d7e8
+Revision ID: d6e7f8a9b1c2
 Revises: e1f2a3b4c5d6
 Create Date: 2026-09-24
 
@@ -25,7 +25,7 @@ Create Date: 2026-09-24
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "f3a4b5c6d7e8"
+revision = "d6e7f8a9b1c2"
 down_revision = "e1f2a3b4c5d6"
 branch_labels = None
 depends_on = None

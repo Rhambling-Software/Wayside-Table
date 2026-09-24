@@ -77,7 +77,7 @@ class NotificationKind(str, enum.Enum):
     calendar_invite = "calendar_invite"
     # A recording that could not be transcribed or summarised (D96). Used to be
     # a notice in the campaign's Discord channel; it is the GM's to act on, so
-    # it is theirs to hear about. Widened into the CHECK by ``f3a4b5c6d7e8``.
+    # it is theirs to hear about. Widened into the CHECK by ``d6e7f8a9b1c2``.
     transcript_failed = "transcript_failed"
 
 
@@ -112,7 +112,7 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``b8c9d0e1f2a3``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``f3a4b5c6d7e8``'s, the ones in force.
+#: and ``NOTIFICATION_KINDS`` matches ``d6e7f8a9b1c2``'s, the ones in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

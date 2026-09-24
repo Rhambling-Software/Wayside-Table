@@ -37,7 +37,7 @@ def test_this_migration_is_still_in_the_chain():
     The "one head" pin follows the newest migration (see test_notifications).
     It moved here from ``test_backup_log_migration`` when this landed on top of
     ``d0e1f2a3b4c5``, and on to ``test_summary_on_approval`` when
-    ``f3a4b5c6d7e8`` (D96) landed on top of this.
+    ``d6e7f8a9b1c2`` (D96) landed on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
