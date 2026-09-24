@@ -65,7 +65,10 @@ const SessionForm = lazy(() => import("./pages/SessionForm.jsx"));
 // parts are CAMP-3, CAMP-8 and CAMP-9…17, none of which is built yet, so it
 // keeps working at an address of its own until they are and then it goes.
 const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
-const SessionDetail = lazy(() => import("./pages/SessionDetail.jsx"));
+// The session page (lane 4, #730). It draws the states lane 4 has rebuilt and
+// hands every other one to the old `SessionDetail`, which it loads on demand,
+// so the address never changes while the page is replaced a state at a time.
+const SessionPage = lazy(() => import("./pages/session/SessionPage.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
 // The same section Profile carries, as a page of its own (#655 puts delivery
 // settings with the person, not the campaign).
@@ -299,7 +302,7 @@ export const routes = createRoutesFromElements(
           them for anybody holding an old link. Deleted with the last of what
           it carries. */}
       <Route path="/campaigns/:id/manage" element={<CampaignDetail />} />
-      <Route path="/sessions/:id" element={<SessionDetail />} />
+      <Route path="/sessions/:id" element={<SessionPage />} />
       {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
           address rather than the campaign's, because a session is reached from
           its own page and not from a list of its campaign's. */}

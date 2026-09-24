@@ -1,0 +1,404 @@
+/**
+ * The session page (#730, lane 4): `/sessions/:id`, one route, drawn by
+ * status.
+ *
+ * **The rollout rule.** This PR rebuilds a session still finding its time
+ * (SESS-1): a **vote**, and one **pencilled in** (D50). Every other status —
+ * confirmed, being played, played, cancelled — still renders the old
+ * `SessionDetail` exactly as it did, which loads itself; each later page PR
+ * moves one more status across, and the last one deletes the old page. So
+ * main stays deployable at every step, and nothing a person relies on waits
+ * for the whole lane.
+ *
+ * What the page owns, whichever state it draws:
+ *
+ * - **Its place in the frame.** It tells the shell which campaign it is in,
+ *   its number (the crumb's "Session 14", D86), and the headings it draws, so
+ *   the Contents can hang them under Sessions and follow the scroll through
+ *   them (`useDeclareCampaign`).
+ * - **Its states**: loading; not here (a 404, or a 403 for somebody not in the
+ *   campaign — both are "this is not somewhere you can be"); and a GM action
+ *   that failed, which is a banner at the top naming what did not happen and
+ *   what is unchanged, over a page that is still all there.
+ * - **The GM's actions** that change what the session *is* — confirming,
+ *   cancelling, moving, putting it to a vote — because each one can move it
+ *   to another state, and another state may be another page.
+ */
+
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router";
+import { Banner, Busy, Button, Doc, useAsync } from "../../ui/index.js";
+import { useAuth } from "../../hooks/useAuth.jsx";
+import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
+import { fetchMembers } from "../../api/campaigns.js";
+import {
+  cancelSession,
+  confirmSession,
+  fetchSession,
+  reopenForVoting,
+  updateSession,
+} from "../../api/sessions.js";
+import { FINDING_A_TIME, PENCILLED_IN, YOUR_CAMPAIGNS, sessionLabel } from "../../vocabulary.js";
+import { SECTION_ALIASES } from "../../shell/useContents.js";
+import { SessionHead } from "./SessionHead.jsx";
+import VoteView, { VOTE_SECTIONS } from "./VoteView.jsx";
+import PencilledView, { PENCILLED_SECTIONS, pencilledAt } from "./PencilledView.jsx";
+import { CancelSession, EditDetails } from "./forms.jsx";
+import { weekdayOf } from "./sessionText.js";
+import "../../components/session/session.css";
+import "./SessionPage.css";
+
+/* The old page, for every state not yet rebuilt. Its own chunk: a reader of a
+   vote never downloads it. */
+const SessionDetail = lazy(() => import("../SessionDetail.jsx"));
+
+/** Which drawing a session gets: `vote`, `pencilled`, or the old page. */
+export function viewOf(session) {
+  if (session?.status !== "proposed") return "legacy";
+  if (session.scheduling_mode === "vote") return "vote";
+  if (session.scheduling_mode === "tentative") return "pencilled";
+  return "legacy";
+}
+
+const CHIPS = {
+  vote: { kind: "warn", word: FINDING_A_TIME },
+  pencilled: { kind: "warn", word: PENCILLED_IN },
+};
+
+/* ── The page's own states ────────────────────────────────────────────────── */
+
+function Loading() {
+  return (
+    <Doc className="qb qb-sess" label="Session">
+      <Busy>Loading the session…</Busy>
+    </Doc>
+  );
+}
+
+/**
+ * A deleted session, or a link into a campaign the reader is not in
+ * (`SE-152`). Which campaign it was is exactly what the server would not say,
+ * so "Back to Sessions" goes back to where the reader came from, and to their
+ * campaigns when they arrived here from outside.
+ */
+function NotHere() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const cameFromHere = location.key !== "default";
+  return (
+    <Doc className="qb qb-sess" label="Session">
+      <h1>This session is not here</h1>
+      <p className="prose">It may have been deleted, or the link is from another campaign.</p>
+      <div className="row-wrap sess__acts">
+        <Button
+          variant="primary"
+          href={cameFromHere ? undefined : "/dashboard"}
+          onClick={(e) => {
+            e.preventDefault();
+            if (cameFromHere) navigate(-1);
+            else navigate("/dashboard");
+          }}
+        >
+          Back to Sessions
+        </Button>
+        <Button
+          variant="ghost"
+          href="/dashboard"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate("/dashboard");
+          }}
+        >
+          {YOUR_CAMPAIGNS}
+        </Button>
+      </div>
+    </Doc>
+  );
+}
+
+function CouldNotLoad({ onRetry }) {
+  return (
+    <Doc className="qb qb-sess" label="Session">
+      <h1>This session could not be loaded</h1>
+      <Banner
+        kind="warn"
+        title="Something went wrong on our side"
+        actions={
+          <Button size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        }
+      >
+        Nothing in it has changed.
+      </Banner>
+    </Doc>
+  );
+}
+
+/* ── Loading it ───────────────────────────────────────────────────────────── */
+
+/**
+ * The session and who is in its campaign, kept as the last good answer: a
+ * refresh after a GM's action replaces the page's data when it lands, and
+ * never blanks the page while it is on the wire.
+ */
+async function readSession(id) {
+  const session = await fetchSession(id);
+  // Only the rebuilt states read the member list; the old page asks for its
+  // own.
+  const members = viewOf(session) === "legacy" ? [] : await fetchMembers(session.campaign_id);
+  return { id, session, members: members ?? [] };
+}
+
+function useSessionData(id) {
+  const [data, setData] = useState({ id: null, session: null, members: null });
+  // `useAsync` drops an answer a newer read has overtaken, so moving between
+  // two sessions can never draw the first one's data under the second's id.
+  const reader = useAsync(readSession);
+  const { run } = reader;
+
+  useEffect(() => {
+    run(id).then((r) => {
+      if (r) setData(r);
+    });
+  }, [id, run]);
+
+  const load = useCallback(
+    () =>
+      run(id).then((r) => {
+        if (r) setData(r);
+        return r?.session ?? null;
+      }),
+    [id, run],
+  );
+
+  const current = data.id === id ? data : { id, session: null, members: null };
+  return { ...current, error: reader.failed ? reader.error : null, load };
+}
+
+/* ── The page ─────────────────────────────────────────────────────────────── */
+
+export default function SessionPage() {
+  const { id } = useParams();
+  const { hash } = useLocation();
+  const { user } = useAuth();
+  const me = user?.id ?? null;
+  const { session, members, error, load } = useSessionData(id);
+  const view = session ? viewOf(session) : null;
+  const sections =
+    view === "vote" ? VOTE_SECTIONS : view === "pencilled" ? PENCILLED_SECTIONS : null;
+
+  // The frame: which campaign, which session, and — for a rebuilt state — the
+  // headings the Contents hangs under Sessions.
+  useDeclareCampaign(session?.campaign_id, session ? { ...session, sections } : null);
+
+  // A jump down the page from the Contents is a hash-only change, which the
+  // frame leaves to the page (`useRouteFocus`): the section is brought into
+  // view here. The first arrival is the frame's, and already done.
+  const firstHash = useRef(true);
+  useEffect(() => {
+    if (firstHash.current) {
+      firstHash.current = false;
+      return;
+    }
+    const name = hash.replace(/^#/, "");
+    if (!name) return;
+    const el = document.getElementById(SECTION_ALIASES[name] ?? name);
+    el?.scrollIntoView?.({ block: "start" });
+  }, [hash]);
+
+  /* ── The GM's actions ───────────────────────────────────────────────── */
+  const [failed, setFailed] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [asking, setAsking] = useState(null); // "edit" | "cancel" | "vote"
+  const [voteError, setVoteError] = useState(null);
+
+  /**
+   * Run one GM action. On success the page reloads — the session may now be
+   * in another state, and so on another drawing. On failure a banner at the
+   * top says what did not happen and what is unchanged, and Try again runs
+   * the same action again; nothing on the page is taken away.
+   */
+  const act = useCallback(
+    async (what, fail, run) => {
+      setBusy(what);
+      setFailed(null);
+      try {
+        await run();
+      } catch (e) {
+        // What to run again is kept with the failure, so Try again is the
+        // same action with the same arguments.
+        setFailed({ ...fail, again: { what, fail, run }, detail: e?.message });
+        setBusy(null);
+        return false;
+      }
+      await load();
+      setBusy(null);
+      return true;
+    },
+    [load],
+  );
+
+  if (!session && !error) return <Loading />;
+  if (!session && (error?.status === 404 || error?.status === 403)) return <NotHere />;
+  if (!session) return <CouldNotLoad onRetry={load} />;
+
+  if (view === "legacy") {
+    return (
+      <Suspense fallback={<Loading />}>
+        <SessionDetail />
+      </Suspense>
+    );
+  }
+
+  const isGm = session.my_role === "gm";
+  const label = sessionLabel(session);
+  const at = view === "pencilled" ? pencilledAt(session) : null;
+  const day = at ? weekdayOf(at) : null;
+  const gm = members.find((m) => m.role === "gm");
+  const gmName = gm ? gm.display_name.split(" ")[0] : null;
+  const still =
+    view === "vote"
+      ? "The vote is still open and nothing changed — try again."
+      : "It is still pencilled in and nothing changed — try again.";
+
+  /* Putting it to a vote is asked by the view, which knows how many answers it
+     would cost and — for a vote — can offer "add one instead". */
+  const voteQuestion = {
+    open: asking === "vote",
+    busy: busy === "vote",
+    error: voteError,
+    close: () => {
+      setAsking(null);
+      setVoteError(null);
+    },
+    start: async (times) => {
+      setVoteError(null);
+      setBusy("vote");
+      try {
+        await reopenForVoting(session.id, times);
+      } catch (e) {
+        setBusy(null);
+        // The server's own sentence for a wrong count (422); anything else is
+        // ours, and says nothing changed.
+        setVoteError(
+          e?.status === 422
+            ? e.message
+            : "That did not work. The times and the answers are as they were — try again.",
+        );
+        return;
+      }
+      setAsking(null);
+      await load();
+      setBusy(null);
+    },
+  };
+
+  const manage = {
+    busy: busy === "move",
+    confirm: (slot) =>
+      act(
+        "confirm",
+        {
+          title: `${label} was not confirmed`,
+          body: `Something went wrong on our side. ${still}`,
+        },
+        () => confirmSession(session.id, slot?.id ?? null),
+      ),
+    move: (iso) =>
+      act(
+        "move",
+        {
+          title: `${label} was not moved`,
+          body: "It is where it was, and every answer is kept — try again.",
+        },
+        () =>
+          at
+            ? updateSession(session.id, {
+                reschedule_time: iso,
+                expected_updated_at: session.updated_at,
+              })
+            : updateSession(session.id, {
+                proposed_times: [iso],
+                expected_updated_at: session.updated_at,
+              }),
+      ),
+    groups:
+      view === "vote"
+        ? [
+            [{ label: "Edit the title and description", onSelect: () => setAsking("edit") }],
+            [
+              { label: "Start the vote again", danger: true, onSelect: () => setAsking("vote") },
+              { label: "Cancel the session", danger: true, onSelect: () => setAsking("cancel") },
+            ],
+          ]
+        : [
+            [
+              { label: "Edit the title and description", onSelect: () => setAsking("edit") },
+              { label: "Let the table vote instead", onSelect: () => setAsking("vote") },
+            ],
+            [{ label: "Cancel the session", danger: true, onSelect: () => setAsking("cancel") }],
+          ],
+  };
+
+  const head = (lead) => (
+    <SessionHead session={session} chip={CHIPS[view]} lead={lead} />
+  );
+
+  const shared = { session, members, me, isGm, gmName, head, onChanged: load, manage, voteQuestion };
+
+  return (
+    <Doc className="qb qb-sess">
+      {failed && (
+        <Banner
+          kind="warn"
+          className="sess__failed"
+          title={failed.title}
+          actions={
+            <Button
+              size="sm"
+              busy={Boolean(busy)}
+              onClick={() => act(failed.again.what, failed.again.fail, failed.again.run)}
+            >
+              Try again
+            </Button>
+          }
+        >
+          {failed.body}
+        </Banner>
+      )}
+
+      {view === "vote" ? <VoteView {...shared} /> : <PencilledView {...shared} />}
+
+      {asking === "edit" && (
+        <EditDetails
+          open
+          session={session}
+          onClose={() => setAsking(null)}
+          onSaved={load}
+          onReload={load}
+        />
+      )}
+      {asking === "cancel" && (
+        <CancelSession
+          open
+          day={day}
+          label={label}
+          busy={busy === "cancel"}
+          onKeep={() => setAsking(null)}
+          onCancel={async (reason) => {
+            await act(
+              "cancel",
+              {
+                title: `${label} was not cancelled`,
+                body: "It is still on, and nobody has been told — try again.",
+              },
+              () => cancelSession(session.id, reason),
+            );
+            setAsking(null);
+          }}
+        />
+      )}
+    </Doc>
+  );
+}

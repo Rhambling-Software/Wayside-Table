@@ -1,0 +1,95 @@
+/**
+ * The GM's forms and questions on the session page (#730): what each says it
+ * costs, and what each refuses.
+ */
+
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AddTime, RippleNote, StartVote, removeCost } from "./forms.jsx";
+import { MON, TUE, voteSession } from "./testData.js";
+
+process.env.TZ = "America/Chicago";
+
+describe("removing a time", () => {
+  it("says what it costs, in numbers", () => {
+    expect(removeCost(4)).toBe(
+      "The four answers already given for it are deleted. The other times keep theirs.",
+    );
+    expect(removeCost(1)).toBe(
+      "The one answer already given for it is deleted. The other times keep theirs.",
+    );
+    expect(removeCost(0)).toBe("Nobody has answered for it yet. The other times keep their answers.");
+  });
+});
+
+describe("adding a time", () => {
+  it("asks for a whole time before it adds anything", async () => {
+    const onAdd = vi.fn();
+    render(<AddTime timeZone="America/Chicago" near={MON} onAdd={onAdd} onCancel={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "Add it" }));
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByText("Pick a day and a time.")).toBeInTheDocument();
+  });
+
+  it("says the table's zone it is written in", () => {
+    render(<AddTime timeZone="America/Chicago" near={MON} onAdd={() => {}} onCancel={() => {}} />);
+    expect(screen.getByRole("group", { name: "Time · CDT" })).toBeInTheDocument();
+  });
+});
+
+describe("putting it to a vote", () => {
+  const draw = (o = {}) =>
+    render(
+      <StartVote
+        open
+        session={voteSession({ time_slots: [{ id: "t-mon", proposed_time: MON }] })}
+        from="vote"
+        answers={4}
+        onClose={() => {}}
+        onStart={() => {}}
+        onAddInstead={() => {}}
+        {...o}
+      />,
+    );
+
+  it("offers two to five times, and says so only when there are too few", async () => {
+    const onStart = vi.fn();
+    draw({ onStart });
+    const dialog = screen.getByRole("dialog", { name: "Put this back to a vote?" });
+    expect(within(dialog).queryByText("Offer at least two times.")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Start the vote" }));
+    expect(onStart).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Offer at least two times.")).toBeInTheDocument();
+
+    for (let i = 0; i < 3; i += 1) {
+      await userEvent.click(within(dialog).getByRole("button", { name: "Another time" }));
+    }
+    // Five rows, and no way to a sixth.
+    expect(within(dialog).getAllByRole("group", { name: /^Time \d/ })).toHaveLength(5);
+    expect(within(dialog).queryByRole("button", { name: "Another time" })).not.toBeInTheDocument();
+  });
+
+  it("offers adding a time instead, which keeps every answer", async () => {
+    const onAddInstead = vi.fn();
+    draw({ onAddInstead });
+    expect(screen.getByRole("dialog")).toHaveTextContent("that keeps every answer");
+    await userEvent.click(screen.getByRole("button", { name: "add one instead" }));
+    expect(onAddInstead).toHaveBeenCalled();
+  });
+});
+
+describe("what a move takes with it", () => {
+  it("says there is nothing else to move by saying nothing", () => {
+    const { container } = render(<RippleNote preview={{ moves: [], stopped_at: null }} />);
+    expect(container).toHaveTextContent("");
+  });
+
+  it("names the one later session it moves", () => {
+    render(
+      <RippleNote
+        preview={{ moves: [{ number: 15, from: MON, to: TUE }], stopped_at: null }}
+      />,
+    );
+    expect(screen.getByText(/^One later session moves with it: Session 15,/)).toBeInTheDocument();
+  });
+});

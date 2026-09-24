@@ -93,6 +93,28 @@ export function zonedNaiveToUtcIso(naive, timeZone) {
   return new Date(utcMs).toISOString();
 }
 
+/**
+ * The other direction: an instant, as the naive `"YYYY-MM-DDTHH:MM"` wall clock
+ * it reads as in `timeZone` — what a picker authoring in the campaign's zone
+ * starts from when it is handed a time that already exists ("Start the vote
+ * again" offers the current times back, #730). "" for empty input.
+ */
+export function utcIsoToZonedNaive(instant, timeZone) {
+  if (!instant) return "";
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: effectiveZone(timeZone),
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(toDate(instant));
+  const f = {};
+  for (const p of parts) f[p.type] = p.value;
+  return `${f.year}-${f.month}-${f.day}T${String(Number(f.hour) % 24).padStart(2, "0")}:${f.minute}`;
+}
+
 /** Coerce an ISO string or Date to a Date. */
 function toDate(instant) {
   return instant instanceof Date ? instant : new Date(instant);

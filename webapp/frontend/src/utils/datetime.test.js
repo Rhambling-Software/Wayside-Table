@@ -18,7 +18,25 @@ import {
   floatingDateToUtcIso,
   formatFloatingDate,
   utcIsoToDateInput,
+  utcIsoToZonedNaive,
 } from "./datetime.js";
+
+describe("utcIsoToZonedNaive — an instant back to the wall clock it reads as (#730)", () => {
+  it("reads the instant in the zone it is given, summer and winter", () => {
+    expect(utcIsoToZonedNaive("2026-09-22T01:00:00Z", "America/Chicago")).toBe("2026-09-21T20:00");
+    expect(utcIsoToZonedNaive("2026-12-01T02:00:00Z", "America/Chicago")).toBe("2026-11-30T20:00");
+  });
+
+  it("is the inverse of zonedNaiveToUtcIso", () => {
+    const naive = "2026-10-05T19:30";
+    const iso = zonedNaiveToUtcIso(naive, "Europe/London");
+    expect(utcIsoToZonedNaive(iso, "Europe/London")).toBe(naive);
+  });
+
+  it("says nothing for nothing", () => {
+    expect(utcIsoToZonedNaive(null, "America/Chicago")).toBe("");
+  });
+});
 
 /** Reconstruct the wall-clock "YYYY-MM-DDTHH:MM" an instant shows in a zone. */
 function wallClockInZone(iso, timeZone) {
