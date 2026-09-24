@@ -368,6 +368,20 @@ class SessionResponse(BaseModel):
     # the move did to the series sessions after it (#804), so the page can say
     # what else moved and where the walk stopped. Null everywhere else.
     ripple: RipplePreview | None = None
+    # Two facts about the *reader* and the *campaign*, not the session, filled
+    # in only by ``GET /sessions/{id}`` — the one read the session page makes
+    # (lane 4, #730). Null on every other response, which is why they are not
+    # in ``build_session_response``.
+    #
+    # ``campaign_timezone`` is what D17's reconciling line is drawn from: the
+    # page prints every time in the reader's own zone and says which day the
+    # table calls it only when the two differ. Without it the page made a
+    # second request for the whole campaign to read one string.
+    campaign_timezone: str | None = None
+    # ``gm`` or ``player``: which of the page's two drawings the reader gets.
+    # Every write is still GM-gated on the server; this only decides what is
+    # drawn, without a request for the whole member list to find one row.
+    my_role: Literal["gm", "player"] | None = None
 
     model_config = {"from_attributes": True}
 
