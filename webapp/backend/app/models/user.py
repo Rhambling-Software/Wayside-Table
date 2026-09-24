@@ -110,7 +110,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     session_notes: Mapped[list["SessionNote"]] = relationship(  # noqa: F821
-        back_populates="user", cascade="all, delete-orphan"
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="SessionNote.user_id",
     )
     attendance_records: Mapped[list["SessionAttendance"]] = relationship(  # noqa: F821
         back_populates="user", cascade="all, delete-orphan"

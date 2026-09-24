@@ -29,15 +29,29 @@ from sqlalchemy import (
     Integer,
     Text,
     UniqueConstraint,
+    column,
     func,
+    select,
+    table,
     text,
 )
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.orm.base import NO_VALUE
 
 from app.database import Base
+
+# The table note, as ``Session.session_notes`` reads it (D97). A lightweight
+# table rather than the ``SessionNote`` model, whose import would be circular;
+# aliased so the subquery's name never meets a query's own join to
+# ``session_notes``.
+_TABLE_NOTE = table(
+    "session_notes",
+    column("session_id", UUID(as_uuid=True)),
+    column("visibility", Text),
+    column("content", Text),
+).alias("table_note")
 
 
 class AudioProcessingStatus(str, enum.Enum):
@@ -139,7 +153,21 @@ class Session(Base):
     end_time: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    session_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The table note's text (D97), read-only. Every reader that knew the old
+    # column — the session response, the bot's recap, the export — gets the
+    # note anyone at the table can edit, without a query of its own. The column
+    # itself was dropped by e9a0b1c2d3f4, and its text became the table note.
+    # Written through ``session_note_service`` only: setting this attribute
+    # changes nothing in the database.
+    session_notes: Mapped[str | None] = column_property(
+        select(_TABLE_NOTE.c.content)
+        .where(
+            _TABLE_NOTE.c.session_id == id,
+            _TABLE_NOTE.c.visibility == "table",
+        )
+        .correlate_except(_TABLE_NOTE)
+        .scalar_subquery()
+    )
     created_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )

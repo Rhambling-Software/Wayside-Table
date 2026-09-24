@@ -6,9 +6,13 @@ already owns cannot be repointed — the constraint forbids two rows for one
 user — and the collision was resolved by deleting the incoming row outright.
 
 Within one deletion the tombstone owns nothing, so this never fires. It fires
-across *repeated* deletions, which is exactly when nobody is watching: two GMs
-leave the group months apart, and the second one's public note vanishes rather
+across *repeated* deletions, which is exactly when nobody is watching: two
+members leave the group months apart, and the second one's rows vanish rather
 than being tombstoned like everyone else's.
+
+Notes were the first case (a GM's public note). Since D97 a session has one
+shared table note and one GMs' note, whoever wrote them, so they no longer
+collide; their tests below say what a leaver's deletion does to them now.
 """
 
 import uuid
@@ -17,9 +21,15 @@ from sqlalchemy import select
 
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.session_attendance import SessionAttendance
-from app.models.session_note import NoteVisibility, SessionNote
+from app.models.session_note import (
+    NOTE_GM,
+    NOTE_MINE,
+    NOTE_TABLE,
+    SessionNote,
+    SessionNoteVersion,
+)
 from app.models.user import User
-from app.services import account_deletion_service
+from app.services import account_deletion_service, session_note_service
 
 
 async def _member(db, campaign, display_name: str, role=MemberRole.gm) -> User:
@@ -37,75 +47,48 @@ async def _member(db, campaign, display_name: str, role=MemberRole.gm) -> User:
     return user
 
 
-async def _public_note(db, session, author: User, content: str) -> None:
-    db.add(
-        SessionNote(
-            session_id=session.id,
-            user_id=author.id,
-            content=content,
-            visibility=NoteVisibility.public,
+async def _save(db, session, author: User, audience: str, content: str) -> None:
+    """A save as the notes panel makes it: the text, who, and a version."""
+    await session_note_service.save(db, session, audience, content, actor_id=author.id)
+
+
+async def _shared_note(db, session_id, audience=NOTE_TABLE) -> SessionNote:
+    return await db.scalar(
+        select(SessionNote).where(
+            SessionNote.session_id == session_id,
+            SessionNote.visibility == audience,
         )
     )
-    await db.flush()
 
 
-async def _tombstone_notes(db, session_id) -> list[SessionNote]:
-    tomb = await account_deletion_service._ensure_tombstone(db)
-    return list(
-        (
-            await db.execute(
-                select(SessionNote).where(
-                    SessionNote.session_id == session_id,
-                    SessionNote.user_id == tomb.id,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+# ── Notes: one shared note, so nothing collides (D97) ────────────────────────
+#
+# Before D97 each GM had a public note of their own, one per (session, user,
+# visibility), and a second leaver's collided with the first's on the
+# tombstone (#412), which is what the merge here was for. A session has one
+# table note and one GMs' note now, whoever wrote them, so two leavers only
+# ever repoint the same row.
 
 
-# ── Notes: merged, not discarded ──────────────────────────────────────────────
-
-
-async def test_a_second_leavers_note_is_kept_not_deleted(
+async def test_two_leavers_months_apart_keep_the_note_and_its_history(
     db, campaign, gm_user, confirmed_session
 ):
-    """The issue's scenario: two GMs leave months apart.
+    """The issue's scenario, on the note as it is now.
 
-    Run against the unfixed service and this fails — the second note is gone,
-    indistinguishable from never having been written.
+    The first GM starts the table note and the second rewrites it; both leave.
+    The text stays, it is created by "Deleted user", nobody is named as the
+    last to change it, and every version is kept, credited to "Deleted user".
     """
     first = await _member(db, campaign, "First Leaver")
     second = await _member(db, campaign, "Second Leaver")
-    await _public_note(db, confirmed_session, first, "The first GM's account.")
-    await _public_note(db, confirmed_session, second, "The second GM's account.")
-    await db.commit()
-
-    await account_deletion_service.delete_user_account(db, first, actor_id=gm_user.id)
-    await account_deletion_service.delete_user_account(db, second, actor_id=gm_user.id)
-
-    notes = await _tombstone_notes(db, confirmed_session.id)
-    assert len(notes) == 1, "the constraint still permits only one tombstone note"
-    merged = notes[0].content
-    assert "The first GM's account." in merged
-    assert "The second GM's account." in merged
-
-
-async def test_a_merged_note_is_not_counted_as_lost(
-    db, campaign, gm_user, confirmed_session
-):
-    """The count has to distinguish preserved from destroyed.
-
-    An earlier draft returned "collisions handled" here, which reported the
-    same number whether the text was merged or deleted — a number that cannot
-    tell the two apart is worse than none, because the audit entry then
-    testifies to something it never checked.
-    """
-    first = await _member(db, campaign, "First Leaver")
-    second = await _member(db, campaign, "Second Leaver")
-    await _public_note(db, confirmed_session, first, "First.")
-    await _public_note(db, confirmed_session, second, "Second.")
+    await _save(db, confirmed_session, first, NOTE_TABLE, "The first GM's account.")
+    await _save(
+        db,
+        confirmed_session,
+        second,
+        NOTE_TABLE,
+        "The first GM's account.\nThe second GM's account.",
+    )
     await db.commit()
 
     await account_deletion_service.delete_user_account(db, first, actor_id=gm_user.id)
@@ -113,49 +96,70 @@ async def test_a_merged_note_is_not_counted_as_lost(
         db, second, actor_id=gm_user.id
     )
 
-    assert counts["shared_notes_lost"] == 0
-    # Asserted together: "nothing was lost" is only true if the text is there.
-    notes = await _tombstone_notes(db, confirmed_session.id)
-    assert "First." in notes[0].content
-    assert "Second." in notes[0].content
+    note = await _shared_note(db, confirmed_session.id)
+    await db.refresh(note)
+    assert note.content == "The first GM's account.\nThe second GM's account."
+    tomb = await account_deletion_service._ensure_tombstone(db)
+    assert note.user_id == tomb.id
+    assert note.updated_by_id is None
+    assert counts["shared_notes_last_saved"] == 1
+
+    versions = list(
+        (
+            await db.scalars(
+                select(SessionNoteVersion).where(SessionNoteVersion.note_id == note.id)
+            )
+        ).all()
+    )
+    assert sorted(v.text for v in versions) == [
+        "The first GM's account.",
+        "The first GM's account.\nThe second GM's account.",
+    ]
+    assert {v.created_by for v in versions} == {tomb.id}
 
 
-async def test_a_single_deletion_merges_nothing(
+async def test_a_leaver_who_only_edited_leaves_the_creator_alone(
     db, campaign, gm_user, confirmed_session
 ):
-    """The tombstone owns nothing on the first pass, so there is no collision.
-
-    Without this, "the note survived" would hold for a merge path that never
-    ran — the common case is a plain repoint.
-    """
-    only = await _member(db, campaign, "Only Leaver")
-    await _public_note(db, confirmed_session, only, "The only account.")
+    """Only what they did changes hands: the note someone else created stays
+    theirs, and only its "last changed by" lets go of the leaver."""
+    leaver = await _member(db, campaign, "Only Leaver")
+    await _save(db, confirmed_session, gm_user, NOTE_GM, "Dana's plan.")
+    await _save(db, confirmed_session, leaver, NOTE_GM, "Dana's plan, amended.")
     await db.commit()
 
     counts = await account_deletion_service.delete_user_account(
-        db, only, actor_id=gm_user.id
+        db, leaver, actor_id=gm_user.id
     )
 
-    assert counts["shared_notes_lost"] == 0
-    notes = await _tombstone_notes(db, confirmed_session.id)
-    assert notes[0].content == "The only account."
+    note = await _shared_note(db, confirmed_session.id, NOTE_GM)
+    await db.refresh(note)
+    assert note.content == "Dana's plan, amended."
+    assert note.user_id == gm_user.id
+    assert note.updated_by_id is None
+    assert counts["shared_notes"] == 0
+    assert counts["note_versions"] == 1
 
 
-async def test_an_empty_colliding_note_adds_no_separator(
-    db, campaign, gm_user, confirmed_session
-):
-    """A blank note must not leave a dangling rule in the merged text."""
-    first = await _member(db, campaign, "First Leaver")
-    second = await _member(db, campaign, "Second Leaver")
-    await _public_note(db, confirmed_session, first, "Real content.")
-    await _public_note(db, confirmed_session, second, "   ")
+async def test_a_leavers_own_note_is_deleted(db, campaign, gm_user, confirmed_session):
+    """A player's "just me and the GM" note is personal: it goes with them."""
+    leaver = await _member(db, campaign, "Only Leaver", role=MemberRole.player)
+    await _save(db, confirmed_session, leaver, NOTE_MINE, "Ossian owes the ferryman.")
     await db.commit()
 
-    await account_deletion_service.delete_user_account(db, first, actor_id=gm_user.id)
-    await account_deletion_service.delete_user_account(db, second, actor_id=gm_user.id)
+    counts = await account_deletion_service.delete_user_account(
+        db, leaver, actor_id=gm_user.id
+    )
 
-    notes = await _tombstone_notes(db, confirmed_session.id)
-    assert notes[0].content == "Real content."
+    assert counts["private_notes_deleted"] == 1
+    assert (
+        await db.scalar(
+            select(SessionNote).where(
+                SessionNote.session_id == confirmed_session.id,
+                SessionNote.visibility == NOTE_MINE,
+            )
+        )
+    ) is None
 
 
 # ── Votes and attendance: dropped, but deliberately and visibly ───────────────

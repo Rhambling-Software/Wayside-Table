@@ -14,10 +14,12 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from app.models.session_note import NoteVisibility, SessionNote
+from app.models.session_note import NOTE_GM, SessionNote
 
 
-async def _note(db, session_id, user_id, visibility=NoteVisibility.private):
+async def _note(db, session_id, user_id, visibility=NOTE_GM):
+    # A GM's "private" on the old page is the GMs' note now (D97), which the
+    # GM who first saved it created.
     return await db.scalar(
         select(SessionNote).where(
             SessionNote.session_id == session_id,
