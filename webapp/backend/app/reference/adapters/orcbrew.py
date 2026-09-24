@@ -25,6 +25,7 @@ the filename as the fallback.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -40,6 +41,8 @@ from app.reference.adapters.base import (
     PackMeta,
 )
 from app.reference.slugs import slugify
+
+logger = logging.getLogger(__name__)
 
 try:  # pragma: no cover - exercised only on an install without the extra
     import edn_format
@@ -416,7 +419,13 @@ class OrcbrewAdapter:
         try:
             raw = path.read_bytes()
         except OSError as exc:
-            raise AdapterError(f"The file could not be read: {exc}") from exc
+            # #781: OSError's own text is filesystem/library shaped (a path,
+            # an errno) and not for the importer — log it, say the file.
+            logger.warning("orcbrew: %r could not be read: %s", str(path), exc)
+            raise AdapterError(
+                f"'{path.name}' could not be read. Check the file uploaded "
+                "completely and try again."
+            ) from exc
 
         # CRLF has to go before the lexer sees it. A carriage return is legal
         # whitespace in EDN, but `edn_format`'s lexer rejects it outright — so a
@@ -432,9 +441,12 @@ class OrcbrewAdapter:
         try:
             parsed = edn_format.loads(text)
         except Exception as exc:  # noqa: BLE001 - edn_format raises several types
+            # #781: edn_format can raise any of several exception types, whose
+            # text is the parser's own and not written for an importer.
+            logger.warning("orcbrew: %r is not readable EDN: %s", path.name, exc)
             raise AdapterError(
-                "This file is not readable as EDN, so it is not a .orcbrew export "
-                f"({exc})."
+                "This file is not readable as EDN, so it is not a .orcbrew "
+                "export. Re-export it from OrcPub2/DMV and try again."
             ) from exc
 
         data = _edn_to_python(parsed)

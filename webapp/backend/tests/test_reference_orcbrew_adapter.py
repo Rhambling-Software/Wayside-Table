@@ -6,6 +6,7 @@ magic item, feat and race, invented numbers. Nothing in it is taken from a real
 `.orcbrew` export or from a published book. See CLAUDE.md, "What NOT to do".
 """
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -368,3 +369,39 @@ def test_malformed_files_raise_adapter_error(adapter, tmp_path, content, fragmen
 def test_a_missing_file_raises_adapter_error(adapter, tmp_path):
     with pytest.raises(AdapterError):
         adapter.read(tmp_path / "nope.orcbrew", system_hint=None)
+
+
+# ── #781: no library text in the message, the cause is logged ───────────────
+
+
+def test_an_unreadable_file_names_no_library_and_logs_the_cause(
+    adapter, tmp_path, caplog
+):
+    """`OSError` (here: the file does not exist) never reaches the message —
+    it is filesystem-shaped text, not something written for the importer."""
+    path = tmp_path / "nope.orcbrew"
+    with caplog.at_level(logging.WARNING, logger="app.reference.adapters.orcbrew"):
+        with pytest.raises(AdapterError) as caught:
+            adapter.read(path, system_hint=None)
+
+    message = str(caught.value)
+    assert "OSError" not in message
+    assert "FileNotFoundError" not in message
+    assert "Errno" not in message
+    assert path.name in message
+    assert any(path.name in r.getMessage() for r in caplog.records)
+
+
+def test_unreadable_edn_names_no_library_and_logs_the_cause(adapter, tmp_path, caplog):
+    """`edn_format` can raise several exception types (`# noqa: BLE001`); none
+    of their text should reach the message."""
+    path = tmp_path / "broken.orcbrew"
+    path.write_bytes(b"this is not edn ]]")
+    with caplog.at_level(logging.WARNING, logger="app.reference.adapters.orcbrew"):
+        with pytest.raises(AdapterError) as caught:
+            adapter.read(path, system_hint=None)
+
+    message = str(caught.value)
+    assert "Exception" not in message
+    assert "not readable as EDN" in message
+    assert any("not readable EDN" in r.getMessage() for r in caplog.records)

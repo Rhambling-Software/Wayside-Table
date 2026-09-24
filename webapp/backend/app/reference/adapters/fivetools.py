@@ -25,6 +25,7 @@ Two pieces do the real work:
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, Iterator
@@ -37,6 +38,8 @@ from app.reference.adapters.base import (
     PackMeta,
 )
 from app.reference.slugs import slugify
+
+logger = logging.getLogger(__name__)
 
 
 def _markdown(value: object) -> str:
@@ -1068,7 +1071,13 @@ class FiveToolsAdapter:
         try:
             raw = Path(path).read_bytes()
         except OSError as exc:
-            raise AdapterError(f"The file could not be read: {exc}") from exc
+            # #781: OSError's own text is filesystem/library shaped and not
+            # for the importer — log it, say the file.
+            logger.warning("fivetools: %r could not be read: %s", Path(path).name, exc)
+            raise AdapterError(
+                f"'{Path(path).name}' could not be read. Check the file "
+                "uploaded completely and try again."
+            ) from exc
         try:
             data = json.loads(raw.decode("utf-8-sig"))
         except UnicodeDecodeError as exc:

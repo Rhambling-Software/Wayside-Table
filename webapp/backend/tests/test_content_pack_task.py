@@ -134,9 +134,7 @@ async def test_a_malformed_pack_leaves_the_row_failed_with_its_reason(
     )
     assert result["status"] == "failed"
     assert pack.status == "failed"
-    # #781: the reader's own JSON-library wording is not forwarded verbatim.
-    assert "could not be opened" in pack.status_detail
-    assert "JSON" not in pack.status_detail
+    assert "not valid JSON" in pack.status_detail
     assert pack.counts == {"records": 0, "by_kind": {}, "warnings": 0}
     # Never a half-imported pack.
     assert (await task_db.execute(select(ReferenceEntry))).scalars().first() is None

@@ -344,21 +344,17 @@ def read_pack(
     try:
         meta, records = adapter.read(path, system_hint=system_hint)
     except AdapterError as exc:
-        # #781: an adapter's own AdapterError message can itself embed a raw
-        # library exception (a corrupt zip, a stdlib json error) — never hand
-        # that through as-is. Say what the importer can do about it; log the
-        # real cause for whoever has to debug the pack.
+        # AdapterError's own message is written for the importer (see its
+        # docstring) and is passed through as-is — "Record 1 has no name." is
+        # exactly what a GM needs to fix their file. Logged too, so the exact
+        # exception is on record for whoever has to debug the pack (#781).
         logger.warning(
             "Content pack %r could not be opened as %s: %s",
             filename,
             adapter.format_id,
             exc,
         )
-        raise PackImportError(
-            "This file could not be opened as a content pack. Check it "
-            "matches the format you chose (or let Quest Board detect it), "
-            "and that it is not corrupted or truncated."
-        ) from exc
+        raise PackImportError(str(exc)) from exc
     return adapter, meta, records
 
 
@@ -744,18 +740,14 @@ async def import_from_path(
     except AdapterError as exc:
         # Raised lazily, from inside the record iterator, once reading has
         # already started — a malformed line halfway down records.jsonl.
-        # #781: as at read_pack, this is a library-shaped message by the
-        # time it gets here; log it and say the actionable part instead.
+        # As at read_pack: the adapter's own message is written for the
+        # importer and passes through; logged for the exact exception (#781).
         logger.warning(
             "Content pack %r failed partway through its records: %s",
             filename,
             exc,
         )
-        raise PackImportError(
-            "One of the pack's records could not be read partway through "
-            "the file. It may be malformed or truncated — check it opens "
-            "correctly in its original tool and re-export it."
-        ) from exc
+        raise PackImportError(str(exc)) from exc
 
     written = await persist(
         db,

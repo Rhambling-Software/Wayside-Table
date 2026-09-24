@@ -234,15 +234,8 @@ async def test_an_unknown_format_is_refused_by_name(
     [
         # `kind` inside the 512-byte sniff window is what makes this file ours
         # to complain about; without it nothing claims it (test_reference_detect).
-        # A bad zip and bad JSON both fail *opening* the pack, so both now get
-        # the same plain-words message rather than each library's own wording
-        # (#781 — the detail must not depend on which library raised).
-        (
-            b'[{"kind": "creature", "name": "Truncated"',
-            "broken.json",
-            "could not be opened",
-        ),
-        (b"PK\x03\x04 not really a zip", "broken.qbpack", "could not be opened"),
+        (b'[{"kind": "creature", "name": "Truncated"', "broken.json", "not valid JSON"),
+        (b"PK\x03\x04 not really a zip", "broken.qbpack", "not a zip"),
         (b"[]", "empty.json", "no records"),
         (b"\x00\x01\x02 binary", "mystery.bin", "Could not tell what format"),
         (b'[{"level": 3}]', "nameless.json", "Could not tell what format"),
@@ -274,35 +267,28 @@ async def test_a_nameless_record_fails_by_name_when_the_format_is_declared(
         data={"system_key": "dnd5e", "format": "questboard", **AFFIRMED},
     )
     assert resp.status_code == 400, resp.text
-    # #781: the record-level reader's own wording ("Record 1 has no name.")
-    # is not forwarded verbatim — the detail says a record, not the file,
-    # was the problem, without echoing the adapter's exact text.
-    assert "record" in resp.json()["detail"].lower()
-    assert "could not be read" in resp.json()["detail"]
+    assert "has no name" in resp.json()["detail"]
     assert (await db.execute(select(ContentPack))).scalars().first() is None
 
 
-async def test_a_qbpack_without_records_fails_with_a_plain_message(
+async def test_a_qbpack_without_records_says_which_member_is_missing(
     admin_client: AsyncClient, game_systems
 ):
-    """#781 — the missing member's name is no longer echoed into the detail;
-    the wording is the same regardless of which member was missing or why."""
     resp = await admin_client.post(
         "/api/admin/content-packs",
         files=upload_files(qbpack_bytes(omit_records=True), "emberhollow.qbpack"),
         data={"system_key": "dnd5e", **AFFIRMED},
     )
     assert resp.status_code == 400
-    assert "records.jsonl" not in resp.json()["detail"]
-    assert "could not be opened" in resp.json()["detail"]
+    assert "records.jsonl" in resp.json()["detail"]
 
 
-async def test_a_file_that_will_not_open_names_no_library_and_logs_the_cause(
+async def test_a_file_that_will_not_open_passes_through_the_adapters_own_message(
     admin_client: AsyncClient, game_systems, caplog
 ):
-    """#781, `read_pack` — whatever failed to open the file, the detail is the
-    same plain words and never an exception's class name; the real cause is
-    logged for whoever has to debug the pack."""
+    """#781, `read_pack` — the adapter's own message (written for the
+    importer) still reaches `detail` unchanged; the exception is logged too,
+    so the exact cause is on record even though the message isn't raw."""
     with caplog.at_level(logging.WARNING, logger="app.reference.import_service"):
         resp = await admin_client.post(
             "/api/admin/content-packs",
@@ -312,16 +298,15 @@ async def test_a_file_that_will_not_open_names_no_library_and_logs_the_cause(
 
     assert resp.status_code == 400
     detail = resp.json()["detail"]
-    assert "AdapterError" not in detail
-    assert "zipfile" not in detail
+    assert "not a zip" in detail
     assert any("broken.qbpack" in record.getMessage() for record in caplog.records)
 
 
-async def test_a_bad_record_partway_through_names_no_library_and_logs_the_cause(
+async def test_a_bad_record_partway_through_passes_through_the_adapters_own_message(
     admin_client: AsyncClient, game_systems, caplog
 ):
-    """#781, `import_from_path` — a record failing lazily, mid-file, gets the
-    same treatment as a file that will not open at all."""
+    """#781, `import_from_path` — same as `read_pack`: the record-level
+    reader's own message passes through, and the exception is logged."""
     with caplog.at_level(logging.WARNING, logger="app.reference.import_service"):
         resp = await admin_client.post(
             "/api/admin/content-packs",
@@ -331,8 +316,7 @@ async def test_a_bad_record_partway_through_names_no_library_and_logs_the_cause(
 
     assert resp.status_code == 400
     detail = resp.json()["detail"]
-    assert "AdapterError" not in detail
-    assert "nameless.json" not in detail
+    assert "has no name" in detail
     assert any("nameless.json" in record.getMessage() for record in caplog.records)
 
 
