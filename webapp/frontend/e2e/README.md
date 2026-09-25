@@ -278,7 +278,11 @@ name), the beats (recognised by their schema; each cites the stamp of the line
 holding its phrase in the prompt it was sent, and one cites a second no line
 starts on, so it fails verification), the highlights, and the recap — written
 from the list of events the compose prompt carries, so a GM's strike or
-rewording changes the next version.
+rewording changes the next version. And the **wiki run** an approval starts
+(#610): its three calls ask for JSON by prompt rather than by schema, so they
+are recognised by how their prompts open, and propose `recording.wiki_suggestion`
+from the chunk that mentions it. Unscripted, they got prose, and the run retried
+for minutes before failing.
 
 `GET /__e2e/requests` records what it was asked, including which field the
 campaign's vocabulary arrived in (#577) and which scripted answer it gave.

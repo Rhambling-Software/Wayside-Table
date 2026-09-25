@@ -24,18 +24,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fold, rewrites the summary (the struck event's paragraph goes, the rewording
   arrives, Versions shows two), puts the first version back, and approves: one
   question naming the bin, the Discord post, the highlights and the wiki run (D95),
-  the bot asked to post it (the first post, D96), and Needs you letting go. The wiki
-  run's row is followed to the suggestions page, lane 8's, where the journey stops.
-  She withdraws the approval — Needs you has it again — and approves once more,
-  which posts again. Priya then reads it approved: no question, the highlights
-  published, "Approved by Dana on …". Read, Review, the reword editor and the
-  approve, rewrite and put-back questions are each scanned once their last request is
-  in, and the keyboard project does the whole review without a pointer. **The seed
-  now records one evening per project** (Sessions 4, 5 and 6), so nothing one
-  project approves or rewrites can reach the next, and the campaign keeps its
-  recordings for a month, so approving is what bins the audio. **J6 follows "Read
-  the full recap"** through to Session 2's Read tab, reads it, and scans it; its
-  "Said by" count asks the server which of J5's evenings are approved.
+  the bot asked to post it (the first post, D96), and Needs you letting go. She
+  withdraws the approval — Needs you has it again — and approves once more, which
+  posts again. Priya then reads it approved: no question, the highlights published,
+  "Approved by Dana on …". Last, the wiki run the approval started reaches "1
+  suggested wiki update ready", and its row is followed to the suggestions page —
+  lane 8's (#734), which still fails the contrast scan, so the journey stops at its
+  door unscanned. Read, Review, the reword editor and the approve, rewrite and
+  put-back questions are each scanned once their last request is in, and the
+  keyboard project does the whole review without a pointer. **The seed now records
+  one evening per project** (Sessions 4, 5 and 6), so nothing one project approves
+  or rewrites can reach the next, and the campaign keeps its recordings for a month,
+  so approving is what bins the audio. **The fake AI scripts the wiki run**, whose
+  three calls ask for JSON by prompt and were answered in prose until now. **J6
+  follows "Read the full recap"** through to Session 2's Read tab, reads it, and
+  scans it; its "Said by" count asks the server which of J5's evenings are approved.
 - **[frontend] The GM's Review is complete; the old session page is gone** (lane 4,
   #730, SESS-4). `/sessions/{id}/review` now draws its last three sections itself.
   **The events it was built from** says how many were checked against the transcript
