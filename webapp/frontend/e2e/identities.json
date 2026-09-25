@@ -195,11 +195,24 @@
       "who never linked Discord is an ordinary table; it is also why the",
       "transcript calls her `Dana` and not `GM`.)",
       "",
-      "**Played ten days ago, numbered 4.** The number is the next the campaign",
-      "hands out (#760, D86), since the seed makes it after the other three.",
-      "The date sits between Sessions 1 and 2 on purpose: `Last time` on Home and",
-      "`Previously on` are the most recent played session, and a recap that is",
-      "still unreviewed must not become the one every other journey reads.",
+      "**One evening per project** (`sessions`, keyed by the Playwright project",
+      "that reviews it). J5 approves, strikes, rewords and rewrites, and the",
+      "three projects share one database and run one after another — so each",
+      "reviews an evening of its own, and nothing one of them does, or fails to",
+      "undo, can reach the next. They are the same recording played three times,",
+      "under three titles, numbered 4, 5 and 6: the next the campaign hands out",
+      "(#760, D86), since the seed makes them after the other three.",
+      "",
+      "**Played ten to twelve days ago**, between Sessions 1 and 2 on purpose:",
+      "`Last time` on Home and `Previously on` are the most recent played",
+      "session, and a recap that is still unreviewed must not become the one",
+      "every other journey reads.",
+      "",
+      "**Kept until the GM approves it** (`audio_retention`): the campaign keeps",
+      "its recordings for a month, so the audio is `ready` when J5 opens it and",
+      "approving is what bins it — the case D95 names every consequence of,",
+      "the bin among them. Under the instance default (\"bin once transcribed\")",
+      "the audio would already be in the bin and there would be nothing to say.",
       "",
       "Lines start at `at` seconds and last 0.4 s a word (the fake's own rate);",
       "the starts are spaced so no two lines overlap. `beats[].cite` is a phrase",
@@ -211,9 +224,27 @@
       "that beat when the compose prompt lists it, so a GM who strikes a beat and",
       "rewrites gets a recap without it."
     ],
-    "session_title": "The Customs House at Low Tide",
-    "session_number": 4,
-    "days_ago": 10,
+    "sessions": [
+      {
+        "project": "desktop",
+        "title": "The Customs House at Low Tide",
+        "number": 4,
+        "days_ago": 12
+      },
+      {
+        "project": "phone",
+        "title": "The Ledger Room at Low Tide",
+        "number": 5,
+        "days_ago": 11
+      },
+      {
+        "project": "keyboard",
+        "title": "The Water Gate at Low Tide",
+        "number": 6,
+        "days_ago": 10
+      }
+    ],
+    "audio_retention": { "mode": "retain_days", "days": 30 },
     "duration_seconds": 80,
     "tracks": [
       {
