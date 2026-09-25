@@ -346,7 +346,6 @@ test.describe("J5 after the session", () => {
     await expect(ask.getByText("Players are no longer asked whether it looks right.")).toBeVisible();
     await scan(page);
 
-    const since = Date.now() / 1000 - 5;
     await activate(project, ask.getByRole("button", { name: "Approve and post" }));
     await expect(ask).toBeHidden();
 
@@ -356,9 +355,10 @@ test.describe("J5 after the session", () => {
     await expectRow(rows, "Transcript & summary", "Done", "Approved ");
     await expect(sectionOf(page, "The summary").getByRole("button", { name: "Withdraw approval" })).toBeVisible();
 
-    // The invisible half: the first time this summary reaches Discord (D96).
+    // The invisible half: the first time this summary reaches Discord (D96) —
+    // exactly once, because processing posted nothing.
     await expect
-      .poll(async () => approvals(await botRequests("stream:qb:bot:events", since), session.id), {
+      .poll(async () => approvals(await botRequests("stream:qb:bot:events"), session.id), {
         message: "the bot should be asked to post the approved summary",
         timeout: 30_000,
       })
@@ -416,17 +416,19 @@ test.describe("J5 after the session", () => {
     await expect(second.getByText(/suggested wiki updates/)).toHaveCount(0);
     await expect(second.getByText(/^The summary is posted to Discord/)).toBeVisible();
 
-    const since = Date.now() / 1000 - 5;
     await activate(project, second.getByRole("button", { name: "Approve and post" }));
     await expect(second).toBeHidden();
     await expect(sectionOf(page, "The recording")).toContainText("Approved — the recording is in the bin");
     // Approving again posts again — that is the whole point of withdrawing.
+    // Counted over the whole log, not a time window: the evening is this
+    // project's alone, so the count is exact, where a window with slack for
+    // clock skew caught the first approval a few seconds earlier.
     await expect
-      .poll(async () => approvals(await botRequests("stream:qb:bot:events", since), session.id), {
+      .poll(async () => approvals(await botRequests("stream:qb:bot:events"), session.id), {
         message: "approving again should post again",
         timeout: 30_000,
       })
-      .toBe(1);
+      .toBe(2);
   });
 
   /* ── Priya, after ──────────────────────────────────────────────────────── */
