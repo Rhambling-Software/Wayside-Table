@@ -1076,7 +1076,20 @@ button.evx__cite {
   background: var(--accent-soft);
 }
 
-/* Who was there: the There / Not there strip, and who each player played. */
+/* Who was there: the There / Not there strip, and who each player played.
+   On a phone the strip goes under the name rather than off the edge. */
+.qb-sess #who > .banner {
+  margin: 0 0 var(--sp-4);
+}
+.qb-sess #who > .sess__empty {
+  margin: 0 0 var(--sp-3);
+}
+.qb-sess .sess-who > li {
+  flex-wrap: wrap;
+}
+.qb-sess .sess-who .list__main {
+  min-width: 10rem;
+}
 .sess-who .seg--sm {
   flex: none;
 }
@@ -1092,7 +1105,10 @@ button.evx__cite {
 /* Highlights, the GM's: Edit and Delete beside each, and the form. */
 .sess-hl .hl > :first-child {
   flex: 1;
-  min-width: 0;
+  min-width: min(14rem, 100%);
+}
+.sess-hl .hl {
+  flex-wrap: wrap;
 }
 .hl__acts {
   display: inline-flex;
