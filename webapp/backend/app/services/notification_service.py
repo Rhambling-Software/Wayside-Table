@@ -538,9 +538,13 @@ def _sentence(notification: Notification, ctx: _Context) -> tuple[str, str | Non
         return f"A transcript to review · {title}", f"{session_href}/review"
 
     if kind is NotificationKind.transcript_failed:
-        # The session page says why and carries the retry; the sentence only
-        # has to say that there is something to do there (D96).
-        return f"A recording could not be transcribed · {title}", session_href
+        # The GM's Review tab says why and carries Try again (SESS-4, #730);
+        # the sentence only has to say that there is something to do there
+        # (D96). A session that is not played yet is sent on to its page.
+        return (
+            f"A recording could not be transcribed · {title}",
+            f"{session_href}/review",
+        )
 
     if kind is NotificationKind.summary_ready:
         return f"{title}'s recap is ready", session_href

@@ -685,6 +685,38 @@ class SessionCharacterOverrideUpdate(BaseModel):
     character_id: uuid.UUID | None = None
 
 
+class SessionCharacterChoice(BaseModel):
+    """One character a member could have been playing (#730, IS-236)."""
+
+    id: uuid.UUID
+    name: str
+    pronouns: str | None = None
+    is_active: bool
+
+
+class SessionCharacterPin(BaseModel):
+    """GET /sessions/{session_id}/character-overrides — one member (#730, lane 4).
+
+    Who played whom at this session, for the GM's Review (IS-236 to IS-238):
+    the character the session attributes to this member, whether that is a pin
+    made for this session or only their active character now, and every
+    character they could be pinned to. The write is the ``PUT`` beside it.
+    """
+
+    user_id: uuid.UUID
+    character_id: uuid.UUID | None
+    """The character this session attributes to them: the pin when there is
+    one, otherwise their active character. Null only for a member whose
+    characters have no active one."""
+
+    pinned: bool
+    """True when ``character_id`` is a pin made for this session, which a
+    later change of active character does not move."""
+
+    characters: list[SessionCharacterChoice]
+    """Every character they run in this campaign, active first."""
+
+
 # ── What is live in a campaign (SH-6) ──────────────────────────────────────────
 
 

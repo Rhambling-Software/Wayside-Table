@@ -37,7 +37,7 @@ from app.models.session import (
 from app.models.session_attendance import RsvpStatus
 from app.models.session_note import NOTE_GM, NOTE_MINE, NOTE_TABLE, SessionNote
 from app.models.user import User
-from app.schemas.campaign import SessionCharacterOverrideUpdate
+from app.schemas.campaign import SessionCharacterOverrideUpdate, SessionCharacterPin
 from app.schemas.session_beat import (
     RecomposeRequest,
     SessionEventLogResponse,
@@ -1986,6 +1986,34 @@ async def list_session_gold(
         db, session.campaign_id, session_id=session.id
     )
     return [GoldResponse.model_validate(e) for e in entries]
+
+
+@router.get(
+    "/sessions/{session_id}/character-overrides",
+    response_model=list[SessionCharacterPin],
+)
+async def list_session_character_overrides(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[SessionCharacterPin]:
+    """Who each member played at this session, and who they could have (GM only).
+
+    The read the pin below never had (#730, IS-236 to IS-238): one entry per
+    member with a character in this campaign — the character this session
+    attributes to them (its pin, or else their active character), whether that
+    is a pin, and every character they could be pinned to. The Review page
+    offers a choice only to a member with more than one.
+
+    GM only, like the write: which character a session is attributed to is the
+    GM's to set, and nothing here is news to a player.
+    """
+    from app.services import campaign_character_service
+
+    rows = await campaign_character_service.session_character_pins(
+        db, session.id, session.campaign_id
+    )
+    return [SessionCharacterPin(**row) for row in rows]
 
 
 @router.put(

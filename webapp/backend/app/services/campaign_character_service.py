@@ -497,6 +497,76 @@ async def session_overrides(
     return {override.user_id: character for override, character in rows}
 
 
+async def session_character_pins(
+    db: AsyncSession, session_id: uuid.UUID, campaign_id: uuid.UUID
+) -> list[dict]:
+    """Who each member played at one session, and what they could have played.
+
+    One entry per member with at least one character in the campaign, in the
+    order the campaign's members were added: ``{user_id, character_id, pinned,
+    characters}``. ``character_id`` is the pin when the session has one for
+    them (``session_overrides``), otherwise their active character — the same
+    answer the speaker legend reaches, so the Review page says what the
+    recording will be attributed to (#730, IS-236).
+    """
+    pins = await session_overrides(db, session_id)
+    members = (
+        (
+            await db.execute(
+                select(CampaignMember.user_id)
+                .where(CampaignMember.campaign_id == campaign_id)
+                .order_by(CampaignMember.joined_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    characters = (
+        (
+            await db.execute(
+                select(CampaignCharacter)
+                .where(CampaignCharacter.campaign_id == campaign_id)
+                .order_by(
+                    CampaignCharacter.is_active.desc(),
+                    CampaignCharacter.position,
+                    CampaignCharacter.created_at,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_member: dict[uuid.UUID, list[CampaignCharacter]] = {}
+    for character in characters:
+        by_member.setdefault(character.user_id, []).append(character)
+
+    out: list[dict] = []
+    for user_id in members:
+        own = by_member.get(user_id)
+        if not own:
+            continue
+        pin = pins.get(user_id)
+        active = next((c for c in own if c.is_active), None)
+        current = pin or active
+        out.append(
+            {
+                "user_id": user_id,
+                "character_id": current.id if current else None,
+                "pinned": pin is not None,
+                "characters": [
+                    {
+                        "id": c.id,
+                        "name": c.name,
+                        "pronouns": c.pronouns,
+                        "is_active": c.is_active,
+                    }
+                    for c in own
+                ],
+            }
+        )
+    return out
+
+
 # ── Wiki linkage ──────────────────────────────────────────────────────────────
 
 
