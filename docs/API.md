@@ -283,7 +283,7 @@ Archived and trashed campaigns contribute nothing.
 | `in_progress` | any member | A session is being played right now | session time |
 | `vote` | any member | A vote-mode proposed session this user has not voted on | earliest proposed slot |
 | `rsvp` | any member | A confirmed session in the next 14 days with no RSVP from this user | session time |
-| `approve_transcript` | GM only | `audio_processing_status = ready`, awaiting sign-off | when the transcript landed |
+| `approve_transcript` | GM only | A summary awaiting sign-off (`content_approved_at` null) whose audio is `ready`, or `trashed` and still in the bin — "bin once transcribed" bins it before the GM has looked | when the transcript landed |
 | `wiki_suggestions` | GM only | Pending suggested wiki updates, one row per campaign with a `count` | null |
 
 `title` is the *subject* (a session title, or the campaign name for
