@@ -1,8 +1,9 @@
 /**
- * The GM's Review tab, part one (SESS-4; #730): still to do, the recording,
- * the summary — with the one approval (D95), the table's tally (D96), the
- * saved corrections (D31, D104), rewrites and versions (D51) — the leave
- * guard (D22), and the old page's three sections below, filtered.
+ * The GM's Review tab (SESS-4; #730): still to do, the recording, the summary
+ * — with the one approval (D95), the table's tally (D96), the saved
+ * corrections (D31, D104), rewrites and versions (D51) — the events and their
+ * corrections, who was there and as whom, the highlights, and the leave guard
+ * (D22).
  *
  * The fiction is the prototype's (`testData.js`): Dana Whitlock reviews
  * Session 13, "The Drowned Halls". The reader is in Chicago; "now" is
@@ -23,11 +24,17 @@ import { RECOMPOSE_POLL_MS } from "./ReviewView.jsx";
 import {
   ATTENDANCE,
   DRAFT_HIGHLIGHTS,
+  HIGHLIGHTS,
   GM_EVENTS,
   LATER,
   MEMBERS,
+  NO_ATTENDANCE,
   NO_PENDING,
+  NO_PROPOSALS,
   PENDING,
+  PINS,
+  PROPOSALS,
+  RUN,
   SHELF,
   SPEAKERS,
   VERSIONS,
@@ -56,6 +63,14 @@ vi.mock("../../api/sessions.js", () => ({
   updateSession: vi.fn(),
   retryAudio: vi.fn(),
   generateLoreProposals: vi.fn(),
+  fetchLatestSummarisationRun: vi.fn(),
+  savePendingCorrections: vi.fn(),
+  fetchAttendanceProposals: vi.fn(),
+  applyAttendanceProposals: vi.fn(),
+  dismissAttendanceProposals: vi.fn(),
+  setAttendance: vi.fn(),
+  fetchCharacterPins: vi.fn(),
+  pinCharacter: vi.fn(),
   // The page reads it for a cancelled session's notes; Review never does.
   fetchSessionNotes: vi.fn(),
 }));
@@ -65,21 +80,16 @@ vi.mock("../../api/shelf.js", () => ({
   fetchShelfColdOpen: vi.fn(),
   fetchSessionReveals: vi.fn(),
 }));
-vi.mock("../../api/highlights.js", () => ({ fetchSessionHighlights: vi.fn() }));
+vi.mock("../../api/highlights.js", () => ({
+  fetchSessionHighlights: vi.fn(),
+  createHighlight: vi.fn(),
+  updateHighlight: vi.fn(),
+  deleteHighlight: vi.fn(),
+}));
 vi.mock("../../api/loot.js", () => ({
   fetchSessionLoot: vi.fn(),
   fetchSessionXp: vi.fn(),
   fetchSessionGold: vi.fn(),
-}));
-
-/* The old page, for the three sections the next page PR draws. It loads
-   itself; here it only has to say what it was asked to draw. */
-const legacy = vi.hoisted(() => ({ props: null }));
-vi.mock("../SessionDetail.jsx", () => ({
-  default: (props) => {
-    legacy.props = props;
-    return <div>The old page’s {props.only?.join(", ")}</div>;
-  },
 }));
 
 /* The polls, by hand: the latest function each clock would call. */
@@ -94,11 +104,6 @@ const tick = (ms = RECOMPOSE_POLL_MS) =>
   act(async () => {
     await polls.get(ms)?.();
   });
-
-beforeAll(async () => {
-  // Warm the lazily-loaded old page, so a test waits for data, not a chunk.
-  await import("../SessionDetail.jsx");
-});
 
 function renderReview(path = "/sessions/s-13/review") {
   const router = createMemoryRouter(
@@ -124,7 +129,6 @@ beforeEach(() => {
   vi.setSystemTime(LATER);
   vi.clearAllMocks();
   polls.clear();
-  legacy.props = null;
   withSession();
   campaignsApi.fetchMembers.mockResolvedValue(MEMBERS);
   sessionsApi.fetchAttendance.mockResolvedValue(ATTENDANCE);
@@ -142,8 +146,39 @@ beforeEach(() => {
   sessionsApi.recomposeSummary.mockResolvedValue({ status: "pending" });
   sessionsApi.recomposeFromSaved.mockResolvedValue({ status: "pending" });
   sessionsApi.putBackSummaryVersion.mockResolvedValue({ changed: true });
+  sessionsApi.fetchLatestSummarisationRun.mockResolvedValue(RUN);
+  // The server's saved set: each PUT replaces one event's, and answers the whole.
+  const saved = {};
+  sessionsApi.savePendingCorrections.mockImplementation(async (_s, beatId, corrections) => {
+    saved[beatId] = corrections;
+    return {
+      base_run_id: "run-2",
+      stale: false,
+      updated_at: "2026-09-10T17:00:00Z",
+      corrections: Object.entries(saved).flatMap(([beat, list]) =>
+        list.map((c) => ({
+          beat_id: beat,
+          summary: null,
+          kind: null,
+          ...c,
+          created_by: { id: "u-dana", name: "Dana Whitlock" },
+          created_at: "2026-09-10T17:00:00Z",
+          updated_at: "2026-09-10T17:00:00Z",
+        })),
+      ),
+    };
+  });
+  sessionsApi.fetchAttendanceProposals.mockResolvedValue(NO_PROPOSALS);
+  sessionsApi.applyAttendanceProposals.mockResolvedValue({ applied: 4, skipped_existing: 0 });
+  sessionsApi.dismissAttendanceProposals.mockResolvedValue(undefined);
+  sessionsApi.setAttendance.mockResolvedValue({});
+  sessionsApi.fetchCharacterPins.mockResolvedValue(PINS);
+  sessionsApi.pinCharacter.mockResolvedValue(undefined);
   shelfApi.fetchShelf.mockResolvedValue(SHELF);
   highlightsApi.fetchSessionHighlights.mockResolvedValue(DRAFT_HIGHLIGHTS);
+  highlightsApi.createHighlight.mockResolvedValue({});
+  highlightsApi.updateHighlight.mockResolvedValue({});
+  highlightsApi.deleteHighlight.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -153,16 +188,26 @@ afterEach(() => {
 /* ── The page ─────────────────────────────────────────────────────────────── */
 
 describe("the Review tab", () => {
-  it("draws still to do, the recording and the summary, and hands the rest to the old page", async () => {
+  it("draws every section of the review, in the drawing's order", async () => {
     renderReview();
     expect(await section("Still to do")).toBeInTheDocument();
     expect(await section("The recording")).toBeInTheDocument();
     expect(await section("The summary")).toBeInTheDocument();
+    expect(await section("The events it was built from")).toBeInTheDocument();
+    expect(await section("Who was there")).toBeInTheDocument();
+    expect(await section("Highlights")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent.trim())).toEqual([
+      "Still to do",
+      "The recording",
+      "The summary",
+      "The events it was built from",
+      "Who was there",
+      "Highlights",
+    ]);
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).getByRole("link", { name: "Review" })).toHaveAttribute("aria-current", "page");
-    // Only the events, who was there and the highlights, until the next page PR.
-    expect(await screen.findByText("The old page’s events, who, highlights")).toBeInTheDocument();
-    expect(legacy.props.only).toEqual(["events", "who", "highlights"]);
+    // The lead counts who was there, from Review's own read.
+    expect(await screen.findByText(/four of five there/)).toBeInTheDocument();
     // Read's sections are Read's.
     expect(screen.queryByRole("heading", { level: 2, name: "What happened" })).not.toBeInTheDocument();
   });
@@ -270,8 +315,8 @@ describe("the recording", () => {
     expect(sessionsApi.approveSessionContent).toHaveBeenCalledWith("s-13");
     const summary = await section("The summary");
     expect(await within(summary).findByRole("button", { name: "Withdraw approval" })).toBeInTheDocument();
-    // The old sections are told to read again: the highlights were published.
-    await waitFor(() => expect(legacy.props.refreshKey).toBeGreaterThan(0));
+    // The highlights are read again: approving published them.
+    await waitFor(() => expect(highlightsApi.fetchSessionHighlights.mock.calls.length).toBeGreaterThan(1));
   });
 
   it("says an approval that did not go through where it was asked, with nothing moved (SE-050)", async () => {
@@ -453,10 +498,23 @@ describe("the summary", () => {
     expect(sessionsApi.recomposeSummary).toHaveBeenCalledWith("s-13", "run-2", []);
     // Eleven: the table note and the struck moment are not composed from.
     expect(await within(summary).findByText("Rewriting from 11 events")).toBeInTheDocument();
-    expect(within(summary).getByRole("button", { name: "Rewrite from the events" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
+    // The three buttons a rewrite holds say why once, not three times side by
+    // side — and each still carries its reason for a screen reader.
+    expect(
+      within(summary).getByText("A rewrite is running — editing, rewriting and approving wait until it has finished."),
+    ).toBeInTheDocument();
+    const again = within(summary).getByRole("button", { name: "Rewrite from the events" });
+    expect(again).toHaveAttribute("aria-disabled", "true");
+    expect(again).toHaveAccessibleDescription("A rewrite is already running.");
+    expect(within(summary).getByRole("button", { name: "Edit it yourself" })).toHaveAccessibleDescription(
+      "Not while the summary is being rewritten.",
     );
+    // The events wait too, and say so once.
+    const events = await section("The events it was built from");
+    expect(
+      within(events).getByText("A rewrite is running — the events can be corrected again once it has finished."),
+    ).toBeInTheDocument();
+    expect(within(events).queryByRole("button", { name: /Strike the event/ })).not.toBeInTheDocument();
 
     sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: "done", stale: false, run_id: "run-3" });
     const reads = sessionsApi.fetchSummaryVersions.mock.calls.length;
@@ -616,6 +674,333 @@ describe("the saved corrections", () => {
   });
 });
 
+/* ── The events it was built from (D31, D104) ─────────────────────────────── */
+
+describe("the events", () => {
+  const rowOf = (el, text) => within(el).getByText(text).closest("li");
+
+  it("lists each event — time, who, what — with the one that did not check out, and folds the table notes", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    expect(
+      await within(events).findByText("14 events checked against the transcript · one did not check out"),
+    ).toBeInTheDocument();
+    const ossian = rowOf(events, "Roped to Wren, tried the ledge and fell in.");
+    expect(ossian).toHaveTextContent("0:38");
+    expect(ossian).toHaveTextContent("Ossian Vale");
+    // Somebody the recording could not attach to it (SE-071).
+    expect(rowOf(events, "Someone asked whether the ledge had ever held anyone.")).toHaveTextContent("Unclear");
+    // IS-240: listed where it falls, marked, with the reason.
+    const quill = rowOf(events, "Sister Quill named the assay office's clerk.");
+    expect(quill).toHaveTextContent("Did not check out: Sister Quill was not at the table; nobody said this.");
+    expect(within(quill).getByRole("button", { name: "At 1:09:12 in the transcript" })).toBeInTheDocument();
+    // What the last rewrite struck, for its GM (SE-085).
+    expect(rowOf(events, "Would not say where she had been.")).toHaveTextContent("struck by you · only you see it");
+
+    const fold = within(events).getByText("1 table note").closest("details");
+    expect(fold).toHaveTextContent("rules calls, dice and snacks, kept out of the story");
+    expect(within(fold).getByText("Moved the tokens onto the stair.")).toBeInTheDocument();
+    expect(within(fold).getByRole("button", { name: "Make it story" })).toBeInTheDocument();
+  });
+
+  it("strikes one at once — saved, counted in the banner — and Undo saves what remains", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "Strike the event at 0:38:12" }));
+
+    expect(sessionsApi.savePendingCorrections).toHaveBeenCalledWith("s-13", "b-00:38:12", [{ action: "strike" }]);
+    const row = rowOf(events, "Roped to Wren, tried the ledge and fell in.");
+    expect(await within(row).findByText("Struck")).toBeInTheDocument();
+    const banner = (await screen.findByText("One change waiting to be applied")).closest(".banner");
+    expect(banner).toHaveTextContent(
+      "Saved as you made it — it will still be here if you close this. Nothing changes in the summary until you rewrite it.",
+    );
+
+    await userEvent.click(within(row).getByRole("button", { name: "Undo the strike, at 0:38:12" }));
+    expect(sessionsApi.savePendingCorrections).toHaveBeenLastCalledWith("s-13", "b-00:38:12", []);
+    await waitFor(() => expect(screen.queryByText("One change waiting to be applied")).not.toBeInTheDocument());
+  });
+
+  it("rewords one in up to 500 characters, and keeps what it said behind “Corrected by you”", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "Reword the event at 0:38:12" }));
+    const box = within(events).getByRole("textbox", { name: "The event at 0:38:12, reworded" });
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute("maxlength", "500");
+    expect(within(events).getByText("43 of 500")).toBeInTheDocument();
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "Roped himself to Wren, tried the ledge, and went in.");
+    expect(within(events).getByText("52 of 500")).toBeInTheDocument();
+    await userEvent.click(within(events).getByRole("button", { name: "Save the correction" }));
+
+    expect(sessionsApi.savePendingCorrections).toHaveBeenCalledWith("s-13", "b-00:38:12", [
+      { action: "rewrite", summary: "Roped himself to Wren, tried the ledge, and went in." },
+    ]);
+    const row = (await within(events).findByText("Roped himself to Wren, tried the ledge, and went in.")).closest("li");
+    expect(within(row).getByText("Reworded")).toBeInTheDocument();
+    const was = within(row).getByText("Corrected by you").closest("details");
+    expect(was).toHaveTextContent("Roped to Wren, tried the ledge and fell in.");
+  });
+
+  it("cancels a rewording with Escape, saving nothing (SE-155)", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "Reword the event at 0:38:12" }));
+    await userEvent.type(within(events).getByRole("textbox"), " Twice.{Escape}");
+    expect(within(events).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(sessionsApi.savePendingCorrections).not.toHaveBeenCalled();
+  });
+
+  it("changes a kind from ⋯ More, with a picker that opens ready to choose, and emphasises another", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "More for the event at 0:38:12" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Change what kind it is…" }));
+    const pick = within(events).getByRole("combobox", { name: "What kind of event, at 0:38:12" });
+    expect(pick).toHaveFocus();
+    // Every story kind but the one it has.
+    expect(within(pick).getAllByRole("option").map((o) => o.value)).toEqual([
+      "combat",
+      "decision",
+      "reveal",
+      "travel",
+      "social",
+    ]);
+    await userEvent.selectOptions(pick, "reveal");
+    await userEvent.click(within(events).getByRole("button", { name: "Apply" }));
+    expect(sessionsApi.savePendingCorrections).toHaveBeenCalledWith("s-13", "b-00:38:12", [
+      { action: "relabel", kind: "reveal" },
+    ]);
+    expect(await within(events).findByText("→ story: reveal")).toBeInTheDocument();
+
+    await userEvent.click(within(events).getByRole("button", { name: "More for the event at 1:03:44" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Emphasise" }));
+    expect(sessionsApi.savePendingCorrections).toHaveBeenLastCalledWith("s-13", "b-01:03:44", [
+      { action: "emphasise" },
+    ]);
+    expect(await within(events).findByText("→ emphasised")).toBeInTheDocument();
+  });
+
+  it("closes the kind picker with Escape (SE-156)", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "More for the event at 0:38:12" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Change what kind it is…" }));
+    await userEvent.keyboard("{Escape}");
+    expect(within(events).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(sessionsApi.savePendingCorrections).not.toHaveBeenCalled();
+  });
+
+  it("brings a table note into the story, as the kind chosen", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    const fold = (await within(events).findByText("1 table note")).closest("details");
+    await userEvent.click(within(fold).getByRole("button", { name: "Make it story" }));
+    await userEvent.selectOptions(within(fold).getByRole("combobox"), "travel");
+    await userEvent.click(within(fold).getByRole("button", { name: "Apply" }));
+    expect(sessionsApi.savePendingCorrections).toHaveBeenCalledWith("s-13", "b-00:58:20", [
+      { action: "relabel", kind: "travel" },
+    ]);
+    expect(await within(fold).findByText("→ story: travel")).toBeInTheDocument();
+  });
+
+  it("says a refusal beside the row, in the server's words", async () => {
+    sessionsApi.savePendingCorrections.mockRejectedValue(
+      new ApiError("That event is already struck.", 422),
+    );
+    renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "Strike the event at 0:38:12" }));
+    const row = rowOf(events, "Roped to Wren, tried the ledge and fell in.");
+    expect(await within(row).findByRole("alert")).toHaveTextContent("That event is already struck.");
+    expect(within(row).queryByText("Struck")).not.toBeInTheDocument();
+  });
+
+  it("shows the corrections already saved, on their rows", async () => {
+    sessionsApi.fetchPendingCorrections.mockResolvedValue(PENDING);
+    renderReview();
+    const events = await section("The events it was built from");
+    const row = (await within(events).findAllByText("Corrected."))[0].closest("li");
+    expect(within(row).getByText("Reworded")).toBeInTheDocument();
+    expect(within(row).getByText("Corrected by you").closest("details")).toHaveTextContent(
+      "Roped to Wren, tried the ledge and fell in.",
+    );
+  });
+
+  it("cites the transcript by its time, and opens it at that line (D104)", async () => {
+    renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "At 0:38:12 in the transcript" }));
+    const rec = await section("The recording");
+    const fold = within(rec).getByText("The full transcript").closest("details");
+    expect(fold).toHaveAttribute("open");
+    await waitFor(() => expect(within(fold).getAllByRole("listitem")[0]).toHaveFocus());
+  });
+});
+
+/* ── Who was there, and as whom ───────────────────────────────────────────── */
+
+describe("who was there", () => {
+  it("says who the recording heard or saw, and the voice it matched to nobody (SE-142)", async () => {
+    sessionsApi.fetchAttendanceProposals.mockResolvedValue(PROPOSALS);
+    renderReview();
+    const who = await section("Who was there");
+    const banner = (await within(who).findByText("Worked out from the recording")).closest(".banner");
+    expect(banner).toHaveTextContent(
+      "Five were heard or seen. One more voice spoke for about ninety seconds and matched nobody — usually someone on a guest’s account.",
+    );
+    const row = (name) => within(who).getAllByRole("listitem").find((li) => li.textContent.includes(name));
+    expect(row("Ossian Vale")).toHaveTextContent("spoke");
+    expect(row("Nix Tallow")).toHaveTextContent("in channel, silent");
+    expect(row("Sister Quill")).toHaveTextContent("not heard");
+    expect(row("Speaker A")).toHaveTextContent("not matched to anyone");
+    expect(row("Speaker A")).toHaveTextContent("spoke, 1 m 30 s");
+
+    sessionsApi.fetchAttendanceProposals.mockResolvedValue(NO_PROPOSALS);
+    await userEvent.click(within(banner).getByRole("button", { name: "Use these" }));
+    expect(sessionsApi.applyAttendanceProposals).toHaveBeenCalledWith("s-13");
+    const filled = (await within(who).findByText("Filled in from the recording")).closest(".banner");
+    expect(filled).toHaveTextContent("Four there and one not. Change anyone below.");
+    expect(within(who).getByRole("radiogroup", { name: "Priya Raghunathan" })).toBeInTheDocument();
+  });
+
+  it("leaves them, when asked", async () => {
+    sessionsApi.fetchAttendanceProposals.mockResolvedValue(PROPOSALS);
+    renderReview();
+    const who = await section("Who was there");
+    await userEvent.click(await within(who).findByRole("button", { name: "Leave it" }));
+    expect(sessionsApi.dismissAttendanceProposals).toHaveBeenCalledWith("s-13");
+  });
+
+  it("says it could not read the channel, which is not nobody being there (SE-146)", async () => {
+    sessionsApi.fetchAttendanceProposals.mockRejectedValue(new Error("offline"));
+    renderReview();
+    const who = await section("Who was there");
+    const banner = (await within(who).findByText("Could not read who was in the channel")).closest(".banner");
+    expect(banner).toHaveTextContent("That is not the same as nobody being there. Try again.");
+    // The list is still there, to mark by hand.
+    expect(within(who).getByRole("radiogroup", { name: "Marcus" })).toBeInTheDocument();
+  });
+
+  it("marks each player There or Not there, from nothing yet (SE-145)", async () => {
+    sessionsApi.fetchAttendance.mockResolvedValue(NO_ATTENDANCE);
+    renderReview();
+    const who = await section("Who was there");
+    expect(await within(who).findByText("No attendance yet.")).toBeInTheDocument();
+    const priya = within(who).getByRole("radiogroup", { name: "Priya Raghunathan" });
+    expect(within(priya).getByRole("radio", { name: "There" })).not.toBeChecked();
+    expect(within(priya).getByRole("radio", { name: "Not there" })).not.toBeChecked();
+    // The GM ran it, and is not asked.
+    expect(within(who).queryByRole("radiogroup", { name: "Dana Whitlock" })).not.toBeInTheDocument();
+
+    sessionsApi.fetchAttendance.mockResolvedValue(
+      NO_ATTENDANCE.map((r) => (r.user_id === "u-priya" ? { ...r, attended: true } : r)),
+    );
+    await userEvent.click(within(priya).getByRole("radio", { name: "There" }));
+    expect(sessionsApi.setAttendance).toHaveBeenCalledWith("s-13", "u-priya", true);
+    await waitFor(() =>
+      expect(
+        within(within(who).getByRole("radiogroup", { name: "Priya Raghunathan" })).getByRole("radio", {
+          name: "There",
+        }),
+      ).toBeChecked(),
+    );
+  });
+
+  it("says who played whom, and offers a choice only to a player with two characters (IS-236 to IS-238)", async () => {
+    renderReview();
+    const who = await section("Who was there");
+    const marcus = await within(who).findByRole("combobox", { name: "Marcus played" });
+    expect(within(marcus).getAllByRole("option").map((o) => o.textContent)).toEqual(["Wren Halloway", "Corvin Ash"]);
+    const priya = within(who)
+      .getAllByRole("listitem")
+      .find((li) => li.textContent.includes("Priya Raghunathan"));
+    expect(priya).toHaveTextContent("playing Ossian Vale");
+    expect(within(who).getAllByRole("combobox")).toHaveLength(1);
+
+    await userEvent.selectOptions(marcus, "c-corvin");
+    expect(sessionsApi.pinCharacter).toHaveBeenCalledWith("s-13", "u-marcus", "c-corvin");
+  });
+});
+
+/* ── Highlights ───────────────────────────────────────────────────────────── */
+
+describe("the highlights", () => {
+  it("say which are still drafts, each with Edit and Delete (SE-106, SE-107)", async () => {
+    renderReview();
+    const hl = await section("Highlights");
+    expect(await within(hl).findByText("Three of these are still drafts.")).toBeInTheDocument();
+    expect(within(hl).getAllByText("Draft — publishes when the summary is approved")).toHaveLength(3);
+    expect(within(hl).getAllByRole("button", { name: /^Edit “/ })).toHaveLength(3);
+    expect(within(hl).getAllByRole("button", { name: /^Delete “/ })).toHaveLength(3);
+  });
+
+  it("adds a quote, and will not add one with no line (SE-108)", async () => {
+    renderReview();
+    const hl = await section("Highlights");
+    await userEvent.click(await within(hl).findByRole("button", { name: "Add one" }));
+    const form = within(hl).getByRole("form", { name: "A highlight" });
+    expect(within(form).getByRole("radio", { name: "A quote" })).toBeChecked();
+
+    await userEvent.click(within(form).getByRole("button", { name: "Add it" }));
+    expect(within(form).getByText("Write the line itself.")).toBeInTheDocument();
+    expect(highlightsApi.createHighlight).not.toHaveBeenCalled();
+
+    await userEvent.type(within(form).getByRole("combobox", { name: "Who said it" }), "Nix Tallow");
+    await userEvent.type(within(form).getByRole("textbox", { name: /When/ }), "1:09");
+    await userEvent.type(within(form).getByRole("textbox", { name: "What was said" }), "A filing system.");
+    await userEvent.click(within(form).getByRole("button", { name: "Add it" }));
+    expect(highlightsApi.createHighlight).toHaveBeenCalledWith("s-13", {
+      kind: "quote",
+      speaker: "Nix Tallow",
+      text: "A filing system.",
+      timestamp_ref: "1:09",
+    });
+    await waitFor(() => expect(within(hl).queryByRole("form")).not.toBeInTheDocument());
+  });
+
+  it("edits one in place, with the same fields (SE-109)", async () => {
+    renderReview();
+    const hl = await section("Highlights");
+    await userEvent.click(await within(hl).findByRole("button", { name: /^Edit “The rope was my idea/ }));
+    const form = within(hl).getByRole("form", { name: "This highlight" });
+    const said = within(form).getByRole("textbox", { name: "What was said" });
+    await userEvent.clear(said);
+    await userEvent.type(said, "The rope was my idea.");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(highlightsApi.updateHighlight).toHaveBeenCalledWith("s-13", "h-2", {
+      kind: "quote",
+      speaker: "Ossian Vale",
+      text: "The rope was my idea.",
+      timestamp_ref: "00:38:40",
+    });
+  });
+
+  it("deletes one after saying what it takes away (SE-110)", async () => {
+    highlightsApi.fetchSessionHighlights.mockResolvedValue(HIGHLIGHTS);
+    renderReview();
+    const hl = await section("Highlights");
+    await userEvent.click(await within(hl).findByRole("button", { name: /^Delete “The rope was my idea/ }));
+    const ask = await dialog();
+    expect(within(ask).getByRole("heading", { name: "Delete this highlight?" })).toBeInTheDocument();
+    expect(ask).toHaveTextContent(
+      "“The rope was my idea. The falling was collaborative.” is taken off this session and off Highlights. The players stop seeing it.",
+    );
+    await userEvent.click(within(ask).getByRole("button", { name: "Delete it" }));
+    expect(highlightsApi.deleteHighlight).toHaveBeenCalledWith("s-13", "h-2");
+  });
+
+  it("says there are none yet, and offers one (SE-112)", async () => {
+    highlightsApi.fetchSessionHighlights.mockResolvedValue([]);
+    renderReview();
+    const hl = await section("Highlights");
+    expect(await within(hl).findByText("No highlights yet.")).toBeInTheDocument();
+    expect(within(hl).getByRole("button", { name: "Add one" })).toBeInTheDocument();
+  });
+});
+
 /* ── Leaving with an unsaved edit (D22) ───────────────────────────────────── */
 
 describe("leaving", () => {
@@ -647,14 +1032,27 @@ describe("leaving", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s-13"));
   });
 
-  it("guards what the old events section holds too, with the page's one guard", async () => {
+  it("guards a rewording still being typed, with the page's one guard", async () => {
     const router = renderReview();
-    await screen.findByText("The old page’s events, who, highlights");
-    act(() => legacy.props.onUnsaved("the corrections"));
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "Reword the event at 0:38:12" }));
+    await userEvent.type(within(events).getByRole("textbox"), " Twice.");
 
     await userEvent.click(screen.getByRole("link", { name: "Read" }));
 
-    expect(confirmSpy).toHaveBeenCalledWith("Leave without saving? Your changes to the corrections are not saved.");
+    expect(confirmSpy).toHaveBeenCalledWith("Leave without saving? Your changes to the correction are not saved.");
     expect(router.state.location.pathname).toBe("/sessions/s-13/review");
+  });
+
+  it("lets a saved correction go without asking: it is saved already (D31)", async () => {
+    const router = renderReview();
+    const events = await section("The events it was built from");
+    await userEvent.click(await within(events).findByRole("button", { name: "Strike the event at 0:38:12" }));
+    await waitFor(() => expect(sessionsApi.savePendingCorrections).toHaveBeenCalled());
+    await within(events).findByText("Struck");
+
+    await userEvent.click(screen.getByRole("link", { name: "Read" }));
+    expect(confirmSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/s-13"));
   });
 });

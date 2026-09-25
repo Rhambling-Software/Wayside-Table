@@ -1,6 +1,6 @@
 /**
- * After the session: the GM's Review tab, part one (SESS-4; the drawing's
- * `reviewDoc`; D27, D28, D31, D51, D95, D96; #730, lane 4).
+ * After the session: the GM's Review tab (SESS-4; the drawing's `reviewDoc`;
+ * D22, D27, D28, D31, D51, D95, D96, D104; #730, lane 4).
  *
  * `/sessions/:id/review`, the GM's alone (a player is sent to Read). Under the
  * head and the Read | Review tabs:
@@ -13,29 +13,31 @@
  *   heard and the full transcript.
  * - **The summary**: edit it, rewrite it, approve it or withdraw approval,
  *   and every version of it (D51).
- *
- * **The rest is the old page's, for now.** The events it was built from, who
- * was there and the highlights are the next page PR's; until it lands they
- * are the old `SessionDetail`'s own, drawn below in `only` mode — those three
- * sections and nothing else, under the headings (and ids) the Contents lists
- * — so a GM loses nothing on the way.
+ * - **The events it was built from**: each one struck, reworded, moved in or
+ *   out of the story or emphasised — saved as it is made (D31), for the next
+ *   rewrite to apply — and where in the transcript it came from (D104).
+ * - **Who was there**: from the recording or by hand, and who played whom.
+ * - **Highlights**: added, edited and deleted before approval publishes them.
  *
  * **One approval** (D95): one button and one request, `POST /approve`,
  * placed where the session's state calls for it (`approvalPlace`), with one
  * question that names every consequence in its real numbers. A failure is
  * said where the button was, with nothing moved.
  *
- * **Leaving** (D22): an unsaved edit to the summary or the transcript — or a
- * correction the old events section is still holding — asks first. One guard
- * for the whole page, because the router consults only one.
+ * **Leaving** (D22): an unsaved edit to the summary or the transcript, or a
+ * rewording of an event still being typed, asks first. One guard for the
+ * whole page, because the router consults only one. A correction itself needs
+ * none: it is saved when it is made.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Busy, Icon, Section, useAsync, useLeaveGuard } from "../../ui/index.js";
+import { useCallback, useRef, useState } from "react";
+import { Icon, Section, useAsync, useLeaveGuard } from "../../ui/index.js";
 import { clearApiCache } from "../../api/client.js";
 import {
   approveSessionContent,
   discardPendingCorrections,
+  fetchAttendance,
+  fetchLatestSummarisationRun,
   fetchPendingCorrections,
   fetchSessionEventLog,
   fetchSpeakerStats,
@@ -43,65 +45,41 @@ import {
   fetchSummaryVersions,
   recomposeFromSaved,
   recomposeSummary,
+  savePendingCorrections,
   unapproveSessionContent,
 } from "../../api/sessions.js";
 import { fetchSessionHighlights } from "../../api/highlights.js";
 import { fetchShelf } from "../../api/shelf.js";
-import { STILL_TO_DO, THE_RECORDING, THE_SUMMARY } from "../../vocabulary.js";
+import {
+  HIGHLIGHTS,
+  STILL_TO_DO,
+  THE_EVENTS,
+  THE_RECORDING,
+  THE_SUMMARY,
+  WHO_WAS_THERE,
+} from "../../vocabulary.js";
 import { useMinute } from "../../utils/when.js";
 import PendingBanner from "./PendingBanner.jsx";
+import ReviewEvents from "./ReviewEvents.jsx";
+import ReviewHighlights from "./ReviewHighlights.jsx";
 import ReviewRecording from "./ReviewRecording.jsx";
 import ReviewSummary from "./ReviewSummary.jsx";
+import ReviewWho from "./ReviewWho.jsx";
 import StillToDo from "./StillToDo.jsx";
-import { POLL_MS } from "./ReadView.jsx";
+import { POLL_MS, leadFor } from "./ReadView.jsx";
 import { approvalPlace, rewriteState } from "./review.js";
 import { ApproveQuestion, DiscardQuestion, RewriteQuestion, WithdrawQuestion } from "./reviewForms.jsx";
 import { usePoll } from "./usePoll.js";
+import { useRead } from "./useRead.js";
 import { stillWorking } from "./read.js";
-
-/* The old page, for the three sections the next page PR draws. Its own chunk. */
-const SessionDetail = lazy(() => import("../SessionDetail.jsx"));
 
 /** How often a running rewrite is asked where it is — the old page's pace. */
 export const RECOMPOSE_POLL_MS = 3000;
-/** The old page's sections still drawn under Review, until the next page PR. */
-export const LEGACY_SECTIONS = ["events", "who", "highlights"];
 
 const LORE_RUNNING = new Set(["pending", "extracting", "matching"]);
 const TABLE_ADMIN = "table_admin";
 
-/**
- * A read that keeps its last good answer: a re-read after an action replaces
- * it when it lands, and a re-read that fails leaves what was there (no error
- * takes away what the page already shows). `status` is `done` once there is
- * an answer, `failed` only when there never was one.
- */
-function useRead(fn, arg) {
-  const reader = useAsync(fn);
-  const { run } = reader;
-  const [kept, setKept] = useState({ arg: null, value: undefined });
-  const load = useCallback(async () => {
-    if (!arg) return undefined;
-    const value = await run(arg);
-    if (value !== undefined) setKept({ arg, value });
-    return value;
-  }, [arg, run]);
-  useEffect(() => {
-    if (!arg) return;
-    run(arg).then((value) => {
-      if (value !== undefined) setKept({ arg, value });
-    });
-  }, [arg, run]);
-  const value = kept.arg === arg ? kept.value : undefined;
-  return {
-    value,
-    status: value !== undefined ? "done" : reader.failed ? "failed" : "busy",
-    error: reader.error,
-    load,
-  };
-}
-
-export default function ReviewView({ session, members, me, head, lead, tabs, routed, data, onChanged }) {
+export default function ReviewView({ session, members, me, head, tabs, routed, onChanged }) {
   const id = session.id;
   const now = useMinute();
 
@@ -109,22 +87,19 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
   const versions = useRead(fetchSummaryVersions, id);
   const recompose = useRead(fetchSummaryRecomposeStatus, id);
   const log = useRead(fetchSessionEventLog, id);
+  // The run behind the summary, for the events that did not check out. A
+  // session summarised before runs were kept has none (a 404), which is "no
+  // record", never an error on the page.
+  const run = useRead(fetchLatestSummarisationRun, session.summary ? id : null);
   const shelf = useRead(fetchShelf, id);
   const highlights = useRead(fetchSessionHighlights, id);
+  const attendance = useRead(fetchAttendance, id);
   const speakers = useRead(fetchSpeakerStats, session.transcript ? id : null);
-
-  // The old sections below are told to read again when something here
-  // changed what they show (an approval publishes the highlights; a rewrite
-  // is a new set of events).
-  const [legacyKey, setLegacyKey] = useState(0);
-  const bumpLegacy = () => setLegacyKey((k) => k + 1);
 
   const { load: loadPending } = pending;
   const { load: loadVersions } = versions;
   const { load: loadLog } = log;
-  const { load: loadRecompose } = recompose;
-  const { load: loadHighlights } = highlights;
-  const { run: readAttendance } = data.attendance;
+  const { load: loadRun } = run;
 
   /** Read the session, and everything here that follows from it, again. */
   const refresh = useCallback(async () => {
@@ -132,16 +107,9 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
     loadPending();
     loadVersions();
     loadLog();
+    loadRun();
     return fresh;
-  }, [onChanged, loadPending, loadVersions, loadLog]);
-
-  /** Something changed in the old sections: read what here depends on it. */
-  const fromLegacy = useCallback(async () => {
-    await refresh();
-    loadRecompose();
-    loadHighlights();
-    readAttendance(id);
-  }, [refresh, loadRecompose, loadHighlights, readAttendance, id]);
+  }, [onChanged, loadPending, loadVersions, loadLog, loadRun]);
 
   // While the recording is worked on, or wiki updates are looked for, read the
   // session again now and then, so the checklist and the state line move.
@@ -158,11 +126,11 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
   /* ── Unsaved edits (D22) ───────────────────────────────────────────── */
   const [summaryDraft, setSummaryDraft] = useState(null);
   const [transcriptDraft, setTranscriptDraft] = useState(null);
-  const [legacyUnsaved, setLegacyUnsaved] = useState(null);
+  const [rewording, setRewording] = useState(null);
   const unsaved = [
     summaryDraft != null && summaryDraft !== (session.summary ?? "") && "the summary",
     transcriptDraft != null && transcriptDraft !== (session.transcript ?? "") && "the transcript",
-    legacyUnsaved,
+    rewording,
   ].filter(Boolean);
   useLeaveGuard(unsaved.length > 0, unsaved.length === 1 ? unsaved[0] : undefined);
 
@@ -191,8 +159,9 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
       const applied = applying.current;
       applying.current = 0;
       setDoneHere({ corrected: applied > 0, applied });
+      // The saved corrections are spent, and the events are the new run's.
       await refresh();
-      bumpLegacy();
+      highlights.load();
     },
     RECOMPOSE_POLL_MS,
   );
@@ -206,7 +175,6 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
     setDoneHere(null);
     setAsking(null);
     await recompose.load();
-    bumpLegacy();
     return true;
   });
 
@@ -229,6 +197,43 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
         : undefined,
   };
 
+  /* ── Correcting the events (D31) ───────────────────────────────────── */
+  // Saved one at a time, in the order they were made: each answer is the
+  // whole set, so two in flight at once could land out of order and the
+  // older would overwrite the newer.
+  const saving = useRef(Promise.resolve());
+  const [madeHere, setMadeHere] = useState(false);
+  const { set: setPending, load: reloadPending } = pending;
+  const { load: loadRecompose } = recompose;
+  const saveCorrections = useCallback(
+    (beatId, items) => {
+      const job = saving.current.then(() => savePendingCorrections(id, beatId, items));
+      saving.current = job.catch(() => {});
+      return job.then(
+        (next) => {
+          setPending(next);
+          setMadeHere(true);
+          return next;
+        },
+        (e) => {
+          // A rewrite started, or the set went stale, somewhere else: read it
+          // again, so the banner says which.
+          if (e?.status === 409) {
+            reloadPending();
+            loadRecompose();
+          }
+          throw e;
+        },
+      );
+    },
+    [id, setPending, reloadPending, loadRecompose],
+  );
+  const blocked = state === "running" ? "running" : set?.stale ? "stale" : null;
+
+  // An event's citation opens the transcript at its line (D104).
+  const [jump, setJump] = useState(null);
+  const cite = useCallback((t) => setJump((j) => ({ t, n: (j?.n ?? 0) + 1 })), []);
+
   /* ── One approval (D95) ────────────────────────────────────────────── */
   const drafts = (highlights.value ?? []).filter((h) => !h.approved).length;
   const approving = useAsync(async () => {
@@ -241,7 +246,6 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
     }
     await refresh();
     highlights.load();
-    bumpLegacy();
     return true;
   });
   const approve = {
@@ -265,15 +269,19 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
     setAsking(null);
     await refresh();
     highlights.load();
-    bumpLegacy();
     return true;
   });
 
   const discard = useAsync(async () => {
     await discardPendingCorrections(id);
     setAsking(null);
+    setMadeHere(false);
     await pending.load();
     return true;
+  });
+
+  const lead = leadFor(session, members, {
+    attendance: { status: attendance.status, result: attendance.value },
   });
 
   return (
@@ -285,9 +293,7 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
         pending={pending}
         me={me}
         now={now}
-        // Corrections are made in the events, which the next page PR draws;
-        // until then every set here was found on arrival.
-        fresh={false}
+        fresh={madeHere}
         applied={doneHere?.applied && state === "done" ? doneHere.applied : 0}
         onRewrite={rewrite.ask}
         onDiscard={() => {
@@ -308,6 +314,7 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
           approve={approve}
           transcriptDraft={transcriptDraft}
           setTranscriptDraft={setTranscriptDraft}
+          jump={jump}
           onChanged={refresh}
         />
       </Section>
@@ -321,15 +328,8 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
           approve={approve}
           rewrite={rewrite}
           versions={versions}
-          onChanged={async () => {
-            const fresh = await refresh();
-            bumpLegacy();
-            return fresh;
-          }}
-          onPutBack={async () => {
-            await refresh();
-            bumpLegacy();
-          }}
+          onChanged={refresh}
+          onPutBack={refresh}
           onWithdraw={() => {
             withdraw.reset();
             setAsking("withdraw");
@@ -337,14 +337,26 @@ export default function ReviewView({ session, members, me, head, lead, tabs, rou
         />
       </Section>
 
-      <Suspense fallback={<Busy>Loading the rest of the review…</Busy>}>
-        <SessionDetail
-          only={LEGACY_SECTIONS}
-          refreshKey={legacyKey}
-          onChanged={fromLegacy}
-          onUnsaved={setLegacyUnsaved}
+      <Section id="events" title={<><Icon name="events" /> {THE_EVENTS}</>}>
+        <ReviewEvents
+          log={log}
+          run={run}
+          pending={pending}
+          blocked={blocked}
+          canCite={Boolean((session.transcript ?? "").trim())}
+          onCite={cite}
+          onSave={saveCorrections}
+          onUnsaved={setRewording}
         />
-      </Suspense>
+      </Section>
+
+      <Section id="who" title={<><Icon name="attendance" /> {WHO_WAS_THERE}</>}>
+        <ReviewWho session={session} members={members} attendance={attendance} speakers={speakers} />
+      </Section>
+
+      <Section id="highlights" title={<><Icon name="highlights" /> {HIGHLIGHTS}</>}>
+        <ReviewHighlights session={session} members={members} read={highlights} />
+      </Section>
 
       {asking === "approve" && (
         <ApproveQuestion

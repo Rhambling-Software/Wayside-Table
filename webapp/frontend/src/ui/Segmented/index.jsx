@@ -33,8 +33,11 @@ export function Segmented({ options = [], value, onChange, label, className, ...
   };
   return (
     <div className={cx("seg", className)} role="radiogroup" aria-label={label} {...rest}>
-      {options.map((o) => {
+      {options.map((o, i) => {
         const on = o.value === value;
+        // With nothing chosen yet the first is the tab stop, so the group is
+        // still reachable — "not answered" is a state (Who was there, #730).
+        const stop = on || (i === 0 && !options.some((x) => x.value === value));
         return (
           <button
             key={o.value}
@@ -42,7 +45,7 @@ export function Segmented({ options = [], value, onChange, label, className, ...
             role="radio"
             className="seg__btn"
             aria-checked={on}
-            tabIndex={on ? 0 : -1}
+            tabIndex={stop ? 0 : -1}
             onClick={() => onChange?.(o.value)}
             onKeyDown={onKeyDown}
           >

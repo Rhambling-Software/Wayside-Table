@@ -12,7 +12,8 @@
  *   transcribed. An approval that did not go through says so here, with
  *   nothing moved (SE-050).
  * - Folded: **who the recording heard**, and **the full transcript**, which
- *   can be corrected until it is approved.
+ *   can be corrected until it is approved, and which an event's citation
+ *   opens at its line (`jump`, D104).
  */
 
 import { Banner, Button, Icon, useAsync } from "../../ui/index.js";
@@ -71,6 +72,7 @@ export default function ReviewRecording({
   approve,
   transcriptDraft,
   setTranscriptDraft,
+  jump,
   onChanged,
 }) {
   const now = useMinute();
@@ -137,6 +139,7 @@ export default function ReviewRecording({
         canEdit={!approved}
         draft={transcriptDraft}
         setDraft={setTranscriptDraft}
+        jump={jump}
         onSaved={onChanged}
       />
     </>

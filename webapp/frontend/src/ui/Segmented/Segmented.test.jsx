@@ -36,6 +36,13 @@ describe("Segmented", () => {
     expect(screen.getByRole("radio", { name: "I set the time" })).toHaveFocus();
   });
 
+  it("is still one tab stop with nothing chosen yet: the first", async () => {
+    setup(null);
+    expect(screen.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(0);
+    await userEvent.tab();
+    expect(screen.getByRole("radio", { name: "Let them vote" })).toHaveFocus();
+  });
+
   it("the arrow keys move the choice, and wrap", async () => {
     const onChange = setup("vote");
     await userEvent.tab();

@@ -17,21 +17,39 @@
 import { useEffect, useRef, useState } from "react";
 import { Banner, Button, FormActions, Textarea, useAsync } from "../../ui/index.js";
 import { updateSession } from "../../api/sessions.js";
-import { memberFor, transcriptLines } from "./review.js";
+import { lineAt, memberFor, transcriptLines } from "./review.js";
 
 export const FIRST_LINES = 50;
 
-export default function ReviewTranscript({ session, members, canEdit, draft, setDraft, onSaved }) {
+/**
+ * `jump` — `{ t, n }` from an event's citation (D104): opens the fold, shows
+ * every line when the one wanted is past the first fifty, and puts focus on
+ * it. `n` changes on every ask, so asking for the same line twice goes twice.
+ */
+export default function ReviewTranscript({ session, members, canEdit, draft, setDraft, jump, onSaved }) {
   const text = session.transcript ?? "";
   const lines = transcriptLines(text);
   const [all, setAll] = useState(false);
   const list = useRef(null);
+  const fold = useRef(null);
   const focusMore = useRef(false);
   useEffect(() => {
     if (!all || !focusMore.current) return;
     focusMore.current = false;
     list.current?.children?.[FIRST_LINES]?.focus();
   }, [all]);
+
+  // An event's citation: the line it names, shown (all of them, when it is
+  // past the first fifty), the fold open, and focus on it.
+  const cited = jump ? lineAt(lines, jump.t) : -1;
+  const jumpN = jump?.n;
+  useEffect(() => {
+    if (jumpN == null || cited < 0) return;
+    if (fold.current) fold.current.open = true;
+    const el = list.current?.children?.[cited];
+    el?.focus();
+    el?.scrollIntoView?.({ block: "center" });
+  }, [jumpN, cited]);
 
   // A save; on a 409 the draft stays, and "Save mine anyway" saves it over
   // what is there now, with the token read again.
@@ -49,11 +67,11 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
 
   if (!text.trim()) return null;
   const editing = draft != null;
-  const shown = all ? lines : lines.slice(0, FIRST_LINES);
+  const shown = all || cited >= FIRST_LINES ? lines : lines.slice(0, FIRST_LINES);
   const more = lines.length - shown.length;
 
   return (
-    <details className="log sess-rev__fold">
+    <details className="log sess-rev__fold" ref={fold}>
       <summary>
         <span className="log__chev" aria-hidden="true">
           ›
@@ -120,7 +138,11 @@ export default function ReviewTranscript({ session, members, canEdit, draft, set
               {shown.map((line, i) => {
                 const who = line.who ? memberFor(line.who, members) : null;
                 return (
-                  <li key={i} className="tx__line" tabIndex={i === FIRST_LINES ? -1 : undefined}>
+                  <li
+                    key={i}
+                    className={`tx__line${cited === i ? " tx__line--cited" : ""}`}
+                    tabIndex={i === FIRST_LINES || cited === i ? -1 : undefined}
+                  >
                     <span className="tx__t">{line.t}</span>
                     <span className="tx__who">
                       {line.who}

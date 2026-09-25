@@ -15,6 +15,10 @@
  *   call, with Start it again), failed (with the model's error, and that the
  *   summary did not change), and — once it finishes while you watch — done.
  * - **Versions** (D51): every one, and any can be put back.
+ *
+ * While a rewrite runs, the three buttons it holds — Edit, Rewrite, Approve —
+ * say so once, on one line above them, and each keeps its reason as its
+ * accessible description.
  */
 
 import { Banner, Busy, Button, FormActions, Textarea, useAsync } from "../../ui/index.js";
@@ -221,8 +225,16 @@ export default function ReviewSummary({
         </ApprovalFailed>
       )}
 
+      {!editing && !working && running && (
+        // One line for the three buttons a rewrite holds, rather than the same
+        // reason three times beside them; each still carries it for a screen
+        // reader (`why`, which the row below hides from sight only).
+        <p className="form__hint sess-rev__why">
+          A rewrite is running — editing, rewriting and approving wait until it has finished.
+        </p>
+      )}
       {!editing && !working && (
-        <div className="row-wrap sess-rev__acts">
+        <div className={`row-wrap sess-rev__acts${running ? " sess-rev__acts--held" : ""}`}>
           <Button why={busyWhy} onClick={() => setDraft(session.summary ?? "")}>
             {text ? "Edit it yourself" : "Write it yourself"}
           </Button>

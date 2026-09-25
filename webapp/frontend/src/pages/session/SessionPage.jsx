@@ -72,7 +72,7 @@ import PencilledView, { PENCILLED_SECTIONS, pencilledAt } from "./PencilledView.
 import ConfirmedView from "./ConfirmedView.jsx";
 import LiveView from "./LiveView.jsx";
 import CancelledView, { cancelledSections } from "./CancelledView.jsx";
-import ReadView, { leadFor, useReadData } from "./ReadView.jsx";
+import ReadView, { useReadData } from "./ReadView.jsx";
 import ReviewView from "./ReviewView.jsx";
 import { readSections, toDoCount } from "./read.js";
 import { reviewSections } from "./review.js";
@@ -307,11 +307,11 @@ export default function SessionPage({ tab = "read" }) {
   const hasTableNote =
     cancelledNotes.status === "done" &&
     Boolean((cancelledNotes.result?.table?.content || "").trim());
-  // A played session's other reads: who was there on both tabs (the lead
-  // counts them), and on Read what was shown, the highlights and the loot —
-  // whose answers decide which of Read's headings there are.
-  const readData = useReadData(view === "read" ? session.id : null, {
-    full: view === "read" && tab !== "review",
+  // A played session's other reads on Read: who was there (the lead counts
+  // them), what was shown, the highlights and the loot — whose answers decide
+  // which of Read's headings there are. Review makes its own.
+  const readData = useReadData(view === "read" && !reviewing ? session.id : null, {
+    full: view === "read" && !reviewing,
   });
 
   const sections =
@@ -515,20 +515,12 @@ export default function SessionPage({ tab = "read" }) {
   const tabsFor = (active) =>
     isGm ? <SessionTabs tabs={afterTabs(session, active)} active={active} routed={routed} /> : null;
 
-  // The GM's Review tab (SESS-4): still to do, the recording and the summary,
-  // then — until the next page PR draws them — the old page's events, who was
-  // there and highlights. Keyed by the session, so an edit half-typed on one
-  // session is never carried onto another.
+  // The GM's Review tab (SESS-4). Keyed by the session, so an edit half-typed
+  // on one session is never carried onto another.
   if (reviewing) {
     return (
       <Doc className="qb qb-sess sess-review">
-        <ReviewView
-          key={session.id}
-          {...shared}
-          data={readData}
-          lead={leadFor(session, members, readData)}
-          tabs={tabsFor("review")}
-        />
+        <ReviewView key={session.id} {...shared} tabs={tabsFor("review")} />
       </Doc>
     );
   }

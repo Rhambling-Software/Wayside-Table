@@ -68,7 +68,10 @@ vi.mock("../../api/sessions.js", () => ({
   fetchPendingCorrections: vi.fn(),
   fetchSummaryVersions: vi.fn(),
   fetchSummaryRecomposeStatus: vi.fn(),
-  fetchSpeakerStats: vi.fn(),
+  fetchSpeakerStats: vi.fn(async () => []),
+  fetchLatestSummarisationRun: vi.fn(async () => null),
+  fetchAttendanceProposals: vi.fn(async () => ({ proposals: [], unmatched_speakers: [] })),
+  fetchCharacterPins: vi.fn(async () => []),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../api/availability.js", () => ({ fetchCampaignAvailability: vi.fn() }));
@@ -226,15 +229,17 @@ describe("the dispatcher", () => {
 /* ── A played session's Review tab (D27) ──────────────────────────────────── */
 
 describe("the Review tab", () => {
-  it("gives the GM the head, the tabs and Review's own sections, with the old page's rest below", async () => {
+  it("gives the GM the head, the tabs and every section of Review", async () => {
     asGm();
     sessionsApi.fetchSession.mockResolvedValue(playedSession({ my_role: "gm" }));
     renderPage("/sessions/s-13/review");
     expect(await screen.findByRole("heading", { level: 2, name: "Still to do" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "The recording" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "The summary" })).toBeInTheDocument();
-    // The events, who was there and the highlights are still the old page's.
-    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "The events it was built from" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Who was there" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Highlights" })).toBeInTheDocument();
+    expect(screen.queryByText("The old session page")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "The Drowned Halls" })).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).getByRole("link", { name: "Review" })).toHaveAttribute("aria-current", "page");
