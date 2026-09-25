@@ -145,20 +145,6 @@ export const saveSessionNote = (
     body: JSON.stringify({ content, expected_updated_at: expectedUpdatedAt, source }),
   });
 
-// The old session page's shapes ("private"/"public"), mapped onto the same
-// notes by the server until lane 4's pages replace it.
-export const fetchMyNotes = (sessionId) =>
-  request(`/api/sessions/${sessionId}/my-notes`);
-
-// expectedUpdatedAt is optional (#403) — the version the caller last loaded.
-// A mismatch on the backend is a 409, not a silent overwrite; omitted, the
-// write proceeds unconditionally (JSON.stringify drops an undefined value).
-export const upsertMyNote = (sessionId, content, visibility = "private", expectedUpdatedAt) =>
-  request(`/api/sessions/${sessionId}/my-note`, {
-    method: "PUT",
-    body: JSON.stringify({ content, visibility, expected_updated_at: expectedUpdatedAt }),
-  });
-
 // ── Attendance ──────────────────────────────────────────────────────────────────
 
 export const fetchAttendance = (sessionId) =>

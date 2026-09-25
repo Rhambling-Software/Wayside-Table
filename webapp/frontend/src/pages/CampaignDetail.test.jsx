@@ -45,12 +45,10 @@ vi.mock("../api/users.js", () => ({
 vi.mock("../api/sessions.js", () => ({
   completeSession: vi.fn(),
   createSession: vi.fn(),
-  fetchMyNotes: vi.fn(),
   fetchSessions: vi.fn(),
   fetchSessionsPage: vi.fn(),
   uncancelSession: vi.fn(),
   uncompleteSession: vi.fn(),
-  upsertMyNote: vi.fn(),
 }));
 
 vi.mock("../api/loot.js", () => ({

@@ -67,7 +67,6 @@ vi.mock("../../api/loot.js", () => ({
 vi.mock("../../components/RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
-vi.mock("../SessionDetail.jsx", () => ({ default: () => <div>The old session page</div> }));
 
 const SERIES = {
   id: "series-1",

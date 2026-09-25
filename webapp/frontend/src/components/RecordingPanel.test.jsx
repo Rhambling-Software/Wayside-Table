@@ -6,9 +6,10 @@
  * behaviour it covers: the SSE stream and its fallback read, the three-state
  * connection machine (#377), per-speaker capture and "Present, not captured
  * yet". Two of that file's cases did not move: the "Processing…" clock (#381),
- * which is the audio pipeline's and is covered where that lives, in
- * `pages/SessionDetail.test.jsx`; and the attendance roster, which the session
- * page already owns and which now has one label rather than two.
+ * which is the audio pipeline's and is covered where that lives, the session
+ * page's recording state (`pages/session/TranscriptState.test.jsx`); and the
+ * attendance roster, which the session page already owns and which now has
+ * one label rather than two.
  */
 
 import { act, render, screen } from "@testing-library/react";

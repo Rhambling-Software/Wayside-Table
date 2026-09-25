@@ -12,6 +12,37 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[frontend] The GM's Review is complete; the old session page is gone** (lane 4,
+  #730, SESS-4). `/sessions/{id}/review` now draws its last three sections itself.
+  **The events it was built from** says how many were checked against the transcript
+  and how many did not check out, and lists each — time, who, what — with Strike,
+  Reword (up to 500 characters) and ⋯ More (change what kind it is, make it a table
+  note, emphasise or take an emphasis off). Every correction is saved the moment it is
+  made and shared by the campaign's GMs (D31): a changed event says what will happen
+  in words ("Struck", "Reworded", "Now a table note", "→ story: reveal", "→
+  emphasised") with Undo, the banner at the top counts them, and nothing changes in
+  the summary until it is rewritten. What an earlier rewrite changed stays visible —
+  the original wording behind "Corrected by you", "was: a story event", the star on
+  an emphasised event — and an event that did not check out is listed where it falls,
+  with the reason. Each cites where it came from as a transcript time ("at 1:09:12",
+  D104), which opens the transcript at that line. Rules calls, dice and snacks are
+  folded as table notes, each with Make it story. **Who was there** shows what the
+  recording worked out — who spoke, who was in the channel but silent, who was not
+  heard, and any voice it matched to nobody — with Use these and Leave it, then There
+  / Not there for each player and, for a player with more than one character, which
+  one they played that night. **Highlights** can be added (a quote or a moment),
+  edited and deleted before approval publishes them. While a rewrite runs, the
+  buttons it holds say why once. What was erased from a session at a former member's
+  request (#118) is said again, on Read and Review, as it was on the old page. The
+  old session page (`SessionDetail`) and the components only it used are deleted,
+  after an audit of everything it still offered; a proposed session nobody put to a
+  vote (only an import makes one) is drawn as pencilled in.
+- **[webapp] Who played whom, read back** (lane 4, #730, IS-236 to IS-238). `GET
+  /api/sessions/{id}/character-overrides` (GM only) lists, per member with a
+  character, the character the session is attributed to — its pin, or their active
+  character — whether that is a pin, and every character they could be pinned to.
+  The bell's "A recording could not be transcribed" now goes to
+  `/sessions/{id}/review`, where Try again is.
 - **[frontend] The GM's Review: still to do, the recording and the summary, with
   versions and saved corrections** (lane 4, #730, SESS-4). `/sessions/{id}/review`
   now draws its own top half under the head and the Read | Review tabs. **Still to

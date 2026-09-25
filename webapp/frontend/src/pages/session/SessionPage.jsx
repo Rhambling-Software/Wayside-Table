@@ -2,17 +2,14 @@
  * The session page (#730, lane 4): `/sessions/:id`, one route, drawn by
  * status.
  *
- * **The rollout rule.** A session still finding its time (SESS-1) — a
- * **vote**, and one **pencilled in** (D50) — and, since the second page PR, a
- * **confirmed** session, one **being played** (SESS-2) and a **cancelled** one
- * (SESS-5) are drawn here; since the third, a **played** one's **Read** tab
- * (SESS-3). Its **Review** tab, `/sessions/:id/review` (D27), is the GM's
- * (SESS-4): still to do, the recording and the summary are drawn here, with
- * the old `SessionDetail`'s events, attendance and highlights below them until
- * the next page PR draws those too; a player who opens it is sent to Read.
- * Anything this page does not know still renders the old page exactly as it
- * did. So main stays deployable at every step, and nothing a person relies on
- * waits for the whole lane.
+ * **Every state is drawn here.** A session still finding its time (SESS-1) —
+ * a **vote**, or one **pencilled in** (D50); a **confirmed** session and one
+ * **being played** (SESS-2); a **cancelled** one (SESS-5); and a **played**
+ * one's **Read** tab (SESS-3) and, for the GM, its **Review** tab at
+ * `/sessions/:id/review` (D27, SESS-4) — a player who opens that is sent to
+ * Read. The old `SessionDetail` that drew them before lane 4 is gone (7b,
+ * after an audit of everything it offered); a status this page does not know
+ * says it could not be drawn.
  *
  * What the page owns, whichever state it draws:
  *
@@ -29,7 +26,7 @@
  *   to another state, and another state may be another page.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, useAsync } from "../../ui/index.js";
 import { useAuth } from "../../hooks/useAuth.jsx";
@@ -82,21 +79,19 @@ import { useRouted } from "./useRouted.js";
 import "../../components/session/session.css";
 import "./SessionPage.css";
 
-/* The old page, for every state not yet rebuilt. Its own chunk: a reader of a
-   rebuilt state never downloads it. */
-const SessionDetail = lazy(() => import("../SessionDetail.jsx"));
-
 /**
  * Which drawing a session gets: `vote`, `pencilled`, `confirmed`, `live`,
- * `cancelled`, `read` (played), or the old page — for anything this page does
- * not know.
+ * `cancelled` or `read` (played) — or null for a status this page does not
+ * know, which it says it could not draw rather than guess at.
+ *
+ * A proposed session not put to a vote is pencilled in, whatever its mode: a
+ * "direct" one is confirmed when it is made, so a proposed one comes only from
+ * an import, and like a pencilled one it has one time waiting to be confirmed.
  */
 export function viewOf(session) {
   switch (session?.status) {
     case "proposed":
-      if (session.scheduling_mode === "vote") return "vote";
-      if (session.scheduling_mode === "tentative") return "pencilled";
-      return "legacy";
+      return session.scheduling_mode === "vote" ? "vote" : "pencilled";
     case "confirmed":
       return "confirmed";
     case "in_progress":
@@ -106,7 +101,7 @@ export function viewOf(session) {
     case "completed":
       return "read";
     default:
-      return "legacy";
+      return null;
   }
 }
 
@@ -247,9 +242,7 @@ function CouldNotLoad({ onRetry }) {
  */
 async function readSession(id) {
   const session = await fetchSession(id);
-  // Only the rebuilt states read the member list; the old page asks for its
-  // own.
-  const members = viewOf(session) === "legacy" ? [] : await fetchMembers(session.campaign_id);
+  const members = await fetchMembers(session.campaign_id);
   return { id, session, members: members ?? [] };
 }
 
@@ -391,13 +384,8 @@ export default function SessionPage({ tab = "read" }) {
   // session — gets the session itself.
   if (tab === "review" && !reviewing) return <Navigate to={`/sessions/${id}`} replace />;
 
-  if (view === "legacy") {
-    return (
-      <Suspense fallback={<Loading />}>
-        <SessionDetail />
-      </Suspense>
-    );
-  }
+  // A status this page has no drawing for.
+  if (!view) return <CouldNotLoad onRetry={load} />;
 
   const label = sessionLabel(session);
   // The one time a GM's Move it moves, and the day a cancel is asked by.

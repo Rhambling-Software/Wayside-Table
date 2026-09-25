@@ -18,7 +18,7 @@
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import SeriesManager, { SeriesUnderTitle, useCampaignSeries } from "./SeriesManager.jsx";
+import SeriesManager, { TakeOut, useCampaignSeries } from "./SeriesManager.jsx";
 import * as seriesApi from "../api/series.js";
 
 vi.mock("../api/series.js", () => ({
@@ -406,50 +406,19 @@ describe("the series card · stopping it", () => {
   });
 });
 
-/* ── Under a session's title (`IS-368`, `SE-024`) ─────────────────────────── */
+/* ── Taking one out (`SE-024`) — the session page's Manage ───────────────── */
 
-describe("the line under a session's title", () => {
+describe("taking a session out of its series", () => {
   const SESSION = { id: "s-15", title: "Ninety Miles of Fog", campaign_id: "campaign-1", series_id: "series-1" };
 
-  const underTitle = (props = {}) => {
-    seriesApi.fetchCampaignSeries.mockResolvedValue([SERIES]);
-    return render(<SeriesUnderTitle session={SESSION} isGm onChanged={vi.fn()} {...props} />);
-  };
+  const takeOut = (props = {}) =>
+    render(<TakeOut session={SESSION} onClose={vi.fn()} onDone={vi.fn()} {...props} />);
 
-  it("draws nothing for a session no series made", () => {
-    const { container } = render(<SeriesUnderTitle session={{ ...SESSION, series_id: null }} isGm />);
-
-    expect(container).toBeEmptyDOMElement();
-    expect(seriesApi.fetchCampaignSeries).not.toHaveBeenCalled();
-  });
-
-  it("says which rule put it there, and where the rule is managed", async () => {
-    underTitle();
-
-    expect(await screen.findByText(/Every other Monday/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manage the series" })).toHaveAttribute(
-      "href",
-      "/campaigns/campaign-1/sessions?series=series-1",
-    );
-  });
-
-  it("gives a player the rule and none of the controls", async () => {
-    underTitle({ isGm: false });
-
-    expect(await screen.findByText(/Every other Monday/)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Manage the series" })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Take it out of the series" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("asks before taking one out, and says what stays (SE-024)", async () => {
+  it("asks, and says what stays (SE-024)", async () => {
     const user = userEvent.setup();
-    const onChanged = vi.fn();
-    underTitle({ onChanged });
+    const onDone = vi.fn();
     seriesApi.detachSeriesFromSession.mockResolvedValue({ detail: "ok" });
-
-    await user.click(await screen.findByRole("button", { name: "Take it out of the series" }));
+    takeOut({ onDone });
 
     const dialog = await screen.findByRole("dialog", {
       name: "Take Ninety Miles of Fog out of the series?",
@@ -459,43 +428,38 @@ describe("the line under a session's title", () => {
     );
 
     await user.click(within(dialog).getByRole("button", { name: "Take it out" }));
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(seriesApi.detachSeriesFromSession).toHaveBeenCalledWith("s-15");
+  });
+
+  it("names the session as the page asks it to (D86)", async () => {
+    takeOut({ name: "Session 15" });
+    expect(await screen.findByRole("dialog", { name: "Take Session 15 out of the series?" })).toBeInTheDocument();
   });
 
   it("leaves it in the series when the question is declined", async () => {
     const user = userEvent.setup();
-    underTitle();
+    const onClose = vi.fn();
+    takeOut({ onClose });
 
-    await user.click(await screen.findByRole("button", { name: "Take it out of the series" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
+    expect(onClose).toHaveBeenCalled();
     expect(seriesApi.detachSeriesFromSession).not.toHaveBeenCalled();
   });
 
   it("says it is still in the series when it was not taken out", async () => {
     const user = userEvent.setup();
-    underTitle();
     seriesApi.detachSeriesFromSession.mockRejectedValue(new Error("network down"));
+    takeOut();
 
-    await user.click(await screen.findByRole("button", { name: "Take it out of the series" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Take it out" }));
 
     expect(
-      await screen.findByText(
-        /It was not taken out — network down\. It is still in the series\./,
-      ),
+      await screen.findByText(/It was not taken out — network down\. It is still in the series\./),
     ).toBeInTheDocument();
-  });
-
-  it("draws nothing when the rule the session names is not there", async () => {
-    seriesApi.fetchCampaignSeries.mockResolvedValue([]);
-    const { container } = render(<SeriesUnderTitle session={SESSION} isGm />);
-
-    await waitFor(() => expect(seriesApi.fetchCampaignSeries).toHaveBeenCalled());
-    expect(container).toBeEmptyDOMElement();
   });
 });
 

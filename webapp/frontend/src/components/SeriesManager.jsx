@@ -9,7 +9,9 @@
  *
  *   useCampaignSeries   the rules, and which session each one made
  *   SeriesManager       the card at the top of the Sessions list (the GM's)
- *   SeriesUnderTitle    the one line under a session's title, and Take it out
+ *   TakeOut             taking one session out of its series — the session
+ *                       page's Manage, which also draws the series line
+ *                       ("Made by the series · …") itself since lane 4
  *
  * **The card is the GM's alone** (`CA-152`). A player sees the sessions and
  * never the machine that makes them — and with no series at all the row hint
@@ -51,7 +53,6 @@ import {
   names,
   occurrenceName,
   reachable,
-  ruleLine,
   ruleZoneLabel,
   seriesSummary,
 } from "./seriesText.js";
@@ -442,73 +443,5 @@ export default function SeriesManager({ state, timezone, openId }) {
         />
       ))}
     </>
-  );
-}
-
-/* ── Under a session's title (`IS-368`, `SE-024`) ─────────────────────────── */
-
-/**
- * "Every other Monday · Manage the series · Take it out of the series".
- *
- * One line, on the page of a session the series made. Managing it goes to the
- * Sessions list with that card already open, because that is where a series is
- * managed and a second copy of the form would be a second place to get the
- * scope question wrong.
- *
- * Renders nothing at all for a session no series made, and nothing but the
- * rule for anyone who is not its GM.
- */
-export function SeriesUnderTitle({ session, isGm, onChanged, routed }) {
-  const [taking, setTaking] = useState(false);
-  const read = useAsync(async (campaignId) => {
-    const all = await fetchCampaignSeries(campaignId);
-    return (Array.isArray(all) ? all : []).find((s) => s.id === session.series_id) ?? null;
-  });
-
-  const { run } = read;
-  useEffect(() => {
-    if (session?.series_id && session?.campaign_id) run(session.campaign_id);
-  }, [session?.series_id, session?.campaign_id, run]);
-
-  if (!session?.series_id) return null;
-  const series = read.result;
-  if (!series) return null;
-
-  const manage = `/campaigns/${session.campaign_id}/sessions?series=${series.id}`;
-
-  return (
-    <p className="qb-series__under-title">
-      {/* Each phrase keeps its own separator and does not break inside itself.
-          The column a session's page gives this line is narrow, and without
-          that the dots strand at line ends and "Manage the series" comes apart
-          across two of them. */}
-      <span className="nb">{ruleLine(series)}</span>
-      {isGm && (
-        <>
-          <span className="nb">
-            {" · "}
-            <a className="linkish" {...(routed ? routed(manage) : { href: manage })}>
-              Manage the series
-            </a>
-          </span>
-          <span className="nb">
-            {" · "}
-            <button type="button" className="linkish" onClick={() => setTaking(true)}>
-              Take it out of the series
-            </button>
-          </span>
-        </>
-      )}
-      {taking && (
-        <TakeOut
-          session={session}
-          onClose={() => setTaking(false)}
-          onDone={async () => {
-            setTaking(false);
-            await onChanged?.();
-          }}
-        />
-      )}
-    </p>
   );
 }

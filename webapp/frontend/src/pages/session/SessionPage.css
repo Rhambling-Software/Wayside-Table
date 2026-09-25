@@ -895,6 +895,15 @@ p.sess-tally {
   margin: 0;
 }
 
+/* What was erased from the session (#118), under the recording's state. */
+.sess-erased {
+  margin-top: var(--sp-3);
+}
+.sess-erased__list {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+
 /* A rewrite holds three buttons: said once above them; each keeps its own
    reason for a screen reader, out of sight. */
 p.sess-rev__why {

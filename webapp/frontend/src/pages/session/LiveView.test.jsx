@@ -30,7 +30,6 @@ vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../components/RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
-vi.mock("../SessionDetail.jsx", () => ({ default: () => <div>The old session page</div> }));
 
 function renderPage() {
   return render(
