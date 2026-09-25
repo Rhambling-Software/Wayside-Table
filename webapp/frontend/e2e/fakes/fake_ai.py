@@ -53,7 +53,7 @@ whatever the caller asked for without this file having to know which of the
 product's dozen structured calls it is serving. Without a schema the reply is a
 canned paragraph of prose.
 
-Three calls are **scripted** instead, because J5 reads what they produce and a
+Four calls are **scripted** instead, because J5 reads what they produce and a
 minimal instance is one empty beat and a sentence of placeholder:
 
 * **Beat extraction**, recognised by its schema (an array ``beats`` whose items
@@ -72,9 +72,15 @@ minimal instance is one empty beat and a sentence of placeholder:
   the event's own words for one it does not (a GM's rewording), and nothing for
   one that is not there (a GM's strike). So a J5 "Rewrite" after a correction
   produces a different version, as a real model would.
+* **The wiki run** (#610), which J5's approval starts: its three calls ask for
+  JSON by prompt rather than by schema, so without a script they got prose and
+  the run retried until it gave up. Recognised by how each opens its user turn,
+  they find ``recording.wiki_suggestion`` in the chunk that mentions it and
+  propose it as a new entry — enough for the checklist to say a suggestion is
+  ready and for J5 to follow it to the suggestions page.
 
 Every request is recorded and readable at ``GET /__e2e/requests``, like the fake
-bot's, with ``scripted`` naming which of the three it was.
+bot's, with ``scripted`` naming which of them it was.
 """
 
 from __future__ import annotations
@@ -453,6 +459,69 @@ def _scripted_recap(prompt: str) -> str | None:
     return "\n\n".join([*paragraphs, RECORDING.get("whats_next", "")]).strip()
 
 
+#: How each of the wiki run's three calls opens its user turn
+#: (``audio_service.extract_lore_from_chunk``, ``deduplicate_extracts``,
+#: ``match_extracts_to_lore``). They ask for JSON by prompt, with no schema, so
+#: they are recognised by what they are handed.
+_LORE_CHUNK = "Session chunk:\n"
+_LORE_DEDUP = "Candidate extracts:\n"
+_LORE_MATCH = "Candidates:\n"
+_LORE_EXISTING = "\n\nExisting wiki entries:\n"
+
+
+def _json_list(text: str) -> list:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return []
+    return value if isinstance(value, list) else []
+
+
+def _scripted_lore(prompt: str) -> dict | None:
+    """The wiki run's answers (#610), from ``recording.wiki_suggestion``.
+
+    * **Extract**: the one entry, from the chunk that mentions its ``cite``;
+      nothing from a chunk that does not.
+    * **Merge duplicates**: the candidates it was handed, one per title.
+    * **Match**: each candidate as a new entry — none of the wiki's existing
+      pages is about it.
+
+    None when the prompt is none of the three, or there is no script.
+    """
+    wiki = RECORDING.get("wiki_suggestion")
+    if not wiki:
+        return None
+    if prompt.startswith(_LORE_CHUNK):
+        found = wiki["cite"] in prompt
+        entry = {
+            "title": wiki["title"],
+            "entry_type": wiki["entry_type"],
+            "description": wiki["description"],
+        }
+        return {"extracts": [entry] if found else []}
+    if prompt.startswith(_LORE_DEDUP):
+        unique: dict[str, dict] = {}
+        for item in _json_list(prompt[len(_LORE_DEDUP) :]):
+            if isinstance(item, dict) and item.get("title"):
+                unique.setdefault(str(item["title"]).lower(), item)
+        return {"extracts": list(unique.values())}
+    if prompt.startswith(_LORE_MATCH) and _LORE_EXISTING in prompt:
+        candidates = prompt[len(_LORE_MATCH) :].split(_LORE_EXISTING, 1)[0]
+        return {
+            "proposals": [
+                {
+                    "entry_type": item.get("entry_type") or wiki["entry_type"],
+                    "title": item["title"],
+                    "body": item.get("description") or wiki["description"],
+                    "proposed_for_entry_id": None,
+                }
+                for item in _json_list(candidates)
+                if isinstance(item, dict) and item.get("title")
+            ]
+        }
+    return None
+
+
 def _is_beats_schema(schema: dict) -> bool:
     items = ((schema.get("properties") or {}).get("beats") or {}).get("items") or {}
     return "evidence" in (items.get("properties") or {})
@@ -474,6 +543,9 @@ def _answer(schema: dict | None, prompt: str) -> tuple[str, str]:
             return json.dumps(scripted), "highlights"
     if schema:
         return json.dumps(_instance(schema)), ""
+    lore = _scripted_lore(prompt)
+    if lore is not None:
+        return json.dumps(lore), "lore"
     recap = _scripted_recap(prompt)
     if recap is not None:
         return recap, "recap"

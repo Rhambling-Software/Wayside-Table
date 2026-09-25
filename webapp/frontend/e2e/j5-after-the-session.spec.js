@@ -110,7 +110,7 @@ test.describe("J5 after the session", () => {
     // Asked of the answer behind the bell rather than by paging the panel —
     // the other journeys have filled it by now, and which page of twenty a
     // row lands on is their business, not this one's.
-    const bell = await api(page, "GET", "/api/me/notifications?limit=100");
+    const bell = await api(page, "GET", "/api/me/notifications?limit=50");
     const told = (bell.items ?? []).find((n) => new RegExp(`^${label}.s recap is ready$`).test(n.what));
     expect(told, `Priya was told ${label}'s recap is ready`).toBeTruthy();
     expect(told.href).toBe(`/sessions/${session.id}`);
@@ -365,18 +365,14 @@ test.describe("J5 after the session", () => {
       .toBe(1);
 
     // ── Suggested wiki updates: started by the approval (#610) ───────────
-    // Read again every fifteen seconds while it runs; the fake answers the
-    // model's calls at once, so it settles within a poll or two.
+    // Queued or running now. It takes a minute at least — the run waits a
+    // fixed sixty seconds for its match tasks before it consolidates — so it
+    // is followed at the end of the journey rather than waited for here.
     const lore = rows.filter({ hasText: "Suggested wiki updates" });
     await expect(lore).not.toContainText("Not looked for yet");
-    await expect(lore.getByRole("link", { name: /^Review them/ })).toBeVisible({ timeout: 60_000 });
-    await expect(lore).toContainText(/\d+ suggested wiki updates? ready/);
+    await expect(lore).toContainText(/Queued|Running…|Done/);
     await reviewSettled(page);
     await scan(page);
-
-    // …and to the door of lane 8's page, where the journey stops.
-    await activate(project, lore.getByRole("link", { name: /^Review them/ }));
-    await page.waitForURL(new RegExp(`/campaigns/${campaignId}/wiki/proposals$`));
 
     // Needs you lets go of it.
     await page.goto("/dashboard");
@@ -460,6 +456,41 @@ test.describe("J5 after the session", () => {
     await expect(page.getByRole("navigation", { name: "This session" })).toHaveCount(0);
     await settled(page);
     await scan(page);
+  });
+
+  /* ── The wiki run, to the door ─────────────────────────────────────────── */
+
+  test("Dana follows the wiki run's row to the suggestions page, where the journey stops", async () => {
+    const project = test.info().project.name;
+    const page = dana.page;
+
+    const reads = reviewReads(page, session.id);
+    await page.goto(`/sessions/${session.id}/review`);
+    await reads;
+
+    // The page reads the session again every fifteen seconds while the run
+    // is going, so the row moves on its own — no reload.
+    const lore = sectionOf(page, "Still to do")
+      .getByRole("listitem")
+      .filter({ hasText: "Suggested wiki updates" });
+    const review = lore.getByRole("link", { name: /^Review them/ });
+    await expect(review).toBeVisible({ timeout: 120_000 });
+    await expect(lore).toContainText("1 suggested wiki update ready");
+    await expect(lore).toContainText("Done");
+    await reviewSettled(page);
+    await scan(page);
+
+    // **The journey stops at the door.** The suggestions page is still the
+    // pre-redesign `WikiProposals.jsx` markup, which lane 8 (#734) replaces, and it
+    // fails the WCAG 2.2 AA scan today (`color-contrast`: the sky-blue link,
+    // the amber heading and the emerald buttons, 1.7:1 to 3.3:1). None of that
+    // is lane 4's to re-colour on a page lane 8 redraws, so J5 proves the row
+    // leads there, and to this session's suggestion, and does not scan it —
+    // as J6 once stopped at the old session page's door. Lane 8's journey
+    // takes it from here, with the scan.
+    await activate(project, review);
+    await page.waitForURL(new RegExp(`/campaigns/${campaignId}/wiki/proposals$`));
+    await expect(page.getByText(recording.wiki_suggestion.title).first()).toBeVisible();
   });
 });
 
