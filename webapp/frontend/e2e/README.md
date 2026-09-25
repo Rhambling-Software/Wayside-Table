@@ -278,7 +278,11 @@ name), the beats (recognised by their schema; each cites the stamp of the line
 holding its phrase in the prompt it was sent, and one cites a second no line
 starts on, so it fails verification), the highlights, and the recap — written
 from the list of events the compose prompt carries, so a GM's strike or
-rewording changes the next version.
+rewording changes the next version. And the **wiki run** an approval starts
+(#610): its three calls ask for JSON by prompt rather than by schema, so they
+are recognised by how their prompts open, and propose `recording.wiki_suggestion`
+from the chunk that mentions it. Unscripted, they got prose, and the run retried
+for minutes before failing.
 
 `GET /__e2e/requests` records what it was asked, including which field the
 campaign's vocabulary arrived in (#577) and which scripted answer it gave.
@@ -331,10 +335,12 @@ What it makes:
 - and what the campaign has *kept* — the `canon` block in `identities.json`,
   which J6 reads: the two recaps, four approved highlights over the two played
   sessions, a milestone, and one wiki entry carrying four timeline events;
-- **Session 4, "The Customs House at Low Tide"**, played ten days ago (between
-  Sessions 1 and 2, so `Last time` and `Previously on` stay Session 2's) and
-  **recorded** — J5's fixture, the `recording` block in `identities.json`. See
-  "The recording" below.
+- **Sessions 4, 5 and 6** — "The Customs House at Low Tide", "The Ledger Room
+  at Low Tide" and "The Water Gate at Low Tide" — played ten to twelve days ago
+  (between Sessions 1 and 2, so `Last time` and `Previously on` stay Session
+  2's) and **recorded**, one for each Playwright project to review — J5's
+  fixture, the `recording` block in `identities.json`. See "The recording"
+  below.
 
 Two of those wiki events are `gm` and `player_private`, and they are seeded **so
 that they can be absent**: the server filters a timeline by its reader, and a
@@ -365,9 +371,31 @@ guild.
 
 J5 is "after the session: the checklist, transcript and summary review", and
 there is nothing to review unless the backend has transcribed, extracted,
-validated and composed something. So the seed plays the bot at `/record stop`:
+validated and composed something. So the seed plays the bot at `/record stop`.
 
-1. **Priya's Discord account is linked through the bot's own flow.** The seed
+**Three times, one evening per project.** J5 is the one journey that has to
+mutate seeded state — approving is the thing it is about, and a GM does not
+approve an evening she made a minute ago — and approving publishes the
+highlights, moves the audio to the bin and posts to Discord, while its strikes,
+rewordings and rewrite change the summary. The three projects run one after
+another against one database, so each reviews an evening of its own
+(`recording.sessions`, keyed by project: 4 is `desktop`'s, 5 `phone`'s, 6
+`keyboard`'s). It is the only arrangement in which a failure half way through
+one project cannot hand the next something already approved. Restoring in an
+`afterAll` was the alternative, and it is exactly the step a failed run skips.
+What J5 changes still shows elsewhere: an approved evening's highlights are
+published, so J6 asks the server which of the three are approved before it
+counts the "Said by" choices (`publishedSpeakers`), and takes everything else
+— the chapters, the timeline's rows — from the fixture.
+
+**The campaign keeps its recordings for a month** (`recording.audio_retention`),
+so the audio is `ready` when J5 opens it and approving is what bins it: the
+case D95's one question names the bin in. Under the instance default ("bin once
+transcribed") the audio would already be in the bin.
+
+Then, once for all three evenings and then for each:
+
+1. **Priya's Discord account is linked through the bot's own flow** (once). The seed
    stores a one-time token as the bot does (`POST /api/bot/linking-tokens`,
    which lands as `discord_link:<token>` in Redis DB 0), opens
    `/auth/link?token=` as Priya, and polls `GET /api/bot/link-status/{token}`.
@@ -387,12 +415,13 @@ validated and composed something. So the seed plays the bot at `/record stop`:
 3. **It hands them over as the bot does**, `POST /api/bot/sessions/{id}/audio`
    on the backend's own address with `X-Bot-Key` from `.env.e2e`, and waits for
    `audio_processing_status` to leave `processing`.
-4. **It asserts what came out**: `trashed`, because the instance default is
-   "bin once transcribed" (worked out from the retention settings, not
-   assumed); every scripted line in the transcript; the recap's paragraphs;
-   the run's beats — four that verify, one of them `table_admin`, and one that
-   fails; Priya proposed as having spoken and `Dana` unmatched; and every
-   post-session task settled, none failed.
+4. **It asserts what came out**: `ready`, because the campaign keeps its
+   recordings (worked out from the retention settings, not assumed — and the
+   seed stops if the instance cap would bin them anyway); every scripted line
+   in the transcript; the recap's paragraphs; the run's beats — five that
+   verify, one of them `table_admin`, and one that fails; Priya proposed as
+   having spoken and `Dana` unmatched; and every post-session task settled,
+   none failed.
 
 The fake AI scripts all of it from the same `recording` block (see
 `fakes/fake_ai.py`), so a spec can assert the strings.
@@ -409,7 +438,9 @@ unapproved, breaks every other spec — in an order-dependent way, because the
 three projects share one database and run one after another. J0 and J6 are
 deliberately read-only for that reason, and so is J2's first test; J2's lane 4
 half creates the sessions it votes on, and the campaign without Discord it
-schedules by email, under names unique to the run.
+schedules by email, under names unique to the run. J5 cannot create what it
+reviews — a recording is the seed's to make — so the seed makes one per
+project, and J5 touches only its own.
 
 ---
 

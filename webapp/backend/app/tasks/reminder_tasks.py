@@ -3676,8 +3676,8 @@ def process_audio(
                 # campaign's channel when a GM approves it — the approve
                 # endpoint is the first and only post — and until then the
                 # table reads it in Quest Board. The GMs were told above, by
-                # the transcript_ready row, which is also what Home's "Needs
-                # you" reads (as the session's `ready` status).
+                # the transcript_ready row; Home's "Needs you" lists the same
+                # summary until it is approved (`attention_service`).
                 word_count = len(transcript.split())
                 logger.info(
                     "process_audio success: session=%s words=%d speakers=%d",

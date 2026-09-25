@@ -2,7 +2,7 @@
 
 The dashboard rendered a campaign list and nothing else. Everything actually
 waiting on you lived one or two clicks inside a campaign: a vote you have not
-cast, a session you have not RSVPed to, a transcript sitting in "ready" for a
+cast, a session you have not RSVPed to, a transcript waiting for a
 GM to approve, suggested wiki updates nobody has reviewed, a recording running
 right now. None of it was visible from the front page, so the app's answer to
 "is there anything I should do?" was "go and look".
@@ -28,7 +28,7 @@ should look like it.
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
@@ -223,6 +223,25 @@ async def get_attention_items(
         return sorted(items, key=_sort_key)
 
     # ── A transcript waiting for its GM to approve it ─────────────────────────
+    # Approval is of the *content*, not the file (D96, `content_approved_at`),
+    # so where the audio is only narrows which sessions are candidates:
+    #
+    # - `ready` — kept, and waiting on the GM (a retain mode).
+    # - `trashed` with a summary, while the bin still holds it — "bin once
+    #   transcribed", the instance default, bins the audio the moment the
+    #   transcript is saved (#427), so an unapproved summary is `trashed`
+    #   from the start; and a withdrawn approval leaves it there. Bounded by
+    #   the bin (`audio_trashed_at`, cleared by the sweep), so sessions
+    #   binned long ago under the old audio-gated approval are not dredged
+    #   back up — the backfill in `e0f1a2b3c4d5` could not reach those.
+    #
+    # Found by J5 (#730): the bell said "A transcript to review" and Home did
+    # not, on every install left at its default.
+    in_the_bin = and_(
+        Session.audio_processing_status == AudioProcessingStatus.trashed,
+        Session.audio_trashed_at.is_not(None),
+        func.coalesce(func.length(func.trim(Session.summary)), 0) > 0,
+    )
     for row in await db.execute(
         select(
             Session.id,
@@ -232,7 +251,11 @@ async def get_attention_items(
             Session.transcript_updated_at,
         ).where(
             Session.campaign_id.in_(gm_ids),
-            Session.audio_processing_status == AudioProcessingStatus.ready,
+            Session.content_approved_at.is_(None),
+            or_(
+                Session.audio_processing_status == AudioProcessingStatus.ready,
+                in_the_bin,
+            ),
         )
     ):
         items.append(

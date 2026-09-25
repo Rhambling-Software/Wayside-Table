@@ -12,6 +12,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] J5, after the session; and J6 reaches the Read tab** (lane 4, #730, #726).
+  J5 is executable on all three projects. Priya is told the recap is ready, reads the
+  summary on Read before it is approved, and answers **Accurate** to "Does this look
+  right?"; `/review` sends her back to Read, and she has no tabs. Dana is told on Home
+  ("A transcript to review · Session N") and lands on Review: **Still to do**'s five
+  rows as the seed left them, the recording's state and the table's tally ("1 says it
+  looks right", D96), the full transcript. She strikes one event and rewords another —
+  "Two changes waiting to be applied", still there after a reload (D31) — finds the
+  event that did not check out with its reason (IS-240) and the table note in its
+  fold, rewrites the summary (the struck event's paragraph goes, the rewording
+  arrives, Versions shows two), puts the first version back, and approves: one
+  question naming the bin, the Discord post, the highlights and the wiki run (D95),
+  the bot asked to post it (the first post, D96), and Needs you letting go. She
+  withdraws the approval — Needs you has it again — and approves once more, which
+  posts again. Priya then reads it approved: no question, the highlights published,
+  "Approved by Dana on …". Last, the wiki run the approval started reaches "1
+  suggested wiki update ready", and its row is followed to the suggestions page —
+  lane 8's (#734), which still fails the contrast scan, so the journey stops at its
+  door unscanned. Read, Review, the reword editor and the approve, rewrite and
+  put-back questions are each scanned once their last request is in, and the
+  keyboard project does the whole review without a pointer. **The seed now records
+  one evening per project** (Sessions 4, 5 and 6), so nothing one project approves
+  or rewrites can reach the next, and the campaign keeps its recordings for a month,
+  so approving is what bins the audio. **The fake AI scripts the wiki run**, whose
+  three calls ask for JSON by prompt and were answered in prose until now. **J6
+  follows "Read the full recap"** through to Session 2's Read tab, reads it, and
+  scans it; its "Said by" count asks the server which of J5's evenings are approved.
 - **[frontend] The GM's Review is complete; the old session page is gone** (lane 4,
   #730, SESS-4). `/sessions/{id}/review` now draws its last three sections itself.
   **The events it was built from** says how many were checked against the transcript
@@ -1144,6 +1171,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] Home tells the GM about a summary to review when the audio was binned on
+  transcription** (#730, found by J5). "Needs you" listed "A transcript to review" only
+  while a recording's audio was `ready`. "Bin once transcribed" — the instance default
+  — moves it to the bin the moment the transcript is saved, so on an install left at
+  its default the GM was never shown the row, while the bell said "A transcript to
+  review" and the Review tab said "Waiting for you"; a withdrawn approval dropped off
+  Home the same way. The row is now a summary nobody has approved whose audio is
+  `ready`, or in the bin and not yet swept (D96: approval is of the content, not the
+  file). Restored audio of an already-approved summary no longer shows as waiting.
 - **[webapp] A campaign without Discord is told its session is confirmed by email,
   every time** (#129, #730). The email backend read the SMTP settings through the
   pooled database engine on a throwaway event loop, so the first read in a worker

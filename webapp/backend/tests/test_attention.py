@@ -414,6 +414,111 @@ async def test_an_already_approved_transcript_does_not_appear(
     assert _of_kind(body, "approve_transcript") == []
 
 
+async def test_a_summary_binned_on_transcription_still_waits_for_its_gm(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """The instance default, "bin once transcribed", moves the audio to the
+    bin the moment the transcript is saved (#427), so a summary nobody has
+    approved is `trashed`, not `ready`. Approval is about the content, not the
+    file (D96): it is still the GM's to review, and the bell already says so
+    (`transcript_ready`). Found by J5 (#730).
+    """
+    now = datetime.now(timezone.utc)
+    s = await _session(
+        db,
+        campaign,
+        gm_user,
+        title="Binned on transcription",
+        status=SessionStatus.completed,
+        confirmed_in=timedelta(days=-2),
+        audio_processing_status=AudioProcessingStatus.trashed,
+        audio_trashed_at=now,
+        transcript="[00:00:02] Dana: The customs house floods.",
+        transcript_updated_at=now,
+        summary="They found the pages.",
+    )
+
+    body = (await gm_client.get(ENDPOINT)).json()
+
+    approvals = _of_kind(body, "approve_transcript")
+    assert [a["session_id"] for a in approvals] == [str(s.id)]
+    assert approvals[0]["href"] == f"/sessions/{s.id}/review"
+
+
+async def test_an_approved_summary_in_the_bin_does_not_wait(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    now = datetime.now(timezone.utc)
+    await _session(
+        db,
+        campaign,
+        gm_user,
+        status=SessionStatus.completed,
+        confirmed_in=timedelta(days=-2),
+        audio_processing_status=AudioProcessingStatus.trashed,
+        audio_trashed_at=now,
+        summary="They found the pages.",
+        content_approved_at=now,
+    )
+
+    body = (await gm_client.get(ENDPOINT)).json()
+
+    assert _of_kind(body, "approve_transcript") == []
+
+
+async def test_a_recording_that_failed_into_the_bin_is_not_a_review(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """No summary: there is nothing to approve, whatever the bin holds."""
+    await _session(
+        db,
+        campaign,
+        gm_user,
+        status=SessionStatus.completed,
+        confirmed_in=timedelta(days=-2),
+        audio_processing_status=AudioProcessingStatus.trashed,
+        audio_trashed_at=datetime.now(timezone.utc),
+        audio_processing_error="The transcriber did not answer.",
+    )
+
+    body = (await gm_client.get(ENDPOINT)).json()
+
+    assert _of_kind(body, "approve_transcript") == []
+
+
+async def test_restored_audio_of_an_approved_summary_does_not_wait(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """An admin restoring audio from the bin puts it back to `ready`; the
+    summary it belongs to is still approved, and nothing is waiting."""
+    await _session(
+        db,
+        campaign,
+        gm_user,
+        status=SessionStatus.completed,
+        confirmed_in=timedelta(days=-2),
+        audio_processing_status=AudioProcessingStatus.ready,
+        summary="They found the pages.",
+        content_approved_at=datetime.now(timezone.utc),
+    )
+
+    body = (await gm_client.get(ENDPOINT)).json()
+
+    assert _of_kind(body, "approve_transcript") == []
+
+
 async def test_pending_wiki_suggestions_are_counted_for_the_gm(
     gm_client: AsyncClient,
     db: AsyncSession,

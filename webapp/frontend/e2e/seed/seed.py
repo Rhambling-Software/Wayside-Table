@@ -432,8 +432,8 @@ def seed_sessions(dana: httpx.Client, campaign_id: str) -> tuple[dict[str, dict]
     # the specs assert. Made in this order into a fresh campaign they are 1, 2
     # and 3; anything else means the fiction and the stack have drifted apart,
     # and a spec failing on "Session 3" later would say so far less clearly.
-    # (J5's recorded session is made after these and checked as 4 where it is
-    # made — see `seed_recording`.)
+    # (J5's recorded sessions are made after these and checked as 4, 5 and 6
+    # where they are made — see `seed_recording`.)
     for key in ("earlier", "past", "next"):
         want = CAMPAIGN[f"{key}_session_number"]
         got = sessions[key].get("number")
@@ -867,64 +867,126 @@ def check_review_material(dana: httpx.Client, session: dict) -> None:
     log(f"attendance: proposed {proposed}, unmatched {unmatched}")
 
 
+def keep_recordings_until_approved(dana: httpx.Client, campaign_id: str) -> None:
+    """The campaign keeps its recordings for a month (`audio_retention`).
+
+    What J5 reviews is the case D95 exists for: audio still `ready`, so that
+    approving it is what moves it to the bin, and the one question says so.
+    Under the instance default the pipeline bins it the moment the transcript
+    is saved, and the question would have no bin to name. Set through the
+    GM's own settings endpoint, as she would; the instance cap allows it.
+    """
+    keep = RECORDING["audio_retention"]
+    expect(
+        dana.patch(
+            f"{APP}/api/campaigns/{campaign_id}",
+            json={
+                "audio_retention_mode": keep["mode"],
+                "audio_retention_days": int(keep["days"]),
+            },
+        ),
+        200,
+    )
+    log(f"the campaign keeps recordings: {keep['mode']}, {keep['days']} days")
+
+
 def seed_recording(
     clients: dict[str, httpx.Client], ids: dict[str, str], campaign_id: str
-) -> dict:
-    """Session 4, played ten days ago, recorded, transcribed and summarised.
+) -> list[dict]:
+    """Sessions 4, 5 and 6 — one per project — recorded, transcribed, summarised.
 
-    Returns the session as the GM reads it once the pipeline is done.
+    J5 approves, strikes, rewords and rewrites; the three Playwright projects
+    share this database and run one after another. So each project reviews an
+    evening of its own (`recording.sessions`, keyed by project), and nothing
+    one of them does — or fails to undo — reaches the next.
+
+    Returns the sessions as the GM reads them once the pipeline is done.
     """
     dana = clients["dana"]
-    title = RECORDING["session_title"]
     existing = {
         item.get("title"): item
         for item in expect(dana.get(f"{APP}/api/campaigns/{campaign_id}/sessions"), 200)
     }
-    if title in existing:
-        session = expect(dana.get(f"{APP}/api/sessions/{existing[title]['id']}"), 200)
-        if not session.get("transcript"):
-            fail(
-                f"{title!r} exists but was never transcribed. The seed does not "
-                "repair a half-seeded stack; `make journeys` starts from `down -v`."
+    wanted = RECORDING["sessions"]
+    if all(evening["title"] in existing for evening in wanted):
+        sessions = []
+        for evening in wanted:
+            title = evening["title"]
+            session = expect(
+                dana.get(f"{APP}/api/sessions/{existing[title]['id']}"), 200
             )
-        log(f"{title!r} is already recorded — leaving it alone")
-        return session
+            if not session.get("transcript"):
+                fail(
+                    f"{title!r} exists but was never transcribed. The seed does "
+                    "not repair a half-seeded stack; `make journeys` starts from "
+                    "`down -v`."
+                )
+            sessions.append(session)
+        log("the recorded sessions are already there — leaving them alone")
+        return sessions
+    if any(evening["title"] in existing for evening in wanted):
+        fail(
+            "some of the recorded sessions exist and some do not. The seed does "
+            "not repair a half-seeded stack; `make journeys` starts from `down -v`."
+        )
 
-    # Whose Discord accounts are linked, the product's way.
+    # Whose Discord accounts are linked, the product's way — once, for all
+    # three evenings.
     for track in RECORDING["tracks"]:
         if track["linked"]:
             key = track["key"]
             link_discord(clients[key], key, track["discord_user_id"], ids[key])
 
-    # The evening itself — made and played as the other two were, after them,
-    # so it takes the next number (#760, D86).
-    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    session = expect(
-        dana.post(
-            f"{APP}/api/campaigns/{campaign_id}/sessions",
-            json={
-                "title": title,
-                "description": (
-                    "Back to the customs house at low tide, for the pages the "
-                    "ledger is missing."
-                ),
-                "scheduling_mode": "direct",
-                "proposed_times": [
-                    (now - timedelta(days=int(RECORDING["days_ago"]))).isoformat()
-                ],
-            },
-        ),
-        201,
-    )
-    if session.get("number") != RECORDING["session_number"]:
-        fail(
-            f"the recorded session is numbered {session.get('number')!r}; "
-            f"identities.json says {RECORDING['session_number']}"
-        )
-    expect(dana.post(f"{APP}/api/sessions/{session['id']}/complete"), 200)
-    log(f"created and completed {title!r} (Session {session['number']})")
-
+    keep_recordings_until_approved(dana, campaign_id)
     expected = expected_audio_status(dana, campaign_id)
+    if expected != "ready":
+        fail(
+            "the recordings would be binned on transcription, so J5 would have no "
+            "audio waiting on its GM — the instance cap overrides the campaign's "
+            "`audio_retention` (identities.json)"
+        )
+
+    # The evenings themselves, all made before any is recorded: made after
+    # the other three, in this order, they take the next numbers (#760, D86).
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    made = []
+    for evening in wanted:
+        session = expect(
+            dana.post(
+                f"{APP}/api/campaigns/{campaign_id}/sessions",
+                json={
+                    "title": evening["title"],
+                    "description": (
+                        "Back to the customs house at low tide, for the pages "
+                        "the ledger is missing."
+                    ),
+                    "scheduling_mode": "direct",
+                    "proposed_times": [
+                        (now - timedelta(days=int(evening["days_ago"]))).isoformat()
+                    ],
+                },
+            ),
+            201,
+        )
+        if session.get("number") != evening["number"]:
+            fail(
+                f"{evening['title']!r} is numbered {session.get('number')!r}; "
+                f"identities.json says {evening['number']}"
+            )
+        expect(dana.post(f"{APP}/api/sessions/{session['id']}/complete"), 200)
+        log(
+            f"created and completed {evening['title']!r} (Session "
+            f"{session['number']}, {evening['project']}'s to review)"
+        )
+        made.append(session)
+
+    # Recorded one at a time: each fans out to the storyline, which rebuilds
+    # the whole body, and three at once would only race to the same answer.
+    return [record_one(dana, session, expected) for session in made]
+
+
+def record_one(dana: httpx.Client, session: dict, expected: str) -> dict:
+    """Play the bot at `/record stop` for one evening, and wait for the result."""
     session_dir = write_recording(session["id"])
 
     # The hand-off, exactly as the bot's recording cog makes it at stop.
@@ -941,7 +1003,7 @@ def seed_recording(
         ),
         202,
     )
-    log("handed the recording to the backend, as the bot does")
+    log(f"handed {session['title']!r} to the backend, as the bot does")
 
     processed = wait_for_processing(dana, session["id"])
     status = processed.get("audio_processing_status")
@@ -993,21 +1055,21 @@ def main() -> None:
     sessions, created_upcoming = seed_sessions(dana, campaign["id"])
     seed_canon(dana, campaign["id"], sessions)
 
-    # J5's: after the three, so it is Session 4.
+    # J5's: after the three, so they are Sessions 4, 5 and 6.
     dana_id = expect(dana.get(f"{APP}/api/me"), 200)["id"]
     seed_recording(
         {"dana": dana, "priya": priya},
         {"dana": dana_id, "priya": priya_id},
         campaign["id"],
     )
-    # Its recap is a third chapter of the story, written by the same fan-out
-    # the other two were. J6 counts the chapters, so the seed waits for it.
+    # Their recaps are chapters of the story too, written by the same fan-out
+    # the other two were. J6 counts the chapters, so the seed waits for them.
     wait_for_storyline(
         dana,
         campaign["id"],
         [
             CAMPAIGN["earlier_session_title"],
-            RECORDING["session_title"],
+            *(evening["title"] for evening in RECORDING["sessions"]),
             CAMPAIGN["past_session_title"],
         ],
     )

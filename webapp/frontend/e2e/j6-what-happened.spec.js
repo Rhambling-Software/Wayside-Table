@@ -35,15 +35,31 @@ import { test, expect, campaign, canon, people, recording } from "./fixtures.js"
 
 /**
  * Every session that has been played, and so is a chapter of the story and a
- * row of the timeline: the two J6 is about, and J5's recorded one between them
- * (played ten days ago, numbered 4 — see `recording` in identities.json). Its
- * recap is unreviewed, which is J5's business; the story is written from every
- * summarised session, reviewed or not, so it is a chapter here all the same.
+ * row of the timeline: the two J6 is about, and J5's recorded ones between
+ * them (one per project, played ten to twelve days ago and numbered 4 to 6 —
+ * see `recording.sessions` in identities.json). Whether J5 has reviewed them
+ * yet is J5's business; the story is written from every summarised session,
+ * reviewed or not, so each is a chapter here all the same.
  */
 const PLAYED = [
   campaign.earlier_session_title,
-  recording.session_title,
+  ...recording.sessions.map((evening) => evening.title),
   campaign.past_session_title,
+];
+
+/**
+ * Who said the lines J5's recording keeps — the transcript's own speaker
+ * labels, since the fake lifts each quote from the line that holds it.
+ * Published by J5's approval, so on the Highlights page only once an evening
+ * of J5's has been approved (see `publishedSpeakers`).
+ */
+const RECORDED_SPEAKERS = [
+  ...new Set(
+    recording.highlights.quotes.map((quote) => {
+      const line = recording.lines.find((l) => l.text.includes(quote));
+      return recording.tracks.find((t) => t.key === line.who).speaker_name;
+    }),
+  ),
 ];
 
 /**
@@ -69,6 +85,30 @@ const lastLine = (recap) => recap.split(". ").at(-1);
  */
 const sectionOf = (page, name) =>
   page.getByRole("heading", { level: 2, name }).locator("..");
+
+/**
+ * The speakers J5's approvals have published by now: `RECORDED_SPEAKERS` if
+ * any of its evenings is approved, none otherwise.
+ *
+ * The one count J6 cannot read off the fixture alone. J5 runs before J6 in
+ * every project, and each project's J5 approves its own evening, so how many
+ * are approved when this runs depends on which project it is and on whether
+ * J5 got that far — and a J5 failure must not surface here as a count that is
+ * off by two. So the server is asked whether they are approved, and the
+ * fixture says what that publishes: who said the lines is still the fixture's.
+ */
+async function publishedSpeakers(page, campaignId) {
+  const list = await page.request.get(`/api/campaigns/${campaignId}/sessions`);
+  expect(list.ok()).toBe(true);
+  const titles = new Set(recording.sessions.map((evening) => evening.title));
+  for (const session of await list.json()) {
+    if (!titles.has(session.title)) continue;
+    const read = await page.request.get(`/api/sessions/${session.id}`);
+    expect(read.ok()).toBe(true);
+    if ((await read.json()).content_approved_at) return RECORDED_SPEAKERS;
+  }
+  return [];
+}
 
 test.describe("J6 a player finds out what happened", () => {
   test("Priya reads the recap, the highlights and the storyline", async ({
@@ -137,19 +177,9 @@ test.describe("J6 a player finds out what happened", () => {
 
     // …and the way to the rest of it. The aside's Last time is the same
     // session by a second door; a page that offered two doors to two different
-    // evenings would be worse than one that offered none.
-    //
-    // **The journey stops at the door.** Following it lands on
-    // `SessionDetail.jsx`, which is lane 4's and lane 5's pre-redesign markup
-    // and fails the WCAG 2.2 AA scan on thirteen nodes — measured, listed in
-    // the PR, and none of it lane 3's to re-colour on a page lane 4 deletes.
-    // J6 walked it briefly and the scan passed, which was luck rather than a
-    // clean page: the chips that fail belong to a *second* wave of requests
-    // (the roster, and the post-session checklist) that lands inside axe's own
-    // injection window, so whether the scan saw them was decided by how fast
-    // the machine was. It is J5's page — "after the session: the checklist,
-    // transcript and summary review" — and J5's journey to walk, with the
-    // scan, once lane 4 has rebuilt it.
+    // evenings would be worse than one that offered none. Both lead to the
+    // session's Read tab, which the journey follows below, once the recap's
+    // failure state has been walked.
     const full = previously.getByRole("link", { name: "Read the full recap" });
     const recapHref = await full.getAttribute("href");
     expect(recapHref).toMatch(/^\/sessions\/[0-9a-f-]{36}$/);
@@ -190,6 +220,46 @@ test.describe("J6 a player finds out what happened", () => {
     await axe();
     await page.unroute("**/api/sessions/*/shelf/cold-open");
     await page.reload();
+    await expect(previously).toContainText(canon.recaps.past);
+
+    // ── Through the door: the Read tab (SESS-3) ──────────────────────────
+    //
+    // J6 used to stop here, because the page behind this link was the old
+    // `SessionDetail.jsx`, which failed the scan on thirteen nodes — all of
+    // them in a second wave of requests that landed inside axe's own
+    // injection window, so whether a scan saw them was decided by how fast
+    // the machine was. Lane 4 rebuilt it (#730), so Priya follows the link and
+    // reads the whole of what happened, where it is kept.
+    await previously.getByRole("link", { name: "Read the full recap" }).press("Enter");
+    await page.waitForURL(new RegExp(`${recapHref}$`));
+    await expect(
+      page.getByRole("heading", { level: 1, name: campaign.past_session_title }),
+    ).toBeVisible();
+    // A player reads it; there is nothing of the GM's here (D27).
+    await expect(page.getByRole("navigation", { name: "This session" })).toHaveCount(0);
+
+    const happened = sectionOf(page, "What happened");
+    await expect(happened).toContainText(canon.recaps.past);
+    // Approved, by whom, and so final: the table is not asked about it (D96).
+    await expect(happened).toContainText(
+      new RegExp(`Approved by ${people.dana.name.split(" ")[0]} on `),
+    );
+    await expect(page.getByRole("group", { name: "Does this look right?" })).toHaveCount(0);
+
+    // **Wait for the slowest thing before the scan.** The highlights are the
+    // page's second wave — their own request, and a section that exists only
+    // once it has answered (SE-113) — so their lines are what is waited for,
+    // and then every `Busy` still loading (who was there, the notes).
+    const readHighlights = sectionOf(page, "Highlights");
+    for (const line of canon.highlights.filter((l) => l.session === "past")) {
+      await expect(readHighlights).toContainText(line.text);
+    }
+    await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
+    await axe();
+
+    // Back the way she came, to the campaign.
+    await page.goBack();
+    await page.waitForURL(new RegExp(`/campaigns/${campaignId}$`));
     await expect(previously).toContainText(canon.recaps.past);
 
     /* ── 2. Highlights ───────────────────────────────────────────────────── */
@@ -240,10 +310,19 @@ test.describe("J6 a player finds out what happened", () => {
     expect(earlierDay, "two sessions a week apart are two different days").not.toBe(pastDay);
 
     // The filter's choices come from the *unfiltered* answer (CA-228) — Anyone
-    // and everybody who has ever said anything here.
+    // and everybody who has ever said anything here: the canon's speakers, and
+    // J5's once one of its evenings is approved, which publishes their lines.
     const saidBy = page.getByRole("combobox", { name: "Said by" });
-    const speakers = [...new Set(canon.highlights.map((line) => line.speaker))];
+    const speakers = [
+      ...new Set([
+        ...canon.highlights.map((line) => line.speaker),
+        ...(await publishedSpeakers(page, campaignId)),
+      ]),
+    ];
     await expect(saidBy.getByRole("option")).toHaveCount(speakers.length + 1);
+    for (const speaker of speakers) {
+      await expect(saidBy.getByRole("option", { name: speaker, exact: true })).toHaveCount(1);
+    }
 
     // Ossian spoke in both evenings, so filtering by him must leave **both**
     // groups standing: the grouping is the page and a filter that flattened it
