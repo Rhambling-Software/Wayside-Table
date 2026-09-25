@@ -622,6 +622,8 @@ async def test_every_kind_renders_a_sentence(
     assert sentences["transcript_failed"] == (
         "A recording could not be transcribed · Session 14"
     )
+    # Try again lives on the Review tab (#730, lane 4).
+    assert hrefs["transcript_failed"] == f"/sessions/{session.id}/review"
     assert sentences["summary_ready"] == "Session 14's recap is ready"
     assert (
         sentences["wiki_suggestions"]

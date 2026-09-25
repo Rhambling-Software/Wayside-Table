@@ -68,7 +68,10 @@ vi.mock("../../api/sessions.js", () => ({
   fetchPendingCorrections: vi.fn(),
   fetchSummaryVersions: vi.fn(),
   fetchSummaryRecomposeStatus: vi.fn(),
-  fetchSpeakerStats: vi.fn(),
+  fetchSpeakerStats: vi.fn(async () => []),
+  fetchLatestSummarisationRun: vi.fn(async () => null),
+  fetchAttendanceProposals: vi.fn(async () => ({ proposals: [], unmatched_speakers: [] })),
+  fetchCharacterPins: vi.fn(async () => []),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
 vi.mock("../../api/availability.js", () => ({ fetchCampaignAvailability: vi.fn() }));
@@ -92,14 +95,6 @@ vi.mock("../../api/loot.js", () => ({
 vi.mock("../../components/RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
-/* The old page, for every state not rebuilt yet. It loads itself; here it only
-   has to say that it is the one on screen. */
-vi.mock("../SessionDetail.jsx", () => ({ default: () => <div>The old session page</div> }));
-
-beforeAll(async () => {
-  // Warm the lazily-loaded legacy page, so a test waits for data, not a chunk.
-  await import("../SessionDetail.jsx");
-});
 
 function renderPage(path = "/sessions/s-14") {
   return render(
@@ -196,45 +191,54 @@ describe("the dispatcher", () => {
     renderPage("/sessions/s-13");
     await chipSays("Played");
     expect(screen.getByRole("heading", { level: 2, name: "What happened" })).toBeInTheDocument();
-    expect(screen.queryByText("The old session page")).not.toBeInTheDocument();
   });
 
-  it("hands a status it does not know to the old page, unchanged", async () => {
+  it("says it could not draw a status it does not know, rather than guess", async () => {
     sessionsApi.fetchSession.mockResolvedValue(
       voteSession({ status: "archived", scheduling_mode: "direct", confirmed_time: MON }),
     );
     renderPage();
-    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "This session could not be loaded" })).toBeInTheDocument();
+    expect(screen.getByText("Nothing in it has changed.")).toBeInTheDocument();
     expect(screen.queryByText("Finding a time")).not.toBeInTheDocument();
-    // The old page asks for its own members; this one does not ask for it.
-    expect(campaignsApi.fetchMembers).not.toHaveBeenCalled();
+  });
+
+  it("draws a proposed session nobody put to a vote as pencilled in", async () => {
+    // A "direct" session is confirmed when it is made; a proposed one comes
+    // only from an import, with its one time waiting to be confirmed.
+    sessionsApi.fetchSession.mockResolvedValue(
+      pencilledSession({ scheduling_mode: "direct" }),
+    );
+    renderPage();
+    expect(await screen.findByText("Pencilled in")).toBeInTheDocument();
   });
 
   it("names the drawings by status and mode", () => {
     expect(viewOf({ status: "proposed", scheduling_mode: "vote" })).toBe("vote");
     expect(viewOf({ status: "proposed", scheduling_mode: "tentative" })).toBe("pencilled");
-    expect(viewOf({ status: "proposed", scheduling_mode: "direct" })).toBe("legacy");
+    expect(viewOf({ status: "proposed", scheduling_mode: "direct" })).toBe("pencilled");
     expect(viewOf({ status: "confirmed", scheduling_mode: "vote" })).toBe("confirmed");
     expect(viewOf({ status: "confirmed", scheduling_mode: "tentative" })).toBe("confirmed");
     expect(viewOf({ status: "in_progress" })).toBe("live");
     expect(viewOf({ status: "cancelled" })).toBe("cancelled");
     expect(viewOf({ status: "completed" })).toBe("read");
-    expect(viewOf({ status: "archived" })).toBe("legacy");
+    expect(viewOf({ status: "archived" })).toBeNull();
   });
 });
 
 /* ── A played session's Review tab (D27) ──────────────────────────────────── */
 
 describe("the Review tab", () => {
-  it("gives the GM the head, the tabs and Review's own sections, with the old page's rest below", async () => {
+  it("gives the GM the head, the tabs and every section of Review", async () => {
     asGm();
     sessionsApi.fetchSession.mockResolvedValue(playedSession({ my_role: "gm" }));
     renderPage("/sessions/s-13/review");
     expect(await screen.findByRole("heading", { level: 2, name: "Still to do" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "The recording" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "The summary" })).toBeInTheDocument();
-    // The events, who was there and the highlights are still the old page's.
-    expect(await screen.findByText("The old session page")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "The events it was built from" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Who was there" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Highlights" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "The Drowned Halls" })).toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "This session" });
     expect(within(tabs).getByRole("link", { name: "Review" })).toHaveAttribute("aria-current", "page");
@@ -247,7 +251,6 @@ describe("the Review tab", () => {
     sessionsApi.fetchSession.mockResolvedValue(playedSession());
     renderPage("/sessions/s-13/review");
     expect(await screen.findByRole("heading", { level: 2, name: "What happened" })).toBeInTheDocument();
-    expect(screen.queryByText("The old session page")).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "This session" })).not.toBeInTheDocument();
   });
 

@@ -38,6 +38,7 @@ import {
   WHO_WAS_THERE,
 } from "../../vocabulary.js";
 import { useMinute } from "../../utils/when.js";
+import ErasureNotes from "./ErasureNotes.jsx";
 import EventLog from "./EventLog.jsx";
 import Ledger from "./Ledger.jsx";
 import LooksRight from "./LooksRight.jsx";
@@ -188,6 +189,8 @@ export default function ReadView({
             {limitsText(limits)} An admin can see the detail under Bot settings.
           </Banner>
         )}
+
+        <ErasureNotes notes={session.erasure_notes} />
 
         {asking && <LooksRight session={session} gmName={gmName} onChanged={onChanged} />}
 

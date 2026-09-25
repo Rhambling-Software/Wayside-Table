@@ -114,8 +114,8 @@ const MIN_VOTE_TIMES = 2;
 /**
  * `SE-019`. The same sentence a session says when it goes back to voting from
  * its own page — the drawing puts the two side by side deliberately, because
- * they are one rule said in two places. `pages/SessionDetail.jsx` writes it out
- * rather than importing it; see the note there.
+ * they are one rule said in two places. The session page's "Back to voting"
+ * says it in its own words (`pages/session/forms.jsx`), in its own chunk.
  */
 export const TOO_FEW_TIMES = "Offer at least two times, or choose “I know the time”.";
 

@@ -34,17 +34,3 @@
   margin-left: var(--sp-4);
   max-width: 16rem;
 }
-/* One line under a session's title, where a series is also managed from
-   (IS-368). */
-.qb-series__under-title {
-  margin: 0;
-  font-size: var(--step--1);
-  color: var(--ink-soft);
-}
-/* A phrase that may not break inside itself. The line sits in whatever column
-   a session's page gives it, which on the old page is a narrow one, and
-   without this the separators strand at line ends and "Manage the series"
-   comes apart across two of them. */
-.qb-series__under-title .nb {
-  white-space: nowrap;
-}

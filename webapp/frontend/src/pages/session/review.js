@@ -11,7 +11,8 @@
  * - `rewriteState` — where a rewrite is.
  * - `versionWhat`, `versionName` — D51's versions, by what made each.
  * - `speakerRows`, `talkingFor` — who the recording heard (API-025).
- * - `transcriptLines` — the transcript, line by line.
+ * - `transcriptLines`, `lineAt` — the transcript, line by line, and the line
+ *   an event's citation opens it at (D104).
  * - `reviewSections` — the headings, for the Contents.
  */
 
@@ -33,10 +34,9 @@ const plural = (n, one, many) => (n === 1 ? one : many);
 /* ── The headings ─────────────────────────────────────────────────────────── */
 
 /**
- * "Still to do · The recording · The summary", then the three the old page
- * still draws below them — "The events it was built from · Who was there ·
- * Highlights" — with the ids it draws them under, so the Contents reaches
- * every one.
+ * "Still to do · The recording · The summary · The events it was built from ·
+ * Who was there · Highlights", with the ids they are drawn under, so the
+ * Contents reaches every one.
  */
 export const reviewSections = () => [
   { id: "todo", label: STILL_TO_DO },
@@ -319,4 +319,27 @@ export function transcriptLines(text) {
       const m = LINE.exec(line.trim());
       return m ? { t: m[1], who: m[2].trim(), said: m[3] } : { t: null, who: null, said: line };
     });
+}
+
+const stampSeconds = (stamp) => {
+  const m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(String(stamp ?? "").trim());
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
+};
+
+/**
+ * The transcript line an event's citation points at (D104): the line at that
+ * time, or the first one after it when a hand edit moved it. -1 when there is
+ * none, or the time is not one.
+ */
+export function lineAt(lines, stamp) {
+  const want = stampSeconds(stamp);
+  if (want == null) return -1;
+  let after = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const s = stampSeconds(lines[i].t);
+    if (s == null) continue;
+    if (s === want) return i;
+    if (s > want && after < 0) after = i;
+  }
+  return after;
 }

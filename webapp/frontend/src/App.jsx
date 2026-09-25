@@ -65,9 +65,9 @@ const SessionForm = lazy(() => import("./pages/SessionForm.jsx"));
 // parts are CAMP-3, CAMP-8 and CAMP-9…17, none of which is built yet, so it
 // keeps working at an address of its own until they are and then it goes.
 const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
-// The session page (lane 4, #730). It draws the states lane 4 has rebuilt and
-// hands every other one to the old `SessionDetail`, which it loads on demand,
-// so the address never changes while the page is replaced a state at a time.
+// The session page (lane 4, #730): every state of a session, and a played
+// one's Read and Review tabs. The old `SessionDetail` it replaced a state at a
+// time, at the same address, is gone.
 const SessionPage = lazy(() => import("./pages/session/SessionPage.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
 // The same section Profile carries, as a page of its own (#655 puts delivery

@@ -269,6 +269,62 @@ async def test_session_character_override_set_and_clear(
     assert override is None
 
 
+async def test_session_character_pins_are_read_back(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    confirmed_session: Session,
+    player_user: User,
+    db: AsyncSession,
+):
+    """The read the pin never had (#730, IS-236): who each member played here,
+    whether that is a pin, and what they could be pinned to."""
+    first = await campaign_character_service.create_character(
+        db, campaign_with_player.id, player_user.id, name="Wren Halloway"
+    )
+    second = await campaign_character_service.create_character(
+        db,
+        campaign_with_player.id,
+        player_user.id,
+        name="Corvin Ash",
+        pronouns="he/him",
+    )
+    await db.commit()
+    url = f"/api/sessions/{confirmed_session.id}/character-overrides"
+
+    # Nothing pinned: the session is attributed to the active character.
+    resp = await gm_client.get(url)
+    assert resp.status_code == 200
+    rows = {row["user_id"]: row for row in resp.json()}
+    mine = rows[str(player_user.id)]
+    assert mine["character_id"] == str(first.id)
+    assert mine["pinned"] is False
+    assert [c["name"] for c in mine["characters"]] == ["Wren Halloway", "Corvin Ash"]
+    assert mine["characters"][0]["is_active"] is True
+    assert mine["characters"][1]["pronouns"] == "he/him"
+
+    # Pinned to the second: read back as the pin, whatever is active.
+    resp = await gm_client.put(
+        f"{url}/{player_user.id}", json={"character_id": str(second.id)}
+    )
+    assert resp.status_code == 204
+    rows = {row["user_id"]: row for row in (await gm_client.get(url)).json()}
+    assert rows[str(player_user.id)]["character_id"] == str(second.id)
+    assert rows[str(player_user.id)]["pinned"] is True
+
+    # A member with no character in the campaign is not listed at all.
+    assert all(row["characters"] for row in rows.values())
+
+
+async def test_session_character_pins_are_the_gms(
+    player_client: AsyncClient,
+    confirmed_session: Session,
+):
+    resp = await player_client.get(
+        f"/api/sessions/{confirmed_session.id}/character-overrides"
+    )
+    assert resp.status_code == 403
+
+
 # ── character_names property ────────────────────────────────────────────────────
 
 

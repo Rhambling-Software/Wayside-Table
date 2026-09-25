@@ -362,6 +362,57 @@ export const SPEAKERS = [
   last_seconds: 13000,
 }));
 
+/**
+ * The run behind the summary (`…/summarisation-runs/latest`): the log's
+ * events, and one more the check threw out — Sister Quill, who was not there.
+ */
+export const RUN = {
+  id: "run-2",
+  beats: [
+    ...EVENTS.map((e) => ({ id: e.beat_id, verified: true, problems: [], evidence: [] })),
+    {
+      id: "b-quill",
+      verified: false,
+      t_start: 4145,
+      t_end: 4150,
+      range_label: "01:09:05-01:09:10",
+      actors: ["Sister Quill"],
+      kind: "other",
+      summary: "Sister Quill named the assay office's clerk.",
+      problems: ["Sister Quill was not at the table; nobody said this."],
+      evidence: [{ seconds: 4152, timestamp: "01:09:12", speaker: "Dana", text: "The clerk." }],
+    },
+  ],
+};
+
+/** Worked out from the recording: five heard or seen, and one voice nobody matched. */
+export const PROPOSALS = {
+  proposals: [
+    { user_id: "u-dana", display_name: "Dana Whitlock", source: "spoke" },
+    { user_id: "u-priya", display_name: "Priya Raghunathan", source: "spoke" },
+    { user_id: "u-marcus", display_name: "Marcus", source: "spoke" },
+    { user_id: "u-tomas", display_name: "Tomás", source: "spoke" },
+    { user_id: "u-ines", display_name: "Ines", source: "in_channel_silent" },
+  ],
+  unmatched_speakers: ["Speaker A"],
+};
+export const NO_PROPOSALS = { proposals: [], unmatched_speakers: [] };
+
+const CHAR = (id, name, pronouns, is_active = true) => ({ id, name, pronouns, is_active });
+/** Who played whom: only Marcus has a second character, so only he has a choice. */
+export const PINS = [
+  { user_id: "u-priya", character_id: "c-ossian", pinned: false, characters: [CHAR("c-ossian", "Ossian Vale", "he/him")] },
+  {
+    user_id: "u-marcus",
+    character_id: "c-wren",
+    pinned: false,
+    characters: [CHAR("c-wren", "Wren Halloway", "she/her"), CHAR("c-corvin", "Corvin Ash", "he/him", false)],
+  },
+  { user_id: "u-tomas", character_id: "c-bastian", pinned: false, characters: [CHAR("c-bastian", "Bastian Crowe", "he/him")] },
+  { user_id: "u-ines", character_id: "c-nix", pinned: false, characters: [CHAR("c-nix", "Nix Tallow", "they/them")] },
+  { user_id: "u-ade", character_id: "c-quill", pinned: false, characters: [CHAR("c-quill", "Sister Quill", "she/her")] },
+];
+
 /** Six cards left on the night's shelf. */
 export const SHELF = Array.from({ length: 6 }, (_, i) => ({ id: `card-${i}`, session_id: "s-13" }));
 

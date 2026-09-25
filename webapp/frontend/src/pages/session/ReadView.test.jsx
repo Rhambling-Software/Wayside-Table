@@ -67,7 +67,6 @@ vi.mock("../../api/loot.js", () => ({
   fetchSessionXp: vi.fn(),
   fetchSessionGold: vi.fn(),
 }));
-vi.mock("../SessionDetail.jsx", () => ({ default: () => <div>The old session page</div> }));
 
 function renderPage() {
   return render(
@@ -256,6 +255,27 @@ describe("what happened", () => {
       "Speaker names were not available. The model could only read part of the session at a time. An admin can see the detail under Bot settings.",
     );
     expect(note).toHaveAttribute("role", "status");
+  });
+
+  it("says, for everyone, what was erased from it — naming nobody (#118)", async () => {
+    withSession({
+      erasure_notes: [
+        {
+          note: "Contributions from a former member were removed on 2026-09-02",
+          erased_at: "2026-09-02T12:00:00Z",
+        },
+      ],
+    });
+    renderPage();
+    const what = await section("What happened");
+    const note = within(what).getByText("Some of this session was erased").closest(".banner");
+    expect(note).toHaveTextContent("Contributions from a former member were removed on 2026-09-02.");
+  });
+
+  it("says nothing about erasure when nothing was erased", async () => {
+    renderPage();
+    const what = await section("What happened");
+    expect(within(what).queryByText("Some of this session was erased")).not.toBeInTheDocument();
   });
 });
 

@@ -482,7 +482,8 @@ async def test_the_gms_bell_says_a_recording_failed(
     assert [i["what"] for i in failed] == [
         f"A recording could not be transcribed · Session {session.number}"
     ]
-    assert failed[0]["href"] == f"/sessions/{session.id}"
+    # Straight to the Review tab, where Try again is (#730, lane 4).
+    assert failed[0]["href"] == f"/sessions/{session.id}/review"
 
 
 async def test_a_player_never_hears_about_a_failure(

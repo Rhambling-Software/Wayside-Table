@@ -35,7 +35,6 @@ vi.mock("../../api/shelf.js", () => ({ fetchShelfColdOpen: vi.fn(), fetchSession
 vi.mock("../../components/RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
-vi.mock("../SessionDetail.jsx", () => ({ default: () => <div>The old session page</div> }));
 
 const TABLE_NOTE =
   "Dana wanted the Kettlebridge magistrate introduced here: a civil matter over the assay office’s seal.";

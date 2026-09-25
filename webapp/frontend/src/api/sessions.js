@@ -145,20 +145,6 @@ export const saveSessionNote = (
     body: JSON.stringify({ content, expected_updated_at: expectedUpdatedAt, source }),
   });
 
-// The old session page's shapes ("private"/"public"), mapped onto the same
-// notes by the server until lane 4's pages replace it.
-export const fetchMyNotes = (sessionId) =>
-  request(`/api/sessions/${sessionId}/my-notes`);
-
-// expectedUpdatedAt is optional (#403) — the version the caller last loaded.
-// A mismatch on the backend is a 409, not a silent overwrite; omitted, the
-// write proceeds unconditionally (JSON.stringify drops an undefined value).
-export const upsertMyNote = (sessionId, content, visibility = "private", expectedUpdatedAt) =>
-  request(`/api/sessions/${sessionId}/my-note`, {
-    method: "PUT",
-    body: JSON.stringify({ content, visibility, expected_updated_at: expectedUpdatedAt }),
-  });
-
 // ── Attendance ──────────────────────────────────────────────────────────────────
 
 export const fetchAttendance = (sessionId) =>
@@ -282,6 +268,18 @@ export const recomposeFromSaved = (sessionId, runId) =>
 export const fetchPendingCorrections = (sessionId) =>
   request(`/api/sessions/${sessionId}/pending-corrections`, { cache: false });
 
+// Replace one event's saved corrections (D31, #808) — the unit one click
+// changes — and get the whole set back, in the shape above. `corrections` is
+// `[{ action, summary?, kind? }]`, at most one of each action; an empty list
+// clears the event, which is how Undo works. 409 while a rewrite runs or when
+// the set belongs to an older summary; 422 with a sentence when the set, with
+// this change, is one a rewrite would refuse.
+export const savePendingCorrections = (sessionId, beatId, corrections) =>
+  request(`/api/sessions/${sessionId}/pending-corrections/${beatId}`, {
+    method: "PUT",
+    body: JSON.stringify({ corrections }),
+  });
+
 // Discard every saved correction on the session (D31). Idempotent.
 export const discardPendingCorrections = (sessionId) =>
   request(`/api/sessions/${sessionId}/pending-corrections`, { method: "DELETE" });
@@ -309,12 +307,20 @@ export const putBackSummaryVersion = (sessionId, versionId, expectedUpdatedAt) =
 export const fetchSpeakerStats = (sessionId) =>
   request(`/api/sessions/${sessionId}/transcript-qa/speakers`);
 
-// Put back the summary a recompose replaced (#424).
-export const restorePreviousSummary = (sessionId, runId) =>
-  request(
-    `/api/sessions/${sessionId}/summarisation-runs/${runId}/restore-previous-summary`,
-    { method: "POST" },
-  );
+// Who played whom at this session (IS-236 to IS-238, #730) — GM-only: per
+// member with a character, `{ user_id, character_id, pinned, characters: [{
+// id, name, pronouns, is_active }] }`. `character_id` is the pin, or else their
+// active character. Uncached: the pin below changes it.
+export const fetchCharacterPins = (sessionId) =>
+  request(`/api/sessions/${sessionId}/character-overrides`, { cache: false });
+
+// Pin which character a member played at this session; null unpins, back to
+// their active character (#330). 204.
+export const pinCharacter = (sessionId, userId, characterId) =>
+  request(`/api/sessions/${sessionId}/character-overrides/${userId}`, {
+    method: "PUT",
+    body: JSON.stringify({ character_id: characterId }),
+  });
 
 export const fetchRecordingLive = (sessionId) =>
   request(`/api/sessions/${sessionId}/record/live`);

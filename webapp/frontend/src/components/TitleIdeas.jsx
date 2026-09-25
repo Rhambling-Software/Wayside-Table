@@ -24,10 +24,11 @@
  *   try again.
  *
  * This is not `components/TitleSuggestions.jsx`, which is the same feature in
- * the old pages' Tailwind and is still what `CampaignDetail` and
- * `SessionDetail` draw. The two meet when lane 4 and lane 6 finish with those
- * pages (the build plan sends `TitleSuggestions` to lane 6, `IS-342`); until
- * then a kit-classed component inside a Tailwind page would draw as neither.
+ * the old pages' Tailwind and is still what `CampaignDetail` draws (the old
+ * session page drew it too, until lane 4 deleted it). The two meet when lane 6
+ * finishes with that page (the build plan sends `TitleSuggestions` to lane 6,
+ * `IS-342`); until then a kit-classed component inside a Tailwind page would
+ * draw as neither.
  */
 
 import { Fragment, useCallback, useEffect, useId, useState } from "react";

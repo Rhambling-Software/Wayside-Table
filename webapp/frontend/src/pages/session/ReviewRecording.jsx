@@ -12,12 +12,14 @@
  *   transcribed. An approval that did not go through says so here, with
  *   nothing moved (SE-050).
  * - Folded: **who the recording heard**, and **the full transcript**, which
- *   can be corrected until it is approved.
+ *   can be corrected until it is approved, and which an event's citation
+ *   opens at its line (`jump`, D104).
  */
 
 import { Banner, Button, Icon, useAsync } from "../../ui/index.js";
 import { retryAudio } from "../../api/sessions.js";
 import { useMinute } from "../../utils/when.js";
+import ErasureNotes from "./ErasureNotes.jsx";
 import TranscriptState from "./TranscriptState.jsx";
 import ReviewSpeakers from "./ReviewSpeakers.jsx";
 import ReviewTranscript from "./ReviewTranscript.jsx";
@@ -71,6 +73,7 @@ export default function ReviewRecording({
   approve,
   transcriptDraft,
   setTranscriptDraft,
+  jump,
   onChanged,
 }) {
   const now = useMinute();
@@ -91,6 +94,7 @@ export default function ReviewRecording({
       <div className="sess-read__state">
         <TranscriptState state={state} />
       </div>
+      <ErasureNotes notes={session.erasure_notes} />
 
       {summary && !approved && <Tally counts={session.transcript_feedback_counts} />}
 
@@ -137,6 +141,7 @@ export default function ReviewRecording({
         canEdit={!approved}
         draft={transcriptDraft}
         setDraft={setTranscriptDraft}
+        jump={jump}
         onSaved={onChanged}
       />
     </>
