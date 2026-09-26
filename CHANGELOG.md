@@ -12,6 +12,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Discussions, on the page** (lane 7, #733, #654; CAMP-19, CAMP-20, WIKI-4,
+  SESS-6).
+  - **Who can see this, in the kit:** `AudienceControl`, a pill that opens a dialog with
+    a sentence per choice, a Players | Characters switch and a checklist, and "Dana, as
+    GM, is always included" at its foot. Every GM is named (T10(a)); the dialog keeps
+    Tab inside it, and Enter or Escape gives focus back to the pill. Lanes 8 and 11
+    reuse it.
+  - **The board** (`/campaigns/:id/discussions`): questions, discussions and rumours,
+    filtered by the address, with "N new" on unread rows and the audience on anything
+    narrower than the party. Its opening sentence shows only while it is empty
+    (T12(a)). **Starting a thread**: a player starts at "Just you and Dana", a GM at the
+    table; a rumour hangs on a quest; anything else may be about a session or an article.
+  - **A thread**: posts oldest first with each person's pronouns and character; mark
+    the answer (whoever asked, or a GM); Confirm it / Deny it; Follow; a GM's note for
+    fewer people, refused before posting when it would reach outside the thread;
+    edits marked "Edited" or "Edited by Dana" (T9(a)); hide, delete with "Hide it
+    instead", lock, widen and narrow with who gains and loses, delete the thread with
+    Undo, and make a table-wide answer canon (T7(a)).
+  - **Talk tabs** on every session that is not cancelled (T1(a)) and on an article,
+    whose Read · Talk · History bar is on today's article page too (T8(a)).
+  - The Contents' **Discussions** entry with its unread count, Home's **Needs you** rows
+    for questions and rumours, and the bell's four discussion kinds and
+    `safety_waiting` — with a test that every kind the server sends has an entry.
 - **[webapp] Discussions tell people, reach Needs you, and become canon** (lane 7,
   #733, #654). Server only.
   - **The bell:** `thread_started` to everyone who can see a new thread (T5(a)),

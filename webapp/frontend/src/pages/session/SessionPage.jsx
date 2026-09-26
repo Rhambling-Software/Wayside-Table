@@ -57,10 +57,13 @@ import {
   READ,
   RECORDING,
   REVIEW,
+  TALK,
   WHEN,
   YOUR_CAMPAIGNS,
   sessionLabel,
 } from "../../vocabulary.js";
+import TalkTab from "../discussions/TalkTab.jsx";
+import { useTalkCount } from "../discussions/useTalk.js";
 import SessionTabs from "../../components/session/SessionTabs.jsx";
 import { SECTION_ALIASES } from "../../shell/useContents.js";
 import { SessionHead } from "./SessionHead.jsx";
@@ -69,7 +72,7 @@ import PencilledView, { PENCILLED_SECTIONS, pencilledAt } from "./PencilledView.
 import ConfirmedView from "./ConfirmedView.jsx";
 import LiveView from "./LiveView.jsx";
 import CancelledView, { cancelledSections } from "./CancelledView.jsx";
-import ReadView, { useReadData } from "./ReadView.jsx";
+import ReadView, { leadFor, useReadData } from "./ReadView.jsx";
 import ReviewView from "./ReviewView.jsx";
 import { readSections, toDoCount } from "./read.js";
 import { reviewSections } from "./review.js";
@@ -115,22 +118,49 @@ const CHIPS = {
 };
 
 /**
- * A played session's tabs, for the GM (D27): Read, and Review with what is
- * still to do on it ("3 to do") — said on Read, where it is news, and not on
- * Review itself, which lists them. A list, so lane 7's Talk is one more entry.
+ * A played session's tabs (D27): Read, the GM's Review with what is still to
+ * do on it ("3 to do") — said on Read, where it is news, and not on Review
+ * itself, which lists them — and Talk (SESS-6, lane 7), which everybody gets:
+ * a player's bar is Read and Talk (IS-202).
+ *
+ * **T1(a): Talk on every session that is not cancelled.** Before it is played
+ * the bar is "The session" and Talk — somebody asking "can I bring a guest?"
+ * about next Monday has somewhere to ask it. A cancelled session has none.
+ *
+ * Talk's number is the **open** threads about the session (IS-156), on every
+ * tab, Talk's own included: it is how a reader finds out there is a
+ * conversation at all.
  */
-export function afterTabs(session, active) {
-  return [
-    { id: "read", label: READ, icon: "recap", href: `/sessions/${session.id}` },
+export function afterTabs(session, active, { isGm = true, talk = null, played = true } = {}) {
+  const tabs = [
     {
+      id: "read",
+      label: played ? READ : THE_SESSION,
+      icon: played ? "recap" : "sessions",
+      href: `/sessions/${session.id}`,
+    },
+  ];
+  if (played && isGm) {
+    tabs.push({
       id: "review",
       label: REVIEW,
       icon: "edit",
       href: `/sessions/${session.id}/review`,
       count: active === "review" ? null : toDoCount(session),
-    },
-  ];
+    });
+  }
+  tabs.push({
+    id: "talk",
+    label: TALK,
+    icon: "discussions",
+    href: `/sessions/${session.id}/talk`,
+    count: talk || null,
+  });
+  return tabs;
 }
+
+/** The first tab's name on a session that has not been played (T1(a)). */
+export const THE_SESSION = "The session";
 
 /**
  * A confirmed session's headings, for the Contents — "When · Are you in? ·
@@ -285,6 +315,12 @@ export default function SessionPage({ tab = "read" }) {
   const routed = useRouted();
   // `/sessions/:id/review` is a played session's, and the GM's.
   const reviewing = tab === "review" && view === "read" && isGm;
+  // `/sessions/:id/talk` is every session's but a cancelled one (T1(a)).
+  const talking = tab === "talk" && Boolean(view) && view !== "cancelled";
+  const talkCount = useTalkCount(
+    view && view !== "cancelled" ? session.campaign_id : null,
+    session ? { kind: "session", id: session.id } : null,
+  );
 
   // Two reads whose answers decide which headings there are, so they are made
   // here, where the headings are declared, and handed to the view: the recap
@@ -303,12 +339,15 @@ export default function SessionPage({ tab = "read" }) {
   // A played session's other reads on Read: who was there (the lead counts
   // them), what was shown, the highlights and the loot — whose answers decide
   // which of Read's headings there are. Review makes its own.
+  // On Talk the head's lead still counts who was there, so attendance is read
+  // there too; the rest is Read's alone.
   const readData = useReadData(view === "read" && !reviewing ? session.id : null, {
-    full: view === "read" && !reviewing,
+    full: view === "read" && !reviewing && !talking,
   });
 
-  const sections =
-    view === "vote"
+  const sections = talking
+    ? null
+    : view === "vote"
       ? VOTE_SECTIONS
       : view === "pencilled"
         ? PENCILLED_SECTIONS
@@ -381,8 +420,9 @@ export default function SessionPage({ tab = "read" }) {
   if (!session) return <CouldNotLoad onRetry={load} />;
 
   // Review is a played session's, and the GM's; anybody else — or any other
-  // session — gets the session itself.
+  // session — gets the session itself. So does Talk on a cancelled session.
   if (tab === "review" && !reviewing) return <Navigate to={`/sessions/${id}`} replace />;
+  if (tab === "talk" && !talking && view) return <Navigate to={`/sessions/${id}`} replace />;
 
   // A status this page has no drawing for.
   if (!view) return <CouldNotLoad onRetry={load} />;
@@ -483,8 +523,23 @@ export default function SessionPage({ tab = "read" }) {
     groups: GROUPS[view],
   };
 
+  const played = view === "read";
+  const tabsFor = (active) =>
+    view === "cancelled" ? null : (
+      <SessionTabs
+        tabs={afterTabs(session, active, { isGm, talk: talkCount, played })}
+        active={active}
+        routed={routed}
+      />
+    );
+
+  // A played session's views place their tabs themselves (under the picked
+  // time, D27); every other state's bar sits straight under its head (T1(a)).
   const head = (lead) => (
-    <SessionHead session={session} chip={CHIPS[view]} lead={lead} />
+    <>
+      <SessionHead session={session} chip={CHIPS[view]} lead={lead} />
+      {!played && tabsFor("read")}
+    </>
   );
 
   const shared = {
@@ -500,8 +555,25 @@ export default function SessionPage({ tab = "read" }) {
     routed,
   };
 
-  const tabsFor = (active) =>
-    isGm ? <SessionTabs tabs={afterTabs(session, active)} active={active} routed={routed} /> : null;
+  // Talk (SESS-6): the head, the tabs, and the threads about this session.
+  if (talking) {
+    return (
+      <Doc className="qb qb-sess sess-talk">
+        <SessionHead
+          session={session}
+          chip={CHIPS[view]}
+          lead={played ? leadFor(session, members, readData) : null}
+        />
+        {tabsFor("talk")}
+        <TalkTab
+          campaignId={session.campaign_id}
+          about={{ kind: "session", id: session.id }}
+          noun="session"
+          routed={routed}
+        />
+      </Doc>
+    );
+  }
 
   // The GM's Review tab (SESS-4). Keyed by the session, so an edit half-typed
   // on one session is never carried onto another.

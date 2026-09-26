@@ -20,6 +20,7 @@
 import { useMemo } from "react";
 import {
   ALL_CAMPAIGNS,
+  DISCUSSIONS,
   HIGHLIGHTS,
   HOME,
   MEMBERS,
@@ -36,6 +37,7 @@ import {
   STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
+  TALK,
   THE_SHELF,
   THIS_WEEK,
   WIKI,
@@ -240,9 +242,9 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: Table rules
- * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
- * Wiki health (lane 8) are all drawn, and none of them has a page yet.
+ * Three groups and the way out. What is *not* here is the point: the wiki's
+ * six type groups and Wiki health (lane 8) are drawn and have no page yet.
+ * Discussions is lane 7's, with its count from the frame's `talk` counts.
  *
  * **Settings is the GM's and the owner's** and is absent for anybody else —
  * the whole cupboard, not a greyed row (D45 moved what a member reads of it to
@@ -262,7 +264,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * flag; the rest are still on the old campaign page at `…/manage`, which
  * lane 3 is taking apart a surface at a time.
  */
-export function campaignContents({ campaign, campaignId, pathname, section, session = null }) {
+export function campaignContents({ campaign, campaignId, pathname, section, session = null, talk = null }) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
   // On one of a session's own pages, Sessions is where you are, and the rail
@@ -306,7 +308,18 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
               }
             : {}),
         },
-        // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
+        // The board (CAMP-19, IS-157, lane 7). Current for a thread and the
+        // new-thread form under it. Its count is how many threads have
+        // something new for this reader, and none when there is nothing.
+        {
+          id: "discussions",
+          label: DISCUSSIONS,
+          icon: "discussions",
+          href: at("/discussions"),
+          prefix: true,
+          count: talk?.discussions_unread || undefined,
+        },
+        // lane 7 adds Table rules & safety here too (its own page's PR).
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
@@ -391,7 +404,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
 
 /* ── The bar above it ────────────────────────────────────────────────────── */
 
-const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review))?$/;
+const SESSION_ADDRESS = /^\/sessions\/([^/]+)(?:\/(shelf|table|edit|review|talk))?$/;
 
 /** The session id a session address is about, or null if it is not one. */
 function sessionIdOf(pathname) {
@@ -424,6 +437,8 @@ function sessionTrail(pathname, session, campaignId) {
   if (m[2] === "edit") return [list, here, { label: "Editing it" }];
   // So is a played session's Review tab (D27): its own address, the GM's.
   if (m[2] === "review") return [list, here, { label: REVIEW }];
+  // And its Talk tab (SESS-6, lane 7), everybody's.
+  if (m[2] === "talk") return [list, here, { label: TALK }];
   return [list, { label }];
 }
 
@@ -552,10 +567,11 @@ export function useShellPlace({
   billing,
   section,
   session = null,
+  talk = null,
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname, section, session })
+      ? campaignContents({ campaign, campaignId, pathname, section, session, talk })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,
@@ -565,5 +581,5 @@ export function useShellPlace({
           section,
         });
     return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session]);
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, talk]);
 }

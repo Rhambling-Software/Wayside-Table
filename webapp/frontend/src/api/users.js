@@ -59,6 +59,10 @@ const ATTENTION_WRITES = [
   /^\/api\/campaigns\/[^/?]+\/sessions(?:\?.*)?$/,
   /^\/api\/campaigns\/[^/?]+\/lore\/[^/?]+(?:\/approve)?(?:\?.*)?$/,
   /^\/api\/campaigns\/[^/?]+\/join-requests\/[^/?]+\/(?:approve|decline)(?:\?.*)?$/,
+  // Discussions (lane 7): a reply answers "a question for you", a verdict
+  // decides a rumour, and a new or deleted thread adds or takes away a row.
+  /^\/api\/(?:discussions|discussion-posts)\//,
+  /^\/api\/campaigns\/[^/?]+\/discussions(?:\?.*)?$/,
 ];
 
 /** Whether a successful write to `path` can have changed what needs you. */

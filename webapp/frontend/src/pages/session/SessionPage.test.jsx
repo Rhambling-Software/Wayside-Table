@@ -34,6 +34,7 @@ import {
 } from "./testData.js";
 import * as highlightsApi from "../../api/highlights.js";
 import * as lootApi from "../../api/loot.js";
+import * as discussionsApi from "../../api/discussions.js";
 
 process.env.TZ = "America/Chicago";
 
@@ -90,6 +91,11 @@ vi.mock("../../api/loot.js", () => ({
   fetchSessionXp: vi.fn(),
   fetchSessionGold: vi.fn(),
 }));
+/* Talk (lane 7): the tab's count and the threads about the session. */
+vi.mock("../../api/discussions.js", () => ({
+  fetchTalkCounts: vi.fn(),
+  fetchThreads: vi.fn(),
+}));
 /* The recording panel is lane 5's, mounted unchanged; here it only has to be
    there or not. */
 vi.mock("./RecordingPanel.jsx", () => ({
@@ -102,6 +108,7 @@ function renderPage(path = "/sessions/s-14") {
       <Routes>
         <Route path="/sessions/:id" element={<SessionPage />} />
         <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
+        <Route path="/sessions/:id/talk" element={<SessionPage tab="talk" />} />
         <Route path="/dashboard" element={<div>Your campaigns page</div>} />
       </Routes>
     </MemoryRouter>,
@@ -138,6 +145,8 @@ beforeEach(() => {
   sessionsApi.fetchPendingCorrections.mockResolvedValue({ corrections: [] });
   sessionsApi.fetchSummaryVersions.mockResolvedValue([]);
   sessionsApi.fetchSummaryRecomposeStatus.mockResolvedValue({ status: null });
+  discussionsApi.fetchTalkCounts.mockResolvedValue({ discussions_unread: 0, about: { threads: 0, open: 0 }, safety_waiting: null });
+  discussionsApi.fetchThreads.mockResolvedValue({ threads: [], next_cursor: null });
   sessionsApi.fetchSpeakerStats.mockResolvedValue([]);
   shelfApi.fetchShelf.mockResolvedValue([]);
   lootApi.fetchSessionLoot.mockResolvedValue([]);
@@ -251,7 +260,68 @@ describe("the Review tab", () => {
     sessionsApi.fetchSession.mockResolvedValue(playedSession());
     renderPage("/sessions/s-13/review");
     expect(await screen.findByRole("heading", { level: 2, name: "What happened" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "This session" })).not.toBeInTheDocument();
+    // A player's bar is Read and Talk (IS-202); Review is the GM's.
+    const tabs = screen.getByRole("navigation", { name: "This session" });
+    expect(within(tabs).queryByRole("link", { name: /Review/ })).not.toBeInTheDocument();
+    expect(within(tabs).getByRole("link", { name: "Read" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Talk" })).toHaveAttribute("href", "/sessions/s-13/talk");
+  });
+});
+
+/* ── Talk (SESS-6, lane 7) ─────────────────────────────────────────────────── */
+
+describe("the Talk tab", () => {
+  it("lists the threads about a played session, with the open ones counted", async () => {
+    discussionsApi.fetchTalkCounts.mockResolvedValue({ discussions_unread: 1, about: { threads: 2, open: 1 }, safety_waiting: null });
+    discussionsApi.fetchThreads.mockResolvedValue({
+      threads: [
+        {
+          id: "t1",
+          kind: "discussion",
+          state: "open",
+          title: "Who is holding the manifest now?",
+          started_by: { user_id: "u-tomas", name: "Tomás", is_gm: false },
+          started_by_you: false,
+          created_at: "2026-09-17T19:00:00Z",
+          last_post_at: "2026-09-17T19:00:00Z",
+          reply_count: 5,
+          about: { kind: "session", id: "s-13", label: "Session 13" },
+          audience: { kind: "table", people: [], by: "players", gms: [] },
+          following: false,
+          unread: 0,
+        },
+      ],
+      next_cursor: null,
+    });
+    sessionsApi.fetchSession.mockResolvedValue(playedSession());
+    renderPage("/sessions/s-13/talk");
+    expect(await screen.findByRole("link", { name: "Who is holding the manifest now?" })).toHaveAttribute(
+      "href",
+      "/campaigns/c-1/discussions/t1",
+    );
+    const tabs = screen.getByRole("navigation", { name: "This session" });
+    expect(within(tabs).getByRole("link", { name: "Talk 1" })).toHaveAttribute("aria-current", "page");
+    expect(discussionsApi.fetchThreads).toHaveBeenCalledWith("c-1", { session_id: "s-13" }, expect.anything());
+    // Read's sections are not drawn under it.
+    expect(screen.queryByRole("heading", { level: 2, name: "What happened" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Start a thread about this/ })).toHaveAttribute(
+      "href",
+      "/campaigns/c-1/discussions/new?session=s-13",
+    );
+  });
+
+  it("gives a session that has not been played the session and Talk (T1(a))", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(voteSession());
+    renderPage("/sessions/s-14");
+    const tabs = await screen.findByRole("navigation", { name: "This session" });
+    expect(within(tabs).getByRole("link", { name: "The session" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Talk" })).toHaveAttribute("href", "/sessions/s-14/talk");
+  });
+
+  it("says nothing has been said yet", async () => {
+    sessionsApi.fetchSession.mockResolvedValue(voteSession());
+    renderPage("/sessions/s-14/talk");
+    expect(await screen.findByText("Nothing has been said about this session yet.")).toBeInTheDocument();
   });
 
   it("sends anybody to the session itself when it has not been played", async () => {
