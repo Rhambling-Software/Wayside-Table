@@ -106,7 +106,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     **import** narrows every audience but the table's and the party's to the GMs and
     keeps writers' names.
   - Migration `7f2d0c1a3b4e` widens the notification kind and subject CHECKs (the union
-    with `safety_waiting`) and adds `imported_starter` / `imported_author`.
+    with `safety_waiting` and lane 9 A's server-owner kinds) and adds `imported_starter` / `imported_author`.
 - **[webapp] Discussions: questions, discussions and rumours, and one rule for who can
   see anything** (lane 7, #733, #654, #593). Server only; the pages follow.
   - **`app/services/audience_service.py`** is the one audience definition: everyone,
