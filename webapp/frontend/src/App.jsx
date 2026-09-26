@@ -6,6 +6,7 @@ import {
   Route,
   Navigate,
   Outlet,
+  useLocation,
   useParams,
   useRouteError,
 } from "react-router";
@@ -127,8 +128,9 @@ const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 const Setup = lazy(() => import("./pages/Setup.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
-const SessionShelf = lazy(() => import("./pages/SessionShelf.jsx"));
-const SessionTable = lazy(() => import("./pages/SessionTable.jsx"));
+// Table mode (lane 5, #731): one address, a GM's face and the players' face
+// (D111), in a frame of its own rather than the Book's.
+const TableMode = lazy(() => import("./pages/table/TableMode.jsx"));
 // The design system's reference page (build plan §3.5): every component in
 // every state. Dev build only; the route is not mounted in production.
 const DesignReference = import.meta.env.DEV ? lazy(() => import("./pages/DesignReference.jsx")) : null;
@@ -146,6 +148,18 @@ function LegacyWikiRedirect() {
 function LegacyRecordingRedirect() {
   const { id } = useParams();
   return <Navigate to={`/sessions/${id}#recording`} replace />;
+}
+
+/**
+ * The GM's board used to be a page of its own, at `…/shelf`; it is Table mode's
+ * GM face now, at `…/table` (D111). The address stays — it is linked from
+ * Prep, the planner and people's history — and lands on the board, with any
+ * query it carried (`?sweep=1`).
+ */
+function LegacyShelfRedirect() {
+  const { id } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={`/sessions/${id}/table${search}`} replace />;
 }
 
 /**
@@ -264,6 +278,21 @@ export const routes = createRoutesFromElements(
     <Route path="/campaigns/:id/lore" element={<LegacyWikiRedirect />} />
     <Route path="/campaigns/:id/wiki/entries" element={<LegacyWikiRedirect />} />
     <Route path="/sessions/:id/recording" element={<LegacyRecordingRedirect />} />
+    <Route path="/sessions/:id/shelf" element={<LegacyShelfRedirect />} />
+
+    {/* Table mode (D111, lane 5): signed in, but outside the shell. It
+        replaces the Book — no Contents, no footer, no live bar (IS-309) — and
+        draws its own bar, skip link and focus on arrival (#780). A GM of the
+        campaign gets the board; anyone else, or `?view=players`, the
+        players' face. */}
+    <Route
+      path="/sessions/:id/table"
+      element={
+        <AuthGuard>
+          <TableMode />
+        </AuthGuard>
+      }
+    />
 
     {/* Protected: one AuthGuard and one shell for the whole signed-in app.
         It is a layout route, so the frame survives navigation — which is why
@@ -310,11 +339,6 @@ export const routes = createRoutesFromElements(
           address rather than the campaign's, because a session is reached from
           its own page and not from a list of its campaign's. */}
       <Route path="/sessions/:id/edit" element={<SessionForm editing />} />
-      <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
-      {/* The players' side of the shelf — any campaign member, not just
-          the GM, so this is the one session surface a player can open
-          (#245). */}
-      <Route path="/sessions/:id/table" element={<SessionTable />} />
 
       <Route path="/profile" element={<Profile />} />
       <Route path="/profile/notifications" element={<Notifications />} />

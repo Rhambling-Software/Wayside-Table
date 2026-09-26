@@ -96,7 +96,7 @@ export default function StillToDo({ session, shelf, routed, onChanged }) {
         <p className="sess__meta sess-ck__shelf">
           {countWordCap(left)} {left === 1 ? "card" : "cards"} from this session{" "}
           {left === 1 ? "is" : "are"} still on the shelf.{" "}
-          <Button size="sm" variant="ghost" {...routed(`/sessions/${session.id}/shelf`)}>
+          <Button size="sm" variant="ghost" {...routed(`/sessions/${session.id}/table?sweep=1`)}>
             Sweep the shelf <span aria-hidden="true">→</span>
           </Button>
         </p>
