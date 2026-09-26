@@ -31,6 +31,11 @@ import { fetchSetupState } from "./api/setup.js";
  *            that is missing, then what that costs. The drawing writes two of
  *            them (backups, the transcriber); the other four are in its voice.
  *   fix      the link that goes back to it
+ *   admin    the Admin tab that does the same job once setup is finished
+ *            (D108), or null for the two steps that are only ever asked
+ *            during setup: confirming who you are, and the key's checkbox.
+ *            Nothing in Admin does either, so a skip of one is not waiting
+ *            there — a row nobody can clear is the nag D70 rules out.
  *   next     the way on, in the drawing's own words — written down rather than
  *            built from the next step's chip, which would give "Next: ai"
  */
@@ -45,6 +50,7 @@ export const SETUP_STEPS = [
       "It is still this server's first administrator.",
     ],
     fix: "Look at it",
+    admin: null,
     next: "Next: backups",
   },
   {
@@ -54,6 +60,7 @@ export const SETUP_STEPS = [
     short: "backups",
     waiting: ["Backups are not set up.", "Nothing is being copied anywhere."],
     fix: "Set them up",
+    admin: "backup",
     next: "Next: the key",
   },
   {
@@ -66,6 +73,7 @@ export const SETUP_STEPS = [
       "A backup restored without it cannot read the bot's token, the AI keys or the mail password.",
     ],
     fix: "Check it",
+    admin: null,
     next: "Next: what is kept",
   },
   {
@@ -78,6 +86,7 @@ export const SETUP_STEPS = [
       "Every campaign starts from this server's defaults.",
     ],
     fix: "Say now",
+    admin: "retention",
     next: "Next: AI",
   },
   {
@@ -90,6 +99,7 @@ export const SETUP_STEPS = [
       "Sessions can be recorded, but nothing will turn them into text.",
     ],
     fix: "Set it up",
+    admin: "bot",
     next: "Next: Discord",
   },
   {
@@ -102,6 +112,7 @@ export const SETUP_STEPS = [
       "A campaign can still be scheduled by email, but there is nothing to record a session with.",
     ],
     fix: "Connect it",
+    admin: "bot",
     next: "Next: done",
   },
 ];
@@ -113,6 +124,17 @@ export const setupStep = (id) => SETUP_STEPS.find((s) => s.id === id) ?? null;
 
 /** Where `/setup` opens on a given step. Admin and Ready both link this way. */
 export const setupStepHref = (id) => `/setup?step=${encodeURIComponent(id)}`;
+
+/**
+ * Where a skipped step is finished once setup is (R1-8, D108): the Admin tab
+ * that does its job, or null. The wizard is closed by then — `/setup` goes to
+ * Admin and the server refuses its writes — so a link back into it would lead
+ * nowhere. Saving in that tab is what takes the step off the list.
+ */
+export const adminStepHref = (id) => {
+  const tab = setupStep(id)?.admin;
+  return tab ? `/admin?tab=${tab}` : null;
+};
 
 /** "backups, the models and Discord" — a list a sentence can carry. */
 export function namesOf(ids) {
