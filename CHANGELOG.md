@@ -12,6 +12,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Table mode's quick note, on the server (IS-381, D112, lane 5, #731).**
+  `POST /api/sessions/{id}/notes/quick {text}` adds one line to the end of a note: a GM's
+  to the GMs' note (D54 as amended by D97 — a GM has no "just me" note, and the bot's
+  `/note` already sends a GM there), a player's to their own. **The server stamps it**:
+  while the bot is recording this session, the line starts `[1:12:40] `, the time into
+  the recording read from the bot's status; otherwise it has no stamp. It returns the
+  line, the seconds (or null), where it went and the whole note. A run of quick notes by
+  one person within half an hour of each other is one version of the note (source
+  `quick_note`) rather than one per line; any other save in between ends the run.
+- **[webapp] "4 of 5 here" and "Already recording …" on the recording status (D120,
+  SE-033, #731).** `GET /api/sessions/{id}/record/live` and the `/record/stream` SSE add
+  `here: {players_present, players_total}` — the campaign's players in the voice channel,
+  matched through verified Discord links, only while this session is being recorded and
+  only when a player is linked — and, when the bot is recording a different session in
+  the same Discord server, `other: {number, title, campaign_name, owner_name}`. That
+  names another campaign's session to this GM, because the two share the server's one
+  bot. The bot and its status payload are unchanged; no contract bump.
+- **[webapp] `sessions.started_at` (D116, #731, migration `d4e6f8a0b2c3`).** When a
+  session began to be played, on `GET /api/sessions/{id}` and as the live bar's
+  `started_at`. The migration gives sessions in progress their confirmed time and
+  leaves everything else empty.
 - **[repo] The dev demo campaign seed** (#821): `webapp/backend/demo/`, run on dev with
   `python -m demo.seed --member-user-id <uuid> [--reset] [--dry-run]` in a one-off backend
   container (never in an image). It writes **The Amberwake Accord**, the prototype's fiction,
@@ -1015,6 +1036,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Starting the recording starts the session, and only a confirmed or live
+  session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
+  is a 409 ("Recording is only for a session that is confirmed or being played.") for a
+  proposed, completed or cancelled session, before the bot is asked — the old test
+  recording on a proposed session is gone. A successful start makes a confirmed session
+  **in progress**, stamped `started_at`, so a GM who starts at 7:50 for an 8:00 session has
+  the live bar at once; the response adds `session: {status, started_at}`. A start the
+  bot refuses changes nothing. The lifecycle poller stamps `started_at` with the confirmed
+  time when it flips a session, and its eight-hour safety net now counts from
+  `started_at`. Putting a session back to a vote clears it. A recording started from
+  Discord's `/record start` does not go through here and still leaves the session as it
+  was.
 - **[webapp] GMs can now read every session note, including notes that were private
   before (D97, D106).** A session's notes are now one model with three audiences (lane 4,
   D30). A player writes for **Just me and the GM** or **The table**; a GM writes for

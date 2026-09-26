@@ -2255,7 +2255,7 @@ def auto_complete_sessions() -> None:
 async def _auto_complete_sessions_async() -> None:
     from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import or_, select
+    from sqlalchemy import func, or_, select
 
     from app.database import task_session
     from app.models.session import Session, SessionStatus
@@ -2284,10 +2284,18 @@ async def _auto_complete_sessions_async() -> None:
 
         for session in starting:
             session.status = SessionStatus.in_progress
+            # D116: when it began. The confirmed time, not ``now`` — this runs
+            # every five minutes, and the session was due at its time, not at
+            # whichever minute the poller happened to notice.
+            if session.started_at is None:
+                session.started_at = session.confirmed_time
 
         # ── in_progress → completed ────────────────────────────────────────────
         # A session completes when its explicit end_time has passed, or when 8 h
-        # have elapsed since the confirmed start time (safety fallback).
+        # have elapsed since it started (safety fallback). "Started" is
+        # ``started_at`` where there is one, because starting the recording
+        # starts the session (D116) and may do so well before the confirmed
+        # time; the confirmed time for anything older.
         finishing = (
             (
                 await db.execute(
@@ -2295,7 +2303,8 @@ async def _auto_complete_sessions_async() -> None:
                         Session.status == SessionStatus.in_progress,
                         or_(
                             Session.end_time < now,
-                            Session.confirmed_time < now - timedelta(hours=8),
+                            func.coalesce(Session.started_at, Session.confirmed_time)
+                            < now - timedelta(hours=8),
                         ),
                     )
                 )

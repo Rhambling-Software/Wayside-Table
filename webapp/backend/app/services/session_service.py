@@ -388,6 +388,7 @@ async def build_session_response(
         uncancelled_at=session.uncancelled_at,
         recorded_seconds=session.recorded_seconds,
         audio_deleted_at=session.audio_deleted_at,
+        started_at=session.started_at,
     )
 
 
@@ -1001,6 +1002,49 @@ async def cancel_session(
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 
+#: D10 on the server (#731): the 409 for starting a recording on a session that
+#: is neither confirmed nor being played.
+RECORDING_NEEDS_A_PLAYABLE_SESSION = (
+    "Recording is only for a session that is confirmed or being played."
+)
+
+#: Where a recording may start (D10).
+RECORDABLE_STATUSES = (SessionStatus.confirmed, SessionStatus.in_progress)
+
+
+async def start_by_recording(
+    db: AsyncSession, session_id: uuid.UUID
+) -> tuple[SessionStatus, datetime | None] | None:
+    """Starting the recording starts the session (D116, #731).
+
+    A confirmed session becomes ``in_progress``, stamped ``started_at`` now; a
+    session already in progress keeps the start it has. One conditional
+    ``UPDATE``, so a session cancelled or completed while the bot was being
+    asked is never pulled back into play. Commits.
+
+    Returns the session's status and start afterwards, or None if it is gone.
+    """
+    now = datetime.now(timezone.utc)
+    await db.execute(
+        update(Session)
+        .where(Session.id == session_id, Session.status == SessionStatus.confirmed)
+        .values(
+            status=SessionStatus.in_progress,
+            started_at=func.coalesce(Session.started_at, now),
+        )
+        # "fetch": a Session already loaded in this unit of work (the request's
+        # own, from ``get_session_for_gm``) is brought up to date too.
+        .execution_options(synchronize_session="fetch")
+    )
+    await db.commit()
+    row = (
+        await db.execute(
+            select(Session.status, Session.started_at).where(Session.id == session_id)
+        )
+    ).first()
+    return (row[0], row[1]) if row is not None else None
+
+
 async def complete_session(
     db: AsyncSession,
     session: Session,
@@ -1246,6 +1290,9 @@ async def reopen_session_for_voting(
     session.scheduling_mode = SchedulingMode.vote
     session.status = SessionStatus.proposed
     session.confirmed_time = None
+    # Back to a vote means it has not been played after all (D116): a start
+    # stamped by an early recording must not outlive the time it was for.
+    session.started_at = None
     await db.flush()
 
     campaign = await db.get(Campaign, session.campaign_id)

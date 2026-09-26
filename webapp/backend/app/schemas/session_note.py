@@ -81,6 +81,36 @@ class NotePut(BaseModel):
     so the history says the text came from another session."""
 
 
+#: A quick note is one line jotted at the table, not a document.
+MAX_QUICK_NOTE_CHARS = 2000
+
+
+class QuickNoteIn(BaseModel):
+    """``POST /sessions/{id}/notes/quick`` (IS-381)."""
+
+    text: str = Field(max_length=MAX_QUICK_NOTE_CHARS)
+    """The line. Line breaks and runs of spaces become single spaces, so the
+    note stays one line per quick note; blank is a 422."""
+
+
+class QuickNoteOut(BaseModel):
+    """What a quick note became."""
+
+    line: str
+    """The line as it was added, stamp included: ``[1:12:40] Tomás wants a
+    word``."""
+
+    stamped_at_seconds: int | None
+    """Seconds into this session's recording, or null when it was not being
+    recorded (and the line has no stamp)."""
+
+    audience: NoteAudience
+    """Where it went: ``gm`` for a GM (D112), ``mine`` for a player."""
+
+    note: NoteOut
+    """The whole note now. Its lines are the aside's running log."""
+
+
 class NoteConflictResponse(BaseModel):
     """The 409 body: what to say, and the note as someone else left it."""
 
@@ -92,8 +122,10 @@ class NoteVersionItem(TextVersionListItem):
     """One version of a shared note, with its whole text.
 
     ``source`` is ``edit``, ``put_back``, ``moved`` (the notes of a cancelled
-    session moved in), ``legacy`` (a text from before versions were kept) or
-    ``migrated`` (what the D97 upgrade assembled from older notes).
+    session moved in), ``legacy`` (a text from before versions were kept),
+    ``migrated`` (what the D97 upgrade assembled from older notes) or
+    ``quick_note`` (lines from Table mode's quick note, a run by one person
+    kept as one version).
     """
 
     text: str
