@@ -690,8 +690,14 @@ async def accept_server_offer(db: AsyncSession, user: User) -> ServerOwnershipOf
             status_code=409,
         )
 
-    if current_owner is not None:
+    if current_owner is not None and current_owner.id != user.id:
+        # Cleared and flushed on its own first: `uq_users_one_server_owner` is
+        # a partial unique index, which Postgres checks row by row and cannot
+        # defer, and a single flush writes both rows in primary-key order —
+        # so whenever the new owner's id sorts first, the table would briefly
+        # hold two owners and the handover would fail on the index.
         current_owner.is_server_owner = False
+        await db.flush()
     user.is_server_owner = True
     await _resolve_server(db, offer, "accepted")
     return offer
