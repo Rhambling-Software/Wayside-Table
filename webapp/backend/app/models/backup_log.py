@@ -47,4 +47,10 @@ class BackupLog(Base):
     # remote and ``destination`` NULL — every reader must allow for that.
     destination: Mapped[str | None] = mapped_column(Text, nullable=True)
     remote_destination: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Where the audio snapshot landed, beside the dump (#795, IS-396). Only
+    # written when ``include_audio`` produced one — the same condition that
+    # appends it to the shipped artefact list. A row from before this column
+    # existed has none, and its path is instead derived from ``destination``
+    # by ``backup_offsite_service.derive_audio_archive_path``.
+    audio_archive_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -767,6 +767,13 @@ async def admin_send_test_email(
     from app.tasks.reminder_tasks import send_test_email
 
     send_test_email.delay(current_user.email)
+    await audit_service.log_event(
+        db,
+        event="admin.settings.notifications.test_email_sent",
+        description="Test email queued from the admin console",
+        actor_id=current_user.id,
+    )
+    await db.commit()
     return {"detail": f"Test email queued for {current_user.email}"}
 
 
