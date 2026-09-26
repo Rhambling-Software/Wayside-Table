@@ -64,6 +64,7 @@ IDENTITIES_PATH = Path(os.environ.get("E2E_IDENTITIES_PATH", "/e2e/identities.js
 FICTION = json.loads(IDENTITIES_PATH.read_text(encoding="utf-8"))
 CAMPAIGN = FICTION["campaign"]
 RECORDING = FICTION["recording"]
+TABLE = FICTION["table"]
 PEOPLE = {person["key"]: person for person in FICTION["identities"]}
 
 
@@ -1036,6 +1037,154 @@ def seed_person(client: httpx.Client, who: str) -> None:
     log(f"{who}'s pronouns are {pronouns}")
 
 
+# ── J4's campaign: the table on the night (#731) ──────────────────────────────
+
+
+def seed_table(dana: httpx.Client) -> dict:
+    """The Lanterns of Cortal: what J4 runs a session of, and what it keeps.
+
+    A campaign of its own for the reason ``identities.json``'s ``table``
+    block gives: running an evening moves the calendar, and The Amberwake
+    Accord's calendar is every other journey's scenery. The evenings are J4's
+    to make, one per project, at run time. Its player is Joaquín, signed in
+    here for the first time and given a verified Discord link the way Priya's
+    is, because the evenings' bell rows would otherwise be Priya's (the
+    ``table`` block says why that matters).
+
+    What is here is what a GM has before the night: a wiki entry, a rules pack
+    imported through the GM's own import (``POST
+    /campaigns/{id}/content-packs``, with the affirmation a GM gives in the
+    dialog), and two scenes — one for the night's cards and one still empty.
+    It ends by asking Find's own search for both halves, so a campaign whose
+    rules the search cannot see stops here rather than inside J4.
+    """
+    table = TABLE["campaign"]
+    existing = find_campaign(dana, table["name"])
+    if existing:
+        log(f"campaign {table['name']!r} already exists — leaving it alone")
+        return existing
+
+    systems = expect(dana.get(f"{APP}/api/game-systems"), 200)
+    system = next(
+        (s for s in systems if s.get("key") == table["game_system_key"]), None
+    )
+    if system is None:
+        fail(
+            f"no {table['game_system_key']!r} game system in the registry, and "
+            "the rules search needs one"
+        )
+    campaign = expect(
+        dana.post(
+            f"{APP}/api/campaigns",
+            json={
+                "name": table["name"],
+                "description": table["description"],
+                "timezone": table["timezone"],
+                "reminder_offsets_minutes": [1440, 60],
+                "game_system_id": system["id"],
+                "game_system": system["name"],
+            },
+        ),
+        201,
+    )
+    # The create drops the Discord fields (see `seed_campaign`), so they are
+    # patched on.
+    campaign = expect(
+        dana.patch(
+            f"{APP}/api/campaigns/{campaign['id']}",
+            json={
+                "guild_id": table["guild_id"],
+                "notification_channel_id": table["notification_channel_id"],
+            },
+        ),
+        200,
+    )
+    who = TABLE["player"]
+    player = sign_in(who)
+    seed_person(player, who)
+    player_id = expect(player.get(f"{APP}/api/me"), 200)["id"]
+    link_discord(player, who, TABLE["player_discord_user_id"], player_id)
+    expect(
+        dana.post(
+            f"{APP}/api/campaigns/{campaign['id']}/members",
+            json={"user_id": player_id},
+        ),
+        201,
+    )
+    log(
+        f"created campaign {table['name']!r} ({system['short_name']}, guild "
+        f"{table['guild_id']}), {PEOPLE[who]['name']} playing"
+    )
+
+    wiki = TABLE["wiki"]
+    expect(
+        dana.post(
+            f"{APP}/api/campaigns/{campaign['id']}/lore",
+            json={
+                "entry_type": wiki["entry_type"],
+                "title": wiki["title"],
+                "pronouns": wiki["pronouns"],
+                "body": wiki["body"],
+            },
+        ),
+        201,
+    )
+
+    rules = TABLE["rules"]
+    affirmation = expect(dana.get(f"{APP}/api/content-packs/affirmation"), 200)
+    imported = expect(
+        dana.post(
+            f"{APP}/api/campaigns/{campaign['id']}/content-packs",
+            files={
+                "file": (
+                    rules["file"],
+                    json.dumps(rules["records"]).encode("utf-8"),
+                    "application/json",
+                )
+            },
+            data={
+                "system_key": table["game_system_key"],
+                "affirmed": "true",
+                "affirmation_version": affirmation["version"],
+                "default_visibility": "members",
+            },
+        ),
+        201,
+    )
+    got = (imported.get("pack") or {}).get("counts", {}).get("records")
+    if got != len(rules["records"]):
+        fail(f"the rules pack imported {got} record(s), not {len(rules['records'])}")
+
+    for key in ("filled", "empty"):
+        expect(
+            dana.post(
+                f"{APP}/api/campaigns/{campaign['id']}/scenes",
+                json={"name": TABLE["scenes"][key]},
+            ),
+            201,
+        )
+    log(
+        f"wiki entry {wiki['title']!r}, {got} rules, scenes "
+        f"{TABLE['scenes']['filled']!r} and {TABLE['scenes']['empty']!r}"
+    )
+
+    # Find's own question, as the GM asks it: the wiki entry and a rule both
+    # mention the curfew.
+    found = expect(
+        dana.get(
+            f"{APP}/api/campaigns/{campaign['id']}/search-all",
+            params={"q": "curfew", "kinds": "wiki,rule"},
+        ),
+        200,
+    )
+    kinds = {item.get("kind") for item in found.get("items", [])}
+    if kinds != {"wiki", "rule"}:
+        fail(
+            f"Find's search for 'curfew' found {sorted(kinds)}, not the wiki and a rule"
+        )
+    return campaign
+
+
 def main() -> None:
     log(f"app={APP} oidc={OIDC}")
 
@@ -1081,6 +1230,10 @@ def main() -> None:
         # Celery, the broker, the stream, and the fake bot's consumer group —
         # before any journey depends on it.
         wait_for_bot_event("session_confirmed")
+
+    # J4's. Last, so The Amberwake Accord's Sessions 1 to 6 are numbered as
+    # they always were; this campaign numbers its own.
+    seed_table(dana)
 
     # Read the world back as the player, which is the assertion that matters:
     # the seed is only done when the person the journeys sign in as can see it.
