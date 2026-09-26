@@ -51,6 +51,35 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - **The board scales with the type (D118).** Card positions and sizes are stored in
     pixels as before and drawn in rems, so a board prepped at 1440 reads the same at 2560
     with nothing moved.
+- **[frontend] Scenes, the canvas and the quick note in Table mode** (lane 5 PR 4b, #731,
+  TABLE-1).
+  - **Scenes in this campaign (IS-318, IS-319).** "Scenes…" at the end of the scene bar
+    (there before the first scene exists) makes a scene empty in prep, renames one in
+    place (saved on Enter or on leaving the field; a taken name says so in the server's
+    words), puts them in the bar's order with ↑ and ↓, and deletes one **at once, with
+    Undo** (D12): its cards keep their places and read as Unfiled — "Sallow Reach ferry is
+    deleted. Its two cards are in Unfiled." — and the undo files them back. Each scene
+    says how many of tonight's cards it holds, or "Empty". No Foundry pairing (D113).
+  - **The board is a canvas (D37, IS-325 to IS-327).** It scrolls within itself, both
+    ways; on a desktop the page no longer scrolls, so the bar, the stage and the aside stay
+    put. Cards past either side are counted at that edge ("2 cards", read as "2 cards
+    further right"), and pressing the count scrolls that way. Dragging a card to the edge
+    scrolls on under it and grows the board to hold it, the new room marked while the card
+    is in hand; Move from the keyboard (D117) scrolls after the card too. **Whole board**
+    shows the board scaled to fit with what the screen showed outlined: a click goes
+    there at 1:1, and Back to 1:1 (or Escape) returns to where you were. The board still
+    scales with the type (D118).
+  - **The quick note (IS-381, D54 as amended by D112).** Beside the table: a line kept with
+    Enter goes to the end of the session's GMs' notes — "Kept in the GMs' notes for
+    Session 14." — stamped by the server with the time into the recording while it
+    records, and with nothing otherwise, which the box says before you type. The log is
+    the end of that note, stamps in their own column, and refreshes with the shelf. Not
+    on a phone (D122).
+  - The notes history has a word for each version's source, `quick_note` included
+    ("Quick notes at the table"), in `vocabulary.js`.
+- **[webapp] The frozen `shelf_cards.scene` text column is dropped** (#689, #731,
+  migration `e5f7a9b1c3d4`). Nothing has read it since scenes became rows; the page that
+  wrote it is gone. A downgrade puts it back holding each card's live scene's name.
 - **[webapp] Promote's 422 says which entry is in the way** (`{detail, entry_id}`), and
   the sweep's row offers to open it. The shelf's notes harvested into the wiki name their
   session "Session 14" (D86).
@@ -118,8 +147,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Upgrading:** each campaign's existing scene names become scenes, and names that
   differ only in case or spacing ("The docks", "the  Docks") are **merged into one**
   (D114) — lossless, since cards keep their session and position; rename one if you meant
-  two. The old `shelf_cards.scene` text column stays, frozen, until the new Table mode
-  replaces the shelf page. A downgrade writes each card's filing back as a name.
+  two. The old `shelf_cards.scene` text column stayed, frozen, until Table mode replaced
+  the shelf page, and is now dropped (`e5f7a9b1c3d4`, above). A downgrade writes each
+  card's filing back as a name.
 - **[frontend] The wide-screen layout the owner chose (D110, supersedes D90).** On a
   big monitor the product scales up and gains columns rather than leaving 40% of the
   window blank. The root type is fluid — 16px up to a 1440px window, growing to 20px at

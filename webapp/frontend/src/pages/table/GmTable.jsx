@@ -4,7 +4,10 @@
  * What a GM keeps open through the evening, ported from the old shelf page
  * (`/sessions/:id/shelf`, which now brings you here) into Table mode's own
  * frame. Top to bottom: Previously on, the stage, the shelf's head, the scene
- * bar, and the board; beside them, what is shown to the table.
+ * bar (with Scenes…, the campaign's scenes: make, rename, reorder, delete with
+ * Undo), and the board — a canvas that scrolls within itself (D37), so on a
+ * desktop the page never does; beside them, what is shown to the table and
+ * the quick note (IS-381, D112).
  *
  * **Keys (D117, WCAG 2.1.4).** 1–9 put a card on stage, → ] and ← [ step
  * through the scene, Escape clears the stage — and they are heard **only
@@ -26,7 +29,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Banner, Busy, Button, Icon, SectionBoundary, cx } from "../../ui/index.js";
+import { Banner, Busy, Button, Icon, SectionBoundary } from "../../ui/index.js";
 import ShelfPalette from "../../components/ShelfPalette.jsx";
 import { statFieldLabel } from "../../components/StatBlockEditor.jsx";
 import {
@@ -41,7 +44,8 @@ import {
   unpinShelfCard,
   updateShelfCard,
 } from "../../api/shelf.js";
-import { createScene, fetchScenes } from "../../api/scenes.js";
+import { createScene, deleteScene, fetchScenes, restoreScene } from "../../api/scenes.js";
+import { countWord } from "../../components/session/words.js";
 import { fetchCampaign } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
 import { fetchGameSystemSchema } from "../../api/gameSystems.js";
@@ -49,7 +53,9 @@ import { sessionLabel } from "../../vocabulary.js";
 import { Board } from "./Board.jsx";
 import { ColdOpen } from "./ColdOpen.jsx";
 import { RevealModal } from "./RevealModal.jsx";
-import { EVERYTHING, SceneBar, UNFILED, matchesScene } from "./SceneBar.jsx";
+import { QuickNote } from "./QuickNote.jsx";
+import { EVERYTHING, SceneBar, UNFILED, matchesScene, sceneCounts } from "./SceneBar.jsx";
+import { ScenesPanel } from "./ScenesPanel.jsx";
 import { AddCardMenu, ShelfHead } from "./ShelfHead.jsx";
 import { ShownStrip } from "./ShownStrip.jsx";
 import { Stage } from "./Stage.jsx";
@@ -101,6 +107,14 @@ export function GmTable({ session, live, routed, title }) {
   // action that did not work (with what to do next).
   const [notice, setNotice] = useState(null);
   const [undoing, setUndoing] = useState(false);
+  const [deletingSceneId, setDeletingSceneId] = useState(null);
+  // The whole board (IS-327) is the board's own state; the shelf's head,
+  // where its button is, is told whether it is showing.
+  const [overview, setOverview] = useState(false);
+  const boardApi = useRef(null);
+  // Bumped by each refresh, so what reads on its own (the quick note's log)
+  // refreshes with the shelf.
+  const [refreshes, setRefreshes] = useState(0);
   // A drag or a keyboard move whose position never reached the server (#377,
   // TB-023). The card is already where it was put, so the board looks saved.
   const [positionError, setPositionError] = useState(null);
@@ -191,6 +205,7 @@ export function GmTable({ session, live, routed, title }) {
   // Reconcile with the server (TB-068, TB-069): on focus, on becoming visible,
   // and every 20 seconds.
   const refresh = useCallback(() => {
+    setRefreshes((n) => n + 1);
     fetchShelf(sessionId)
       .then((data) => {
         if (!Array.isArray(data)) return;
@@ -207,7 +222,14 @@ export function GmTable({ session, live, routed, title }) {
         setRevealsFailed(false);
       })
       .catch(() => {});
-  }, [sessionId]);
+    // A scene made, renamed or deleted in another tab (or by a co-GM). A
+    // failed read keeps the bar as it is.
+    fetchScenes(campaignId, { sessionId })
+      .then((list) => {
+        if (Array.isArray(list)) setScenes(list);
+      })
+      .catch(() => {});
+  }, [sessionId, campaignId]);
 
   useEffect(() => {
     const onVisible = () => {
@@ -358,6 +380,65 @@ export function GmTable({ session, live, routed, title }) {
     return null;
   };
 
+  /**
+   * Delete a scene (IS-318): at once, with an Undo (D12). Its cards keep their
+   * places and read as Unfiled — the server keeps what they were filed in, so
+   * the undo files them back.
+   */
+  const removeScene = async (s) => {
+    setDeletingSceneId(s.id);
+    try {
+      await deleteScene(campaignId, s.id);
+    } catch {
+      setNotice({
+        kind: "warn",
+        title: `${s.name} was not deleted`,
+        text: "It is still there, with its cards in it.",
+        retry: () => removeScene(s),
+        scenes: true,
+      });
+      return;
+    } finally {
+      setDeletingSceneId(null);
+    }
+    const n = cardsRef.current.filter((c) => c.scene_id === s.id).length;
+    setScenes((prev) => prev.filter((x) => x.id !== s.id));
+    // The scene on show has gone: show where its cards went.
+    if (scene === s.id) setActive(n ? UNFILED : EVERYTHING);
+    setNotice({
+      kind: "quiet",
+      title: `${s.name} is deleted`,
+      text: n === 1 ? "Its one card is in Unfiled." : n ? `Its ${countWord(n)} cards are in Unfiled.` : null,
+      undoScene: s,
+      scenes: true,
+    });
+  };
+
+  const undoRemoveScene = async (s) => {
+    setUndoing(true);
+    try {
+      const back = await restoreScene(campaignId, s.id);
+      setScenes((prev) => {
+        if (prev.some((x) => x.id === back.id)) return prev;
+        return [...prev, back].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+      });
+      setNotice(null);
+    } catch (e) {
+      setNotice({
+        kind: "warn",
+        title: `${s.name} did not come back`,
+        text:
+          e?.status === 409 && e.message
+            ? `${e.message} Rename that one in Scenes…, then try again.`
+            : "It is still deleted, and its cards are still in Unfiled.",
+        retry: () => undoRemoveScene(s),
+        scenes: true,
+      });
+    } finally {
+      setUndoing(false);
+    }
+  };
+
   const remove = async (card) => {
     if (spotlightId === card.id) setSpotlightId(null);
     try {
@@ -451,7 +532,8 @@ export function GmTable({ session, live, routed, title }) {
 
   const onTable = cards.filter((c) => c.revealed).length;
   const cardIds = useMemo(() => new Set(cards.map((c) => c.id)), [cards]);
-  const aside = revealsFailed || reveals.length > 0;
+  const recording = live?.session?.id === sessionId && live?.recording?.state === "recording";
+  const counts = useMemo(() => sceneCounts(scenes, cards), [scenes, cards]);
   const positionCard = positionError ? cards.find((c) => c.id === positionError.cardId) : null;
   const writeNote = () => setDialog({ kind: "note" });
   const find = () => setPalette(true);
@@ -533,8 +615,10 @@ export function GmTable({ session, live, routed, title }) {
     body = (
       // The single keys, heard from whatever on the board has focus (D117).
       // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-      <div className="tm__play" onKeyDown={onPlayKey}>
+      <div className="tm__play tm__board" onKeyDown={onPlayKey}>
         <Board
+          api={boardApi}
+          onOverview={setOverview}
           cards={cards}
           shown={shown}
           numbers={numbers}
@@ -572,8 +656,8 @@ export function GmTable({ session, live, routed, title }) {
 
   return (
     <TableFrame bar={bar} title={title}>
-      <div className={cx("tm__grid", aside && "tm__grid--aside")}>
-        <div>
+      <div className="tm__grid tm__grid--aside">
+        <div className="tm__main">
           <SectionBoundary name="Previously on">
             <ColdOpen sessionId={sessionId} routed={routed} />
           </SectionBoundary>
@@ -619,17 +703,29 @@ export function GmTable({ session, live, routed, title }) {
               onWrite={writeNote}
               onCopy={() => setDialog({ kind: "copy" })}
               canCopy={others.length > 0}
+              overview={overview}
+              onWholeBoard={() => boardApi.current?.toggleOverview()}
             />
             {shelf !== "loading" && cards.length > 0 && (
-              <SceneBar scenes={scenes} cards={cards} active={scene} onPick={setActive} />
+              <SceneBar
+                scenes={scenes}
+                cards={cards}
+                active={scene}
+                onPick={setActive}
+                onManage={() => setDialog({ kind: "scenes" })}
+              />
             )}
             {notice && (
               <Banner
                 kind={notice.kind}
                 title={notice.title}
                 actions={
-                  notice.undo ? (
-                    <Button size="sm" busy={undoing} onClick={() => undo(notice.undo)}>
+                  notice.undo || notice.undoScene ? (
+                    <Button
+                      size="sm"
+                      busy={undoing}
+                      onClick={() => (notice.undo ? undo(notice.undo) : undoRemoveScene(notice.undoScene))}
+                    >
                       Undo
                     </Button>
                   ) : (
@@ -660,8 +756,8 @@ export function GmTable({ session, live, routed, title }) {
           </SectionBoundary>
         </div>
 
-        {aside && (
-          <aside className="tm__aside" aria-label="Beside the table">
+        <aside className="tm__aside" aria-label="Beside the table">
+          {(revealsFailed || reveals.length > 0) && (
             <SectionBoundary name="What is shown">
               <ShownStrip
                 reveals={reveals}
@@ -672,8 +768,11 @@ export function GmTable({ session, live, routed, title }) {
                 onRetry={loadReveals}
               />
             </SectionBoundary>
-          </aside>
-        )}
+          )}
+          <SectionBoundary name="The quick note">
+            <QuickNote session={session} recording={recording} refreshKey={refreshes} />
+          </SectionBoundary>
+        </aside>
       </div>
 
       {palette && (
@@ -709,6 +808,25 @@ export function GmTable({ session, live, routed, title }) {
         <CopyFromModal sessions={others} onCopy={copyFrom} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "keys" && <KeysSheet onClose={() => setDialog(null)} />}
+      {dialog?.kind === "scenes" && (
+        <ScenesPanel
+          campaignId={campaignId}
+          scenes={scenes}
+          counts={counts}
+          setScenes={setScenes}
+          notice={notice?.scenes ? notice : null}
+          deletingId={deletingSceneId}
+          undoing={undoing}
+          onDelete={removeScene}
+          onUndo={() => undoRemoveScene(notice.undoScene)}
+          onRetry={() => {
+            const again = notice.retry;
+            setNotice(null);
+            again();
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog?.kind === "sweep" && shelf === "done" && (
         <SweepPanel
           cards={cards}

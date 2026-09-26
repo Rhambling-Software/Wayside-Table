@@ -28,7 +28,12 @@ vi.mock("../../api/shelf.js", () => ({
   revealShelfCard: vi.fn(),
   revokeSessionReveal: vi.fn(),
 }));
-vi.mock("../../api/sessions.js", () => ({ fetchSession: vi.fn(), fetchSessions: vi.fn() }));
+vi.mock("../../api/sessions.js", () => ({
+  fetchSession: vi.fn(),
+  fetchSessions: vi.fn(),
+  fetchSessionNotes: vi.fn(),
+  addQuickNote: vi.fn(),
+}));
 vi.mock("../../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
@@ -74,6 +79,7 @@ beforeEach(() => {
   shelfApi.fetchSessionReveals.mockResolvedValue([]);
   shelfApi.fetchShelfColdOpen.mockResolvedValue({ previously_on: null, open_loops: [], carried_count: 0 });
   sessionsApi.fetchSessions.mockResolvedValue([]);
+  sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: null, players: null, mine: null, table: null });
   campaignsApi.fetchCampaign.mockResolvedValue({ id: "camp-1", name: "The Amberwake Accord" });
   campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
   scenesApi.fetchScenes.mockResolvedValue([]);
