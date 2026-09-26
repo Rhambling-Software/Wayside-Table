@@ -66,6 +66,13 @@ it("says it is being played, in words, and when it started (D17)", async () => {
   expect(liveLead({ confirmed_time: null })).toBeNull();
 });
 
+it("says when play actually began, once the server has stamped it (D116)", () => {
+  const stamped = liveLead({ confirmed_time: "2026-09-26T01:00:00Z", started_at: "2026-09-26T00:52:00Z" });
+  const scheduled = liveLead({ confirmed_time: "2026-09-26T01:00:00Z" });
+  expect(stamped).toMatch(/^Started at /);
+  expect(stamped).not.toBe(scheduled);
+});
+
 it("takes a player to the table first, and asks nobody whether they are in", async () => {
   renderPage();
   const go = await screen.findByRole("link", { name: "At the table" });
