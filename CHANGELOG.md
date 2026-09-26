@@ -39,6 +39,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     context. A test lists every raw read of a page's text.
   - **Export schema 14:** notes travel inside the body, with the page's audience; older
     archives still import, their notes moved into the text.
+- **[webapp] Admin becomes a place with sections, not a page of ten tabs** (lane 9 page
+  4a, D21, #735).
+  - **The frame:** Home's Contents grows a "This instance" group for an administrator,
+    the crumb reads "Admin › the section", `/admin?tab=…` redirects to the new
+    addresses (paths are contracts, R1-8), and a non-administrator who types `/admin`
+    gets "You have strayed from the path" (IS-377) instead of a silent bounce.
+  - **The index:** every section's status in one read, grouped by what it is for, with
+    D142's quiet box naming what setting up skipped and D141's banner offering the
+    server to whoever it was handed to.
+  - **About this server (ADMIN-15):** the name, who runs it and how to reach them, the
+    privacy words, and the numbers switch, all writable for the first time.
+  - **Users (ADMIN-1):** the owner's chip, "Hand the server on…", Make/Remove
+    administrator as a dialog and an undo, deleting with the typed name, and D56's
+    "who a GM can find by name" radio cards.
+  - **Campaigns (ADMIN-2):** every campaign's owner, GMs, Discord status and retention
+    override, with an immediate (never an offer) hand-on for a campaign whose owner has
+    moved on or vanished.
+  - **D141's server-scoped Needs you item:** `AttentionItem.campaign_id` is now optional,
+    for the one kind — an offered server — that is not about a campaign.
+  - Every other section not yet rebuilt keeps working at its new address, mounting
+    `pages/Admin.jsx`'s existing legacy component rather than a dead tab bar; three with
+    no legacy screen at all (Content notices, Instance health, Plans & entitlements)
+    wait for their own PR.
 - **[repo] J2 and J6 talk, and the demo seed has discussions and lines and veils** (lane
   7, #733, #726, #821).
   - **J2's question:** on the session she has just said yes to, Priya opens **Talk**
@@ -357,6 +380,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     60 seconds behind a 2-second timeout so the index never waits on a dead
     bot.
 - **[docs] Owner decisions D131–D178 recorded.**
+- **[docs] Owner decisions D218–D220 recorded**: lane 5 PR 4b's departures accepted, private canon (W13), and the built-in sheets a pack may update (S4 (c)).
+- **[docs] Owner decisions D179–D217 recorded**, plus catalogue reclassifications from lanes 6, 8
+  and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and
+  WK-149's world column deferred to #126, two new IS rows for "Suggest the next beat" and "Make
+  this a wiki page").
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
@@ -1917,8 +1945,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   test email were previously silent — the audit log's own description promises
   every change to the server "is recorded here and nowhere else", which these
   were the exceptions to.
+- **[bot][webapp] A recording starts even when its announcement can't be
+  posted (D171); the GM is told to announce it at the table.** #839 made a
+  start refuse outright when neither the campaign's channel nor the voice
+  channel's own chat would take the post; the owner has since decided
+  otherwise (D171, option (c)) — the group's standing consent does not depend
+  on the post landing, only on the table being told, and a GM standing right
+  there can do that themselves. The announcement is still tried in the same
+  order first. `/record/start`'s `announced_in` gains a third value, `None`,
+  for "recorded, but nobody could be told"; the recording panel on the
+  session and table pages shows a warning line while it records, and
+  `/record start` gets the same warning as a private follow-up. Additive, so
+  no contract bump.
 
 **Fixed**
+- **[webapp] A rule's Find result says its level too** (lane 5, #731). `kindOf()` already
+  put a creature's or spell's level on the shelf card's own badge ("Creature 2",
+  a567348a), but Find and the app-bar search read a rules hit's line from a
+  separate, server-composed field that carried the kind alone. `search.py`'s
+  rules line now shows "creature 2 · …", the same shape, so a hit reads the same
+  word as the card it opens into.
 - **[webapp] A route's write is committed before it answers** (#851). The request's
   database session committed when FastAPI closed its dependencies, and FastAPI closes a
   yield-dependency at its default scope *after* the response has been sent. So a route
@@ -2419,6 +2465,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writes, so they cannot drift apart again — and the warning is once more
   worth reading, because it now only fires when a track really has fallen
   behind the session clock.
+
+- **[webapp] Each audio retention choice now means what it says** (#834). The
+  default mode bins a recording once the GM approves the session's summary —
+  the setup wizard's "Bin it once approved" and the public Privacy page have
+  always said so — not the instant transcription finishes, before anyone has
+  read it: a recording is now `ready` and reprocessable for as long as it
+  takes a GM to get to it, whatever the default is. "Keep for N days" and
+  "Keep it" no longer get overridden by approval either — approving used to
+  bin the audio under every mode, so "Keep it" meant "until approved" and
+  "Keep for 30 days" meant "30 days or approval, whichever came first". A
+  failed run is unaffected either way: it keeps its usual debug window so it
+  can still be reprocessed. **Self-hosters:** audio is now kept longer by
+  default than before this fix, not less — a recording that used to be binned
+  the moment it was transcribed now waits for the GM. The stored setting is
+  renamed `trash_after_processing` → `trash_after_approval`; both the new and
+  the old spelling (and the pre-#427 `delete_after_processing`) are read, so
+  nothing needs to be re-saved.
 
 ## [4.4.1] — 2026-09-12
 

@@ -1,0 +1,227 @@
+/*
+ * Admin's own placement (ADMIN-1, ADMIN-2, ADMIN-15, the frame; lane 9 page
+ * 4a), ported from the drawing's stylesheet — `tools/feedback-site/static/
+ * prototype/lane7.html`'s `admDoc`/`admIndex`/`usersDoc`/`campsDoc` — with its
+ * class names, and from `CampaignSettings.css` for the leafbar and the index
+ * list, which are the same pieces Settings already built (`.setnav` is IS-199
+ * there and the index's row here).
+ *
+ * Everything is under `.qb-adm`, the class every Admin section puts on its own
+ * document. One class deep, so a page in another chunk cannot win the cascade
+ * by being linked later — the accident `PublicAnalytics.css` records.
+ */
+
+.qb-adm {
+  flex: 1;
+}
+
+.qb-adm .sec > h2,
+.qb-adm .sec__head h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ── The way back out (IS-310) — identical to Settings' own. ────────────── */
+.qb-adm .leafbar {
+  display: none;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  flex-wrap: wrap;
+  margin: calc(-1 * var(--sp-2)) 0 var(--sp-4);
+}
+.qb-adm .leafbar__back {
+  padding-left: 0;
+}
+@container app (max-width: 640px) {
+  .qb-adm .leafbar {
+    display: flex;
+  }
+}
+
+/* ── The index, grouped (§2.1) ────────────────────────────────────────────
+   `.setnav`/`.setnav__row` are Settings' own index rows (IS-199); the groups
+   here add one heading each, which Settings' one flat list did not need. */
+.qb-adm .setgroup {
+  margin: var(--sp-5) 0 0;
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.qb-adm .setnav {
+  display: grid;
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  overflow: hidden;
+  margin-top: var(--sp-3);
+}
+.qb-adm .setnav__row {
+  background: var(--paper-raised);
+  border: 0;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  min-height: var(--touch);
+  font: inherit;
+  color: var(--ink);
+  text-decoration: none;
+}
+.qb-adm .setnav__row:hover {
+  background: var(--paper-sunk);
+}
+.qb-adm .setnav__row::after {
+  content: "\203A";
+  color: var(--ink-faint);
+  font-size: var(--step-1);
+  line-height: 1;
+  flex: none;
+}
+.qb-adm .setnav__main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+.qb-adm .setnav__name {
+  font: 600 var(--step-0) / 1.3 var(--sans);
+}
+.qb-adm .setnav__sum {
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.qb-adm .setnav__st {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+  text-align: right;
+}
+.qb-adm .setnav__st .bad {
+  color: var(--warn);
+}
+@container app (max-width: 640px) {
+  .qb-adm .setnav__row {
+    flex-wrap: wrap;
+  }
+  .qb-adm .setnav__st {
+    width: 100%;
+    text-align: left;
+    padding-left: calc(1.15em + var(--sp-3));
+  }
+}
+
+/* D142's quiet box: what setting up skipped, above the groups. Not a warning
+   colour and does not nag (A5's rec) — `paper-sunk`, the same "quiet" tone
+   the kit uses for an aside rather than an alert. */
+.qb-adm .leftovers {
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+  margin-top: var(--sp-4);
+}
+.qb-adm .leftovers ul {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-1);
+}
+
+/* D141's offer banner, above the groups when there is one open. */
+.qb-adm .offerbox {
+  margin-top: var(--sp-4);
+}
+
+/* ── Tables (ADMIN-1, ADMIN-2): scroll inside their own box (D110). ──────── */
+.qb-adm .tscroll {
+  overflow-x: auto;
+  min-width: 0;
+}
+.qb-adm .tscroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-1);
+}
+.qb-adm .atbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.qb-adm .atbl th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink-soft);
+  padding: 0 var(--sp-3) var(--sp-2) 0;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+.qb-adm .atbl td {
+  padding: var(--sp-3) var(--sp-3) var(--sp-3) 0;
+  border-top: 1px solid var(--rule);
+  vertical-align: top;
+}
+.qb-adm .atbl tr.is-dim {
+  color: var(--ink-faint);
+}
+.qb-adm .atbl__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.qb-adm .atbl__exp {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ink-faint);
+  font: inherit;
+  cursor: pointer;
+}
+.qb-adm .atbl__sub2 {
+  display: block;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.qb-adm .atbl__sub2.bad {
+  color: var(--warn);
+}
+.qb-adm .rowacts {
+  white-space: nowrap;
+  text-align: right;
+}
+.qb-adm .atbl__sub td {
+  padding-top: 0;
+  padding-bottom: var(--sp-3);
+}
+
+/* The name a campaign or account owns, in the "cannot be deleted" dialog. */
+.qb-adm .ownlist {
+  list-style: none;
+  margin: var(--sp-3) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-adm .ownlist li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+}
+
+/* D12's "take a copy first", inside a modal question — the same block
+   `CampaignSettings.css` gives Archive, export & delete's own delete dialog. */
+.qb-adm .modal__take {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  margin-top: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--paper-sunk);
+  border-radius: var(--r-2);
+}

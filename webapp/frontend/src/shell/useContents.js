@@ -49,6 +49,7 @@ import {
   sessionLabel,
 } from "../vocabulary.js";
 import { settingsFor, settingsSection } from "./settingsSections.js";
+import { BUILT_ADMIN_SECTIONS, adminSection } from "./adminSections.js";
 
 /**
  * Which entry is current.
@@ -191,13 +192,49 @@ function youGroup({ pathname, billing }) {
 /* ── Home ────────────────────────────────────────────────────────────────── */
 
 /**
+ * "This instance", Admin's own group (D21, lane 9 page 4a) — there only for an
+ * administrator, exactly as `you` is there only on Profile's own pages: an
+ * administrator is also a player on their own campaigns most of the time, and
+ * a permanent second cupboard in every Contents would outweigh how rarely it
+ * is opened. Its sub-list is `adminSections.js`'s built sections, the same
+ * list the index draws rows for, so the two can never disagree about what
+ * exists yet.
+ */
+function adminGroup({ isAdmin, at }) {
+  if (!isAdmin) return null;
+  return {
+    label: "This instance",
+    items: [
+      {
+        id: "admin",
+        label: "Admin",
+        icon: "settings",
+        href: "/admin",
+        // Current for every section under it (`IS-310`'s rule, as Settings'
+        // own entry is), which is what puts the sub-list on screen.
+        prefix: true,
+        sub: BUILT_ADMIN_SECTIONS.map((s) => ({
+          id: s.id,
+          label: s.label,
+          href: at(`/admin/${s.id}`),
+        })),
+      },
+    ],
+  };
+}
+
+/**
  * Home's Contents: where you are, what needs you, and every campaign you are
  * in — one campaign is still a row and none says so, never a dropdown that
  * hides the list until there are two (SH-018, SH-019).
  */
-export function homeContents({ name, campaigns = [], needs, pathname, billing, section }) {
+export function homeContents({ name, campaigns = [], needs, pathname, billing, section, isAdmin = false }) {
   const live = campaigns.filter((c) => !c.is_archived);
   const you = youGroup({ pathname, billing });
+  // Admin's sub-list holds absolute addresses already (unlike a campaign's
+  // sections, there is no id to interpolate under), so `at` is the identity —
+  // named to read the same way `campaignContents`' does at its call site.
+  const admin = adminGroup({ isAdmin, at: (href) => href });
   const defs = [
     {
       label: "Contents",
@@ -220,6 +257,7 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
       })),
     },
     ...(you ? [you] : []),
+    ...(admin ? [admin] : []),
   ];
 
   const metaLines =
@@ -529,16 +567,32 @@ function pageLabel(defs, pathname) {
  * campaign" and the Contents stays Home's.
  *
  * The You pages read Home › You › <page>, with You as a place rather than a
- * door: there is no "You" index to go to, because Profile is it (D21). Admin
- * keeps its one-step trail until lane 9 gives it sections of its own.
+ * door: there is no "You" index to go to, because Profile is it (D21).
+ * Admin's own trail is `adminTrail` below, now lane 9 page 4a gives it
+ * sections of its own — the index still reads Home › Admin, one step, same
+ * as before.
  */
 const OUTSIDE = {
   "/profile": [YOU, PROFILE],
   "/profile/notifications": [YOU, NOTIFICATIONS],
   "/profile/plan": [YOU, PLAN_AND_BILLING],
-  "/admin": ["Admin"],
   "/campaigns/new": [NEW_CAMPAIGN],
 };
+
+/**
+ * The trail an Admin address gets — "Admin", then the section — or null.
+ *
+ * The same shape as `settingsTrail` below, for the same reason (`IS-310`): a
+ * section is a page, not a scroll position, so its crumb comes from the
+ * address rather than from `toGroups`' notion of "current".
+ */
+function adminTrail(pathname) {
+  const m = /^\/admin(?:\/([^/]+))?$/.exec(pathname);
+  if (!m) return null;
+  const here = { label: "Admin", href: "/admin" };
+  const section = m[1] ? adminSection(m[1]) : null;
+  return m[1] ? [here, { label: section ? section.label : "Admin" }] : [here];
+}
 
 /**
  * The breadcrumb, the phone's title and its sub-line — one answer, because
@@ -547,6 +601,14 @@ const OUTSIDE = {
  */
 export function barFor({ pathname, campaign, campaignId, defs, session = null }) {
   if (!campaignId) {
+    const admin = adminTrail(pathname);
+    if (admin) {
+      return {
+        crumb: [{ label: HOME, href: "/dashboard" }, ...admin],
+        title: admin[admin.length - 1].label,
+        sub: admin.length > 1 ? admin[0].label : undefined,
+      };
+    }
     const outside = OUTSIDE[pathname];
     if (outside) {
       const title = outside[outside.length - 1];
@@ -633,6 +695,7 @@ export function useShellPlace({
           pathname,
           billing,
           section,
+          isAdmin: Boolean(user?.is_admin),
         });
     return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session }) };
   }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, talk]);

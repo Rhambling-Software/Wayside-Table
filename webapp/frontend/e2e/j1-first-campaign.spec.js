@@ -179,7 +179,7 @@ test.describe("J1 a GM's first campaign", () => {
     page,
     signInAs,
     axe,
-  }) => {
+  }, testInfo) => {
     const name = unique();
     await signInAs("dana");
 
@@ -196,16 +196,66 @@ test.describe("J1 a GM's first campaign", () => {
     if (setupState.completed_at) {
       await page.goto("/setup?step=you");
       await page.waitForURL(/\/admin$/);
-      // The first project skipped backups, and nothing has set them up since.
-      const waiting = page.getByRole("alert").filter({ hasText: "This server is not finished" });
-      await expect(waiting.getByRole("link", { name: "Set up backups" })).toHaveAttribute(
-        "href",
-        "/admin?tab=backup",
-      );
+      await expect(page.getByRole("heading", { level: 1, name: "Admin" })).toBeVisible();
       await expect(page.locator('a[href^="/setup"]')).toHaveCount(0);
-      // Only the banner this journey asserts: Admin itself is still the legacy
-      // page (its Tailwind buttons fail contrast) until lane 9 rebuilds it (#735).
-      await axe({ include: '[role="alert"]' });
+
+      // ── Admin's part, walked for real (D142, A5; lane 9 page 4a) ──────────
+      //
+      // Whether backups are still on the leftovers list depends on which
+      // project ran first against this shared database (the same fact the
+      // branch above is keyed on) — the desktop leg below settles it, so a
+      // later project may find it already gone. Asked fresh rather than
+      // assumed, the pattern `completed_at` above already uses.
+      const state = await (await page.request.get("/api/setup/state")).json();
+      if (state.skipped.includes("backups")) {
+        await expect(page.getByText(/Setting this server up skipped/)).toBeVisible();
+        await expect(page.getByRole("link", { name: "Set up backups" })).toHaveAttribute(
+          "href",
+          "/admin/backup",
+        );
+      }
+      // A whole-page scan now that Admin's index is rebuilt, not scoped to
+      // an alert (#735's legacy page failed contrast; this one is the Book).
+      await axe();
+
+      if (testInfo.project.name === "keyboard") {
+        // Reached from the account menu, not by address (#727's own door).
+        await page.getByRole("button", { name: "Your account" }).press("Enter");
+        await page.getByRole("menuitem", { name: "Admin" }).press("Enter");
+        await page.waitForURL(/\/admin$/);
+        // Between sections through the Contents sub-list, same as Settings'.
+        await page
+          .getByRole("navigation", { name: "Contents" })
+          .getByRole("link", { name: "Backup" })
+          .press("Enter");
+      } else {
+        // A bookmark from R1-8 still works (paths are contracts, §2.4).
+        await page.goto("/admin?tab=backup");
+      }
+      await page.waitForURL(/\/admin\/backup$/);
+      await expect(page.getByRole("heading", { level: 1, name: "Backup" })).toBeVisible();
+      if (testInfo.project.name !== "phone") {
+        await expect(
+          page.getByRole("navigation", { name: "Contents" }).getByRole("link", { name: "Backup" }),
+        ).toHaveAttribute("aria-current", "location");
+      } else {
+        // No Contents on a phone (D21): the section carries its own bar back.
+        await expect(page.locator(".leafbar__back")).toBeVisible();
+      }
+      await axe();
+
+      if (testInfo.project.name === "desktop") {
+        // Settle the step for real, from the section that does its job
+        // (D108) — today's actual page 4b has not rebuilt yet, so this is
+        // the legacy `BackupSection`'s own field and button text.
+        await page.getByLabel("Enable scheduled backups").check();
+        await page.getByRole("button", { name: "Save Settings" }).click();
+        await expect(page.getByText("Backup settings saved.")).toBeVisible();
+        await page.getByRole("link", { name: "Admin", exact: true }).first().click();
+        await page.waitForURL(/\/admin$/);
+        await expect(page.getByText(/Setting this server up skipped/)).toHaveCount(0);
+      }
+
       await page.goto("/dashboard");
     } else {
       await page.goto("/setup?step=you");
@@ -245,11 +295,11 @@ test.describe("J1 a GM's first campaign", () => {
       await page.goto("/setup?step=ready");
       await expect(page.getByRole("heading", { level: 1, name: "Ready" })).toBeVisible();
       await expect(page.getByText("Backups are not set up.")).toBeVisible();
-      // Reaching Ready finished setup, so the way to a skipped step is the
-      // Admin tab that does it, not back into the wizard (D108).
+      // Reaching Ready finished setup, so the way to a skipped step is
+      // Admin's own section, not back into the wizard (D108).
       await expect(page.getByRole("link", { name: "Set them up" })).toHaveAttribute(
         "href",
-        "/admin?tab=backup",
+        "/admin/backup",
       );
       await axe();
 
@@ -345,6 +395,23 @@ test.describe("J1 a GM's first campaign", () => {
       main.getByRole("heading", { name: new RegExp(`^${campaign.name}\\b`) }),
     ).toBeVisible();
 
+    await axe();
+  });
+
+  // ── IS-377 (lane 9 page 4a): the only test of it in a browser ──────────────
+  //
+  // Cheap on purpose — one address, one non-administrator, one stop — because
+  // the server already 403s every admin route and every other Admin assertion
+  // in this journey is Dana's, who is one.
+  test("a non-administrator who types the address is stopped, in words", async ({
+    page,
+    signInAs,
+    axe,
+  }) => {
+    await signInAs("priya");
+    await page.goto("/admin");
+    await expect(page.getByRole("heading", { level: 1, name: "You have strayed from the path" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", "/dashboard");
     await axe();
   });
 

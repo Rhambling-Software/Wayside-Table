@@ -441,10 +441,10 @@ published, so J6 asks the server which of the three are approved before it
 counts the "Said by" choices (`publishedSpeakers`), and takes everything else
 — the chapters, the timeline's rows — from the fixture.
 
-**The campaign keeps its recordings for a month** (`recording.audio_retention`),
-so the audio is `ready` when J5 opens it and approving is what bins it: the
-case D95's one question names the bin in. Under the instance default ("bin once
-transcribed") the audio would already be in the bin.
+**The instance default bins audio on approval, not on transcription** (#834),
+so the audio is `ready` when J5 opens it with no campaign override needed to
+arrange that, and approving is what bins it: the case D95's one question names
+the bin in.
 
 Then, once for all three evenings and then for each:
 

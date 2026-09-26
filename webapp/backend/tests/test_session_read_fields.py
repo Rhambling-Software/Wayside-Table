@@ -22,7 +22,7 @@ from app.models.session import AudioProcessingStatus, LoreGenerationStatus
 from app.models.session_beat import SummarisationRun
 from app.services.settings_service import (
     AUDIO_RETENTION_RETAIN_DAYS,
-    AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+    AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
 )
 
 TASKS = {
@@ -163,10 +163,10 @@ async def test_the_window_is_not_blamed_for_a_recording_that_went_sooner(
     assert body["audio_retention_days"] is None
 
 
-async def test_no_window_for_a_campaign_that_bins_on_processing(
+async def test_no_window_for_a_campaign_that_bins_on_approval(
     gm_client, db, campaign, approved_audio_session
 ):
-    campaign.audio_retention_mode = AUDIO_RETENTION_TRASH_AFTER_PROCESSING
+    campaign.audio_retention_mode = AUDIO_RETENTION_TRASH_AFTER_APPROVAL
     await db.flush()
 
     body = (await gm_client.get(f"/api/sessions/{approved_audio_session.id}")).json()

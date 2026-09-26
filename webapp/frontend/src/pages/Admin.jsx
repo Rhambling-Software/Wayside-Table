@@ -98,7 +98,7 @@ function UserDetailPanel({ userId }) {
 
 // ── Notification settings section ─────────────────────────────────────────────
 
-function NotificationSettings() {
+export function NotificationSettings() {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -431,7 +431,7 @@ function asrModelHint(endpointUrl) {
   return "e.g. whisper-large-v3-turbo";
 }
 
-function BotSettings() {
+export function BotSettings() {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -1041,7 +1041,7 @@ function BotSettings() {
 // ── Data retention section (#119) ──────────────────────────────────────────────
 
 const AUDIO_RETENTION_MODES = [
-  { value: "trash_after_processing", label: "Move to trash after processing (recommended)" },
+  { value: "trash_after_approval", label: "Move to trash once approved (recommended)" },
   { value: "retain_days", label: "Keep for N days" },
   { value: "retain_indefinitely", label: "Keep indefinitely" },
 ];
@@ -1051,13 +1051,13 @@ const TRANSCRIPT_RETENTION_MODES = [
   { value: "retain_months", label: "Keep for N months" },
 ];
 
-function RetentionSection() {
+export function RetentionSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [form, setForm] = useState({
-    audio_mode: "trash_after_processing",
+    audio_mode: "trash_after_approval",
     audio_days: 30,
     transcript_mode: "retain_indefinitely",
     transcript_months: 6,
@@ -1126,7 +1126,7 @@ function RetentionSection() {
           Audio Retention
         </p>
         <p className="text-xs text-gray-500 dark:text-gray-500">
-          Controls what happens to a session's raw recording after transcription completes.
+          Controls what happens to a session's raw recording once it has been transcribed.
         </p>
         <div>
           <label htmlFor="audio_mode" className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Mode</label>
@@ -1154,11 +1154,11 @@ function RetentionSection() {
             />
           </div>
         )}
-        {form.audio_mode === "trash_after_processing" && (
+        {form.audio_mode === "trash_after_approval" && (
           <p className="rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 px-3 py-2 text-xs text-gray-600 dark:text-gray-400">
-            Raw audio moves to the trash once a transcript exists, and stays recoverable there for at least
-            7 days before it's deleted. You can restore a recording from Admin during that window if you need
-            to re-process it.
+            Raw audio stays on disk, ready to re-process, until the GM approves the session's summary. It then
+            moves to the trash and stays recoverable there for at least 7 days before it's deleted. You can
+            restore a recording from Admin during that window if you need to re-process it.
           </p>
         )}
       </div>
@@ -1223,7 +1223,7 @@ const AUDIO_STATUS_LABELS = {
   approved:   { label: "Approved",   cls: "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300" },
 };
 
-function RecordingsSection() {
+export function RecordingsSection() {
   const [recordings, setRecordings] = useState(null);
   const [, setRetention] = useState(null);
   const [retentionInput, setRetentionInput] = useState("");
@@ -1520,7 +1520,7 @@ function fmtBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function BackupSection() {
+export function BackupSection() {
   const [, setConfig] = useState(null);
   const [logs, setLogs] = useState(null);
   const [form, setForm] = useState(null);
@@ -1799,7 +1799,7 @@ function BackupSection() {
 
 // ── Wiki suggestion pipeline section ────────────────────────────────────────
 
-function LorePipelineSection() {
+export function LorePipelineSection() {
   const [mode, setMode] = useState(null); // "multi_pass" | "single_pass"
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -1876,7 +1876,7 @@ function LorePipelineSection() {
 
 // ── Admin import section ───────────────────────────────────────────────────────
 
-function AdminImportSection() {
+export function AdminImportSection() {
   const [importFile, setImportFile] = useState(null);
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState(null);
@@ -1959,7 +1959,7 @@ const AUDIT_PAGE_SIZE = 50;
 
 const EMPTY_AUDIT_FILTERS = { event: "", actorId: "", campaignId: "", since: "", until: "" };
 
-function AuditLogSection() {
+export function AuditLogSection() {
   const [draftFilters, setDraftFilters] = useState(EMPTY_AUDIT_FILTERS);
   const [queryParams, setQueryParams] = useState({ ...EMPTY_AUDIT_FILTERS, offset: 0 });
   const [entries, setEntries] = useState([]);

@@ -1,0 +1,186 @@
+/**
+ * ADMIN-2 · Campaigns (API-014, API-015, IS-247 to IS-250, IS-395).
+ *
+ * Every campaign on the instance, whether you are in it or not. Who owns it
+ * and who runs it, how big it is, where it posts and whether that is working,
+ * and anything it keeps for longer than the instance does. Metadata only: no
+ * link goes inside a campaign (IS-248) — what is in each is its members' own
+ * business, never Admin's.
+ *
+ * **Hand it on… is always immediate, never an offer** (API-015): the endpoint
+ * is the admin's recovery path whether or not the owner is around, so unlike
+ * D68's server offer this reassigns the moment it is confirmed. Kept on every
+ * row for the reason the survey gives: the owner might as easily be present
+ * as gone, and the dialog says which is true this time.
+ */
+
+import { useState } from "react";
+import { Banner, Busy, Button, Chip, InlineError, Modal, Section, Select, useAsync } from "../../ui/index.js";
+import { fetchAdminCampaignMembers, fetchAdminCampaigns, reassignAdminCampaignOwner } from "../../api/admin.js";
+import { AdminDoc } from "./AdminDoc.jsx";
+
+function fmt(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "short" });
+}
+
+/** "has not been here for seven months" — the drawing's own phrase, computed
+ *  rather than hardcoded, since a real server's owners drift at every gap. */
+function sinceText(iso) {
+  if (!iso) return "has never signed in";
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (days < 1) return "was here today";
+  if (days < 30) return `was last here ${days === 1 ? "yesterday" : `${days} days ago`}`;
+  const months = Math.round(days / 30);
+  return `has not been here for ${months} ${months === 1 ? "month" : "months"}`;
+}
+
+function keepsText(c) {
+  const overrides = Object.keys(c.retention_overrides ?? {});
+  if (overrides.length === 0) return <span className="faint">The instance's</span>;
+  if ("audio_retention_mode" in c.retention_overrides) {
+    const mode = c.retention_overrides.audio_retention_mode;
+    if (mode === "days") return `Audio ${c.retention_overrides.audio_retention_days} days`;
+    if (mode === "forever") return "Audio kept";
+  }
+  if ("transcript_retention_mode" in c.retention_overrides) {
+    const mode = c.retention_overrides.transcript_retention_mode;
+    if (mode === "forever") return "Transcripts for good";
+  }
+  return "Its own settings";
+}
+
+function HandOnModal({ campaign, open, onClose, onDone }) {
+  const members = useAsync(() => fetchAdminCampaignMembers(campaign.id), { immediate: open });
+  const [to, setTo] = useState("");
+  const reassign = useAsync(async () => {
+    await reassignAdminCampaignOwner(campaign.id, to);
+    onDone();
+  });
+
+  if (!campaign) return null;
+  const pickable = members.status === "done" ? members.result.filter((m) => m.user_id !== campaign.owner.id) : [];
+
+  return (
+    <Modal
+      open={open}
+      onClose={() => !reassign.busy && onClose()}
+      title={`Hand ${campaign.name} on`}
+      confirmLabel={reassign.busy ? "Handing it on…" : "Hand it on"}
+      confirmVariant="primary"
+      busy={reassign.busy}
+      onConfirm={() => reassign.run()}
+    >
+      <p style={{ margin: 0 }}>
+        {campaign.owner.display_name} owns it and {sinceText(campaign.owner_last_seen_at)}, so it cannot be
+        offered: whoever you choose owns it straight away. {campaign.owner.display_name} stays a member.
+      </p>
+      {members.status !== "done" ? (
+        <Busy>Loading its members…</Busy>
+      ) : pickable.length === 0 ? (
+        <p className="form__hint">There is nobody else in this campaign to hand it to.</p>
+      ) : (
+        <Select
+          label="New owner"
+          value={to || pickable[0]?.user_id}
+          onChange={(e) => setTo(e.target.value)}
+          options={pickable.map((m) => ({ value: m.user_id, label: m.display_name }))}
+        />
+      )}
+      <p className="form__hint">Only its members can be chosen. Both are told, and it goes in the audit log.</p>
+      {reassign.failed && <InlineError>It was not handed on. Try again.</InlineError>}
+    </Modal>
+  );
+}
+
+export default function AdminCampaigns() {
+  const load = useAsync(fetchAdminCampaigns, { immediate: true });
+  const [handingOn, setHandingOn] = useState(null);
+
+  return (
+    <AdminDoc
+      section="Campaigns"
+      lead="Every campaign on this server, whether you are in it or not. What is in each is its members' business: this is who and how, never what."
+    >
+      {load.failed ? (
+        <Banner kind="warn" title="The campaigns would not load" actions={<Button size="sm" onClick={load.retry}>Try again</Button>}>
+          Try again in a moment.
+        </Banner>
+      ) : load.status !== "done" ? (
+        <Busy>Loading every campaign…</Busy>
+      ) : (
+        <Section first>
+          <div className="tscroll">
+            <table className="atbl">
+              <thead>
+                <tr>
+                  <th>Campaign</th>
+                  <th>Owner</th>
+                  <th>GMs</th>
+                  <th>Members · sessions</th>
+                  <th>Discord</th>
+                  <th>Keeps its own</th>
+                  <th>Started</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {load.result.map((c) => (
+                  <tr key={c.id} className={c.is_archived || c.deleted_at ? "is-dim" : ""}>
+                    <td>
+                      <b>{c.name}</b>
+                      {c.deleted_at ? (
+                        <span className="atbl__sub2">In the bin</span>
+                      ) : c.is_archived ? (
+                        <span className="atbl__sub2">Archived</span>
+                      ) : null}
+                    </td>
+                    <td>{c.owner.display_name}</td>
+                    <td>
+                      {c.gms.map((g) => g.display_name).join(", ") || <span className="faint">None</span>}
+                      {c.gm_count > 1 && <Chip>{c.gm_count} GMs</Chip>}
+                    </td>
+                    <td>
+                      {c.member_count} · {c.session_count}
+                    </td>
+                    <td>
+                      {c.has_notification_channel ? (
+                        <>
+                          Set up
+                          {c.discord_delivery_failing && (
+                            <span className="atbl__sub2 bad">Posts failing since {fmt(c.delivery_failing_since)}</span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="faint">None</span>
+                          <span className="atbl__sub2">Nothing is posted for it</span>
+                        </>
+                      )}
+                    </td>
+                    <td>{keepsText(c)}</td>
+                    <td>{fmt(c.created_at)}</td>
+                    <td className="rowacts">
+                      <Button size="sm" variant="ghost" onClick={() => setHandingOn(c)}>
+                        Hand it on…
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+
+      <HandOnModal
+        campaign={handingOn}
+        open={Boolean(handingOn)}
+        onClose={() => setHandingOn(null)}
+        onDone={() => {
+          setHandingOn(null);
+          load.retry();
+        }}
+      />
+    </AdminDoc>
+  );
+}

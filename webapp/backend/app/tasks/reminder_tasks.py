@@ -3599,12 +3599,10 @@ def process_audio(
                         type(att_exc).__name__,
                     )
 
-                # ── Retention: trash raw audio after processing (#119, #427) ──
-                # In trash_after_processing mode the per-speaker WAVs are marked
-                # trashed once the transcript+summary are saved, and stay on
-                # disk until the grace elapses. Nothing is deleted here. Only
-                # runs on the SUCCESS path: a failed run keeps its audio for
-                # debugging and is swept later by the enforce_retention task.
+                # ── Retention: a documented no-op now (#119, #427, #834) ──────
+                # Binning moved to the GM's approval — see
+                # apply_post_processing_audio_retention's docstring. The call
+                # stays so this pipeline stage is still visible here.
                 await apply_post_processing_audio_retention(
                     db, session, campaign, session_dir
                 )
@@ -4166,73 +4164,43 @@ async def _cleanup_trashed_audio_async() -> None:
 async def apply_post_processing_audio_retention(
     db, session, campaign, session_dir
 ) -> bool:
-    """Move raw audio to the trash on the success path. Never delete it inline.
+    """A documented no-op. Nothing bins audio here any more (#834).
 
     Called on the success path of ``process_audio`` once the transcript and
-    summary are saved.
+    summary are saved — the call is kept so a reader following that path still
+    lands here, on the explanation of why it does nothing.
 
-    ## Why nothing is deleted here any more (#427)
+    ## History
 
-    This used to ``shutil.rmtree`` the per-speaker WAV directory the moment the
-    transcript was written, on the reasoning that "there is nothing left to
-    approve or reprocess". That reasoning is wrong in the case that matters:
-    there is always something to reprocess, because *the pipeline changes*.
+    Until #427 this used to ``shutil.rmtree`` the per-speaker WAV directory the
+    moment the transcript was written, on the reasoning that "there is nothing
+    left to approve or reprocess". That reasoning is wrong in the case that
+    matters: there is always something to reprocess, because *the pipeline
+    changes*. It cost a real session — the Shifting Caverns audio was destroyed
+    27 seconds after its transcript was written, an hour before the GM approved
+    anything. #427 changed the mode to **trash on success** instead: mark
+    ``audio_trashed_at`` and leave the bytes on disk for a grace period, rather
+    than delete them outright.
 
-    It cost a real session. The Shifting Caverns audio was destroyed 27 seconds
-    after its transcript was written, an hour before the GM approved anything
-    and 67 minutes before they raised the retention window. The nightly off-host
-    archive was running at the time and walked that directory *after* the
-    delete, so it recorded it empty. Then v4.0.0 rewrote transcription,
-    extraction, validation and composition — and the single most useful way to
-    validate that work, re-running a real recording through the new code, was
-    impossible, because every recording had already been destroyed at the moment
-    its first transcript was written.
+    That was still wrong, just less destructively so. "Bin it once approved" is
+    what the setup wizard and the Privacy page have always told a self-hoster
+    the default does, and trashing the moment ``process_audio`` succeeds —
+    before any GM has read the summary — is not that: it broke reprocessing a
+    disputed or wrong transcript before anyone had seen it, which is exactly
+    what the recording architecture keeps audio around for.
 
-    So the mode no longer means *delete now*. It means **trash on success**: mark
-    ``audio_trashed_at``, leave the bytes on disk, and let the sweeper remove
-    them once the grace has elapsed. ``audio_file_path`` is deliberately kept —
-    the sweeper needs it to find the directory, and the admin restore flow needs
-    it to bring the session back.
+    #834 moves the trigger to where the product always said it was: the GM's
+    approval, ``POST /sessions/{id}/approve`` in ``app.routers.sessions``. This
+    function therefore never trashes anything now, under any mode — a
+    successfully transcribed recording stays ``ready`` until it is approved,
+    however long that takes, with only the instance cap able to limit it.
+    ``retain_days`` was never this function's concern: it always binned on the
+    nightly sweep's own schedule, approval or not (see ``retention.
+    audio_window_catches``), and #834 does not change that.
 
-    Defensive: never raises — a failure here is logged and returns ``False`` so
-    it can never fail the pipeline. Note the failure mode has inverted with the
-    behaviour: previously an error meant audio survived that should have gone,
-    now it means audio is kept that should have been trashed. Both are
-    recoverable by the Beat sweep; only one of them was ever destructive.
-
-    Returns ``True`` iff the audio was moved to the trash here.
+    Returns ``False``, always.
     """
-    from app.models.session import AudioProcessingStatus
-    from app.services.settings_service import (
-        AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
-        get_audio_trash_retention_days,
-        get_effective_retention,
-    )
-
-    try:
-        effective = await get_effective_retention(db, campaign)
-        if effective["audio_mode"] != AUDIO_RETENTION_TRASH_AFTER_PROCESSING:
-            return False
-
-        grace_days = await get_audio_trash_retention_days(db)
-        session.audio_trashed_at = datetime.now(timezone.utc)
-        session.audio_processing_status = AudioProcessingStatus.trashed
-        logger.info(
-            "process_audio: audio moved to trash (session=%s), recoverable for "
-            "%d day(s) at %s",
-            session.id,
-            grace_days,
-            session_dir,
-        )
-        return True
-    except Exception as exc:
-        logger.warning(
-            "process_audio: retention trash step failed (session=%s): %s — "
-            "audio is being kept, which is the safe direction",
-            session.id,
-            type(exc).__name__,
-        )
-        return False
+    return False
 
 
 def _delete_session_audio_dir(session, logger) -> bool:
@@ -4715,13 +4683,15 @@ async def _enforce_retention_async() -> None:
 
         # ── 2. Audio: policy-driven, anchored on first processing (#791) ──────
         # retain_days bins N days after processing REGARDLESS of approval state
-        # (fixes never-approved hoarding). trash_after_processing reaches here
-        # only for audio its success path did not trash: already-transcribed
-        # audio (processed under another mode) goes at once, with no window
-        # (owner's decision, #778); a failed run keeps the N-day window as a
-        # debug grace, so it can still be reprocessed. retain_indefinitely
-        # never bins. Trashed audio is pass 1's (#427); see
-        # `retention.audio_window_catches` for why.
+        # (fixes never-approved hoarding). trash_after_approval reaches here
+        # only for audio the approval endpoint did not already trash: an
+        # already-approved recording (approved under another mode, or approved
+        # since the sweep last ran) goes at once, with no window (#834); a
+        # successfully transcribed recording nobody has approved yet is never
+        # caught, however old — that is the point of the mode. A failed run
+        # keeps the N-day window as a debug grace, so it can still be
+        # reprocessed. retain_indefinitely never bins. Trashed audio is pass
+        # 1's (#427); see `retention.audio_window_catches` for why.
         for session in catch.audio:
             policy = await effective_for(session.campaign_id)
             # Trash, do not delete (#427). Every mode reaches deletion via the

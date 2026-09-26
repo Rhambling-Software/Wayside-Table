@@ -31,8 +31,10 @@ vi.mock("./pages/CampaignDetail.jsx", () => ({ default: () => <div>Campaign Deta
 vi.mock("./pages/session/SessionPage.jsx", () => ({ default: () => <div>Session Detail</div> }));
 vi.mock("./pages/Profile.jsx", () => ({ default: () => <div>Profile</div> }));
 // One page that can be made to throw, for the error-element check below.
+// Admin's index (lane 9 page 4a) rather than the legacy `pages/Admin.jsx`,
+// which `/admin` no longer renders.
 const { adminThrows } = vi.hoisted(() => ({ adminThrows: { value: false } }));
-vi.mock("./pages/Admin.jsx", () => ({
+vi.mock("./pages/admin/AdminIndex.jsx", () => ({
   default: () => {
     if (adminThrows.value) throw new Error("the admin page fell over");
     return <div>Admin</div>;

@@ -112,6 +112,10 @@ export const NOTE_KIND = {
   member_joined: "members",
   ownership_offer: "owner",
   ownership_answered: "owner",
+  // The server's own owner (D68, D141), and a campaign an administrator
+  // handed on (API-015): both are news about who owns something.
+  server_ownership_offer: "owner",
+  campaign_handed_on: "owner",
   // Discussions (lane 7, #733). A new thread and a question put to you are
   // both "somebody wants a word"; a reply, and a thread widened to let you in,
   // are the conversation going on; a verdict is news about the story.
@@ -125,6 +129,8 @@ export const NOTE_KIND = {
 };
 /** Which of a campaign's nine settings sections an address is, if it is one. */
 const SETTINGS_PATH = /^\/campaigns\/[^/]+\/settings\/([^/]+)$/;
+/** Which of Admin's sections an address is, if it is one (lane 9 page 4a). */
+const ADMIN_PATH = /^\/admin\/([^/]+)$/;
 /** The page's `<main>`, which the skip link names. One frame, so one id. */
 const MAIN_ID = "main";
 const UNREAD_EVERY = 60_000;
@@ -557,8 +563,9 @@ export default function AppFrame() {
   // A settings section is a page, not a place on one (`IS-310`), so which one
   // you are in is a fact about the address and never about a scroll position.
   const settingsSection = SETTINGS_PATH.exec(pathname)?.[1] ?? null;
+  const adminSectionId = ADMIN_PATH.exec(pathname)?.[1] ?? null;
   // A page that is one of those sections says which without being scrolled.
-  const section = settingsSection ?? SECTION_FOR_PATH[pathname] ?? inView;
+  const section = settingsSection ?? adminSectionId ?? SECTION_FOR_PATH[pathname] ?? inView;
 
   const { contents, bar } = useShellPlace({
     pathname,

@@ -388,22 +388,20 @@ DENIED_UNVERIFIABLE = (
 )
 
 
-def _unannounced_refusal(channel, voice_channel) -> str:
-    """Why a recording was not started: nobody could be told it had (#839).
+# D171 (O3 option (c)): the owner decided against #839's refusal. The
+# announcement is still tried in the same order — campaign/command channel,
+# then the voice channel's own chat — but when neither takes it the recording
+# starts anyway, since the group's standing consent does not depend on it. The
+# GM is warned in the same words wherever the warning shows: here, privately;
+# on the web, as a line on the recording panel while it records.
+UNANNOUNCED_WARNING = (
+    "Recording — but I couldn't post the announcement. Tell the table it's being recorded."
+)
 
-    *channel* is the one tried first — the campaign's, or the one
-    ``/record start`` was run in — and may be None when the campaign has none.
-    """
-    voice_chat = f"{voice_channel.name}'s chat"
-    name = getattr(channel, "name", None) if channel is not None else None
-    if name:
-        where = f"in #{name} or in {voice_chat}"
-    else:
-        where = f"in {voice_chat}, or give the campaign a Discord channel in Quest Board"
-    return (
-        "I couldn't announce the recording, so I haven't started it. "
-        f"Let me post {where}, then try again."
-    )
+
+def _unannounced_warning(session_title: str) -> str:
+    """Told privately to the GM when nobody could be told (D171)."""
+    return f"🔴 Recording **{session_title}**. {UNANNOUNCED_WARNING}"
 
 
 # Refused at start rather than discovered at stop (#393). The metadata fetch
@@ -1131,22 +1129,28 @@ class RecordingCog(commands.Cog, name="Recording"):
 
             # Announce, then capture (#839): in the channel the command was
             # run in, as it always was, and if that post fails, in the voice
-            # channel's own chat. Nobody told means nothing recorded, and the
-            # GM is told why.
+            # channel's own chat. D171: if neither takes it, record anyway —
+            # the group's standing consent does not depend on the post — and
+            # tell the GM privately that nobody at the table has been told.
             announced = await self._announce(
+                session_uuid,
                 [("command", interaction.followup), ("voice_chat", voice_channel)],
                 _recording_started_embed(session_title, campaign_name, voice_channel.name),
             )
             if announced is None:
-                await self._leave_unannounced(vc)
-                await self._tell_privately(
-                    interaction, _unannounced_refusal(interaction.channel, voice_channel)
+                log.warning(
+                    "Recording %s starting with no announcement posted anywhere.",
+                    session_uuid,
                 )
-                return
-            if announced[0] == "voice_chat":
+                announced_in = None
+                text_channel = interaction.channel
+                channel_id = str(interaction.channel_id)
+            elif announced[0] == "voice_chat":
+                announced_in = "voice_chat"
                 text_channel = voice_channel
                 channel_id = str(voice_channel.id)
             else:
+                announced_in = "command"
                 text_channel = interaction.channel
                 channel_id = str(interaction.channel_id)
 
@@ -1175,6 +1179,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 text_channel=text_channel,
                 audio_dir=audio_dir,
                 started_at=started_at,
+                announced_in=announced_in,
             )
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
@@ -1190,17 +1195,20 @@ class RecordingCog(commands.Cog, name="Recording"):
                 ),
             )
 
-            if announced[0] == "voice_chat":
+            if announced_in is None:
                 # The deferred interaction still needs an answer, or Discord
-                # leaves "thinking…" on screen.
+                # leaves "thinking…" on screen — and here it is also the only
+                # way the GM learns nobody else has been told (D171).
+                await self._tell_privately(interaction, _unannounced_warning(session_title))
+            elif announced_in == "voice_chat":
                 await self._tell_privately(
                     interaction,
                     f"🔴 Recording **{session_title}**. I couldn't post here, so "
                     f"I announced it in {voice_channel.name}'s chat.",
                 )
             log.info(
-                "Recording started: session=%s guild=%s voice_channel=%s",
-                session_id, guild.id, voice_channel.name,
+                "Recording started: session=%s guild=%s voice_channel=%s announced_in=%s",
+                session_id, guild.id, voice_channel.name, announced_in,
             )
         finally:
             self._starting.discard(guild.id)
@@ -1218,12 +1226,15 @@ class RecordingCog(commands.Cog, name="Recording"):
         Finds the most-populated non-AFK voice channel in the guild and joins
         it, then announces the recording before capturing anything (#839): in
         the campaign's channel (``text_channel_id``), or if there is none or
-        the post fails, in the voice channel's own chat. If neither takes the
-        post it leaves the channel and raises, and nothing is recorded.
+        the post fails, in the voice channel's own chat. D171: if neither
+        takes the post, it records anyway rather than refusing — the group's
+        standing consent does not depend on the announcement landing.
 
         Returns a dict with the ``voice_channel`` name and ``announced_in``
-        (``"channel"`` or ``"voice_chat"``) on success, raises RuntimeError
-        with the reason on failure.
+        (``"channel"``, ``"voice_chat"``, or ``None`` when nobody could be
+        told) on success. Still raises RuntimeError for the failures that have
+        nothing to do with the announcement: no guild, already recording, no
+        one in voice, or the voice channel refusing the join.
         """
         guild = self.bot.get_guild(guild_id)
         if guild is None:
@@ -1272,14 +1283,28 @@ class RecordingCog(commands.Cog, name="Recording"):
             # after capture had started: a campaign with no channel recorded
             # with no announcement at all, and a post that failed left the
             # recording running while the web page said it had failed.
+            #
+            # D171: when neither post lands, record anyway rather than refuse
+            # — ``announced_in`` carries None through to the web path, which
+            # warns the GM instead of gating the start on it.
             announced = await self._announce(
+                session_id,
                 [("channel", text_channel), ("voice_chat", voice_channel)],
                 _recording_started_embed(session_title, campaign_name, voice_channel.name),
             )
             if announced is None:
-                await self._leave_unannounced(vc)
-                raise RuntimeError(_unannounced_refusal(text_channel, voice_channel))
-            announced_in, text_channel = announced
+                log.warning(
+                    "Recording %s starting with no announcement posted anywhere.",
+                    session_id,
+                )
+                announced_in = None
+                # Neither channel took the post, but the voice channel's chat
+                # is guaranteed to exist — used only so "stopped", the
+                # auto-stop and a restart's explanation (#393) have somewhere
+                # to try, the same as a normal recording's text_channel.
+                text_channel = text_channel or voice_channel
+            else:
+                announced_in, text_channel = announced
 
             audio_dir = Path(self.bot.settings.audio_temp_dir)
             audio_dir.mkdir(parents=True, exist_ok=True)
@@ -1303,6 +1328,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 text_channel=text_channel,
                 audio_dir=audio_dir,
                 started_at=started_at,
+                announced_in=announced_in,
             )
             self._active[guild.id] = rec
             await self._remember_active_recording(rec)
@@ -1327,17 +1353,18 @@ class RecordingCog(commands.Cog, name="Recording"):
 
     # ── The announcement comes first (#839) ───────────────────────────────────
 
-    async def _announce(self, places, embed: discord.Embed):
+    async def _announce(self, session_id, places, embed: discord.Embed):
         """Post the recording announcement in the first of *places* that takes it.
 
         *places* is ``(label, target)`` pairs in order of preference; a target
         is anything with ``send(embed=...)`` — a channel, a voice channel's own
         chat, an interaction's followup — or None to skip. Any failure to post
         (no Send Messages, a deleted channel, a category where a channel was
-        expected) moves on to the next.
+        expected) moves on to the next; each is logged with *session_id* and
+        the reason, so a run of failures is diagnosable afterwards.
 
         Returns ``(label, target)`` for the one that took it, or None when none
-        did — and then the caller must not record.
+        did — D171: the caller records anyway and warns the GM instead.
         """
         for label, target in places:
             if target is None:
@@ -1345,20 +1372,12 @@ class RecordingCog(commands.Cog, name="Recording"):
             try:
                 await target.send(embed=embed)
             except Exception as exc:
-                log.warning("Could not announce the recording in %s: %s", label, exc)
+                log.warning(
+                    "Could not announce recording %s in %s: %s", session_id, label, exc
+                )
                 continue
             return label, target
         return None
-
-    async def _leave_unannounced(self, vc) -> None:
-        """Leave the voice channel after a start nobody could be told about.
-
-        Nothing has been captured: the bot joined, but never listened.
-        """
-        try:
-            await vc.disconnect(force=True)
-        except Exception as exc:
-            log.warning("Error leaving voice after an unannounced start: %s", exc)
 
     async def _tell_privately(self, interaction: discord.Interaction, message: str) -> None:
         """Answer the GM's deferred ``/record start``, if Discord will take it.
@@ -1883,7 +1902,7 @@ class _RecordingSession:
         "session_id", "session_title", "campaign_name", "game_system",
         "guild_id", "channel_id",
         "voice_client", "sink", "text_channel", "audio_dir",
-        "started_at", "auto_stop_handle",
+        "started_at", "auto_stop_handle", "announced_in",
     )
 
     def __init__(
@@ -1899,6 +1918,7 @@ class _RecordingSession:
         text_channel,
         audio_dir: Path,
         started_at: float,
+        announced_in: str | None = None,
     ) -> None:
         self.session_id = session_id
         self.session_title = session_title
@@ -1912,6 +1932,11 @@ class _RecordingSession:
         self.audio_dir = audio_dir
         self.started_at = started_at
         self.auto_stop_handle: asyncio.TimerHandle | None = None
+        # Where the start announcement landed: "command", "channel" or
+        # "voice_chat", or None when nobody could be told (D171) — carried
+        # into every live-status read so the warning survives a page reload,
+        # not just the moment Start was clicked.
+        self.announced_in = announced_in
 
 
 # ── Embed helpers ─────────────────────────────────────────────────────────────

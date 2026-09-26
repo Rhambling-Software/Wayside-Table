@@ -1232,7 +1232,12 @@ def _preview_session(session: Session) -> RetentionPreviewSession:
 @router.get("/{campaign_id}/retention-preview", response_model=RetentionPreviewResponse)
 async def retention_preview(
     campaign_id: uuid.UUID,
-    audio_mode: Literal["trash_after_processing", "retain_days", "retain_indefinitely"]
+    audio_mode: Literal[
+        "trash_after_approval",
+        "trash_after_processing",  # legacy spelling (#427, #834); normalised on read
+        "retain_days",
+        "retain_indefinitely",
+    ]
     | None = Query(default=None),
     audio_days: int | None = Query(default=None, ge=1),
     transcript_mode: Literal["retain_months", "retain_indefinitely"] | None = Query(

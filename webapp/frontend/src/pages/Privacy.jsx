@@ -53,11 +53,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /**
  * What this server does with the audio, in one clause.
  *
- * `trash_after_processing` is the drawing's line. The other two needed writing,
- * and both had to say something a reader can act on rather than name the
- * setting: how long, and what happens at the end of it. "Binned" is the right
- * word for all three, and is accurate — audio reaches deletion through the
- * trash and its grace in every mode (#427), so a window elapsing is never
+ * `trash_after_approval` is the drawing's line, and is finally true of the
+ * server as well as the page (#834): the audio is binned when the GM approves
+ * the summary, not the moment it is transcribed. The other two needed
+ * writing, and both had to say something a reader can act on rather than name
+ * the setting: how long, and what happens at the end of it. "Binned" is the
+ * right word for all three, and is accurate — audio reaches deletion through
+ * the trash and its grace in every mode (#427), so a window elapsing is never
  * itself the destructive step.
  *
  * A mode this build has not heard of returns null rather than a guess. A
@@ -66,7 +68,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
  */
 export function audioLine(retention) {
   switch (retention?.audio_mode) {
-    case "trash_after_processing":
+    case "trash_after_approval":
       return "binned once the session’s summary is approved.";
     case "retain_days": {
       const days = Number(retention.audio_days);
