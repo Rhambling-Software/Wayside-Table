@@ -96,9 +96,13 @@ async def preview_invite(
         .limit(1)
     )
 
+    # D139/A2: there is no instance-wide Discord token any more. A campaign
+    # records sessions if it has a connected guild and a bot is actually
+    # configured to talk to — the token used to stand in for "a bot exists",
+    # and never proved the bot could reach Discord at all (headline 2).
     records_sessions = False
     if campaign.guild_id:
-        records_sessions = (await settings_service.get_bot_token(db)) is not None
+        records_sessions = bool(await settings_service.get_bot_url(db))
 
     return InvitePreview(
         campaign_id=campaign.id,

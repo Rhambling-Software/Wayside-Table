@@ -262,7 +262,7 @@ async def test_backup_run_is_audited(
 async def test_test_email_is_audited(
     admin_client: AsyncClient, admin_user: User, db: AsyncSession
 ):
-    from unittest.mock import patch
+    from unittest.mock import MagicMock, patch
 
     from app.models.app_setting import AppSetting
     from app.services import settings_service
@@ -275,17 +275,21 @@ async def test_test_email_is_audited(
                 "port": 587,
                 "username": "",
                 "password": "",
-                "from_address": "",
-                "use_tls": True,
+                "from_address": "sender@example.com",
+                "use_tls": False,
             },
         )
     )
     await db.flush()
 
-    with patch("app.tasks.reminder_tasks.send_test_email") as mock_task:
-        mock_task.delay = lambda *a, **kw: None
+    mock_smtp = MagicMock()
+    mock_smtp.__enter__ = MagicMock(return_value=mock_smtp)
+    mock_smtp.__exit__ = MagicMock(return_value=None)
+
+    with patch("smtplib.SMTP", return_value=mock_smtp):
         resp = await admin_client.post("/api/admin/settings/notifications/test-email")
-    assert resp.status_code == 202
+    assert resp.status_code == 200
+    assert resp.json() == {"sent": True, "error": None}
 
     row = await _one_event(db, "admin.settings.notifications.test_email_sent")
     assert row.actor_id == admin_user.id

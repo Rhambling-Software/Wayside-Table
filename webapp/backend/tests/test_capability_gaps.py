@@ -479,6 +479,157 @@ async def test_the_whisper_test_button_reports_gaps_even_when_it_fails(
     }
 
 
+# ── Tests on what is typed (A10, D147) ────────────────────────────────────────
+
+
+async def test_the_llm_test_button_probes_a_typed_endpoint_not_the_stored_one(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """A body tests exactly what is typed in the form, saved or not."""
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_LLM,
+        {"endpoint_url": "https://old.example.test/v1", "model": "old-model"},
+    )
+
+    with patch(
+        "app.services.audio_service.test_llm", new_callable=AsyncMock
+    ) as mock_test:
+        mock_test.return_value = "pong"
+        resp = await admin_client.post(
+            "/api/admin/settings/llm/test",
+            json={
+                "endpoint_url": "https://typed.example.test/v1",
+                "model": "typed-model",
+                "api_key": "typed-key",
+            },
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    called_config = mock_test.call_args[0][0]
+    assert called_config.endpoint_url == "https://typed.example.test/v1"
+    assert called_config.model == "typed-model"
+    assert called_config.api_key == "typed-key"
+
+
+async def test_the_llm_test_reuses_the_stored_key_only_for_the_stored_address(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_LLM,
+        {"endpoint_url": "https://old.example.test/v1", "api_key": "stored-key"},
+    )
+
+    # The same address, key left blank: the stored key is reused.
+    with patch(
+        "app.services.audio_service.test_llm", new_callable=AsyncMock
+    ) as mock_test:
+        mock_test.return_value = "pong"
+        resp = await admin_client.post(
+            "/api/admin/settings/llm/test",
+            json={"endpoint_url": "https://old.example.test/v1"},
+        )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    assert mock_test.call_args[0][0].api_key == "stored-key"
+
+    # A different address, key left blank: no key, and no call made at all.
+    with patch(
+        "app.services.audio_service.test_llm", new_callable=AsyncMock
+    ) as mock_test:
+        resp = await admin_client.post(
+            "/api/admin/settings/llm/test",
+            json={"endpoint_url": "https://new.example.test/v1"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["error"] == "No key was sent — type it to test this address."
+    mock_test.assert_not_called()
+
+
+async def test_an_absent_body_still_tests_the_stored_llm_config(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_LLM,
+        {"endpoint_url": "https://stored.example.test/v1", "model": "stored-model"},
+    )
+    with patch(
+        "app.services.audio_service.test_llm", new_callable=AsyncMock
+    ) as mock_test:
+        mock_test.return_value = "pong"
+        resp = await admin_client.post("/api/admin/settings/llm/test")
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    assert mock_test.call_args[0][0].endpoint_url == "https://stored.example.test/v1"
+
+
+async def test_the_whisper_test_button_probes_a_typed_endpoint_too(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_WHISPER,
+        {"endpoint_url": "https://old.example.test", "api_key": ""},
+    )
+
+    with patch(
+        "app.services.ai_probe_service.probe_asr", new_callable=AsyncMock
+    ) as mock_probe:
+        mock_probe.return_value = {"ok": True}
+        resp = await admin_client.post(
+            "/api/admin/settings/whisper/test",
+            json={"endpoint_url": "https://typed.example.test"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+    called_config = mock_probe.call_args[0][0]
+    assert called_config.endpoint_url == "https://typed.example.test"
+
+
+async def test_the_whisper_test_withholds_the_stored_key_from_a_new_address(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_WHISPER,
+        {"endpoint_url": "https://old.example.test", "api_key": "stored-key"},
+    )
+
+    with patch(
+        "app.services.ai_probe_service.probe_asr", new_callable=AsyncMock
+    ) as mock_probe:
+        resp = await admin_client.post(
+            "/api/admin/settings/whisper/test",
+            json={"endpoint_url": "https://new.example.test"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["error"] == "No key was sent — type it to test this address."
+    mock_probe.assert_not_called()
+
+
+async def test_the_ai_test_saving_url_policy_rejects_a_private_target(
+    admin_client: AsyncClient,
+):
+    """The same URL policy PUT /api/admin/settings/bot enforces applies here."""
+    resp = await admin_client.post(
+        "/api/admin/settings/llm/test",
+        json={"endpoint_url": "http://localhost:11434/v1"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is False
+    assert "error" in body
+
+
 # ── Marking a run before anything is generated ───────────────────────────────
 
 

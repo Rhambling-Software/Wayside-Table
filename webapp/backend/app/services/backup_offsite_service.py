@@ -136,37 +136,42 @@ def rclone_available() -> bool:
     return shutil.which("rclone") is not None
 
 
-def snapshot_audio_volume(
-    audio_dir: Path,
+def snapshot_directory(
+    source_dir: Path,
     dest_path: Path,
     *,
     timeout: int = DEFAULT_ARCHIVE_TIMEOUT_SECONDS,
 ) -> int:
-    """Tar *audio_dir* to *dest_path*. Returns the archive size in bytes.
+    """Tar *source_dir* to *dest_path*. Returns the archive size in bytes.
 
-    The DB dump cannot contain this: the recordings are files on a volume, and
+    Shared by the audio and media snapshots (#795, IS-396, A6) — same volume
+    shape, same caveats, different directory. Originally written for audio
+    alone (as ``snapshot_audio_volume``); the DB dump cannot contain either:
+    the recordings and the uploaded media are files on their own volumes, and
     only their metadata is in Postgres. `docs/OPERATIONS.md` used to call the
-    volume "transient scratch … nothing here needs to survive a restore", and
-    that stopped being true some time ago — `process_audio` never deletes a
-    session directory (it waits for a GM to approve it), `retain_indefinitely`
-    is a supported retention mode, and a session whose transcription *failed*
-    has its audio as the only copy of anything at all.
+    audio volume "transient scratch … nothing here needs to survive a
+    restore", and that stopped being true some time ago — `process_audio`
+    never deletes a session directory (it waits for a GM to approve it),
+    `retain_indefinitely` is a supported retention mode, and a session whose
+    transcription *failed* has its audio as the only copy of anything at all.
+    Uploaded media (a scene's image, a handout) is content someone put there
+    on purpose and was never "scratch" in the first place.
 
-    Consistency caveat, which the docs also carry: a recording being written
-    while this runs is captured mid-write. Nothing is locked, because the
-    alternative is blocking a live session's capture to take a backup. A torn
-    tail on one in-progress file is an acceptable price; every completed
-    recording in the same archive is intact.
+    Consistency caveat, which the docs also carry: a file being written while
+    this runs is captured mid-write. Nothing is locked, because the
+    alternative is blocking a live session's capture (or an upload) to take a
+    backup. A torn tail on one in-progress file is an acceptable price; every
+    completed file in the same archive is intact.
     """
-    if not audio_dir.is_dir():
-        log.info("Audio volume %s does not exist; skipping snapshot.", audio_dir)
+    if not source_dir.is_dir():
+        log.info("Volume %s does not exist; skipping snapshot.", source_dir)
         return 0
 
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     # tarfile rather than shelling out to tar: no extra binary to depend on,
     # and the errors come back as exceptions rather than a return code.
     with tarfile.open(dest_path, "w:gz") as tar:
-        tar.add(audio_dir, arcname=".")
+        tar.add(source_dir, arcname=".")
     return dest_path.stat().st_size
 
 

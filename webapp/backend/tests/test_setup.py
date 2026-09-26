@@ -8,8 +8,12 @@ able to empty), that finish never refuses because something was skipped, and
 that an unknown step id is a clean 400.
 """
 
-from httpx import AsyncClient
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.app_setting import AppSetting
 from app.services import settings_service
 
 
@@ -254,13 +258,14 @@ async def test_saying_what_is_kept_in_admin_takes_it_off_the_list(
     assert (await admin_client.get("/api/setup/state")).json()["skipped"] == []
 
 
-async def test_the_models_and_discord_leave_the_list_from_bot_settings(
+async def test_the_models_step_leaves_the_list_from_bot_settings(
     admin_client: AsyncClient,
 ):
+    """A URL for the bot is neither a transcriber nor Discord connected, so
+    it leaves neither step's slot on the list (D139/A2: there is no token any
+    more — "Discord" settles on a successful identity check instead, below)."""
     await _finished_with(admin_client, "ai", "discord")
 
-    # A URL for the bot is neither a transcriber nor Discord connected, so
-    # neither step leaves the list for it.
     await admin_client.put(
         "/api/admin/settings/bot", json={"bot_url": "http://bot:8080"}
     )
@@ -275,8 +280,59 @@ async def test_the_models_and_discord_leave_the_list_from_bot_settings(
     )
     assert (await admin_client.get("/api/setup/state")).json()["skipped"] == ["discord"]
 
-    await admin_client.put("/api/admin/settings/bot", json={"bot_token": "a-token"})
+
+async def test_the_discord_step_leaves_the_list_on_a_ready_identity_check(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """D139/A2: the "Discord" step settles when the bot proves it is actually
+    signed in, not when a token was typed — there is no token any more."""
+    await _finished_with(admin_client, "discord")
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "discord": "ready",
+        "user": "QuestBoard#0420",
+        "guild_count": 1,
+    }
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+    assert resp.status_code == 200
+
     assert (await admin_client.get("/api/setup/state")).json()["skipped"] == []
+
+
+async def test_the_discord_step_stays_on_the_list_when_discord_is_not_ready(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    await _finished_with(admin_client, "discord")
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {"discord": "disabled", "reason": "no token"}
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+    assert resp.status_code == 200
+
+    assert (await admin_client.get("/api/setup/state")).json()["skipped"] == ["discord"]
 
 
 async def test_a_save_in_admin_does_not_make_a_pristine_server_look_set_up(

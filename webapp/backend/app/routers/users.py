@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.enqueue import enqueue
 from app.auth.dependencies import get_current_user, require_admin
 from app.config import settings
 from app.database import get_db
@@ -118,7 +117,6 @@ class PlatformLinkCreate(BaseModel):
 
 
 class BotSettingsRequest(BaseModel):
-    bot_token: str = ""
     bot_url: str = ""
     whisper_endpoint_url: str = ""
     whisper_api_key: str = ""
@@ -155,7 +153,6 @@ class BotSettingsRequest(BaseModel):
 
 
 class BotSettingsResponse(BaseModel):
-    bot_token_configured: bool
     bot_url: str
     whisper_endpoint_url: str
     whisper_configured: bool
@@ -731,36 +728,124 @@ async def admin_get_notification_settings(
     return NotificationSettingsResponse(smtp=smtp_resp)
 
 
-@router.post(
-    "/admin/settings/notifications/test-email", status_code=status.HTTP_202_ACCEPTED
-)
+def _send_smtp_test_sync(cfg: "settings_service.SmtpConfig", to_address: str) -> None:
+    """Blocking SMTP send, run off the event loop via ``asyncio.to_thread``.
+
+    The removed ``EmailNotificationBackend.send_test`` this replaces (A10,
+    D147) loaded its config by spinning up a *second* event loop
+    (``_load_config``), which was fine from the Celery task it was written
+    for — no loop of its own — and would raise ``RuntimeError: Cannot run
+    the event loop while another loop is running`` called from inside this
+    async router, which already has one. This router already holds the
+    config — typed or stored — so it only needs the blocking ``smtplib``
+    half.
+    """
+    import smtplib
+    import ssl
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = "[Quest Board] Test Email"
+    msg["From"] = cfg.from_address
+    msg["To"] = to_address
+    msg.attach(
+        MIMEText(
+            "<h2>Quest Board Email Test</h2>"
+            "<p>SMTP is configured correctly. Notifications will be "
+            "delivered to this address.</p>",
+            "html",
+        )
+    )
+    if cfg.use_tls:
+        context = ssl.create_default_context()
+        with smtplib.SMTP(cfg.host, cfg.port, timeout=8) as server:
+            server.ehlo()
+            server.starttls(context=context)
+            if cfg.username:
+                server.login(cfg.username, cfg.password)
+            server.sendmail(cfg.from_address, to_address, msg.as_string())
+    else:
+        with smtplib.SMTP(cfg.host, cfg.port, timeout=8) as server:
+            if cfg.username:
+                server.login(cfg.username, cfg.password)
+            server.sendmail(cfg.from_address, to_address, msg.as_string())
+
+
+@router.post("/admin/settings/notifications/test-email", response_model=dict)
 async def admin_send_test_email(
+    data: SmtpConfigRequest | None = None,
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Queue a test email to the current admin's email address (admin only)."""
+    """Send a test email to the current admin's own address (admin only).
+
+    With a body, sends through exactly what is typed in the form — saved or
+    not (A10, D147). Without one, sends through the stored config, as
+    before. Runs inline with a short timeout and returns
+    ``{sent, error}`` — the SMTP server's own answer, including its refusal —
+    rather than queuing a Celery task whose outcome nobody sees again (#380's
+    failure mode, on the button that exists to catch it before a real
+    reminder does).
+    """
+    import asyncio
+
     if not current_user.email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No email address on file for your account",
         )
-    smtp_cfg = await settings_service.get_smtp_config(db)
-    if smtp_cfg is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="SMTP is not configured",
-        )
-    from app.tasks.reminder_tasks import send_test_email
 
-    await enqueue(send_test_email, current_user.email)
+    if data is None:
+        cfg = await settings_service.get_smtp_config(db)
+        if cfg is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="SMTP is not configured",
+            )
+    else:
+        stored_raw = await settings_service.get_setting(db, settings_service.KEY_SMTP)
+        typed_host = data.host.strip()
+        typed_password = data.password.strip()
+        # The saved password goes only to the saved host (A10) — the same
+        # rule the AI tests apply to their key, applied here to SMTP's.
+        password, password_withheld = _typed_api_key(
+            typed_password,
+            typed_host,
+            {
+                "endpoint_url": (stored_raw or {}).get("host", ""),
+                "api_key": (stored_raw or {}).get("password", ""),
+            },
+        )
+        if password_withheld:
+            return {"sent": False, "error": _NO_KEY_SENT_DETAIL}
+        if not typed_host:
+            return {"sent": False, "error": "No SMTP host was given."}
+        cfg = settings_service.SmtpConfig(
+            host=typed_host,
+            port=data.port,
+            username=data.username.strip(),
+            password=password,
+            from_address=data.from_address.strip() or current_user.email,
+            use_tls=data.use_tls,
+        )
+
+    try:
+        await asyncio.wait_for(
+            asyncio.to_thread(_send_smtp_test_sync, cfg, current_user.email),
+            timeout=10,
+        )
+    except Exception as exc:
+        return {"sent": False, "error": str(exc)}
+
     await audit_service.log_event(
         db,
         event="admin.settings.notifications.test_email_sent",
-        description="Test email queued from the admin console",
+        description="Test email sent from the admin console",
         actor_id=current_user.id,
     )
     await db.commit()
-    return {"detail": f"Test email queued for {current_user.email}"}
+    return {"sent": True, "error": None}
 
 
 @router.put(
@@ -920,7 +1005,6 @@ def _reject_unusable_asr_model(
 
 
 def _build_bot_settings_response(
-    bot_raw: dict | None,
     whisper_raw: dict | None,
     llm_raw: dict | None,
     api_key_raw: dict | None,
@@ -930,7 +1014,6 @@ def _build_bot_settings_response(
 ) -> BotSettingsResponse:
     vad = vad_raw or {}
     return BotSettingsResponse(
-        bot_token_configured=bool(bot_raw and bot_raw.get("token")),
         bot_url=bot_url,
         whisper_endpoint_url=(whisper_raw or {}).get("endpoint_url", ""),
         whisper_configured=bool(whisper_raw and whisper_raw.get("endpoint_url")),
@@ -978,7 +1061,6 @@ async def admin_get_bot_settings(
     db: AsyncSession = Depends(get_db),
 ) -> BotSettingsResponse:
     """Return bot settings (admin only). Secrets are never returned — only presence flags."""
-    bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
     api_key_raw = await settings_service.get_setting(
@@ -990,7 +1072,7 @@ async def admin_get_bot_settings(
         db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
     )
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
+        whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
     )
 
 
@@ -1001,19 +1083,6 @@ async def admin_set_bot_settings(
     db: AsyncSession = Depends(get_db),
 ) -> BotSettingsResponse:
     """Update bot settings (admin only). Blank fields preserve existing values."""
-    existing_bot = await settings_service.get_setting(
-        db, settings_service.KEY_BOT_TOKEN
-    )
-    await settings_service.set_setting(
-        db,
-        settings_service.KEY_BOT_TOKEN,
-        {
-            "token": data.bot_token
-            if data.bot_token
-            else (existing_bot or {}).get("token", "")
-        },
-    )
-
     if data.bot_url is not None:
         existing_url = await settings_service.get_setting(
             db, settings_service.KEY_BOT_URL
@@ -1157,14 +1226,13 @@ async def admin_set_bot_settings(
     await db.commit()
 
     # A skipped setup step done here leaves Admin's list (D108): a transcriber
-    # is what "the models" step was missing, and the bot's token is what
-    # "Discord" was. A bot URL alone is neither.
+    # is what "the models" step was missing. The "Discord" step no longer
+    # settles here (D139/A2) — there is no token to point at any more, and a
+    # bot URL alone proves nothing. It settles on a successful identity check
+    # instead (`admin_bot_identity`, below).
     if data.whisper_endpoint_url.strip():
         await settings_service.settle_setup_step(db, "ai")
-    if data.bot_token.strip():
-        await settings_service.settle_setup_step(db, "discord")
 
-    bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
     api_key_raw = await settings_service.get_setting(
@@ -1176,7 +1244,7 @@ async def admin_set_bot_settings(
         db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
     )
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
+        whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
     )
 
 
@@ -1332,24 +1400,79 @@ async def admin_bot_identity(
         }
 
     body = resp.json()
+    discord = body.get("discord")
+    if discord == "ready":
+        # The setup "Discord" step settles here now, not on a token being
+        # typed (D139/A2) — there is no token any more, and this is the one
+        # place the server actually knows the bot is signed in.
+        await settings_service.settle_setup_step(db, "discord")
     return {
         "reachable": True,
         "key_ok": True,
-        "discord": body.get("discord"),
+        "discord": discord,
         "user": body.get("user"),
         "guild_count": body.get("guild_count"),
         "detail": None,
     }
 
 
+class AiTestRequest(BaseModel):
+    """An optional body for a Test button that probes what is *typed*, not
+    what is saved (A10, D147). Absent entirely, the endpoint tests the stored
+    config, as it always has. The same four fields cover both the LLM and
+    the Whisper forms; whichever a given provider ignores is harmless.
+    """
+
+    endpoint_url: str = ""
+    provider: str = ""
+    model: str = ""
+    api_key: str = ""
+
+
+#: The message A10 promises when a typed address cannot borrow the stored
+#: secret. See ``_typed_api_key`` for exactly when this applies.
+_NO_KEY_SENT_DETAIL = "No key was sent — type it to test this address."
+
+
+def _typed_api_key(
+    typed_key: str, typed_url: str, stored_raw: dict | None
+) -> tuple[str, bool]:
+    """Resolve the key a *typed* Test should use, and whether one was withheld.
+
+    The saved key goes only to the saved address (A10): a typed key always
+    wins; a blank one is filled from storage only when the typed address is
+    exactly the stored one — the same "unchanged means keep" rule the save
+    endpoint uses, applied to a value that is never written back. With a
+    different address a blank field means no key, full stop; it is never a
+    request to send the old provider's secret to a new one.
+
+    The second element is ``True`` only when there *is* a stored secret this
+    could have been, and the typed address is why it wasn't used — the case
+    A10's message is for. A server with no stored key at all reports plain
+    "no key", which is the ordinary state for a keyless self-hosted endpoint,
+    not a warning.
+    """
+    stored_url = (stored_raw or {}).get("endpoint_url", "")
+    stored_key = (stored_raw or {}).get("api_key", "")
+    if typed_key:
+        return typed_key, False
+    if stored_key and typed_url == stored_url:
+        return stored_key, False
+    return "", bool(stored_key) and typed_url != stored_url
+
+
 @router.post("/admin/settings/llm/test", response_model=dict)
 @limiter.limit("10/minute")
 async def admin_test_llm(
     request: Request,
+    data: AiTestRequest | None = None,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Probe the configured LLM and report what it can and cannot do (admin only).
+    """Probe an LLM and report what it can and cannot do (admin only).
+
+    With a body, probes exactly what is typed in the form — saved or not
+    (A10, D147). Without one, probes the stored config, as always.
 
     Reachability was the whole answer here, and reachability is the easy half.
     An endpoint can answer in 300 ms and still be unable to enforce a JSON
@@ -1359,6 +1482,7 @@ async def admin_test_llm(
     so hiding the gap list on the error path hides the likeliest explanation.
     """
     import time
+    from app.providers.llm import LLMConfig
     from app.services.audio_service import test_llm
     from app.services.capability_service import describe_llm
 
@@ -1366,13 +1490,42 @@ async def admin_test_llm(
     # the instance's own endpoint. A campaign that brought its own provider
     # tests it from its own settings page, against its own config — testing it
     # from here would report on an endpoint the admin cannot fix.
-    llm = await settings_service.get_llm_config(db)
-    if not llm:
-        return {"ok": False, "error": "LLM endpoint not configured"}
+    if data is None:
+        llm = await settings_service.get_llm_config(db)
+        if not llm:
+            return {"ok": False, "error": "LLM endpoint not configured"}
+        declared = await describe_llm(db)
+    else:
+        try:
+            typed_url = normalize_service_url(
+                data.endpoint_url,
+                allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
+                allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
+            )
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        stored_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
+        key, key_withheld = _typed_api_key(data.api_key.strip(), typed_url, stored_raw)
+        if key_withheld:
+            return {"ok": False, "error": _NO_KEY_SENT_DETAIL, "gaps": []}
+        provider = _resolve_provider_choice(
+            data.provider, (stored_raw or {}).get("provider", ""), LLM_PROVIDERS, "LLM"
+        )
+        model = data.model.strip() or (stored_raw or {}).get("model", "")
+        llm = LLMConfig(
+            endpoint_url=typed_url,
+            api_key=key,
+            model=model,
+            context_tokens=settings_service.resolve_context_tokens(
+                (stored_raw or {}).get("context_tokens"), model
+            ),
+            provider=provider,
+        )
+        declared = await describe_llm(db, override=llm)
 
-    # Resolved from the stored config, not from the response — this is what the
-    # provider *declares*, and it is knowable whether the probe succeeds or not.
-    declared = await describe_llm(db)
+    # Resolved from the config under test, not from the response — this is
+    # what the provider *declares*, and it is knowable whether the probe
+    # succeeds or not.
     capabilities = {
         "provider": declared.get("provider"),
         "provider_pinned": declared.get("provider_pinned"),
@@ -1399,12 +1552,15 @@ async def admin_test_llm(
 @limiter.limit("10/minute")
 async def admin_test_whisper(
     request: Request,
+    data: AiTestRequest | None = None,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Send a 1-second silent WAV through the configured ASR adapter (admin only).
+    """Send a 1-second silent WAV through an ASR adapter (admin only).
 
-    A successful response (even an empty transcript) confirms the service is
+    With a body, probes exactly what is typed in the form — saved or not
+    (A10, D147). Without one, probes the stored config, as always. A
+    successful response (even an empty transcript) confirms the service is
     reachable and accepting audio.
 
     ## Through the adapter, not around it
@@ -1426,13 +1582,40 @@ async def admin_test_whisper(
     from app.services.capability_service import describe_asr
 
     # Instance-scoped by design (#128) — see the LLM test above.
-    whisper = await settings_service.get_whisper_config(db)
-    if not whisper:
-        return {"ok": False, "error": "Whisper endpoint not configured"}
+    if data is None:
+        whisper = await settings_service.get_whisper_config(db)
+        if not whisper:
+            return {"ok": False, "error": "Whisper endpoint not configured"}
+        declared = await describe_asr(db)
+    else:
+        try:
+            typed_url = normalize_service_url(
+                data.endpoint_url,
+                allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
+                allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
+            )
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        stored_raw = await settings_service.get_setting(
+            db, settings_service.KEY_WHISPER
+        )
+        key, key_withheld = _typed_api_key(data.api_key.strip(), typed_url, stored_raw)
+        if key_withheld:
+            return {"ok": False, "error": _NO_KEY_SENT_DETAIL, "gaps": []}
+        provider = _resolve_provider_choice(
+            data.provider, (stored_raw or {}).get("provider", ""), ASR_PROVIDERS, "ASR"
+        )
+        model = data.model.strip() or (stored_raw or {}).get("model", "")
+        whisper = settings_service.WhisperConfig(
+            endpoint_url=typed_url,
+            api_key=key,
+            provider=provider,
+            model=model,
+        )
+        declared = await describe_asr(db, override=whisper)
 
     # Declared, not measured — see the LLM test above for why it is returned on
     # the failure path too (#358).
-    declared = await describe_asr(db)
     capabilities = {
         "provider": declared.get("provider"),
         "gaps": declared.get("gaps", []),
