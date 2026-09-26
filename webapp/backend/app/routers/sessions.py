@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.auth.dependencies import (
     get_current_user,
     get_session_for_gm,
@@ -552,7 +553,7 @@ async def generate_lore_proposals(
     # the same repair without the race, and it is immediate rather than waiting
     # on the staleness threshold (#416) or the watchdog (#398).
     try:
-        lore_task.delay(str(session_id))
+        await enqueue(lore_task, str(session_id))
     except Exception as exc:
         session.lore_generation_status = LoreGenerationStatus.failed
         session.lore_generation_error = (
@@ -1326,7 +1327,7 @@ async def approve_session_content(
         await db.commit()
 
         try:
-            lore_task.delay(str(session_id))
+            await enqueue(lore_task, str(session_id))
         except Exception as exc:
             # Unlike the manual endpoint below, a broker hiccup here must not
             # fail the approval — approving is the action the GM actually
@@ -1692,7 +1693,8 @@ async def retry_audio(
             session_id,
         )
 
-    process_audio.delay(
+    await enqueue(
+        process_audio,
         str(session_id),
         str(audio_path),
         guild_id,
@@ -2366,7 +2368,8 @@ async def recompose_summary(
     # the lore generator's order, for its reason (#413): the other order races
     # the worker.
     try:
-        recompose_task.delay(
+        await enqueue(
+            recompose_task,
             str(session.id),
             str(run.id),
             [correction.as_payload() for correction in corrections],

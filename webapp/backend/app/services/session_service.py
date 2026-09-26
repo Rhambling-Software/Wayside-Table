@@ -8,6 +8,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.enqueue import enqueue, off_loop
 from app.models.campaign import RECORDING_START_WINDOW_DEFAULT_MINUTES, Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
@@ -81,7 +82,8 @@ async def _send_confirmation_notice(
     webhook_url = await _effective_webhook(db, campaign)
     bot_url = await settings_service.get_bot_url(db) or ""
     bot_key = await settings_service.get_bot_api_key(db) or ""
-    send_session_confirmed.delay(
+    await enqueue(
+        send_session_confirmed,
         str(session.id),
         campaign.name,
         session.title or "Untitled Session",
@@ -95,7 +97,7 @@ async def _send_confirmation_notice(
     )
 
 
-def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
+async def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
     """Schedule the auto-close task for a vote-mode session.
 
     Returns the Celery task ID, or None if auto-close is not configured.
@@ -107,25 +109,30 @@ def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
 
     now = datetime.now(timezone.utc)
     eta = now + timedelta(hours=campaign.vote_auto_close_hours)
-    task = auto_close_voting.apply_async(args=[str(session.id)], eta=eta)
+    task = await off_loop(
+        auto_close_voting.apply_async, args=[str(session.id)], eta=eta
+    )
     return task.id
 
 
-def _schedule_vote_nonresponder_reminder(session: Session) -> None:
+async def _schedule_vote_nonresponder_reminder(session: Session) -> None:
     """Schedule the default-on one-time nudge for vote-mode non-responders."""
     from app.tasks.reminder_tasks import send_vote_nonresponders_reminder
 
     eta = datetime.now(timezone.utc) + timedelta(days=3)
-    send_vote_nonresponders_reminder.apply_async(args=[str(session.id)], eta=eta)
+    await off_loop(
+        send_vote_nonresponders_reminder.apply_async, args=[str(session.id)], eta=eta
+    )
 
 
-def _revoke_vote_close(session: Session) -> None:
+async def _revoke_vote_close(session: Session) -> None:
     """Cancel the pending vote auto-close task if one was scheduled."""
     if not session.vote_close_task_id:
         return
     from app.tasks.celery_app import celery_app as _celery
 
-    _celery.control.revoke(session.vote_close_task_id, terminate=True)
+    # A broadcast over the broker, so as blocking as a publish (#841).
+    await off_loop(_celery.control.revoke, session.vote_close_task_id, terminate=True)
     session.vote_close_task_id = None
 
 
@@ -194,10 +201,10 @@ async def create_session(
             bot_url = await settings_service.get_bot_url(db)
             bot_key = await settings_service.get_bot_api_key(db) or ""
             # Vote mode: schedule auto-close if configured
-            task_id = _schedule_vote_close(session, campaign)
+            task_id = await _schedule_vote_close(session, campaign)
             if task_id:
                 session.vote_close_task_id = task_id
-            _schedule_vote_nonresponder_reminder(session)
+            await _schedule_vote_nonresponder_reminder(session)
             # Notify bot of proposed session if Discord routing is configured
             if campaign.guild_id:
                 await db.flush()  # ensure time slots have IDs
@@ -209,7 +216,8 @@ async def create_session(
                 slot_ids = [str(s.id) for s in slots_result.scalars().all()]
                 from app.tasks.reminder_tasks import send_session_proposed
 
-                send_session_proposed.delay(
+                await enqueue(
+                    send_session_proposed,
                     str(session.id),
                     str(campaign_id),
                     campaign.name,
@@ -861,8 +869,11 @@ async def update_session_with_plan(
         from app.services import post_session_tasks
         from app.services.summary_events import on_session_summary_available
 
-        failed = on_session_summary_available(
-            str(session.id), str(session.campaign_id), first_time=False
+        failed = await off_loop(
+            on_session_summary_available,
+            str(session.id),
+            str(session.campaign_id),
+            first_time=False,
         )
         # #380 — record what was queued (and what the broker refused) so the
         # session page can say which of the six post-session tasks are in
@@ -957,7 +968,7 @@ async def cancel_session(
     if session.status == SessionStatus.cancelled:
         raise ValueError("Session is already cancelled")
     reason = (reason or "").strip() or None
-    _revoke_vote_close(session)
+    await _revoke_vote_close(session)
     session.status = SessionStatus.cancelled
     session.cancel_reason = reason
     session.cancelled_at = datetime.now(timezone.utc)
@@ -985,7 +996,8 @@ async def cancel_session(
         bot_key = await settings_service.get_bot_api_key(db) or ""
         from app.tasks.reminder_tasks import send_session_cancelled
 
-        send_session_cancelled.delay(
+        await enqueue(
+            send_session_cancelled,
             str(session.id),
             str(session.campaign_id),
             campaign.name,
@@ -1171,7 +1183,8 @@ async def complete_session(
             for sa_row, u in att_rows
             if not sa_row.attended
         ]
-        send_session_completed.delay(
+        await enqueue(
+            send_session_completed,
             session_id=str(session.id),
             campaign_id=str(campaign.id),
             campaign_name=campaign.name,
@@ -1299,7 +1312,7 @@ async def confirm_session(
         confirmed_time = slots[0].proposed_time
 
     # Revoke any pending auto-close task before confirming
-    _revoke_vote_close(session)
+    await _revoke_vote_close(session)
 
     session.status = SessionStatus.confirmed
     session.confirmed_time = confirmed_time
@@ -1356,7 +1369,7 @@ async def reopen_session_for_voting(
             else MAX_VOTE_TIMES_MESSAGE
         )
 
-    _revoke_vote_close(session)
+    await _revoke_vote_close(session)
     await clear_answers(db, session.id)
     # A fresh vote gets its nudge afresh.
     session.vote_reminder_sent_at = None
@@ -1402,10 +1415,10 @@ async def reopen_session_for_voting(
 
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
-        task_id = _schedule_vote_close(session, campaign)
+        task_id = await _schedule_vote_close(session, campaign)
         if task_id:
             session.vote_close_task_id = task_id
-        _schedule_vote_nonresponder_reminder(session)
+        await _schedule_vote_nonresponder_reminder(session)
         if campaign.guild_id:
             slots_result = await db.execute(
                 select(TimeSlot)
@@ -1415,7 +1428,8 @@ async def reopen_session_for_voting(
             slot_ids = [str(s.id) for s in slots_result.scalars().all()]
             from app.tasks.reminder_tasks import send_session_proposed
 
-            send_session_proposed.delay(
+            await enqueue(
+                send_session_proposed,
                 str(session.id),
                 str(session.campaign_id),
                 campaign.name,

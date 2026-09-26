@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.auth.dependencies import require_bot_auth
 from app.database import get_db
 from app.limiter import limiter
@@ -1382,7 +1383,8 @@ async def bot_upload_audio(
 
     from app.tasks.reminder_tasks import process_audio
 
-    process_audio.delay(
+    await enqueue(
+        process_audio,
         str(session_id),
         str(session_dir),
         data.guild_id,

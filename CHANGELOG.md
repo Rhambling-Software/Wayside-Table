@@ -1502,6 +1502,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
+  Queuing background work (`.delay()`) is blocking network I/O, and 47 call sites
+  in 12 modules made it on the event loop — among them every in-app notification,
+  so confirming a session did it once per member. While it waited,
+  nothing else in that worker ran. Measured: a stopped Redis held the loop 19 s per
+  call, and a paused one indefinitely, because the result backend had no socket
+  timeout. Publishes now run on one dedicated thread per process (`app/enqueue.py`),
+  with the same ordering and error handling as before, and the result backend is
+  bounded like the broker already was (2 s timeouts, two retries), so a paused Redis
+  costs a request about 8 s and a stopped one well under a second. A test fails the
+  build if a publish is written on an async path again.
 - **[webapp] A pending wiki proposal is no longer readable before a GM has seen it**
   (#836). `GET /api/campaigns/{id}/lore/{entry_id}` and its `/versions` history only
   excluded trashed entries, not unaccepted bot proposals, so any campaign member who

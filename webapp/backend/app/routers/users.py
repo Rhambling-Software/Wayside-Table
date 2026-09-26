@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue
 from app.auth.dependencies import get_current_user, require_admin
 from app.config import settings
 from app.database import get_db
@@ -766,7 +767,7 @@ async def admin_send_test_email(
         )
     from app.tasks.reminder_tasks import send_test_email
 
-    send_test_email.delay(current_user.email)
+    await enqueue(send_test_email, current_user.email)
     return {"detail": f"Test email queued for {current_user.email}"}
 
 

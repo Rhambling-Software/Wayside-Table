@@ -40,6 +40,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import off_loop
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_ownership_offer import CampaignOwnershipOffer
 from app.models.lore_entry import LoreEntry
@@ -183,8 +184,8 @@ async def notify(
         )
         return []
 
-    for row in rows:
-        _queue_delivery(row.id)
+    # One hop to the publish thread for the whole batch, not one per row (#841).
+    await off_loop(_queue_deliveries, [row.id for row in rows])
     return rows
 
 
@@ -250,9 +251,17 @@ async def notify_member_joined(
     )
 
 
+def _queue_deliveries(notification_ids: list[uuid.UUID]) -> None:
+    """``_queue_delivery`` for each row. Blocking: call it through ``off_loop``."""
+    for notification_id in notification_ids:
+        _queue_delivery(notification_id)
+
+
 def _queue_delivery(notification_id: uuid.UUID) -> None:
     """Hand one row to the delivery task, logging a broker refusal rather than
-    raising it — the in-app row is already written and is the part that matters."""
+    raising it — the in-app row is already written and is the part that matters.
+
+    Blocking (a Celery publish): from async code, go through ``off_loop``."""
     try:
         from app.tasks.notifications import deliver_notification
 

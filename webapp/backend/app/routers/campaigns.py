@@ -26,6 +26,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import case as sa_case, func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.enqueue import enqueue, off_loop
 from app.auth.dependencies import (
     get_current_user,
     is_campaign_owner,
@@ -2663,7 +2664,8 @@ async def erase_member_recordings_endpoint(
 
     from app.tasks.reminder_tasks import erase_member_recordings
 
-    erase_member_recordings.delay(
+    await enqueue(
+        erase_member_recordings,
         str(campaign_id),
         str(member_id),
         actor_id=str(current_user.id),
@@ -4936,7 +4938,7 @@ async def regenerate_lore_summary(
         )
     from app.tasks.reminder_tasks import generate_lore_entry_summary
 
-    generate_lore_entry_summary.delay(str(entry_id))
+    await enqueue(generate_lore_entry_summary, str(entry_id))
     return {"status": "queued"}
 
 
@@ -5052,7 +5054,8 @@ async def regenerate_storyline(
 
     from app.tasks.reminder_tasks import update_campaign_storyline
 
-    update_campaign_storyline.apply_async(
+    await off_loop(
+        update_campaign_storyline.apply_async,
         args=[str(latest.id)],
         kwargs={"full_regenerate": True},
     )
@@ -5088,7 +5091,7 @@ async def append_storyline_chapter(
 
     from app.tasks.reminder_tasks import update_campaign_storyline
 
-    update_campaign_storyline.delay(str(latest.id))
+    await enqueue(update_campaign_storyline, str(latest.id))
     return {"detail": "Storyline chapter append queued."}
 
 
@@ -5147,7 +5150,7 @@ async def regenerate_session_title_suggestions(
     """
     from app.tasks.reminder_tasks import generate_session_title_suggestions
 
-    generate_session_title_suggestions.delay(str(campaign_id))
+    await enqueue(generate_session_title_suggestions, str(campaign_id))
     return {"detail": "Generation queued."}
 
 
@@ -5973,7 +5976,7 @@ async def trigger_name_prefetch(
         )
     from app.tasks.planning_tasks import prefetch_name_options
 
-    prefetch_name_options.delay(str(campaign_id))
+    await enqueue(prefetch_name_options, str(campaign_id))
     return {"detail": "Name pre-generation queued."}
 
 
@@ -7095,7 +7098,7 @@ async def run_workbench_tool(
     )
     from app.tasks.reminder_tasks import run_workbench_generation
 
-    run_workbench_generation.delay(str(row.id))
+    await enqueue(run_workbench_generation, str(row.id))
     return GenerationResultResponse.model_validate(row)
 
 
@@ -7142,7 +7145,7 @@ async def trigger_workbench_prefetch(
         )
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
-    prefetch_workbench_pool.delay(str(campaign_id), tool_id)
+    await enqueue(prefetch_workbench_pool, str(campaign_id), tool_id)
     return {"detail": "Pool warm-up queued."}
 
 
@@ -7178,7 +7181,7 @@ async def draw_workbench_item(
     if item is not None:
         remaining = await workbench_pool_service.pool_size(cid, tool_id)
         if remaining <= workbench_pool_service.REFILL_THRESHOLD:
-            prefetch_workbench_pool.delay(cid, tool_id)
+            await enqueue(prefetch_workbench_pool, cid, tool_id)
         return WorkbenchDrawResponse(item=item, cached=True)
 
     # Cold pool — generate a batch inline, return one, buffer the rest, refill.
@@ -7211,7 +7214,7 @@ async def draw_workbench_item(
         return WorkbenchDrawResponse(item=None, cached=False)
     if len(items) > 1:
         await workbench_pool_service.fill_pool(cid, tool_id, items[1:])
-    prefetch_workbench_pool.delay(cid, tool_id)
+    await enqueue(prefetch_workbench_pool, cid, tool_id)
     return WorkbenchDrawResponse(item=items[0], cached=False)
 
 
