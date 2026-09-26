@@ -87,15 +87,20 @@
   display: grid;
   gap: var(--sp-2);
 }
+/* One row per person at every width: the name gives way before the figure,
+   and a long figure wraps within its own column. */
 .recp__who li {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  flex-wrap: wrap;
+}
+.recp__who .who__disc {
+  flex: none;
 }
 .recp__n {
-  flex: 1;
-  min-width: 8rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
   font-weight: 500;
   display: inline-flex;
   gap: var(--sp-2);
@@ -104,12 +109,17 @@
 .recp__quiet .recp__n {
   color: var(--ink-soft);
 }
+/* Inline, not flex: a figure that wraps keeps its dot at the start of its
+   first line rather than stranded beside the name. */
 .recp__end {
-  display: inline-flex;
-  gap: var(--sp-2);
-  align-items: center;
+  display: inline-block;
+  flex: 0 1 auto;
+  text-align: right;
   font-size: var(--step--1);
   color: var(--ink-soft);
+}
+.recp__end .dot {
+  margin-right: var(--sp-2);
 }
 .recp > .tog {
   padding-bottom: 0;

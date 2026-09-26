@@ -53,7 +53,7 @@ import { EVERYTHING, SceneBar, UNFILED, matchesScene } from "./SceneBar.jsx";
 import { AddCardMenu, ShelfHead } from "./ShelfHead.jsx";
 import { ShownStrip } from "./ShownStrip.jsx";
 import { Stage } from "./Stage.jsx";
-import { SweepPanel } from "./SweepPanel.jsx";
+import { SweepPanel, nextSessionAfter } from "./SweepPanel.jsx";
 import { TableBar } from "./TableBar.jsx";
 import { TableFrame } from "./TableFrame.jsx";
 import { CopyFromModal, KeysSheet, NoteModal } from "./TableDialogs.jsx";
@@ -61,7 +61,6 @@ import { displayTitle } from "./cardKinds.js";
 import { GmPhone } from "./GmPhone.jsx";
 import { RecordButton } from "./RecordButton.jsx";
 import { usePhone } from "./usePhone.js";
-import { nextSessionAfter } from "./SweepPanel.jsx";
 import { hereLine, useRecording, useRecordingActions } from "../session/recording.js";
 import { RecWord } from "../session/RecWord.jsx";
 
@@ -661,7 +660,7 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           onSpotlight={setSpotlightId}
           statLabel={statLabel}
           onReveal={(card) => setDialog({ kind: "reveal", card })}
-          record={recordButton({ size: undefined, block: true })}
+          record={recordButton({ size: null, block: true })}
           onSweep={() => setDialog({ kind: "sweep" })}
         />
         {dialogs}

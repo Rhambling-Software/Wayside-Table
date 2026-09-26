@@ -857,14 +857,17 @@
 .tm .stale {
   display: flex;
   gap: var(--sp-2);
-  align-items: center;
-  flex-wrap: wrap;
+  align-items: flex-start;
   margin: 0 calc(-1 * var(--sp-5));
   padding: var(--sp-2) var(--sp-5);
   background: rgba(217, 167, 90, 0.16);
   color: var(--table-ink);
   border-bottom: 1px solid var(--warn);
   font-size: var(--step--1);
+}
+.tm .stale .qi {
+  flex: none;
+  margin-top: 0.15em;
 }
 .tm .stale--block {
   margin: 0;
@@ -1023,6 +1026,15 @@
 }
 .tm .sw__err {
   max-width: 28rem;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.tm .sw__err > span {
+  min-width: 0;
+}
+.tm .sw__err .qi {
+  flex: none;
+  margin-top: 0.15em;
 }
 
 /* ── A phone (D34) ──────────────────────────────────────────────────────── */
@@ -1049,7 +1061,8 @@
   .tm__acts > :not(.tm__leave) {
     display: none;
   }
-  .tm__leave .tm__word {
+  /* The players' bar has room for the word, as drawn; the GM's has the clock. */
+  .tm__bar:not(.tm__bar--players) .tm__leave .tm__word {
     position: absolute;
     width: 1px;
     height: 1px;

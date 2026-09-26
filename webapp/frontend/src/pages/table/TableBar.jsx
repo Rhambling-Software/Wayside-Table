@@ -23,7 +23,7 @@
  * phone face.
  */
 
-import { Button, Icon } from "../../ui/index.js";
+import { Button, Icon, cx } from "../../ui/index.js";
 
 export function TableBar({
   sessionId,
@@ -36,9 +36,10 @@ export function TableBar({
   onFind,
   onSweep,
   onKeys,
+  className,
 }) {
   return (
-    <header className="tm__bar qb">
+    <header className={cx("tm__bar qb", className)}>
       {status}
       <div className="tm__meta">
         <h1>{name}</h1>

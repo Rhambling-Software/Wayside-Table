@@ -158,13 +158,18 @@ export function SweepPanel({ cards, sessionId, campaignId, next, routed, setCard
                 );
               } else if (st.error) {
                 acts = (
-                  <span className="sw__done sw__err" role="alert">
-                    <Icon name="warning" /> {st.error}
-                    {st.entryId && <> {draftLink(st.entryId, "Open it")}</>}{" "}
+                  <>
+                    <span className="sw__done sw__err" role="alert">
+                      <Icon name="warning" />
+                      <span>
+                        {st.error}
+                        {st.entryId && <> {draftLink(st.entryId, "Open it")}</>}
+                      </span>
+                    </span>
                     <Button size="sm" variant="ghost" busy={st.busy === "carry"} onClick={() => run(card, "carry")}>
                       Next time
                     </Button>
-                  </span>
+                  </>
                 );
               } else {
                 acts = (

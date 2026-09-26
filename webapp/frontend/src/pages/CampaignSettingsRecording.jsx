@@ -9,6 +9,9 @@
  * the same document as "email everyone a recap", so it is drawn inside its own
  * panel, with its own foot, so the eye can skip it whole.
  *
+ * Before all three, since lane 5 (D123, IS-440): **how early recording can
+ * start** — the one setting about the evening itself rather than after it.
+ *
  * ## The retention cap (D24, `IS-311`, `IS-312`, `CA-073`)
  *
  * Instance retention is **two** numbers: a default every campaign starts from,
@@ -1224,20 +1227,19 @@ function StartWindow({ form, set, error }) {
   return (
     <Section first title={<><Icon name="record" /> Starting a recording</>}>
       <div className="qb-set__rows">
-        <FormTwo>
-          <Field
-            label="How early recording can start"
-            type="number"
-            min="0"
-            max={String(START_WINDOW_MAX)}
-            step="1"
-            inputMode="numeric"
-            value={form.startWindow}
-            onChange={(e) => set({ startWindow: e.target.value })}
-            error={error}
-            hint="Minutes before a session’s start time, here and from Discord. Up to 1440, a whole day; 0 means not before the start. A session being played can always record."
-          />
-        </FormTwo>
+        <Field
+          className="qb-set__short"
+          label="How early recording can start"
+          type="number"
+          min="0"
+          max={String(START_WINDOW_MAX)}
+          step="1"
+          inputMode="numeric"
+          value={form.startWindow}
+          onChange={(e) => set({ startWindow: e.target.value })}
+          error={error}
+          hint="Minutes before a session’s start time, here and from Discord. Up to 1440, a whole day; 0 means not before the start. A session being played can always record."
+        />
       </div>
     </Section>
   );

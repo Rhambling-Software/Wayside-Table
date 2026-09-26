@@ -75,8 +75,10 @@ function Stale({ since }) {
     <div className="stale">
       <Icon name="warning" />
       {/* Only the fact is a live region; the age ticks, and is not re-read. */}
-      <span role="status">Connection lost — retrying.</span>{" "}
-      <span>What you see is from {agoWords(now * 1000 - since)}.</span>
+      <span>
+        <span role="status">Connection lost — retrying.</span> What you see is from{" "}
+        {agoWords(now * 1000 - since)}.
+      </span>
     </div>
   );
 }
@@ -203,7 +205,9 @@ export function PlayersTable({ session, name, live, routed, title }) {
   const sub =
     state === "recording" ? "Being recorded" : state === "stale" ? "Recording, not heard from lately" : null;
 
-  const bar = <TableBar sessionId={sessionId} name={name} sub={sub} status={status} routed={routed} />;
+  const bar = (
+    <TableBar className="tm__bar--players" sessionId={sessionId} name={name} sub={sub} status={status} routed={routed} />
+  );
 
   let list;
   if (reveals === null && !shown.error) {
