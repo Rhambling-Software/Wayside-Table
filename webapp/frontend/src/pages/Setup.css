@@ -27,7 +27,7 @@
    44 px target through their margin box on a touch screen; a strip that did
    that on every screen would be seven tall buttons across the top of every
    step, which is not what PUB-8 draws. */
-.wiz a {
+.wiz :is(a, .wiz__step) {
   display: flex;
   align-items: center;
   min-height: 34px;
@@ -42,38 +42,38 @@
      which is the only reason this is written as `.pub .wiz a`. */
   text-decoration: none;
 }
-.pub .wiz a {
+.pub .wiz :is(a, .wiz__step) {
   text-decoration: none;
 }
 @media (pointer: coarse) {
-  .wiz a {
+  .wiz :is(a, .wiz__step) {
     min-height: var(--touch);
   }
 }
 .wiz a:hover {
   border-color: var(--rule-strong);
 }
-.wiz .is-on a {
+.wiz .is-on :is(a, .wiz__step) {
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent-ink);
   font-weight: 600;
 }
-.wiz .is-done a {
+.wiz .is-done :is(a, .wiz__step) {
   color: var(--ink-soft);
 }
 /* The tick and the turned arrow are decoration: the state is in the link's
    `aria-label` (see `Strip`), because Chromium folds generated content into
    the accessible name and jsdom does not. */
-.wiz .is-done a::before {
+.wiz .is-done :is(a, .wiz__step)::before {
   content: "\2713\00a0";
   color: var(--good);
 }
-.wiz .is-skip a {
+.wiz .is-skip :is(a, .wiz__step) {
   border-color: var(--warn);
   color: var(--warn);
 }
-.wiz .is-skip a::before {
+.wiz .is-skip :is(a, .wiz__step)::before {
   content: "\21B7\00a0";
 }
 

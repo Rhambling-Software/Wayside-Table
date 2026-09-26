@@ -4,7 +4,11 @@
  * promises (SH-054).
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+/* A one-shot's time is entered in the zone the new campaign will keep, which
+   is the GM's own (R1-7), so this file has to know where the GM is. */
+process.env.TZ = "America/Chicago";
+
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -263,44 +267,59 @@ describe("New campaign · a one-shot", () => {
     await userEvent.click(await screen.findByRole("radio", { name: /A one-shot/ }));
   }
 
-  it("asks when, roughly, and says it is only pencilled in", async () => {
+  /* R1-7, D107: "the 'when' field is a free text field, which is useless. It
+     should be a calendar date to anchor what people are thinking of." */
+  const when = () => within(screen.getByRole("group", { name: "When" }));
+
+  it("asks for a day and, if you have one, a time — not words", async () => {
     await chooseOneShot();
-    expect(screen.getByLabelText("When, roughly")).toBeInTheDocument();
+    expect(when().getByLabelText("Day")).toHaveAttribute("type", "date");
+    expect(when().getByLabelText("Hour")).toBeDisabled();
+    expect(screen.queryByLabelText("When, roughly")).not.toBeInTheDocument();
+    // The zone it is in, as the session form says it (D17).
+    expect(screen.getByText(/America\/Chicago, the campaign’s own clock/)).toBeInTheDocument();
     expect(
-      screen.getByText("Pencilled in, not fixed: the table can still move it."),
+      screen.getByText(/Pencilled in, not fixed: the table can still move it./),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Create the one-shot" })).toBeInTheDocument();
   });
 
-  it("keeps a rough date as words, and sends no time it had to guess", async () => {
+  it("sends a day with no time as a day, and invents no time for it", async () => {
     api.createCampaign.mockResolvedValue({ id: "c9" });
     await chooseOneShot();
 
     await userEvent.type(screen.getByLabelText(/^Name/), "The Salt Chapel");
-    await userEvent.type(screen.getByLabelText("When, roughly"), "Sat 4 Oct, afternoon");
+    fireEvent.change(when().getByLabelText("Day"), { target: { value: "2026-10-03" } });
     await userEvent.click(screen.getByRole("button", { name: "Create the one-shot" }));
 
     await waitFor(() =>
       expect(api.createCampaign).toHaveBeenCalledWith(
         expect.objectContaining({
-          one_shot: { when_text: "Sat 4 Oct, afternoon", when: null },
+          timezone: "America/Chicago",
+          one_shot: { day: "2026-10-03", when: null },
         }),
       ),
     );
   });
 
-  it("sends a real time as well when what was typed is unambiguously one", async () => {
+  it("sends a day and a time as the instant it is in the campaign's zone", async () => {
     api.createCampaign.mockResolvedValue({ id: "c9" });
     await chooseOneShot();
 
     await userEvent.type(screen.getByLabelText(/^Name/), "The Salt Chapel");
-    await userEvent.type(screen.getByLabelText("When, roughly"), "2026-10-04T18:00:00Z");
+    fireEvent.change(when().getByLabelText("Day"), { target: { value: "2026-10-03" } });
+    await userEvent.selectOptions(when().getByLabelText("Hour"), "7");
+    await userEvent.selectOptions(when().getByLabelText("Minute"), "30");
+    // With its abbreviation, as every time is shown (D17).
+    expect(screen.getByText(/7:30 PM CDT/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Create the one-shot" }));
 
     await waitFor(() =>
       expect(api.createCampaign).toHaveBeenCalledWith(
         expect.objectContaining({
-          one_shot: { when_text: "2026-10-04T18:00:00Z", when: "2026-10-04T18:00:00.000Z" },
+          timezone: "America/Chicago",
+          // 7:30 PM in Chicago on 3 October is half past midnight UTC on the 4th.
+          one_shot: { day: "2026-10-03", when: "2026-10-04T00:30:00.000Z" },
         }),
       ),
     );

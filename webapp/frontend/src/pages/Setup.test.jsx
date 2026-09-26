@@ -90,6 +90,7 @@ function renderSetup(at = "/setup") {
       <Routes>
         <Route path="/setup" element={<Setup />} />
         <Route path="/dashboard" element={<p>Home is here</p>} />
+        <Route path="/admin" element={<p>Admin is here</p>} />
         <Route path="/campaigns/new" element={<p>The new campaign page</p>} />
       </Routes>
     </MemoryRouter>,
@@ -290,6 +291,23 @@ describe("coming back to a step that was skipped", () => {
   });
 });
 
+/* ── A server already set up (R1-8, D108) ─────────────────────────────────── */
+
+describe("once the server is set up", () => {
+  // The owner: "probably shouldn't be accessible once a server has been set
+  // up." Every address of it goes to Admin, where what was skipped waits.
+  it.each(["/setup", "/setup?step=you", "/setup?step=backups", "/setup?step=ready"])(
+    "%s goes to Admin",
+    async (at) => {
+      api.fetchSetupState.mockResolvedValue(state(["you"], ["backups"], "2026-09-22T12:00:00Z"));
+      renderSetup(at);
+      expect(await screen.findByText("Admin is here")).toBeInTheDocument();
+      expect(api.recordSetupStep).not.toHaveBeenCalled();
+      expect(api.finishSetup).not.toHaveBeenCalled();
+    },
+  );
+});
+
 /* ── Ready (IS-257, IS-258) ───────────────────────────────────────────────── */
 
 describe("Ready", () => {
@@ -313,33 +331,44 @@ describe("Ready", () => {
     expect(api.recordSetupStep).not.toHaveBeenCalledWith("you", "skipped");
   });
 
-  it("lists what was skipped, with a way back to each", async () => {
-    api.fetchSetupState.mockResolvedValue(
-      state(["you", "key", "retention", "discord"], ["backups", "ai"], "2026-09-22T12:00:00Z"),
+  // R1-8, D108: once Ready has finished setup the wizard is closed, so the way
+  // to each skipped step is the Admin tab that does its job — not back in.
+  it("lists what was skipped, with the way to each in Admin", async () => {
+    const done = ["you", "retention", "discord"];
+    api.fetchSetupState.mockResolvedValue(state(done, ["backups", "ai", "key"]));
+    api.finishSetup.mockResolvedValue(
+      state(done, ["backups", "ai", "key"], "2026-09-22T12:00:00Z"),
     );
     renderSetup("/setup?step=ready");
 
     expect(
-      await screen.findByText(/2 things were skipped, and they are waiting in Admin/),
+      await screen.findByText(/3 things were skipped, and they are waiting in Admin/),
     ).toBeInTheDocument();
+    await waitFor(() => expect(api.finishSetup).toHaveBeenCalled());
     expect(screen.getByText("Backups are not set up.")).toBeInTheDocument();
     expect(screen.getByText("No transcriber.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Set them up" })).toHaveAttribute(
       "href",
-      "/setup?step=backups",
+      "/admin?tab=backup",
     );
     expect(screen.getByRole("link", { name: "Set it up" })).toHaveAttribute(
       "href",
-      "/setup?step=ai",
+      "/admin?tab=bot",
     );
-    // It is already finished, so nothing is recorded a second time.
-    expect(api.finishSetup).not.toHaveBeenCalled();
+    // The key is only ever asked here, and nothing in Admin does it: said,
+    // with no link into a wizard that is now closed.
+    expect(screen.getByText("The key was not checked.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Check it" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /step=/ })).toBeNull();
+    for (const link of screen.getAllByRole("link")) {
+      expect(link.getAttribute("href")).not.toMatch(/^\/setup/);
+    }
+    // And the page stays on Ready: it is this visit that finished it.
+    expect(screen.getByRole("heading", { level: 1, name: "Ready" })).toBeInTheDocument();
   });
 
   it("says nothing was left out when nothing was", async () => {
-    api.fetchSetupState.mockResolvedValue(
-      state(SETUP_STEPS.map((s) => s.id), [], "2026-09-22T12:00:00Z"),
-    );
+    api.fetchSetupState.mockResolvedValue(state(SETUP_STEPS.map((s) => s.id), []));
     renderSetup("/setup?step=ready");
     expect(
       await screen.findByText("Quest Board is running, and nothing was left out."),

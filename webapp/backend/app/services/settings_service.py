@@ -1988,6 +1988,33 @@ async def record_setup_step(db: AsyncSession, step: str, outcome: str) -> SetupS
     return SetupState(done=done, skipped=skipped, completed_at=state.completed_at)
 
 
+async def settle_setup_step(db: AsyncSession, step: str) -> None:
+    """A skipped step, done afterwards in Admin (R1-8, D108), leaves the list.
+
+    Once setup is finished the wizard is closed — ``record_setup_step`` refuses
+    — so what it left skipped is finished in Admin, and the Admin save that
+    does the step's work calls this. Without it Admin's list of what was
+    skipped could never empty, which is the nag D70 rules out.
+
+    Only a step that is in ``skipped`` moves: a server nobody has set up stays
+    untouched, which is what the first-run offer reads as "never set up", and a
+    step already done stays done. Writes the state row and nothing else, and
+    is called only once the caller's own save has succeeded.
+    """
+    state = await get_setup_state(db)
+    if step not in state.skipped:
+        return
+    await set_setting(
+        db,
+        KEY_SETUP_STATE,
+        {
+            "done": [s for s in state.done if s != step] + [step],
+            "skipped": [s for s in state.skipped if s != step],
+            "completed_at": state.completed_at,
+        },
+    )
+
+
 async def finish_setup(db: AsyncSession) -> SetupState:
     """Mark setup finished. Never refuses because something was skipped — D70:
     an unfinished setup reminds, and never blocks."""

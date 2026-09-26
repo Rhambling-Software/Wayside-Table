@@ -415,9 +415,13 @@ async def _create_one_shot_session(
     fixed: the table can still move it" is what the form promises: the session
     is ``proposed`` and stays that way until a GM confirms it.
 
-    The two branches differ only in whether there is a time to hold:
+    The branches differ only in whether there is a time to hold:
 
-    * ``when`` parsed — one time slot at that moment.
+    * ``when`` — one time slot at that moment, and nothing else said.
+    * only ``day`` (R1-7, D107) — a calendar day with no time chosen yet. No
+      slot, for the reason below, and the day kept on the description
+      ("Pencilled in for Saturday 3 October 2026. The time is still to be
+      set.").
     * only ``when_text`` — no slot at all, and what the person typed is kept
       verbatim on the description ("When, roughly: Sat 4 Oct, afternoon"). A
       free-text date is not a date, and storing a guessed timestamp would put a
@@ -433,11 +437,19 @@ async def _create_one_shot_session(
     from app.models.session import SchedulingMode
     from app.services import session_service
 
-    description = (
-        f"When, roughly: {spec.when_text.strip()}"
-        if (spec.when_text or "").strip()
-        else None
-    )
+    if spec.when is not None:
+        description = None
+    elif spec.day is not None:
+        # A day with no time yet (R1-7, D107). "%d" would say "03", and "%-d"
+        # is not portable, so the day of the month is put in by hand.
+        description = (
+            f"Pencilled in for {spec.day:%A} {spec.day.day} {spec.day:%B %Y}. "
+            "The time is still to be set."
+        )
+    elif (spec.when_text or "").strip():
+        description = f"When, roughly: {spec.when_text.strip()}"
+    else:
+        description = None
     await session_service.create_session(
         db,
         campaign.id,

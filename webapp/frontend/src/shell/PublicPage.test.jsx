@@ -39,6 +39,8 @@ describe("PublicPage", () => {
     // The wordmark is two weights of one name, so it is read off the element
     // rather than matched as one text node.
     expect(document.querySelector(".pbrand")).toHaveTextContent("Quest Board");
+    // And a way home, on every public page (D109): nobody is signed in here.
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("main")).toHaveTextContent("The page");
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
     await screen.findByText("Quest Board 4.5.0");
@@ -50,14 +52,14 @@ describe("PublicPage", () => {
     const crumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(crumb).toHaveTextContent("Quest Board");
     expect(crumb).toHaveTextContent("Sign in");
-    expect(screen.getByRole("link", { name: "Quest Board" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
     await screen.findByText("Quest Board 4.5.0");
   });
 
   it("hands an in-app link to the router rather than reloading", async () => {
     renderPage({ head: "Sign in" });
 
-    await userEvent.click(screen.getByRole("link", { name: "Quest Board" }));
+    await userEvent.click(screen.getByRole("link", { name: "Quest Board, home" }));
 
     expect(await screen.findByText("The front door")).toBeInTheDocument();
   });

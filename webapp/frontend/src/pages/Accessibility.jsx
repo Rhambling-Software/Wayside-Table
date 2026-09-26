@@ -56,7 +56,7 @@ export default function Accessibility() {
       <span className="label">{ACCESSIBILITY}</span>
       <h1>How accessible Quest Board is, and where it is not</h1>
       <p className="pub__lead">
-        Quest Board aims at <b>WCAG 2.2 AA</b> (#367). This page says how far it has got,
+        Quest Board aims at <b>WCAG 2.2 AA</b>. This page says how far it has got,
         what is known to be wrong, and how to tell us about something that is not listed.
       </p>
 

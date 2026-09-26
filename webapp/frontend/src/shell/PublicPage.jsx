@@ -6,7 +6,7 @@
  * bell, no search box and no live bar to draw. What is left is the three
  * things every one of PUB-1 to PUB-12 has:
  *
- *   the head    the wordmark, or a breadcrumb back to the front door
+ *   the head    the wordmark, or a breadcrumb — either way a link home (D109)
  *   the body    the page, in a card at reading width
  *   the footer  the version, and the doors that are nowhere else
  *
@@ -36,8 +36,9 @@
  * again rather than routing inside a broken one.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { AuthContext } from "../hooks/authContext.js";
 import { Footer, cx } from "../ui/index.js";
 import { fetchMeta } from "../api/meta.js";
 import { useChromeLinks } from "./useChromeLinks.js";
@@ -65,20 +66,47 @@ function useVersion(on) {
   return version;
 }
 
+/**
+ * Where the wordmark leads (R1-4, D109): Home for somebody signed in, the
+ * front door for anybody else.
+ *
+ * Read from the context rather than through `useAuth`, which throws outside a
+ * provider — and `PublicFrame` is drawn by the crash screen, above every
+ * provider there is. No provider is nobody signed in, and the front door is
+ * the right answer then too.
+ */
+function useHome() {
+  const auth = useContext(AuthContext);
+  return auth?.user ? "/dashboard" : "/";
+}
+
+/**
+ * The wordmark, and on every public page a link home (D109).
+ *
+ * It was a link only on shared analytics and in the crumb heads, so the pages
+ * with the plain wordmark — Accessibility, Privacy, Licences & notices, the
+ * invitation, the stops — had no way back into Quest Board at all but the
+ * browser's own button. The name says where it goes, since two words of a
+ * logo do not.
+ */
+export function Wordmark({ className = "pbrand" }) {
+  const home = useHome();
+  return (
+    <a className={className} href={home} aria-label="Quest Board, home">
+      Quest <b>Board</b>
+    </a>
+  );
+}
+
 function Head({ head }) {
-  if (head === "brand") {
-    return (
-      <div className="pbrand">
-        Quest <b>Board</b>
-      </div>
-    );
-  }
+  const home = useHome();
+  if (head === "brand") return <Wordmark />;
   // A crumb label: "Quest Board › Sign in", with the wordmark as the way back
-  // to the front door (D62). Read the same way the app bar's breadcrumb is.
+  // (D62, D109). Read the same way the app bar's breadcrumb is.
   if (typeof head === "string") {
     return (
       <nav className="pcrumb" aria-label="Breadcrumb">
-        <a href="/">
+        <a href={home} aria-label="Quest Board, home">
           <b>Quest Board</b>
         </a>
         <span aria-hidden="true">›</span>

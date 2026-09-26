@@ -108,12 +108,12 @@ function buildUser(overrides = {}) {
   };
 }
 
-async function renderPage() {
+async function renderPage(at = "/admin") {
   authApi.fetchAdminUsers.mockResolvedValue([buildUser()]);
 
   await act(async () => {
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>
         <Admin />
       </MemoryRouter>
     );
@@ -164,10 +164,45 @@ describe("Admin", () => {
     expect(
       within(banner).getByText("Skipped when this server was set up: backups and the models."),
     ).toBeInTheDocument();
-    expect(within(banner).getByRole("link", { name: "Finish setting up" })).toHaveAttribute(
+    // R1-8, D108: the wizard is closed once it is finished, so each skipped
+    // step links to the Admin tab that does its job — never back into /setup.
+    expect(within(banner).queryByRole("link", { name: "Finish setting up" })).toBeNull();
+    expect(within(banner).getByRole("link", { name: "Set up backups" })).toHaveAttribute(
       "href",
-      "/setup",
+      "/admin?tab=backup",
     );
+    expect(within(banner).getByRole("link", { name: "Set up the models" })).toHaveAttribute(
+      "href",
+      "/admin?tab=bot",
+    );
+    for (const link of within(banner).getAllByRole("link")) {
+      expect(link.getAttribute("href")).not.toMatch(/^\/setup/);
+    }
+  });
+
+  it("opens the tab a skipped step's link names", async () => {
+    setupApi.fetchSetupState.mockResolvedValue({
+      done: [],
+      skipped: ["backups"],
+      completed_at: "2026-09-22T12:00:00Z",
+      steps: [],
+    });
+    await renderPage("/admin?tab=backup");
+    expect(screen.getByRole("button", { name: "Backup" })).toHaveClass("border-indigo-500");
+    expect(screen.getByRole("button", { name: "Users" })).not.toHaveClass("border-indigo-500");
+  });
+
+  // "You" and the key are only ever asked during setup, and nothing in Admin
+  // does either, so a skip of one is not a row nobody can clear.
+  it("does not list a skip only the wizard could have answered", async () => {
+    setupApi.fetchSetupState.mockResolvedValue({
+      done: [],
+      skipped: ["you", "key"],
+      completed_at: "2026-09-22T12:00:00Z",
+      steps: [],
+    });
+    await renderPage();
+    expect(screen.queryByText("This server is not finished")).not.toBeInTheDocument();
   });
 
   it("says nothing when nothing was skipped", async () => {

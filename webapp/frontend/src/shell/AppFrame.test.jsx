@@ -45,7 +45,11 @@ vi.mock("../api/campaigns.js", async () => ({
   // thing under test in "the Contents keeps up", not something to stub.
   changesCampaignList: (await vi.importActual("../api/campaigns.js")).changesCampaignList,
 }));
-vi.mock("../api/users.js", () => ({ fetchAttention: api.fetchAttention }));
+// The real rule for which writes Needs you is asked again after (R1-1).
+vi.mock("../api/users.js", async () => ({
+  fetchAttention: api.fetchAttention,
+  changesAttention: (await vi.importActual("../api/users.js")).changesAttention,
+}));
 vi.mock("../api/meta.js", () => ({ fetchMeta: api.fetchMeta }));
 vi.mock("../api/search.js", () => ({ searchCampaign: api.searchCampaign }));
 vi.mock("../api/notifications.js", () => ({
@@ -1243,6 +1247,66 @@ describe("the Contents keeps up with this tab", () => {
     // A write the list ignores gives the frame nothing to re-render for, so
     // there is no later moment to wait for: the answer is now.
     expect(api.fetchCampaigns.mock.calls.length).toBe(asked);
+  });
+});
+
+/* ── Needs you keeps up (R1-1, #727) ──────────────────────────────────────── */
+
+describe("the count beside Needs you keeps up with this tab", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearApiCache();
+  });
+
+  const needsLink = () => within(rail()).getByRole("link", { name: /Needs you/ });
+
+  // The owner's report: they voted, and the count stayed where it was, "even
+  // switching to other pages" — it was read once per app load.
+  it("drops after a vote, by the time you are back Home", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 204 }));
+    const router = renderAt("/dashboard");
+    await waitFor(() => expect(needsLink()).toHaveTextContent("2"));
+
+    await act(() => router.navigate("/sessions/s1"));
+    await screen.findByText("Session page");
+    api.fetchAttention.mockResolvedValue({ items: [{ kind: "rsvp" }] });
+    await act(() => request("/api/sessions/s1/timeslots/t1/vote", { method: "PUT", body: "{}" }));
+    await act(() => router.navigate("/dashboard"));
+
+    await screen.findByText("Home page");
+    await waitFor(() => expect(needsLink()).toHaveTextContent("1"));
+  });
+
+  it("drops without a navigation when the answer is given on the page you are on", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 204 }));
+    renderAt("/dashboard");
+    await waitFor(() => expect(needsLink()).toHaveTextContent("2"));
+
+    api.fetchAttention.mockResolvedValue({ items: [{ kind: "vote" }] });
+    await act(() => request("/api/sessions/s1/rsvp", { method: "PUT", body: "{}" }));
+
+    await waitFor(() => expect(needsLink()).toHaveTextContent("1"));
+  });
+
+  it("goes when the last thing is answered", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 204 }));
+    renderAt("/dashboard");
+    await waitFor(() => expect(needsLink()).toHaveTextContent("2"));
+
+    api.fetchAttention.mockResolvedValue({ items: [] });
+    await act(() => request("/api/sessions/s1/approve", { method: "POST" }));
+
+    await waitFor(() => expect(needsLink()).not.toHaveTextContent(/\d/));
+  });
+
+  it("is not asked again for a note's autosave", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 204 }));
+    renderAt("/dashboard");
+    await waitFor(() => expect(needsLink()).toHaveTextContent("2"));
+    const asked = api.fetchAttention.mock.calls.length;
+
+    await act(() => request("/api/sessions/s1/notes/gm", { method: "PUT", body: "{}" }));
+    expect(api.fetchAttention.mock.calls.length).toBe(asked);
   });
 });
 

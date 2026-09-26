@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -108,14 +108,25 @@ class CampaignFromCampaign(BaseModel):
 class OneShotSpec(BaseModel):
     """``one_shot`` — the preset behind "A one-shot" on New campaign (IS-223).
 
-    Both fields are optional and both may be null: "a one-shot with no date
-    yet" is a thing the form can produce, and it still creates the pencilled-in
-    session. ``when`` is a real datetime the client parsed; ``when_text`` is
-    what the person actually typed ("Sat 4 Oct, afternoon"), which is what the
-    drawing's field asks for and what is kept verbatim on the session.
+    Every field is optional and all may be null: "a one-shot with no date yet"
+    is a thing the form can produce, and it still creates the pencilled-in
+    session.
+
+    The form asks for a calendar day and an optional time (R1-7, D107), in
+    place of the free text it used to take:
+
+    * ``when`` — the day and the time, as an instant (the client converts the
+      wall clock from the campaign's zone, as the session form does). The
+      session is pencilled in at it.
+    * ``day`` — the day alone, when no time has been chosen yet. A day is not
+      an instant, so no slot is made for it; the day is kept on the session in
+      words until the GM sets the time.
+    * ``when_text`` — the free text the form used to send, still honoured for a
+      client that sends it.
     """
 
     when: datetime | None = None
+    day: date | None = None
     when_text: str | None = Field(default=None, max_length=200)
 
 
