@@ -152,14 +152,14 @@ describe("while it records", () => {
   it("warns when nobody could be told the recording had started (D171)", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ ...LIVE, announced_in: null });
     renderPanel();
-    expect(await screen.findByText("Recording — but I couldn't post the announcement.")).toBeInTheDocument();
-    expect(screen.getByText("Tell the table it's being recorded.")).toBeInTheDocument();
+    expect(await screen.findByText("Recording — but I couldn’t post the announcement.")).toBeInTheDocument();
+    expect(screen.getByText("Tell the table it’s being recorded.")).toBeInTheDocument();
   });
 
-  it("says nothing when the announcement posted, or an older bot never said (D171)", async () => {
+  it("says nothing about the announcement when an older bot never mentioned it (D171)", async () => {
     renderPanel();
     await screen.findByText("Recording");
-    expect(screen.queryByText(/couldn't post the announcement/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/couldn’t post the announcement/)).not.toBeInTheDocument();
   });
 
   it("asks the page to re-read the session when the recording stops under it", async () => {

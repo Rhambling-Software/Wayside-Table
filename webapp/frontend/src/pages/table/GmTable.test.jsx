@@ -1154,8 +1154,8 @@ describe("the recording in the bar", () => {
     renderBoard();
     await loaded();
     await within(bar()).findByText("Recording");
-    expect(await screen.findByText("Recording — but I couldn't post the announcement.")).toBeInTheDocument();
-    expect(screen.getByText("Tell the table it's being recorded.")).toBeInTheDocument();
+    expect(await screen.findByText("Recording — but I couldn’t post the announcement.")).toBeInTheDocument();
+    expect(screen.getByText("Tell the table it’s being recorded.")).toBeInTheDocument();
   });
 
   it("never says 0 of N for want of data (D120)", async () => {

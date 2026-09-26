@@ -156,8 +156,8 @@ export default function RecordingPanel({ session, onChanged }) {
       )}
 
       {rec.unannounced && (
-        <Banner kind="warn" title="Recording — but I couldn't post the announcement.">
-          Tell the table it's being recorded.
+        <Banner kind="warn" title="Recording — but I couldn’t post the announcement.">
+          Tell the table it’s being recorded.
         </Banner>
       )}
 
