@@ -30,13 +30,24 @@ vi.mock("../../api/shelf.js", () => ({
   revealShelfCard: vi.fn(),
   revokeSessionReveal: vi.fn(),
 }));
-vi.mock("../../api/sessions.js", () => ({ fetchSession: vi.fn(), fetchSessions: vi.fn() }));
+vi.mock("../../api/sessions.js", () => ({
+  fetchSession: vi.fn(),
+  fetchSessions: vi.fn(),
+  fetchSessionNotes: vi.fn(),
+  addQuickNote: vi.fn(),
+}));
 vi.mock("../../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
   fetchCampaignLive: vi.fn(),
   fetchLoreEntries: vi.fn(),
 }));
-vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
+vi.mock("../../api/scenes.js", () => ({
+  fetchScenes: vi.fn(),
+  createScene: vi.fn(),
+  updateScene: vi.fn(),
+  deleteScene: vi.fn(),
+  restoreScene: vi.fn(),
+}));
 
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress", my_role: "gm" };
 
@@ -129,6 +140,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionsApi.fetchSession.mockResolvedValue(SESSION);
   sessionsApi.fetchSessions.mockResolvedValue([{ id: "s-13", number: 13, title: "The Drowned Halls" }]);
+  sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: null, players: null, mine: null, table: null });
   shelfApi.fetchShelfColdOpen.mockResolvedValue({ previously_on: null, open_loops: [], carried_count: 0 });
   campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
   campaignsApi.fetchLoreEntries.mockResolvedValue([]);
@@ -450,10 +462,245 @@ describe("the scene bar", () => {
     expect(screen.getByRole("button", { name: /Add a card to it/ })).toBeInTheDocument();
   });
 
-  it("is not there until the campaign has a scene", async () => {
+  it("has no chips until the campaign has a scene, but Scenes… is there to make one", async () => {
     renderBoard({ scenes: [] });
     await loaded();
     expect(screen.queryByRole("tablist", { name: "Scenes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Scenes…" })).toBeInTheDocument();
+  });
+});
+
+/* ── Scenes in this campaign (IS-318, IS-319) ─────────────────────────── */
+
+describe("the scenes panel", () => {
+  const openPanel = async (opts) => {
+    renderBoard(opts);
+    await loaded();
+    await userEvent.click(screen.getByRole("button", { name: "Scenes…" }));
+    return screen.getByRole("dialog", { name: "Scenes in this campaign" });
+  };
+
+  it("lists the campaign's scenes with tonight's cards, an empty one as empty, and no Foundry map (D113)", async () => {
+    const panel = await openPanel();
+    expect(within(panel).getByRole("textbox", { name: "Scene name: The coast road" })).toHaveValue("The coast road");
+    expect(within(panel).getAllByText("1 card tonight")).toHaveLength(2);
+    expect(within(panel).getByText("Empty")).toBeInTheDocument();
+    expect(within(panel).queryByText(/Foundry/)).not.toBeInTheDocument();
+    expect(within(panel).getByText(/Deleting a scene keeps its cards/)).toBeInTheDocument();
+  });
+
+  it("renames one in place, saved on Enter, and the bar follows", async () => {
+    scenesApi.updateScene.mockResolvedValue({ ...SCENES[2], name: "Kettlebridge assay yard" });
+    const panel = await openPanel();
+    const field = within(panel).getByRole("textbox", { name: "Scene name: Kettlebridge" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Kettlebridge assay yard{Enter}");
+    expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-kettle", { name: "Kettlebridge assay yard" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(await screen.findByRole("tab", { name: "Kettlebridge assay yard empty" })).toBeInTheDocument();
+  });
+
+  it("says a taken name is taken, in the server's words, and keeps what was typed", async () => {
+    scenesApi.updateScene.mockRejectedValue(
+      new ApiError("There is already a scene called “The coast road”.", 409, { scene: SCENES[0] }),
+    );
+    const panel = await openPanel();
+    const field = within(panel).getByRole("textbox", { name: "Scene name: Kettlebridge" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "the coast road{Enter}");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("There is already a scene called “The coast road”.");
+    expect(field).toHaveValue("the coast road");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("makes a new, empty scene (IS-319)", async () => {
+    scenesApi.createScene.mockResolvedValue({ id: "sc-yard", name: "The assay yard", sort: 3 });
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "New scene" }));
+    await userEvent.type(within(panel).getByRole("textbox", { name: "New scene name" }), "The assay yard{Enter}");
+    expect(scenesApi.createScene).toHaveBeenCalledWith("camp-1", { name: "The assay yard" });
+    expect(await within(panel).findByRole("textbox", { name: "Scene name: The assay yard" })).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("tab", { name: "The assay yard empty" })).toBeInTheDocument();
+  });
+
+  it("reorders them, numbering the list afresh and saving only what moved", async () => {
+    scenesApi.updateScene.mockImplementation((_c, id, changes) => Promise.resolve({ id, ...changes }));
+    const panel = await openPanel();
+    expect(within(panel).getByRole("button", { name: "Move The coast road up" })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(within(panel).getByRole("button", { name: "Move The coast road down" }));
+    await waitFor(() => expect(scenesApi.updateScene).toHaveBeenCalledTimes(2));
+    expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-ferry", { sort: 0 });
+    expect(scenesApi.updateScene).toHaveBeenCalledWith("camp-1", "sc-road", { sort: 1 });
+    const tabs = within(screen.getByRole("tablist", { hidden: true })).getAllByRole("tab", { hidden: true });
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      "Everything 3",
+      "Sallow Reach ferry 1",
+      "The coast road 1",
+      "Kettlebridge empty",
+      "Unfiled 1",
+    ]);
+  });
+
+  it("puts the order back when a move did not save, and says so", async () => {
+    scenesApi.updateScene.mockRejectedValue(new ApiError("Boom", 500));
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Move The coast road down" }));
+    expect(await within(panel).findByText(/The coast road was not moved/)).toBeInTheDocument();
+    const names = within(panel)
+      .getAllByRole("textbox")
+      .map((f) => f.value);
+    expect(names).toEqual(["The coast road", "Sallow Reach ferry", "Kettlebridge"]);
+  });
+
+  it("deletes one at once, keeps its cards in Unfiled, and Undo files them back (D12)", async () => {
+    scenesApi.deleteScene.mockResolvedValue({ ...SCENES[1], deleted_at: "2026-09-26T00:00:00Z" });
+    scenesApi.restoreScene.mockResolvedValue(SCENES[1]);
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete Sallow Reach ferry" }));
+    expect(scenesApi.deleteScene).toHaveBeenCalledWith("camp-1", "sc-ferry");
+    expect(await within(panel).findByText("Sallow Reach ferry is deleted")).toBeInTheDocument();
+    expect(within(panel).getByText("Its one card is in Unfiled.")).toBeInTheDocument();
+    expect(within(panel).queryByRole("textbox", { name: /Sallow Reach ferry/ })).not.toBeInTheDocument();
+    // The card is where it was, now Unfiled.
+    expect(screen.getByRole("tab", { name: "Unfiled 2", hidden: true })).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "Undo" }));
+    expect(scenesApi.restoreScene).toHaveBeenCalledWith("camp-1", "sc-ferry");
+    expect(await within(panel).findByRole("textbox", { name: "Scene name: Sallow Reach ferry" })).toBeInTheDocument();
+    expect(within(panel).queryByText("Sallow Reach ferry is deleted")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Sallow Reach ferry 1", hidden: true })).toBeInTheDocument();
+  });
+
+  it("keeps the delete's Undo on the page once the panel is closed", async () => {
+    scenesApi.deleteScene.mockResolvedValue({ ...SCENES[1], deleted_at: "2026-09-26T00:00:00Z" });
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete Sallow Reach ferry" }));
+    await within(panel).findByText("Sallow Reach ferry is deleted");
+    await userEvent.click(within(panel).getByRole("button", { name: "Done" }));
+    expect(screen.getByText("Sallow Reach ferry is deleted")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("shows Unfiled when the scene on show is deleted", async () => {
+    scenesApi.deleteScene.mockResolvedValue({ ...SCENES[0], deleted_at: "2026-09-26T00:00:00Z" });
+    renderBoard();
+    await loaded();
+    await userEvent.click(screen.getByRole("tab", { name: /The coast road/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Scenes…" }));
+    const panel = screen.getByRole("dialog", { name: "Scenes in this campaign" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete The coast road" }));
+    await within(panel).findByText("The coast road is deleted");
+    expect(screen.getByRole("tab", { name: "Unfiled 2", hidden: true })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("says a delete that failed did not happen, with Try again", async () => {
+    scenesApi.deleteScene.mockRejectedValueOnce(new ApiError("Boom", 500));
+    const panel = await openPanel();
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete Kettlebridge" }));
+    expect(await within(panel).findByText("Kettlebridge was not deleted")).toBeInTheDocument();
+    expect(within(panel).getByRole("textbox", { name: "Scene name: Kettlebridge" })).toBeInTheDocument();
+    scenesApi.deleteScene.mockResolvedValueOnce({ ...SCENES[2], deleted_at: "2026-09-26T00:00:00Z" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Try again" }));
+    expect(await within(panel).findByText("Kettlebridge is deleted")).toBeInTheDocument();
+  });
+});
+
+/* ── The canvas (D37) ──────────────────────────────────────────────────── */
+
+describe("the canvas", () => {
+  it("opens the whole board, with Back to 1:1, and Escape comes back (IS-327)", async () => {
+    renderBoard();
+    await loaded();
+    const whole = screen.getByRole("button", { name: "Whole board" });
+    expect(whole).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(whole);
+    expect(whole).toHaveAttribute("aria-pressed", "true");
+    const back = screen.getByRole("button", { name: "Back to 1:1" });
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(screen.getByText("Click anywhere on the board to go there.")).toBeInTheDocument();
+    // In the overview the cards are a picture, not controls.
+    expect(document.querySelector(".fb")).toHaveAttribute("inert");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Back to 1:1" })).not.toBeInTheDocument();
+    expect(whole).toHaveAttribute("aria-pressed", "false");
+    expect(board()).not.toHaveAttribute("inert");
+  });
+
+  it("is not offered for an empty shelf", async () => {
+    renderBoard({ cards: [] });
+    await screen.findByText("Nothing on the shelf for Session 14.");
+    expect(screen.queryByRole("button", { name: "Whole board" })).not.toBeInTheDocument();
+  });
+});
+
+/* ── The quick note (IS-381, D112) ─────────────────────────────────────── */
+
+describe("the quick note", () => {
+  const NOTE = {
+    content: "Prep: the warrant is dated wrong.\n[1:12:40] Tomás wants a word about Bastian’s past.",
+    updated_at: "2026-09-26T20:00:00Z",
+    updated_by: { id: "u-dana", name: "Dana" },
+  };
+
+  it("shows the end of the GMs' note, with each stamp in its own column, and says where it goes", async () => {
+    sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: NOTE, players: null, mine: null, table: null });
+    renderBoard();
+    await loaded();
+    const note = screen.getByRole("region", { name: "Quick note" });
+    expect(await within(note).findByText("Tomás wants a word about Bastian’s past.")).toBeInTheDocument();
+    expect(within(note).getByText("1:12:40")).toBeInTheDocument();
+    expect(within(note).getByText("Prep: the warrant is dated wrong.")).toBeInTheDocument();
+    expect(within(note).getByText("Kept in the GMs’ notes for Session 14.")).toBeInTheDocument();
+  });
+
+  it("keeps a line on Enter, stamped by the server, and clears the box", async () => {
+    sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: NOTE, players: null, mine: null, table: null });
+    sessionsApi.addQuickNote.mockResolvedValue({
+      line: "[1:38:05] Ossian is going to try to buy the ferryman.",
+      stamped_at_seconds: 5885,
+      audience: "gm",
+      note: { ...NOTE, content: `${NOTE.content}\n[1:38:05] Ossian is going to try to buy the ferryman.` },
+    });
+    campaignsApi.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s-14" },
+      recording: { state: "recording", since: "2026-09-26T19:00:00Z" },
+    });
+    renderBoard();
+    await loaded();
+    const box = screen.getByRole("textbox", { name: "Quick note" });
+    await waitFor(() => expect(box).toHaveAttribute("placeholder", "Stamped with the recording time"));
+    await userEvent.type(box, "Ossian is going to try to buy the ferryman.{Enter}");
+    expect(sessionsApi.addQuickNote).toHaveBeenCalledWith("s-14", "Ossian is going to try to buy the ferryman.");
+    const note = screen.getByRole("region", { name: "Quick note" });
+    expect(await within(note).findByText("1:38:05")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+  });
+
+  it("says a line will have no time on it while nothing is recording", async () => {
+    renderBoard();
+    await loaded();
+    expect(screen.getByRole("textbox", { name: "Quick note" })).toHaveAttribute(
+      "placeholder",
+      "Not recording, so it has no time on it",
+    );
+  });
+
+  it("keeps what was typed when it was not kept, and says to try again", async () => {
+    sessionsApi.addQuickNote.mockRejectedValueOnce(new ApiError("Boom", 500));
+    renderBoard();
+    await loaded();
+    const box = screen.getByRole("textbox", { name: "Quick note" });
+    await userEvent.type(box, "Ines asked about the heron again{Enter}");
+    expect(await screen.findByText(/It was not kept/)).toBeInTheDocument();
+    expect(box).toHaveValue("Ines asked about the heron again");
+  });
+
+  it("does not send an empty line", async () => {
+    renderBoard();
+    await loaded();
+    await userEvent.type(screen.getByRole("textbox", { name: "Quick note" }), "   {Enter}");
+    expect(sessionsApi.addQuickNote).not.toHaveBeenCalled();
   });
 });
 
