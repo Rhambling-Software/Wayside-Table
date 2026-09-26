@@ -69,6 +69,7 @@ A = {
     'IS-313': (D, 'transcripts; audio; both; nothing old enough'),
     'IS-314': (D, 'never set up here; switched off; switched back on'),
     'AD-075': was, 'CA-072': (E, 'CAMP-6, lane 2c'), 'IS-311': was,
+    'IS-440': (E, 'the recording start window (D123), added on review; built with lane 5, #731'),
   },
   'CAMP-14': {
     'IS-053': (D, 'Who may edit'), 'IS-227': (X, 'speculative'),
