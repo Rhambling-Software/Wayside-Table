@@ -2,13 +2,20 @@
    blocks (look.html's .prep/.want/.beats/.ins, and lane 5's D38–D43 block),
    with the kit's class names, and sized in rems and the measure (D110). */
 
-/* The document, with the margin beside it from 4b (PREP-2). One column
-   until then; the measure keeps the prose readable on a wide screen. */
+/* The document, with the tool margin beside it (PREP-2). The margin is a part
+   of this page, like Table mode's aside, not D110's side column: it is
+   beside the sheet from its own breakpoint — the width at which a readable
+   sheet and the aside both fit — and below that it is the header's Tools
+   button (D42). The breakpoint is the document's own width, so it holds
+   whatever the rail and the window are doing. */
+.qb-prep {
+  container: prepdoc / inline-size;
+}
 .qb-prep .prep {
   display: grid;
   /* The sheet is prose: capped at the measure, so a section's heading and
      its note line up with the blocks under them rather than with the far
-     edge of the frame. 4b's margin takes the room beside it. */
+     edge of the frame. */
   grid-template-columns: minmax(0, var(--measure));
   gap: var(--sp-6) var(--sp-7);
   align-items: start;
@@ -16,6 +23,345 @@
 }
 .qb-prep .prep__sheet {
   min-width: 0;
+}
+.qb-prep .prep__margin {
+  display: none;
+}
+.qb-prep .prep__toolsbtn {
+  display: inline-flex;
+}
+@container prepdoc (min-width: 54rem) {
+  .qb-prep .prep {
+    grid-template-columns: minmax(30rem, var(--measure)) var(--aside);
+  }
+  .qb-prep .prep__margin {
+    display: block;
+    position: sticky;
+    top: var(--sp-4);
+    align-self: start;
+    max-height: calc(100dvh - 6rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .qb-prep .prep__toolsbtn {
+    display: none;
+  }
+}
+/* A phone: the Tools button takes Open the table's place (the drawing). */
+@container app (max-width: 640px) {
+  .qb-prep .prep__tablebtn {
+    display: none;
+  }
+}
+
+/* The heading, with Suggest a title beside it; below it on a phone rather
+   than squeezed into two lines (the lane 5 drawing's render check). */
+.qb-prep .titlerow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--sp-3);
+  max-width: calc(var(--measure) + var(--aside) + var(--sp-7));
+}
+.qb-prep .titlerow .btn {
+  white-space: nowrap;
+}
+.qb-prep .titlerow .btn[aria-pressed="true"],
+.qb-prep .tool[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.qb-prep .titles {
+  display: grid;
+  gap: var(--sp-3);
+  max-width: var(--measure);
+  margin: var(--sp-3) 0 var(--sp-4);
+}
+.qb-prep .titles__form {
+  max-width: 36rem;
+}
+
+/* ── The margin and its drawers (PREP-2) ─────────────────────────────── */
+.qb-prep .margin {
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-prep .margin > .label {
+  display: block;
+  margin-bottom: var(--sp-1);
+}
+.qb-prep .margin__item {
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-prep .tool {
+  justify-content: flex-start;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--touch, 44px);
+  text-align: left;
+  white-space: normal;
+}
+.qb-prep .tool__words {
+  display: grid;
+}
+.qb-prep .tool small {
+  display: block;
+  font-weight: 400;
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.qb-prep .tool[aria-expanded="true"] small {
+  color: var(--accent-ink);
+}
+.qb-prep .drawer {
+  display: grid;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-3);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow);
+  font-size: var(--step-0);
+}
+.qb-prep .drawer p {
+  margin: 0;
+}
+.qb-prep .drawer .field {
+  width: 100%;
+  min-width: 0;
+}
+.qb-prep .drawer .banner {
+  font-size: var(--step--1);
+}
+.qb-prep .drawer__res {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  overflow-wrap: anywhere;
+}
+.qb-prep .drawer__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.qb-prep .drawer__rows {
+  display: grid;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qb-prep .drawer__rows li {
+  display: grid;
+  gap: 0.2rem;
+}
+.qb-prep .drawer__rows .drawer__acts {
+  gap: 0 var(--sp-3);
+}
+.qb-prep .drawer__rows .linkish,
+.qb-prep .drawer__foot {
+  font-size: var(--step--1);
+}
+.qb-prep .drawer__sub {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.qb-prep .drawer__lab {
+  display: block;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.qb-prep .tfield {
+  display: grid;
+  gap: var(--sp-1);
+}
+.qb-prep .tfield--num {
+  max-width: 5rem;
+}
+.qb-prep .tfield__err,
+.qb-prep .res__fail {
+  margin: 0;
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--ink);
+}
+.qb-prep .tfield__err::before,
+.qb-prep .res__fail .qi {
+  color: var(--warn);
+}
+.qb-prep .tfield__err::before {
+  content: "⚠ ";
+}
+.qb-prep .tchips {
+  gap: var(--sp-1) var(--sp-2);
+}
+.qb-prep .tchips .chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.qb-prep .tsuggest,
+.qb-prep .tquick {
+  align-items: end;
+  gap: var(--sp-2);
+}
+.qb-prep .tquick .field {
+  flex: 1 1 8rem;
+}
+.qb-prep .res__acts {
+  padding-top: var(--sp-1);
+}
+.qb-prep .res__form {
+  display: grid;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: var(--sp-3);
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--r-2);
+}
+.qb-prep .res__label {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+/* The rumour mill's truth, in a word as well as a colour. */
+.qb-prep .truth {
+  display: inline-block;
+  padding: 0.15rem 0.4rem;
+  font: 600 var(--step--1) / 1 var(--sans);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+}
+.qb-prep .truth--true {
+  color: var(--good);
+}
+.qb-prep .truth--distorted {
+  color: var(--warn);
+}
+.qb-prep .truth--false {
+  color: var(--live);
+}
+/* A generated roll table: a table, not a line of text (PR-127). */
+.qb-prep .tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.qb-prep .tbl th,
+.qb-prep .tbl td {
+  padding: 0.3rem 0.4rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+}
+.qb-prep .tbl th {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.qb-prep .tbl td:first-child {
+  width: 2.2rem;
+  font-family: var(--mono);
+  color: var(--ink-soft);
+}
+/* The lookups: a search, then the hits in groups. */
+.qb-prep .lookup,
+.qb-prep .pick {
+  display: grid;
+  gap: var(--sp-2);
+}
+.qb-prep .lookup__group {
+  display: grid;
+  gap: var(--sp-1);
+}
+.qb-prep .lookup__group > .label {
+  font-size: var(--step--1);
+}
+.qb-prep .lk {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.qb-prep .lk__title {
+  font-weight: 600;
+}
+.qb-prep .lk__meta,
+.qb-prep .lk__line {
+  font-size: var(--step--1);
+  color: var(--ink-faint);
+}
+.qb-prep .pick__chosen .chip {
+  gap: var(--sp-1);
+}
+.qb-prep .pick__x {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qb-prep .pick__state {
+  margin: 0;
+  font-size: var(--step--1);
+}
+/* Suggest the next beat: one, offered, and nothing in until Add (P5). */
+.qb-prep .nextbeat {
+  display: grid;
+  gap: var(--sp-2);
+  max-width: var(--measure);
+  margin-top: var(--sp-2);
+}
+.qb-prep .nextbeat__offer {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-2);
+}
+.qb-prep .nextbeat__offer .label {
+  color: var(--accent-ink);
+}
+.qb-prep .nextbeat__beat {
+  margin: 0;
+  font: var(--step-1) / 1.5 var(--serif);
+}
+.qb-prep .nextbeat--compact .nextbeat__beat {
+  font-size: var(--step-0);
+}
+.qb-prep .beats__add + .nextbeat {
+  margin-top: var(--sp-2);
+}
+
+/* The Tools sheet (D42): the same margin, over the page. On a phone it rises
+   from the foot of the screen, a sheet; wider, it is a dialog. */
+.qb-prep .tools-sheet {
+  max-width: min(28rem, calc(100vw - 2 * var(--sp-4)));
+  max-height: calc(100dvh - 2 * var(--sp-4));
+  overflow-y: auto;
+}
+@container app (max-width: 640px) {
+  .qb-prep .tools-sheet {
+    max-width: 100vw;
+    width: 100vw;
+    max-height: 85dvh;
+    margin: auto 0 0;
+    border-radius: var(--r-3) var(--r-3) 0 0;
+  }
 }
 .qb-prep .doc__meta .chip {
   margin: 0;
@@ -177,6 +523,13 @@
   height: 0.5rem;
   border-radius: 2px;
   background: var(--rule-strong);
+}
+/* Whose pack: the campaign's own, or the instance's (the drawing's swatches). */
+.qb-prep .pack--campaign::before {
+  background: var(--warn);
+}
+.qb-prep .pack--instance::before {
+  background: var(--accent);
 }
 
 /* The plan (D38): five parts, set as part of the document rather than as a

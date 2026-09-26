@@ -3181,7 +3181,7 @@ were added. By kind, `snapshot` is:
 | `card_kind` | `snapshot` |
 |---|---|
 | `lore` | `{kind, entry_type, title, summary, pronouns, stats}` — `pronouns` is the entry's (`null` when unset); `stats` its whole stat envelope `{system, schema_version, values, visibility}` or `null` |
-| `rule` | `{kind, title, summary, entry_kind, level, traits, stats, system, source, pack_id, slug}` — `entry_kind` is the record's kind (`rule`, `condition`, `spell`, `creature`…), `system` the game system's short name, `source` the pack's name; `pack_id` + `slug` find the record again after a re-import |
+| `rule` | `{kind, title, summary, entry_kind, level, traits, stats, system, source, pack_id, slug, scope, gm}` — `entry_kind` is the record's kind (`rule`, `condition`, `spell`, `creature`…), `system` the game system's short name, `source` the pack's name; `pack_id` + `slug` find the record again after a re-import; `scope` is the pack's (`campaign` or `instance`) and `gm` whether the record is GM-only (lane 6, for the prep sheet), both frozen with the rest |
 | `note` | `{kind, title?, summary?}` — the note's title and text; its text is `summary`, the key a wiki card's text has |
 | `generation` | `{kind, tool_id, title, output}` |
 

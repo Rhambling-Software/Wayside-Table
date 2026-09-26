@@ -1538,8 +1538,8 @@ describe("Prep in the frame", () => {
     expect(router.state.location.hash).toBe("#p-plan");
   });
 
-  it("keeps a link to a tool the sheet has not got yet on the old page", async () => {
-    const router = renderAt("/campaigns/c1/planning?tool=names&session=s-14");
+  it("keeps a link to an editor that has not moved yet on the old page", async () => {
+    const router = renderAt("/campaigns/c1/planning?tool=arcs&session=s-14");
     expect(await screen.findByText("Prep page")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/campaigns/c1/planning");
   });

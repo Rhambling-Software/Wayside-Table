@@ -91,7 +91,15 @@ export function ItemBlock({ item, session, campaignId, scenes, busy, routed, on 
       <>
         {pinWords && <span className="ins__state">{pinWords}</span>}
         {pinWords && " · "}
-        {item.snapshot?.source && <span className="pack">{item.snapshot.source}</span>}
+        {/* The pack, its swatch saying whose (the campaign's own, or the
+            instance's), and "GM only" in words where the record is. A record
+            put in before the snapshot carried these has the name alone. */}
+        {item.snapshot?.source && (
+          <span className={cx("pack", item.snapshot.scope && `pack--${item.snapshot.scope}`)}>
+            {item.snapshot.source}
+            {item.snapshot.gm ? " · GM only" : ""}
+          </span>
+        )}
       </>
     ) : (
       <>

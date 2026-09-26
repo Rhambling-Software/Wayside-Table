@@ -5,8 +5,16 @@ import { request } from "./client.js";
 export const triggerNamePrefetch = (campaignId) =>
   request(`/api/campaigns/${campaignId}/planning/prefetch-names`, { method: "POST" });
 
-export const getCachedNameOptions = (campaignId, category) =>
-  request(`/api/campaigns/${campaignId}/planning/names/${category}`);
+// A ready-made set is a `names` run too (#693): `result_id` names it, and
+// `sessionId` is the sheet it was made for. Never from the cache, so each
+// press is its own run.
+export const getCachedNameOptions = (campaignId, category, sessionId = null) =>
+  request(
+    `/api/campaigns/${campaignId}/planning/names/${category}${
+      sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""
+    }`,
+    { cache: false },
+  );
 
 export const saveCanonicalName = (sessionId, data) =>
   request(`/api/sessions/${sessionId}/canonical-names`, {

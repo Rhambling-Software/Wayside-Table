@@ -7,8 +7,15 @@ import { request } from "./client.js";
 // to `ready`/`failed` inline; async tools return `pending` and are polled via
 // the history surface. `params` is validated against the tool's input model on
 // the server (422 on failure). Campaign-scoped and GM-only.
-export const generateWorkbenchTool = (campaignId, toolId, params = {}) =>
-  request(`/api/campaigns/${campaignId}/workbench/${toolId}/generate`, {
+//
+// `sessionId` is the sheet the run is made for (lane 6): a run made in a prep
+// sheet's margin belongs to that session, so its History row and "Insert into
+// Session 14" know where it goes.
+const forSession = (sessionId) =>
+  sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+
+export const generateWorkbenchTool = (campaignId, toolId, params = {}, sessionId = null) =>
+  request(`/api/campaigns/${campaignId}/workbench/${toolId}/generate${forSession(sessionId)}`, {
     method: "POST",
     body: JSON.stringify(params),
   });
@@ -68,8 +75,11 @@ export const fetchWorkbenchResult = (campaignId, resultId) =>
 // come back `null` if that also produced nothing); `triggerWorkbenchPrefetch`
 // fires a background top-up and does not wait for it to finish.
 
-export const drawWorkbenchItem = (campaignId, toolId) =>
-  request(`/api/campaigns/${campaignId}/workbench/${toolId}/draw`, { method: "POST" });
+// Every draw is a one-item run now (#693), named by `result_id`.
+export const drawWorkbenchItem = (campaignId, toolId, sessionId = null) =>
+  request(`/api/campaigns/${campaignId}/workbench/${toolId}/draw${forSession(sessionId)}`, {
+    method: "POST",
+  });
 
 export const triggerWorkbenchPrefetch = (campaignId, toolId) =>
   request(`/api/campaigns/${campaignId}/workbench/${toolId}/prefetch`, { method: "POST" });

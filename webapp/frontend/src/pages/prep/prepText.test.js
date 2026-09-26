@@ -64,9 +64,16 @@ describe("old /planning links (P1)", () => {
     expect(sheetFor("?session=s-14")).toBe("/sessions/s-14/prep");
   });
 
-  it("leave a bare bookmark, and a tool the sheet has not got yet, where they were", () => {
+  it("open a margin tool's drawer on the sheet, or on the next one (PR-013)", () => {
+    expect(sheetFor("?tool=names&session=s-14")).toBe("/sessions/s-14/prep?tool=names");
+    expect(sheetFor("?tool=series_titles&session=s-14")).toBe("/sessions/s-14/prep?tool=series_titles");
+    expect(sheetFor("?tool=rumor", "c-1")).toBe("/campaigns/c-1/prep?tool=rumor");
+  });
+
+  it("leave a bare bookmark, and the editors that have not moved, where they were", () => {
     expect(sheetFor("")).toBeNull();
-    expect(sheetFor("?tool=names&session=s-14")).toBeNull();
-    expect(sheetFor("?tool=session_prep")).toBeNull();
+    expect(sheetFor("?tool=arcs&session=s-14")).toBeNull();
+    expect(sheetFor("?tool=threads", "c-1")).toBeNull();
+    expect(sheetFor("?tool=session_prep", "c-1")).toBeNull();
   });
 });

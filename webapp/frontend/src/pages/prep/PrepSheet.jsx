@@ -7,8 +7,8 @@
  * up to, and what was kept from the tools (Generated, Rules & bestiary, Wiki)
  * — then the session's shelf by scene, and what was made for this sheet and
  * not kept. There is no Save button anywhere on it (D40), and nothing on it
- * expires (D39). The tools that fill it are the margin, which is lane 6's
- * next page PR (4b); until then they are on the old Prep page.
+ * expires (D39). The tools that fill it are the margin beside it (PREP-2,
+ * `tools/`): seven drawers, or on a narrow screen the Tools sheet (D42).
  *
  * Its address is the session's (P1): old `/planning` links that named a
  * session land here (`LegacyPlanning.jsx`), and the Contents' "Prep ·
@@ -20,8 +20,8 @@
  * window" protection two windows do.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation, useParams } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useParams, useSearchParams } from "react-router";
 import {
   Banner,
   Busy,
@@ -37,7 +37,7 @@ import { useDeclareCampaign } from "../../components/CampaignContext.jsx";
 import { closingOf } from "../../components/session/PreviouslyOn.jsx";
 import { rsvpOpen } from "../../components/session/roster.js";
 import { fetchRsvps, fetchSession } from "../../api/sessions.js";
-import { fetchShelf, updateShelfCard } from "../../api/shelf.js";
+import { addShelfCard, fetchShelf, updateShelfCard } from "../../api/shelf.js";
 import { createScene, fetchScenes, updateScene } from "../../api/scenes.js";
 import {
   adoptPlanDraft,
@@ -75,6 +75,11 @@ import {
   whenLine,
 } from "./prepText.js";
 import { useSheet } from "./useSheet.js";
+import { PrepToolsContext } from "./tools/PrepTools.jsx";
+import { Margin, TOOL_HOME } from "./tools/Margin.jsx";
+import { ToolsSheet } from "./tools/ToolsSheet.jsx";
+import { NextBeat } from "./tools/NextBeat.jsx";
+import { TitleSuggestions } from "./tools/TitleSuggest.jsx";
 import "../../components/session/session.css";
 import "./PrepSheet.css";
 
@@ -365,7 +370,7 @@ function ItemsSection({ id, title, items, head, empty, where, notice, onDismiss,
   );
 }
 
-function HistorySection({ rows, planResultId, busy, onInsert, onAdopt }) {
+function HistorySection({ rows, planResultId, busy, onInsert, onAdopt, onReopen }) {
   const now = useMinute();
   return (
     <Section id="p-history" title="History" head={<span className="faint">Made for this sheet and not kept</span>}>
@@ -401,6 +406,17 @@ function HistorySection({ rows, planResultId, busy, onInsert, onAdopt }) {
                         onClick={() => onInsert(r)}
                       >
                         Insert
+                      </Button>
+                    )}
+                    {/* PR-015: the run's drawer, with what it made in it. */}
+                    {TOOL_HOME[r.tool_id] && r.tool_id !== "next_beat" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Re-open: ${r.label || toolName(r.tool_id)}`}
+                        onClick={() => onReopen(r)}
+                      >
+                        Re-open
                       </Button>
                     )}
                   </span>
@@ -459,6 +475,25 @@ function Sheet({ sessionId }) {
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [planFailure, setPlanFailure] = useState(null);
+
+  /* The margin (PREP-2): which drawer is open, which tool in the two that
+     hold several, and a History run being re-opened. `?tool=` (PR-013) opens
+     its drawer, as the old page's links did. */
+  const [params] = useSearchParams();
+  const [tools, setTools] = useState(() => {
+    const asked = params.get("tool");
+    const home = asked ? TOOL_HOME[asked] : null;
+    return {
+      drawer: home?.drawer ?? null,
+      improv: home?.improv ?? "description",
+      npc: home?.npc ?? "instant_npc",
+      reopen: null,
+    };
+  });
+  const onTools = useCallback((next) => setTools((t) => ({ ...t, ...next })), []);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [titling, setTitling] = useState(() => params.get("tool") === "series_titles");
+  const marginRef = useRef(null);
 
   /* Table mode may have moved cards between scenes: read the shelf again on
      coming back, as the sheet itself is (PR-068). */
@@ -523,6 +558,38 @@ function Sheet({ sessionId }) {
     [campaignId, sessionId, reloadShelf],
   );
 
+  /* What the tools need of the sheet, in one context (tools/PrepTools.jsx). */
+  const insert = useCallback(
+    async (body) => {
+      const item = await insertPrepItem(sessionId, body);
+      await refresh();
+      return item;
+    },
+    [sessionId, refresh],
+  );
+  const addToShelf = useCallback(
+    async (card) => {
+      const made = await addShelfCard(sessionId, card);
+      reloadShelf();
+      return made;
+    },
+    [sessionId, reloadShelf],
+  );
+  const toolsCtx = useMemo(
+    () => ({
+      campaignId,
+      sessionId,
+      scenes: shelf.scenes ?? [],
+      newScene,
+      insert,
+      addToShelf,
+      routed,
+      flush: sheet.flush,
+      refresh,
+    }),
+    [campaignId, sessionId, shelf.scenes, newScene, insert, addToShelf, routed, sheet.flush, refresh],
+  );
+
   if (state.status === "loading") return <Loading />;
   if (state.status === "blocked") return <Blocked campaignId={blockedIn} routed={routed} />;
   if (state.status === "missing") return <Missing routed={routed} />;
@@ -536,6 +603,24 @@ function Sheet({ sessionId }) {
     (server.carried ?? []).map((p) => [p.start.session_id, p.start]),
   );
   const dismiss = () => setNotice(null);
+  /* Suggest the next beat's Add (P5): the GM's own edit, saved with the sheet. */
+  const addBeat = (beat) => sheet.edit("beats", [...values.beats.filter((b) => b.trim()), beat]);
+  /* Re-open (PR-015): the run's drawer, with the run in it. Where the margin
+     is not on screen, the Tools sheet opens with it. */
+  const reopen = (run) => {
+    const home = TOOL_HOME[run.tool_id];
+    if (!home) return;
+    setTools((t) => ({
+      ...t,
+      drawer: home.drawer,
+      improv: home.improv ?? t.improv,
+      npc: home.npc ?? t.npc,
+      reopen: run,
+    }));
+    const margin = marginRef.current;
+    if (!margin || margin.offsetParent === null) setSheetOpen(true);
+    else margin.scrollIntoView?.({ block: "nearest" });
+  };
 
   const itemHandlers = {
     newScene,
@@ -611,12 +696,23 @@ function Sheet({ sessionId }) {
   const planRun = server.plan_run;
 
   return (
-    <Doc
-      className="qb qb-prep"
-      label={`${SESSIONS} · ${numbered(session, "Session")} · ${session.series_id ? "Prep sheet" : "a one-off"}`}
-      title={`${PREP_LABEL} — ${sheetName(session)}`}
-      meta={
-        <>
+    <PrepToolsContext.Provider value={toolsCtx}>
+      <Doc className="qb qb-prep">
+        <span className="label">
+          {`${SESSIONS} · ${numbered(session, "Session")} · ${session.series_id ? "Prep sheet" : "a one-off"}`}
+        </span>
+        {/* The heading, with Suggest a title beside it on a recurring session
+            (IS-342); it wraps below the heading rather than squeeze. */}
+        <div className="titlerow">
+          <h1>{`${PREP_LABEL} — ${sheetName(session)}`}</h1>
+          {session.series_id && (
+            <Button size="sm" variant="ghost" aria-pressed={titling} onClick={() => setTitling((t) => !t)}>
+              Suggest a title
+            </Button>
+          )}
+        </div>
+        {titling && session.series_id && <TitleSuggestions />}
+        <div className="doc__meta">
           <Chip icon="lock">GMs only</Chip>
           {/* One run of text, so on a phone the dot wraps with the tally
               rather than being left at the end of a line on its own. */}
@@ -626,20 +722,31 @@ function Sheet({ sessionId }) {
           </span>
           <span className="grow" />
           <SheetSave state={state} dirty={sheet.dirty.length > 0} />
+          {/* Where the margin has no room beside the sheet (D42): the Tools
+              sheet. On a phone it takes Open the table's place, as drawn. */}
+          <Button size="sm" variant="primary" className="prep__toolsbtn" onClick={() => setSheetOpen(true)}>
+            <Icon name="prep" /> Tools
+          </Button>
           {session.status !== "cancelled" && (
-            <Button size="sm" {...routed(`/sessions/${session.id}/table`)}>
+            <Button size="sm" className="prep__tablebtn" {...routed(`/sessions/${session.id}/table`)}>
               <Icon name="table" /> Open the table
             </Button>
           )}
-        </>
-      }
-    >
+        </div>
       {planRun?.status === "pending" && <PlanPoll since={planRun.created_at} refresh={sheet.refresh} />}
       <SaveBanners
         state={state}
         onRetry={sheet.save}
         onKeepMine={sheet.keepMine}
         onTheirs={sheet.takeTheirs}
+      />
+
+      <ToolsSheet
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        tools={tools}
+        onTools={onTools}
+        onBeat={addBeat}
       />
 
       <div className="prep">
@@ -685,6 +792,7 @@ function Sheet({ sessionId }) {
 
           <Section id="p-beats" title={BEATS}>
             <Beats beats={values.beats} onChange={(next) => sheet.edit("beats", next)} />
+            <NextBeat onAdd={addBeat} />
           </Section>
 
           <PlanSection
@@ -783,9 +891,16 @@ function Sheet({ sessionId }) {
               )
             }
             onAdopt={(r) => act(`adopt:${r.id}`, "plan", () => adoptPlanDraft(session.id, r.id))}
+            onReopen={reopen}
           />
         </div>
+        <div className="prep__margin" ref={marginRef}>
+          {/* Not mounted on a phone's first paint either way: the container
+              query hides it, and its drawers only read once opened. */}
+          {!sheetOpen && <Margin tools={tools} onTools={onTools} onBeat={addBeat} />}
+        </div>
       </div>
-    </Doc>
+      </Doc>
+    </PrepToolsContext.Provider>
   );
 }

@@ -15,7 +15,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useLocation, useParams } from "react-router";
 import { Banner, Busy, Button, Doc, Icon, Stop } from "../../ui/index.js";
 import { fetchCampaigns } from "../../api/campaigns.js";
 import { fetchSessions } from "../../api/sessions.js";
@@ -40,6 +40,8 @@ async function readNext(campaignId) {
 export default function NextSheet() {
   const { id } = useParams();
   const routed = useRouted();
+  // A tool asked for (`?tool=`, from an old link) goes on to the sheet.
+  const { search } = useLocation();
   const [read, setRead] = useState({ id: null, data: null, failed: false });
   const [attempt, setAttempt] = useState(0);
 
@@ -103,7 +105,7 @@ export default function NextSheet() {
     );
   }
   if (campaign.prep_session) {
-    return <Navigate replace to={`/sessions/${campaign.prep_session.id}/prep`} />;
+    return <Navigate replace to={`/sessions/${campaign.prep_session.id}/prep${search}`} />;
   }
 
   return (

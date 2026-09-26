@@ -160,6 +160,11 @@ async def _rule_snapshot(
         # the pack and slug are what find the record again.
         "pack_id": str(pack.id),
         "slug": record["slug"],
+        # Where the pack lives ("campaign" or "instance") and whether the
+        # record is the GM's alone, for the prep sheet's pack chip and its
+        # "GM only" (lane 6, PREP-1/PREP-2). Frozen with the rest.
+        "scope": pack.scope,
+        "gm": record.get("visibility") == "gm",
     }
 
 

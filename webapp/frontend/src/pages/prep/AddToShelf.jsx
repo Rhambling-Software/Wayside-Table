@@ -13,7 +13,7 @@
 import { useState } from "react";
 import { Button, Field, Menu, MenuGroup, MenuItem, Modal } from "../../ui/index.js";
 
-export function AddToShelf({ what, scenes, busy = false, link = false, onAdd, onNewScene }) {
+export function AddToShelf({ what, scenes, busy = false, link = false, label = "Add to shelf", onAdd, onNewScene }) {
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
 
@@ -32,16 +32,16 @@ export function AddToShelf({ what, scenes, busy = false, link = false, onAdd, on
               ref={ref}
               type="button"
               className="linkish plan__act"
-              aria-label={`Add to shelf: ${what}`}
+              aria-label={`${label}: ${what}`}
               aria-busy={busy || undefined}
               disabled={busy}
               {...props}
             >
-              Add to shelf
+              {label}
             </button>
           ) : (
-            <Button ref={ref} size="sm" busy={busy} aria-label={`Add to shelf: ${what}`} {...props}>
-              Add to shelf
+            <Button ref={ref} size="sm" busy={busy} aria-label={`${label}: ${what}`} {...props}>
+              {label}
             </Button>
           )
         }
