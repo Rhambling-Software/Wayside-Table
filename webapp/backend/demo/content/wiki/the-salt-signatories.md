@@ -4,7 +4,7 @@ kind: organization
 summary: Descendants of the Accord's signatories, who would pay to see the ledger burned.
 sessions: 20
 ---
-The Salt Signatories are the descendants of the men and women who signed [[The Amberwake Accord]] eight hundred and twelve years ago, and the keepers of the Salt Archive, where every copy of the treaty is supposed to be kept. They have watched [[The Tidewatch Company|the Company]] chip at the tideline clause for a generation and have done, until recently, nothing about it in public.
+The Salt Signatories are the descendants of the men and women who signed [[The Amberwake Accord]] eight hundred and twelve years ago, and the keepers of the Salt Archive, where every copy of the treaty is supposed to be kept. They have watched [[Tidewatch Company|the Company]] chip at the tideline clause for a generation and have done, until recently, nothing about it in public.
 
 ## A letter to the party
 
