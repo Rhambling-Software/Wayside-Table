@@ -1502,6 +1502,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] `record/start`'s session-status commit confirmed to land before the
+  response** (#845). Investigated a report that `GET /api/sessions/{id}` could
+  still read "confirmed" right after `POST …/record/start` returned 200.
+  `session_service.start_by_recording` already calls `db.commit()` itself before
+  returning, rather than relying on the `get_db` dependency's post-yield commit —
+  no code changed. Added a regression test (two independent connections) to catch
+  it if that ever stops being true.
+- **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
+  `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
+  so two requests for the same slot and user could both see no row and both try to
+  insert, and the loser hit `uq_votes_slot_user` as a real `IntegrityError`.
+  `vote_service.upsert_vote` now does one `INSERT … ON CONFLICT DO UPDATE` on that
+  constraint, so the second writer updates the row the first just created instead
+  of colliding with it.
 - **[webapp] The last administrator can no longer be demoted or deleted** (#835).
   `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
   (self-service and admin-initiated) refused a delete, if it would leave the site

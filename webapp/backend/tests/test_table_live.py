@@ -20,13 +20,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -253,6 +254,69 @@ async def test_starting_on_a_live_session_keeps_its_start(
     fresh = await _fresh(db, live)
     assert fresh.status == SessionStatus.in_progress
     assert fresh.started_at == began
+
+
+async def test_start_by_recording_commits_before_a_fresh_read_sees_it(engine):
+    """#845: a GET right after ``record/start`` returns 200 must not still
+    read "confirmed".
+
+    ``session_service.start_by_recording`` already calls ``await db.commit()``
+    itself rather than relying on the ``get_db`` dependency's post-yield
+    commit, whose timing relative to the response is not guaranteed for a
+    yield-dependency. Two genuinely separate connections here, not the
+    per-test ``db`` fixture (whose ``commit`` is aliased to ``flush`` and
+    never really lands): a writer calls the service function for real, and a
+    completely independent reader checks the row immediately afterwards, with
+    nothing in between to force a wait.
+    """
+    from app.services import session_service
+
+    suffix = uuid.uuid4().hex[:10]
+    async with AsyncSession(engine, expire_on_commit=False) as setup:
+        gm = User(
+            oidc_sub=f"start-commit-gm-{suffix}",
+            oidc_issuer="start-commit",
+            display_name="Start Commit GM",
+        )
+        setup.add(gm)
+        await setup.flush()
+        campaign = Campaign(name=f"Start Commit {suffix}", owner_id=gm.id)
+        setup.add(campaign)
+        await setup.flush()
+        session = Session(
+            campaign_id=campaign.id,
+            title="Start Commit Session",
+            scheduling_mode=SchedulingMode.direct,
+            status=SessionStatus.confirmed,
+            confirmed_time=datetime.now(timezone.utc) + timedelta(minutes=5),
+            created_by=gm.id,
+        )
+        setup.add(session)
+        await setup.commit()
+        campaign_id = campaign.id
+        session_id = session.id
+        user_id = gm.id
+
+    try:
+        writer = AsyncSession(engine, expire_on_commit=False)
+        try:
+            now_state = await session_service.start_by_recording(writer, session_id)
+        finally:
+            await writer.close()
+
+        assert now_state is not None
+        assert now_state[0] == SessionStatus.in_progress
+
+        async with AsyncSession(engine) as reader:
+            status_after = await reader.scalar(
+                select(Session.status).where(Session.id == session_id)
+            )
+        assert status_after == SessionStatus.in_progress
+    finally:
+        async with AsyncSession(engine) as cleanup:
+            await cleanup.execute(delete(Campaign).where(Campaign.id == campaign_id))
+            await cleanup.execute(delete(User).where(User.id == user_id))
+            await cleanup.commit()
 
 
 async def test_a_start_the_bot_refused_leaves_the_session_as_it_was(
