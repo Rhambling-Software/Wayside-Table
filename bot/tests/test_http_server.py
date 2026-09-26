@@ -24,6 +24,12 @@ def mock_bot():
     b.settings = MagicMock()
     b.settings.bot_api_key = BOT_API_KEY
     b.dispatch = MagicMock()
+    # /identity's three non-key-failure outcomes all read these explicitly, so
+    # a test that does not set them should not accidentally get a truthy
+    # MagicMock for "ready".
+    b.is_ready = MagicMock(return_value=False)
+    b.discord_disabled_reason = None
+    b.guilds = []
     return b
 
 
@@ -47,6 +53,95 @@ async def test_health_returns_ok(client):
 async def test_app_has_explicit_client_max_size(mock_bot):
     app = await _build_web_app(mock_bot)
     assert app._client_max_size == 1024**2
+
+
+# ── GET /identity (IS-394) ────────────────────────────────────────────────────
+#
+# Authenticated exactly as /notify: the same 401s apply. Its own outcomes are
+# ready, disabled (for either reason main.py can set), and starting.
+
+
+async def test_identity_no_key_returns_401(client):
+    resp = await client.get("/identity")
+    assert resp.status == 401
+
+
+async def test_identity_wrong_key_returns_401(client):
+    resp = await client.get("/identity", headers={"X-Bot-Key": "wrong"})
+    assert resp.status == 401
+
+
+async def test_identity_missing_key_when_bot_key_empty(mock_bot):
+    mock_bot.settings.bot_api_key = ""
+    app = await _build_web_app(mock_bot)
+    async with TestClient(TestServer(app)) as c:
+        resp = await c.get("/identity", headers={"X-Bot-Key": ""})
+    assert resp.status == 401
+
+
+class _FakeDiscordUser:
+    """`str(user)` has to give the display name — `SimpleNamespace` cannot
+    override `__str__` per-instance, since dunder lookup skips the instance
+    dict for new-style classes."""
+
+    def __init__(self, user_id: int, name: str) -> None:
+        self.id = user_id
+        self._name = name
+
+    def __str__(self) -> str:
+        return self._name
+
+
+async def test_identity_ready(client, mock_bot):
+    user = _FakeDiscordUser(123456789012345678, "QuestBoard Dev#0420")
+    mock_bot.is_ready.return_value = True
+    mock_bot.user = user
+    mock_bot.guilds = [MagicMock(), MagicMock()]
+
+    resp = await client.get("/identity", headers={"X-Bot-Key": BOT_API_KEY})
+
+    assert resp.status == 200
+    data = await resp.json()
+    assert data == {
+        "discord": "ready",
+        "user": "QuestBoard Dev#0420",
+        "user_id": "123456789012345678",
+        "guild_count": 2,
+    }
+
+
+async def test_identity_disabled_no_token(client, mock_bot):
+    mock_bot.is_ready.return_value = False
+    mock_bot.discord_disabled_reason = "no token"
+
+    resp = await client.get("/identity", headers={"X-Bot-Key": BOT_API_KEY})
+
+    assert resp.status == 200
+    data = await resp.json()
+    assert data == {"discord": "disabled", "reason": "no token"}
+
+
+async def test_identity_disabled_token_refused(client, mock_bot):
+    mock_bot.is_ready.return_value = False
+    mock_bot.discord_disabled_reason = "token refused"
+
+    resp = await client.get("/identity", headers={"X-Bot-Key": BOT_API_KEY})
+
+    assert resp.status == 200
+    data = await resp.json()
+    assert data == {"discord": "disabled", "reason": "token refused"}
+
+
+async def test_identity_starting(client, mock_bot):
+    """Connecting but not ready yet: no reason has been set."""
+    mock_bot.is_ready.return_value = False
+    mock_bot.discord_disabled_reason = None
+
+    resp = await client.get("/identity", headers={"X-Bot-Key": BOT_API_KEY})
+
+    assert resp.status == 200
+    data = await resp.json()
+    assert data == {"discord": "starting"}
 
 
 def test_discord_bot_enabled_accepts_real_token():

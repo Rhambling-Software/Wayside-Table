@@ -9,6 +9,7 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
@@ -209,6 +210,59 @@ async def test_list_votes(
     votes = resp.json()
     assert len(votes) == 1
     assert votes[0]["availability"] == "yes"
+
+
+# ── D67: no instance-wide Discord fallback ──────────────────────────────────────
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_notify_vote_cast_gets_no_instance_webhook_fallback(
+    mock_task,
+    campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    """A campaign with its own webhook unset gets no vote-cast post — not even
+    with the (pre-D67) stored instance fallback present, and not with a guild
+    but no webhook either. `notify_vote_cast` no longer reads the stored
+    fallback row at all; this proves it, in case that row somehow survives on
+    an unmigrated database.
+    """
+    db.add(
+        AppSetting(
+            key="default_discord_webhook",
+            value={"url": "https://discord.com/api/webhooks/test/fallback"},
+        )
+    )
+    campaign.vote_notification_mode = "each_vote"
+    campaign.discord_webhook_url = None
+    campaign.guild_id = None
+    await db.flush()
+
+    await vote_service.notify_vote_cast(db, vote_session, voter_name="Ren")
+
+    mock_task.delay.assert_not_called()
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_notify_vote_cast_with_guild_but_no_webhook_posts_no_url(
+    mock_task,
+    campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    """A bot-connected campaign with no webhook of its own still notifies
+    (the bot delivers), but the webhook it's handed is `None` — never an
+    instance fallback."""
+    campaign.vote_notification_mode = "each_vote"
+    campaign.discord_webhook_url = None
+    campaign.guild_id = "guild-123"
+    await db.flush()
+
+    await vote_service.notify_vote_cast(db, vote_session, voter_name="Ren")
+
+    mock_task.delay.assert_called_once()
+    assert mock_task.delay.call_args.kwargs["webhook_url"] is None
 
 
 # ── Timeslot management ────────────────────────────────────────────────────────

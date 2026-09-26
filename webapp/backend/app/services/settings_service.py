@@ -112,7 +112,6 @@ class LlmNotConfiguredError(RuntimeError):
 # ── Setting keys ───────────────────────────────────────────────────────────────
 
 KEY_SMTP = "smtp_config"
-KEY_DISCORD_WEBHOOK = "default_discord_webhook"
 KEY_BOT_TOKEN = "discord_bot_token"
 KEY_WHISPER = "whisper_config"
 KEY_LLM = "llm_config"
@@ -1877,18 +1876,6 @@ async def get_vad_config(db: AsyncSession) -> VADConfig:
         min_silence_ms=min_silence_ms,
         noise_floor_db=noise_floor_db,
     )
-
-
-async def get_discord_webhook_fallback(db: AsyncSession) -> str | None:
-    """Return the global Discord webhook URL.
-
-    Checks the database first; falls back to the DEFAULT_DISCORD_WEBHOOK_URL
-    environment variable so existing deployments keep working.
-    """
-    value = await get_setting(db, KEY_DISCORD_WEBHOOK)
-    if value and value.get("url"):
-        return value["url"]
-    return os.environ.get("DEFAULT_DISCORD_WEBHOOK_URL")
 
 
 # ── First-run setup state (#728, PUB-8, D70) ──────────────────────────────────

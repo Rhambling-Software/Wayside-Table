@@ -90,15 +90,17 @@ async def test_create_direct_session_auto_confirms(
 
 
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
-async def test_create_direct_session_uses_admin_webhook_fallback(
+async def test_create_direct_session_gets_no_instance_webhook_fallback(
     mock_task,
     gm_client: AsyncClient,
     campaign: Campaign,
     db: AsyncSession,
 ):
-    """Verify _effective_webhook falls back to the admin-configured webhook when
-    no campaign-level webhook is set.  Reminder delivery now happens via the
-    poll_session_reminders beat task, so we test the webhook resolution directly.
+    """D67: instance-wide Discord never posts. A campaign with no webhook of
+    its own gets no post, even with the stored instance fallback set — the
+    admin settings row that used to hold it is gone (migration
+    ``c4e6a8b0d2f1``), but this proves the *code path* no longer reads it
+    either, in case the row somehow still exists on an unmigrated database.
     """
     from app.models.app_setting import AppSetting
     from app.services.session_service import _effective_webhook
@@ -111,8 +113,8 @@ async def test_create_direct_session_uses_admin_webhook_fallback(
     )
     await db.flush()
 
-    resolved = await _effective_webhook(db, campaign)
-    assert resolved == "https://discord.com/api/webhooks/test/fallback"
+    assert campaign.discord_webhook_url is None
+    assert _effective_webhook(campaign) is None
 
     future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
     resp = await gm_client.post(
@@ -125,6 +127,10 @@ async def test_create_direct_session_uses_admin_webhook_fallback(
     )
     assert resp.status_code == 201
     assert resp.json()["status"] == "confirmed"
+    # The session still confirms — D67 only removes the instance-wide Discord
+    # post, never the ability to schedule. ``webhook_url`` is the 5th
+    # positional argument to ``send_session_confirmed.delay``.
+    assert mock_task.delay.call_args.args[4] == ""
 
 
 async def test_create_session_player_forbidden(

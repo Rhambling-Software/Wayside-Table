@@ -330,6 +330,22 @@ async def health(request: Request) -> Any:
     return {"status": "ok"}
 
 
+@app.get("/identity")
+async def identity(request: Request) -> Any:
+    """IS-394: the fake is always ready, under an invented name and guild
+    count — Discord itself is not modelled, so there is no "disabled" or
+    "starting" state to fake here."""
+    entry = await _record(request)
+    if not entry["authorised"]:
+        return _unauthorised()
+    return {
+        "discord": "ready",
+        "user": "QuestBoard Dev#0000",
+        "user_id": "000000000000000000",
+        "guild_count": 1,
+    }
+
+
 @app.post("/notify")
 async def notify(request: Request) -> Any:
     entry = await _record(request)

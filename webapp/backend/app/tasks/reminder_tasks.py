@@ -1992,9 +1992,7 @@ async def _poll_session_reminders_async() -> None:
             final_offset_minutes = min(offsets_minutes)
 
             webhook_url = (
-                await _effective_webhook(db, campaign)
-                if not campaign.guild_id
-                else None
+                _effective_webhook(campaign) if not campaign.guild_id else None
             )
 
             confirmed_time = (
@@ -2072,7 +2070,7 @@ async def _poll_session_reminders_async() -> None:
                                 exc,
                             )
                             if webhook_url is None:
-                                webhook_url = await _effective_webhook(db, campaign)
+                                webhook_url = _effective_webhook(campaign)
                             if webhook_url:
                                 for backend in _BACKENDS:
                                     backend.send_reminder(

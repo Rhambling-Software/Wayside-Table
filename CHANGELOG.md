@@ -1306,6 +1306,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] No instance-wide Discord fallback (D67, lane 9 B1).** A campaign
+  with no webhook of its own and no bot guild gets no Discord post — the
+  stored admin "global fallback webhook" and the `DEFAULT_DISCORD_WEBHOOK_URL`
+  environment variable are both gone, along with `discord_webhook_url` on
+  `GET/PUT /api/admin/settings/notifications` and the "Send test message"
+  button on the Discord bot settings page. **Self-hosters:** if you relied on
+  `DEFAULT_DISCORD_WEBHOOK_URL` (or the admin-configured fallback) to deliver
+  for campaigns that never set their own webhook, those posts stop; set a
+  webhook on each campaign that needs one. Migration `c4e6a8b0d2f1` deletes the
+  stored fallback row on upgrade.
+- **[bot][webapp] The bot can say whether it is actually signed in to Discord
+  (IS-394).** Admin's old "Connected" check only proved the bot's
+  unauthenticated `/health` answered — a bot still holding a rotated-out key
+  showed "Connected" while every real call it made was refused. The bot's new
+  internal `GET /identity` (`X-Bot-Key`, like `/notify`) reports
+  `{discord: "ready", user, user_id, guild_count}`,
+  `{discord: "disabled", reason: "no token" | "token refused"}`, or
+  `{discord: "starting"}`; the backend's new
+  `GET /api/admin/settings/bot/identity` calls through to it and tells a wrong
+  key, an older bot with no `/identity` route, and unreachable apart. No UI
+  yet — lane 9's Admin rebuild draws it. `/api/bot/*` is untouched;
+  `BOT_CONTRACT_VERSION` stays 2.
 - **[webapp] Starting the recording starts the session, and only a confirmed or live
   session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
   is a 409 ("Recording is only for a session that is confirmed or being played.") for a

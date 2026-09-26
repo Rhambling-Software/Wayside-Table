@@ -247,29 +247,132 @@ async def test_admin_bot_ping_connect_error(
     assert "Connection refused" in resp.json()["error"]
 
 
-# ── Test notify ────────────────────────────────────────────────────────────────
+# ── Bot identity (IS-394) ─────────────────────────────────────────────────────
+#
+# "Connected" from /ping only proves the bot's unauthenticated /health
+# answers (headline 3). /identity calls through to the bot's own
+# authenticated route and can tell "wrong key" and "an older bot" apart from
+# "actually signed in to Discord" — mocked the way the ping tests mock it.
 
 
-async def test_admin_test_notify_publishes_redis_event(admin_client: AsyncClient):
-    with patch(
-        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
-    ) as mock_publish:
-        resp = await admin_client.post(
-            "/api/admin/settings/bot/test-notify",
-            json={"guild_id": "g1", "channel_id": "c1"},
-        )
+async def test_admin_bot_identity_no_url_configured(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/settings/bot/identity")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is False
+    assert data["key_ok"] is None
+
+
+async def test_admin_bot_identity_ready(admin_client: AsyncClient, db: AsyncSession):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = {
+        "discord": "ready",
+        "user": "QuestBoard Dev#0420",
+        "user_id": "123456",
+        "guild_count": 2,
+    }
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
 
     assert resp.status_code == 200
-    assert resp.json()["ok"] is True
-    mock_publish.assert_awaited_once()
-    assert mock_publish.await_args.args[0]["event_type"] == "test"
+    data = resp.json()
+    assert data == {
+        "reachable": True,
+        "key_ok": True,
+        "discord": "ready",
+        "user": "QuestBoard Dev#0420",
+        "guild_count": 2,
+        "detail": None,
+    }
 
 
-async def test_admin_test_notify_non_admin_forbidden(gm_client: AsyncClient):
-    resp = await gm_client.post(
-        "/api/admin/settings/bot/test-notify",
-        json={"guild_id": "g1", "channel_id": "c1"},
+async def test_admin_bot_identity_wrong_key(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
     )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 401
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is True
+    assert data["key_ok"] is False
+    assert "does not have this server's key" in data["detail"]
+
+
+async def test_admin_bot_identity_older_bot(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_response = MagicMock()
+    mock_response.status_code = 404
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is True
+    assert data["key_ok"] is None
+    assert "older than the server" in data["detail"]
+
+
+async def test_admin_bot_identity_connect_error(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    import httpx
+
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
+    await db.flush()
+
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(side_effect=httpx.ConnectError("refused"))
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await admin_client.get("/api/admin/settings/bot/identity")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is False
+    assert "didn't answer" in data["detail"]
+
+
+async def test_admin_bot_identity_non_admin_forbidden(gm_client: AsyncClient):
+    resp = await gm_client.get("/api/admin/settings/bot/identity")
     assert resp.status_code == 403
 
 

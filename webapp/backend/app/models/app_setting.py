@@ -4,7 +4,6 @@ A generic key/value store for site-wide configuration that admins can
 change without redeployment.  Current keys:
 
   smtp_config              — JSONB: {host, port, username, password, from_address}
-  default_discord_webhook  — str: global fallback Discord webhook URL
 """
 
 from datetime import datetime

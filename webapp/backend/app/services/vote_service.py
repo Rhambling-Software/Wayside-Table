@@ -129,9 +129,9 @@ async def notify_vote_cast(
     if campaign is None or not campaign.vote_notification_mode:
         return
 
-    webhook_url = (
-        campaign.discord_webhook_url or settings.default_discord_webhook_url or None
-    )
+    # No instance-wide fallback (D67): a campaign with no webhook of its own
+    # gets no post from this path.
+    webhook_url = campaign.discord_webhook_url or None
     if not webhook_url and not campaign.guild_id:
         return
 

@@ -194,7 +194,9 @@ def test_this_migration_is_still_in_the_chain():
     (D116, #731), and on to ``test_safety_migration`` with ``7e5afe7a1b2c``
     (lane 7), and on to ``test_drop_scene_text_migration`` with ``e5f7a9b1c3d4``
     (lane 5 PR 4b, re-chained at merge), and on to
-    ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795).
+    ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795), and on
+    to ``test_discord_webhook_fallback_removal_migration`` with ``c4e6a8b0d2f1``
+    (lane 9 B1, D67, re-chained at merge).
     """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
