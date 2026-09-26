@@ -52,7 +52,7 @@ const GAPS = [
 export default function Accessibility() {
   useDocumentTitle(pageTitle(ACCESSIBILITY));
   return (
-    <PublicPage className="puba11y">
+    <PublicPage className="puba11y" onThisPage>
       <span className="label">{ACCESSIBILITY}</span>
       <h1>How accessible Quest Board is, and where it is not</h1>
       <p className="pub__lead">

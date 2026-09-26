@@ -23,6 +23,14 @@ The component library the redesign is built on: lane 0 of the v4.5.0 build (#364
   look like — never a `phone` prop or a `matchMedia` branch. A component that must differ on a
   phone renders both pieces and lets the query show one. `/design` draws the phone form by
   putting a state in a 390 px `.app` box.
+- **Big screens are tokens too (D110).** The root size is fluid (`--type-root`: 16px to a
+  1440px window, 20px at 2560), so anything in rems grows with the window and nothing under
+  1440 moves; write widths in rems, not pixels. The frame, rail, aside and side-column
+  widths, the measure (`--measure`, 78ch; `--measure-long`, 98ch) and the form column are
+  tokens. The side-column breakpoint (1800px) is written once, in `tokens.css`, and sets
+  switch tokens (`--cols`, `--side-shown`, `--side-flow`, `--two-up` …) that components
+  read — so a page that needs a side column uses `Columns`, and never writes the media
+  query itself.
 - **The Book owns the `<main>`.** `Book` renders its children inside `<main class="book__main">`,
   so a page never adds a second one.
 - **Accessibility is a rule, not a pass** (#367, WCAG 2.2 AA): roles and names on everything;

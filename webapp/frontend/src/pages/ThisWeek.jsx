@@ -627,7 +627,7 @@ export default function ThisWeek() {
 
   if (loading && !data) {
     return (
-      <Doc className="qb qb-week" label={THIS_WEEK}>
+      <Doc full className="qb qb-week" label={THIS_WEEK}>
         <Busy>Loading this week…</Busy>
       </Doc>
     );
@@ -635,7 +635,7 @@ export default function ThisWeek() {
 
   if (week.failed || camp.failed || !campaign) {
     return (
-      <Doc className="qb qb-week" label={THIS_WEEK}>
+      <Doc full className="qb qb-week" label={THIS_WEEK}>
         <h1>This week</h1>
         <Banner
           kind="warn"
@@ -671,7 +671,7 @@ export default function ThisWeek() {
      than what happens next, and the banner above says why and who can undo it. */
   if (campaign.is_archived) {
     return (
-      <Doc className="qb qb-week">
+      <Doc full className="qb qb-week">
         {/* The banners are the campaign's chrome (SH-8) and belong above
             everything, including the eyebrow — which is why they are a child
             here and the label is written out rather than left to `Doc`. */}
@@ -715,7 +715,7 @@ export default function ThisWeek() {
   /* ── Nothing scheduled: the page is what the campaign still needs ───────── */
   if (!session) {
     return (
-      <Doc className="qb qb-week">
+      <Doc full className="qb qb-week">
         <Banners items={banners} />
         <span className="label">{THIS_WEEK}</span>
         <h1>Nothing scheduled yet</h1>
@@ -802,7 +802,7 @@ export default function ThisWeek() {
   );
 
   return (
-    <Doc className="qb qb-week">
+    <Doc full className="qb qb-week">
       <Banners items={banners} />
       <span className="label">{label}</span>
       <h1>{title}</h1>
