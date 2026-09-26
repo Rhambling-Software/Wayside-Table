@@ -11,8 +11,13 @@
 
 /* ── The frame ──────────────────────────────────────────────────────────── */
 
+/* The viewport, as the Book's frame takes it (AppFrame.css): html, body and
+   #root have no height for `100%` to mean anything, and the bar stays put
+   while the body scrolls under it. */
+.app.tm {
+  height: 100dvh;
+}
 .tm {
-  height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--table-bg);
@@ -49,8 +54,11 @@
   outline: none;
 }
 /* The players' face, until PR 6 redraws it, keeps today's page as it was. */
-.tm__body--legacy {
+.tm .tm__body--legacy {
   padding: 0;
+}
+.tm .tm__body--legacy > div {
+  min-height: 100%;
 }
 .tm .modal--wide {
   max-width: min(40rem, calc(100vw - 2 * var(--sp-4)));
