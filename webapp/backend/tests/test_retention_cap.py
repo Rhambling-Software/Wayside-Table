@@ -91,7 +91,7 @@ def test_audio_ordering_is_total_and_symmetric(lower_index, higher_index):
 def test_audio_ordering_ignores_the_day_count_off_a_day_window():
     """A mode that is not ``retain_days`` sorts on the mode alone.
 
-    ``trash_after_processing`` with a 900-day debug grace is still shorter than
+    ``trash_after_approval`` with a 900-day debug grace is still shorter than
     any window, and ``retain_indefinitely`` with a 1-day number is still
     longer: the number means nothing in either mode. (What that debug grace
     *does* still do is the second branch of ``clamp_audio_retention``, below.)
@@ -173,14 +173,14 @@ def test_clamp_audio(value, cap, expected):
 
 
 def test_clamp_audio_narrows_a_debug_grace_that_outlives_the_cap():
-    """``trash_after_processing`` still carries a day count, and it is live.
+    """``trash_after_approval`` still carries a day count, and it is live.
 
     The sweep uses ``audio_days`` as the window for a run whose *processing
-    failed*, in every mode but ``retain_indefinitely`` — that audio never
-    reaches the trash on the success path, so pass 2 is what eventually bins
-    it. A campaign binning on success with a 90-day grace would otherwise
-    outlive a 30-day cap in exactly the case where the audio is the only record
-    of the session.
+    failed*, in every mode but ``retain_indefinitely`` — a failed run is never
+    approved, so it never reaches the trash any other way, and pass 2 is what
+    eventually bins it. A campaign binning on approval with a 90-day grace
+    would otherwise outlive a 30-day cap in exactly the case where the audio is
+    the only record of the session.
     """
     assert clamp_audio_retention(TRASH, 90, DAYS, 30) == (TRASH, 30)
     # …and it only narrows. A grace already inside the cap is left alone.

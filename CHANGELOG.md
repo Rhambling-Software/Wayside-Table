@@ -2049,6 +2049,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   worth reading, because it now only fires when a track really has fallen
   behind the session clock.
 
+- **[webapp] Each audio retention choice now means what it says** (#834). The
+  default mode bins a recording once the GM approves the session's summary —
+  the setup wizard's "Bin it once approved" and the public Privacy page have
+  always said so — not the instant transcription finishes, before anyone has
+  read it: a recording is now `ready` and reprocessable for as long as it
+  takes a GM to get to it, whatever the default is. "Keep for N days" and
+  "Keep it" no longer get overridden by approval either — approving used to
+  bin the audio under every mode, so "Keep it" meant "until approved" and
+  "Keep for 30 days" meant "30 days or approval, whichever came first". A
+  failed run is unaffected either way: it keeps its usual debug window so it
+  can still be reprocessed. **Self-hosters:** audio is now kept longer by
+  default than before this fix, not less — a recording that used to be binned
+  the moment it was transcribed now waits for the GM. The stored setting is
+  renamed `trash_after_processing` → `trash_after_approval`; both the new and
+  the old spelling (and the pre-#427 `delete_after_processing`) are read, so
+  nothing needs to be re-saved.
+
 ## [4.4.1] — 2026-09-12
 
 **Fixed**
