@@ -452,5 +452,88 @@
       "filled": "The sea-wall gate",
       "empty": "The coast road"
     }
+  },
+  "prep": {
+    "_comment": [
+      "J3's campaign: a GM prepping the next session (#732, lane 6). A third",
+      "campaign, Dana's, with **no players and no Discord**, because prepping",
+      "makes sessions and every session made tells its players in the bell and",
+      "by email — and J2 reads Priya's twenty latest rows, J4 Joaquín's. Nobody",
+      "here is told anything, and prep never reaches Discord anyway.",
+      "",
+      "The seed makes what a GM has between sessions: one played session with",
+      "its recap (the sheet's \"Where we left it\"), two open quests (the Quests",
+      "drawer), and a rules pack with a creature and a rule (Rules & bestiary).",
+      "J3 makes the sessions it preps, two per project, under names unique to",
+      "the run.",
+      "",
+      "`plan`, `read_aloud` and `names` are the fake AI's scripted answers",
+      "(fakes/fake_ai.py), recognised by the output schema each tool sends, so",
+      "a spec can assert the strings. Every line is invented for this fixture."
+    ],
+    "campaign": {
+      "name": "The Saltglass Survey",
+      "description": "A company of surveyors mapping the drowned quarter of Vey before the tide takes the last of it.",
+      "timezone": "Europe/London",
+      "game_system_key": "pf2e"
+    },
+    "played": {
+      "title": "The Flooded Quarter",
+      "recap": "The surveyors crossed the causeway at low water and set their first chain along the old assay yard.\n\nMarguerite Oyelaran counted the lamps twice and got a different number each time. The chainman, Tobiah Reck, went back for a dropped plumb line and did not come back."
+    },
+    "quests": [
+      { "title": "Find the missing chainman", "status": "active", "player_visible": true },
+      { "title": "Who salted the assay yard?", "status": "rumored", "player_visible": false }
+    ],
+    "rules": {
+      "file": "Saltglass survey rules.json",
+      "records": [
+        {
+          "kind": "creature",
+          "name": "Silt Lamprey",
+          "level": 2,
+          "summary": "A pale eel as long as a chain that waits in the drowned cellars for anything warm.",
+          "body": "It lets go only when the tide turns."
+        },
+        {
+          "kind": "rule",
+          "name": "Tide tables",
+          "summary": "The drowned quarter can be walked for two hours either side of low water.",
+          "body": "A surveyor caught by the turn makes an Athletics check each quarter hour or loses a tool to the water."
+        }
+      ]
+    },
+    "plan": {
+      "strong_start": "The tide turns early, and the chain the surveyors left in the assay yard is pulled taut from somewhere under the water.",
+      "scenes": [
+        "Hauling the chain back through the flooded cellars",
+        "Marguerite's lamp count, done a third time at the sluice-house",
+        "A bargain with the lock-keeper for one more low water"
+      ],
+      "secrets_and_clues": [
+        "Tobiah Reck cut his own plumb line so he would have a reason to go back.",
+        "The assay yard was salted with glass from the Vey kilns, not with silver.",
+        "The lock-keeper opens the sluice a quarter hour early every night."
+      ],
+      "npcs": [
+        { "name": "Marguerite Oyelaran", "note": "the company's lamp-reader, who trusts nobody's count but her own" },
+        { "name": "Ebbe Marrow", "note": "the lock-keeper, owed a favour by half the quarter" }
+      ],
+      "loose_ends": [
+        "Nobody has asked who paid for the survey.",
+        "The second plumb line is still in the cellar."
+      ]
+    },
+    "read_aloud": {
+      "one_liner": "Brine-dark water laps at the sills of the assay yard.",
+      "paragraph": "Lamps hang from the old weighing beams, and every one of them sways though there is no wind. The chain the surveyors left runs out across the flagstones and down into the flooded cellar, and it is moving."
+    },
+    "names": {
+      "options": [
+        { "name": "Hesketh Vane", "description": "A tide-clerk who writes everything down twice." },
+        { "name": "Orla Pennick", "description": "A sluice-hand with a lantern that never goes out." },
+        { "name": "Dunmore Quaile", "description": "A glassblower from the Vey kilns, too pleased with himself." }
+      ]
+    }
   }
 }

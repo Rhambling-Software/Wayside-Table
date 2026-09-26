@@ -209,6 +209,69 @@ async def test_the_worker_writes_the_plan_into_the_sheet(
     assert sheet["version"] == 0
 
 
+async def test_the_run_is_never_ready_without_its_plan(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    llm,
+):
+    """The run turns ready in the commit that writes its plan (J3, #732).
+
+    The sheet polls while its plan run is pending and stops once the run
+    reads ready. When the worker committed the run's status first and the
+    plan a moment later, a poll landing between the two stopped asking and
+    showed "Nothing drafted yet" beside a plan that was already written — J3
+    met it on the desktop project. So every commit the worker makes is looked
+    at: none may leave the run ready and the sheet without its plan.
+    """
+    session = await _session(db, campaign, gm_user)
+    run_id = uuid.UUID((await _draft(gm_client, session))["plan_run"]["id"])
+
+    seen: list[tuple[str, bool]] = []
+    commit = db.commit
+
+    async def watched() -> None:
+        run = await db.get(GenerationResult, run_id)
+        sheet = await db.scalar(
+            select(PrepSheet).where(PrepSheet.session_id == session.id)
+        )
+        seen.append((run.status, sheet is not None and sheet.plan is not None))
+        await commit()
+
+    with patch.object(db, "commit", watched):
+        await _work(db, run_id)
+
+    assert seen, "the worker committed nothing"
+    assert ("ready", False) not in seen, seen
+    assert seen[-1] == ("ready", True)
+    sheet = await _sheet(gm_client, session)
+    assert sheet["plan_run"]["status"] == "ready"
+    assert sheet["plan"]["strong_start"] == _PLAN["strong_start"]
+
+
+async def test_a_replaced_run_is_marked_ready_and_does_not_land(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    llm,
+):
+    """A run the sheet no longer names finishes like any other run — History
+    lists it as ready ("Replaced") — and writes nothing into the sheet."""
+    session = await _session(db, campaign, gm_user)
+    first = (await _draft(gm_client, session))["plan_run"]["id"]
+    await _draft(gm_client, session)
+
+    await _work(db, first)
+
+    run = await db.get(GenerationResult, uuid.UUID(first))
+    await db.refresh(run)
+    assert run.status == "ready"
+    assert run.output["strong_start"] == _PLAN["strong_start"]
+    assert (await _sheet(gm_client, session))["plan"] is None
+
+
 async def test_a_replaced_run_never_lands(
     gm_client: AsyncClient,
     campaign: Campaign,

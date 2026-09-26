@@ -12,6 +12,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[repo] J3, a GM preps the next session** (lane 6, #732, #726): the sheet, the tools,
+  the shelf, Planning and History — on all three projects, WCAG 2.2 AA scans clean. Dana
+  finds her session under Planning's Sessions ahead and starts its sheet (IS-347); "Where
+  we left it" is the last recap's close. She writes what she wants and two beats (Enter
+  starts the next), and the sheet saves itself — "Saving…", then "Saved", and still there
+  after a reload (D40). She drafts the plan and waits for the worker to write it in (D38),
+  and puts a secret on the shelf (IS-330). From the margin — the Tools sheet on the phone
+  (D42) — an empty Read-aloud says what it needs and sends nothing to the model (PR-119);
+  a written one goes into the sheet, a creature from the campaign's rules pack goes under
+  Rules & bestiary, and a quest is added from the Quests drawer. She pins the read-aloud
+  ("Pinned · carries to Session n and on"), makes a scene for the evening and files the
+  creature in it (D43), and the next session's sheet carries the pin forward (IS-333).
+  Planning unpins it and Undo takes it back (P8); Generation history says which sheet
+  keeps the read-aloud, and deletes a run nothing keeps, with an Undo (IS-344). It runs
+  in a campaign of its own, **The Saltglass Survey**, with no players and no Discord, so
+  the sessions each project makes tell nobody; the e2e seed makes it with a recapped
+  session, two open quests and a rules pack. **The fake AI scripts the plan, the
+  read-aloud and names** from `identities.json`, recognised by each tool's output schema,
+  and a new **`aiRequests()`** fixture (with `aiNow()`) reads what it was asked. J3 found
+  one fault in lane 6, fixed: the worker marked the plan's run ready and wrote the plan in
+  two commits, so a poll landing between them stopped asking and the sheet said "Nothing
+  drafted yet" beside a plan that was already written. The run now turns ready in the
+  commit that lands its plan.
 - **[webapp] Generation history keeps what a sheet keeps; the tools answer to a schema; Suggest
   the next beat; the plan is editable** (lane 6 PR 2, #732, D38, D39, P4, P5).
   Server only; the pages follow.

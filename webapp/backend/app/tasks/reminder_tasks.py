@@ -6379,17 +6379,26 @@ async def run_workbench_generation_core(db, result_id) -> None:
         )
         return
 
-    await generation_result_service.mark_ready(
-        db, result_id, output=result.output, token_usage=result.token_usage
-    )
-
     # The plan lands in its prep sheet here, on the worker, not in the browser
     # (lane 6, D38): a GM who closed the tab finds it on the sheet. Only if the
-    # sheet still names this run, so a redraft replaces it cleanly.
+    # sheet still names this run, so a redraft replaces it cleanly — and in the
+    # same commit that marks the run ready, because the sheet stops polling
+    # once it reads the run as ready (#732).
     from app.services import prep_service
 
     if row.tool_id == prep_service.PLAN_TOOL_ID:
-        await prep_service.land_plan(db, row.id, drafted_at=started_at)
+        await prep_service.land_plan(
+            db,
+            row.id,
+            output=result.output,
+            token_usage=result.token_usage,
+            drafted_at=started_at,
+        )
+        return
+
+    await generation_result_service.mark_ready(
+        db, result_id, output=result.output, token_usage=result.token_usage
+    )
 
 
 @celery_app.task(

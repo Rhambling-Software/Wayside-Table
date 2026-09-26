@@ -838,27 +838,43 @@ async def plan_from_output(
 
 
 async def land_plan(
-    db: AsyncSession, result_id: uuid.UUID, *, drafted_at: datetime
+    db: AsyncSession,
+    result_id: uuid.UUID,
+    *,
+    output: dict,
+    token_usage: dict | None = None,
+    drafted_at: datetime,
 ) -> None:
-    """The worker's write (headline 6): put a finished ``session_prep`` run's
-    plan into the sheet that still names it.
+    """The worker's write (headline 6): a ``session_prep`` run finishes, and
+    its plan goes into the sheet that still names it — **in one commit**.
+
+    One commit, because the sheet's poll stops at the run's status: a reader
+    that saw the run ``ready`` a moment before the plan landed would stop
+    asking, and show "Nothing drafted yet" beside a plan that was already
+    written (J3 found it, #732). So the run turns ready in the same
+    transaction that writes its plan, and nobody can read one without the
+    other.
 
     *drafted_at* is when the worker began, so a change the GM made while it
     was drafting leaves the plan stale (IS-329). A run no sheet names (it was
-    redrafted, or run from the old Prep page) writes nothing. Called from
-    ``run_workbench_generation_core`` on the worker's ``task_session()``.
-    Commits.
+    redrafted, or run from the old Prep page) is only marked ready. Called
+    from ``run_workbench_generation_core`` on the worker's
+    ``task_session()``, in place of ``mark_ready``. Commits.
     """
     run = await db.get(GenerationResult, result_id)
-    if run is None or run.status != GENERATION_STATUS_READY:
+    if run is None:
         return
+    run.status = GENERATION_STATUS_READY
+    run.output = output
+    run.error = None
+    if token_usage is not None:
+        run.token_usage = token_usage
     sheet = await db.scalar(
         select(PrepSheet).where(PrepSheet.plan_result_id == run.id).with_for_update()
     )
-    if sheet is None:
-        return
-    sheet.plan = await plan_from_output(db, run.campaign_id, run.output)
-    sheet.plan_drafted_at = drafted_at
+    if sheet is not None:
+        sheet.plan = await plan_from_output(db, run.campaign_id, output)
+        sheet.plan_drafted_at = drafted_at
     await db.commit()
 
 
