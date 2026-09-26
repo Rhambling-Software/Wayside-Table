@@ -27,7 +27,7 @@ catalogue change shows at once whether a new row landed on the lane's surfaces u
 | [`lane2.py`](lane2.py) | CAMP-1, CAMP-2, CAMP-3, CAMP-8 | 118 placements: 99 drawn, 7 replaced, 11 elsewhere, 1 deferred |
 | [`lane2b.py`](lane2b.py) | CAMP-9 to CAMP-17 (Settings) | 149 placements: 126 drawn, 2 replaced, 18 elsewhere, 2 deferred, 1 behaviour |
 | [`lane3.py`](lane3.py) | SESS-1 to SESS-5, SESS-7 | 238 placements: 185 drawn, 29 replaced, 5 behaviour, 15 elsewhere, 4 deferred |
-| [`lane4.py`](lane4.py) | TABLE-1 to TABLE-5 | 206 placements: 144 drawn, 12 replaced, 15 behaviour, 26 elsewhere, 9 deferred |
+| [`lane4.py`](lane4.py) | TABLE-1 to TABLE-5 | 206 placements: 138 drawn, 12 replaced, 15 behaviour, 26 elsewhere, 15 deferred |
 | [`lane6.py`](lane6.py) | CAMP-18 to CAMP-20, WIKI-4, SESS-6 (lane 6a, talking) | 40 placements: 38 drawn, 2 replaced |
 | [`lane6b.py`](lane6b.py) | WIKI-1 to WIKI-3, WIKI-5, WIKI-6, WIKI-17, WIKI-18 (lane 6b, reading the wiki) | 187 placements: 138 drawn, 32 replaced, 15 elsewhere, 2 behaviour |
 | [`lane6c.py`](lane6c.py) | WIKI-7 to WIKI-10, WIKI-16 (lane 6c, writing the wiki) | 188 placements: 145 drawn, 18 replaced, 24 elsewhere, 1 behaviour |
