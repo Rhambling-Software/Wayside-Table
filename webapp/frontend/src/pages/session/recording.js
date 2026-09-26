@@ -155,6 +155,11 @@ export function describe(live, sessionId, at = null, lost = false) {
     speakers,
     waiting,
     lagging,
+    // D171: the bot records even when nobody could be told, and says so with
+    // `announced_in: null` — strictly, not merely absent, since a bot from
+    // before this only ever sent "channel" or "voice_chat" and an even older
+    // one sends neither key at all, and both of those mean "no news either way".
+    unannounced: isLive && live.announced_in === null,
   };
 }
 

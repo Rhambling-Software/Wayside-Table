@@ -101,6 +101,10 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
         "elapsed_seconds": elapsed,
         "speakers": speakers,
         "uncaptured_members": uncaptured_members,
+        # D171: where the start announcement landed, or None if nobody could
+        # be told — so a page opened after the fact still sees the warning,
+        # not just the GM whose Start click got it.
+        "announced_in": getattr(rec, "announced_in", None),
     }
 
 

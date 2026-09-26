@@ -523,9 +523,9 @@ describe("Admin", () => {
     expect(screen.getByLabelText("Months")).toHaveValue(3);
   });
 
-  it("hides the days/months inputs when modes don't need a count, and explains trash_after_processing", async () => {
+  it("hides the days/months inputs when modes don't need a count, and explains trash_after_approval", async () => {
     sessionsApi.fetchRetentionPolicy.mockResolvedValue({
-      audio_mode: "trash_after_processing",
+      audio_mode: "trash_after_approval",
       audio_days: 30,
       transcript_mode: "retain_indefinitely",
       transcript_months: 6,
@@ -539,13 +539,13 @@ describe("Admin", () => {
     expect(screen.queryByLabelText("Days")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Months")).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Raw audio moves to the trash once a transcript exists/)
+      screen.getByText(/Raw audio stays on disk, ready to re-process, until the GM approves/)
     ).toBeInTheDocument();
   });
 
   it("saves the retention policy via PUT with the right body", async () => {
     sessionsApi.fetchRetentionPolicy.mockResolvedValue({
-      audio_mode: "trash_after_processing",
+      audio_mode: "trash_after_approval",
       audio_days: 30,
       transcript_mode: "retain_indefinitely",
       transcript_months: 6,
@@ -581,7 +581,7 @@ describe("Admin", () => {
 
   it("shows a 422 error message inline when saving the retention policy fails", async () => {
     sessionsApi.fetchRetentionPolicy.mockResolvedValue({
-      audio_mode: "trash_after_processing",
+      audio_mode: "trash_after_approval",
       audio_days: 30,
       transcript_mode: "retain_indefinitely",
       transcript_months: 6,

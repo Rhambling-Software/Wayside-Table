@@ -1112,10 +1112,12 @@ The answer is the nightly `enforce_retention` sweep's **own selection**, run
 with that pair (resolved and clamped to the cap exactly as the sweep resolves
 a stored one): the sessions whose audio would go to the bin, and those whose
 transcript would be cleared, the next time it runs. Audio already in the bin
-and transcripts already gone are not in it. Under `trash_after_processing` the
-audio side is every already-transcribed recording regardless of age (#778),
-plus any failed run older than `audio_days`. Newest first; `date` is when the
-session was played, or when it was made if it never had a time.
+and transcripts already gone are not in it. Under `trash_after_approval` the
+audio side is every already-approved recording regardless of age (#834); a
+recording nobody has approved yet is never in it, however old, and neither is
+a failed run inside its usual `audio_days` debug grace — only one older than
+that is. Newest first; `date` is when the session was played, or when it was
+made if it never had a time.
 
 ```json
 { "audio": [ { "id": "…", "title": "Kettlebridge", "date": "2019-05-04T19:00:00Z" } ],

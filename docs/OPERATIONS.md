@@ -991,10 +991,19 @@ land before the tag**, or the release body comes out empty.
    CI runs the same check as the "Bot/backend version sync" job, so a missed
    bump fails the release PR rather than reaching a deploy.
 
-2. **Write the changelog entry** — add a `## [X.Y.Z] — YYYY-MM-DD` section at the
-   top of `CHANGELOG.md`, under `[Unreleased]`. Note in the preamble whether
-   there are migrations and whether `BOT_CONTRACT_VERSION` changed; self-hosters
-   read that to decide whether they can upgrade one image at a time.
+2. **Gather the changelog fragments, then write the version header.**
+
+   ```bash
+   make changelog
+   ```
+
+   This assembles every file in `changelog.d/` into `CHANGELOG.md`'s
+   `[Unreleased]` section and deletes the fragments — the release publishing
+   step (below) reads `CHANGELOG.md` itself, not the fragments, so this must
+   run first. Commit the result, then add a `## [X.Y.Z] — YYYY-MM-DD` section
+   at the top of `[Unreleased]`. Note in the preamble whether there are
+   migrations and whether `BOT_CONTRACT_VERSION` changed; self-hosters read
+   that to decide whether they can upgrade one image at a time.
 
 3. **Open a `chore(release): vX.Y.Z` PR** and merge it once CI is green.
 

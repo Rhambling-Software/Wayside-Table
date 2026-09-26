@@ -139,6 +139,19 @@ def _join(*parts: str | None) -> str:
     return " · ".join(part for part in parts if part)
 
 
+def _rule_kind_text(kind: str | None, level: float | None) -> str | None:
+    """A rule's kind, with its level when it has one — "creature 2", not
+    "creature" (the owner's "add the level everywhere", lane 5, #731).
+
+    Matches what the shelf card itself says (``cardKinds.js``'s ``kindOf``),
+    so a Find hit reads the same word as the card it opens into. 0 and −1 are
+    real levels, so only a missing one is left off.
+    """
+    if not kind or level is None:
+        return kind
+    return f"{kind} {level:g}"
+
+
 # ── The sources ───────────────────────────────────────────────────────────────
 
 
@@ -335,7 +348,10 @@ async def _rules(
             id=row["id"],
             kind="rule",
             title=row["name"],
-            line=_join(row.get("kind"), _excerpt(row.get("summary"), q)),
+            line=_join(
+                _rule_kind_text(row.get("kind"), row.get("level")),
+                _excerpt(row.get("summary"), q),
+            ),
             href=None,
             gm=row.get("visibility") == "gm",
         )

@@ -61,7 +61,7 @@ EVERY_POLICY = [
         "transcript_months": 1,
     },
     {
-        "audio_mode": "trash_after_processing",
+        "audio_mode": "trash_after_approval",
         "audio_days": 1,
         "transcript_mode": "retain_months",
         "transcript_months": 1,
@@ -104,7 +104,13 @@ def test_a_session_mid_processing_is_never_caught_whatever_its_dates(policy):
 
 @pytest.mark.parametrize("policy", EVERY_POLICY)
 def test_the_same_session_is_caught_once_the_run_lands(policy):
-    """The control for the test above: only the status was holding it."""
+    """The control for the test above: only the status was holding it.
+
+    Approved (#834): trash_after_approval only catches an already-approved
+    recording, so this session is marked approved — harmless under
+    retain_days, which never reads the field — to keep the parametrize
+    covering both modes with one session.
+    """
     long_ago = REF - timedelta(days=4000)
     session = _session(
         audio_file_path="/audio/reprocessed",
@@ -112,6 +118,7 @@ def test_the_same_session_is_caught_once_the_run_lands(policy):
         transcript="[00:00:01] Dana Whitlock: Read again.",
         audio_processed_at=long_ago,
         transcript_updated_at=REF - timedelta(minutes=5),
+        content_approved_at=REF - timedelta(minutes=1),
     )
 
     assert retention.audio_window_catches(session, policy, REF)

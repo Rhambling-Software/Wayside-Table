@@ -149,6 +149,19 @@ describe("while it records", () => {
     expect(screen.getByText("Recording")).toBeInTheDocument();
   });
 
+  it("warns when nobody could be told the recording had started (D171)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ ...LIVE, announced_in: null });
+    renderPanel();
+    expect(await screen.findByText("Recording — but I couldn’t post the announcement.")).toBeInTheDocument();
+    expect(screen.getByText("Tell the table it’s being recorded.")).toBeInTheDocument();
+  });
+
+  it("says nothing about the announcement when an older bot never mentioned it (D171)", async () => {
+    renderPanel();
+    await screen.findByText("Recording");
+    expect(screen.queryByText(/couldn’t post the announcement/)).not.toBeInTheDocument();
+  });
+
   it("asks the page to re-read the session when the recording stops under it", async () => {
     const { onChanged } = renderPanel();
     await screen.findByText("Recording");
@@ -275,6 +288,13 @@ describe("the words (recording.js)", () => {
     expect(r.since).toBe(1_000_000 - 42 * 60 * 1000);
     expect(describeLive(null, "s-14").known).toBe(false);
     expect(describeLive({ active: true, session_id: "x" }, "s-14").other).toEqual({ title: null });
+  });
+
+  it("knows the announcement failed only when the bot says so plainly (D171)", () => {
+    expect(describeLive({ ...LIVE, announced_in: null }, "s-14").unannounced).toBe(true);
+    expect(describeLive({ ...LIVE, announced_in: "voice_chat" }, "s-14").unannounced).toBe(false);
+    // No key at all — an older bot, which said nothing about this either way.
+    expect(describeLive(LIVE, "s-14").unannounced).toBe(false);
   });
 
   it("says amounts in words", () => {

@@ -40,7 +40,7 @@ from app.services import settings_service
 from app.services.settings_service import (
     AUDIO_RETENTION_RETAIN_DAYS,
     AUDIO_RETENTION_RETAIN_INDEFINITELY,
-    AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+    AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
     KEY_AUDIO_RETENTION_POLICY,
     KEY_TRANSCRIPT_RETENTION_POLICY,
     TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY,
@@ -54,7 +54,7 @@ from app.services.settings_service import (
 )
 from app.tasks.reminder_tasks import _enforce_retention_async
 
-TRASH = AUDIO_RETENTION_TRASH_AFTER_PROCESSING
+TRASH = AUDIO_RETENTION_TRASH_AFTER_APPROVAL
 DAYS = AUDIO_RETENTION_RETAIN_DAYS
 FOREVER = AUDIO_RETENTION_RETAIN_INDEFINITELY
 MONTHS = TRANSCRIPT_RETENTION_RETAIN_MONTHS
@@ -91,7 +91,7 @@ def test_audio_ordering_is_total_and_symmetric(lower_index, higher_index):
 def test_audio_ordering_ignores_the_day_count_off_a_day_window():
     """A mode that is not ``retain_days`` sorts on the mode alone.
 
-    ``trash_after_processing`` with a 900-day debug grace is still shorter than
+    ``trash_after_approval`` with a 900-day debug grace is still shorter than
     any window, and ``retain_indefinitely`` with a 1-day number is still
     longer: the number means nothing in either mode. (What that debug grace
     *does* still do is the second branch of ``clamp_audio_retention``, below.)
@@ -173,14 +173,14 @@ def test_clamp_audio(value, cap, expected):
 
 
 def test_clamp_audio_narrows_a_debug_grace_that_outlives_the_cap():
-    """``trash_after_processing`` still carries a day count, and it is live.
+    """``trash_after_approval`` still carries a day count, and it is live.
 
     The sweep uses ``audio_days`` as the window for a run whose *processing
-    failed*, in every mode but ``retain_indefinitely`` — that audio never
-    reaches the trash on the success path, so pass 2 is what eventually bins
-    it. A campaign binning on success with a 90-day grace would otherwise
-    outlive a 30-day cap in exactly the case where the audio is the only record
-    of the session.
+    failed*, in every mode but ``retain_indefinitely`` — a failed run is never
+    approved, so it never reaches the trash any other way, and pass 2 is what
+    eventually bins it. A campaign binning on approval with a 90-day grace
+    would otherwise outlive a 30-day cap in exactly the case where the audio is
+    the only record of the session.
     """
     assert clamp_audio_retention(TRASH, 90, DAYS, 30) == (TRASH, 30)
     # …and it only narrows. A grace already inside the cap is left alone.
@@ -861,6 +861,11 @@ async def test_the_nightly_sweep_obeys_the_cap_not_the_stored_override(engine):
                 audio_processing_status=AudioProcessingStatus.ready,
                 transcript="Said aloud.",
                 transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=10),
+                audio_processed_at=datetime.now(timezone.utc) - timedelta(days=10),
+                # Approved (#834): trash_after_approval only catches an
+                # already-approved recording. Unapproved, the cap would have
+                # nothing to reach regardless of how tight it is.
+                content_approved_at=datetime.now(timezone.utc) - timedelta(days=5),
             )
             db.add(session)
             await db.commit()
@@ -956,11 +961,15 @@ async def test_the_nightly_sweep_clears_a_transcript_the_cap_reaches(engine):
             await _cleanup(campaign.id, user.id)
 
 
-async def test_the_post_processing_step_obeys_the_cap(engine):
-    """A cap of "bin it once transcribed" reaches the success path too.
+async def test_the_post_processing_step_never_obeys_any_cap_any_more(engine):
+    """The success path binning nothing is now unconditional (#834).
 
-    ``apply_post_processing_audio_retention`` reads ``audio_mode`` only, and a
-    campaign set to keep audio for good would otherwise never trash it.
+    A tight cap of "bin it once approved" used to reach the success path too,
+    through ``apply_post_processing_audio_retention``. That function is a
+    documented no-op now — binning moved to the GM's approval and the nightly
+    sweep, both of which already read the cap through
+    ``get_effective_retention`` — so a fresh, unapproved recording stays
+    ``ready`` here regardless of how tight the cap is.
     """
     from app.tasks.reminder_tasks import apply_post_processing_audio_retention
 
@@ -990,9 +999,9 @@ async def test_the_post_processing_step_obeys_the_cap(engine):
                 db, session, campaign, str(session_dir)
             )
 
-            assert trashed is True
-            assert session.audio_processing_status == AudioProcessingStatus.trashed
-        assert session_dir.exists(), "nothing is ever deleted inline (#427)"
+            assert trashed is False
+            assert session.audio_processing_status == AudioProcessingStatus.ready
+        assert session_dir.exists()
     finally:
         import shutil
 

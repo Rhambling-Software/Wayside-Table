@@ -244,7 +244,7 @@ async def test_saying_what_is_kept_in_admin_takes_it_off_the_list(
     resp = await admin_client.put(
         "/api/admin/settings/retention",
         json={
-            "audio_mode": "trash_after_processing",
+            "audio_mode": "trash_after_approval",
             "audio_days": 7,
             "transcript_mode": "retain_indefinitely",
             "transcript_months": 12,

@@ -344,6 +344,7 @@
 - **Watch for:** this tab's audio-retention mode is a separate setting from the similarly-named "Audio Trash Retention (days)" field on the Recordings tab (ADMIN-6), which controls something different (how long already-trashed audio survives) — the two are easy to conflate and flagged as worth consolidating (see ledger-AD notes).
 - **Decided (D8, 2026-09-15):** one "Recording & retention" admin section replaces the two retention settings.
 - **Decided (owner's review, 2026-09-21; proposed 2026-09-19):** the default audio mode is **bin it once the summary is approved**, which is when audio stops being needed today, not once transcribed.
+- **Decided (D179, 2026-09-26):** the server didn't match that promise — it bins on transcription, before any GM has approved, and every mode bins early once a summary is approved. **Each choice now means what it says:** the default bins only at approval; "Keep for N days" keeps it N days after transcription regardless of approval; "Keep it" keeps it until removed; a failed run keeps its audio for the usual number of days so it can be retried.
 
 ### ADMIN-6
 - **Who:** instance admins.
@@ -1043,6 +1044,7 @@
 - **Watch for:** article-delete failure is the one remaining `alert()` left in the product — every other error here surfaces inline; the planned "Send to Foundry"/"Push update" actions (IS-279–288) still need their own stale-push and confirm-before-overwrite states designed.
 - **Decided (D5, 2026-09-15):** link the game system in Settings → General; convert stats from an article's More menu, or in bulk from a Prep tool; approve in draft review.
 - **Also settled (lane 6b, 2026-09-19):** a player's article has no More menu. Deleting a page is undone rather than confirmed (D12), since it waits in Deleted articles; what Foundry did with a page is said beside it, not in a toast (`IS-369`).
+- **Decided (D192, 2026-09-26):** the "Send to Foundry"/"Push update" actions stay **undrawn** rather than getting their stale-push and confirm states — the same ruling as Table mode (D113) and Prep (D178): nothing is drawn until the connection exists (`IS-279`–`IS-288`).
 
 ### WIKI-7
 - **Who:** GM for most entries; the article's char-owner can also edit their own PC article; anyone else visiting `/edit` sees a read-only denial notice with the read view still rendered underneath.
@@ -1098,6 +1100,7 @@
 - **Opens:** a marker's article, or a deeper zoomed-in map (an atlas is a chain of zoom-linked maps with a trail back up); a filter control (e.g. "show quest markers").
 - **Watch for:** there is no drawing tool — maps are uploaded images only; underground areas are a separate atlas reached through entrance markers, not a layer toggle; whether map images are included in backups is still an open, unverified item (IS-081), not something to assume covered.
 - **Also settled (lane 6d, 2026-09-19):** a player's marker uses lane 6a's picker, cut to #593's three choices; the GM reveals a GM-only marker with the same picker, to everyone or to some, and a reveal is undone rather than confirmed (D12). Where the party ended a session is recorded from the map with the days the road took, which is what a trail stop's "12 days on the road" comes from (`IS-093`).
+- **Decided (D195, 2026-09-26):** map images **are** covered — D143 (A6) brought every uploaded image, maps included, into the nightly backup, on by default — so `IS-081`'s "still an open, unverified item" no longer applies. Maps also gain their own upload cap, **75 MB**, cut into tiles on the server.
 
 ### WIKI-12
 - **Who:** every member reads loot/XP/gold; adding an entry is GM or player if the campaign allows it (`players_can_add_loot`); editing/transferring/deleting an entry is GM or the entry's own owner, enforced server-side.

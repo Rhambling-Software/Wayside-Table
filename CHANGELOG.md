@@ -353,6 +353,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     60 seconds behind a 2-second timeout so the index never waits on a dead
     bot.
 - **[docs] Owner decisions D131–D178 recorded.**
+- **[docs] Owner decisions D218–D220 recorded**: lane 5 PR 4b's departures accepted, private canon (W13), and the built-in sheets a pack may update (S4 (c)).
+- **[docs] Owner decisions D179–D217 recorded**, plus catalogue reclassifications from lanes 6, 8
+  and 9/11's own PR 0 scoping (Foundry rows deferred to v5.x or phase 2, IS-090/091/228 and
+  WK-149's world column deferred to #126, two new IS rows for "Suggest the next beat" and "Make
+  this a wiki page").
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
@@ -1913,8 +1918,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   test email were previously silent — the audit log's own description promises
   every change to the server "is recorded here and nowhere else", which these
   were the exceptions to.
+- **[bot][webapp] A recording starts even when its announcement can't be
+  posted (D171); the GM is told to announce it at the table.** #839 made a
+  start refuse outright when neither the campaign's channel nor the voice
+  channel's own chat would take the post; the owner has since decided
+  otherwise (D171, option (c)) — the group's standing consent does not depend
+  on the post landing, only on the table being told, and a GM standing right
+  there can do that themselves. The announcement is still tried in the same
+  order first. `/record/start`'s `announced_in` gains a third value, `None`,
+  for "recorded, but nobody could be told"; the recording panel on the
+  session and table pages shows a warning line while it records, and
+  `/record start` gets the same warning as a private follow-up. Additive, so
+  no contract bump.
 
 **Fixed**
+- **[webapp] A rule's Find result says its level too** (lane 5, #731). `kindOf()` already
+  put a creature's or spell's level on the shelf card's own badge ("Creature 2",
+  a567348a), but Find and the app-bar search read a rules hit's line from a
+  separate, server-composed field that carried the kind alone. `search.py`'s
+  rules line now shows "creature 2 · …", the same shape, so a hit reads the same
+  word as the card it opens into.
 - **[webapp] A route's write is committed before it answers** (#851). The request's
   database session committed when FastAPI closed its dependencies, and FastAPI closes a
   yield-dependency at its default scope *after* the response has been sent. So a route
@@ -2415,6 +2438,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writes, so they cannot drift apart again — and the warning is once more
   worth reading, because it now only fires when a track really has fallen
   behind the session clock.
+
+- **[webapp] Each audio retention choice now means what it says** (#834). The
+  default mode bins a recording once the GM approves the session's summary —
+  the setup wizard's "Bin it once approved" and the public Privacy page have
+  always said so — not the instant transcription finishes, before anyone has
+  read it: a recording is now `ready` and reprocessable for as long as it
+  takes a GM to get to it, whatever the default is. "Keep for N days" and
+  "Keep it" no longer get overridden by approval either — approving used to
+  bin the audio under every mode, so "Keep it" meant "until approved" and
+  "Keep for 30 days" meant "30 days or approval, whichever came first". A
+  failed run is unaffected either way: it keeps its usual debug window so it
+  can still be reprocessed. **Self-hosters:** audio is now kept longer by
+  default than before this fix, not less — a recording that used to be binned
+  the moment it was transcribed now waits for the GM. The stored setting is
+  renamed `trash_after_processing` → `trash_after_approval`; both the new and
+  the old spelling (and the pre-#427 `delete_after_processing`) are read, so
+  nothing needs to be re-saved.
 
 ## [4.4.1] — 2026-09-12
 

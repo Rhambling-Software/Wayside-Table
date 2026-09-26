@@ -325,28 +325,35 @@ async def test_keeping_it_for_good_takes_nothing(
     assert body == {"audio": [], "transcripts": []}
 
 
-async def test_binning_on_success_takes_every_transcribed_recording_at_once(
+async def test_binning_on_approval_takes_every_approved_recording_at_once(
     db, gm_client: AsyncClient, campaign: Campaign, gm_user: User, pinned
 ):
-    """``trash_after_processing`` bins all already-transcribed audio (#778).
+    """``trash_after_approval`` bins every already-approved recording (#834).
 
-    The owner's decision, 2026-09-23: the ten-day-old session goes too, well
-    inside the instance's 30-day default. A failed run is a different thing —
-    it is kept so it can be reprocessed — and keeps its window: the 50-day-old
-    one is past it, the 2-day-old one is not. Nor is a restored failed run,
-    which is ``ready`` but was never transcribed.
+    Not "every transcribed recording" any more (#778's original wording) — the
+    owner's later decision, 2026-09-26, moved the trigger from transcription to
+    the GM's approval. So the ten-day-old ``recent`` session, marked approved
+    here, goes at once; the hundred-day-old ``old`` session, transcribed just
+    as long ago but never approved, does **not** — "until then the audio
+    stays" is the point of the mode. A failed run is a different thing again —
+    it is kept so it can be reprocessed, approved or not — and keeps its usual
+    debug window: the 50-day-old one and the reprocess of a session first
+    processed 100 days ago are past it; the 2-day-old one is not. Nor is a
+    restored failed run, which is ``ready`` but was never transcribed.
     """
-    await settings_service.set_audio_retention_policy(db, "trash_after_processing", 30)
+    await settings_service.set_audio_retention_policy(db, "trash_after_approval", 30)
     rows = await _seed_sessions(db, campaign, gm_user)
+    rows["recent"].content_approved_at = REF - timedelta(days=1)
+    await db.flush()
 
     body = (
         await gm_client.get(
             f"/api/campaigns/{campaign.id}/retention-preview",
-            params=_params("trash_after_processing", None, None, None),
+            params=_params("trash_after_approval", None, None, None),
         )
     ).json()
 
-    assert _ids(body["audio"], rows) == {"old", "recent", "failed"} | OLD_CLOCK
+    assert _ids(body["audio"], rows) == {"recent", "failed", "failed_reprocess"}
 
 
 async def test_left_out_is_the_instances(
@@ -414,7 +421,7 @@ async def test_an_over_cap_pair_gets_the_patchs_own_refusal(
     db, gm_client: AsyncClient, campaign: Campaign
 ):
     await settings_service.set_audio_retention_policy(
-        db, "trash_after_processing", 7, "retain_days", 30
+        db, "trash_after_approval", 7, "retain_days", 30
     )
     over = {"audio_retention_mode": "retain_days", "audio_retention_days": 90}
 
@@ -449,7 +456,7 @@ async def test_a_stored_over_cap_pair_left_as_it_is_is_refused_by_neither(
     campaign.audio_retention_mode = "retain_indefinitely"
     await db.flush()
     await settings_service.set_audio_retention_policy(
-        db, "trash_after_processing", 7, "retain_days", 30
+        db, "trash_after_approval", 7, "retain_days", 30
     )
 
     preview = await gm_client.get(
@@ -490,34 +497,34 @@ async def test_an_over_cap_transcript_pair_is_refused_the_same_way(
 async def test_the_cap_narrows_a_pair_it_allows_exactly_as_the_sweep_does(
     db, gm_client: AsyncClient, campaign: Campaign, gm_user: User, pinned
 ):
-    """Binning on success with a 90-day debug grace, under a 30-day cap.
+    """Binning on approval with a 90-day debug grace, under a 30-day cap.
 
     Allowed — the mode is shorter than any window — but the sweep reads the
     grace as 30 days (``clamp_audio_retention``'s second branch). So does the
-    preview. Since #778 the number only governs a failed run — transcribed
-    audio goes at once whatever it says — so the 50-day-old failed run is the
-    one the clamp decides.
+    preview. Since #834 the number only governs a failed run — an approved
+    recording goes at once whatever it says, and an unapproved one never goes
+    on a day count at all — so the 50-day-old failed run is the one the clamp
+    decides: 50 is past the narrowed 30-day grace but not the un-narrowed
+    90-day one, so the clamp is the only reason it is caught here.
     """
     await settings_service.set_audio_retention_policy(
-        db, "trash_after_processing", 7, "retain_days", 30
+        db, "trash_after_approval", 7, "retain_days", 30
     )
     rows = await _seed_sessions(db, campaign, gm_user)
+    rows["recent"].content_approved_at = REF - timedelta(days=1)
+    await db.flush()
 
     resp = await gm_client.get(
         f"/api/campaigns/{campaign.id}/retention-preview",
-        params=_params("trash_after_processing", 90, None, None),
+        params=_params("trash_after_approval", 90, None, None),
     )
 
     assert resp.status_code == 200
-    assert (
-        _ids(resp.json()["audio"], rows)
-        == {
-            "old",
-            "recent",
-            "failed",
-        }
-        | OLD_CLOCK
-    )
+    assert _ids(resp.json()["audio"], rows) == {
+        "recent",
+        "failed",
+        "failed_reprocess",
+    }
 
 
 async def test_with_no_cap_nothing_is_refused(
@@ -570,10 +577,10 @@ async def test_a_mode_it_does_not_know_is_refused(
 _PAIRS = [
     ("retain_days", 30, "retain_months", 3),
     ("retain_days", 7, "retain_months", 12),
-    ("trash_after_processing", None, "retain_indefinitely", None),
+    ("trash_after_approval", None, "retain_indefinitely", None),
     # Under the cap this reads as 45 days, not 90 — the clamp has to reach
     # the preview as well as the sweep for the two to agree.
-    ("trash_after_processing", 90, None, None),
+    ("trash_after_approval", 90, None, None),
     ("retain_indefinitely", None, "retain_months", 1),
     (None, None, None, None),
 ]
@@ -593,7 +600,7 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
 ):
     await settings_service.set_audio_retention_policy(
         db,
-        "trash_after_processing",
+        "trash_after_approval",
         20,
         *(("retain_days", 45) if capped else ()),
     )
@@ -604,6 +611,15 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
         *(("retain_months", 6) if capped else ()),
     )
     rows = await _seed_sessions(db, campaign, gm_user)
+    # Approved (#834): trash_after_approval only catches an already-approved
+    # recording, and this test's real subject is the retention *clock*
+    # (#791) — whether an erase or a reprocess moves it — not the approval
+    # gate, which two dedicated tests above cover on their own. Approving
+    # every session on "old"'s clock keeps them moving together here, exactly
+    # as they did before #834.
+    for key in ("old", "recent", "erased", "reprocessed"):
+        rows[key].content_approved_at = REF - timedelta(days=1)
+    await db.flush()
     audio_mode, audio_days, transcript_mode, transcript_months = pair
 
     preview = await gm_client.get(
@@ -660,10 +676,10 @@ async def test_the_preview_and_the_sweep_take_the_same_sessions(
     # every one of its dates is past every window here.
     assert "reprocessing" not in binned
     assert "reprocessing" not in cleared
-    if audio_mode == "trash_after_processing" or audio_mode is None:
-        # Binning on success, chosen here or inherited from the instance's
-        # default (#778): the ten-day-old transcribed session goes at once,
-        # well inside the 20-day default; a two-day-old failed run, a
+    if audio_mode == "trash_after_approval" or audio_mode is None:
+        # Binning on approval, chosen here or inherited from the instance's
+        # default (#834): the ten-day-old, now-approved "recent" session goes
+        # at once, well inside the 20-day default; a two-day-old failed run, a
         # restored-but-never-transcribed one and audio already in the bin do
         # not — on the preview and in the sweep alike.
         assert "recent" in binned

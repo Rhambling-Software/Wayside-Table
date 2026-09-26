@@ -680,7 +680,7 @@ async def test_from_one_of_yours_clamps_retention_to_the_cap(
     await db.flush()
 
     await settings_service.set_audio_retention_policy(
-        db, "trash_after_processing", 7, max_mode="retain_days", max_days=30
+        db, "trash_after_approval", 7, max_mode="retain_days", max_days=30
     )
 
     resp = await gm_client.post(

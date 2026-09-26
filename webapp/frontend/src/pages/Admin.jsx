@@ -1041,7 +1041,7 @@ export function BotSettings() {
 // ── Data retention section (#119) ──────────────────────────────────────────────
 
 const AUDIO_RETENTION_MODES = [
-  { value: "trash_after_processing", label: "Move to trash after processing (recommended)" },
+  { value: "trash_after_approval", label: "Move to trash once approved (recommended)" },
   { value: "retain_days", label: "Keep for N days" },
   { value: "retain_indefinitely", label: "Keep indefinitely" },
 ];
@@ -1057,7 +1057,7 @@ export function RetentionSection() {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [form, setForm] = useState({
-    audio_mode: "trash_after_processing",
+    audio_mode: "trash_after_approval",
     audio_days: 30,
     transcript_mode: "retain_indefinitely",
     transcript_months: 6,
@@ -1126,7 +1126,7 @@ export function RetentionSection() {
           Audio Retention
         </p>
         <p className="text-xs text-gray-500 dark:text-gray-500">
-          Controls what happens to a session's raw recording after transcription completes.
+          Controls what happens to a session's raw recording once it has been transcribed.
         </p>
         <div>
           <label htmlFor="audio_mode" className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Mode</label>
@@ -1154,11 +1154,11 @@ export function RetentionSection() {
             />
           </div>
         )}
-        {form.audio_mode === "trash_after_processing" && (
+        {form.audio_mode === "trash_after_approval" && (
           <p className="rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 px-3 py-2 text-xs text-gray-600 dark:text-gray-400">
-            Raw audio moves to the trash once a transcript exists, and stays recoverable there for at least
-            7 days before it's deleted. You can restore a recording from Admin during that window if you need
-            to re-process it.
+            Raw audio stays on disk, ready to re-process, until the GM approves the session's summary. It then
+            moves to the trash and stays recoverable there for at least 7 days before it's deleted. You can
+            restore a recording from Admin during that window if you need to re-process it.
           </p>
         )}
       </div>
