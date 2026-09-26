@@ -1618,6 +1618,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A vote is saved even when its Discord tally can't be queued** (#732). The
+  web and bot vote endpoints queued the "Vote Update" notification without catching a
+  failure, though the broker is set to fail fast on the promise that every request-path
+  enqueue is non-fatal: a broker slow for three seconds turned a player's vote into a 500,
+  rolled it back, and put their earlier answer back on the grid. The notification is now
+  best-effort and logged; the vote stands. J2 met it while lane 6's journeys ran on a
+  loaded host.
 - **[webapp] The last administrator can no longer be demoted or deleted** (#835).
   `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
   (self-service and admin-initiated) refused a delete, if it would leave the site

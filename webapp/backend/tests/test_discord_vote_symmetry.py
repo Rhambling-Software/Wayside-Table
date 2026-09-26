@@ -93,6 +93,39 @@ async def test_a_web_vote_still_fires_the_same_one(
 
 
 @patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_notification_that_cannot_be_queued_does_not_cost_the_vote(
+    mock_task,
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    """The notification is best-effort; the vote is not (J2 met it, #732).
+
+    The broker fails fast by design (a two-second socket timeout), on the
+    promise that a request-path enqueue is non-fatal. This one raised, so a
+    broker slow for three seconds made a player's vote a 500 and rolled it
+    back — and the vote grid put their earlier answer back.
+    """
+    from app.models.vote import Vote
+
+    mock_task.delay.side_effect = TimeoutError("Timeout reading from socket")
+    slot = await _first_slot(db, vote_session.id)
+
+    resp = await gm_client.put(
+        f"/api/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"availability": "maybe"},
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["availability"] == "maybe"
+    mock_task.delay.assert_called_once()
+    saved = await db.scalar(select(Vote).where(Vote.time_slot_id == slot.id))
+    assert saved is not None
+    assert getattr(saved.availability, "value", saved.availability) == "maybe"
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
 async def test_a_campaign_with_notifications_off_stays_quiet_either_way(
     mock_task,
     bot_client: AsyncClient,

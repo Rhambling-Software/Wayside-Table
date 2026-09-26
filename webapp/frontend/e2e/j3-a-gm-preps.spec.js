@@ -124,9 +124,14 @@ test.describe("J3 a GM preps", () => {
     const project = test.info().project.name;
     const page = dana.page;
 
+    // The Contents is drawn before it knows whose campaign this is: its
+    // "Running it" group, where Planning is, waits for the campaign list to
+    // say Dana is a GM here. So that read is waited for, not the rail.
+    const listed = page.waitForResponse(
+      (r) => r.url().endsWith("/api/campaigns") && r.request().method() === "GET",
+    );
     await page.goto(`/campaigns/${campaignId}`);
-    // The frame is drawn — the rail on a wide screen, its button on a phone —
-    // before the Contents is asked for.
+    await listed;
     await expect(
       page.getByRole("navigation", { name: "Contents" }).or(page.getByRole("button", { name: "Contents" })).first(),
     ).toBeVisible();

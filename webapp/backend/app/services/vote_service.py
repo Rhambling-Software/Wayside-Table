@@ -1,5 +1,6 @@
 """Vote submission, update, and retrieval."""
 
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -8,6 +9,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.timeslot import TimeSlot
 from app.models.vote import Availability, Vote
+
+logger = logging.getLogger(__name__)
+
+
+def _enqueue_vote_notification(**kwargs) -> None:
+    """Queue the vote-update notification, and never fail the vote over it.
+
+    The broker is set to fail fast (``celery_app``: a two-second socket
+    timeout, two quick retries) on the promise that every enqueue on a request
+    path is non-fatal. This one was not: a broker slow to answer for three
+    seconds turned a player's vote into a 500 and rolled it back, and the grid
+    showed their earlier answer (the J2 journey met it on a loaded host, #732).
+    The vote is the thing asked for; the Discord tally is a courtesy.
+    """
+    from app.tasks.reminder_tasks import send_vote_notification
+
+    try:
+        send_vote_notification.delay(**kwargs)
+    except Exception as exc:
+        logger.warning(
+            "Vote notification not queued for session %s (%s); the vote stands",
+            kwargs.get("session_id"),
+            type(exc).__name__,
+        )
 
 
 async def get_session_votes(
@@ -125,8 +150,6 @@ async def notify_vote_cast(
     if not webhook_url and not campaign.guild_id:
         return
 
-    from app.tasks.reminder_tasks import send_vote_notification
-
     mode = campaign.vote_notification_mode
     bot_kwargs = dict(
         session_id=str(session.id),
@@ -138,7 +161,7 @@ async def notify_vote_cast(
     )
 
     if mode == "each_vote":
-        send_vote_notification.delay(
+        _enqueue_vote_notification(
             campaign_name=campaign.name,
             session_title=session.title or "Untitled Session",
             webhook_url=webhook_url,
@@ -160,7 +183,7 @@ async def notify_vote_cast(
             )
         )
         if voter_count and member_count and voter_count >= member_count:
-            send_vote_notification.delay(
+            _enqueue_vote_notification(
                 campaign_name=campaign.name,
                 session_title=session.title or "Untitled Session",
                 webhook_url=webhook_url,
