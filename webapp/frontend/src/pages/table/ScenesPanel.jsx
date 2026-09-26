@@ -336,8 +336,7 @@ export function ScenesPanel({
         </Button>
       )}
       <p className="form__hint">
-        <Icon name="good" /> Deleting a scene keeps its cards. They go back to “Everything”, where they were before
-        you filed them.
+        <Icon name="good" /> Deleting a scene keeps its cards. They go to “Unfiled”, and Undo files them back.
       </p>
     </Modal>
   );
