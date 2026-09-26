@@ -28,6 +28,7 @@ planning = (E, 'PREP-4, this lane')
 quests = (E, 'WIKI-13, lane 6d: “They are placed on WIKI-13 now, for lane 6.”')
 A = {
   'PREP-1': {
+    'IS-442': (D, 'Beats: Suggest the next beat — one beat, Add / Another (D186)'),
     'PR-003': (D, 'Names being warmed'), 'PR-042': (D, 'Titled: Titled this session; It did not save'), 'PR-067': (D, 'Leaving with text unsaved'), 'IS-331': (D, 'A sheet before it is written: What I want, empty'), 'IS-334': (D, 'A sheet before it is written: nothing carried forward'), 'IS-339': (D, 'Renaming a scene, and a card with no scene yet'), 'IS-342': (D, 'A one-off session, no Suggest a title; Titled'),
     'CA-183': (D, 'the Contents, under Running it: “Prep · Session 14”, current on every sheet still'),
     'PR-001': (D, 'the app bar: The Amberwake Accord › Session 14 › Prep'),
@@ -96,6 +97,7 @@ A = {
     'IS-352': planning,
   },
   'PREP-2': {
+    'IS-442': (D, 'the Story arcs drawer: Suggest the next beat (D186)'),
     'PR-119': (D, 'Nothing to describe'), 'PR-124': (D, 'No subject for the table'), 'PR-131': (D, 'No source for the loot'), 'PR-138': (D, 'Picking an article: Results, by kind; Searching; Nothing matches'), 'IS-278': (D, 'No Foundry that can take an actor'),
     'PR-010': (D, 'the margin: seven drawers, the open one expanded'),
     'PR-011': (C, 'D42: a Tools button opens them as a sheet — “Tools, open on Names”'),
