@@ -90,6 +90,7 @@ from app.services import (
     milestone_service,
     npc_service,
     ownership_service,
+    prep_service,
     relationship_service,
     session_note_service,
     session_service,
@@ -6234,6 +6235,9 @@ async def update_beat_notes(
     # is transaction start time, so it would not move within one transaction
     # and the token would stop distinguishing writes. See app/concurrency.py.
     session.updated_at = datetime.now(timezone.utc)
+    # The prep sheet (lane 6) saves the beats under its own version; a save
+    # from here moves it, so the sheet's autosave meets it as a conflict.
+    await prep_service.beats_changed(db, session, _user.id)
     await db.commit()
     # Commit expires the instance — reload so the caller gets the token its
     # next save will need.

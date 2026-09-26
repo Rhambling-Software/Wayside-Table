@@ -128,7 +128,9 @@ async def test_a_sheet_only_pin_never_reaches_a_shelf(
 
     for session in sessions:
         assert await _shelf(gm_client, session) == []
-    cards = await db.scalars(select(ShelfCard).where(ShelfCard.lore_entry_id == entry.id))
+    cards = await db.scalars(
+        select(ShelfCard).where(ShelfCard.lore_entry_id == entry.id)
+    )
     assert cards.all() == []
 
 
@@ -179,7 +181,9 @@ async def test_cancelling_keeps_a_card_whose_pin_reached_the_shelf_there(
     await shelf_service.prune_shelf_on_cancel(db, third)
     await db.flush()
 
-    kept = await db.scalars(select(ShelfCard.session_id).where(ShelfCard.lore_entry_id == entry.id))
+    kept = await db.scalars(
+        select(ShelfCard.session_id).where(ShelfCard.lore_entry_id == entry.id)
+    )
     # The third session's card only rode in, so the cancel prunes it.
     assert set(kept.all()) == {second.id}
 

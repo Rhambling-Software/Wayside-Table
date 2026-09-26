@@ -1873,6 +1873,9 @@ class Builder:
                     if slug
                     else {"kind": "note", "title": "Tide rule", "summary": note},
                     start_session_id=self.sid(start),
+                    # Pinned at the table: on the shelves from its session
+                    # (lane 6, P3).
+                    shelf_start_session_id=self.sid(start),
                     end_session_id=self.sid(end) if end else None,
                     created_by=self.dana,
                     created_at=self.start_of(start) - timedelta(days=1),

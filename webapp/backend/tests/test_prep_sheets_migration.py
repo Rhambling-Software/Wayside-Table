@@ -115,7 +115,9 @@ async def _in_scratch(engine, steps, check) -> None:
                 " end_session_id UUID REFERENCES sessions (id) ON DELETE SET NULL)",
             ):
                 await conn.execute(text(ddl))
-            await conn.execute(text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN})
+            await conn.execute(
+                text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN}
+            )
             for session in (S1, S2, S3):
                 await conn.execute(
                     text("INSERT INTO sessions VALUES (:s)"), {"s": session}

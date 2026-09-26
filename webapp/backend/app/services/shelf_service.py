@@ -194,6 +194,43 @@ async def _campaign_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> list[S
     return list(result.scalars().all())
 
 
+def _covers(start_key: tuple | None, end_key: tuple | None, key: tuple) -> bool:
+    """Whether an interval from *start_key* to *end_key* (inclusive; None is
+    open-ended) covers the session at *key*. No start covers nothing."""
+    if start_key is None:
+        return False
+    return start_key <= key and (end_key is None or key <= end_key)
+
+
+# ── Where a pin rides (lane 6, D39, P3) ──────────────────────────────────────
+#
+# One pin is shared by a sheet's item and its shelf card (D39), so a pin has
+# two starts. These two functions are the whole of P3's answer; everything that
+# asks "does this pin reach that sheet / that shelf?" goes through them.
+#
+# P3(a), the answer built: a pin always rides the later sheets from where it
+# was pinned, and the later shelves only from its shelf start (null until the
+# GM puts it on a shelf; the table's pin sets both at once). For (b), "every
+# pin rides both", ``shelf_start_id`` would return ``pin.start_session_id``.
+
+
+def sheet_start_id(pin: ShelfPin) -> uuid.UUID:
+    """The session from which *pin* rides the prep sheets."""
+    return pin.start_session_id
+
+
+def shelf_start_id(pin: ShelfPin) -> uuid.UUID | None:
+    """The session from which *pin* rides the shelves; None if it doesn't."""
+    return pin.shelf_start_session_id
+
+
+def _started_here(pin: ShelfPin, session_id: uuid.UUID) -> bool:
+    """Whether *pin*'s card on this session's shelf is the GM's own act there
+    (pinned here, or put on the shelf here) rather than something that rode
+    in."""
+    return session_id in (pin.start_session_id, shelf_start_id(pin))
+
+
 def _session_label(session: Session | None) -> str:
     if session is None:
         return "a later session"
@@ -328,9 +365,12 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
     """Ensure every active pin covering *session* has a card on its shelf.
 
     Idempotent. Canceled sessions receive nothing (they are skipped, not a
-    boundary). A pin covers the session when its interval — by scheduled-date
-    order — contains it. New cards dedupe against existing manual cards by
-    source, adopting them into the pin instead of inserting a duplicate.
+    boundary). A pin covers the shelf when its interval — by scheduled-date
+    order, from its **shelf start** (P3, :func:`shelf_start_id`) — contains
+    it: a pin made on a prep sheet rides the sheets, and reaches no shelf
+    before the GM puts it on one. New cards dedupe against existing manual
+    cards by source, adopting them into the pin instead of inserting a
+    duplicate.
 
     A card the GM took off this shelf (D12) still counts, both as the pin's
     card here and as a manual card of its source: the pin must never put back
@@ -366,12 +406,10 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
 
     changed = False
     for pin in pins:
-        start_key = smap.get(pin.start_session_id)
-        if start_key is None:
-            continue
+        shelf_start = shelf_start_id(pin)
+        start_key = smap.get(shelf_start) if shelf_start else None
         end_key = smap.get(pin.end_session_id) if pin.end_session_id else None
-        covered = start_key <= key_here and (end_key is None or key_here <= end_key)
-        if not covered or pin.id in have_pin:
+        if not _covers(start_key, end_key, key_here) or pin.id in have_pin:
             continue
 
         # Dedupe against a manual card for the same source, else insert.
@@ -420,6 +458,110 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
 
     if changed:
         await db.commit()
+
+
+def _session_ref(session: Session | None) -> dict | None:
+    if session is None:
+        return None
+    return {"session_id": session.id, "number": session.number, "title": session.title}
+
+
+async def carried_onto_sheet(db: AsyncSession, session: Session) -> list[dict]:
+    """The pins riding onto *session*'s prep sheet from an earlier one (D39).
+
+    A pin rides every later sheet from :func:`sheet_start_id`, whether or not
+    it ever reached a shelf (P3). A pin made on this session's own sheet is not
+    *carried* here: the sheet shows it where it was put. A cancelled session
+    is skipped, as a shelf is. Oldest pin first.
+
+    ``on_shelf`` is whether this session's shelf has the pin's content on it:
+    its carried card, or a card of the same source the GM put there by hand.
+    Read after :func:`reconcile_pins`, so a pin that rides this shelf has
+    arrived on it. A card the GM took off the shelf is not on it.
+
+    Read-only; the caller reconciles first.
+    """
+    if session.status == SessionStatus.cancelled:
+        return []
+    sessions = await _campaign_sessions(db, session.campaign_id)
+    smap = {s.id: _sort_key(s) for s in sessions}
+    by_id = {s.id: s for s in sessions}
+    key_here = smap.get(session.id)
+    if key_here is None:
+        return []
+
+    pins = (
+        await db.scalars(
+            select(ShelfPin)
+            .where(ShelfPin.campaign_id == session.campaign_id)
+            .order_by(ShelfPin.created_at)
+        )
+    ).all()
+    riding = []
+    for pin in pins:
+        start = sheet_start_id(pin)
+        end_key = smap.get(pin.end_session_id) if pin.end_session_id else None
+        if start == session.id or not _covers(smap.get(start), end_key, key_here):
+            continue
+        riding.append(pin)
+    if not riding:
+        return []
+
+    cards = await list_cards(db, session.id)
+    on_pin = {c.pin_id for c in cards if c.pin_id}
+    lore_here = {c.lore_entry_id for c in cards if c.lore_entry_id}
+    rules_here = {c.reference_entry_id for c in cards if c.reference_entry_id}
+    runs_here = {c.generation_result_id for c in cards if c.generation_result_id}
+
+    lore_ids = {
+        p.lore_entry_id
+        for p in riding
+        if p.card_kind == SHELF_CARD_KIND_LORE and p.lore_entry_id
+    }
+    entries: dict[uuid.UUID, LoreEntry] = {}
+    if lore_ids:
+        rows = await db.scalars(
+            select(LoreEntry).where(
+                LoreEntry.id.in_(lore_ids), LoreEntry.deleted_at.is_(None)
+            )
+        )
+        entries = {e.id: e for e in rows}
+
+    views = []
+    for pin in sorted(riding, key=lambda p: (smap[sheet_start_id(p)], p.created_at)):
+        entry = entries.get(pin.lore_entry_id) if pin.lore_entry_id else None
+        shelf_start = shelf_start_id(pin)
+        views.append(
+            {
+                "pin_id": pin.id,
+                "card_kind": pin.card_kind,
+                "generation_result_id": pin.generation_result_id,
+                "lore_entry_id": pin.lore_entry_id,
+                "reference_entry_id": pin.reference_entry_id,
+                # A wiki pin reads live, as its shelf card does.
+                "snapshot": _lore_snapshot(entry) if entry else pin.snapshot,
+                "scene_id": pin.scene_id,
+                "start": _session_ref(by_id.get(sheet_start_id(pin))),
+                "end": _session_ref(by_id.get(pin.end_session_id))
+                if pin.end_session_id
+                else None,
+                "shelf_start": _session_ref(by_id.get(shelf_start))
+                if shelf_start
+                else None,
+                "pinned": pin.end_session_id is None,
+                "on_shelf": pin.id in on_pin
+                or (pin.lore_entry_id is not None and pin.lore_entry_id in lore_here)
+                or (
+                    pin.reference_entry_id is not None
+                    and pin.reference_entry_id in rules_here
+                )
+                or (
+                    pin.generation_result_id is not None
+                    and pin.generation_result_id in runs_here
+                ),
+            }
+        )
+    return views
 
 
 # ── Add / update / delete ────────────────────────────────────────────────────
@@ -665,7 +807,9 @@ async def pin_card(
         reference_entry_id=card.reference_entry_id,
         snapshot=card.snapshot,
         scene_id=card.scene_id,
+        # Pinned at the table: it rides the sheets and the shelves from here.
         start_session_id=session.id,
+        shelf_start_session_id=session.id,
         end_session_id=None,
         created_by=user_id,
     )
@@ -785,7 +929,8 @@ async def prune_shelf_on_cancel(db: AsyncSession, session: Session) -> None:
     """Drop carried-forward cards with no notes when a session is cancelled.
 
     Session-specific work is kept: a manually-added card, any card with notes,
-    and a card that *originated* here (pinned from this session). Anything that
+    and a card that *originated* here (pinned from this session, or put on the
+    shelf here by a pin made on a prep sheet). Anything that
     merely rode in from an earlier session and was never touched is removed, so
     a cancelled session doesn't retain a shelf it never used. Mutates in place —
     the caller commits.
@@ -797,7 +942,7 @@ async def prune_shelf_on_cancel(db: AsyncSession, session: Session) -> None:
         if card.pin_id is None:
             continue  # manual card: keep
         pin = await db.get(ShelfPin, card.pin_id)
-        if pin is not None and pin.start_session_id == session.id:
+        if pin is not None and _started_here(pin, session.id):
             continue  # originated here: keep
         await db.delete(card)
 
@@ -919,6 +1064,28 @@ async def _previous_played_session(
     return max(earlier, key=_sort_key)
 
 
+def _recap(previous: Session | None) -> dict | None:
+    """The "previously on" of the session after *previous* (``ColdOpenRecap``)."""
+    if previous is None:
+        return None
+    summary = (previous.summary or "").strip()
+    return {
+        "session_id": previous.id,
+        "number": previous.number,
+        "title": previous.title,
+        "confirmed_time": previous.confirmed_time,
+        "summary": summary[:_RECAP_MAX],
+        "truncated": len(summary) > _RECAP_MAX,
+        "closing_paragraphs": _closing_paragraphs(summary),
+    }
+
+
+async def previously_on(db: AsyncSession, session: Session) -> dict | None:
+    """The last recap before *session*: the cold open's, and the prep sheet's
+    "Where we left it" (lane 6). One implementation for both."""
+    return _recap(await _previous_played_session(db, session))
+
+
 async def cold_open(
     db: AsyncSession, session: Session, *, gm_view: bool = True
 ) -> dict:
@@ -942,18 +1109,7 @@ async def cold_open(
       private shelf, which players have no view of at all.
     """
     previous = await _previous_played_session(db, session)
-    previously_on = None
-    if previous is not None:
-        summary = (previous.summary or "").strip()
-        previously_on = {
-            "session_id": previous.id,
-            "number": previous.number,
-            "title": previous.title,
-            "confirmed_time": previous.confirmed_time,
-            "summary": summary[:_RECAP_MAX],
-            "truncated": len(summary) > _RECAP_MAX,
-            "closing_paragraphs": _closing_paragraphs(summary),
-        }
+    previously_on = _recap(previous)
     # "New last time": opened since the last played session began. Nothing is
     # new with no last session to be new since.
     since = _aware(previous.confirmed_time) if previous is not None else None
@@ -978,9 +1134,9 @@ async def cold_open(
         for t in rows.scalars()
     ]
 
-    # Cards that rode in from an earlier session — a card pinned *here* doesn't
-    # count as carried, it originated tonight. GM-only: the shelf it counts is
-    # the GM's board.
+    # Cards that rode in from an earlier session — a card pinned *here*, or put
+    # on this shelf by a pin from a prep sheet, doesn't count as carried: it
+    # originated tonight. GM-only: the shelf it counts is the GM's board.
     pin_ids: set[uuid.UUID] = set()
     carried = 0
     if gm_view:
@@ -988,9 +1144,11 @@ async def cold_open(
         pin_ids = {c.pin_id for c in cards if c.pin_id}
     if pin_ids:
         rows = await db.execute(select(ShelfPin).where(ShelfPin.id.in_(pin_ids)))
-        origin = {p.id: p.start_session_id for p in rows.scalars()}
+        by_id = {p.id: p for p in rows.scalars()}
         carried = sum(
-            1 for c in cards if c.pin_id and origin.get(c.pin_id) != session.id
+            1
+            for c in cards
+            if c.pin_id in by_id and not _started_here(by_id[c.pin_id], session.id)
         )
 
     return {

@@ -41,6 +41,7 @@ from app.routers import (
     invites,
     notifications,
     plan,
+    prep,
     public,
     scenes,
     search,
@@ -195,6 +196,8 @@ app.include_router(session_notes.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 # A campaign's scenes, which file the shelf's cards (#689, D33).
 app.include_router(scenes.router, prefix="/api", tags=["scenes"])
+# A session's prep sheet (lane 6, #732, D38–D41).
+app.include_router(prep.router, prefix="/api", tags=["prep"])
 app.include_router(series.router, prefix="/api", tags=["series"])
 app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
 app.include_router(votes.router, prefix="/api", tags=["votes"])

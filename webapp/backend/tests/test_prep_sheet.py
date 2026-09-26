@@ -385,7 +385,9 @@ async def test_every_gm_of_the_campaign_may_open_and_write_it(
     await db.flush()
     db.add_all(
         [
-            CampaignMember(campaign_id=campaign.id, user_id=owner.id, role=MemberRole.gm),
+            CampaignMember(
+                campaign_id=campaign.id, user_id=owner.id, role=MemberRole.gm
+            ),
             CampaignMember(
                 campaign_id=campaign.id, user_id=gm_user.id, role=MemberRole.gm
             ),
@@ -535,7 +537,7 @@ async def test_a_pin_says_on_the_shelf_from_its_shelf_start(
 async def test_a_played_sheet_shows_the_span_and_a_later_one_does_not(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
-    """"Carried from Session 1 · pinned until Session 3" (IS-335)."""
+    """ "Carried from Session 1 · pinned until Session 3" (IS-335)."""
     first, second, third, fourth = await _sessions(db, campaign, gm_user)
     entry = await _pike(db, campaign, gm_user)
     db.add(_pin(campaign, gm_user, entry, start=first, shelf_start=first, end=third))
