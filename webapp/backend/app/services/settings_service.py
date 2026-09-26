@@ -968,14 +968,23 @@ MEMBER_SEARCH_SCOPE_PLAYED_WITH = "played_with"
 
 async def get_member_search_scope(db: AsyncSession) -> str:
     """ "anyone" or "played_with" (D56); "anyone" — today's behaviour — if
-    never configured. There is deliberately no setter here yet: the admin
-    control that writes this is lane 9 (ADMIN), out of scope for #729.
+    never configured.
     """
     value = await get_setting(db, KEY_MEMBER_SEARCH_SCOPE) or {}
     scope = value.get("scope")
     if scope == MEMBER_SEARCH_SCOPE_PLAYED_WITH:
         return MEMBER_SEARCH_SCOPE_PLAYED_WITH
     return MEMBER_SEARCH_SCOPE_ANYONE
+
+
+async def set_member_search_scope(db: AsyncSession, scope: str) -> str:
+    """Write D56's setting (lane 9, ADMIN-1). Refused for anything but the
+    two known values, so a bad request can never leave the setting holding
+    something ``get_member_search_scope`` would silently normalise away."""
+    if scope not in (MEMBER_SEARCH_SCOPE_ANYONE, MEMBER_SEARCH_SCOPE_PLAYED_WITH):
+        raise ValueError(f"Unknown member search scope: {scope!r}")
+    await set_setting(db, KEY_MEMBER_SEARCH_SCOPE, {"scope": scope})
+    return scope
 
 
 async def _campaign_override(db: AsyncSession, campaign_id, side: str):
