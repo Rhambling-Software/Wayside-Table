@@ -73,11 +73,12 @@ def _validate_reminder_offsets(v: list[int] | None) -> list[int] | None:
 
 
 def _validate_audio_retention_mode(v: str | None) -> str | None:
-    """Accept the legacy mode name, but store the canonical one (#427).
+    """Accept a legacy mode name, but store the canonical one (#427, #834).
 
-    A GM's browser may still be holding the pre-rename Admin form, and existing
-    campaign rows carry ``delete_after_processing``. Both are normalised here so
-    the old spelling cannot be written back after the rename.
+    A GM's browser may still be holding a pre-rename Admin form, and existing
+    campaign rows carry ``delete_after_processing`` or ``trash_after_processing``.
+    All three are normalised here so an old spelling cannot be written back
+    after a rename.
     """
     if v is None:
         return None

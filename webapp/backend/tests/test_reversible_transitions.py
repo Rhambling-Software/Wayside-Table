@@ -180,11 +180,12 @@ async def test_withdrawing_approval_does_not_rescue_the_audio_from_trash(
 ):
     """Deliberate asymmetry, and the reason it is deliberate.
 
-    Approval may move the audio to trash, with the 7-day grace running from
-    that moment (#427). If un-approving pulled it back, an approve/unapprove
-    cycle would reset the window every time — turning a bounded retention
-    guarantee into an unbounded one. The file stays recoverable on its own
-    terms; it just does not follow the approval flag.
+    Under the default mode (`trash_after_approval`, #834) approval moves the
+    audio to trash, with the 7-day grace running from that moment. If
+    un-approving pulled it back, an approve/unapprove cycle would reset the
+    window every time — turning a bounded retention guarantee into an
+    unbounded one. The file stays recoverable on its own terms; it just does
+    not follow the approval flag.
     """
     from app.models.session import AudioProcessingStatus
 

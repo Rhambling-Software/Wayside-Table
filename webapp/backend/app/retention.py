@@ -153,11 +153,11 @@ def transcribed_successfully(session: Session) -> bool:
     """Is this the state ``process_audio``'s success path leaves a session in?
 
     That path writes the transcript, stamps ``audio_processed_at`` (the first
-    time) and ``transcript_updated_at``, and sets the status to ``ready`` — and
-    it is exactly there, and only there, that
-    ``apply_post_processing_audio_retention`` bins the audio under
-    ``trash_after_processing``. So this is "the audio the post-processing step
-    would have binned, had the mode been set at the time".
+    time) and ``transcript_updated_at``, and sets the status to ``ready``.
+    Nothing bins audio at that point any more (#834): under
+    ``trash_after_approval`` this is "the audio waiting on the GM's approval",
+    which :func:`audio_window_catches` only catches once
+    ``Session.content_approved_at`` is set.
 
     Both halves are needed. ``ready`` alone is also what an administrator's
     restore from the bin leaves, and that bin can hold a *failed* run's audio
@@ -184,22 +184,27 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     recording trashed today whose window had already elapsed would lose its
     grace on the next Beat tick. ``retain_indefinitely`` catches nothing.
 
-    ``trash_after_processing`` catches **every already-transcribed recording at
-    once, with no window** (the owner's decision, 2026-09-23, #778): choosing
-    the mode says "don't keep audio", and the success path already bins each
-    new one the moment its transcript is written — so this reaches the backlog
-    transcribed under another mode, which used to wait out ``audio_days``.
-    "Already transcribed" is :func:`transcribed_successfully`, the success
-    path's own state. Anything else — a failed run kept so it can be
-    reprocessed, above all — keeps exactly what it had before: swept after
-    ``audio_days``, like a ``retain_days`` window.
+    ``trash_after_approval`` catches **every already-approved recording at
+    once, with no window** (the owner's decision, 2026-09-26, #834): choosing
+    the mode says "don't keep audio past the GM's sign-off", and the approval
+    endpoint already bins each new one the moment it is approved — so this
+    reaches only the backlog approved under another mode, or approved before
+    the sweep next ran. A successfully transcribed recording nobody has
+    approved yet is **never** caught here, however old it is: "until then the
+    audio stays" is the point of the mode, and the instance cap — not a
+    day count — is the only thing that can still limit it.
+
+    A run that only ever *failed* (never ``transcribed_successfully``) is not
+    "waiting on approval" — nothing will ever approve it — so it falls through
+    to the generic window below and keeps its usual ``audio_days`` debug grace,
+    exactly as it did before #834, so it can still be reprocessed.
 
     A session whose audio is being processed is never caught (#791), whatever
     its dates: see :func:`in_flight`.
     """
     from app.services.settings_service import (
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
-        AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+        AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
     )
 
     if not session.audio_file_path:
@@ -211,9 +216,10 @@ def audio_window_catches(session: Session, policy: dict, now: datetime) -> bool:
     mode = policy["audio_mode"]
     if mode == AUDIO_RETENTION_RETAIN_INDEFINITELY:
         return False
-    if mode == AUDIO_RETENTION_TRASH_AFTER_PROCESSING:
-        if transcribed_successfully(session):
-            return True
+    if mode == AUDIO_RETENTION_TRASH_AFTER_APPROVAL and transcribed_successfully(
+        session
+    ):
+        return session.content_approved_at is not None
     anchor = audio_retention_anchor(session)
     if anchor is None:
         return False

@@ -252,7 +252,19 @@ async def get_session(
     # whether the summary is posted to Discord — and how many suggested wiki
     # updates are waiting from it. The GM's alone, like the tab.
     if is_gm:
-        if session.audio_processing_status == AudioProcessingStatus.ready:
+        # Approving only bins the audio under trash_after_approval (#834): a
+        # retain_days / retain_indefinitely campaign is untouched by approval,
+        # so telling the GM a bin number here would be a fact about a bin they
+        # are not about to open.
+        from app.services.settings_service import AUDIO_RETENTION_TRASH_AFTER_APPROVAL
+
+        review_policy = await settings_service.get_effective_retention(
+            db, await db.get(Campaign, session.campaign_id)
+        )
+        if (
+            session.audio_processing_status == AudioProcessingStatus.ready
+            and review_policy["audio_mode"] == AUDIO_RETENTION_TRASH_AFTER_APPROVAL
+        ):
             response.audio_bin_days = bin_days
         response.posts_to_discord = bool(
             where.guild_id and where.notification_channel_id
@@ -1291,14 +1303,27 @@ async def approve_session_content(
         .values(approved=True)
     )
 
-    # Audio-retention side effect, deliberately conditional: only move the
-    # audio to trash if it's still sitting in 'ready' (a retain-mode install).
-    # Under trash_after_processing it is already 'trashed' by the time content
-    # approval happens — trashed at processing, with the grace running from
-    # then — so this is a no-op and must stay one. Re-stamping audio_trashed_at
-    # here would silently extend the grace every time a GM approved, which is
-    # the opposite of a bounded retention window.
-    if session.audio_processing_status == AudioProcessingStatus.ready:
+    # Audio-retention side effect (#834, A1): only bin the audio here under
+    # the mode that actually means "bin on approval" — trash_after_approval.
+    # Under retain_days / retain_indefinitely, approval must change nothing:
+    # "Keep for N days" keeps it N days from transcription whether or not
+    # anyone approves, and "Keep it" keeps it until somebody removes it. Before
+    # #834 this ran under *every* mode whenever the status was still 'ready',
+    # which made "Keep it" mean "until approved" — exactly the bug #834 fixes.
+    # Still conditional on 'ready': a failed run reprocessed and re-approved,
+    # or a recording the nightly sweep already trashed, must not be re-stamped
+    # — re-stamping audio_trashed_at here would silently extend the grace.
+    from app.services.settings_service import (
+        AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
+        get_effective_retention,
+    )
+
+    approval_campaign = await db.get(Campaign, session.campaign_id)
+    effective_policy = await get_effective_retention(db, approval_campaign)
+    if (
+        session.audio_processing_status == AudioProcessingStatus.ready
+        and effective_policy["audio_mode"] == AUDIO_RETENTION_TRASH_AFTER_APPROVAL
+    ):
         session.audio_processing_status = AudioProcessingStatus.trashed
         session.audio_trashed_at = datetime.now(timezone.utc)
         session.audio_trashed_by_id = current_user.id
