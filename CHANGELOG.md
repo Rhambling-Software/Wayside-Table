@@ -1054,6 +1054,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Every public page's wordmark is a way home** (R1-4, D109, #728).
+  Accessibility, Privacy, Licences & notices, the invitation and the stops had no way
+  back into Quest Board but the browser's own button. The wordmark is a link on all of
+  them now, named "Quest Board, home": to Home for somebody signed in, to the front
+  door for anybody else. This reverses lane 2's analytics-only link.
+- **A one-shot's "when" is a date** (R1-7, D107, #727). New campaign asked "When,
+  roughly" in free text. It is the date and time picker now, in the campaign's zone
+  (a new one-shot takes the GM's own) and read back with its abbreviation. A day and
+  a time pencil the session in at that time; a day alone pencils it in with no time
+  and says the day, rather than guessing an hour. `one_shot.day` is new on
+  `POST /api/campaigns`; `when_text` is still honoured.
+- **Setup closes once the server is set up** (R1-8, D108, #728). `/setup` goes to
+  Admin on a server that has finished it, and `POST /api/setup/steps/{step}` and
+  `POST /api/setup/finish` answer 409. What was skipped is finished in Admin: each
+  step links to the tab that does its job (Admin's tab is now `?tab=` in the
+  address), and saving there — backups, retention, a transcriber, the bot's token —
+  takes the step off the list. Confirming who you are and the key's checkbox are
+  asked only by the wizard, so a skip of either is not listed in Admin.
 - **[webapp] GMs can now read every session note, including notes that were private
   before (D97, D106).** A session's notes are now one model with three audiences (lane 4,
   D30). A player writes for **Just me and the GM** or **The table**; a GM writes for
@@ -1237,6 +1255,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   entry or rule already taken off tonight's shelf brings the same card back. A card taken
   off leaves tonight's scene counts, This week's prep count and the cold open's carried
   count, and a copy from another session neither copies one nor puts one back.
+- **[webapp] The count beside "Needs you" drops when you answer something** (R1-1,
+  #727). The frame read what needs you once per app load, so a vote, an "Are you
+  in?" or an approval left the Contents count where it was however many pages you
+  walked through, and only a reload brought it down. It is read again on every
+  navigation and after any write that can answer an item — every session write but
+  the notes' autosave, a session made, a wiki suggestion taken or dismissed, a join
+  request settled, and anything that changes the campaign list — through the same
+  announcement the campaign list already listens to.
+- **[webapp] The calendar feed has a name** (R1-2, #727). Neither ICS document said
+  what it was called, so Google Calendar, subscribing by URL, named the calendar
+  after the URL. The feed now carries `NAME` and `X-WR-CALNAME` "Quest Board" with a
+  description; a session's download is named "<campaign> · Quest Board". Both are
+  escaped as RFC 5545 text and folded at 75 octets.
+- **[webapp] Settings → Recording, retention & AI no longer crashes on load** (R1-5,
+  #729). The page mapped over the whole transcription-languages answer, which is an
+  object with the list inside it, and threw "map is not a function" the moment it
+  arrived — on every campaign. The test stub had been a bare array. It reads the list
+  from `languages` and takes only an array; and "After a session" is its own
+  component now, so a throw inside it fails that section alone rather than going
+  past its boundary to the whole route.
+- **[webapp] The Read tab no longer lists everyone under "Nobody has said who was
+  there yet."** (R1-6, #730). With no attendance taken the sentence was drawn with the
+  whole membership under it, unmarked, which read as the list of who was there. It is
+  the sentence alone until somebody is marked.
+- **[webapp] No issue number in the Accessibility page's words** (R1-3, #728).
+  "(#367)" sat beside WCAG 2.2 AA in the lead. A test now draws every public page and
+  fails on an issue number or a decision id in what a reader sees.
 - **[webapp] Home tells the GM about a summary to review when the audio was binned on
   transcription** (#730, found by J5). "Needs you" listed "A transcript to review" only
   while a recording's audio was `ready`. "Bin once transcribed" — the instance default

@@ -185,6 +185,60 @@ async def test_a_one_shot_with_a_time_pencils_in_that_time(
     assert [s.proposed_time for s in slots] == [when]
 
 
+async def test_a_one_shot_on_a_day_with_no_time_yet_holds_the_day(
+    gm_client: AsyncClient, db: AsyncSession
+):
+    """R1-7, D107: the one-shot's "when" is a calendar date, and a time is
+    optional. A day with no time is not an instant, so no slot is invented for
+    it — the day is kept on the pencilled-in session, in words, until the GM
+    sets the time."""
+    resp = await gm_client.post(
+        ENDPOINT,
+        json={"name": "The Salt Chapel", "one_shot": {"day": "2026-10-03"}},
+    )
+    assert resp.status_code == 201
+    sessions = await _sessions_of(db, resp.json()["id"])
+    assert len(sessions) == 1
+    session = sessions[0]
+    assert session.scheduling_mode == SchedulingMode.tentative
+    assert session.status == SessionStatus.proposed
+    assert session.description == (
+        "Pencilled in for Saturday 3 October 2026. The time is still to be set."
+    )
+    slots = (
+        (await db.execute(select(TimeSlot).where(TimeSlot.session_id == session.id)))
+        .scalars()
+        .all()
+    )
+    assert slots == []
+
+
+async def test_a_one_shot_with_a_day_and_a_time_takes_the_time(
+    gm_client: AsyncClient, db: AsyncSession
+):
+    """Both sent (the form sends the day either way): the time is the answer,
+    and the day adds no second line."""
+    when = datetime(2026, 10, 4, 0, 30, tzinfo=timezone.utc)
+    resp = await gm_client.post(
+        ENDPOINT,
+        json={
+            "name": "The Salt Chapel",
+            "timezone": "America/Chicago",
+            "one_shot": {"day": "2026-10-03", "when": when.isoformat()},
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.json()["timezone"] == "America/Chicago"
+    session = (await _sessions_of(db, resp.json()["id"]))[0]
+    assert session.description is None
+    slots = (
+        (await db.execute(select(TimeSlot).where(TimeSlot.session_id == session.id)))
+        .scalars()
+        .all()
+    )
+    assert [s.proposed_time for s in slots] == [when]
+
+
 async def test_a_one_shot_with_only_words_keeps_the_words(
     gm_client: AsyncClient, db: AsyncSession
 ):

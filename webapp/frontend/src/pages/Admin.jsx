@@ -8,8 +8,8 @@
  *             and SMTP for email notifications.
  */
 
-import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import AdminAiUsage from "../components/AdminAiUsage.jsx";
 import AdminHardwareProfile from "../components/AdminHardwareProfile.jsx";
@@ -38,7 +38,7 @@ import {
 } from "../api/sessions.js";
 import { fetchAiCapabilities, fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
 import { fetchSetupState } from "../api/setup.js";
-import { namesOf, setupStep } from "../firstRun.js";
+import { adminStepHref, namesOf, setupStep } from "../firstRun.js";
 import { Banner, Button } from "../ui/index.js";
 import { CONTENT_PACKS, HOME } from "../vocabulary.js";
 
@@ -1555,6 +1555,28 @@ function RecordingsSection() {
 // running for a year is exactly the nag D70 rules out. `completed_at` is what
 // says somebody went through it and left these out on purpose.
 
+/** Admin's tabs, in order: `?tab=` names one (R1-8). */
+const ADMIN_TABS = [
+  ["users", "Users"],
+  ["settings", "Notification Settings"],
+  ["bot", "Bot Settings"],
+  ["retention", "Data retention"],
+  ["recordings", "Recordings"],
+  ["backup", "Backup"],
+  ["lore", "Wiki pipeline"],
+  ["packs", CONTENT_PACKS],
+  ["import", "Import Campaign"],
+  ["auditlog", "Audit log"],
+];
+
+// **Each step links to the tab that does it, not back into the wizard (R1-8,
+// D108).** Once setup is finished `/setup` goes to Admin and the server
+// refuses its writes, so "Finish setting up" led in a circle. Saving in the
+// tab is what takes a step off this list (`settle_setup_step` on the server).
+// The two steps only the wizard ever asks — confirming who you are, and the
+// key's checkbox — are not listed: nothing here does them, and a row nobody
+// can clear is the nag D70 rules out.
+
 function SetupWaiting({ onGo }) {
   const [state, setState] = useState(null);
 
@@ -1571,7 +1593,7 @@ function SetupWaiting({ onGo }) {
   }, []);
 
   if (!state?.completed_at) return null;
-  const skipped = (state.skipped ?? []).filter((id) => setupStep(id));
+  const skipped = (state.skipped ?? []).filter((id) => setupStep(id) && adminStepHref(id));
   if (skipped.length === 0) return null;
 
   return (
@@ -1579,11 +1601,11 @@ function SetupWaiting({ onGo }) {
       <Banner
         kind="warn"
         title="This server is not finished"
-        actions={
-          <Button size="sm" href="/setup" onClick={onGo}>
-            Finish setting up
+        actions={skipped.map((id) => (
+          <Button key={id} size="sm" href={adminStepHref(id)} onClick={onGo}>
+            Set up {setupStep(id).short}
           </Button>
-        }
+        ))}
       >
         Skipped when this server was set up: {namesOf(skipped)}.
       </Banner>
@@ -2245,7 +2267,16 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "retention" | "recordings" | "backup" | "lore" | "packs" | "import" | "auditlog"
+  /* Which tab is open is the address's `?tab=` (R1-8, D108), so a tab can be
+     linked to: the list of what setting up skipped sends each step to the tab
+     that does its job. An unknown or missing tab is Users, as before. */
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("tab");
+  const activeTab = ADMIN_TABS.some(([key]) => key === asked) ? asked : "users";
+  const setActiveTab = useCallback(
+    (key) => setParams(key === "users" ? {} : { tab: key }, { replace: true }),
+    [setParams],
+  );
 
   // Who imported a content pack, by id (#553). The pack API returns
   // `imported_by` as a bare uuid, and this page has already fetched every
@@ -2346,13 +2377,14 @@ export default function Admin() {
             if (e.defaultPrevented) return;
             if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
-            navigate("/setup");
+            // The tab the step's link names, in this page (`?tab=`).
+            navigate(e.currentTarget.getAttribute("href"));
           }}
         />
 
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Wiki pipeline"], ["packs", CONTENT_PACKS], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
+          {ADMIN_TABS.map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
