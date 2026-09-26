@@ -342,11 +342,17 @@ async def _set_owner(
         # because this is a bulk statement, not an ORM-tracked mutation; the
         # in-memory `user` object is updated separately below and is what the
         # subsequent flush actually writes for that row.
+        # Everyone else is cleared, never the target: had the target already
+        # owned the server, clearing it too would leave the in-memory `user`
+        # still True, so the flush would write nothing and the server would
+        # end up with no owner at all.
         await db.execute(
             update(User)
+            .where(User.id != user.id)
             .values(is_server_owner=False)
             .execution_options(synchronize_session=False)
         )
+        await db.flush()
         user.is_server_owner = True
         await db.commit()
         print(f"✅ {user.effective_display_name} now owns this server.")
