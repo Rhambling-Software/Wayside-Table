@@ -237,6 +237,11 @@ async def test_retention_never_deletes_a_manual_dump_or_the_one_just_taken():
                 "enabled": True,
                 "destination_path": "retention-753",
                 "retention_count": 2,
+                # This is about the dumps. The media snapshot is on by default
+                # (A6), and whether it is written depends on what earlier tests
+                # left in the media root, so leave it out rather than let it
+                # decide what this directory holds.
+                "include_media": False,
             },
         )
 
