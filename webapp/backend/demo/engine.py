@@ -107,6 +107,7 @@ from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
 from app.models.user_availability import UserAbsence, UserWeeklyAvailability
 from app.models.vote import Availability, Vote
+from app.services import wiki_text
 from demo import world
 from demo.content import Content, SessionScript, WikiArticle
 from demo.filler import Segment, expand
@@ -841,6 +842,17 @@ class Builder:
         await self.flush()
         self._drafts()
 
+    def _private_header(self, article: WikiArticle) -> str:
+        """Who a character page's private notes are for: its character, when
+        a player owns the page (the migration's rule), else the GMs."""
+        if article.kind == "player_character" and self._author(article) != self.dana:
+            character = next(
+                (c for c in world.CHARACTERS if c.slug == article.slug), None
+            )
+            if character is not None:
+                return wiki_text.header_for(character_names=(character.name,))
+        return ":::gm"
+
     def _author(self, article: WikiArticle) -> uuid.UUID:
         if article.kind == "player_character":
             character = next(
@@ -907,7 +919,14 @@ class Builder:
                 entry_type=LoreType(article.kind),
                 title=article.title,
                 pronouns=article.pronouns,
-                body=article.body,
+                # Lane 8: the notes are blocks in the text, where the
+                # migration (8a1b2c3d4e5f) would have put them.
+                body=wiki_text.compose_legacy(
+                    article.gm_notes,
+                    article.body,
+                    article.player_notes,
+                    self._private_header(article),
+                ),
                 summary=article.summary,
                 linked_session_id=self.sid(first) if first else None,
                 created_by=self._author(article),
@@ -915,8 +934,6 @@ class Builder:
                 updated_at=self.start_of(sessions[-1]) + timedelta(days=1)
                 if sessions
                 else created,
-                gm_notes=article.gm_notes,
-                player_private_notes=article.player_notes,
                 sidebar_fields=sidebar,
                 timeline_events=timeline,
                 stats=stats,
@@ -983,8 +1000,10 @@ class Builder:
                     entry_type=article.kind,
                     title=article.title,
                     pronouns=article.pronouns,
-                    body="\n\n".join(paragraphs[:keep]),
-                    gm_notes=article.gm_notes if step else None,
+                    body=wiki_text.compose_legacy(
+                        article.gm_notes if step else None,
+                        "\n\n".join(paragraphs[:keep]),
+                    ),
                     sidebar_fields=[],
                     timeline_events=[],
                     edited_by=editors[step % len(editors)],
