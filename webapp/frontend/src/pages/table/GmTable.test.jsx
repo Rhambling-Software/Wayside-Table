@@ -201,6 +201,37 @@ describe("the board's cards", () => {
     expect(within(odile).getByRole("textbox", { name: /Tonight’s notes/ })).toBeInTheDocument();
   });
 
+  it("makes a card's body a stop of its own only while it scrolls (WCAG 2.1.1)", async () => {
+    // jsdom lays nothing out, so the card whose body overflows is said to.
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb) {
+          this.cb = cb;
+        }
+        observe() {
+          queueMicrotask(() => this.cb([]));
+        }
+        disconnect() {}
+      },
+    );
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function () {
+      return this.classList.contains("tc__body") && this.closest("[data-card-id='c-odile']") ? 400 : 0;
+    });
+    const box = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    try {
+      renderBoard();
+      await loaded();
+      const body = await within(cardNamed("Odile Marsh")).findByRole("region", { name: /Odile Marsh/ });
+      expect(body).toHaveAttribute("tabindex", "0");
+      expect(within(cardNamed("Blackfen adder")).queryByRole("region")).not.toBeInTheDocument();
+    } finally {
+      tall.mockRestore();
+      box.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("pins with the word, and says so while it is pinning", async () => {
     let done;
     shelfApi.pinShelfCard.mockReturnValue(new Promise((r) => (done = r)));
@@ -778,7 +809,11 @@ describe("Add a card", () => {
     searchApi.searchCampaign.mockResolvedValue({
       items: [{ id: "w-heron", kind: "wiki", title: "The grey heron", line: "Creature" }],
     });
-    campaignsApi.fetchLoreEntry.mockResolvedValue({ id: "w-heron", entry_type: "creature", title: "The grey heron", summary: "" });
+    campaignsApi.fetchLoreEntry.mockResolvedValue({
+      entry: { id: "w-heron", entry_type: "creature", title: "The grey heron", summary: "" },
+      relationships: [],
+      sessions: [],
+    });
     shelfApi.addShelfCard.mockResolvedValue(
       card("c-heron", { card_kind: "lore", scene_id: "sc-kettle", snapshot: { kind: "lore", entry_type: "creature", title: "The grey heron" } }),
     );

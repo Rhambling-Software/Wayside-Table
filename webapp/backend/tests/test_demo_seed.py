@@ -243,6 +243,7 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
         assert rows
         for line in await notification_service.render_many(db, rows, who):
             assert not line.unavailable and line.href, line
+    await _the_table_is_seeded(db, counts)
 
     # Nothing points at anybody else.
     allowed = set(engine.demo_user_ids()) | {member.id}
@@ -262,6 +263,113 @@ async def test_the_seed_builds_quietly_and_rebuilds_identically(
 
     refreshed = await db.scalar(select(User).where(User.id == member.id))
     assert _row(refreshed) == before
+
+
+async def _the_table_is_seeded(db, counts: dict[str, int]) -> None:
+    """Lane 5's rows (#731): what Table mode draws on dev."""
+    from app.models.scene import Scene
+    from app.models.session_note import SessionNote, SessionNoteVersion
+    from app.models.shelf_card import ShelfCard
+    from app.models.shelf_pin import ShelfPin
+
+    # Scenes: used, one reused across two sessions, one empty, one deleted.
+    assert counts["scenes"] == len(world.SCENES) >= 6
+    scenes = {
+        s.name: s
+        for s in (
+            await db.execute(select(Scene).where(Scene.campaign_id == engine.MAIN_ID))
+        ).scalars()
+    }
+    assert scenes["The bell-house"].deleted_at is not None
+    assert (
+        sum(1 for s in scenes.values() if s.deleted_at is None) == len(world.SCENES) - 1
+    )
+    cards = list(
+        (
+            await db.execute(
+                select(ShelfCard).join(Session, Session.id == ShelfCard.session_id)
+            )
+        ).scalars()
+    )
+    filed = {c.scene_id for c in cards if c.scene_id}
+    assert scenes["The sluice-keeper's stair"].id not in filed  # empty (D126)
+    assert scenes["The bell-house"].id in filed  # its card reads as Unfiled
+    provost = {
+        c.session_id for c in cards if c.scene_id == scenes["The Provost's Door"].id
+    }
+    assert len(provost) == 2  # a scene is the campaign's, not a night's
+    pins = list((await db.execute(select(ShelfPin))).scalars())
+    assert sum(1 for p in pins if p.scene_id) == len(world.SHELF_PIN_SCENES)
+
+    # The shelf's cards: rules (one with player text, one without), notes
+    # written with a title and text (and one with text alone), one taken off.
+    rules = [c for c in cards if c.card_kind == "rule"]
+    assert len(rules) == len(world.SHELF_RULE_CARDS) >= 2
+    assert all(c.reference_entry_id for c in rules)
+    assert any(c.player_text for c in rules) and any(not c.player_text for c in rules)
+    written = [
+        c
+        for c in cards
+        if c.card_kind == "note"
+        and c.id
+        in {engine.did(f"card:24:{key}") for key, *_ in world.SHELF_WRITTEN_NOTES}
+    ]
+    assert len(written) == len(world.SHELF_WRITTEN_NOTES)
+    assert any("title" in c.snapshot and c.snapshot.get("summary") for c in written)
+    assert any("title" not in c.snapshot for c in written)
+    removed = [c for c in cards if c.removed_at is not None]
+    assert len(removed) == 1 and removed[0].pin_id is None
+    # Placed past a laptop's width and past a wide screen's (D37).
+    xs = [c.position.get("x", 0) for c in cards if c.position]
+    assert max(xs) >= 2400 and sum(1 for x in xs if x >= 1600) >= 2
+
+    # The quick note's stamped lines in the GMs' note, as one quick_note version.
+    last = await db.scalar(
+        select(Session).where(
+            Session.campaign_id == engine.MAIN_ID, Session.number == world.LAST_PLAYED
+        )
+    )
+    note = await db.scalar(
+        select(SessionNote).where(
+            SessionNote.session_id == last.id, SessionNote.visibility == "gm"
+        )
+    )
+    for line in world.QUICK_NOTE_LINES:
+        assert line in note.content
+    assert sum(1 for line in world.QUICK_NOTE_LINES if line.startswith("[")) >= 4
+    assert await db.scalar(
+        select(func.count())
+        .select_from(SessionNoteVersion)
+        .where(
+            SessionNoteVersion.note_id == note.id,
+            SessionNoteVersion.source == "quick_note",
+        )
+    )
+
+    # When play began (D116): the last played evening, and one being played now.
+    assert last.started_at is not None and last.started_at > last.confirmed_time
+    live = list(
+        (
+            await db.execute(
+                select(Session).where(Session.status == SessionStatus.in_progress)
+            )
+        ).scalars()
+    )
+    assert len(live) == 1 and live[0].campaign_id == engine.TUESDAY_ID
+    assert live[0].started_at is not None and live[0].end_time is None
+
+    # D123's window, not the default, on one campaign.
+    windows = dict(
+        (
+            await db.execute(
+                select(Campaign.id, Campaign.recording_start_window_minutes).where(
+                    Campaign.id.in_(engine.CAMPAIGN_IDS)
+                )
+            )
+        ).all()
+    )
+    assert windows[engine.MAIN_ID] == world.RECORDING_START_WINDOW_MINUTES != 30
+    assert windows[engine.TUESDAY_ID] == 30
 
 
 async def test_the_tripwires_raise_and_are_removed_afterwards():

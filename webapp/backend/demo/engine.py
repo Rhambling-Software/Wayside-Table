@@ -402,6 +402,9 @@ class Builder:
                 audio_retention_mode="retain_indefinitely",
                 transcript_retention_mode="retain_indefinitely",
                 next_session_number=29,
+                # D123: this table lets the bot in three quarters of an hour
+                # before the start, not the default half hour.
+                recording_start_window_minutes=world.RECORDING_START_WINDOW_MINUTES,
                 next_session_title_suggestions=[
                     {
                         "title": "The Provost's Door",
@@ -461,8 +464,9 @@ class Builder:
         await self.session_content()
         await self.party_ledgers()
         await self.quests_npcs_story()
-        await self.shelf_and_workbench()
+        # The rules first: Session 24's shelf has cards made from them.
         await self.house_rules()
+        await self.shelf_and_workbench()
         await self.talking()
         await self.table_rules()
         await self.membership_paperwork()
@@ -599,6 +603,12 @@ class Builder:
                 lore_generation_progress_at=processed + timedelta(minutes=6),
                 attendance_unmatched_speakers=["Sam (at Tomás's place)"],
                 post_session_tasks=None,
+            )
+        if played.number == world.LAST_PLAYED:
+            # D116: when play began — the recording's start, a few minutes
+            # after the confirmed time. The quick note's stamps count from it.
+            fields["started_at"] = start + timedelta(
+                minutes=world.LAST_PLAYED_STARTED_LATE_MINUTES
             )
         if played.number <= world.HESPER.last:
             fields["erasure_notes"] = [
@@ -1505,7 +1515,19 @@ class Builder:
                     start + timedelta(hours=2),
                 )
             )
-        self._shared_note(number, "gm", self.dana, gm_versions)
+        sources: dict[int, str] = {}
+        if number == world.LAST_PLAYED:
+            # Table mode's quick note (IS-381, D112): its lines are appended to
+            # the GMs' note, and a night's run of them is one version.
+            sources[len(gm_versions)] = "quick_note"
+            gm_versions.append(
+                (
+                    gm_versions[-1][0] + "\n\n" + "\n".join(world.QUICK_NOTE_LINES),
+                    self.dana,
+                    start + timedelta(hours=1, minutes=4),
+                )
+            )
+        self._shared_note(number, "gm", self.dana, gm_versions, sources=sources)
         private = dict(script.private_notes) if script else {}
         if not private:
             pick = rng(f"private-notes:{number}")
@@ -1541,7 +1563,10 @@ class Builder:
         creator: uuid.UUID,
         versions,
         campaign: str = world.CAMPAIGN_KEY,
+        sources: dict[int, str] | None = None,
     ) -> None:
+        """A shared note and its versions. ``sources`` names the versions that
+        were not a plain save, by index (``quick_note``)."""
         note_id = did(f"note:{campaign}:{number}:{audience}")
         last_text, last_author, last_at = versions[-1]
         self.add(
@@ -1562,7 +1587,7 @@ class Builder:
                     id=did(f"note-version:{campaign}:{number}:{audience}:{index}"),
                     note_id=note_id,
                     text=text,
-                    source="edit",
+                    source=(sources or {}).get(index, "edit"),
                     created_by=author,
                     created_at=at,
                 )
@@ -1867,6 +1892,26 @@ class Builder:
                 )
             )
         await self.flush()
+        # The campaign's scenes (#689), in the bar's order: the ones the cards
+        # are filed in, one made in prep and still empty, and one deleted with
+        # a card still filed in it (it reads as Unfiled until an undo).
+        scene_ids: dict[str, uuid.UUID] = {}
+        for sort, (name, state) in enumerate(world.SCENES):
+            scene_ids[name] = did(f"scene:{name}")
+            self.add(
+                Scene(
+                    id=scene_ids[name],
+                    campaign_id=MAIN_ID,
+                    name=name,
+                    sort=sort,
+                    deleted_at=self.now - timedelta(days=1)
+                    if state == "deleted"
+                    else None,
+                    created_by=self.dana,
+                    created_at=self.now - timedelta(days=2, minutes=sort),
+                )
+            )
+        await self.flush()
         open_pins: dict[str, uuid.UUID] = {}
         for key, slug, start, end, note in world.SHELF_PINS:
             lore_id = self.lore_ids.get(slug) if slug else None
@@ -1882,6 +1927,8 @@ class Builder:
                     snapshot=self._lore_snapshot(slug)
                     if slug
                     else {"kind": "note", "title": "Tide rule", "summary": note},
+                    # A carried card arrives filed in its scene.
+                    scene_id=scene_ids.get(world.SHELF_PIN_SCENES.get(key, "")),
                     start_session_id=self.sid(start),
                     end_session_id=self.sid(end) if end else None,
                     created_by=self.dana,
@@ -1890,23 +1937,6 @@ class Builder:
             )
             if end is None and slug:
                 open_pins[slug] = pin_id
-        # The scenes the cards are filed in (#689): one row per name, in the
-        # order the cards first use them.
-        scene_ids: dict[str, uuid.UUID] = {}
-        for card in world.SHELF_CARDS:
-            name = card[4]
-            if name and name not in scene_ids:
-                scene_ids[name] = did(f"scene:{name}")
-                self.add(
-                    Scene(
-                        id=scene_ids[name],
-                        campaign_id=MAIN_ID,
-                        name=name,
-                        sort=len(scene_ids) - 1,
-                        created_by=self.dana,
-                        created_at=self.now - timedelta(days=2),
-                    )
-                )
         await self.flush()
         for index, (
             key,
@@ -1948,7 +1978,7 @@ class Builder:
                     else None,
                     lore_entry_id=lore_id,
                     snapshot=snapshot,
-                    position={},
+                    position=self._position(key),
                     tonight_notes=tonight or None,
                     scene_id=scene_ids.get(scene),
                     player_text=player_text or None,
@@ -1957,6 +1987,41 @@ class Builder:
                     created_at=self.now - timedelta(days=1, minutes=index),
                 )
             )
+        self._rule_cards(scene_ids)
+        # Notes written on the shelf (D119): a title and text, text alone,
+        # and one filed in the deleted scene.
+        for index, (key, title, text, scene) in enumerate(world.SHELF_WRITTEN_NOTES):
+            snapshot = {"kind": "note"}
+            if title:
+                snapshot["title"] = title
+            snapshot["summary"] = text
+            self.add(
+                ShelfCard(
+                    id=did(f"card:24:{key}"),
+                    session_id=self.sid(24),
+                    card_kind="note",
+                    snapshot=snapshot,
+                    position=self._position(key),
+                    scene_id=scene_ids.get(scene),
+                    created_by=self.dana,
+                    created_at=self.now - timedelta(hours=20, minutes=index),
+                )
+            )
+        # Taken off the shelf this afternoon (D12): the server keeps it, so it
+        # can be put back, and no pin brings it back on its own.
+        key, title, text = world.SHELF_REMOVED_NOTE
+        self.add(
+            ShelfCard(
+                id=did(f"card:24:{key}"),
+                session_id=self.sid(24),
+                card_kind="note",
+                snapshot={"kind": "note", "title": title, "summary": text},
+                position={},
+                removed_at=self.now - timedelta(hours=3),
+                created_by=self.dana,
+                created_at=self.now - timedelta(days=1, hours=2),
+            )
+        )
         # What the table was shown, each from a card on that night's shelf.
         for key, number, title, text, targets in world.SHELF_REVEALS:
             card_id = did(f"card:{number}:{key}")
@@ -1968,6 +2033,7 @@ class Builder:
                     card_kind="note",
                     snapshot={"kind": "note", "title": title, "summary": text},
                     position={},
+                    scene_id=scene_ids.get(world.SHELF_REVEAL_SCENES.get(key, "")),
                     player_text=text,
                     created_by=self.dana,
                     created_at=at - timedelta(days=1),
@@ -1990,6 +2056,54 @@ class Builder:
                 )
             )
         await self.flush()
+
+    @staticmethod
+    def _position(key: str) -> dict:
+        """Where a Session 24 card sits on the board (D37), or ``{}`` to
+        cascade like a card nobody has moved."""
+        placed = world.SHELF_POSITIONS.get(key)
+        if placed is None:
+            return {}
+        x, y, w, h = placed
+        return {"x": x, "y": y, "w": w, "h": h}
+
+    def _rule_cards(self, scene_ids: dict[str, uuid.UUID]) -> None:
+        """Session 24's rules cards (IS-177), from the house rules pack, with
+        the snapshot ``shelf_service._rule_snapshot`` takes. None without the
+        pack, which needs the pf2e system."""
+        if self.pf2e is None:
+            return
+        rules = {name: (kind, summary) for kind, name, summary, _ in world.HOUSE_RULES}
+        pack_id = did("pack:amberwake-house-rules")
+        for index, (key, name, scene, player_text) in enumerate(world.SHELF_RULE_CARDS):
+            kind, summary = rules[name]
+            slug = name.lower().replace(" ", "-")
+            self.add(
+                ShelfCard(
+                    id=did(f"card:24:{key}"),
+                    session_id=self.sid(24),
+                    card_kind="rule",
+                    reference_entry_id=did(f"reference:{slug}"),
+                    snapshot={
+                        "kind": "rule",
+                        "title": name,
+                        "summary": summary,
+                        "entry_kind": kind,
+                        "level": None,
+                        "traits": ["homebrew"],
+                        "stats": None,
+                        "system": self.pf2e.short_name,
+                        "source": "Amberwake house rules",
+                        "pack_id": str(pack_id),
+                        "slug": slug,
+                    },
+                    position=self._position(key),
+                    scene_id=scene_ids.get(scene),
+                    player_text=player_text or None,
+                    created_by=self.dana,
+                    created_at=self.now - timedelta(hours=22, minutes=index),
+                )
+            )
 
     def _lore_snapshot(self, slug: str) -> dict:
         article = self.content.articles[slug]
@@ -2669,6 +2783,14 @@ class Builder:
                 )
         for session in world.TUESDAY_SESSIONS:
             start, end = self.times(local - timedelta(days=session.days_ago))
+            if session.live:
+                # Being played now, whatever the hour of the run: confirmed
+                # forty minutes ago, with no end time, so the lifecycle poller
+                # completes it eight hours after it started (D116).
+                start = self.now.replace(second=0, microsecond=0) - timedelta(
+                    minutes=40
+                )
+                end = None
             sid = self.sid(session.number, key)
             common = dict(
                 id=sid,
@@ -2693,6 +2815,16 @@ class Builder:
                         audio_deleted_at=end + timedelta(days=1),
                         content_approved_at=end + timedelta(days=1),
                         content_approved_by_id=self.dana,
+                        **common,
+                    )
+                )
+            elif session.live:
+                # D116: the recording started three minutes after the time,
+                # and starting it started the session.
+                self.add(
+                    Session(
+                        status=SessionStatus.in_progress,
+                        started_at=start + timedelta(minutes=3),
                         **common,
                     )
                 )

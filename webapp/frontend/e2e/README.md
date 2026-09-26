@@ -212,6 +212,7 @@ somebody is:
 | `dana` | Dana Whitlock (she/her) | GM of The Amberwake Accord, and the instance admin |
 | `priya` | Priya Raghunathan (she/her) | player, plays Ossian Vale |
 | `newcomer` | Wren Abiodun (they/them) | has never signed in — for journeys that need a stranger |
+| `joaquin` | Joaquín Ferreira (he/him) | player in J4's campaign only, plays Lio Tanner — so J4's bell rows are nobody else's |
 
 Dana is first in the list on purpose: the backend makes the first non-system user
 it ever sees an admin, which is what lets the seed write the instance settings
@@ -222,7 +223,8 @@ through the real admin API.
 The same six routes the real bot serves (`/health`, `/notify`, `/test-channel`,
 `/record/status`, `/record/start`, `/record/stop`), the same `X-Bot-Key` check
 with `secrets.compare_digest`, the same response shapes — **and the same Redis
-stream consumer** — plus a record of everything it was asked.
+stream consumer, and the same recording status** — plus a record of everything it
+was asked.
 
 That last part matters more than it sounds. A notification for a campaign with a
 `guild_id` is published to the durable stream `qb:bot:events`
@@ -248,6 +250,27 @@ curl -sX DELETE localhost:8098/__e2e/requests           # start again
 
 The shared key is **never** recorded — only whether it was right
 (`"authorised": true`), so a CI artefact cannot leak it.
+
+**It records, too (lane 5, #731).** The backend never asks the bot whether it is
+recording: the recording panel, Table mode's bar, the live bar and the quick note's
+stamp all read the status the bot *publishes* — `SET qb:recording:{guild}:status`
+(15-second expiry) and `PUBLISH recording:{guild}`, every two seconds. So
+`/record/start` keeps a recording per Discord server and publishes its status on those
+keys, in the real bot's shape (`elapsed_seconds`, and `speakers` with `in_channel` —
+J4's campaign's `table.voices` on its server and the two of `recording.tracks` anywhere
+else, which is what "1 of 1 here" is counted from,
+D120), until `/record/stop` publishes `{"active": false}`. A second start on a server
+already recording is the real bot's 409, in its words; `/record/status?guild_id=`
+answers from the same state. Nothing is handed to the backend on a stop — the audio
+handoff is J5's, and the seed plays it.
+
+```sh
+curl -s localhost:8098/__e2e/recordings | jq     # what is being recorded now
+curl -sX POST localhost:8098/__e2e/reset         # stop everything, drop queued answers
+```
+
+J4 resets before it starts and after it ends: the three projects share one stack, and a
+project that died mid-recording would otherwise have the next one's Start refused.
 
 To make the bot fail on purpose (a channel the bot cannot see, say):
 
@@ -349,7 +372,16 @@ What it makes:
   (between Sessions 1 and 2, so `Last time` and `Previously on` stay Session
   2's) and **recorded**, one for each Playwright project to review — J5's
   fixture, the `recording` block in `identities.json`. See "The recording"
-  below.
+  below;
+- **The Lanterns of Cortal**, J4's campaign (the `table` block): Dana's, with
+  Joaquín playing — signed in here for the first time and his Discord linked the
+  way Priya's is, and not Priya, because every evening J4 makes tells its players
+  in the bell and J2 reads Priya's twenty latest rows. Pathfinder 2e from the
+  registry (the rules search needs a system), its
+  own invented Discord server, a wiki entry, a rules pack imported through the GM's
+  own import with the affirmation, and two scenes — one for the night's cards, one
+  made in prep and empty. It ends by asking Find's own search for "curfew", and
+  stops unless both the wiki and the rules answer. See "The table" below.
 
 Two of those wiki events are `gm` and `player_private`, and they are seeded **so
 that they can be absent**: the server filters a timeline by its reader, and a
@@ -434,6 +466,23 @@ Then, once for all three evenings and then for each:
 
 The fake AI scripts all of it from the same `recording` block (see
 `fakes/fake_ai.py`), so a spec can assert the strings.
+
+### The table (J4's campaign)
+
+J4 is "a live session: start recording, run the table, reveal, take notes, stop", and
+**running an evening moves the calendar**: Start puts the session in progress (D116), and
+the evening ends played. In The Amberwake Accord that session would become This week
+and then Last time for every journey after J4, and J0, J2 and J6 assert Session 3 and
+Session 2 there. So J4 runs in a campaign of its own, and **each project makes its own
+evening at run time**, confirmed ten minutes ahead, with the cards it needs put on its
+shelf through the API. Ten minutes is not arbitrary: This week lists a confirmed session
+only while its time is still to come (`home_service.this_week_candidates`), and the
+start window (D123) opens thirty minutes before it — a session the seed made would have
+left both by the time the keyboard project runs, forty minutes later.
+
+A project that fails half way leaves an evening unfinished, so J4 marks any J4 evening
+still on the calendar, or still being played, as played — before it starts and after it
+ends — and resets the fake bot both times.
 
 It is deliberately not a reconciler: run against a stack whose volumes survived,
 it finds what exists and leaves it alone, but it will not repair a half-seeded
@@ -646,7 +695,9 @@ re-running the scan by hand.
   "Sign in to join" — so twenty-four a run, which is over the limit; `signInAs`,
   and J1's invitation step, wait out a 429 and try again rather than failing —
   **a sign-in added to this suite costs three, not one**. The limiter is real
-  product behaviour and is deliberately not turned off for the stack.
+  product behaviour and is deliberately not turned off for the stack. (The
+  two-person journeys since — J2's lane 4 half, J4, J5 — sign each person in once
+  for the whole journey, through `openAs`, for exactly this reason.)
 - **Git Bash rewrites a leading-slash argument** into a Windows path, so the
   runner is invoked as `sh e2e/run-suite.sh` (relative), never
   `sh /app/e2e/run-suite.sh`.

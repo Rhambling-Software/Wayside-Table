@@ -2383,6 +2383,109 @@ SHELF_CARDS: tuple[tuple[str, str, str | None, str | None, str, str, str], ...] 
     ),
 )
 
+#: The campaign's scenes (#689, D33), in the scene bar's order: (name, state).
+#: ``used`` is filed into by the cards above and below; ``empty`` was made in
+#: prep and holds nothing yet (D126); ``deleted`` is soft-deleted, with a card
+#: on Session 24 still filed in it, so that card reads as Unfiled and an undo
+#: would file it back. "The Provost's Door" is used on two sessions' cards
+#: (23's reveal and 24's shelf): a scene belongs to the campaign, not a night.
+SCENES: tuple[tuple[str, str], ...] = (
+    ("The drained sluice", "used"),
+    ("The Provost's Door", "used"),
+    ("Anywhere", "used"),
+    ("After the door", "used"),
+    ("The sluice-keeper's stair", "empty"),
+    ("The bell-house", "deleted"),
+)
+
+#: The scene a carried card arrives filed in (``shelf_pins.scene_id``).
+SHELF_PIN_SCENES: dict[str, str] = {
+    "ledger": "The Provost's Door",
+    "tide-rule": "Anywhere",
+}
+
+#: The scene an earlier night's revealed card was filed in (by reveal key).
+SHELF_REVEAL_SCENES: dict[str, str] = {"plate": "The Provost's Door"}
+
+#: Rules cards on Session 24's shelf, from the house rules pack (IS-177):
+#: (key, rule name, scene, player text). One has its player text written and
+#: one has none, so Show the table's "nothing here for the players yet" (422)
+#: is reachable.
+SHELF_RULE_CARDS: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "slack",
+        "Slack water",
+        "The drained sluice",
+        "The gates open for one hour either side of the turn. After that, the sluice fills.",
+    ),
+    ("turning", "Turning tide", "The drained sluice", ""),
+    ("read-ledger", "Read the Ledger", "Anywhere", ""),
+)
+
+#: Notes written on the shelf itself (D119): (key, title, text, scene). A
+#: title and text both, text alone (it reads "Untitled"), and one filed in the
+#: deleted scene.
+SHELF_WRITTEN_NOTES: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "split",
+        "If they split up",
+        "The clerk follows whoever has the ledger. The guard stays at the door.",
+        "After the door",
+    ),
+    (
+        "bell-key",
+        "The bell-house key",
+        "Idra still has it. She has not said so.",
+        "The bell-house",
+    ),
+    ("tomas", "", "Ask Tomás about the missing week before anyone else does.", ""),
+)
+
+#: A card taken off Session 24's shelf this afternoon (``removed_at``, D12):
+#: kept by the server, restorable, and never brought back by a pin.
+SHELF_REMOVED_NOTE: tuple[str, str, str] = (
+    "old-schedule",
+    "The old sluice schedule",
+    "Slack water at the ninth bell. (Wrong: it is the eighth.)",
+)
+
+#: Where Session 24's cards sit on the board, in stored pixels (D37):
+#: (x, y, w, h) by card key. Two sit far to the right — past a laptop's
+#: width, and past a wide screen's — so the canvas's edge counts ("2 cards →")
+#: and "Whole board" have something to do. A card not here cascades.
+SHELF_POSITIONS: dict[str, tuple[int, int, int, int]] = {
+    "odile": (24, 24, 260, 240),
+    "tidewatch": (304, 24, 240, 220),
+    "key": (564, 24, 240, 220),
+    "npcs": (824, 24, 280, 260),
+    "rule": (24, 284, 240, 180),
+    "slack": (284, 284, 260, 220),
+    "split": (564, 284, 240, 180),
+    "read-ledger": (824, 304, 240, 220),
+    "bell-key": (24, 484, 240, 180),
+    "tomas": (284, 524, 240, 160),
+    "table": (1680, 40, 260, 280),
+    "turning": (2480, 120, 280, 240),
+}
+
+#: The GMs' note for the last played session, as Table mode's quick note left
+#: it (IS-381, D112): lines stamped with the time into the recording, and one
+#: written before the recording started, which has no stamp.
+QUICK_NOTE_LINES: tuple[str, ...] = (
+    "Bring the sluice map; they will ask for it.",
+    "[0:12:40] Pike wants a word about the ledger afterwards.",
+    "[0:31:05] Nix rolled a 1 on the lock: the gate is jammed now.",
+    "[0:47:52] Odile's name came up and nobody asked who she is.",
+    "[0:58:10] Stop at the Provost's door next time.",
+)
+
+#: When the last played session actually began: the recording started a few
+#: minutes after the confirmed time (D116's ``started_at``).
+LAST_PLAYED_STARTED_LATE_MINUTES = 6
+
+#: The Amberwake Accord's recording start window (D123), not the default 30.
+RECORDING_START_WINDOW_MINUTES = 45
+
 #: What was shown to the table: (key, session, card title, text, targets).
 SHELF_REVEALS: tuple[tuple[str, int, str, str, tuple[str, ...]], ...] = (
     (
@@ -3202,6 +3305,11 @@ class TuesdaySession:
     days_ago: int
     summary: str
     played: bool = True
+    #: Being played now (D116): in progress since a little before the run,
+    #: with ``started_at`` stamped when its recording began. The lifecycle
+    #: poller completes it eight hours after that, quietly (the campaign has no
+    #: Discord and no webhook), and ``--reset`` puts it back in progress.
+    live: bool = False
 
 
 TUESDAY_NAME = "The Tuesday Tide"
@@ -3236,7 +3344,8 @@ TUESDAY_SESSIONS: tuple[TuesdaySession, ...] = (
         6,
         "The three of them climb the Salt Archive stairs at night and find the Signatories' reading room locked from the inside.",
     ),
-    TuesdaySession(4, "The Reading Room", -8, "", played=False),
+    TuesdaySession(4, "The Reading Room", 0, "", played=False, live=True),
+    TuesdaySession(5, "Whose Copy Is It", -7, "", played=False),
 )
 
 #: (slug, title, kind, body).

@@ -28,6 +28,9 @@ const ADDER_CARD = {
   },
 };
 
+/** `GET /campaigns/{id}/lore/{entry}` answers with the article view's shape. */
+const article = (entry) => ({ entry, relationships: [], sessions: [] });
+
 function renderPreview(props = {}) {
   const onAdded = vi.fn();
   const onStage = vi.fn();
@@ -64,15 +67,19 @@ describe("Preview", () => {
   });
 
   it("fetches and draws a wiki entry not yet on the shelf, with Add to the shelf", async () => {
-    fetchLoreEntry.mockResolvedValue({
-      entry_type: "creature",
-      title: "Blackfen adder",
-      summary: "A small amphibious snake.",
-      pronouns: null,
-      stats: null,
-    });
+    fetchLoreEntry.mockResolvedValue(
+      article({
+        entry_type: "creature",
+        title: "Blackfen adder",
+        summary: "A small amphibious snake.",
+        pronouns: null,
+        stats: null,
+      }),
+    );
     renderPreview();
     expect(await screen.findByText("Blackfen adder")).toBeInTheDocument();
+    // The article view's read: the entry, not its wrapper (J4 found "Untitled").
+    expect(screen.getByText("A small amphibious snake.")).toBeInTheDocument();
     expect(fetchLoreEntry).toHaveBeenCalledWith("camp1", "entry-adder");
     expect(screen.getByRole("button", { name: /Add to the shelf/ })).toBeInTheDocument();
     expect(screen.queryByText("On the shelf")).not.toBeInTheDocument();
@@ -94,7 +101,7 @@ describe("Preview", () => {
   });
 
   it("adds it, filed into the scene being shown (D130), and says so", async () => {
-    fetchLoreEntry.mockResolvedValue({ entry_type: "creature", title: "Blackfen adder", summary: "" });
+    fetchLoreEntry.mockResolvedValue(article({ entry_type: "creature", title: "Blackfen adder", summary: "" }));
     addShelfCard.mockResolvedValue(ADDER_CARD);
     const { onAdded } = renderPreview({ sceneId: "sc-ferry" });
     await userEvent.click(await screen.findByRole("button", { name: /Add to the shelf/ }));
@@ -107,7 +114,7 @@ describe("Preview", () => {
   });
 
   it("Spotlights straight from the preview, adding it first", async () => {
-    fetchLoreEntry.mockResolvedValue({ entry_type: "creature", title: "Blackfen adder", summary: "" });
+    fetchLoreEntry.mockResolvedValue(article({ entry_type: "creature", title: "Blackfen adder", summary: "" }));
     addShelfCard.mockResolvedValue(ADDER_CARD);
     const { onStage } = renderPreview();
     await userEvent.click(await screen.findByRole("button", { name: "Spotlight" }));
@@ -115,7 +122,7 @@ describe("Preview", () => {
   });
 
   it("Shows the table straight from the preview, adding it first", async () => {
-    fetchLoreEntry.mockResolvedValue({ entry_type: "creature", title: "Blackfen adder", summary: "" });
+    fetchLoreEntry.mockResolvedValue(article({ entry_type: "creature", title: "Blackfen adder", summary: "" }));
     addShelfCard.mockResolvedValue(ADDER_CARD);
     const { onShowTable } = renderPreview();
     await userEvent.click(await screen.findByRole("button", { name: "Show the table" }));
@@ -130,7 +137,7 @@ describe("Preview", () => {
   });
 
   it("says an add that failed did not happen, and stays offered", async () => {
-    fetchLoreEntry.mockResolvedValue({ entry_type: "creature", title: "Blackfen adder", summary: "" });
+    fetchLoreEntry.mockResolvedValue(article({ entry_type: "creature", title: "Blackfen adder", summary: "" }));
     addShelfCard.mockRejectedValue(new Error("boom"));
     renderPreview();
     await userEvent.click(await screen.findByRole("button", { name: /Add to the shelf/ }));
