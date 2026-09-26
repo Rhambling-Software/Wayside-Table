@@ -1561,6 +1561,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   were the exceptions to.
 
 **Fixed**
+- **[webapp] A rule's Find result says its level too** (#852). `kindOf()` already
+  put a creature's or spell's level on the shelf card's own badge ("Creature 2",
+  a567348a), but Find and the app-bar search read a rules hit's line from a
+  separate, server-composed field that carried the kind alone. `search.py`'s
+  rules line now shows "creature 2 · …", the same shape, so a hit reads the same
+  word as the card it opens into.
 - **[webapp] A slow or unreachable Redis no longer freezes a backend worker** (#841).
   Queuing background work (`.delay()`) is blocking network I/O, and 47 call sites
   in 12 modules made it on the event loop — among them every in-app notification,
