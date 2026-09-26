@@ -10,7 +10,7 @@ Keir: You knew we were coming.
 GM: "Sabine sends word faster than the fog moves. Show me what you've got and stop standing in my doorway."
 Nix: I lay the rods out on his table. All twelve.
 GM: He picks one up like it might still be hot. "I drew the map these open," he says. "Forty years ago. I told myself it was a survey."
-  + event reveal | Ansel Ruddock | Confirmed that the survey rods are keys to the tide-gates he mapped forty years ago.
+  + event reveal | GM | Ansel Ruddock confirmed that the survey rods are keys to the tide-gates he mapped forty years ago.
 Hollis: Keys. To what?
 GM: "To the sluices. Twelve of them, one under each landing on the coast. I mapped the first four myself and got very well paid to forget I had."
   + event reveal | GM | Ansel Ruddock admitted the Company paid him to forget mapping the first four tide-gates.

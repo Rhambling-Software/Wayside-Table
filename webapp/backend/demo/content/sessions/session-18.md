@@ -9,7 +9,7 @@ GM: Jory Callander meets you on the tideline himself, hat in hand, entirely too 
 Ossian: We saw a ship. We didn't ask questions.
   + quote
 GM: "Good. Keep not asking, and I'll take you anywhere on this coast, free of charge. Where were you headed?"
-  + event social | Jory Callander | Offered the party free passage in exchange for their silence about the Gull's Wake at Gullrock.
+  + event social | GM | Jory Callander offered the party free passage in exchange for their silence about the Gull's Wake at Gullrock.
 Hollis: The twelfth landing. It's on the ledger's map.
 GM: He goes very still for a man who was smiling a second ago. "The twelfth. Interesting choice." Then the smile's back. "I know it. Ugly little jetty. Climb aboard."
   + event reveal | GM | Jory Callander reacted oddly to hearing "the twelfth landing" before recovering his composure.
@@ -25,7 +25,7 @@ Wren: Nineteen.
 
 GM: The twelfth landing is a jetty with half its boards gone and the other half rotten. Jory won't set foot past the tideline.
 GM: "This is as far as the coin covers," he says, dropping anchor short. "I'll be back at the turn."
-  + event decision | Jory Callander | Refused to go past the tideline at the twelfth landing.
+  + event decision | GM | Jory Callander refused to go past the tideline at the twelfth landing.
 Keir: Something's been here recently. The moss is scraped off the pilings, low down.
 GM: Give me Perception.
 Keir: Twenty.

@@ -27,7 +27,7 @@ GM: A voice cuts through the fog before anyone throws a second blow. "That's eno
   + event reveal | GM | Odile Marsh called off the surveyors' ambush before the fight escalated further.
 Hollis: You set this up to stop, not to win.
 GM: "I set it up to talk. Fighting was always going to happen first. People don't listen otherwise." She looks past Hollis, straight at Bastian. "Your old job's still open, if you want it. In front of everyone, so nobody says I offered it quietly."
-  + event social | Odile Marsh | Offered Bastian Crowe his old job back in front of the party and the surveyors.
+  + event social | GM | Odile Marsh offered Bastian Crowe his old job back in front of the party and the surveyors.
 Bastian: No.
 GM: Just the one word. She waits, in case there's more.
 Bastian: No. I poured drinks for the Company for six years. I know exactly what the job is.
@@ -35,10 +35,10 @@ Bastian: No. I poured drinks for the Company for six years. I know exactly what 
 GM: "I thought you'd say that." She doesn't look disappointed, exactly. "Take the axe, if you want it. It was pointed at you a minute ago. Call it evened out."
 Bastian: I'm keeping it. Not because you said I could.
   + event decision | Bastian Crowe | Kept the Tidewatch boarding axe from the surveyor he had downed.
-  + event! social | Odile Marsh | Formally granted Bastian Crowe severance pay from the Tidewatch Company.
+  + event! social | GM | Odile Marsh formally granted Bastian Crowe severance pay from the Tidewatch Company.
 Quill: You still haven't told us what you actually want, Odile.
 GM: "I want the ledger back, before it reaches Kettlebridge. I have wanted that since before I had any of your names to write down." She turns to go, and stops. "Ask around about Gullrock, while you're asking questions."
-  + event reveal | Odile Marsh | Revealed that she wants the Tidewatch Ledger recovered before it reaches Kettlebridge.
+  + event reveal | GM | Odile Marsh revealed that she wants the Tidewatch Ledger recovered before it reaches Kettlebridge.
 
 # Scene: The boot-prints north
 

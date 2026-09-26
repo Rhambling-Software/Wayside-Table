@@ -6,7 +6,7 @@ title: Kettlebridge, Again
 # Scene: Back at the weighhouse
 
 GM: Kettlebridge smells the way it always does — hot metal, wet stone — and Petronella Vay meets you at the weighhouse door like no time's passed at all. "You brought it back," she says. "Good. I've been staring at a blank page in my head for years, wondering what the rest of that shorthand said."
-  + event social | Petronella Vay | Welcomed the party back to the Kettlebridge weighhouse to read the ledger's shorthand.
+  + event social | GM | Petronella Vay welcomed the party back to the Kettlebridge weighhouse to read the ledger's shorthand.
 Nix: Two nights. Your table. No interruptions.
 GM: Give me a Society check to start, cross-referencing the assay marks against the coastal shorthand.
 Nix: Twenty-two.
@@ -19,7 +19,7 @@ Keir: That's every landing anyone's ever mapped as "nothing here."
 # Scene: Two nights at the table
 
 GM: By the second night, Petronella's gone quiet in a way Nix has learned means she's found something she doesn't like. "Four of these are marked closed, then re-marked," she says. "Somebody's already opened four of your twelve gates."
-  + event reveal | Petronella Vay | Determined that four of the twelve tide-gates had already been opened by the Company.
+  + event reveal | GM | Petronella Vay determined that four of the twelve tide-gates had already been opened by the Company.
 Quill: Four. Out of twelve. That's not a survey anymore.
   + quote
 Hollis: It never was. I want to see the back board again — the ledger's, not the shorthand.
