@@ -253,12 +253,13 @@ def configure_instance(admin: httpx.Client) -> None:
         fail(f"the fake ASR did not answer the product's probe: {asr}")
     log(f"fake ASR answered as {asr.get('provider')}")
 
-    # And the mail catcher, the same way: the admin Test Email button queues the
-    # real Celery task, which sends through smtplib to Mailpit. It is a 202, so
-    # this asserts the queueing and `wait_for_mail` below asserts the arrival —
-    # which is the half that proves the worker, the broker and the SMTP settings
-    # all agree.
-    expect(admin.post(f"{APP}/api/admin/settings/notifications/test-email"), 202)
+    # And the mail catcher, the same way: the admin Test Email button sends
+    # inline through smtplib to Mailpit (D147 made it answer with the outcome,
+    # 200 `{sent, error}`, instead of queueing a task). `sent` proves the SMTP
+    # settings work; `wait_for_mail` below proves the message really arrived.
+    sent = expect(admin.post(f"{APP}/api/admin/settings/notifications/test-email"), 200)
+    if not sent.get("sent"):
+        fail(f"the test email was not sent: {sent}")
     wait_for_mail("[Quest Board] Test Email")
 
 
