@@ -1,0 +1,824 @@
+/* Table mode (lane 5, #731): the drawing's `tableFrame`, `tableGM` and their
+   pieces, from the prototype's shell.css ("Table mode" and "At the table",
+   lane 4's page). Everything is scoped to `.tm`, because the kit's names here
+   (`.tag`, `.note`, `.spot`) are short and the Book's pages must never pick
+   them up.
+
+   `.tablemode` (tokens.css) remaps the paper and ink tokens to the midnight
+   table palette in both themes, on purpose — so the kit's own components
+   (Button, Banner, Menu, Modal, Choices) draw on the table's colours without
+   knowing they are in Table mode. */
+
+/* ── The frame ──────────────────────────────────────────────────────────── */
+
+/* The viewport, as the Book's frame takes it (AppFrame.css): html, body and
+   #root have no height for `100%` to mean anything, and the bar stays put
+   while the body scrolls under it. */
+.app.tm {
+  height: 100dvh;
+}
+.tm {
+  display: flex;
+  flex-direction: column;
+  background: var(--table-bg);
+  color: var(--table-ink);
+}
+.tm__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--table-rule);
+  background: var(--table-raised);
+  flex: none;
+}
+.tm__bar .btn {
+  white-space: nowrap;
+}
+.tm__acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+.tm__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-5);
+}
+.tm:focus,
+.tm__body:focus {
+  outline: none;
+}
+/* The players' face, until PR 6 redraws it, keeps today's page as it was. */
+.tm .tm__body--legacy {
+  padding: 0;
+}
+.tm .tm__body--legacy > div {
+  min-height: 100%;
+}
+.tm .modal--wide {
+  max-width: min(40rem, calc(100vw - 2 * var(--sp-4)));
+}
+.tm__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-5);
+  align-items: start;
+}
+/* The aside only when there is something in it: the shown strip is the one
+   thing this PR puts there, and it is hidden when nothing is shown. */
+.tm__grid--aside {
+  grid-template-columns: minmax(0, 1fr) 23.75rem;
+}
+.tm__aside {
+  display: grid;
+  gap: var(--sp-5);
+  align-content: start;
+}
+.tm .btn {
+  min-height: var(--touch);
+}
+.tm .btn--sm {
+  min-height: 2.25rem;
+}
+.tm .linkish {
+  color: var(--accent);
+}
+.tm .faint {
+  color: var(--table-soft);
+}
+.tm__meta {
+  display: grid;
+  line-height: 1.25;
+  min-width: 0;
+  margin: 0;
+  font: 600 var(--step-1) / 1.2 var(--serif);
+  white-space: nowrap;
+}
+.tm__meta span {
+  font: 400 var(--step--1) / 1.3 var(--sans);
+  color: var(--table-soft);
+}
+
+/* The recording dot: grey when idle, red and pulsing while it records — and
+   always beside a word (SE-030, IS-295). */
+.tm .rec {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font: 600 var(--step-0) / 1 var(--sans);
+  color: var(--live);
+  white-space: nowrap;
+}
+.tm .rec--idle {
+  color: var(--table-soft);
+  font-weight: 500;
+  font-size: var(--step--1);
+}
+.tm .clock {
+  font: 600 var(--step-2) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.tm .recdot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--table-soft);
+  flex: none;
+}
+.tm .recdot--live {
+  background: var(--live);
+  animation: tm-recpulse 1.6s ease-out infinite;
+}
+@keyframes tm-recpulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(229, 83, 75, 0.55);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 0.5rem rgba(229, 83, 75, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tm .recdot--live {
+    animation: none;
+  }
+}
+.tm .kbd {
+  font: 600 0.72rem / 1 var(--mono);
+  padding: 0.15rem 0.35rem;
+  border: 1px solid var(--table-rule);
+  border-radius: 4px;
+  color: var(--table-soft);
+}
+
+/* ── The cold open (TB-010 to TB-014) ───────────────────────────────────── */
+
+.tm .coldopen {
+  position: relative;
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-3) var(--sp-7) var(--sp-3) var(--sp-4);
+  background: var(--table-raised);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-3);
+  display: grid;
+  gap: var(--sp-1);
+}
+.tm .coldopen p {
+  margin: 0;
+  color: var(--table-ink);
+  font: var(--step-0) / 1.5 var(--serif);
+}
+.tm .coldopen__x {
+  position: absolute;
+  top: var(--sp-2);
+  right: var(--sp-2);
+}
+.tm .coldopen__more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-4);
+  font-size: var(--step--1);
+  color: var(--table-soft);
+}
+.tm .coldopen__more span {
+  display: inline-flex;
+  gap: var(--sp-1);
+  align-items: center;
+  flex-wrap: wrap;
+}
+.tm .coldopen__more b {
+  color: var(--table-ink);
+  font-weight: 600;
+}
+.tm .coldopen--err p {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+/* ── The stage (TB-037 to TB-042) ───────────────────────────────────────── */
+
+.tm .spot {
+  background: var(--table-raised);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-4);
+  padding: var(--sp-6);
+  display: grid;
+  gap: var(--sp-3);
+}
+.tm .spot--empty {
+  padding: var(--sp-4) var(--sp-5);
+}
+.tm .spot__top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.tm .spot__top .btn {
+  min-height: 2.25rem;
+  min-width: 2.25rem;
+}
+.tm .spot__title {
+  margin: 0;
+  font: 600 var(--step-4) / 1.15 var(--serif);
+  color: var(--table-ink);
+}
+.tm .spot__line {
+  margin: 0;
+  font: var(--step-2) / 1.4 var(--serif);
+  max-width: 40ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* The stage draws the card's whole face, a size up from the board's. */
+.tm .spot__body {
+  overflow: visible;
+  max-width: 60ch;
+}
+.tm .spot__body :is(.tc__line, .tc__lead, .fc__body, .fc__list, .tc__facts, .fc__flavour, .fc__read, .fc__tbl, .fc__stats, .tc__voice) {
+  font-size: var(--step-1);
+}
+.tm .spot__body > .tc__line:first-child,
+.tm .spot__body > .tc__lead:first-child {
+  font: var(--step-2) / 1.4 var(--serif);
+  color: var(--table-ink);
+}
+.tm .spot__actions {
+  display: flex;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  margin-top: var(--sp-2);
+}
+.tm .spot__notes {
+  display: grid;
+  gap: var(--sp-1);
+}
+.tm .note {
+  width: 100%;
+  min-height: 3.4rem;
+  background: var(--table-bg);
+  color: var(--table-ink);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+  padding: var(--sp-2) var(--sp-3);
+  font: var(--step--1) / 1.5 var(--sans);
+  resize: vertical;
+}
+.tm .note::placeholder {
+  color: var(--table-soft);
+}
+
+.tm .tag {
+  font: 600 var(--step--1) / 1.2 var(--sans);
+  color: var(--table-soft);
+  white-space: nowrap;
+}
+.tm .tag--on {
+  color: var(--accent);
+}
+
+/* ── The shelf's head and the scene bar ─────────────────────────────────── */
+
+.tm .shelfhead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-3);
+  margin: var(--sp-5) 0 0;
+}
+.tm .shelfhead h2 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--step-2);
+}
+.tm .sb {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  align-items: center;
+  margin: var(--sp-3) 0;
+}
+.tm .sb__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+  min-height: 2.4rem;
+  padding: 0.3rem 0.8rem;
+  font: 500 var(--step--1) / 1 var(--sans);
+  color: var(--table-soft);
+  background: var(--table-raised);
+  border: 1px solid var(--table-rule);
+  border-radius: 999px;
+}
+.tm .sb__chip[aria-selected="true"] {
+  color: var(--table-ink);
+  border-color: var(--accent);
+  background: rgba(111, 158, 230, 0.16);
+  font-weight: 600;
+}
+/* An empty scene is a normal state (IS-319): dashed, not greyed. */
+.tm .sb__chip--empty {
+  border-style: dashed;
+}
+.tm .sb__n {
+  font: 600 0.72rem / 1 var(--mono);
+  color: var(--table-soft);
+}
+
+/* ── The freeform board (TB-019 to TB-023, D118) ───────────────────────── */
+
+/* Positions and sizes are stored in CSS pixels (D37) and drawn in rems — a
+   stored pixel is 1/16 rem — so the whole board scales with D110's fluid
+   type and a board prepped at 1440 reads the same at 2560, with nothing
+   moved (D118). The board scrolls sideways within itself when a card sits
+   past its right edge, rather than the page. */
+.tm .fb__scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: var(--r-3);
+}
+.tm .fb {
+  position: relative;
+  min-height: 30rem;
+  border: 1px dashed var(--table-rule);
+  border-radius: var(--r-3);
+  background-image: radial-gradient(var(--table-rule) 1px, transparent 1px);
+  background-size: 1.375rem 1.375rem;
+}
+.tm .fb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tm .fb--placing {
+  cursor: crosshair;
+}
+.tm .fb--state {
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+  min-height: 20rem;
+  background-image: none;
+}
+.tm .fb__empty {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: center;
+  text-align: center;
+  max-width: 34rem;
+  color: var(--table-soft);
+}
+.tm .fb__empty b {
+  color: var(--table-ink);
+  font-family: var(--serif);
+  font-size: var(--step-1);
+}
+
+.tm .tc {
+  background: var(--table-raised);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-3);
+  padding: var(--sp-3) var(--sp-4) var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  text-align: left;
+  color: var(--table-ink);
+}
+.tm .tc--on {
+  border-color: var(--accent);
+}
+.tm .tc--spot {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Not `overflow: hidden`: the card's menu hangs out of it. The body is what
+   scrolls when a card is sized smaller than what it says. */
+.tm .fb__card {
+  position: absolute;
+}
+.tm .fb__card--hidden {
+  opacity: 0.14;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+.tm .fb__card--drag,
+.tm .fb__card--placing {
+  box-shadow: 0 1rem 1.875rem rgba(0, 0, 0, 0.45);
+  z-index: 3;
+}
+.tm .fb__card--drag {
+  cursor: grabbing;
+}
+.tm .fb__card--placing {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+.tm .fb__card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+/* The grip is the drawing's mark that a card can be picked up; the whole top
+   row is what picks it up (TB-020). */
+.tm .fb__grip {
+  position: absolute;
+  top: 0.35rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1.8rem;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--table-rule);
+  pointer-events: none;
+}
+.tm .fb__card .tc__top {
+  cursor: grab;
+  touch-action: none;
+  padding-top: 0.2rem;
+}
+.tm .fb__n {
+  font: 600 0.72rem / 1 var(--mono);
+  color: var(--table-soft);
+  border: 1px solid var(--table-rule);
+  border-radius: 4px;
+  padding: 0.1rem 0.3rem;
+}
+.tm .fb__resize {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(
+    135deg,
+    transparent 50%,
+    var(--table-soft) 50%,
+    var(--table-soft) 60%,
+    transparent 60%,
+    transparent 70%,
+    var(--table-soft) 70%,
+    var(--table-soft) 80%,
+    transparent 80%
+  );
+}
+.tm .fb__placing {
+  font-size: var(--step--1);
+  color: var(--accent);
+  margin: 0;
+}
+
+/* A card's controls and number, on a row of their own, always visible: a
+   tablet has no hover. */
+.tm .tc__top {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.tm .tc__ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex: none;
+  margin-left: auto;
+}
+.tm .tc__btn {
+  display: inline-grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  cursor: pointer;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  color: var(--table-soft);
+}
+.tm .tc__btn:hover {
+  border-color: var(--table-rule);
+  color: var(--table-ink);
+}
+.tm .tc__btn.is-on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.tm .tc__btn.is-shown {
+  color: var(--good);
+}
+.tm .tc__btn[aria-expanded="true"] {
+  border-color: var(--table-soft);
+  color: var(--table-ink);
+}
+.tm .tc__pin {
+  font: 600 0.72rem / 1 var(--sans);
+  letter-spacing: 0.04em;
+  padding: 0.3rem 0.4rem;
+  cursor: pointer;
+  background: none;
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+  color: var(--table-soft);
+}
+.tm .tc__pin[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.tm .tc__title {
+  margin: 0;
+  font: 600 var(--step-1) / 1.2 var(--serif);
+  color: var(--table-ink);
+}
+.tm .tc__title--none {
+  color: var(--table-soft);
+}
+.tm .tc__pron {
+  font: 500 var(--step--1) / 1 var(--sans);
+  color: var(--table-soft);
+  white-space: nowrap;
+}
+.tm .tc__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  gap: var(--sp-1);
+  align-content: start;
+}
+.tm .tc__line {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--table-soft);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tm .tc__line--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tm .tc__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem var(--sp-2);
+  align-items: center;
+  padding-top: var(--sp-1);
+  flex: none;
+}
+.tm .tc__src {
+  font: 600 0.68rem / 1 var(--sans);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.35rem;
+  border-radius: 4px;
+  border: 1px solid var(--table-rule);
+  color: var(--table-soft);
+  white-space: nowrap;
+}
+.tm .tc__src--wiki {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.tm .tc__src--gen {
+  color: var(--gm);
+  border-color: var(--gm);
+}
+.tm .tc__src--rules {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+/* An NPC's glance face, and the other generators' shapes (TB-087–TB-097). */
+.tm .tc__lead {
+  margin: 0;
+  font: var(--step-0) / 1.4 var(--serif);
+  color: var(--table-ink);
+}
+.tm .tc__facts,
+.tm .fc__list {
+  margin: 0;
+  padding-left: 1.1rem;
+  list-style: disc;
+  display: grid;
+  gap: 0.15rem;
+  font-size: var(--step--1);
+  color: var(--table-soft);
+  line-height: 1.45;
+}
+.tm .fc__list {
+  color: var(--table-ink);
+}
+.tm .tc__voice {
+  display: flex;
+  gap: var(--sp-1);
+  align-items: center;
+  margin: 0;
+  font-size: var(--step--1);
+  font-style: italic;
+  color: var(--table-ink);
+}
+.tm .fc__body {
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--step--1);
+  line-height: 1.45;
+}
+.tm .fc__body p {
+  margin: 0;
+}
+.tm .fc__secret {
+  padding: var(--sp-1) var(--sp-2);
+  border-left: 2px dashed var(--gm);
+}
+.tm .fc__flavour {
+  margin: 0;
+  font: italic var(--step--1) / 1.45 var(--serif);
+  color: var(--table-ink);
+}
+.tm .fc__read {
+  margin: 0;
+  font: var(--step--1) / 1.5 var(--serif);
+}
+.tm .fc__tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.tm .fc__tbl td {
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid var(--table-rule);
+  color: var(--table-ink);
+  vertical-align: top;
+}
+.tm .fc__tbl td:first-child {
+  color: var(--table-soft);
+  font-family: var(--mono);
+  width: 2rem;
+}
+.tm .fc__more {
+  justify-self: start;
+  align-self: flex-start;
+  flex: none;
+  font-size: var(--step--1);
+}
+.tm .fc__read--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tm .fc__body b,
+.tm .fc__stats dt {
+  font-weight: 700;
+}
+.tm .fc__stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.1rem var(--sp-3);
+  font-size: var(--step--1);
+}
+.tm .fc__stats dt {
+  color: var(--table-soft);
+}
+.tm .fc__stats dd {
+  margin: 0;
+  color: var(--table-ink);
+}
+.tm .truth {
+  display: inline-block;
+  font: 600 0.7rem / 1 var(--sans);
+  padding: 0.12rem 0.3rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  margin-left: 0.2rem;
+}
+.tm .truth--true {
+  color: var(--good);
+}
+.tm .truth--distorted,
+.tm .truth--partial {
+  color: var(--warn);
+}
+.tm .truth--false {
+  color: var(--live);
+}
+
+/* ── What is shown (TB-053 to TB-056) ───────────────────────────────────── */
+
+.tm .shown {
+  display: grid;
+  gap: var(--sp-2);
+}
+.tm .shown__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.tm .shown__list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--sp-2);
+  align-items: baseline;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--table-raised);
+  border: 1px solid var(--table-rule);
+  border-radius: var(--r-2);
+}
+.tm .shown__list .faint {
+  grid-column: 1;
+  font-size: var(--step--1);
+}
+.tm .shown__list .shown__act {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+}
+
+/* ── Menus and dialogs, on the table's palette ──────────────────────────── */
+
+.tm .menu__lab {
+  display: block;
+  padding: var(--sp-2) var(--sp-4) 0;
+  font: 600 0.7rem / 1 var(--sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--table-soft);
+}
+.tm .menu__input {
+  display: block;
+  padding: 0.3rem var(--sp-3);
+}
+.tm .menu__list button.menu__danger {
+  color: var(--live);
+}
+.tm .modal .note {
+  min-height: 5rem;
+}
+.tm .keys__tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--step--1);
+}
+.tm .keys__tbl th,
+.tm .keys__tbl td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--table-rule);
+  color: var(--table-ink);
+  vertical-align: top;
+}
+.tm .keys__tbl th {
+  color: var(--table-soft);
+  font-weight: 600;
+}
+.tm .keys__tbl td:first-child {
+  white-space: nowrap;
+}
+
+/* ── A phone (D34) ──────────────────────────────────────────────────────── */
+/* The GM's phone face is PR 6's. Until then a phone gets the drawn bar —
+   the recording with its word, the session and Leave — and the rest in one
+   column. */
+@container app (max-width: 640px) {
+  .tm__bar {
+    padding: var(--sp-3) var(--sp-4);
+    gap: var(--sp-3);
+  }
+  .tm__acts > :not(.tm__leave) {
+    display: none;
+  }
+  .tm__leave .tm__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tm__body {
+    padding: var(--sp-4);
+  }
+  .tm__grid--aside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container app (max-width: 1100px) {
+  .tm__grid--aside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -653,7 +653,7 @@ describe("session_prep", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open the shelf/ })).toHaveAttribute(
       "href",
-      "/sessions/s1/shelf",
+      "/sessions/s1/table",
     );
   });
 

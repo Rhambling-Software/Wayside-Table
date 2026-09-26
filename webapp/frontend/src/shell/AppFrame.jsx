@@ -423,7 +423,7 @@ function liveBar(live) {
 /* ── The frame ────────────────────────────────────────────────────────────── */
 
 export default function AppFrame() {
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, key } = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { mode, setMode } = useTheme();
@@ -450,7 +450,10 @@ export default function AppFrame() {
   // — the top, or a fragment's target — before focus moves onto the same
   // target, so the two land together rather than fighting over it (#796).
   useScrollRestoration(mainRef, pathname, hash);
-  useRouteFocus(mainRef, pathname, hash);
+  // `arrived`: the frame was mounted by a navigation from another frame —
+  // Leave in Table mode, which is a frame of its own (lane 5) — rather than
+  // by the document loading, so its first page is an arrival too (#780).
+  useRouteFocus(mainRef, pathname, hash, { arrived: key !== "default" });
 
   /**
    * Following a door in the chrome closes whatever it was opened from.
@@ -477,7 +480,6 @@ export default function AppFrame() {
     [campaigns, campaignId],
   );
   const gm = campaign?.my_role === "gm";
-  const inTable = /^\/sessions\/[^/]+\/table$/.test(pathname);
 
   // Profile's sections, and a session page's (#730) — the ones that page
   // declared, since they differ by the session's state. Anything else has
@@ -515,8 +517,10 @@ export default function AppFrame() {
   useDocumentTitle(titleFor(bar.crumb));
   const notes = useNotifications();
   const search = useCampaignSearch(campaignId, gm);
-  const live = useLiveSession(campaignId, !inTable);
-  const liveProps = inTable ? null : liveBar(live);
+  // Never inside Table mode (IS-309), which is a frame of its own now (D111)
+  // and so never renders in this one.
+  const live = useLiveSession(campaignId, true);
+  const liveProps = liveBar(live);
 
   const name = user?.effective_display_name ?? user?.display_name ?? "You";
   const me = useMemo(
