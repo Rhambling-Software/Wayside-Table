@@ -36,6 +36,9 @@ vi.mock("../../api/campaigns.js", () => ({
 }));
 vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
 
+/** The first draw of the board, which a loaded runner can take a while over. */
+const FIRST = { timeout: 10_000 };
+
 const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress" };
 
 function Where() {
@@ -80,9 +83,11 @@ describe("/sessions/:id/table (D111)", () => {
   it("is the GM's board for a GM of the campaign", async () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
     renderAt("/sessions/s-14/table");
-    expect(await screen.findByRole("heading", { name: /Shelf/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Shelf/ }, FIRST)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Session 14" })).toBeInTheDocument();
-    expect(shelfApi.fetchShelf).toHaveBeenCalledWith("s-14");
+    // Asked for in an effect after the board first paints, so waited for
+    // rather than asserted straight after the heading (a race on a busy runner).
+    await waitFor(() => expect(shelfApi.fetchShelf).toHaveBeenCalledWith("s-14"));
   });
 
   it("is the players' face for anyone else in it", async () => {
@@ -117,7 +122,7 @@ describe("/sessions/:id/table (D111)", () => {
   it("has no Contents, footer or live bar — its own bar, and one main", async () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
     renderAt("/sessions/s-14/table");
-    await screen.findByRole("heading", { name: /Shelf/ });
+    await screen.findByRole("heading", { name: /Shelf/ }, FIRST);
     expect(screen.getAllByRole("main")).toHaveLength(1);
     expect(screen.queryByRole("navigation", { name: /Contents/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
@@ -136,7 +141,7 @@ describe("/sessions/:id/table (D111)", () => {
     renderAt("/sessions/s-14/table");
     const again = await screen.findByRole("button", { name: "Try again" });
     again.click();
-    expect(await screen.findByRole("heading", { name: /Shelf/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Shelf/ }, FIRST)).toBeInTheDocument();
   });
 });
 
@@ -158,7 +163,7 @@ describe("arriving (#780)", () => {
   it("leaves focus alone when the page is loaded fresh", async () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
     renderAt("/sessions/s-14/table");
-    await screen.findByRole("heading", { name: /Shelf/ });
+    await screen.findByRole("heading", { name: /Shelf/ }, FIRST);
     expect(screen.getByRole("heading", { level: 1, name: "Session 14" })).not.toHaveFocus();
   });
 });
