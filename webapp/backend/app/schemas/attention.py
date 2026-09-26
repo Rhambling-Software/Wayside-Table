@@ -12,6 +12,12 @@ AttentionKind = Literal[
     "rsvp",
     "approve_transcript",
     "wiki_suggestions",
+    # Discussions (IS-152, lane 7). "A question for you" / "A question for the
+    # party" carry the thread's title; the GM's two are counted per campaign.
+    "question_for_you",
+    "question_for_party",
+    "rumours_to_decide",
+    "questions_waiting",
 ]
 
 

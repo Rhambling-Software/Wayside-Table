@@ -77,9 +77,7 @@ def test_the_migration_and_the_models_agree_on_the_kinds():
     # ``7f2d0c1a3b4e`` widened it again with the discussion kinds: that
     # migration narrows back to exactly this list, and a test there holds its
     # own list to the model.
-    later = _load(
-        VERSIONS / "7f2d0c1a3b4e_discussion_notifications.py", "7f2d0c1a3b4e"
-    )
+    later = _load(VERSIONS / "7f2d0c1a3b4e_discussion_notifications.py", "7f2d0c1a3b4e")
     assert _values(module.KINDS_SQL) == _values(later.KINDS_SQL_BEFORE)
     assert _values(module.KINDS_SQL) == tuple(
         k for k in NOTIFICATION_KINDS if k not in later.DISCUSSION_KINDS

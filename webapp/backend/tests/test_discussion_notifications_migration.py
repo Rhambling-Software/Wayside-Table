@@ -133,7 +133,9 @@ async def test_up_down_and_up_again(engine):
         await _insert(conn, "thread_reply", "discussion_post")
         await _insert(conn, "safety_waiting", "campaign")
         await conn.execute(
-            text("INSERT INTO discussion_posts (id, imported_author) VALUES (:p, 'Ade')"),
+            text(
+                "INSERT INTO discussion_posts (id, imported_author) VALUES (:p, 'Ade')"
+            ),
             {"p": uuid.uuid4()},
         )
         await run("downgrade")

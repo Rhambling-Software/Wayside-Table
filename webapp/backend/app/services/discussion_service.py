@@ -64,6 +64,7 @@ from app.models.discussion import (
     KIND_DISCUSSION,
     KIND_QUESTION,
     KIND_RUMOUR,
+    VERDICT_CONFIRMED,
     DiscussionAudiencePerson,
     DiscussionFollow,
     DiscussionPost,
@@ -75,10 +76,19 @@ from app.models.lore_entry import LoreEntry
 from app.models.plot_thread import PlotThread
 from app.models.session import Session, SessionStatus
 from app.models.user import User
-from app.schemas.discussion import AboutIn, PostCreate, ThreadCreate, ThreadUpdate
+from app.schemas.discussion import (
+    AboutIn,
+    CanonIn,
+    PostCreate,
+    ThreadCreate,
+    ThreadUpdate,
+)
 from app.services import audience_service as aud
+from app.services import discussion_telling as telling
+from app.services import safety_service
 from app.services.audience_service import (
     AUDIENCE_MINE,
+    AUDIENCE_PARTY,
     AUDIENCE_TABLE,
     Audience,
     AudienceError,
@@ -102,6 +112,9 @@ ABOUT_FOR_KIND: dict[str, tuple[tuple[str, ...], bool]] = {
 WRITERS_EDIT_OWN_POSTS = True
 #: Its starter may widen a thread; only a GM narrows one.
 STARTER_MAY_NARROW = False
+#: T7(a): what can be made canon now — what the table or the party can read.
+#: Narrower answers wait for the wiki lane's visibility blocks (IS-148).
+CANON_AUDIENCES = (AUDIENCE_TABLE, AUDIENCE_PARTY)
 #: The picker's defaults, when a new thread names no audience.
 DEFAULT_AUDIENCE = {"player": AUDIENCE_MINE, "gm": AUDIENCE_TABLE}
 
@@ -433,7 +446,23 @@ def _person(names: dict, user_id: uuid.UUID | None) -> dict | None:
     return {"user_id": user_id, "name": names[user_id][0]}
 
 
-def _author(roster: Roster, names: dict, user_id: uuid.UUID | None) -> dict | None:
+def _author(
+    roster: Roster,
+    names: dict,
+    user_id: uuid.UUID | None,
+    imported: str | None = None,
+) -> dict | None:
+    """Who wrote it, with the character they play now. An imported writer
+    with no account here is named as the archive named them; ``None`` is
+    "Deleted user"."""
+    if user_id is None and imported:
+        return {
+            "user_id": None,
+            "name": imported,
+            "pronouns": None,
+            "character": None,
+            "is_gm": False,
+        }
     if user_id is None or user_id not in names:
         return None
     member = roster.people.get(user_id)
@@ -469,7 +498,9 @@ def _summary(
         "kind": thread.kind,
         "state": state_of(thread),
         "title": thread.title,
-        "started_by": _author(ctx_roster, names, thread.started_by),
+        "started_by": _author(
+            ctx_roster, names, thread.started_by, thread.imported_starter
+        ),
         "started_by_you": thread.started_by == viewer.user_id,
         "created_at": thread.created_at,
         "last_post_at": thread.last_post_at,
@@ -509,11 +540,14 @@ async def thread_view(db: AsyncSession, ctx: ThreadContext) -> dict:
         user_ids |= {p.author_id, p.hidden_by, p.edited_by}
     user_ids.discard(None)
     names = await _names(db, roster, list(user_ids))
+    lore_ids = {p.canon_lore_entry_id for p, _ in visible if p.canon_lore_entry_id}
+    if thread.lore_entry_id:
+        lore_ids.add(thread.lore_entry_id)
     things = await _load_things(
         db,
         thread.campaign_id,
         session_ids=[thread.session_id] if thread.session_id else (),
-        lore_ids=[thread.lore_entry_id] if thread.lore_entry_id else (),
+        lore_ids=list(lore_ids),
         quest_ids=[thread.plot_thread_id] if thread.plot_thread_id else (),
     )
     explicit = await db.scalar(
@@ -553,7 +587,9 @@ async def thread_view(db: AsyncSession, ctx: ThreadContext) -> dict:
         seen_by=aud.names(roster, roster.members_of(ctx.audience)),
         you_are_gm=viewer.is_gm,
         posts=[
-            _post_view(p, post_audience, ctx, names, opening_id=opening_id)
+            _post_view(
+                p, post_audience, ctx, names, opening_id=opening_id, things=things
+            )
             for p, post_audience in visible
         ],
     )
@@ -574,9 +610,18 @@ def _post_view(
     names: dict,
     *,
     opening_id: uuid.UUID | None,
+    things: _Things | None = None,
 ) -> dict:
     viewer = ctx.viewer
     hidden_from_reader = post.hidden_at is not None and not viewer.is_gm
+    canon = None
+    entry = (
+        things.entries.get(post.canon_lore_entry_id)
+        if things and post.canon_lore_entry_id
+        else None
+    )
+    if entry is not None and _lore_visible(entry, viewer):
+        canon = {"lore_entry_id": entry.id, "title": entry.title, "at": post.canon_at}
     edited = None
     if post.edited_at is not None and not hidden_from_reader:
         edited = {
@@ -587,7 +632,7 @@ def _post_view(
         }
     return {
         "id": post.id,
-        "author": _author(ctx.roster, names, post.author_id),
+        "author": _author(ctx.roster, names, post.author_id, post.imported_author),
         "body": None if hidden_from_reader else post.body,
         "created_at": post.created_at,
         "is_opening": post.id == opening_id,
@@ -595,6 +640,7 @@ def _post_view(
         "audience": aud.to_wire(post_audience, ctx.roster) if post_audience else None,
         "hidden": _mark(names, post.hidden_at, post.hidden_by),
         "edited": edited,
+        "canon": canon,
         "can_edit": _may_edit(ctx, post),
     }
 
@@ -624,8 +670,18 @@ async def post_view(db: AsyncSession, ctx: ThreadContext, post: DiscussionPost) 
         ctx.roster,
         [u for u in (post.author_id, post.hidden_by, post.edited_by) if u],
     )
+    things = await _load_things(
+        db,
+        ctx.thread.campaign_id,
+        lore_ids=[post.canon_lore_entry_id] if post.canon_lore_entry_id else (),
+    )
     return _post_view(
-        post, _post_audience(post, people), ctx, names, opening_id=opening_id
+        post,
+        _post_audience(post, people),
+        ctx,
+        names,
+        opening_id=opening_id,
+        things=things,
     )
 
 
@@ -870,7 +926,16 @@ async def talk_counts(
                 )
             ).one()
             about = {"threads": row[0], "open": row[1]}
-    return {"discussions_unread": new or 0, "about": about}
+    # Table rules & safety's waiting count, for the GMs' Contents only (#121).
+    # A number: nothing of what was sent, or by whom.
+    safety_waiting = (
+        await safety_service.waiting_count(db, campaign_id) if viewer.is_gm else None
+    )
+    return {
+        "discussions_unread": new or 0,
+        "about": about,
+        "safety_waiting": safety_waiting,
+    }
 
 
 # ── Writing ──────────────────────────────────────────────────────────────────
@@ -946,6 +1011,7 @@ async def create_thread(
     )
     await db.flush()
     await _mark_read(db, user_id, thread.id, now)
+    await telling.thread_started(db, thread, audience, roster)
     await db.commit()
     return ThreadContext(thread=thread, audience=audience, roster=roster, viewer=viewer)
 
@@ -1001,6 +1067,7 @@ async def reply(
     ctx.thread.last_post_at = now
     await db.flush()
     await _mark_read(db, ctx.viewer.user_id, ctx.thread.id, now)
+    await telling.replied(db, ctx.thread, ctx.audience, post, note, ctx.roster)
     await db.commit()
     return post
 
@@ -1047,9 +1114,15 @@ async def set_verdict(
         raise _forbidden("Only a GM confirms or denies a rumour.")
     if ctx.thread.kind != KIND_RUMOUR:
         raise _invalid("Only a rumour is confirmed or denied.")
+    changed = ctx.thread.verdict != verdict
     ctx.thread.verdict = verdict
     ctx.thread.verdict_by = ctx.viewer.user_id if verdict else None
     ctx.thread.verdict_at = utcnow() if verdict else None
+    await db.flush()
+    if verdict and changed:
+        await telling.decided(
+            db, ctx.thread, ctx.audience, ctx.roster, ctx.viewer.user_id
+        )
     await db.commit()
 
 
@@ -1106,6 +1179,10 @@ async def update_thread(
             )
         )
         db.add_all(_people_for(audience, thread_id=thread.id))
+        await db.flush()
+        await telling.widened(
+            db, thread, ctx.audience, audience, ctx.roster, ctx.viewer.user_id
+        )
         ctx.audience = audience
     await db.commit()
 
@@ -1201,8 +1278,86 @@ async def delete_post(
     await db.commit()
 
 
+# ── Making it canon (IS-146) ─────────────────────────────────────────────────
+
+
+async def make_canon(
+    db: AsyncSession, ctx: ThreadContext, post: DiscussionPost, payload: CanonIn
+) -> uuid.UUID:
+    """Put a marked answer, or a confirmed rumour, into the wiki: as a new
+    article, or as a new section of one (recorded as a version, through the
+    wiki's own paths). Returns the article's id.
+
+    T7(a): only what the whole table or the party can read
+    (:data:`CANON_AUDIENCES`). A narrower answer has to go in as a visibility
+    block with the same audience (IS-148), which is the wiki lane's; until
+    then it is refused rather than made public.
+    """
+    from app.models.lore_entry import LoreType
+    from app.services import lore_service
+
+    _gm_only(ctx, "Only a GM makes something canon.")
+    thread = ctx.thread
+    is_answer = thread.kind == KIND_QUESTION and thread.answer_post_id == post.id
+    is_rumour = (
+        thread.kind == KIND_RUMOUR
+        and thread.verdict == VERDICT_CONFIRMED
+        and post.id == await _opening_id(db, thread.id)
+    )
+    if not (is_answer or is_rumour):
+        raise _invalid(
+            "Only a marked answer, or a confirmed rumour, can be made canon."
+        )
+    if thread.audience_kind not in CANON_AUDIENCES or post.audience_kind is not None:
+        raise _invalid(
+            "Only an answer everyone at the table or the party can read can be "
+            "made canon for now."
+        )
+    if post.canon_lore_entry_id is not None:
+        raise DiscussionError(409, "This is canon already.")
+
+    if payload.target == "new":
+        if not payload.title:
+            raise _invalid("A new article needs a title.")
+        try:
+            entry_type = LoreType(payload.entry_type or "")
+        except ValueError:
+            raise _invalid("Choose what kind of article it is.") from None
+        entry = await lore_service.create_lore_entry(
+            db,
+            thread.campaign_id,
+            ctx.viewer.user_id,
+            entry_type,
+            payload.title,
+            post.body,
+            linked_session_id=thread.session_id,
+        )
+    else:
+        if not payload.heading or payload.lore_entry_id is None:
+            raise _invalid("Choose an article and a heading for the section.")
+        entry = await lore_service.get_lore_entry(
+            db, payload.lore_entry_id, thread.campaign_id
+        )
+        if entry is None or entry.proposed_by_bot:
+            raise _invalid("Choose an article of this campaign's wiki.")
+        body = (entry.body or "").rstrip()
+        section = f"## {payload.heading}\n\n{post.body}"
+        entry = await lore_service.update_lore_entry(
+            db,
+            entry,
+            {"body": f"{body}\n\n{section}" if body else section},
+            editor_id=ctx.viewer.user_id,
+        )
+    post.canon_lore_entry_id = entry.id
+    post.canon_at = utcnow()
+    post.canon_by = ctx.viewer.user_id
+    await db.commit()
+    return entry.id
+
+
 __all__ = [
     "ABOUT_FOR_KIND",
+    "CANON_AUDIENCES",
     "DEFAULT_AUDIENCE",
     "NO_TALK_STATUSES",
     "STARTER_MAY_NARROW",

@@ -60,7 +60,7 @@ export const CATEGORIES = [
   {
     id: "discussions",
     title: "Discussions",
-    sub: "replies to you, and questions for you",
+    sub: "new threads, replies to you, and questions for you",
   },
   { id: "wiki", title: "Wiki", sub: "suggestions, and pages you follow" },
   { id: "gm_tasks", title: "GM tasks", sub: "transcripts to review, joins to approve" },

@@ -700,7 +700,9 @@ async def test_every_kind_renders_a_sentence(
     # Discussions (lane 7): the person is the thread's or the post's own.
     thread_href = f"/campaigns/{campaign_with_player.id}/discussions/{question.id}"
     name = player_user.effective_display_name
-    assert sentences["thread_started"] == f"{name} asked a question: Can I bring a guest?"
+    assert (
+        sentences["thread_started"] == f"{name} asked a question: Can I bring a guest?"
+    )
     assert hrefs["thread_started"] == thread_href
     assert sentences["thread_reply"] == f"{name} replied to Can I bring a guest?"
     assert hrefs["thread_reply"] == f"{thread_href}#post-{reply.id}"

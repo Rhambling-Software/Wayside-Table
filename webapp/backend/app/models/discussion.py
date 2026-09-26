@@ -37,7 +37,7 @@ an answer reaches the AI only once a GM has made it canon, as an article.
 ``tests/test_discussions_no_ai.py`` holds the list of modules allowed to import
 this one.
 
-The ``canon_*`` columns are for PR 2's "Make it canon" (IS-146), and the wiki
+The ``canon_*`` columns are "Make it canon" (IS-146, T7(a)), and the wiki
 lane's "decided in" (IS-147) can read them.
 
 TEXT + CHECK rather than PG enums, per the house rule; the migration
@@ -109,8 +109,11 @@ class DiscussionThread(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    """Who started it. Account deletion repoints it to the tombstone (PR 2);
-    SET NULL is the backstop, and reads as "Deleted user" too."""
+    """Who started it. Account deletion repoints it to the tombstone; SET NULL
+    is the backstop, and reads as "Deleted user" too."""
+    imported_starter: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The starter's name as an imported archive gave it, for a thread whose
+    starter has no account here (``started_by`` is then NULL)."""
 
     # ── What it is about: at most one (ABOUT_CHECK_SQL) ──────────────────────
     session_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -225,6 +228,9 @@ class DiscussionPost(Base):
         nullable=True,
     )
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    imported_author: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The writer's name as an imported archive gave it, for a post whose
+    writer has no account here (``author_id`` is then NULL)."""
 
     audience_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     """NULL: the thread's audience. Set only for a GM's note (IS-144)."""

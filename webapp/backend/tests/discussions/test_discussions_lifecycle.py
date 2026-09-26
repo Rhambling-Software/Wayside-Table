@@ -27,19 +27,32 @@ from app.services import account_deletion_service
 async def test_a_departed_members_posts_stay_as_deleted_user(api, db):
     w = api.world
     thread = await api.start(
-        "tomas", kind="question", title="Who has the key?", body="Not me.",
+        "tomas",
+        kind="question",
+        title="Who has the key?",
+        body="Not me.",
         audience={"kind": "table"},
     )
     await api.reply("tomas", thread["id"], "Still not me.")
     chosen = await api.start(
-        "dana", kind="discussion", title="For Tomás", body="…",
+        "dana",
+        kind="discussion",
+        title="For Tomás",
+        body="…",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("tomas"))}]},
     )
-    await api("tomas", "PUT", f"/api/discussions/{chosen['id']}/follow", json={"following": True})
+    await api(
+        "tomas",
+        "PUT",
+        f"/api/discussions/{chosen['id']}/follow",
+        json={"following": True},
+    )
     await api("tomas", "GET", f"/api/discussions/{chosen['id']}")
 
     tomas = w.users["tomas"]
-    counts = await account_deletion_service.delete_user_account(db, tomas, actor_id=tomas.id)
+    counts = await account_deletion_service.delete_user_account(
+        db, tomas, actor_id=tomas.id
+    )
     assert counts["discussion_posts"] == 2
     assert counts["discussion_threads"] == 1
 
@@ -48,24 +61,43 @@ async def test_a_departed_members_posts_stay_as_deleted_user(api, db):
         (DiscussionRead, DiscussionRead.user_id),
         (DiscussionAudiencePerson, DiscussionAudiencePerson.user_id),
     ):
-        assert await db.scalar(select(func.count()).select_from(model).where(column == tomas.id)) == 0
-    assert await db.scalar(
-        select(func.count()).select_from(DiscussionPost).where(DiscussionPost.author_id == TOMBSTONE_USER_ID)
-    ) == 2
+        assert (
+            await db.scalar(
+                select(func.count()).select_from(model).where(column == tomas.id)
+            )
+            == 0
+        )
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(DiscussionPost)
+            .where(DiscussionPost.author_id == TOMBSTONE_USER_ID)
+        )
+        == 2
+    )
 
     read = (await api("priya", "GET", f"/api/discussions/{thread['id']}")).json()
     assert read["started_by"]["name"] == "Deleted user"
-    assert [p["author"]["name"] for p in read["posts"]] == ["Deleted user", "Deleted user"]
+    assert [p["author"]["name"] for p in read["posts"]] == [
+        "Deleted user",
+        "Deleted user",
+    ]
     # A chosen audience that named only them is the GMs' now.
-    assert (await api("priya", "GET", f"/api/discussions/{chosen['id']}")).status_code == 404
-    assert (await api("joss", "GET", f"/api/discussions/{chosen['id']}")).status_code == 200
+    assert (
+        await api("priya", "GET", f"/api/discussions/{chosen['id']}")
+    ).status_code == 404
+    assert (
+        await api("joss", "GET", f"/api/discussions/{chosen['id']}")
+    ).status_code == 200
 
 
 # ── Export and import ────────────────────────────────────────────────────────
 
 
 async def _export(api) -> dict:
-    response = await api("dana", "GET", f"/api/campaigns/{api.world.campaign.id}/export")
+    response = await api(
+        "dana", "GET", f"/api/campaigns/{api.world.campaign.id}/export"
+    )
     assert response.status_code == 200, response.text
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     return archive, json.loads(archive.read("data.json"))
@@ -74,27 +106,46 @@ async def _export(api) -> dict:
 async def _seed(api):
     w = api.world
     question = await api.start(
-        "priya", kind="question", title="Which landing?", body="?",
-        audience={"kind": "table"}, about={"kind": "session", "id": str(w.played.id)},
+        "priya",
+        kind="question",
+        title="Which landing?",
+        body="?",
+        audience={"kind": "table"},
+        about={"kind": "session", "id": str(w.played.id)},
     )
     answer = await api.reply("dana", question["id"], "The twelfth.")
     await api(
-        "priya", "POST", f"/api/discussions/{question['id']}/answer",
+        "priya",
+        "POST",
+        f"/api/discussions/{question['id']}/answer",
         json={"post_id": answer["id"]},
     )
     await api(
-        "dana", "POST", f"/api/discussion-posts/{answer['id']}/canon",
-        json={"target": "section", "lore_entry_id": str(w.article.id), "heading": "The landing"},
+        "dana",
+        "POST",
+        f"/api/discussion-posts/{answer['id']}/canon",
+        json={
+            "target": "section",
+            "lore_entry_id": str(w.article.id),
+            "heading": "The landing",
+        },
     )
     await api.reply(
-        "dana", question["id"], "A note for Priya.",
+        "dana",
+        question["id"],
+        "A note for Priya.",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("priya"))}]},
     )
     hidden = await api.reply("tomas", question["id"], "Hidden words.")
     await api("dana", "POST", f"/api/discussion-posts/{hidden['id']}/hide")
-    private = await api.start("marcus", kind="discussion", title="Just Marcus", body="Mine.")
+    private = await api.start(
+        "marcus", kind="discussion", title="Just Marcus", body="Mine."
+    )
     party = await api.start(
-        "dana", kind="discussion", title="For the party", body="…",
+        "dana",
+        kind="discussion",
+        title="For the party",
+        body="…",
         audience={"kind": "party"},
     )
     await api("dana", "POST", f"/api/discussions/{party['id']}/lock")
@@ -112,7 +163,11 @@ async def test_the_export_carries_threads_but_not_the_deleted_or_reads(api):
     question = threads["Which landing?"]
     assert question["kind"] == "question"
     assert question["about"]["session_key"] is not None
-    assert question["audience"] == {"kind": "table", "member_keys": [], "characters": []}
+    assert question["audience"] == {
+        "kind": "table",
+        "member_keys": [],
+        "characters": [],
+    }
     assert question["started_by"]["name"] == "Priya"
     bodies = [p["body"] for p in question["posts"]]
     assert bodies == ["?", "The twelfth.", "A note for Priya.", "Hidden words."]
@@ -129,9 +184,13 @@ async def test_the_export_carries_threads_but_not_the_deleted_or_reads(api):
 
 async def test_an_import_restores_threads_never_wider(api, db):
     await _seed(api)
-    response = await api("dana", "GET", f"/api/campaigns/{api.world.campaign.id}/export")
+    response = await api(
+        "dana", "GET", f"/api/campaigns/{api.world.campaign.id}/export"
+    )
     imported = await api(
-        "dana", "POST", "/api/campaigns/import",
+        "dana",
+        "POST",
+        "/api/campaigns/import",
         files={"file": ("export.zip", response.content, "application/zip")},
     )
     assert imported.status_code == 201, imported.text
@@ -140,7 +199,9 @@ async def test_an_import_restores_threads_never_wider(api, db):
     threads = {
         t.title: t
         for t in (
-            await db.execute(select(DiscussionThread).where(DiscussionThread.campaign_id == new_id))
+            await db.execute(
+                select(DiscussionThread).where(DiscussionThread.campaign_id == new_id)
+            )
         ).scalars()
     }
     assert set(threads) == {"Which landing?", "Just Marcus", "For the party"}
@@ -156,13 +217,22 @@ async def test_an_import_restores_threads_never_wider(api, db):
     assert question.imported_starter == "Priya"
 
     posts = (
-        await db.execute(
-            select(DiscussionPost)
-            .where(DiscussionPost.thread_id == question.id)
-            .order_by(DiscussionPost.created_at)
+        (
+            await db.execute(
+                select(DiscussionPost)
+                .where(DiscussionPost.thread_id == question.id)
+                .order_by(DiscussionPost.created_at)
+            )
         )
-    ).scalars().all()
-    assert [p.body for p in posts] == ["?", "The twelfth.", "A note for Priya.", "Hidden words."]
+        .scalars()
+        .all()
+    )
+    assert [p.body for p in posts] == [
+        "?",
+        "The twelfth.",
+        "A note for Priya.",
+        "Hidden words.",
+    ]
     assert [p.imported_author for p in posts] == ["Priya", "Dana", "Dana", "Tomás"]
     assert question.answer_post_id == posts[1].id
     assert posts[1].canon_lore_entry_id is not None
@@ -171,5 +241,10 @@ async def test_an_import_restores_threads_never_wider(api, db):
 
     # The importer reads it, and imported writers are named.
     read = (await api("dana", "GET", f"/api/discussions/{question.id}")).json()
-    assert [p["author"]["name"] for p in read["posts"]] == ["Priya", "Dana", "Dana", "Tomás"]
+    assert [p["author"]["name"] for p in read["posts"]] == [
+        "Priya",
+        "Dana",
+        "Dana",
+        "Tomás",
+    ]
     assert read["started_by"]["name"] == "Priya"

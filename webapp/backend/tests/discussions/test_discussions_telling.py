@@ -15,7 +15,12 @@ from app.models.notification import Notification
 from app.models.safety import SafetySubmission
 from app.services import notification_settings_service
 
-DISCUSSION_KINDS = ("thread_started", "thread_reply", "rumour_decided", "thread_widened")
+DISCUSSION_KINDS = (
+    "thread_started",
+    "thread_reply",
+    "rumour_decided",
+    "thread_widened",
+)
 
 
 async def _told(db, api, kind: str, subject_id) -> set[str]:
@@ -45,42 +50,73 @@ def test_every_discussion_kind_is_in_the_discussions_row():
 
 async def test_everyone_who_can_see_a_new_thread_is_told(api, db):
     table = await api.start(
-        "priya", kind="discussion", title="Kettlebridge next?", body="…",
+        "priya",
+        kind="discussion",
+        title="Kettlebridge next?",
+        body="…",
         audience={"kind": "table"},
     )
     assert await _told(db, api, "thread_started", table["id"]) == {
-        "dana", "joss", "marcus", "tomas", "ines", "ade",
+        "dana",
+        "joss",
+        "marcus",
+        "tomas",
+        "ines",
+        "ade",
     }
-    mine = await api.start("priya", kind="question", title="Can I bring a guest?", body="?")
+    mine = await api.start(
+        "priya", kind="question", title="Can I bring a guest?", body="?"
+    )
     assert await _told(db, api, "thread_started", mine["id"]) == {"dana", "joss"}
     party = await api.start(
-        "dana", kind="discussion", title="The party only", body="…",
+        "dana",
+        kind="discussion",
+        title="The party only",
+        body="…",
         audience={"kind": "party"},
     )
     assert await _told(db, api, "thread_started", party["id"]) == {
-        "joss", "priya", "marcus", "tomas",
+        "joss",
+        "priya",
+        "marcus",
+        "tomas",
     }
 
 
 async def test_the_new_thread_sentences(api):
     w = api.world
-    mine = await api.start("priya", kind="question", title="Can I bring a guest?", body="?")
+    mine = await api.start(
+        "priya", kind="question", title="Can I bring a guest?", body="?"
+    )
     for_tomas = await api.start(
-        "dana", kind="question", title="Did Bastian keep the key?", body="?",
+        "dana",
+        kind="question",
+        title="Did Bastian keep the key?",
+        body="?",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("tomas"))}]},
     )
     rumour = await api.start(
-        "marcus", kind="rumour", title="Quill was in Kettlebridge", body="!",
-        audience={"kind": "table"}, about={"kind": "quest", "id": str(w.quest.id)},
+        "marcus",
+        kind="rumour",
+        title="Quill was in Kettlebridge",
+        body="!",
+        audience={"kind": "table"},
+        about={"kind": "quest", "id": str(w.quest.id)},
     )
     table_q = await api.start(
-        "dana", kind="question", title="Level 5 next week?", body="?",
+        "dana",
+        kind="question",
+        title="Level 5 next week?",
+        body="?",
         audience={"kind": "table"},
     )
 
     dana = {i["href"]: i["what"] for i in await _bell(api, "dana")}
     base = f"/campaigns/{w.campaign.id}/discussions"
-    assert dana[f"{base}/{mine['id']}"] == "Priya asked you something: Can I bring a guest?"
+    assert (
+        dana[f"{base}/{mine['id']}"]
+        == "Priya asked you something: Can I bring a guest?"
+    )
     assert dana[f"{base}/{rumour['id']}"] == (
         "Marcus posted a rumour: Quill was in Kettlebridge"
     )
@@ -88,7 +124,9 @@ async def test_the_new_thread_sentences(api):
     assert tomas[f"{base}/{for_tomas['id']}"] == (
         "A question for you from Dana: Did Bastian keep the key?"
     )
-    assert tomas[f"{base}/{table_q['id']}"] == "Dana asked a question: Level 5 next week?"
+    assert (
+        tomas[f"{base}/{table_q['id']}"] == "Dana asked a question: Level 5 next week?"
+    )
 
 
 # ── Replies ──────────────────────────────────────────────────────────────────
@@ -97,31 +135,46 @@ async def test_the_new_thread_sentences(api):
 async def test_a_reply_reaches_the_followers_who_can_see_it(api, db):
     w = api.world
     thread = await api.start(
-        "priya", kind="question", title="The split-key", body="Who?",
+        "priya",
+        kind="question",
+        title="The split-key",
+        body="Who?",
         audience={"kind": "table"},
     )
     tid = thread["id"]
     first = await api.reply("marcus", tid, "Not me.")
     # The starter and the GMs follow by default; Marcus wrote it.
-    assert await _told(db, api, "thread_reply", first["id"]) == {"priya", "dana", "joss"}
+    assert await _told(db, api, "thread_reply", first["id"]) == {
+        "priya",
+        "dana",
+        "joss",
+    }
 
-    await api("tomas", "PUT", f"/api/discussions/{tid}/follow", json={"following": True})
-    await api("priya", "PUT", f"/api/discussions/{tid}/follow", json={"following": False})
+    await api(
+        "tomas", "PUT", f"/api/discussions/{tid}/follow", json={"following": True}
+    )
+    await api(
+        "priya", "PUT", f"/api/discussions/{tid}/follow", json={"following": False}
+    )
     second = await api.reply("dana", tid, "Ossian has it.")
     # Marcus follows now that he has posted; Tomás chose to; Priya chose not to.
-    assert await _told(db, api, "thread_reply", second["id"]) == {"joss", "marcus", "tomas"}
+    assert await _told(db, api, "thread_reply", second["id"]) == {
+        "joss",
+        "marcus",
+        "tomas",
+    }
 
     note = await api.reply(
-        "dana", tid, "He had a copy cut.",
+        "dana",
+        tid,
+        "He had a copy cut.",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("tomas"))}]},
     )
     # Nobody is told of a post they can't see.
     assert await _told(db, api, "thread_reply", note["id"]) == {"joss", "tomas"}
 
     bell = {i["href"]: i["what"] for i in await _bell(api, "marcus")}
-    assert any(
-        what == "Dana replied to The split-key" for what in bell.values()
-    ), bell
+    assert any(what == "Dana replied to The split-key" for what in bell.values()), bell
 
 
 async def test_a_reply_row_goes_when_its_post_does(api):
@@ -141,27 +194,58 @@ async def test_a_reply_row_goes_when_its_post_does(api):
 async def test_a_verdict_reaches_the_followers(api, db):
     w = api.world
     rumour = await api.start(
-        "tomas", kind="rumour", title="Quill was in Kettlebridge", body="!",
-        audience={"kind": "table"}, about={"kind": "quest", "id": str(w.quest.id)},
+        "tomas",
+        kind="rumour",
+        title="Quill was in Kettlebridge",
+        body="!",
+        audience={"kind": "table"},
+        about={"kind": "quest", "id": str(w.quest.id)},
     )
-    await api("ade", "PUT", f"/api/discussions/{rumour['id']}/follow", json={"following": True})
-    await api("dana", "POST", f"/api/discussions/{rumour['id']}/verdict", json={"verdict": "confirmed"})
-    assert await _told(db, api, "rumour_decided", rumour["id"]) == {"tomas", "joss", "ade"}
+    await api(
+        "ade",
+        "PUT",
+        f"/api/discussions/{rumour['id']}/follow",
+        json={"following": True},
+    )
+    await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{rumour['id']}/verdict",
+        json={"verdict": "confirmed"},
+    )
+    assert await _told(db, api, "rumour_decided", rumour["id"]) == {
+        "tomas",
+        "joss",
+        "ade",
+    }
     bell = [i for i in await _bell(api, "ade") if i["kind"] == "rumour_decided"]
     assert bell[0]["what"] == "Confirmed: Quill was in Kettlebridge"
 
     # Taking it back tells nobody new, and the row says it is gone.
-    await api("dana", "POST", f"/api/discussions/{rumour['id']}/verdict", json={"verdict": None})
-    assert await _told(db, api, "rumour_decided", rumour["id"]) == {"tomas", "joss", "ade"}
+    await api(
+        "dana",
+        "POST",
+        f"/api/discussions/{rumour['id']}/verdict",
+        json={"verdict": None},
+    )
+    assert await _told(db, api, "rumour_decided", rumour["id"]) == {
+        "tomas",
+        "joss",
+        "ade",
+    }
     bell = [i for i in await _bell(api, "ade") if i["kind"] == "rumour_decided"]
     assert bell[0]["unavailable"] is True
 
 
 async def test_widening_tells_the_starter_and_narrowing_tells_nobody(api, db):
     w = api.world
-    thread = await api.start("priya", kind="discussion", title="A debt", body="Just us.")
+    thread = await api.start(
+        "priya", kind="discussion", title="A debt", body="Just us."
+    )
     tid = thread["id"]
-    await api("dana", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "table"}})
+    await api(
+        "dana", "PATCH", f"/api/discussions/{tid}", json={"audience": {"kind": "table"}}
+    )
     assert await _told(db, api, "thread_widened", tid) == {"priya"}
     bell = [i for i in await _bell(api, "priya") if i["kind"] == "thread_widened"]
     assert bell[0]["what"] == "More people can see A debt now"
@@ -179,18 +263,31 @@ async def test_widening_tells_the_starter_and_narrowing_tells_nobody(api, db):
 
 async def test_a_starter_widening_their_own_thread_is_not_told(api, db):
     thread = await api.start("priya", kind="discussion", title="T", body="…")
-    await api("priya", "PATCH", f"/api/discussions/{thread['id']}", json={"audience": {"kind": "table"}})
+    await api(
+        "priya",
+        "PATCH",
+        f"/api/discussions/{thread['id']}",
+        json={"audience": {"kind": "table"}},
+    )
     assert await _told(db, api, "thread_widened", thread["id"]) == set()
 
 
 async def test_a_narrowed_thread_s_rows_are_no_longer_available(api):
     thread = await api.start(
-        "priya", kind="discussion", title="Kettlebridge", body="…",
+        "priya",
+        kind="discussion",
+        title="Kettlebridge",
+        body="…",
         audience={"kind": "table"},
     )
     before = [i for i in await _bell(api, "marcus") if i["kind"] == "thread_started"]
     assert before[0]["what"] == "Priya started a thread: Kettlebridge"
-    await api("dana", "PATCH", f"/api/discussions/{thread['id']}", json={"audience": {"kind": "gm"}})
+    await api(
+        "dana",
+        "PATCH",
+        f"/api/discussions/{thread['id']}",
+        json={"audience": {"kind": "gm"}},
+    )
     after = [i for i in await _bell(api, "marcus") if i["kind"] == "thread_started"]
     assert after[0]["unavailable"] is True
     assert "Kettlebridge" not in str(after)
@@ -216,23 +313,36 @@ async def test_the_gms_rumours_to_decide(api):
         ids.append(
             (
                 await api.start(
-                    "tomas", kind="rumour", title=title, body="!",
-                    audience={"kind": "table"}, about=about,
+                    "tomas",
+                    kind="rumour",
+                    title=title,
+                    body="!",
+                    audience={"kind": "table"},
+                    about=about,
                 )
             )["id"]
         )
-    await api("dana", "POST", f"/api/discussions/{ids[0]}/verdict", json={"verdict": "denied"})
+    await api(
+        "dana", "POST", f"/api/discussions/{ids[0]}/verdict", json={"verdict": "denied"}
+    )
     await api("dana", "DELETE", f"/api/discussions/{ids[1]}")
     items = [i for i in await _needs(api, "dana") if i["kind"] == "rumours_to_decide"]
     assert len(items) == 1
     assert items[0]["count"] == 2
-    assert items[0]["href"] == f"/campaigns/{w.campaign.id}/discussions?kind=rumour&state=open"
-    assert not [i for i in await _needs(api, "tomas") if i["kind"] == "rumours_to_decide"]
+    assert (
+        items[0]["href"]
+        == f"/campaigns/{w.campaign.id}/discussions?kind=rumour&state=open"
+    )
+    assert not [
+        i for i in await _needs(api, "tomas") if i["kind"] == "rumours_to_decide"
+    ]
 
 
 async def test_the_gms_questions_waiting(api):
     await api.start("priya", kind="question", title="Guest?", body="?")
-    answered_by_gm = await api.start("marcus", kind="question", title="Level?", body="?", audience={"kind": "table"})
+    answered_by_gm = await api.start(
+        "marcus", kind="question", title="Level?", body="?", audience={"kind": "table"}
+    )
     await api.reply("joss", answered_by_gm["id"], "Five.")
     await api.start("dana", kind="question", title="GM's own", body="?")
     items = [i for i in await _needs(api, "dana") if i["kind"] == "questions_waiting"]
@@ -242,23 +352,41 @@ async def test_the_gms_questions_waiting(api):
 async def test_a_question_for_you_and_for_the_party(api):
     w = api.world
     for_tomas = await api.start(
-        "dana", kind="question", title="Did Bastian keep the key?", body="?",
+        "dana",
+        kind="question",
+        title="Did Bastian keep the key?",
+        body="?",
         audience={"kind": "chosen", "people": [{"user_id": str(w.id("tomas"))}]},
     )
     await api.start(
-        "dana", kind="question", title="Level 5 next week?", body="?",
+        "dana",
+        kind="question",
+        title="Level 5 next week?",
+        body="?",
         audience={"kind": "table"},
     )
-    await api.start("priya", kind="question", title="A player's own", body="?", audience={"kind": "table"})
+    await api.start(
+        "priya",
+        kind="question",
+        title="A player's own",
+        body="?",
+        audience={"kind": "table"},
+    )
 
-    tomas = {i["kind"]: i for i in await _needs(api, "tomas") if i["kind"].startswith("question_")}
+    tomas = {
+        i["kind"]: i
+        for i in await _needs(api, "tomas")
+        if i["kind"].startswith("question_")
+    }
     assert tomas["question_for_you"]["title"] == "Did Bastian keep the key?"
     assert tomas["question_for_you"]["href"] == (
         f"/campaigns/{w.campaign.id}/discussions/{for_tomas['id']}"
     )
     assert tomas["question_for_party"]["title"] == "Level 5 next week?"
 
-    marcus = [i for i in await _needs(api, "marcus") if i["kind"].startswith("question_")]
+    marcus = [
+        i for i in await _needs(api, "marcus") if i["kind"].startswith("question_")
+    ]
     assert [(i["kind"], i["title"]) for i in marcus] == [
         ("question_for_party", "Level 5 next week?")
     ]
@@ -279,7 +407,10 @@ async def test_talk_counts_carry_the_safety_queue_for_the_gms(api, db):
     for _ in range(2):
         db.add(
             SafetySubmission(
-                campaign_id=w.campaign.id, kind="veil", text="…", submitted_on=date.today()
+                campaign_id=w.campaign.id,
+                kind="veil",
+                text="…",
+                submitted_on=date.today(),
             )
         )
     await db.flush()

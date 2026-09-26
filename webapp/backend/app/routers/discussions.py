@@ -26,6 +26,8 @@ from app.schemas.discussion import (
     AudienceBody,
     AudienceChangeOut,
     AudienceCheckOut,
+    CanonIn,
+    CanonMade,
     FollowIn,
     FollowOut,
     PostCreate,
@@ -395,3 +397,25 @@ async def delete_discussion_post(
     except DiscussionError as exc:
         _raise(exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/discussion-posts/{post_id}/canon",
+    response_model=CanonMade,
+    status_code=status.HTTP_201_CREATED,
+)
+async def make_discussion_post_canon(
+    post_id: uuid.UUID,
+    payload: CanonIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Make a marked answer, or a confirmed rumour, canon (a GM; IS-146): a new
+    article, or a section of one. T7(a): only what the table or the party can
+    read; 409 when it is canon already."""
+    ctx, post = await _post(db, post_id, user)
+    try:
+        lore_entry_id = await talk.make_canon(db, ctx, post, payload)
+    except DiscussionError as exc:
+        _raise(exc)
+    return {"lore_entry_id": lore_entry_id}

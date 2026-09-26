@@ -93,6 +93,12 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.ownership_answered: NotificationCategory.gm_tasks,
     # Table rules & safety has something waiting (#121). The GM's to act on.
     NotificationKind.safety_waiting: NotificationCategory.gm_tasks,
+    # "New threads, replies to you, and questions for you" (#654, T5(a)). The
+    # row had no kinds until these, so switching its email on did nothing (D36).
+    NotificationKind.thread_started: NotificationCategory.discussions,
+    NotificationKind.thread_reply: NotificationCategory.discussions,
+    NotificationKind.rumour_decided: NotificationCategory.discussions,
+    NotificationKind.thread_widened: NotificationCategory.discussions,
 }
 
 CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)

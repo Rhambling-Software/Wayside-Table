@@ -163,7 +163,9 @@ class CharacterOut(BaseModel):
 
 
 class AuthorOut(BaseModel):
-    user_id: uuid.UUID
+    """``user_id`` is None for a writer an import named, who has no account."""
+
+    user_id: uuid.UUID | None = None
     name: str
     pronouns: str | None = None
     character: CharacterOut | None = None
@@ -175,6 +177,44 @@ class MarkOut(BaseModel):
 
     at: datetime
     by: PersonOut | None = None
+
+
+class CanonOut(BaseModel):
+    """The article an answer was made canon in, when the reader can see it."""
+
+    lore_entry_id: uuid.UUID
+    title: str
+    at: datetime | None = None
+
+
+class CanonIn(BaseModel):
+    """Make it canon (IS-146): a new article, or a section of one.
+
+    ``target: "new"`` takes ``title`` and ``entry_type``; ``target:
+    "section"`` takes ``lore_entry_id`` and ``heading``.
+    """
+
+    target: Literal["new", "section"]
+    title: str | None = None
+    entry_type: str | None = None
+    lore_entry_id: uuid.UUID | None = None
+    heading: str | None = None
+
+    @field_validator("title", "heading")
+    @classmethod
+    def _checked(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("It needs a name.")
+        if len(cleaned) > TITLE_MAX:
+            raise ValueError(f"At most {TITLE_MAX} characters.")
+        return cleaned
+
+
+class CanonMade(BaseModel):
+    lore_entry_id: uuid.UUID
 
 
 class VerdictOut(BaseModel):
@@ -196,6 +236,7 @@ class PostOut(BaseModel):
     audience: AudienceOut | None = None
     hidden: MarkOut | None = None
     edited: MarkOut | None = None
+    canon: CanonOut | None = None
     can_edit: bool
 
 
@@ -269,3 +310,4 @@ class TalkCounts(BaseModel):
 
     discussions_unread: int
     about: AboutCounts | None = None
+    safety_waiting: int | None = None

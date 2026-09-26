@@ -25,6 +25,10 @@ ALLOWED = {
     "routers/discussions.py",
     "schemas/discussion.py",
     "services/discussion_service.py",
+    # Lane 7 PR 2: the bell and Needs you, export and import, account deletion.
+    "services/discussion_telling.py",
+    "services/discussion_archive.py",
+    "services/account_deletion_service.py",
 }
 
 #: Modules that build prompts or feed a model. None may ever be in ALLOWED.

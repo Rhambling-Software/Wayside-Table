@@ -93,6 +93,7 @@ __all__ = [
     "names",
     "sql_can_see",
     "to_wire",
+    "viewers_for",
 ]
 
 #: What a player may choose: "A player's four" (lane 0's picker states).
@@ -279,6 +280,53 @@ async def load_roster(db: AsyncSession, campaign_id: uuid.UUID) -> Roster:
         for row in rows
     }
     return Roster(campaign_id=campaign_id, people=people, characters=characters)
+
+
+async def viewers_for(
+    db: AsyncSession, user_id: uuid.UUID, campaign_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, Viewer]:
+    """One reader across many campaigns, in two queries — for a page that
+    spans campaigns (Needs you) and so can't load a roster for each. The same
+    :class:`Viewer` :meth:`Roster.viewer` would give."""
+    ids = list(campaign_ids)
+    if not ids:
+        return {}
+    roles = dict(
+        (
+            await db.execute(
+                select(CampaignMember.campaign_id, CampaignMember.role).where(
+                    CampaignMember.user_id == user_id,
+                    CampaignMember.campaign_id.in_(ids),
+                )
+            )
+        ).all()
+    )
+    characters: dict[uuid.UUID, list] = {}
+    for row in await db.execute(
+        select(
+            CampaignCharacter.campaign_id,
+            CampaignCharacter.id,
+            CampaignCharacter.is_active,
+        ).where(
+            CampaignCharacter.user_id == user_id,
+            CampaignCharacter.campaign_id.in_(ids),
+        )
+    ):
+        characters.setdefault(row.campaign_id, []).append(row)
+    out = {}
+    for cid in ids:
+        if cid not in roles:
+            out[cid] = Viewer(user_id=user_id)
+            continue
+        mine = characters.get(cid, [])
+        out[cid] = Viewer(
+            user_id=user_id,
+            is_member=True,
+            is_gm=roles[cid] == MemberRole.gm,
+            in_party=any(c.is_active for c in mine),
+            character_ids=frozenset(c.id for c in mine),
+        )
+    return out
 
 
 # ── Storage, and SQL ─────────────────────────────────────────────────────────
