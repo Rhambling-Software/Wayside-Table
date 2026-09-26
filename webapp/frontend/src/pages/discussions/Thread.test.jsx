@@ -1,0 +1,348 @@
+/**
+ * A thread (CAMP-20), with the server stubbed. What it promises is mostly
+ * about who may do what, so the tests are organised by reader: the one who
+ * asked, another player, and the GM.
+ */
+
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import Thread from "./Thread.jsx";
+import { ApiError } from "../../api/client.js";
+import { CAMPAIGN, DANA, GMS, MEMBERS, MINE, PRIYA, author, post, thread } from "./testData.js";
+
+const api = vi.hoisted(() => ({
+  user: { id: "u-priya" },
+  fetchThread: vi.fn(),
+  followThread: vi.fn(),
+  markAnswer: vi.fn(),
+  replyToThread: vi.fn(),
+  checkNoteAudience: vi.fn(),
+  setVerdict: vi.fn(),
+  lockThread: vi.fn(),
+  deleteThread: vi.fn(),
+  restoreThread: vi.fn(),
+  hidePost: vi.fn(),
+  deletePost: vi.fn(),
+  editPost: vi.fn(),
+  makeCanon: vi.fn(),
+  previewAudienceChange: vi.fn(),
+  updateThread: vi.fn(),
+  fetchMembers: vi.fn(),
+}));
+vi.mock("../../api/discussions.js", () => ({
+  fetchThread: api.fetchThread,
+  followThread: api.followThread,
+  markAnswer: api.markAnswer,
+  replyToThread: api.replyToThread,
+  checkNoteAudience: api.checkNoteAudience,
+  setVerdict: api.setVerdict,
+  lockThread: api.lockThread,
+  deleteThread: api.deleteThread,
+  restoreThread: api.restoreThread,
+  hidePost: api.hidePost,
+  deletePost: api.deletePost,
+  editPost: api.editPost,
+  makeCanon: api.makeCanon,
+  previewAudienceChange: api.previewAudienceChange,
+  updateThread: api.updateThread,
+}));
+vi.mock("../../api/campaigns.js", () => ({ fetchMembers: api.fetchMembers }));
+vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn().mockResolvedValue({ items: [] }) }));
+vi.mock("../../hooks/useAuth.jsx", () => ({ useAuth: () => ({ user: api.user }) }));
+
+function renderThread() {
+  render(
+    <MemoryRouter initialEntries={[`/campaigns/${CAMPAIGN}/discussions/t1`]}>
+      <Routes>
+        <Route path="/campaigns/:id/discussions/:threadId" element={<Thread />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const asGm = () => {
+  api.user = { id: DANA.user_id };
+};
+
+beforeEach(() => {
+  api.user = { id: PRIYA.user_id };
+  api.fetchMembers.mockResolvedValue(MEMBERS);
+  api.fetchThread.mockResolvedValue(thread());
+});
+afterEach(() => vi.clearAllMocks());
+
+describe("reading it", () => {
+  it("draws the question, then the replies oldest first, each with its person", async () => {
+    renderThread();
+    expect(await screen.findByRole("heading", { level: 1, name: "Did anyone actually keep the brass split-key?" })).toBeInTheDocument();
+    const posts = screen.getAllByRole("article");
+    expect(posts.map((p) => p.querySelector(".post__body").textContent)).toEqual([
+      "Wren remembers Bastian picking it up in the Drowned Halls.",
+      "Ossian has it, I think.",
+      "It went into the river with the bridge.",
+    ]);
+    // The person, their own pronouns, and who they play (#653).
+    expect(posts[1]).toHaveTextContent("Priya (you)");
+    expect(posts[1]).toHaveTextContent("she/they · plays Ossian Vale");
+    expect(posts[2]).toHaveTextContent("she/her · runs the table");
+    expect(screen.getByText("Question")).toBeInTheDocument();
+    expect(screen.getByText(/Started by Marcus/)).toBeInTheDocument();
+    expect(screen.getByText("Everyone at the table")).toBeInTheDocument();
+  });
+
+  it("says a thread the reader cannot see is not here", async () => {
+    api.fetchThread.mockRejectedValue(new ApiError("Thread not found", 404));
+    renderThread();
+    expect(await screen.findByRole("heading", { level: 1, name: "This thread is not here" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Discussions" })).toHaveAttribute(
+      "href",
+      `/campaigns/${CAMPAIGN}/discussions`,
+    );
+  });
+
+  it("says a post was hidden, and never shows its words", async () => {
+    api.fetchThread.mockResolvedValue(
+      thread({
+        posts: [
+          post({ id: "p0", is_opening: true }),
+          post({ id: "p1", body: null, hidden: { at: "2026-09-26T10:00:00Z", by: DANA } }),
+        ],
+      }),
+    );
+    renderThread();
+    expect(await screen.findByText("A post was hidden by Dana.")).toBeInTheDocument();
+  });
+
+  it("says an edit, and whose it was (T9(a))", async () => {
+    api.fetchThread.mockResolvedValue(
+      thread({
+        posts: [
+          post({ id: "p0", is_opening: true, edited: { at: "2026-09-26T10:00:00Z", by: null } }),
+          post({ id: "p1", edited: { at: "2026-09-26T10:00:00Z", by: DANA } }),
+        ],
+      }),
+    );
+    renderThread();
+    const posts = await screen.findAllByRole("article");
+    expect(posts[0]).toHaveTextContent("Edited");
+    expect(posts[1]).toHaveTextContent("Edited by Dana");
+  });
+
+  it("has no box to type into once it is locked, and says so", async () => {
+    api.fetchThread.mockResolvedValue(thread({ locked: { at: "2026-09-18T12:00:00Z", by: DANA } }));
+    renderThread();
+    const day = new Date("2026-09-18T12:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "long" });
+    expect(await screen.findByText(`Dana locked this thread on ${day}. It can still be read.`)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Reply" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the one who asked", () => {
+  beforeEach(() => api.fetchThread.mockResolvedValue(thread({ started_by_you: true })));
+
+  it("marks the reply that settles it — never the question itself", async () => {
+    const user = userEvent.setup();
+    api.markAnswer.mockResolvedValue(
+      thread({
+        started_by_you: true,
+        state: "answered",
+        posts: [
+          post({ id: "p0", is_opening: true }),
+          post({ id: "p1" }),
+          post({ id: "p2", author: author(DANA), is_answer: true, body: "It went into the river." }),
+        ],
+      }),
+    );
+    renderThread();
+    const posts = await screen.findAllByRole("article");
+    expect(within(posts[0]).queryByRole("button", { name: "Mark as the answer" })).not.toBeInTheDocument();
+    await user.click(within(posts[2]).getByRole("button", { name: "Mark as the answer" }));
+    expect(api.markAnswer).toHaveBeenCalledWith("t1", "p2");
+    expect(await screen.findByText("The answer")).toBeInTheDocument();
+    expect(screen.getByText("Answered")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark as the answer" })).not.toBeInTheDocument();
+  });
+
+  it("follows and unfollows, as a real toggle", async () => {
+    const user = userEvent.setup();
+    api.followThread.mockResolvedValue({ following: true });
+    renderThread();
+    const follow = await screen.findByRole("button", { name: "Follow" });
+    expect(follow).toHaveAttribute("aria-pressed", "false");
+    await user.click(follow);
+    expect(api.followThread).toHaveBeenCalledWith("t1", true);
+    expect(await screen.findByRole("button", { name: "Following" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("another player", () => {
+  it("cannot mark an answer, and replies to exactly the thread's audience", async () => {
+    const user = userEvent.setup();
+    api.replyToThread.mockResolvedValue(post({ id: "p9" }));
+    renderThread();
+    await screen.findAllByRole("article");
+    expect(screen.queryByRole("button", { name: "Mark as the answer" })).not.toBeInTheDocument();
+    expect(screen.getByText("Seen by everyone who can read this thread: everyone at the table")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make it a note for fewer people" })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "Reply" }), "Checked: it’s in Ossian’s pack.");
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    expect(api.replyToThread).toHaveBeenCalledWith("t1", { body: "Checked: it’s in Ossian’s pack.", audience: null });
+    // Read again after posting, so the reply is the server's and in its place.
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Reply" })).toHaveValue(""));
+    expect(api.fetchThread.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("edits their own post", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(
+      thread({ posts: [post({ id: "p0", is_opening: true, author: author(DANA) }), post({ id: "p1", can_edit: true })] }),
+    );
+    api.editPost.mockResolvedValue(post({ id: "p1", body: "Ossian has it." }));
+    renderThread();
+    const posts = await screen.findAllByRole("article");
+    await user.click(within(posts[1]).getByRole("button", { name: "Edit" }));
+    const box = screen.getByRole("textbox", { name: "Edit the post" });
+    await user.clear(box);
+    await user.type(box, "Ossian has it.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.editPost).toHaveBeenCalledWith("p1", "Ossian has it.");
+  });
+});
+
+describe("the GM", () => {
+  beforeEach(asGm);
+
+  it("confirms a rumour, and the page says it is true in the story", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(thread({ kind: "rumour", you_are_gm: true, title: "Someone saw Quill" }));
+    api.setVerdict.mockResolvedValue(
+      thread({
+        kind: "rumour",
+        state: "confirmed",
+        you_are_gm: true,
+        title: "Someone saw Quill",
+        verdict: { verdict: "confirmed", at: "2026-09-26T10:00:00Z", by: DANA },
+      }),
+    );
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Confirm it" }));
+    expect(api.setVerdict).toHaveBeenCalledWith("t1", "confirmed");
+    expect(await screen.findByText("Dana confirmed this. It is true in the story.")).toBeInTheDocument();
+    expect(screen.getByText("Rumour · confirmed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm it" })).not.toBeInTheDocument();
+  });
+
+  it("is told before posting that a note cannot reach further than its thread (IS-145)", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(thread({ you_are_gm: true, audience: MINE }));
+    const reason = "This thread is only Priya and you, so a post in it cannot reach further.";
+    api.checkNoteAudience.mockResolvedValue({ ok: false, reason });
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Make it a note for fewer people" }));
+    const dialog = screen.getByRole("dialog", { name: "Who can see this" });
+    expect(within(dialog).getByText("A note for fewer people")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: /^Marcus/ }));
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(api.checkNoteAudience).toHaveBeenCalledWith("t1", {
+        kind: "chosen",
+        people: [{ user_id: "u-marcus" }],
+        by: "players",
+      }),
+    );
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Post the note" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("widens a private thread only once she has seen who it lets in (IS-142)", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(
+      thread({ you_are_gm: true, audience: MINE, started_by: author(PRIYA), started_by_you: false }),
+    );
+    api.previewAudienceChange.mockResolvedValue({
+      gains: [
+        { user_id: "u-marcus", name: "Marcus" },
+        { user_id: "u-tomas", name: "Tomás" },
+      ],
+      loses: [],
+    });
+    api.updateThread.mockResolvedValue(thread({ you_are_gm: true, audience: { kind: "table", people: [], by: "players", gms: GMS } }));
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Who can see this: Priya and you" }));
+    await user.click(screen.getByRole("radio", { name: /Everyone at the table/ }));
+    const ask = await screen.findByRole("dialog", { name: "Let everyone at the table see this?" });
+    expect(ask).toHaveTextContent("Marcus and Tomás will see the whole thread, including Priya’s first post. Priya is told.");
+    expect(api.updateThread).not.toHaveBeenCalled();
+    await user.click(within(ask).getByRole("button", { name: "Widen it" }));
+    expect(api.updateThread).toHaveBeenCalledWith("t1", { audience: { kind: "table" } });
+  });
+
+  it("asks before deleting a post, offering to hide it instead", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(thread({ you_are_gm: true }));
+    api.deletePost.mockResolvedValue(null);
+    renderThread();
+    const posts = await screen.findAllByRole("article");
+    // The opening post is never deleted on its own.
+    await user.click(within(posts[0]).getByRole("button", { name: "Moderate this post" }));
+    expect(screen.queryByRole("menuitem", { name: "Delete it" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(within(posts[1]).getByRole("button", { name: "Moderate this post" }));
+    expect(screen.getByRole("menuitem", { name: "Edit Priya’s post" })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Delete it" }));
+    const ask = await screen.findByRole("dialog", { name: "Delete Priya’s post?" });
+    expect(within(ask).getByRole("button", { name: "Hide it instead" })).toBeInTheDocument();
+    await user.click(within(ask).getByRole("button", { name: "Delete it" }));
+    expect(api.deletePost).toHaveBeenCalledWith("p1");
+  });
+
+  it("deletes the thread at once, with Undo where it happened (D12)", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(thread({ you_are_gm: true }));
+    api.deleteThread.mockResolvedValue({ id: "t1", deleted_at: "2026-09-26T10:00:00Z" });
+    api.restoreThread.mockResolvedValue(thread({ you_are_gm: true }));
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete the thread" }));
+    expect(await screen.findByText("“Did anyone actually keep the brass split-key?” is deleted.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(api.restoreThread).toHaveBeenCalledWith("t1");
+    expect(await screen.findByRole("heading", { level: 1, name: "Did anyone actually keep the brass split-key?" })).toBeInTheDocument();
+  });
+
+  it("makes a marked answer canon as a new article (IS-146)", async () => {
+    const user = userEvent.setup();
+    api.fetchThread.mockResolvedValue(
+      thread({
+        you_are_gm: true,
+        state: "answered",
+        posts: [post({ id: "p0", is_opening: true }), post({ id: "p1", author: author(DANA), is_answer: true })],
+      }),
+    );
+    api.makeCanon.mockResolvedValue({ lore_entry_id: "l1" });
+    renderThread();
+    await user.click(await screen.findByRole("button", { name: "Make it canon" }));
+    const ask = await screen.findByRole("dialog", { name: "Make this answer canon" });
+    await user.click(within(ask).getByRole("button", { name: "Make it canon" }));
+    expect(api.makeCanon).toHaveBeenCalledWith("p1", {
+      target: "new",
+      title: "Did anyone actually keep the brass split-key?",
+      entry_type: "historical_event",
+    });
+  });
+
+  it("offers no canon on a narrower thread (T7(a))", async () => {
+    api.fetchThread.mockResolvedValue(
+      thread({
+        you_are_gm: true,
+        state: "answered",
+        audience: MINE,
+        posts: [post({ id: "p0", is_opening: true }), post({ id: "p1", author: author(DANA), is_answer: true })],
+      }),
+    );
+    renderThread();
+    expect(await screen.findByText("The answer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make it canon" })).not.toBeInTheDocument();
+  });
+});

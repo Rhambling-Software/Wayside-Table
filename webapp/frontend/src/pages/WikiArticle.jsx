@@ -11,7 +11,10 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import ReactMarkdown from "react-markdown";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { ArticleTabs } from "./discussions/ArticleTalk.jsx";
+import { useTalkCount } from "./discussions/useTalk.js";
+import { useRouted } from "./session/useRouted.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import BlockedState from "../components/BlockedState.jsx";
 import AddToShelf from "../components/AddToShelf.jsx";
@@ -1214,6 +1217,10 @@ export default function WikiArticle({ mode = "read" }) {
   const { id: campaignId, entryId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const routed = useRouted();
+  const { hash } = useLocation();
+  // Talk's count of open threads about this article (IS-156, lane 7).
+  const talkCount = useTalkCount(campaignId, { kind: "wiki", id: entryId });
 
   const [campaign, setCampaign] = useState(null);
   const [article, setArticle] = useState(null); // { entry, relationships, sessions }
@@ -1533,6 +1540,17 @@ export default function WikiArticle({ mode = "read" }) {
     }
   }, [campaignId, entryId, versionsOpen]);
 
+  // The Talk page's History tab arrives as `#history` (T8(a), lane 7): the
+  // list opens once the page knows this reader may see it. Once per visit,
+  // so closing it again is the reader's choice.
+  const historyAsked = useRef(false);
+  const canHistory = Boolean(article && (isGm || article.entry?.viewer_owner_role === "primary"));
+  useEffect(() => {
+    if (hash !== "#history" || !canHistory || historyAsked.current) return;
+    historyAsked.current = true;
+    Promise.resolve().then(handleToggleVersions);
+  }, [hash, canHistory, handleToggleVersions]);
+
   // Read out of `article` here rather than inside the callback: the compiler
   // infers the whole of `article` as the dependency of a member expression it
   // has to reach through, which does not match the one flag the restore
@@ -1795,14 +1813,8 @@ export default function WikiArticle({ mode = "read" }) {
               card={{ card_kind: "lore", lore_entry_id: entry.id }}
             />
           )}
-          {!isEditMode && (isGm || entry.viewer_owner_role === "primary") && (
-            <button
-              onClick={handleToggleVersions}
-              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-            >
-              {versionsOpen ? "Hide history" : "History"}
-            </button>
-          )}
+          {/* History is the article's tab now (T8(a), lane 7): see the tab bar
+              under the title. */}
           {!isEditMode && isGm && !currentDraft && (
             <button
               onClick={() => { setDraftError(null); setDraftModalMode("rephrase"); }}
@@ -2148,6 +2160,20 @@ export default function WikiArticle({ mode = "read" }) {
                         Also known as {entry.aliases.map((alias) => alias.alias).join(", ")}
                       </p>
                     )}
+                  </div>
+                  {/* Read · Talk · History (IS-201, T8(a)): the drawn bar, on
+                      today's page until the wiki lane rebuilds it. */}
+                  <div className="qb">
+                    <ArticleTabs
+                      campaignId={campaignId}
+                      entryId={entry.id}
+                      active="read"
+                      talk={talkCount}
+                      history={isGm || entry.viewer_owner_role === "primary"}
+                      historyOpen={versionsOpen}
+                      onHistory={handleToggleVersions}
+                      routed={routed}
+                    />
                   </div>
 
                   {/* Summary */}

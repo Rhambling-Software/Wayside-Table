@@ -1,0 +1,369 @@
+/**
+ * Start a thread (CAMP-19's "Opens"; the drawing's `newThreadDoc`; lane 7,
+ * #733).
+ *
+ * **Kind first**, because it decides what happens next: a question waits for
+ * an answer, a rumour for the GM's verdict, a discussion for nothing. The
+ * primary says "Ask" for a question and "Post" otherwise.
+ *
+ * **Who can see it starts narrow for a player** — just them and the GMs — and
+ * at the table for a GM. That default is the one CAMP-19 warns is easy to
+ * invert, so it is `defaultAudience`'s alone and a test pins it.
+ *
+ * **What it is about.** A question or a discussion may be about a session or
+ * an article, found with the campaign's own search (`search-all`), or about
+ * nothing; a rumour is about a quest, and only a rumour is (T6(a) — today's
+ * quest log). Started from a Talk tab, the thing is already chosen
+ * (`?session=` or `?article=`), and posting goes to the new thread.
+ */
+
+import { useEffect, useId, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import {
+  AudienceControl,
+  Banner,
+  Button,
+  Doc,
+  Field,
+  Form,
+  FormActions,
+  Icon,
+  Select,
+  Textarea,
+  audienceText,
+  toWire,
+  useLeaveGuard,
+} from "../../ui/index.js";
+import { useAuth } from "../../hooks/useAuth.jsx";
+import { useIsGm } from "../../hooks/useCampaignRole.js";
+import { fetchLoreEntry } from "../../api/campaigns.js";
+import { fetchQuests } from "../../api/planning.js";
+import { fetchSession } from "../../api/sessions.js";
+import { searchCampaign } from "../../api/search.js";
+import { startThread } from "../../api/discussions.js";
+import { DISCUSSIONS, sessionLabel } from "../../vocabulary.js";
+import { ABOUT_ICON, boardHref, defaultAudience, threadHref } from "./talk.js";
+import { gmNames, useRoster } from "./useTalk.js";
+import "./Discussions.css";
+
+const KINDS = [
+  { id: "question", label: "A question" },
+  { id: "discussion", label: "A discussion" },
+  { id: "rumour", label: "A rumour" },
+];
+
+const STEP = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+
+/** The kind, as a row of buttons that is one radio group (one tab stop). */
+function KindPick({ value, onChange, labelId }) {
+  const onKeyDown = (e) => {
+    if (!(e.key in STEP)) return;
+    e.preventDefault();
+    const here = KINDS.findIndex((k) => k.id === value);
+    const next = KINDS[(here + STEP[e.key] + KINDS.length) % KINDS.length];
+    onChange(next.id);
+    e.currentTarget.parentElement.querySelector(`[data-kind="${next.id}"]`)?.focus();
+  };
+  return (
+    <div className="talk-kind" role="radiogroup" aria-labelledby={labelId}>
+      {KINDS.map((k) => (
+        <button
+          key={k.id}
+          type="button"
+          role="radio"
+          data-kind={k.id}
+          aria-checked={k.id === value}
+          tabIndex={k.id === value ? 0 : -1}
+          className="btn btn--sm"
+          onClick={() => onChange(k.id)}
+          onKeyDown={onKeyDown}
+        >
+          {k.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * "About · optional": a search over the campaign's sessions and articles, or
+ * the thing already chosen with a way to take it off.
+ */
+function AboutPick({ campaignId, value, onChange }) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState([]);
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) return undefined;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => {
+      searchCampaign(campaignId, term, { kinds: ["session", "wiki"], signal: ctrl.signal })
+        .then((d) => {
+          // A session found by its transcript comes back once per line; it is
+          // one thing to talk about.
+          const seen = new Set();
+          const rows = [];
+          for (const item of d?.items ?? []) {
+            if (item.kind !== "session" && item.kind !== "wiki") continue;
+            const key = `${item.kind}:${item.id}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            rows.push({ kind: item.kind, id: item.id, label: item.title });
+          }
+          setHits(rows.slice(0, 6));
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [campaignId, q]);
+
+  if (value) {
+    return (
+      <div className="form__row">
+        <span className="form__lab">
+          About <span className="faint">· optional</span>
+        </span>
+        <div className="talk-about__chosen">
+          <span className="trow__on">
+            <Icon name={ABOUT_ICON[value.kind]} />
+            {value.label}
+          </span>
+          <button type="button" className="linkish" onClick={() => onChange(null)}>
+            Not about this
+          </button>
+        </div>
+        <p className="form__hint">A thread about something is listed on its Talk tab as well as here.</p>
+      </div>
+    );
+  }
+  const shown = q.trim().length >= 2 ? hits : [];
+  return (
+    <div className="talk-about">
+      <Field
+        label={
+          <>
+            About <span className="faint">· optional</span>
+          </>
+        }
+        type="search"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="An article, a session, or nothing in particular"
+        hint="A thread about something is listed on its Talk tab as well as here."
+        autoComplete="off"
+      />
+      {shown.length > 0 && (
+        <ul className="talk-about__hits" aria-label="Things to talk about">
+          {shown.map((h) => (
+            <li key={`${h.kind}:${h.id}`}>
+              <button type="button" onClick={() => onChange(h)}>
+                <Icon name={ABOUT_ICON[h.kind]} />
+                <span>
+                  {h.label}
+                  <span className="sr-only">{h.kind === "session" ? " (session)" : " (article)"}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** What a Talk tab's "Start a thread about this" said it was about. */
+function useStartedAbout(campaignId) {
+  const [params] = useSearchParams();
+  const sessionId = params.get("session");
+  const articleId = params.get("article");
+  const [about, setAbout] = useState(null);
+  useEffect(() => {
+    if (!sessionId && !articleId) return undefined;
+    let live = true;
+    const read = sessionId
+      ? fetchSession(sessionId).then((s) => ({ kind: "session", id: sessionId, label: sessionLabel(s) }))
+      : fetchLoreEntry(campaignId, articleId).then((e) => ({ kind: "wiki", id: articleId, label: e?.name ?? e?.title ?? "This article" }));
+    read.then((a) => live && setAbout(a)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [campaignId, sessionId, articleId]);
+  return about;
+}
+
+export default function NewThread() {
+  const { id: campaignId } = useParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const me = user?.id ?? null;
+  const { gm, known } = useIsGm(campaignId);
+  const roster = useRoster(campaignId, me);
+  const started = useStartedAbout(campaignId);
+
+  const [kind, setKind] = useState("question");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [audience, setAudience] = useState(null);
+  const [aboutChoice, setAboutChoice] = useState(undefined);
+  const [quest, setQuest] = useState("");
+  const [quests, setQuests] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [tried, setTried] = useState(false);
+  const [done, setDone] = useState(null);
+  const kindLabelId = useId();
+
+  // The audience starts where the reader's role says, once both are known;
+  // after that it is the reader's.
+  const shown = audience ?? (known && roster ? defaultAudience(roster, gm) : null);
+  // What it is about: the reader's choice once they have made one (null is a
+  // choice: "not about this"), otherwise what the Talk tab said.
+  const about = aboutChoice === undefined ? started : aboutChoice;
+
+  useEffect(() => {
+    if (kind !== "rumour" || quests) return;
+    fetchQuests(campaignId)
+      .then((list) => {
+        const rows = Array.isArray(list) ? list : [];
+        setQuests(rows);
+        setQuest((q) => q || rows[0]?.id || "");
+      })
+      .catch(() => setQuests([]));
+  }, [kind, quests, campaignId]);
+
+  const dirty = !done && Boolean(title.trim() || body.trim());
+  useLeaveGuard(dirty, "your thread");
+
+  useEffect(() => {
+    if (done) navigate(threadHref(campaignId, done), { replace: true });
+  }, [done, campaignId, navigate]);
+
+  const titleErr = tried && !title.trim() ? (kind === "question" ? "Write the question." : "Give it a title.") : null;
+  const bodyErr = tried && !body.trim() ? "Write a message." : null;
+  const noQuest = kind === "rumour" && quests && quests.length === 0;
+
+  const submit = async () => {
+    setTried(true);
+    setError(null);
+    if (!title.trim() || !body.trim() || !shown) return;
+    if (kind === "rumour" && !quest) return;
+    const payload = {
+      kind,
+      title: title.trim(),
+      body: body.trim(),
+      audience: toWire(shown),
+      about:
+        kind === "rumour"
+          ? { kind: "quest", id: quest }
+          : about
+            ? { kind: about.kind, id: about.id }
+            : null,
+    };
+    setBusy(true);
+    try {
+      const thread = await startThread(campaignId, payload);
+      setDone(thread.id);
+    } catch (e) {
+      setError(e?.message || "That did not go through. Nothing was posted — try again.");
+      setBusy(false);
+    }
+  };
+
+  const hint =
+    kind === "question"
+      ? `Waits for an answer. Whoever asked, or ${gmNames(roster)}, marks the one that settles it.`
+      : kind === "rumour"
+        ? `Something heard in the story. It sits on its quest until ${gmNames(roster)} confirms or denies it.`
+        : "No answer to wait for.";
+  const audienceHint = !shown
+    ? null
+    : shown.kind === "mine"
+      ? `The narrowest, to start. You or ${gmNames(roster)} can widen it later; narrowing it later hides what was already said.`
+      : shown.kind === "gm"
+        ? "Only GMs will see it."
+        : `${audienceText(shown, { me })} will see it.`;
+
+  return (
+    <Doc className="qb qb-talk" label={`${DISCUSSIONS} · New`} title="Start a thread">
+      <Form className="talk-form" onSubmit={submit} noValidate>
+        <div className="form__row">
+          <span className="form__lab" id={kindLabelId}>
+            What kind
+          </span>
+          <KindPick value={kind} onChange={setKind} labelId={kindLabelId} />
+          <p className="form__hint">{hint}</p>
+        </div>
+
+        {kind === "rumour" &&
+          (noQuest ? (
+            <div className="form__row">
+              <span className="form__lab">About which quest</span>
+              <p className="form__hint">There is no quest to hang a rumour on yet.</p>
+            </div>
+          ) : (
+            <Select
+              label="About which quest"
+              value={quest}
+              onChange={(e) => setQuest(e.target.value)}
+              options={(quests ?? []).map((q) => ({ value: q.id, label: q.title }))}
+            />
+          ))}
+
+        <Field
+          label={kind === "question" ? "The question" : "Title"}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder={kind === "question" ? "Did anyone keep the brass split-key?" : undefined}
+          maxLength={200}
+          error={titleErr}
+        />
+        <Textarea
+          label="Message"
+          rows={4}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          error={bodyErr}
+        />
+
+        <div className="form__row">
+          <span className="form__lab">Who can see it</span>
+          <div>
+            {shown ? (
+              <AudienceControl value={shown} onChange={setAudience} roster={roster} gm={gm} use="thread" />
+            ) : (
+              <span className="faint">…</span>
+            )}
+          </div>
+          {audienceHint && <p className="form__hint">{audienceHint}</p>}
+        </div>
+
+        {kind !== "rumour" && <AboutPick campaignId={campaignId} value={about} onChange={setAboutChoice} />}
+
+        {error && (
+          <Banner kind="warn" title="Your thread was not posted">
+            {error}
+          </Banner>
+        )}
+        <FormActions>
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy}
+            why={noQuest ? "A rumour needs a quest." : undefined}
+          >
+            {busy ? "Posting…" : kind === "question" ? "Ask" : "Post"}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => (window.history.length > 1 ? navigate(-1) : navigate(boardHref(campaignId)))}
+          >
+            Cancel
+          </Button>
+        </FormActions>
+      </Form>
+    </Doc>
+  );
+}

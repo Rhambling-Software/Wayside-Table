@@ -80,9 +80,13 @@ const FRESHLY_MADE = 60 * MINUTE;
  * second way of saying it, never the only one. A kind that is not in here is
  * dropped (SH-048) — a forward-compatibility rule, not an error path.
  *
- * Still to come, and deliberately absent rather than stubbed: the two
- * Discussions kinds and the GM's rumours (IS-152, lane 7 and lane 8 add the
- * pages they lead to), and the ownership-offer row (IS-195) — the offer is
+ * Discussions' four (IS-152, lane 7): a GM's question put to you by name, or to
+ * the party; and for a GM, the rumours still to decide and the players'
+ * questions no GM has answered, one row each per campaign with a count. The
+ * last is #654's and is not drawn in lane 1b; it takes the rumours' shape.
+ *
+ * Still to come, and deliberately absent rather than stubbed: the
+ * ownership-offer row (IS-195) — the offer is
  * readable only one campaign at a time (`GET /api/campaigns/{id}/ownership/
  * offer`, see `components/CampaignOwnership.jsx`), so putting it here would
  * mean a request per campaign on every load; it wants a row on
@@ -94,6 +98,10 @@ const KINDS = {
   rsvp: { icon: "attendance", label: "Are you in?", cta: "Answer" },
   approve_transcript: { icon: "recap", label: "A transcript to review", cta: "Review" },
   wiki_suggestions: { icon: "suggestions", label: SUGGESTED_WIKI_UPDATES, cta: "Review" },
+  question_for_you: { icon: "discussions", label: "A question for you", cta: "Answer" },
+  question_for_party: { icon: "discussions", label: "A question for the party", cta: "Answer" },
+  rumours_to_decide: { icon: "quests", label: "Rumours to decide on", cta: "Decide" },
+  questions_waiting: { icon: "discussions", label: "Questions waiting", cta: "Answer" },
 };
 
 /**
@@ -128,6 +136,13 @@ function needWhen(item, now) {
 function needTitle(item, meta) {
   if (item.kind === "wiki_suggestions" && item.count) {
     return `${item.count} ${item.count === 1 ? "wiki suggestion" : "wiki suggestions"}`;
+  }
+  // "2 rumours to decide on" (lane1b's words); "3 questions waiting".
+  if (item.kind === "rumours_to_decide" && item.count) {
+    return `${item.count} ${item.count === 1 ? "rumour" : "rumours"} to decide on`;
+  }
+  if (item.kind === "questions_waiting" && item.count) {
+    return `${item.count} ${item.count === 1 ? "question" : "questions"} waiting`;
   }
   return meta.label;
 }
@@ -180,7 +195,8 @@ function NeedsYou({ items, failed, onRetry, routed, now }) {
             .join(" · ");
           return (
             <ListRow
-              key={`${item.kind}-${item.session_id ?? item.campaign_id}`}
+              // The address as well: a campaign can put two questions to you.
+              key={`${item.kind}-${item.session_id ?? item.campaign_id}-${item.href}`}
               leading={<Icon name={meta.icon} />}
               title={needTitle(item, meta)}
               sub={sub}

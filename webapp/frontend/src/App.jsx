@@ -129,6 +129,12 @@ const NotFound = lazy(() => import("./pages/NotFound.jsx"));
 const Setup = lazy(() => import("./pages/Setup.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
+// Discussions (lane 7, #733): the board, a new thread, a thread, and an
+// article's Talk tab. A session's Talk tab is the session page's own.
+const DiscussionsBoard = lazy(() => import("./pages/discussions/Board.jsx"));
+const NewThread = lazy(() => import("./pages/discussions/NewThread.jsx"));
+const DiscussionThread = lazy(() => import("./pages/discussions/Thread.jsx"));
+const ArticleTalk = lazy(() => import("./pages/discussions/ArticleTalk.jsx"));
 // Table mode (lane 5, #731): one address, a GM's face and the players' face
 // (D111), in a frame of its own rather than the Book's.
 const TableMode = lazy(() => import("./pages/table/TableMode.jsx"));
@@ -324,6 +330,9 @@ export const routes = createRoutesFromElements(
       {/* A played session's Review tab (D27, SESS-4): the GM's, beside Read.
           A player who opens it is sent to the session itself. */}
       <Route path="/sessions/:id/review" element={<SessionPage tab="review" />} />
+      {/* Talk (SESS-6, lane 7): every session's but a cancelled one's (T1(a)),
+          and everybody's. */}
+      <Route path="/sessions/:id/talk" element={<SessionPage tab="talk" />} />
       {/* The same form as New session, editing one (`SE-011`, CAMP-3). Its own
           address rather than the campaign's, because a session is reached from
           its own page and not from a list of its campaign's. */}
@@ -357,6 +366,14 @@ export const routes = createRoutesFromElements(
       <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />
       <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
       <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticle />} />
+      {/* An article's Talk tab (WIKI-4, T8(a)), beside its edit and draft. */}
+      <Route path="/campaigns/:id/wiki/:entryId/talk" element={<ArticleTalk />} />
+      {/* Discussions (CAMP-19, CAMP-20, lane 7): the board, starting a
+          thread, and a thread. `new` is a static segment, so it outranks a
+          thread's id. */}
+      <Route path="/campaigns/:id/discussions" element={<DiscussionsBoard />} />
+      <Route path="/campaigns/:id/discussions/new" element={<NewThread />} />
+      <Route path="/campaigns/:id/discussions/:threadId" element={<DiscussionThread />} />
       <Route path="/admin" element={<Admin />} />
     </Route>
 
