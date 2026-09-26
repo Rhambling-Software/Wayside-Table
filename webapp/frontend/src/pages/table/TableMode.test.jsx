@@ -90,6 +90,14 @@ describe("/sessions/:id/table (D111)", () => {
     await waitFor(() => expect(shelfApi.fetchShelf).toHaveBeenCalledWith("s-14"));
   });
 
+  it("names the campaign in the tab title, as every other page does (#796)", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    await waitFor(() =>
+      expect(document.title).toBe("Session 14 · Table mode · The Amberwake Accord · Quest Board"),
+    );
+  });
+
   it("is the players' face for anyone else in it", async () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "player" });
     renderAt("/sessions/s-14/table");

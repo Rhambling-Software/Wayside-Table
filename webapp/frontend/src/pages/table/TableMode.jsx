@@ -25,7 +25,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { Banner, Busy, Button } from "../../ui/index.js";
 import { fetchSession } from "../../api/sessions.js";
-import { fetchCampaignLive } from "../../api/campaigns.js";
+import { fetchCampaign, fetchCampaignLive } from "../../api/campaigns.js";
 import { usePoll } from "../../shell/usePoll.js";
 import { useRouted } from "../session/useRouted.js";
 import { TABLE_MODE, YOUR_CAMPAIGNS, pageTitle, sessionLabel } from "../../vocabulary.js";
@@ -49,6 +49,26 @@ function useLive(campaignId) {
   return state.id === campaignId ? state.data : null;
 }
 
+/**
+ * The campaign's name, for the tab title alone: every other page's title
+ * carries it (#796), and Table mode sits outside the frame that knows it. A
+ * failure leaves the title without it rather than holding the table up.
+ */
+function useCampaignName(campaignId) {
+  const [state, setState] = useState({ id: null, name: null });
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    let gone = false;
+    fetchCampaign(campaignId)
+      .then((c) => !gone && setState({ id: campaignId, name: c?.name ?? null }))
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [campaignId]);
+  return state.id === campaignId ? state.name : null;
+}
+
 export default function TableMode() {
   const { id } = useParams();
   const [params] = useSearchParams();
@@ -70,8 +90,9 @@ export default function TableMode() {
   const session = answer.id === id ? answer.session : null;
   const error = answer.id === id ? answer.error : null;
   const live = useLive(session?.campaign_id ?? null);
+  const campaignName = useCampaignName(session?.campaign_id ?? null);
   const name = session ? sessionLabel(session) : "Session";
-  const title = pageTitle(name, TABLE_MODE);
+  const title = pageTitle(name, TABLE_MODE, campaignName);
 
   if (session && session.my_role === "gm" && params.get("view") !== "players") {
     return <GmTable session={session} live={live} routed={routed} title={title} />;
