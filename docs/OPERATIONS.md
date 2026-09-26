@@ -1819,6 +1819,35 @@ docker compose exec backend python -m app.cli set_admin \
   --oidc-issuer https://auth.example.com/application/o/quest-board-dev/
 ```
 
+### The server's owner has vanished
+
+One account on the instance may hold `is_server_owner` (D68, IS-397) — narrower
+than being an administrator. The owner cannot be demoted, deleted, or delete
+their own account without first handing the server on to another
+administrator from Admin, and that hand-on needs the owner to still be around
+to start it.
+
+If the owner's account is genuinely gone (left the group, lost their OIDC
+identity, the works), the only way to move ownership is this command, run on
+the server itself — nothing in the app can take ownership on its own:
+
+```bash
+docker compose exec backend python -m app.cli set_owner \
+  --email user@example.com
+```
+
+or, for the two-rows-share-an-email case above, `--oidc-sub`/`--oidc-issuer`
+the same way `set_admin` takes them. The target must already be an
+administrator — `set_owner` refuses otherwise, rather than silently granting
+both flags at once, since a server with no administrators needs `set_admin`
+first.
+
+A fresh instance backfills its owner automatically the first time this
+migration runs: whoever finished first-run setup, if they are still an
+administrator, otherwise the earliest-created administrator, otherwise nobody
+— and nobody is a legitimate state. The next `set_owner` on such a server
+makes its first one.
+
 ### Bot never comes online and the log names a privileged gateway intent
 
 The bot logs `Discord bot disabled: this bot's application is missing a

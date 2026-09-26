@@ -27,7 +27,7 @@ separately:
    this row removed, or one that never had it, sees no error either way.
 
 Revision ID: b3d5f7a9c1e4
-Revises: c4e6a8b0d2f1
+Revises: f1a3c5e7b9d2
 Create Date: 2026-09-26
 
 """
@@ -39,7 +39,7 @@ from sqlalchemy import text
 from alembic import op
 
 revision: str = "b3d5f7a9c1e4"
-down_revision: str | None = "c4e6a8b0d2f1"
+down_revision: str | None = "f1a3c5e7b9d2"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

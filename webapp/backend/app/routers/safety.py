@@ -95,7 +95,7 @@ async def _submission_or_404(
 async def get_safety(
     campaign_id: uuid.UUID,
     user: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The lines and veils, for everyone in the campaign; the waiting queue as
     well for a GM (``null`` for a player)."""
@@ -118,7 +118,7 @@ async def get_safety(
 async def get_waiting_count(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """How many submissions are waiting, and nothing else: Table mode's quiet
     count on the GM's screen (T4(a)). A GM's only."""
@@ -139,7 +139,7 @@ async def add_entry(
     campaign_id: uuid.UUID,
     payload: SafetyEntryCreate,
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Add a line or a veil, at the end of its list."""
     entry = await safety_service.add_entry(
@@ -163,7 +163,7 @@ async def update_entry(
     entry_id: uuid.UUID,
     payload: SafetyEntryUpdate,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Reword an entry, move it to the other list, or reorder it. A removed
     entry is a 404: restore it first."""
@@ -183,7 +183,7 @@ async def remove_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Remove a line or veil. Returns it, with ``removed_at``, for the undo."""
     entry = await _entry_or_404(db, campaign_id, entry_id, include_removed=True)
@@ -200,7 +200,7 @@ async def restore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Undo a Remove: the entry comes back where it was in its list."""
     entry = await _entry_or_404(db, campaign_id, entry_id, include_removed=True)
@@ -239,7 +239,7 @@ async def send_to_the_gms(
     campaign_id: uuid.UUID,
     payload: SafetySubmissionCreate,
     _anonymous: None = Depends(_anonymous_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Suggest a line or veil, say you're not sure about something, or flag a
     concern — anonymously. Any member, a GM included.
@@ -282,7 +282,7 @@ async def accept_submission(
     submission_id: uuid.UUID,
     payload: SafetySubmissionAccept,
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Add a waiting submission as a line or a veil, in the GM's words, and
     take it off the queue — one transaction. Returns the new entry, which
@@ -308,7 +308,7 @@ async def dismiss_submission(
     campaign_id: uuid.UUID,
     submission_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Dismiss a waiting submission. It is deleted, with no undo: nothing of
     it is kept to undo from."""

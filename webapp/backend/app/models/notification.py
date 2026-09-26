@@ -83,6 +83,15 @@ class NotificationKind(str, enum.Enum):
     # GM-only, and never written with an actor: see ``app.routers.safety``.
     # Widened into the CHECK by ``7e5afe7a1b2c``.
     safety_waiting = "safety_waiting"
+    # The server's owner has offered it to another administrator (D68,
+    # IS-397). Its resolution (accepted/declined/cancelled/expired) reuses
+    # ``ownership_answered`` below, told apart by ``subject_type``. Widened
+    # into the CHECK by ``f1a3c5e7b9d2``.
+    server_ownership_offer = "server_ownership_offer"
+    # An admin reassigned a campaign without an offer (API-015); both the
+    # previous and new owner are told. Widened into the CHECK by
+    # ``f1a3c5e7b9d2``.
+    campaign_handed_on = "campaign_handed_on"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -130,6 +139,9 @@ SUBJECT_TYPES: tuple[str, ...] = (
     "wiki_proposal_batch",
     "ownership_offer",
     "membership",
+    # An offer to hand the server on (D68). Widened into the CHECK by
+    # ``f1a3c5e7b9d2``, alongside the two kinds above.
+    "server_ownership_offer",
 )
 
 

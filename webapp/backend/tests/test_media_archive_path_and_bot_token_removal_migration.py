@@ -38,15 +38,16 @@ def _module():
 def test_this_migration_is_the_one_head():
     """The "one head" pin follows the newest migration (see test_notifications).
 
-    It moved here from ``test_discord_webhook_fallback_removal_migration``
-    when this landed on top of ``c4e6a8b0d2f1`` (lane 9 B2).
+    It moved here from ``test_server_owner_migration`` when this landed on top
+    of ``f1a3c5e7b9d2`` (lane 9 A, D68) — re-chained at merge: it was written
+    on top of ``c4e6a8b0d2f1`` (lane 9 B1).
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert list(scripts.get_heads()) == ["b3d5f7a9c1e4"]
-    assert scripts.get_revision("b3d5f7a9c1e4").down_revision == "c4e6a8b0d2f1"
+    assert scripts.get_revision("b3d5f7a9c1e4").down_revision == "f1a3c5e7b9d2"
 
 
 def test_the_migration_follows_the_house_style():

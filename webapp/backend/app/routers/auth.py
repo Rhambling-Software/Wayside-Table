@@ -258,7 +258,7 @@ async def callback(
     request: Request,
     code: str = Query(...),
     state: str = Query(...),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RedirectResponse:
     """Handle the OIDC provider redirect after the user authenticates.
 
@@ -463,7 +463,7 @@ async def discord_link(
     request: Request,
     token: str = Query(...),
     qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Consume a bot-generated Discord linking token and create a platform_link record.
 

@@ -56,7 +56,6 @@ A = {
     'CA-005': (D, 'Nobody is GM'), 'CA-006': (D, 'You have been offered the campaign; being accepted'),
     'CA-007': (D, 'Your own offer, still out'), 'CA-008': (D, 'Discord has stopped delivering'),
     'CA-009': (D, 'Archived; restoring'), 'IS-193': (D, 'Read-only: the owner, a GM, a player'),
-    'IS-258': (X, 'speculative'),
   },
   'SH-9': {
     'IS-298': (D, 'the search box'), 'IS-299': (D, 'one campaign only'), 'IS-300': (D, 'grouped by kind'),

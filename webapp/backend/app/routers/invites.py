@@ -64,7 +64,7 @@ class InvitePreview(BaseModel):
 async def preview_invite(
     request: Request,
     code: str,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> InvitePreview:
     """Resolve an invite code to the campaign it opens.  No authentication."""
     found = await invite_service.find_redeemable_invite(db, code)

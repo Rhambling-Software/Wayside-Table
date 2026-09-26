@@ -36,6 +36,7 @@ from app.services import (
     audit_service,
     availability_service,
     home_service,
+    ownership_service,
     platform_link_service,
     session_feedback_service,
     settings_service,
@@ -190,7 +191,7 @@ async def get_me(current_user: User = Depends(get_current_user)) -> User:
 @router.get("/me/attention", response_model=AttentionResponse)
 async def get_my_attention(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AttentionResponse:
     """Everything currently waiting on the signed-in user, across campaigns (#368).
 
@@ -209,7 +210,7 @@ async def get_my_attention(
 @router.get("/me/home", response_model=HomeResponse)
 async def get_my_home(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HomeResponse:
     """Everything Home draws about this person's campaigns (#727, HOME-1/HOME-4).
 
@@ -231,7 +232,7 @@ async def get_my_home(
 @router.get("/me/star-wish", response_model=StarWishResponse)
 async def get_my_star_wish(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StarWishResponse:
     """The one session Home should ask about, or nothing (#727, IS-213).
 
@@ -275,15 +276,15 @@ def _campaign_owner_conflict_response(
 @router.delete("/me")
 async def delete_my_account(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete the caller's own account (self-service).
 
     Personal data is removed and authored/historical contributions are
     anonymized to the reserved "Deleted user". Refused with 409 while the caller
-    owns any campaign (#644), or is the only administrator (#835). On success
-    returns 204 — the session cookie is now invalid because the user no longer
-    exists.
+    owns any campaign (#644), is the only administrator (#835), or is the
+    server's owner (D68). On success returns 204 — the session cookie is now
+    invalid because the user no longer exists.
     """
     try:
         await account_deletion_service.delete_user_account(
@@ -291,7 +292,10 @@ async def delete_my_account(
         )
     except account_deletion_service.CampaignOwnerError as exc:
         return _campaign_owner_conflict_response(exc)
-    except account_deletion_service.LastAdminError as exc:
+    except (
+        account_deletion_service.LastAdminError,
+        account_deletion_service.ServerOwnerError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
@@ -304,7 +308,7 @@ async def delete_my_account(
 @router.get("/me/platform-links", response_model=list[PlatformLinkResponse])
 async def get_platform_links(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[PlatformLinkResponse]:
     """Return all platform links for the current user."""
     links = await platform_link_service.get_links(db, current_user.id)
@@ -319,7 +323,7 @@ async def get_platform_links(
 async def add_platform_link(
     data: PlatformLinkCreate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PlatformLinkResponse:
     """Link (or re-link) a platform account to the current user."""
     platform = PlatformType(data.platform)
@@ -345,7 +349,7 @@ async def add_platform_link(
 async def remove_platform_link(
     platform: str,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Unlink a platform account from the current user."""
     try:
@@ -367,7 +371,7 @@ async def update_me(
     request: Request,
     data: UserUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Update the current user's profile (display name override, pronouns, timezone).
 
@@ -412,7 +416,7 @@ async def get_my_calendar_feed(
 @router.post("/me/calendar-feed", response_model=CalendarFeedResponse)
 async def generate_my_calendar_feed(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CalendarFeedResponse:
     """Generate (or rotate) the caller's calendar feed token.
 
@@ -432,7 +436,7 @@ async def generate_my_calendar_feed(
 @router.delete("/me/calendar-feed", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke_my_calendar_feed(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Revoke the caller's calendar feed — the subscribed URL stops working."""
     current_user.calendar_feed_token = None
@@ -445,7 +449,7 @@ async def revoke_my_calendar_feed(
 @router.get("/me/availability", response_model=WeeklyAvailabilityResponse)
 async def get_my_availability(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> WeeklyAvailabilityResponse:
     """Return the caller's recurring weekly availability windows."""
     rows = await availability_service.get_weekly_availability(db, current_user.id)
@@ -465,7 +469,7 @@ async def get_my_availability(
 async def replace_my_availability(
     data: WeeklyAvailabilityUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> WeeklyAvailabilityResponse:
     """Replace the caller's entire weekly availability set."""
     rows = await availability_service.replace_weekly_availability(
@@ -488,7 +492,7 @@ async def replace_my_availability(
 @router.get("/me/absences", response_model=list[AbsenceResponse])
 async def get_my_absences(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AbsenceResponse]:
     """Return the caller's recorded absences (earliest first)."""
     rows = await availability_service.list_absences(db, current_user.id)
@@ -503,7 +507,7 @@ async def get_my_absences(
 async def create_my_absence(
     data: AbsenceCreate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AbsenceResponse:
     """Record a dated absence for the caller."""
     row = await availability_service.create_absence(
@@ -516,7 +520,7 @@ async def create_my_absence(
 async def delete_my_absence(
     absence_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete one of the caller's absences."""
     deleted = await availability_service.delete_absence(db, current_user.id, absence_id)
@@ -532,7 +536,7 @@ async def delete_my_absence(
 @router.get("/admin/users", response_model=list[UserResponse])
 async def admin_list_users(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[User]:
     """Return all users (admin only)."""
     return await user_service.get_all_users(db)
@@ -543,12 +547,15 @@ async def admin_set_admin(
     user_id: uuid.UUID,
     is_admin: bool,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Grant or revoke admin status for a user (admin only).
 
     Refused with 409 if this would leave zero administrators (#835) — whether
-    the target is the caller or someone else.
+    the target is the caller or someone else — or if the target is the
+    server's owner (D68): the owner cannot stop being an administrator
+    without first handing the server on, regardless of how many other
+    administrators there are.
     """
     from sqlalchemy import select
 
@@ -557,6 +564,14 @@ async def admin_set_admin(
     if target is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    if not is_admin and target.is_server_owner:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "The server's owner cannot stop being an administrator. "
+                "Hand the server on first."
+            ),
         )
     if not is_admin and target.is_admin:
         admin_count = await user_service.count_admins(db)
@@ -585,14 +600,14 @@ async def admin_set_admin(
 async def admin_delete_user(
     user_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete a user account (admin only), same cascade as self-service.
 
     404 if unknown, 400 for the reserved system/tombstone user, 409 if the user
     owns any campaign (#644) — the admin can reassign each one with
-    ``PUT /api/admin/campaigns/{id}/owner`` first — or if the user is the only
-    administrator (#835).
+    ``PUT /api/admin/campaigns/{id}/owner`` first — is the only administrator
+    (#835), or is the server's owner (D68) — hand the server on first.
     """
     from sqlalchemy import select
 
@@ -613,7 +628,10 @@ async def admin_delete_user(
         )
     except account_deletion_service.CampaignOwnerError as exc:
         return _campaign_owner_conflict_response(exc)
-    except account_deletion_service.LastAdminError as exc:
+    except (
+        account_deletion_service.LastAdminError,
+        account_deletion_service.ServerOwnerError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
@@ -624,7 +642,7 @@ async def admin_delete_user(
 async def admin_get_user_detail(
     user_id: uuid.UUID,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserDetailResponse:
     """Return a user's profile, campaign memberships, and attendance stats (admin only)."""
     detail = await admin_service.get_user_detail(db, user_id)
@@ -648,6 +666,319 @@ async def admin_get_user_detail(
     )
 
 
+# ── The server's own owner (D68, IS-397, lane 9 A) ──────────────────────────
+#
+# Offers go through ``ownership_service``, which never commits: each route
+# commits once after its audit entry, exactly as a campaign's ownership offer
+# routes do (see ``app.routers.campaigns``).
+
+
+async def _server_ownership_refusal(
+    db: AsyncSession, exc: ownership_service.OwnershipError
+) -> HTTPException:
+    await db.commit()
+    return HTTPException(status_code=exc.status_code, detail=str(exc))
+
+
+class ServerOwnerOfferCreate(BaseModel):
+    to_user_id: uuid.UUID
+
+
+class ServerOwnerOfferResponse(BaseModel):
+    id: uuid.UUID
+    from_user_id: uuid.UUID
+    to_user_id: uuid.UUID
+    created_at: datetime
+    expires_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ServerOwnerResponse(BaseModel):
+    owner_id: uuid.UUID | None
+    owner_name: str | None
+    open_offer: ServerOwnerOfferResponse | None = None
+
+
+async def _server_owner_response(db: AsyncSession) -> ServerOwnerResponse:
+    owner = await ownership_service.get_server_owner(db)
+    offer = await ownership_service.get_open_server_offer(db)
+    # A lazy expiry above may have just resolved a stale offer; this is a GET,
+    # so committing that is harmless and is what makes the resolution stick.
+    await db.commit()
+    return ServerOwnerResponse(
+        owner_id=owner.id if owner else None,
+        owner_name=owner.effective_display_name if owner else None,
+        open_offer=(ServerOwnerOfferResponse.model_validate(offer) if offer else None),
+    )
+
+
+@router.get("/admin/server-owner", response_model=ServerOwnerResponse)
+async def get_server_owner(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ServerOwnerResponse:
+    """The server's owner, and any open offer to hand it on (admin only)."""
+    return await _server_owner_response(db)
+
+
+@router.post(
+    "/admin/server-owner/offers",
+    response_model=ServerOwnerOfferResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def offer_server_ownership(
+    body: ServerOwnerOfferCreate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ServerOwnerOfferResponse:
+    """The owner offers the server to another administrator. Owner only."""
+    if not current_user.is_server_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the server's owner can hand it on",
+        )
+    try:
+        offer = await ownership_service.create_server_offer(
+            db, current_user, body.to_user_id
+        )
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.offered",
+        description=f"Server ownership offered to user {body.to_user_id}",
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(body.to_user_id),
+        context={"offer_id": str(offer.id), "expires_at": offer.expires_at.isoformat()},
+    )
+    await db.commit()
+    return ServerOwnerOfferResponse.model_validate(offer)
+
+
+@router.delete(
+    "/admin/server-owner/offers/{offer_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def cancel_server_ownership_offer(
+    offer_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The owner withdraws the pending offer. Owner only."""
+    if not current_user.is_server_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the server's owner can withdraw this offer",
+        )
+    try:
+        offer = await ownership_service.cancel_server_offer(db, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    if offer.id != offer_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="There is no pending server ownership offer with that id",
+        )
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.offer_cancelled",
+        description="Server ownership offer cancelled",
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(offer.to_user_id),
+        context={"offer_id": str(offer.id)},
+    )
+    await db.commit()
+
+
+@router.post(
+    "/admin/server-owner/offers/{offer_id}/accept", response_model=UserResponse
+)
+async def accept_server_ownership_offer(
+    offer_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> User:
+    """The recipient accepts, and becomes the owner in the same transaction."""
+    previous_owner = await ownership_service.get_server_owner(db)
+    try:
+        offer = await ownership_service.accept_server_offer(db, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    if offer.id != offer_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="There is no pending server ownership offer with that id",
+        )
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.transferred",
+        description=(
+            f"Server ownership transferred from "
+            f"{previous_owner.id if previous_owner else None} to {current_user.id}"
+        ),
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(current_user.id),
+        context={
+            "offer_id": str(offer.id),
+            "from_user_id": str(previous_owner.id) if previous_owner else None,
+            "to_user_id": str(current_user.id),
+        },
+    )
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
+
+
+@router.post(
+    "/admin/server-owner/offers/{offer_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def decline_server_ownership_offer(
+    offer_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The recipient declines. The owner is unchanged."""
+    try:
+        offer = await ownership_service.decline_server_offer(db, current_user)
+    except ownership_service.OwnershipError as exc:
+        raise await _server_ownership_refusal(db, exc)
+    if offer.id != offer_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="There is no pending server ownership offer with that id",
+        )
+    await audit_service.log_event(
+        db,
+        event="admin.server_owner.offer_declined",
+        description="Server ownership offer declined",
+        actor_id=current_user.id,
+        target_type="user",
+        target_id=str(current_user.id),
+        context={"offer_id": str(offer.id)},
+    )
+    await db.commit()
+
+
+# ── About this server (ADMIN-15, IS-389) ────────────────────────────────────
+
+
+class SiteAboutRequest(BaseModel):
+    server_name: str = ""
+    operator_name: str = ""
+    # The drawing has one "How to reach them" field; the server stores an
+    # email and a link separately. Either shape is accepted here and filed
+    # into the right storage field — never both from one string.
+    contact: str = ""
+    blurb: str = ""
+    privacy_words: str = ""
+    show_numbers: bool = True
+
+
+class SiteAboutResponse(BaseModel):
+    server_name: str
+    operator_name: str
+    contact_email: str
+    contact_url: str
+    blurb: str
+    privacy_words: str
+    show_numbers: bool
+
+
+def _split_contact(contact: str) -> tuple[str, str]:
+    """A typed contact is either an email or a link, never both.
+
+    Files into ``contact_email`` unless it looks like a URL (has a scheme),
+    in which case it goes into ``contact_url``. An empty string clears both.
+    """
+    value = contact.strip()
+    if not value:
+        return "", ""
+    if "://" in value:
+        return "", value
+    return value, ""
+
+
+@router.get("/admin/settings/about", response_model=SiteAboutResponse)
+async def admin_get_site_about(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SiteAboutResponse:
+    about = await settings_service.get_site_about(db)
+    return SiteAboutResponse(**about.as_dict())
+
+
+@router.put("/admin/settings/about", response_model=SiteAboutResponse)
+async def admin_set_site_about(
+    body: SiteAboutRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SiteAboutResponse:
+    """Publish "About this server" (ADMIN-15). Resets the public numbers cache
+    so a changed ``show_numbers`` takes effect on the next front-door hit
+    rather than waiting out the minute-long TTL."""
+    contact_email, contact_url = _split_contact(body.contact)
+    about = settings_service.SiteAbout(
+        server_name=body.server_name.strip(),
+        operator_name=body.operator_name.strip(),
+        contact_email=contact_email,
+        contact_url=contact_url,
+        blurb=body.blurb.strip(),
+        privacy_words=body.privacy_words.strip(),
+        show_numbers=body.show_numbers,
+    )
+    await settings_service.set_site_about(db, about)
+    await audit_service.log_event(
+        db,
+        event="admin.about.updated",
+        description="About this server updated",
+        actor_id=current_user.id,
+    )
+    await db.commit()
+
+    from app.routers.public import reset_site_numbers_cache
+
+    reset_site_numbers_cache()
+    return SiteAboutResponse(**about.as_dict())
+
+
+# ── Who a GM can find by name (D56, IS-382) ─────────────────────────────────
+
+
+class MemberSearchScopeRequest(BaseModel):
+    scope: str
+
+
+class MemberSearchScopeResponse(BaseModel):
+    scope: str
+
+
+@router.put(
+    "/admin/settings/member-search-scope", response_model=MemberSearchScopeResponse
+)
+async def admin_set_member_search_scope(
+    body: MemberSearchScopeRequest,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> MemberSearchScopeResponse:
+    try:
+        scope = await settings_service.set_member_search_scope(db, body.scope)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await audit_service.log_event(
+        db,
+        event="admin.member_search_scope.updated",
+        description=f"Member search scope set to {scope!r}",
+        actor_id=current_user.id,
+        context={"scope": scope},
+    )
+    await db.commit()
+    return MemberSearchScopeResponse(scope=scope)
+
+
 # ── Audit log ──────────────────────────────────────────────────────────────────
 
 
@@ -655,26 +986,57 @@ class AuditLogEntryResponse(BaseModel):
     id: uuid.UUID
     created_at: datetime
     actor_id: uuid.UUID | None
+    # "The system" when actor_id is null; "Deleted user" when it is set but no
+    # longer resolves (actor_id is not a foreign key, on purpose — see the
+    # model). Resolved per page, not stored.
+    actor_name: str
     event: str
     description: str
     context: dict | None
     campaign_id: uuid.UUID | None
+    campaign_name: str | None
     target_type: str | None
     target_id: str | None
+    # A user's or campaign's name, when the target is one of those and it
+    # still resolves; null otherwise (the client falls back to target_type).
+    target_label: str | None
 
     model_config = {"from_attributes": True}
+
+    @classmethod
+    def from_resolved(
+        cls, resolved: audit_service.ResolvedAuditEntry
+    ) -> "AuditLogEntryResponse":
+        e = resolved.entry
+        return cls(
+            id=e.id,
+            created_at=e.created_at,
+            actor_id=e.actor_id,
+            actor_name=resolved.actor_name,
+            event=e.event,
+            description=e.description,
+            context=e.context,
+            campaign_id=e.campaign_id,
+            campaign_name=resolved.campaign_name,
+            target_type=e.target_type,
+            target_id=e.target_id,
+            target_label=resolved.target_label,
+        )
 
 
 @router.get("/admin/audit-log", response_model=list[AuditLogEntryResponse])
 async def admin_get_audit_log(
     response: Response,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     limit: int = 200,
     offset: int = 0,
     event: str | None = None,
     actor_id: uuid.UUID | None = None,
     campaign_id: uuid.UUID | None = None,
+    actor: str | None = None,
+    campaign: str | None = None,
+    category: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
 ) -> list[AuditLogEntryResponse]:
@@ -682,20 +1044,28 @@ async def admin_get_audit_log(
 
     Optional filters:
     - event: prefix-match on the event name (e.g. "admin.role")
-    - actor_id: filter by the user who performed the action
-    - campaign_id: filter by the scoped campaign
+    - actor_id / campaign_id: filter by exact id, as before
+    - actor: case-insensitive contains-match on the actor's current name
+      (AD-134) — the id filters stay for anything that already links by id
+    - campaign: case-insensitive contains-match on the campaign's current name
+    - category: one of ``audit_service.CATEGORY_EVENT_PREFIXES`` ("Anything"
+      is simply omitting this)
     - since / until: inclusive ISO-datetime bounds on created_at
     - limit: max entries to return per page (default 200, max 1000)
     - offset: number of entries to skip before returning results
 
     Reports the total matching count (ignoring limit/offset) in the
-    ``X-Total-Count`` response header.
+    ``X-Total-Count`` response header. ``actor_name``, ``campaign_name`` and
+    ``target_label`` are resolved per page (AD-139), not stored.
     """
     limit = min(limit, 1000)
     filters: dict[str, Any] = {
         "event_filter": event,
         "actor_id": actor_id,
         "campaign_id": campaign_id,
+        "actor_name": actor,
+        "campaign_name": campaign,
+        "category": category,
         "since": since,
         "until": until,
     }
@@ -704,7 +1074,8 @@ async def admin_get_audit_log(
     entries = await audit_service.get_recent_events(
         db, limit=limit, offset=offset, **filters
     )
-    return [AuditLogEntryResponse.model_validate(e) for e in entries]
+    resolved = await audit_service.resolve_names(db, entries)
+    return [AuditLogEntryResponse.from_resolved(r) for r in resolved]
 
 
 @router.get(
@@ -712,7 +1083,7 @@ async def admin_get_audit_log(
 )
 async def admin_get_notification_settings(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Return current notification settings (admin only). Password is never returned."""
     smtp_cfg = await settings_service.get_smtp_config(db)
@@ -776,7 +1147,7 @@ def _send_smtp_test_sync(cfg: "settings_service.SmtpConfig", to_address: str) ->
 async def admin_send_test_email(
     data: SmtpConfigRequest | None = None,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Send a test email to the current admin's own address (admin only).
 
@@ -864,7 +1235,7 @@ async def admin_send_test_email(
 async def admin_set_notification_settings(
     data: NotificationSettingsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Update notification settings (admin only)."""
     if data.smtp is not None:
@@ -920,7 +1291,7 @@ class InstanceSettingsResponse(BaseModel):
 @router.get("/settings/instance", response_model=InstanceSettingsResponse)
 async def get_instance_settings(
     _: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> InstanceSettingsResponse:
     """Return instance switches any signed-in user may know about (#128).
 
@@ -1068,7 +1439,7 @@ def _build_bot_settings_response(
 @router.get("/admin/settings/bot", response_model=BotSettingsResponse)
 async def admin_get_bot_settings(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
     """Return bot settings (admin only). Secrets are never returned — only presence flags."""
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
@@ -1090,7 +1461,7 @@ async def admin_get_bot_settings(
 async def admin_set_bot_settings(
     data: BotSettingsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
     """Update bot settings (admin only). Blank fields preserve existing values."""
     if data.bot_url is not None:
@@ -1261,7 +1632,7 @@ async def admin_set_bot_settings(
 @router.post("/admin/settings/bot/regenerate-key", response_model=dict)
 async def admin_regenerate_bot_api_key(
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Generate a new bot API key and return it once (admin only).
 
@@ -1289,7 +1660,7 @@ async def admin_regenerate_bot_api_key(
 async def admin_bot_ping(
     request: Request,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Ping the configured bot URL and return reachability status (admin only).
 
@@ -1333,7 +1704,7 @@ async def admin_bot_ping(
 async def admin_bot_identity(
     request: Request,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Ask the bot whether it is actually signed in to Discord (IS-394).
 
@@ -1481,7 +1852,7 @@ async def admin_test_llm(
     request: Request,
     data: AiTestRequest | None = None,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Probe an LLM and report what it can and cannot do (admin only).
 
@@ -1578,7 +1949,7 @@ async def admin_test_whisper(
     request: Request,
     data: AiTestRequest | None = None,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Send a 1-second silent WAV through an ASR adapter (admin only).
 
