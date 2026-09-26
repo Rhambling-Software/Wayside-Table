@@ -86,10 +86,16 @@ function land(el) {
  * @param mainRef  the Book's `<main>`, which must be focusable (`tabIndex=-1`)
  * @param pathname the address's path; a change of it is a change of page
  * @param hash     the address's fragment, for a navigation into a section
+ * @param arrived  this frame was mounted by a navigation inside the app, not
+ *                 by the document loading. Table mode is a frame of its own
+ *                 (lane 5, #731), so going into it or back out of it mounts a
+ *                 new one, and that first page is an arrival like any other
+ *                 (#780). Read once, when the frame mounts.
  */
-export function useRouteFocus(mainRef, pathname, hash) {
+export function useRouteFocus(mainRef, pathname, hash, { arrived = false } = {}) {
   const interacted = useRef(false);
   const last = useRef(null);
+  const arrivedRef = useRef(arrived);
   // Read when the page arrives, not when the effect was declared: the hash is
   // not a dependency, because a change of it alone is not a change of page.
   const hashRef = useRef(hash);
@@ -112,8 +118,10 @@ export function useRouteFocus(mainRef, pathname, hash) {
   useEffect(() => {
     const previous = last.current;
     last.current = pathname;
-    if (previous === null || previous === pathname) return undefined;
-    if (!interacted.current) return undefined;
+    // The frame's first page, reached by following a link from another frame.
+    const arriving = previous === null && arrivedRef.current;
+    if (!arriving && (previous === null || previous === pathname)) return undefined;
+    if (!arriving && !interacted.current) return undefined;
     const main = mainRef.current;
     if (!main) return undefined;
     if (document.querySelector(DIALOG)) return undefined;

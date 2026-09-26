@@ -14,6 +14,7 @@ returns a narrowed payload to a non-GM.
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +32,7 @@ from app.schemas.shelf import (
     ShelfCardCreate,
     ShelfCardOut,
     ShelfCardUpdate,
+    ShelfPromoteBlocked,
     ShelfPromoteOut,
     ShelfRevealCreate,
     ShelfRevealOut,
@@ -145,6 +147,9 @@ async def copy_shelf_from(
 @router.post(
     "/sessions/{session_id}/shelf/{card_id}/promote",
     response_model=ShelfPromoteOut,
+    responses={
+        status.HTTP_422_UNPROCESSABLE_ENTITY: {"model": ShelfPromoteBlocked},
+    },
 )
 async def promote_shelf_card(
     card_id: uuid.UUID,
@@ -155,6 +160,15 @@ async def promote_shelf_card(
     """Promote a card to a wiki entry via an AI-cleaned draft (#247)."""
     try:
         result = await shelf_service.promote_card(db, session, card_id, user.id)
+    except shelf_service.PromoteBlocked as exc:
+        # The entry the refusal is about rides along (lane 5), so the sweep
+        # can say "Open it" rather than only "no".
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content=ShelfPromoteBlocked(
+                detail=str(exc), entry_id=exc.entry_id
+            ).model_dump(mode="json"),
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)

@@ -60,7 +60,8 @@ describe("the leave guard's callers", () => {
       // The prompt hook's own `beforeunload` half.
       "./useUnsavedChangesWarning.jsx: isDirty",
       "components/BeatNotesEditor.jsx: isDirty",
-      "pages/SessionShelf.jsx: value !== stored",
+      // The shelf's notes, which moved into Table mode with the board (lane 5).
+      "pages/table/TonightNotes.jsx: value !== stored",
     ]);
   });
 });

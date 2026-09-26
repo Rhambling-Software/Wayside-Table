@@ -113,6 +113,15 @@ class ShelfPromoteOut(BaseModel):
     draft_id: uuid.UUID
 
 
+class ShelfPromoteBlocked(BaseModel):
+    """The 422 when a card cannot be promoted: the sentence, and the entry it
+    is about — the one whose open draft is in the way — so the sweep can offer
+    to open it. ``entry_id`` is null when there is no entry to point at."""
+
+    detail: str
+    entry_id: uuid.UUID | None = None
+
+
 class ShelfRevealCreate(BaseModel):
     """Show a card to the players (#245).
 

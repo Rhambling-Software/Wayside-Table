@@ -662,7 +662,7 @@ function PrepResult({
       setSaveStatus({
         kind: "ok",
         msg: `Added to ${sessionLabel}'s shelf.`,
-        link: `/sessions/${sessionId}/shelf`,
+        link: `/sessions/${sessionId}/table`,
         linkLabel: "Open the shelf",
       });
     } catch (err) {
