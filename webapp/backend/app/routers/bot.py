@@ -361,6 +361,9 @@ async def bot_submit_vote(
         )
 
     vote = await vote_service.upsert_vote(db, slot, link.user_id, availability)
+    # Committed before the notification is queued: the bot reads the tally
+    # back from the API when it gets one (#851).
+    await db.commit()
 
     voter = await db.get(User, link.user_id)
     await vote_service.notify_vote_cast(

@@ -76,6 +76,9 @@ async def submit_vote(
             detail="Time slot not found",
         )
     vote = await vote_service.upsert_vote(db, slot, current_user.id, body.availability)
+    # Committed before the notification is queued: the bot reads the tally
+    # back from the API when it gets one (#851).
+    await db.commit()
 
     # The same notification the Discord reaction path fires (#371). It used to
     # live inline here and nowhere else, which is why a vote cast in Discord
