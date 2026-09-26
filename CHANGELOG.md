@@ -120,6 +120,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (D114) — lossless, since cards keep their session and position; rename one if you meant
   two. The old `shelf_cards.scene` text column stays, frozen, until the new Table mode
   replaces the shelf page. A downgrade writes each card's filing back as a name.
+- **[frontend] Find, with a preview beside the table (D53, IS-380, lane 5, #731).** Ctrl K
+  from anywhere in Table mode, and the bar's and the shelf head's Find, open one combobox
+  over three sections: tonight's shelf, matched locally and at once; then the wiki and the
+  rules, from `GET /campaigns/{id}/search-all?kinds=wiki,rule` once two letters are typed.
+  Arrows move, Enter opens the highlighted row, Escape closes. A shelf hit goes straight to
+  the stage; a wiki or a rules hit opens its whole face beside the table instead — the
+  article, or the rules card — with **Spotlight**, **Show the table** and **Add to the
+  shelf**. All three add-then-act: the first one used turns the source into a card, filed
+  into the scene being shown (D130), and the panel says "On the shelf" from then on; a
+  rule newly added says its players will see only what you write for it (IS-177). Replaces
+  the `ShelfPalette` stub, and 4a's "Add a card → Find something…" opens it.
 - **[frontend] The wide-screen layout the owner chose (D110, supersedes D90).** On a
   big monitor the product scales up and gains columns rather than leaving 40% of the
   window blank. The root type is fluid — 16px up to a 1440px window, growing to 20px at

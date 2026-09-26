@@ -27,7 +27,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { Banner, Busy, Button, Icon, SectionBoundary, cx } from "../../ui/index.js";
-import ShelfPalette from "../../components/ShelfPalette.jsx";
 import { statFieldLabel } from "../../components/StatBlockEditor.jsx";
 import {
   addShelfCard,
@@ -48,6 +47,8 @@ import { fetchGameSystemSchema } from "../../api/gameSystems.js";
 import { sessionLabel } from "../../vocabulary.js";
 import { Board } from "./Board.jsx";
 import { ColdOpen } from "./ColdOpen.jsx";
+import { Find } from "./Find.jsx";
+import { Preview } from "./Preview.jsx";
 import { RevealModal } from "./RevealModal.jsx";
 import { EVERYTHING, SceneBar, UNFILED, matchesScene } from "./SceneBar.jsx";
 import { AddCardMenu, ShelfHead } from "./ShelfHead.jsx";
@@ -94,6 +95,9 @@ export function GmTable({ session, live, routed, title }) {
   const [active, setActive] = useState(EVERYTHING);
   const [dialog, setDialog] = useState(() => (params.get("sweep") === "1" ? { kind: "sweep" } : null));
   const [palette, setPalette] = useState(false);
+  // A wiki or rules hit from Find, opened beside the table (TB-078, D53):
+  // { kind: "wiki" | "rule", id }.
+  const [preview, setPreview] = useState(null);
   const [emptyMenu, setEmptyMenu] = useState(false);
   const [takingId, setTakingId] = useState(null);
   const [pinBusyId, setPinBusyId] = useState(null);
@@ -451,10 +455,27 @@ export function GmTable({ session, live, routed, title }) {
 
   const onTable = cards.filter((c) => c.revealed).length;
   const cardIds = useMemo(() => new Set(cards.map((c) => c.id)), [cards]);
-  const aside = revealsFailed || reveals.length > 0;
+  const aside = revealsFailed || reveals.length > 0 || Boolean(preview);
   const positionCard = positionError ? cards.find((c) => c.id === positionError.cardId) : null;
   const writeNote = () => setDialog({ kind: "note" });
   const find = () => setPalette(true);
+
+  // A Find hit, on stage: it can be in a scene that is not on screen, so its
+  // scene is shown too (Find and Preview's Spotlight both search or add
+  // beyond the current filter).
+  const pickOnStage = (id) => {
+    const picked = cards.find((c) => c.id === id);
+    if (picked && !matchesScene(picked, scene, liveIds)) setActive(EVERYTHING);
+    setSpotlightId(id);
+  };
+
+  // Where a Find result lands when added (D130): the scene being shown, or
+  // Unfiled when it is Everything or Unfiled itself.
+  const sceneToAddInto = scene && scene !== UNFILED ? scene : null;
+
+  const onCardAdded = (added) => {
+    setCards((prev) => (prev.some((c) => c.id === added.id) ? prev : [...prev, added]));
+  };
 
   let body;
   if (shelf === "loading" && !cards.length) {
@@ -662,6 +683,22 @@ export function GmTable({ session, live, routed, title }) {
 
         {aside && (
           <aside className="tm__aside" aria-label="Beside the table">
+            {preview && (
+              <SectionBoundary name="The preview">
+                <Preview
+                  target={preview}
+                  cards={cards}
+                  campaignId={campaignId}
+                  sessionId={sessionId}
+                  sceneId={sceneToAddInto}
+                  statLabel={statLabel}
+                  onAdded={onCardAdded}
+                  onStage={pickOnStage}
+                  onShowTable={(card) => setDialog({ kind: "reveal", card })}
+                  onClose={() => setPreview(null)}
+                />
+              </SectionBoundary>
+            )}
             <SectionBoundary name="What is shown">
               <ShownStrip
                 reveals={reveals}
@@ -677,16 +714,12 @@ export function GmTable({ session, live, routed, title }) {
       </div>
 
       {palette && (
-        <ShelfPalette
+        <Find
           cards={cards}
+          numbers={numbers}
           campaignId={campaignId}
-          onPickCard={(id) => {
-            // Find searches the whole shelf, so a hit can be in a scene that
-            // is not on screen: show its scene, so the stage has its card.
-            const picked = cards.find((c) => c.id === id);
-            if (picked && !matchesScene(picked, scene, liveIds)) setActive(EVERYTHING);
-            setSpotlightId(id);
-          }}
+          onPickCard={pickOnStage}
+          onOpenEntry={(entry) => setPreview(entry)}
           onClose={() => setPalette(false)}
         />
       )}

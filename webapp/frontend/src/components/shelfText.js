@@ -1,6 +1,6 @@
 /**
- * Shared text accessors for a ShelfCard, used by the board (SessionShelf) and
- * the Ctrl-K palette (ShelfPalette) so both search/render the same way.
+ * Shared text accessors for a ShelfCard, used by the old board (SessionShelf)
+ * and, through `cardKinds.js`'s `textOf`, Table mode's board and Find.
  */
 
 import { generationPreviewText } from "./generationPreview.js";
