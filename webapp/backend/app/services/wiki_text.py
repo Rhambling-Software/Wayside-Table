@@ -1,0 +1,735 @@
+"""The wiki's text: blocks in the body, and the one renderer (lane 8, #734).
+
+Until lane 8 a page's body was public by design, and its secrets lived in two
+other columns (``gm_notes``, ``player_private_notes``). Now the secrets are
+**blocks inside the text** (IS-028, IS-127), so every path that hands a body,
+or anything made from one, to someone must go through this module. A test
+(``tests/wiki/test_body_readers.py``) lists the few places allowed to read the
+stored text raw; everything else reads :func:`render_for`'s output.
+
+The syntax (drawn in ``shared/wiki.js``'s ``blocks``)::
+
+    :::gm
+    Only the GMs read this.
+    :::
+
+    :::for Ossian Vale, Nix Tallow
+    The GMs, and whoever plays Ossian Vale or Nix Tallow now.
+    :::
+
+    :::for @Priya
+    The GMs and Priya, whichever character she plays (W13).
+    :::
+
+    :::party
+    The GMs and the party (lane 7's ``party``: members with an active
+    character; D168 names one party when a campaign has two).
+    :::
+
+A marker is any line whose first characters, after spaces or tabs, are
+``:::``. A line starting ``\\:::`` is text (that is how a literal ``:::`` is
+written, and how old bodies were escaped by the migration). Markers are
+recognised everywhere, code fences included: a fence a writer adds must never
+be able to turn a GM's block into visible text.
+
+**Reading fails closed.** A block nobody can resolve (an unknown kind, a name
+that matches no character, a name two characters share) is the GMs' only. A
+block that is never closed runs to the end. A block inside a block is seen only
+by someone inside both. Nothing a writer typed can widen who reads a line.
+
+**Writing is strict** (:func:`check_writable`): no nesting, every block closed,
+no stray closer, known kinds, every name resolving to exactly one character or
+player, and only audiences the writer is inside. The errors carry a line
+number and are 422s.
+
+**Three operations:**
+
+* :func:`render_for` — the text as one reader may read it. Every block they are
+  outside is removed **without a trace**: no placeholder, and the blank line
+  that separated it goes with it. Blocks they are inside stay, markers and
+  all, so a page can label them. A GM's view is the stored text, exactly.
+* :func:`merge_edit` — a writer's side. The writer edited *their view*; this
+  puts back every block they could not see, each after the visible line it
+  followed, and refuses anything that would open, close or re-scope one. It
+  never drops a hidden block, and checks that the result renders back to
+  exactly what the writer saved.
+* The legacy split (:func:`split_legacy`, :func:`compose_legacy`): the old
+  article page (``WikiArticle.jsx``) edits the body and two notes boxes. The
+  migration put the GM's notes in a ``:::gm`` block at the top and a player's
+  private notes in a ``:::for`` block at the foot, so the old page keeps
+  working by reading those two blocks as its boxes, until lane 8's editor
+  replaces it.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+import uuid
+from dataclasses import dataclass
+
+from app.services.audience_service import (
+    AUDIENCE_CHOSEN,
+    AUDIENCE_GM,
+    AUDIENCE_PARTY,
+    Audience,
+    Roster,
+    Viewer,
+)
+
+__all__ = [
+    "KIND_FOR",
+    "KIND_GM",
+    "KIND_PARTY",
+    "TABLE_VIEWER",
+    "Header",
+    "WikiTextError",
+    "append_gm_note",
+    "check_writable",
+    "compose_legacy",
+    "escape_markers",
+    "header_for",
+    "merge_edit",
+    "normalise",
+    "parse_header",
+    "render_for",
+    "split_legacy",
+    "strip_markers",
+    "unescape_markers",
+]
+
+#: A marker line: ``:::`` after optional spaces or tabs.
+MARKER = re.compile(r"^[ \t]*:::(.*)$")
+#: An escaped marker: ``\:::`` after optional spaces or tabs.
+ESCAPED = re.compile(r"^([ \t]*)\\(\\*:::.*)$")
+#: A line escaping touches: ``:::`` after optional spaces or tabs and any
+#: number of backslashes. Escaping adds one backslash and unescaping takes one
+#: away, so a line that already read ``\:::`` survives the round trip.
+MARKER_LIKE = re.compile(r"^([ \t]*)(\\*:::.*)$")
+
+KIND_GM = "gm"
+KIND_PARTY = "party"
+KIND_FOR = "for"
+KIND_UNKNOWN = "unknown"
+
+#: Everyone at the table and nobody more: a member with no character, who is
+#: not a GM. What an AI prompt, a summary, a shelf card's face, ``/ask`` and
+#: Whisper's vocabulary are given (headline 2's readers).
+TABLE_VIEWER = Viewer(user_id=uuid.UUID(int=0), is_member=True)
+
+
+class WikiTextError(Exception):
+    """A text a writer may not save. ``status`` is 422 (or 409, when the
+    blocks they can't see could not be kept, which should never happen)."""
+
+    def __init__(self, detail: str, status: int = 422, line: int | None = None):
+        super().__init__(detail)
+        self.detail = detail
+        self.status = status
+        self.line = line
+
+
+# ── Headers ──────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Header:
+    """A block's opening line, parsed."""
+
+    kind: str
+    names: tuple[str, ...] = ()
+    """``for``: the names as written, ``@`` kept on a player's."""
+
+
+def parse_header(rest: str) -> Header | None:
+    """What follows ``:::`` on a marker line. ``None`` is a closer."""
+    parts = rest.split(None, 1)
+    if not parts:
+        return None
+    kind = parts[0].lower()
+    tail = parts[1].strip() if len(parts) > 1 else ""
+    if kind == KIND_GM and not tail:
+        return Header(KIND_GM)
+    if kind == KIND_PARTY and not tail:
+        # "The party" names one party (D168). Until a campaign can have two
+        # (PR 3), a party *name* is not something anyone can resolve.
+        return Header(KIND_PARTY)
+    if kind == KIND_FOR:
+        names = tuple(n.strip() for n in tail.split(",") if n.strip())
+        if names:
+            return Header(KIND_FOR, names)
+    return Header(KIND_UNKNOWN)
+
+
+def header_for(
+    *, character_names: tuple[str, ...] = (), player_names: tuple[str, ...] = ()
+) -> str:
+    """A ``:::for`` line naming characters, then players."""
+    names = [*character_names, *(f"@{n}" for n in player_names)]
+    return ":::for " + ", ".join(names)
+
+
+def _key(name: str) -> str:
+    return " ".join(name.casefold().split())
+
+
+def _resolve(header: Header, roster: Roster | None) -> tuple[Audience, list[str]]:
+    """The audience a header names, and what was wrong with it (for a
+    writer's 422). Anything unresolvable resolves to nobody: GMs only."""
+    if header.kind == KIND_GM:
+        return Audience(AUDIENCE_GM), []
+    if header.kind == KIND_PARTY:
+        return Audience(AUDIENCE_PARTY), []
+    if header.kind != KIND_FOR:
+        return Audience(AUDIENCE_GM), [
+            "A block starts with :::gm, :::party, or :::for and the names of "
+            "the characters (or @players) it is for."
+        ]
+    problems: list[str] = []
+    user_ids: set[uuid.UUID] = set()
+    character_ids: set[uuid.UUID] = set()
+    for name in header.names:
+        if name.startswith("@"):
+            wanted = _key(name[1:])
+            found = [
+                p.user_id
+                for p in (roster.people.values() if roster else ())
+                if _key(p.name) == wanted
+            ]
+            if not found:
+                problems.append(f"Nobody at this table is called {name[1:].strip()}.")
+            elif len(found) > 1:
+                problems.append(
+                    f"Two people at this table are called {name[1:].strip()}. "
+                    "Choose one in the picker."
+                )
+            else:
+                user_ids.add(found[0])
+        else:
+            wanted = _key(name)
+            found = [
+                c.id
+                for c in (roster.characters.values() if roster else ())
+                if _key(c.name) == wanted
+            ]
+            if not found:
+                problems.append(f"No character in this campaign is called {name}.")
+            elif len(found) > 1:
+                problems.append(
+                    f"Two characters are called {name}. Choose one in the picker."
+                )
+            else:
+                character_ids.add(found[0])
+    return (
+        Audience(
+            AUDIENCE_CHOSEN,
+            user_ids=frozenset(user_ids),
+            character_ids=frozenset(character_ids),
+        ),
+        problems,
+    )
+
+
+# ── Scanning ─────────────────────────────────────────────────────────────────
+
+
+def normalise(text: str | None) -> str:
+    """Line endings to ``\\n``. Every comparison here is on normalised text."""
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n")
+
+
+@dataclass
+class _Block:
+    header: Header
+    start: int
+    end: int | None = None
+
+
+@dataclass
+class _Scan:
+    lines: list[str]
+    blocks: list[_Block]
+    stacks: list[tuple[int, ...]]
+    """Per line, the blocks it is inside (an opener and a closer are inside
+    the block they open and close)."""
+    problems: list[tuple[int, str]]
+
+
+def _scan(lines: list[str]) -> _Scan:
+    blocks: list[_Block] = []
+    stacks: list[tuple[int, ...]] = []
+    problems: list[tuple[int, str]] = []
+    stack: list[int] = []
+    for i, line in enumerate(lines):
+        m = MARKER.match(line)
+        if m is None:
+            stacks.append(tuple(stack))
+            continue
+        header = parse_header(m.group(1))
+        if header is None:
+            if stack:
+                stacks.append(tuple(stack))
+                blocks[stack.pop()].end = i
+            else:
+                # Nothing is open: a stray closer is only text, and harmless.
+                problems.append((i, "stray"))
+                stacks.append(())
+            continue
+        if stack:
+            problems.append((i, "nested"))
+        if header.kind == KIND_UNKNOWN:
+            problems.append((i, "unknown"))
+        blocks.append(_Block(header, i))
+        stack.append(len(blocks) - 1)
+        stacks.append(tuple(stack))
+    for index in stack:
+        problems.append((blocks[index].start, "unclosed"))
+    return _Scan(lines, blocks, stacks, problems)
+
+
+def _visibility(scan: _Scan, viewer: Viewer, roster: Roster | None) -> list[bool]:
+    if viewer.is_gm and viewer.is_member:
+        return [True] * len(scan.lines)
+    seen = [viewer.can_see(_resolve(b.header, roster)[0]) for b in scan.blocks]
+    return [all(seen[b] for b in stack) for stack in scan.stacks]
+
+
+def _blank(line: str) -> bool:
+    return not line.strip()
+
+
+def _units(lines: list[str], visible: list[bool]) -> list[tuple[str, object]]:
+    """The text as a reader's lines (``("v", line)``) and the runs they may
+    not read (``("h", [lines])``).
+
+    A hidden run takes one blank line with it — the one after it if there is
+    one, else the one before — so removing it leaves exactly the spacing the
+    text would have had without it, and nothing says a secret was there.
+    """
+    n = len(lines)
+    runs: list[list[int]] = []
+    i = 0
+    while i < n:
+        if visible[i]:
+            i += 1
+            continue
+        start = i
+        while i < n and not visible[i]:
+            i += 1
+        runs.append([start, i])
+    taken: set[int] = set()
+    extent: dict[int, tuple[int, int]] = {}
+    for start, end in runs:
+        lo, hi = start, end
+        if end < n and _blank(lines[end]) and end not in taken:
+            taken.add(end)
+            hi = end + 1
+        elif start > 0 and _blank(lines[start - 1]) and start - 1 not in taken:
+            taken.add(start - 1)
+            lo = start - 1
+        extent[lo] = (lo, hi)
+    units: list[tuple[str, object]] = []
+    i = 0
+    while i < n:
+        if i in extent:
+            lo, hi = extent[i]
+            units.append(("h", lines[lo:hi]))
+            i = hi
+        else:
+            units.append(("v", lines[i]))
+            i += 1
+    return units
+
+
+# ── Reading ──────────────────────────────────────────────────────────────────
+
+
+def render_for(text: str | None, viewer: Viewer, roster: Roster | None = None) -> str:
+    """The text as *viewer* may read it.
+
+    A GM's view is the stored text unchanged. Anyone else loses every block
+    they are outside, without a trace. *roster* resolves ``:::for`` names; with
+    none, a ``:::for`` block reaches nobody but the GMs (which is exact for
+    :data:`TABLE_VIEWER`, who is named by no block).
+    """
+    if not viewer.is_member:
+        return ""
+    if viewer.is_gm:
+        return text or ""
+    body = normalise(text)
+    if ":::" not in body:
+        return body
+    lines = body.split("\n")
+    scan = _scan(lines)
+    units = _units(lines, _visibility(scan, viewer, roster))
+    return "\n".join(line for kind, line in units if kind == "v")
+
+
+def strip_markers(text: str | None) -> str:
+    """A rendered text without its marker lines: for a search haystack, an
+    excerpt, or a prompt, where ``:::for Ossian Vale`` is not prose."""
+    return "\n".join(
+        line for line in normalise(text).split("\n") if MARKER.match(line) is None
+    )
+
+
+def escape_markers(text: str | None) -> str:
+    """Text that must not open or close a block (an old body, a model's
+    output, an answer made canon): every marker line gets a backslash."""
+    return "\n".join(
+        MARKER_LIKE.sub(r"\1\\\2", line) for line in normalise(text).split("\n")
+    )
+
+
+def unescape_markers(text: str | None) -> str:
+    """The inverse of :func:`escape_markers`, for a block's content read back
+    into a notes box."""
+    return "\n".join(
+        ESCAPED.sub(r"\1\2", line) for line in normalise(text).split("\n")
+    )
+
+
+# ── Writing ──────────────────────────────────────────────────────────────────
+
+_PROBLEM_TEXT = {
+    "nested": "A block can't go inside another block (line {n}).",
+    "stray": "Line {n} closes a block that isn't open.",
+    "unclosed": "The block that starts on line {n} is never closed with :::.",
+}
+
+
+def check_writable(
+    text: str,
+    roster: Roster | None,
+    writer: Viewer,
+    *,
+    known_headers: frozenset[str] = frozenset(),
+) -> None:
+    """Refuse a text *writer* may not save, with the first problem and its
+    line. *known_headers* are opening lines already in the stored text: a
+    block kept as it was is not re-judged on its names (a character renamed
+    since only makes it the GMs', which is safe)."""
+    lines = normalise(text).split("\n")
+    scan = _scan(lines)
+    for index, problem in sorted(scan.problems):
+        if problem == "unknown":
+            detail = _resolve(Header(KIND_UNKNOWN), roster)[1][0]
+            raise WikiTextError(f"Line {index + 1}: {detail}", line=index + 1)
+        raise WikiTextError(
+            _PROBLEM_TEXT[problem].format(n=index + 1), line=index + 1
+        )
+    for block in scan.blocks:
+        audience, problems = _resolve(block.header, roster)
+        raw = lines[block.start].strip()
+        if problems and raw not in known_headers:
+            raise WikiTextError(
+                f"Line {block.start + 1}: {problems[0]}", line=block.start + 1
+            )
+        if not writer.can_see(audience):
+            if block.header.kind == KIND_GM:
+                detail = "Only a GM can write a block for GMs only."
+            else:
+                detail = (
+                    "You can only write a block for people who include you "
+                    f"(line {block.start + 1})."
+                )
+            raise WikiTextError(detail, line=block.start + 1)
+
+
+def _position_map(old: list[str], new: list[str]) -> list[int]:
+    """For each place between *old*'s lines (0..len), the place in *new*
+    where it ended up. A place inside a changed stretch goes to the end of
+    what replaced it; the place just before a change stays before it."""
+    where = [0] * (len(old) + 1)
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for p in range(i1, i2 + 1):
+                where[p] = j1 + (p - i1)
+        else:
+            where[i1] = j1
+            for p in range(i1 + 1, i2 + 1):
+                where[p] = j2
+    return where
+
+
+def _balanced(lines: list[str]) -> list[str]:
+    """A hidden run that never closes (an unclosed block at the very end) is
+    closed where it ends, so whatever a writer adds after it stays theirs."""
+    depth = 0
+    for line in lines:
+        m = MARKER.match(line)
+        if m is None:
+            continue
+        if parse_header(m.group(1)) is None:
+            depth = max(0, depth - 1)
+        else:
+            depth += 1
+    return lines + [":::"] * depth
+
+
+def merge_edit(
+    stored: str | None,
+    edited: str,
+    viewer: Viewer,
+    roster: Roster | None,
+    *,
+    writer: Viewer | None = None,
+) -> str:
+    """*stored* with *viewer*'s view of it replaced by *edited*.
+
+    Every block *viewer* could not see is put back, whole, after the visible
+    line it followed (or where that line was, if it was deleted; never inside
+    a block of the writer's). *writer* (default *viewer*) is whose rights the
+    new blocks are checked against: an LLM draft edits the table's view
+    (``viewer=TABLE_VIEWER``) on a GM's behalf (``writer`` the GM).
+
+    Raises :class:`WikiTextError` for a text the writer may not save, and a 409
+    one if the hidden blocks could not be kept exactly (a guard that should
+    never fire).
+    """
+    writer = writer or viewer
+    stored_text = normalise(stored)
+    edited_text = normalise(edited)
+    stored_lines = stored_text.split("\n")
+    scan = _scan(stored_lines)
+    known = frozenset(stored_lines[b.start].strip() for b in scan.blocks)
+    check_writable(edited_text, roster, writer, known_headers=known)
+    if viewer.is_gm and viewer.is_member:
+        return edited_text
+
+    units = _units(stored_lines, _visibility(scan, viewer, roster))
+    old_visible: list[str] = []
+    hidden: list[tuple[int, list[str]]] = []
+    for kind, payload in units:
+        if kind == "v":
+            old_visible.append(payload)  # type: ignore[arg-type]
+        else:
+            hidden.append((len(old_visible), _balanced(list(payload))))  # type: ignore[arg-type]
+    if not hidden:
+        return edited_text
+
+    # "" is both "no lines" and "one blank line": read it as whichever the
+    # reader was shown, so saving an empty view unchanged changes nothing.
+    if edited_text:
+        new_lines = edited_text.split("\n")
+    else:
+        new_lines = [""] if old_visible == [""] else []
+    where = _position_map(old_visible, new_lines)
+    writer_blocks = [
+        (b.start, b.end) for b in _scan(new_lines).blocks if b.end is not None
+    ]
+    placed: list[tuple[int, list[str]]] = []
+    for anchor, lines in hidden:
+        q = where[anchor]
+        for start, end in writer_blocks:
+            if start < q <= end:
+                q = end + 1
+        placed.append((q, lines))
+    placed.sort(key=lambda item: item[0])  # stable: hidden order is kept
+
+    # The guarantee, checked rather than assumed: the reader reads back
+    # exactly what was saved (less any new block a writer made for someone
+    # narrower than the view, as a GM may in a draft), and every hidden run
+    # is in the result, whole and in order. The blocks go back with the
+    # blank lines they took with them; where the writer's edit put a blank
+    # line of their own beside one, the spacing is laid out afresh so the
+    # renderer takes the block's blank line and never the writer's.
+    #
+    # Only when a writer adds a block the view itself can't show (a GM's
+    # block in a draft of the table's view) can the two runs sit together
+    # and share one blank line; then the spacing may differ by a blank line,
+    # which is accepted, since no line of text moves in or out of view.
+    target = render_for(edited_text, viewer, roster)
+    layouts = [
+        "\n".join(_lay_out(new_lines, placed, canonical=canonical))
+        for canonical in (False, True)
+    ]
+    for merged in layouts:
+        if render_for(merged, viewer, roster) == target and _all_kept(merged, placed):
+            return merged
+    for merged in layouts:
+        if _spacing(render_for(merged, viewer, roster)) == _spacing(
+            target
+        ) and _all_kept(merged, placed):
+            return merged
+    raise WikiTextError(
+        "Couldn't keep the parts of this page you can't see, so nothing "
+        "was saved. Reload the page and try again.",
+        status=409,
+    )
+
+
+def _spacing(text: str) -> list[str]:
+    """A text's lines with blank runs made one, and none at either end."""
+    out: list[str] = []
+    for line in text.split("\n"):
+        if _blank(line):
+            if out and out[-1] != "":
+                out.append("")
+        else:
+            out.append(line)
+    while out and out[-1] == "":
+        out.pop()
+    return out
+
+
+def _core(lines: list[str]) -> list[str]:
+    """A hidden run without the blank lines it carried."""
+    lo, hi = 0, len(lines)
+    while lo < hi and _blank(lines[lo]):
+        lo += 1
+    while hi > lo and _blank(lines[hi - 1]):
+        hi -= 1
+    return lines[lo:hi]
+
+
+def _lay_out(
+    new_lines: list[str], placed: list[tuple[int, list[str]]], *, canonical: bool
+) -> list[str]:
+    """The writer's lines with the hidden runs put back at their places.
+
+    As they were, or (*canonical*) with the spacing chosen so that each run
+    takes a blank line of its own: a single blank between runs placed
+    together, and one after the last (or before a lone run) when the
+    writer's neighbouring line is blank.
+    """
+    groups: dict[int, list[list[str]]] = {}
+    for q, lines in placed:
+        groups.setdefault(q, []).append(lines)
+    out: list[str] = []
+    for j in range(len(new_lines) + 1):
+        runs = groups.get(j)
+        if runs:
+            if not canonical:
+                for lines in runs:
+                    out.extend(lines)
+            else:
+                cores = [_core(lines) for lines in runs]
+                seq: list[str] = []
+                for i, core in enumerate(cores):
+                    seq.extend(core)
+                    if i < len(cores) - 1:
+                        seq.append("")
+                if j < len(new_lines) and _blank(new_lines[j]):
+                    seq.append("")
+                elif j > 0 and _blank(new_lines[j - 1]) and len(cores) == 1:
+                    seq.insert(0, "")
+                out.extend(seq)
+        if j < len(new_lines):
+            out.append(new_lines[j])
+    return out
+
+
+def _all_kept(merged: str, placed: list[tuple[int, list[str]]]) -> bool:
+    """Every hidden run is in *merged*, whole and in order."""
+    rest = merged
+    for _, lines in placed:
+        chunk = "\n".join(_core(lines))
+        at = rest.find(chunk)
+        if at < 0:
+            return False
+        rest = rest[at + len(chunk) :]
+    return True
+
+
+# ── The old page's two notes boxes ───────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class LegacySplit:
+    gm_notes: str | None
+    body: str
+    private_notes: str | None
+    private_header: str | None
+
+
+def split_legacy(text: str | None, *, foot: bool = True) -> LegacySplit:
+    """Read the old page's three boxes out of a (rendered) text: a ``:::gm``
+    block at the very top is the GM notes, and (with *foot*, a player
+    character's page) a ``:::for`` block at the very end is the private
+    notes. Everything else is the body, blocks and all."""
+    lines = normalise(text).split("\n")
+    scan = _scan(lines)
+    gm_notes = None
+    private = None
+    private_header = None
+    lo, hi = 0, len(lines)
+
+    # Only exactly what compose_legacy writes is read as a box, so reading
+    # the boxes and writing them back never changes a text: a block on the
+    # first (or last) line, spelled as compose writes it, with content whose
+    # first and last lines aren't empty, and one blank line between it and a
+    # body with something in it.
+    def _notes_shaped(block: _Block, opener: str) -> bool:
+        content = lines[block.start + 1 : block.end]
+        return (
+            block.end is not None
+            and len(scan.stacks[block.start]) == 1
+            and lines[block.start] == opener
+            and lines[block.end] == ":::"
+            and bool(content)
+            and content[0] != ""
+            and content[-1] != ""
+            and any(not _blank(line) for line in content)
+        )
+
+    top = next((b for b in scan.blocks if b.start == 0), None)
+    if top is not None and top.header.kind == KIND_GM and _notes_shaped(top, ":::gm"):
+        after = lines[top.end + 1 :]
+        if not after or (
+            _blank(after[0]) and any(not _blank(line) for line in after[1:])
+        ):
+            gm_notes = unescape_markers("\n".join(lines[top.start + 1 : top.end]))
+            lo = min(top.end + 2, hi)
+
+    if foot:
+        bottom = next((b for b in scan.blocks if b.end == hi - 1), None)
+        if (
+            bottom is not None
+            and bottom.header.kind == KIND_FOR
+            and bottom.start >= lo
+            and _notes_shaped(bottom, lines[bottom.start].strip())
+        ):
+            before = lines[lo : bottom.start]
+            if not before or (
+                _blank(before[-1]) and any(not _blank(line) for line in before[:-1])
+            ):
+                private = unescape_markers(
+                    "\n".join(lines[bottom.start + 1 : bottom.end])
+                )
+                private_header = lines[bottom.start]
+                hi = max(bottom.start - 1, lo)
+    return LegacySplit(gm_notes, "\n".join(lines[lo:hi]), private, private_header)
+
+
+def compose_legacy(
+    gm_notes: str | None,
+    body: str | None,
+    private_notes: str | None = None,
+    private_header: str | None = None,
+) -> str:
+    """The inverse of :func:`split_legacy`: the GM notes as a top ``:::gm``
+    block, the body, and the private notes as a foot block under
+    *private_header*. Empty notes make no block. The notes' own ``:::`` lines
+    are escaped, so a notes box can't open or close anything."""
+    parts: list[str] = []
+    notes = normalise(gm_notes).strip("\n")
+    if notes.strip():
+        parts.append(f":::gm\n{escape_markers(notes)}\n:::")
+    text = normalise(body)
+    if text.strip():
+        parts.append(text)
+    private = normalise(private_notes).strip("\n")
+    if private.strip() and private_header:
+        parts.append(f"{private_header}\n{escape_markers(private)}\n:::")
+    return "\n\n".join(parts)
+
+
+def append_gm_note(text: str | None, note: str) -> str:
+    """*note* added to the end of the top ``:::gm`` block, which is made if
+    there is none (the shelf's harvest, which used to write ``gm_notes``)."""
+    split = split_legacy(text, foot=False)
+    note = note.strip()
+    notes = f"{split.gm_notes}\n\n{note}" if (split.gm_notes or "").strip() else note
+    return compose_legacy(notes, split.body)
