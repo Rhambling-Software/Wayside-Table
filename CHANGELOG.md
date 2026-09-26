@@ -1501,7 +1501,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names what is kept (the address and model of each side, never a key's
   value) instead of showing one panel worded to cover both (`IS-314`).
 
-  it if that ever stops being true.
+**Fixed**
 - **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
   `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
   so two requests for the same slot and user could both see no row and both try to
