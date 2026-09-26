@@ -91,6 +91,8 @@ CATEGORY_FOR_KIND: dict[NotificationKind, NotificationCategory] = {
     NotificationKind.member_joined: NotificationCategory.gm_tasks,
     NotificationKind.ownership_offer: NotificationCategory.gm_tasks,
     NotificationKind.ownership_answered: NotificationCategory.gm_tasks,
+    # Table rules & safety has something waiting (#121). The GM's to act on.
+    NotificationKind.safety_waiting: NotificationCategory.gm_tasks,
 }
 
 CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
