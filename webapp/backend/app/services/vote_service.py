@@ -77,7 +77,16 @@ async def upsert_vote(
     user_id: uuid.UUID,
     availability: Availability,
 ) -> Vote:
-    """Create or update a user's vote for a time slot."""
+    """Create or update a user's vote for a time slot. Commits.
+
+    **Commits here, before the route answers.** ``get_db`` commits when the
+    request's dependencies close, and FastAPI closes them *after* the response
+    has been sent — so a voter's next press could reach the server before this
+    one was committed, find no vote, insert one, and meet this one's row in
+    the unique index: a 500, and the grid put the earlier answer back (J2 met
+    it, #732). Committing first means "saved" is only said once it is, and the
+    vote-update notification queued after it reads a vote that exists.
+    """
     result = await db.execute(
         select(Vote).where(
             Vote.time_slot_id == slot.id,
@@ -95,7 +104,7 @@ async def upsert_vote(
             availability=availability,
         )
         db.add(vote)
-    await db.flush()
+    await db.commit()
     await db.refresh(vote)
     return vote
 
@@ -105,7 +114,8 @@ async def delete_vote(
     slot: TimeSlot,
     user_id: uuid.UUID,
 ) -> None:
-    """Remove a user's vote for a time slot if it exists."""
+    """Remove a user's vote for a time slot if it exists. Commits, before the
+    route answers, for the reason :func:`upsert_vote` gives."""
     result = await db.execute(
         select(Vote).where(
             Vote.time_slot_id == slot.id,
@@ -115,7 +125,7 @@ async def delete_vote(
     vote = result.scalar_one_or_none()
     if vote:
         await db.delete(vote)
-        await db.flush()
+        await db.commit()
 
 
 async def notify_vote_cast(

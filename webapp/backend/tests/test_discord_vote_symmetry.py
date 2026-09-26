@@ -126,6 +126,43 @@ async def test_a_notification_that_cannot_be_queued_does_not_cost_the_vote(
 
 
 @patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_vote_is_committed_before_the_route_answers(
+    mock_task,
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    """``get_db`` commits after the response has gone (FastAPI closes a
+    request's dependencies once it is sent), so a vote left to it was "saved"
+    before it was. A voter's next press could then find no vote, insert one,
+    and collide with this one in the unique index — a 500 that put the earlier
+    answer back on the grid (J2, #732). The vote commits in the route, and the
+    notification is queued after it, so the worker reads a vote that exists."""
+    order: list[str] = []
+    commit = db.commit
+
+    async def committed() -> None:
+        order.append("commit")
+        await commit()
+
+    mock_task.delay.side_effect = lambda **_: order.append("notify")
+    slot = await _first_slot(db, vote_session.id)
+
+    with patch.object(db, "commit", committed):
+        yes = await gm_client.put(
+            f"/api/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+            json={"availability": "yes"},
+        )
+        gone = await gm_client.delete(
+            f"/api/sessions/{vote_session.id}/timeslots/{slot.id}/vote"
+        )
+
+    assert yes.status_code == 200 and gone.status_code == 204
+    assert order == ["commit", "notify", "commit"], order
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
 async def test_a_campaign_with_notifications_off_stays_quiet_either_way(
     mock_task,
     bot_client: AsyncClient,

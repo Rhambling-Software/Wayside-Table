@@ -1623,8 +1623,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   failure, though the broker is set to fail fast on the promise that every request-path
   enqueue is non-fatal: a broker slow for three seconds turned a player's vote into a 500,
   rolled it back, and put their earlier answer back on the grid. The notification is now
-  best-effort and logged; the vote stands. J2 met it while lane 6's journeys ran on a
-  loaded host.
+  best-effort and logged; the vote stands. And a vote now **commits before its route
+  answers**: `get_db` commits when the request's dependencies close, which FastAPI does
+  after the response has been sent, so a voter's quick second press could reach the
+  server first, find no vote, insert one and collide with the first in the unique index —
+  the same 500, the same answer put back. The notification is queued after the commit,
+  so the worker reads a vote that exists. J2 met both while lane 6's journeys ran.
 - **[webapp] The last administrator can no longer be demoted or deleted** (#835).
   `PATCH /admin/users/{id}/admin` refused a revoke, and both account-deletion paths
   (self-service and admin-initiated) refused a delete, if it would leave the site
