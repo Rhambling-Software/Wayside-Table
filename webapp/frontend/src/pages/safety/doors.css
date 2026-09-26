@@ -25,8 +25,10 @@
 
 /* Table mode, the players' face: the block button at the foot of the list
    (lane4.html's `tm__body`). The face is not rebuilt yet, so this carries the
-   kit's spacing itself. */
+   kit's spacing itself, and no paper of its own: `.qb` paints one, which
+   drew a band across the old face's own background. */
 .qb-flag-table {
+  background: transparent;
   max-width: 48rem;
   margin: 0 auto;
   padding: 0 var(--sp-4) var(--sp-6);
