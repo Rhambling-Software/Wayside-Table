@@ -12,6 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[docs] Owner decisions D131–D178 recorded.**
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
