@@ -58,6 +58,7 @@ import { TableBar } from "./TableBar.jsx";
 import { TableFrame } from "./TableFrame.jsx";
 import { CopyFromModal, KeysSheet, NoteModal } from "./TableDialogs.jsx";
 import { displayTitle } from "./cardKinds.js";
+import { WaitingCount, useWaitingCount } from "../safety/WaitingCount.jsx";
 
 const REFRESH_MS = 20_000;
 const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
@@ -87,6 +88,8 @@ export function GmTable({ session, live, routed, title }) {
   const [schema, setSchema] = useState(null);
   const [reveals, setReveals] = useState([]);
   const [revealsFailed, setRevealsFailed] = useState(false);
+  // How many wait in Table rules & safety (T4(a), lane 7): a number, polled.
+  const waiting = useWaitingCount(campaignId);
 
   /* ── What is on screen ───────────────────────────────────────────────── */
 
@@ -451,7 +454,7 @@ export function GmTable({ session, live, routed, title }) {
 
   const onTable = cards.filter((c) => c.revealed).length;
   const cardIds = useMemo(() => new Set(cards.map((c) => c.id)), [cards]);
-  const aside = revealsFailed || reveals.length > 0;
+  const aside = revealsFailed || reveals.length > 0 || waiting > 0;
   const positionCard = positionError ? cards.find((c) => c.id === positionError.cardId) : null;
   const writeNote = () => setDialog({ kind: "note" });
   const find = () => setPalette(true);
@@ -672,6 +675,8 @@ export function GmTable({ session, live, routed, title }) {
                 onRetry={loadReveals}
               />
             </SectionBoundary>
+            {/* T4(a), lane 7: where the drawing had "Flag something quietly". */}
+            <WaitingCount campaignId={campaignId} count={waiting} />
           </aside>
         )}
       </div>

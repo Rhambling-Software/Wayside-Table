@@ -1,0 +1,47 @@
+/*
+ * The flag's doors (IS-205, IS-210; lane 7, #733): This week's card, a
+ * session page's foot, and Table mode's two faces. Each is one class deep and
+ * named for this file, so no page's own rules reach it or it theirs.
+ */
+
+/* This week: the drawing's `.faint` sentence at the small step, above a
+   block button (lane2.html's aside). */
+.qb-safety-aside__say {
+  font-size: var(--step--1);
+  margin: 0 0 var(--sp-2);
+}
+
+/* A live or played session's page: a quiet door at the foot (T2(a)). */
+.qb-flag-foot {
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--rule);
+}
+
+/* The dialog's box, at the kit's size for a question with a field in it. */
+.qb-flag .field {
+  width: 100%;
+}
+
+/* Table mode, the players' face: the block button at the foot of the list
+   (lane4.html's `tm__body`). The face is not rebuilt yet, so this carries the
+   kit's spacing itself. */
+.qb-flag-table {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0 var(--sp-4) var(--sp-6);
+}
+
+/* Table mode, the GM's face: how many wait, quietly, where the drawing had a
+   flag button (T4(a)). A line, not a card or a banner. */
+.qb-waiting {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--table-soft);
+}
+.qb-waiting a {
+  color: inherit;
+}

@@ -32,6 +32,8 @@ import { fetchSessionReveals } from "../api/shelf.js";
 import { fetchSession } from "../api/sessions.js";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
+import { FlagConcern } from "./safety/FlagConcern.jsx";
+import { sessionLabel } from "../vocabulary.js";
 
 const POLL_MS = 8000;
 
@@ -127,6 +129,19 @@ export default function SessionTable({ framed = false }) {
         )}
         <ColdOpenPanel sessionId={sessionId} collapsible />
         {list()}
+        {/* IS-205 in Table mode (D115, lane 7): "Flag something quietly", at
+            the foot as drawn, about this session. The face is still today's
+            page; this is added to it, not a redraw of it. */}
+        {campaignId && (
+          <div className="qb qb-flag-table">
+            <FlagConcern
+              campaignId={campaignId}
+              session={{ id: sessionId, label: sessionLabel(named) }}
+              label="Flag something quietly"
+              block
+            />
+          </div>
+        )}
       </div>
     );
   }

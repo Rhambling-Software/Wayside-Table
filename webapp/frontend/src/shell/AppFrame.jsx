@@ -69,6 +69,7 @@ import {
   useShellPlace,
 } from "./useContents.js";
 import { useSectionInView } from "./useSectionInView.js";
+import { useSafetyWaiting } from "./useSafetyWaiting.js";
 import { hms, usePoll, useSeconds } from "./usePoll.js";
 import { useChromeLinks } from "./useChromeLinks.js";
 import { useRouteFocus } from "./useRouteFocus.js";
@@ -480,6 +481,7 @@ export default function AppFrame() {
     [campaigns, campaignId],
   );
   const gm = campaign?.my_role === "gm";
+  const safetyWaiting = useSafetyWaiting(campaignId, gm, pathname);
 
   // Profile's sections, and a session page's (#730) — the ones that page
   // declared, since they differ by the session's state. Anything else has
@@ -510,6 +512,7 @@ export default function AppFrame() {
     billing: hosted,
     section,
     session: activeSession,
+    safetyWaiting,
   });
   // The tab's title, set once here on every navigation rather than by each
   // page (#796, WCAG 2.4.2) — the same crumb the bar already computed, read

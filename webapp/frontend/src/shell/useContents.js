@@ -36,6 +36,7 @@ import {
   STORYLINE,
   SUGGESTED_WIKI_UPDATES,
   TABLE_MODE,
+  TABLE_RULES,
   THE_SHELF,
   THIS_WEEK,
   WIKI,
@@ -240,9 +241,12 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
 /**
  * A campaign's Contents.
  *
- * Three groups and the way out. What is *not* here is the point: Table rules
- * & safety (lane 3), Discussions (lane 7), and the wiki's six type groups and
- * Wiki health (lane 8) are all drawn, and none of them has a page yet.
+ * Three groups and the way out. What is *not* here is the point: Discussions
+ * (lane 7), and the wiki's six type groups and Wiki health (lane 8) are all
+ * drawn, and none of them has a page yet.
+ *
+ * `safetyWaiting` is the GM's count on Table rules & safety (IS-212), from
+ * `useSafetyWaiting`; null for a player, who is never shown one.
  *
  * **Settings is the GM's and the owner's** and is absent for anybody else —
  * the whole cupboard, not a greyed row (D45 moved what a member reads of it to
@@ -262,7 +266,14 @@ export function homeContents({ name, campaigns = [], needs, pathname, billing, s
  * flag; the rest are still on the old campaign page at `…/manage`, which
  * lane 3 is taking apart a surface at a time.
  */
-export function campaignContents({ campaign, campaignId, pathname, section, session = null }) {
+export function campaignContents({
+  campaign,
+  campaignId,
+  pathname,
+  section,
+  session = null,
+  safetyWaiting = null,
+}) {
   const at = (suffix = "") => `/campaigns/${campaignId}${suffix}`;
   const gm = campaign?.my_role === "gm";
   // On one of a session's own pages, Sessions is where you are, and the rail
@@ -306,7 +317,7 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
               }
             : {}),
         },
-        // lane 7 adds Discussions here; lane 3 adds Table rules & safety.
+        // lane 7 adds Discussions here.
         { id: "highlights", label: HIGHLIGHTS, href: at("/highlights") },
         // The story and the timeline (D47, CAMP-6). Its own address since the
         // split: the wiki keeps `/wiki`.
@@ -315,6 +326,16 @@ export function campaignContents({ campaign, campaignId, pathname, section, sess
         // `CONTENTS_ICONS` — `members` there is the *person* icon Profile
         // uses — so the entry names its own, as the kit's own list does.
         { id: "members", label: MEMBERS, icon: "members", href: at("/members") },
+        // Lines, veils and the anonymous queue (CAMP-18, IS-204). Every member
+        // reads it; the count is the GM's alone — how many wait (IS-212) — and
+        // a player sees no number at all, not even a zero (#121).
+        {
+          id: "safety",
+          label: TABLE_RULES,
+          icon: "safety",
+          href: at("/safety"),
+          count: gm && safetyWaiting ? safetyWaiting : undefined,
+        },
         // What is still only on the old campaign page: the quest log and the
         // loot ledger, both read by players. It was a row inside Settings,
         // which is the GM's — so from #769 until this, a player had no door
@@ -552,10 +573,11 @@ export function useShellPlace({
   billing,
   section,
   session = null,
+  safetyWaiting = null,
 }) {
   return useMemo(() => {
     const { defs, ...contents } = campaignId
-      ? campaignContents({ campaign, campaignId, pathname, section, session })
+      ? campaignContents({ campaign, campaignId, pathname, section, session, safetyWaiting })
       : homeContents({
           name: user?.effective_display_name ?? user?.display_name,
           campaigns,
@@ -565,5 +587,5 @@ export function useShellPlace({
           section,
         });
     return { contents, bar: barFor({ pathname, campaign, campaignId, defs, session }) };
-  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session]);
+  }, [pathname, user, campaigns, campaign, campaignId, needs, billing, section, session, safetyWaiting]);
 }

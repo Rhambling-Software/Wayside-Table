@@ -30,6 +30,7 @@ const api = vi.hoisted(() => ({
   markRead: vi.fn(),
   markAllRead: vi.fn(),
   fetchMyPlan: vi.fn(),
+  fetchSafetyWaiting: vi.fn(),
 }));
 
 vi.mock("../hooks/useAuth.jsx", () => ({
@@ -59,6 +60,11 @@ vi.mock("../api/notifications.js", () => ({
   markAllRead: api.markAllRead,
 }));
 vi.mock("../api/plan.js", () => ({ fetchMyPlan: api.fetchMyPlan }));
+// The real rule for which writes the safety count is asked again after.
+vi.mock("../api/safety.js", async () => ({
+  fetchSafetyWaiting: api.fetchSafetyWaiting,
+  changesSafetyWaiting: (await vi.importActual("../api/safety.js")).changesSafetyWaiting,
+}));
 
 /* The pages are somebody else's lane; the frame only has to put them in the
    Book. Each one says its own name so a route test can see which landed. */
@@ -127,6 +133,7 @@ vi.mock("../pages/CampaignHighlights.jsx", () => page("Highlights page"));
 vi.mock("../pages/WikiFront.jsx", () => page("Wiki page"));
 vi.mock("../pages/CampaignStoryline.jsx", () => page("Storyline page"));
 vi.mock("../pages/Members.jsx", () => page("Members page"));
+vi.mock("../pages/safety/TableRules.jsx", () => page("Table rules page"));
 vi.mock("../pages/CampaignSettings.jsx", () => page("Settings page"));
 vi.mock("../pages/CampaignSettingsInvites.jsx", () => page("Invites page"));
 vi.mock("../pages/CampaignPlanning.jsx", () => page("Prep page"));
@@ -203,6 +210,7 @@ beforeEach(() => {
   api.searchCampaign.mockResolvedValue({ items: [], total: 0 });
   // What every instance answers today (#642, D49).
   api.fetchMyPlan.mockResolvedValue({ hosted: false });
+  api.fetchSafetyWaiting.mockResolvedValue({ waiting: 0 });
 });
 
 afterEach(() => {
@@ -344,9 +352,42 @@ describe("inside a campaign", () => {
     );
     // Drawn, but not built yet: a door that leads nowhere is worse than none.
     expect(within(toc).queryByRole("link", { name: "Discussions" })).not.toBeInTheDocument();
-    expect(
-      within(toc).queryByRole("link", { name: "Table rules & safety" }),
-    ).not.toBeInTheDocument();
+    // CAMP-18, built (lane 7): every member has the door.
+    expect(within(toc).getByRole("link", { name: "Table rules & safety" })).toHaveAttribute(
+      "href",
+      "/campaigns/c1/safety",
+    );
+  });
+
+  // IS-212: the GM's count is how many wait, and a player is never asked —
+  // they see neither the queue nor its size (#121).
+  it("counts what waits in Table rules & safety for the GM, and only the GM", async () => {
+    api.fetchSafetyWaiting.mockResolvedValue({ waiting: 2 });
+    renderAt("/campaigns/c1/safety");
+
+    expect(await screen.findByText("Table rules page")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(rail()).getByRole("link", { name: /Table rules & safety/ })).toHaveTextContent(
+        "Table rules & safety2",
+      ),
+    );
+    expect(within(rail()).getByRole("link", { name: /Table rules & safety/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(api.fetchSafetyWaiting).toHaveBeenCalledWith("c1", expect.anything());
+  });
+
+  it("never asks how many wait for a player, and draws no count", async () => {
+    renderAt("/campaigns/c2/safety");
+
+    expect(await screen.findByText("Table rules page")).toBeInTheDocument();
+    const link = await waitFor(() => {
+      within(rail()).getByText("Hollow & Ash");
+      return within(rail()).getByRole("link", { name: /Table rules & safety/ });
+    });
+    expect(link).toHaveTextContent(/^Table rules & safety$/);
+    expect(api.fetchSafetyWaiting).not.toHaveBeenCalled();
   });
 
   // The whole cupboard, not a greyed row: D45 moved what a member reads of a
