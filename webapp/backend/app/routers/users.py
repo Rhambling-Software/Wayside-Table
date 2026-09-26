@@ -193,7 +193,7 @@ async def get_me(current_user: User = Depends(get_current_user)) -> User:
 @router.get("/me/attention", response_model=AttentionResponse)
 async def get_my_attention(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AttentionResponse:
     """Everything currently waiting on the signed-in user, across campaigns (#368).
 
@@ -212,7 +212,7 @@ async def get_my_attention(
 @router.get("/me/home", response_model=HomeResponse)
 async def get_my_home(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HomeResponse:
     """Everything Home draws about this person's campaigns (#727, HOME-1/HOME-4).
 
@@ -234,7 +234,7 @@ async def get_my_home(
 @router.get("/me/star-wish", response_model=StarWishResponse)
 async def get_my_star_wish(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StarWishResponse:
     """The one session Home should ask about, or nothing (#727, IS-213).
 
@@ -278,7 +278,7 @@ def _campaign_owner_conflict_response(
 @router.delete("/me")
 async def delete_my_account(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete the caller's own account (self-service).
 
@@ -307,7 +307,7 @@ async def delete_my_account(
 @router.get("/me/platform-links", response_model=list[PlatformLinkResponse])
 async def get_platform_links(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[PlatformLinkResponse]:
     """Return all platform links for the current user."""
     links = await platform_link_service.get_links(db, current_user.id)
@@ -322,7 +322,7 @@ async def get_platform_links(
 async def add_platform_link(
     data: PlatformLinkCreate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PlatformLinkResponse:
     """Link (or re-link) a platform account to the current user."""
     platform = PlatformType(data.platform)
@@ -348,7 +348,7 @@ async def add_platform_link(
 async def remove_platform_link(
     platform: str,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Unlink a platform account from the current user."""
     try:
@@ -370,7 +370,7 @@ async def update_me(
     request: Request,
     data: UserUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Update the current user's profile (display name override, pronouns, timezone).
 
@@ -415,7 +415,7 @@ async def get_my_calendar_feed(
 @router.post("/me/calendar-feed", response_model=CalendarFeedResponse)
 async def generate_my_calendar_feed(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CalendarFeedResponse:
     """Generate (or rotate) the caller's calendar feed token.
 
@@ -435,7 +435,7 @@ async def generate_my_calendar_feed(
 @router.delete("/me/calendar-feed", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke_my_calendar_feed(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Revoke the caller's calendar feed — the subscribed URL stops working."""
     current_user.calendar_feed_token = None
@@ -448,7 +448,7 @@ async def revoke_my_calendar_feed(
 @router.get("/me/availability", response_model=WeeklyAvailabilityResponse)
 async def get_my_availability(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> WeeklyAvailabilityResponse:
     """Return the caller's recurring weekly availability windows."""
     rows = await availability_service.get_weekly_availability(db, current_user.id)
@@ -468,7 +468,7 @@ async def get_my_availability(
 async def replace_my_availability(
     data: WeeklyAvailabilityUpdate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> WeeklyAvailabilityResponse:
     """Replace the caller's entire weekly availability set."""
     rows = await availability_service.replace_weekly_availability(
@@ -491,7 +491,7 @@ async def replace_my_availability(
 @router.get("/me/absences", response_model=list[AbsenceResponse])
 async def get_my_absences(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AbsenceResponse]:
     """Return the caller's recorded absences (earliest first)."""
     rows = await availability_service.list_absences(db, current_user.id)
@@ -506,7 +506,7 @@ async def get_my_absences(
 async def create_my_absence(
     data: AbsenceCreate,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AbsenceResponse:
     """Record a dated absence for the caller."""
     row = await availability_service.create_absence(
@@ -519,7 +519,7 @@ async def create_my_absence(
 async def delete_my_absence(
     absence_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete one of the caller's absences."""
     deleted = await availability_service.delete_absence(db, current_user.id, absence_id)
@@ -535,7 +535,7 @@ async def delete_my_absence(
 @router.get("/admin/users", response_model=list[UserResponse])
 async def admin_list_users(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[User]:
     """Return all users (admin only)."""
     return await user_service.get_all_users(db)
@@ -546,7 +546,7 @@ async def admin_set_admin(
     user_id: uuid.UUID,
     is_admin: bool,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
     """Grant or revoke admin status for a user (admin only).
 
@@ -588,7 +588,7 @@ async def admin_set_admin(
 async def admin_delete_user(
     user_id: uuid.UUID,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Delete a user account (admin only), same cascade as self-service.
 
@@ -627,7 +627,7 @@ async def admin_delete_user(
 async def admin_get_user_detail(
     user_id: uuid.UUID,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserDetailResponse:
     """Return a user's profile, campaign memberships, and attendance stats (admin only)."""
     detail = await admin_service.get_user_detail(db, user_id)
@@ -672,7 +672,7 @@ class AuditLogEntryResponse(BaseModel):
 async def admin_get_audit_log(
     response: Response,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     limit: int = 200,
     offset: int = 0,
     event: str | None = None,
@@ -715,7 +715,7 @@ async def admin_get_audit_log(
 )
 async def admin_get_notification_settings(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Return current notification settings (admin only). Password is never returned."""
     smtp_cfg = await settings_service.get_smtp_config(db)
@@ -736,7 +736,7 @@ async def admin_get_notification_settings(
 )
 async def admin_send_test_email(
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Queue a test email to the current admin's email address (admin only)."""
     if not current_user.email:
@@ -769,7 +769,7 @@ async def admin_send_test_email(
 async def admin_set_notification_settings(
     data: NotificationSettingsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NotificationSettingsResponse:
     """Update notification settings (admin only)."""
     if data.smtp is not None:
@@ -825,7 +825,7 @@ class InstanceSettingsResponse(BaseModel):
 @router.get("/settings/instance", response_model=InstanceSettingsResponse)
 async def get_instance_settings(
     _: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> InstanceSettingsResponse:
     """Return instance switches any signed-in user may know about (#128).
 
@@ -975,7 +975,7 @@ def _build_bot_settings_response(
 @router.get("/admin/settings/bot", response_model=BotSettingsResponse)
 async def admin_get_bot_settings(
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
     """Return bot settings (admin only). Secrets are never returned — only presence flags."""
     bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
@@ -998,7 +998,7 @@ async def admin_get_bot_settings(
 async def admin_set_bot_settings(
     data: BotSettingsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotSettingsResponse:
     """Update bot settings (admin only). Blank fields preserve existing values."""
     existing_bot = await settings_service.get_setting(
@@ -1183,7 +1183,7 @@ async def admin_set_bot_settings(
 @router.post("/admin/settings/bot/regenerate-key", response_model=dict)
 async def admin_regenerate_bot_api_key(
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Generate a new bot API key and return it once (admin only).
 
@@ -1211,7 +1211,7 @@ async def admin_regenerate_bot_api_key(
 async def admin_bot_ping(
     request: Request,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Ping the configured bot URL and return reachability status (admin only).
 
@@ -1255,7 +1255,7 @@ async def admin_bot_ping(
 async def admin_bot_identity(
     request: Request,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Ask the bot whether it is actually signed in to Discord (IS-394).
 
@@ -1347,7 +1347,7 @@ async def admin_bot_identity(
 async def admin_test_llm(
     request: Request,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Probe the configured LLM and report what it can and cannot do (admin only).
 
@@ -1400,7 +1400,7 @@ async def admin_test_llm(
 async def admin_test_whisper(
     request: Request,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Send a 1-second silent WAV through the configured ASR adapter (admin only).
 

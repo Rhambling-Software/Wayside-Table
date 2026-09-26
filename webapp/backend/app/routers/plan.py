@@ -60,7 +60,7 @@ def _not_hosted() -> HTTPException:
 )
 async def get_my_plan(
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PlanResponse:
     """This person's plan, or the fact that plans do not exist here.
 
@@ -83,7 +83,7 @@ async def get_my_plan(
 async def add_plan_slot(
     request: Request,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SlotAdded:
     """Add one campaign slot (IS-376).
 
@@ -106,7 +106,7 @@ async def remove_plan_slots(
     request: Request,
     data: SlotsRemoval,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SlotsRemoved:
     """Drop a slot, saying which campaigns stay active (IS-194).
 
@@ -129,7 +129,7 @@ async def buy_credits(
     request: Request,
     data: CreditsCheckout,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CheckoutStarted:
     """Start a credit purchase at the provider (IS-364).
 

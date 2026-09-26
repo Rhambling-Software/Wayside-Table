@@ -232,7 +232,7 @@ Router (HTTP) → Service (business logic) → Database (SQLAlchemy)
 
 ### Database sessions
 
-The `get_db` dependency (in `database.py`) provides a session per request, commits on success, and rolls back on exception. Services should call `await db.flush()` to get auto-generated IDs before creating related rows, then `await db.commit()` at the end of a logical operation.
+The `get_db` dependency (in `database.py`) provides a session per request, commits on success, and rolls back on exception. Always declare it as `Depends(get_db, scope="function")`: at FastAPI's default scope its commit would run after the response had been sent (#851), and `tests/test_commit_before_response.py` fails the build on one that is not function-scoped. Services should call `await db.flush()` to get auto-generated IDs before creating related rows, then `await db.commit()` at the end of a logical operation.
 
 ### Adding a new model
 

@@ -55,7 +55,7 @@ router = APIRouter()
 async def get_pending_corrections(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PendingCorrectionsResponse:
     """The session's saved corrections, oldest first (GM only).
 
@@ -77,7 +77,7 @@ async def put_pending_corrections(
     body: PendingCorrectionsPut,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PendingCorrectionsResponse:
     """Replace one beat's saved corrections; returns the whole set (GM only).
 
@@ -132,7 +132,7 @@ async def put_pending_corrections(
 async def discard_pending_corrections(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Discard every saved correction on the session (GM only). Idempotent."""
     await pending_corrections_service.clear(db, session.id)
@@ -170,7 +170,7 @@ def _item(version: SessionSummaryVersion, names: dict, *, showing: bool) -> dict
 async def list_summary_versions(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SummaryVersionListItem]:
     """Every version of the summary, newest first (GM only).
 
@@ -188,7 +188,7 @@ async def get_summary_version(
     session_id: uuid.UUID,
     version_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SummaryVersionResponse:
     """One version with its whole text (GM only). 404 if not this session's."""
     version = await summary_versions.get_for_session(db, session.id, version_id)
@@ -215,7 +215,7 @@ async def put_back_summary_version(
     body: SummaryPutBackRequest,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SummaryPutBackResponse:
     """Show an earlier version of the summary again (GM only).
 

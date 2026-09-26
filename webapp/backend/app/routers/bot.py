@@ -165,7 +165,7 @@ async def bot_upcoming_sessions(
     response: Response,
     page: Pagination = Depends(pagination),
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[UpcomingSessionItem]:
     """Return confirmed sessions in the next 7 days (paginated).
 
@@ -216,7 +216,7 @@ async def bot_upcoming_sessions(
 async def bot_linked_users(
     campaign_id: uuid.UUID,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LinkedUserItem]:
     """Return all campaign members who have a Discord platform link."""
     rows = await db.execute(
@@ -257,7 +257,7 @@ async def bot_report_delivery_status(
     campaign_id: uuid.UUID,
     data: BotDeliveryStatusRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Record whether the bot could deliver to this campaign's channel (#369).
 
@@ -301,7 +301,7 @@ async def bot_submit_vote(
     slot_id: uuid.UUID,
     data: BotVoteRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Submit a vote on behalf of a Discord user.
 
@@ -380,7 +380,7 @@ async def bot_set_attendance(
     discord_user_id: str,
     data: BotAttendanceRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Record a ✅/❌ reaction on a session_confirmed embed.
 
@@ -436,7 +436,7 @@ class SessionTimeslotsResponse(BaseModel):
 async def bot_session_timeslots(
     session_id: uuid.UUID,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionTimeslotsResponse:
     """Return time slots with per-slot vote counts and campaign metadata."""
     from sqlalchemy.orm import selectinload
@@ -517,7 +517,7 @@ async def bot_platform_link(
     platform: str,
     platform_user_id: str,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PlatformLinkDetail:
     """Look up a Questboard user by their platform account ID."""
     try:
@@ -598,7 +598,7 @@ class BotConfigResponse(BaseModel):
 @router.get("/bot/settings", response_model=BotConfigResponse)
 async def bot_get_settings(
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BotConfigResponse:
     """Return Whisper and LLM configuration for the bot.
 
@@ -646,7 +646,7 @@ async def bot_unlink_discord(
     request: Request,
     discord_user_id: str,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Delete the Discord platform link for a user (called by /unlink slash command)."""
     link = await _get_verified_discord_link(db, discord_user_id)
@@ -678,7 +678,7 @@ class NextSessionResponse(BaseModel):
 async def bot_guild_next_session(
     guild_id: str,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NextSessionResponse:
     """Return the next confirmed session for the Discord guild, or 404."""
     from sqlalchemy.orm import selectinload
@@ -736,7 +736,7 @@ class GuildCampaignItem(BaseModel):
 async def bot_guild_campaigns(
     guild_id: str,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GuildCampaignItem]:
     """Return the campaigns bound to this Discord guild (empty list if none).
 
@@ -785,7 +785,7 @@ class GuildQuestItem(BaseModel):
 async def bot_guild_quests(
     guild_id: str,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GuildQuestItem]:
     """Return active, player-visible quests for the guild's campaign(s).
 
@@ -813,7 +813,7 @@ async def bot_guild_quests(
 async def bot_guild_gms(
     guild_id: str,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LinkedUserItem]:
     """Return the GMs of this guild's campaign(s) who have a verified Discord link.
 
@@ -896,7 +896,7 @@ async def bot_guild_session_list(
     guild_id: str,
     limit: int = 10,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SessionListItem]:
     """Return recent completed sessions for the guild (for /history command).
 
@@ -952,7 +952,7 @@ async def bot_guild_recordable_sessions(
     guild_id: str,
     limit: int = 25,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GuildRecordableSession]:
     """Return the sessions in this guild that a recording could attach to.
 
@@ -1005,7 +1005,7 @@ async def bot_guild_session_history(
     guild_id: str,
     limit: int = 10,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SessionHistoryItem]:
     """Return recent completed sessions with approved summaries.
 
@@ -1127,7 +1127,7 @@ class SessionSummaryResponse(BaseModel):
 async def bot_session_summary(
     session_id: uuid.UUID,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionSummaryResponse:
     """Return a session's summary, if cleared for Discord, and its table note
     (D97; for /recap, and the session-completed embed).
@@ -1184,7 +1184,7 @@ async def bot_create_note(
     session_id: uuid.UUID,
     data: BotNoteRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Append to a Discord user's own note on a session (the /note command).
 
@@ -1247,7 +1247,7 @@ async def bot_recording_started(
     session_id: uuid.UUID,
     data: RecordingStartedRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RecordingStartedResponse:
     """Discord's ``/record start`` is about to capture this session.
 
@@ -1306,7 +1306,7 @@ async def bot_upload_audio(
     session_id: uuid.UUID,
     data: AudioUploadRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Accept a per-session audio directory path and queue transcription.
 
@@ -1417,7 +1417,7 @@ async def bot_set_summary_message_id(
     session_id: uuid.UUID,
     data: SummaryMessageIdRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Store the Discord message ID of the session_summarised embed.
 
@@ -1455,7 +1455,7 @@ async def bot_upsert_transcript_feedback(
     session_id: uuid.UUID,
     data: TranscriptFeedbackRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Upsert a party member's accuracy rating for a session's AI summary."""
     from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
@@ -1508,7 +1508,7 @@ async def bot_delete_transcript_feedback(
     session_id: uuid.UUID,
     discord_user_id: str,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Remove a party member's accuracy rating (reaction removed)."""
     from app.models.transcript_feedback import TranscriptFeedback
@@ -1548,7 +1548,7 @@ async def bot_create_lore_proposals(
     session_id: uuid.UUID,
     proposals: list[BotLoreProposal],
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Create bot-proposed lore entries from a session transcript analysis."""
     from app.models.lore_entry import LoreType
@@ -1613,7 +1613,7 @@ async def bot_ask_question(
     guild_id: str,
     data: AskRequest,
     _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AskResponse:
     """Answer a campaign Q&A question using recent session summaries as context."""
     from sqlalchemy import select

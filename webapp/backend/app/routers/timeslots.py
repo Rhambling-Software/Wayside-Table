@@ -94,7 +94,7 @@ async def _announce_slate_change(db: AsyncSession, session: Session) -> None:
 async def list_timeslots(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[TimeSlotResponse]:
     """List time slots for a session (members only)."""
     full = await session_service.get_session_with_slots(db, session_id)
@@ -110,7 +110,7 @@ async def add_timeslot(
     session_id: uuid.UUID,
     data: TimeSlotCreate,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TimeSlotResponse:
     """Add a time slot to a vote-mode session (GM only, max 5 total)."""
     try:
@@ -129,7 +129,7 @@ async def remove_timeslot(
     session_id: uuid.UUID,
     slot_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Remove a time slot (GM only; session must still be proposed)."""
     try:
