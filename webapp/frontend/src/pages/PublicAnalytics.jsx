@@ -8,7 +8,8 @@
  *
  * Three things here are decisions rather than layout:
  *
- * - **The wordmark goes to the front door** (SH-122). It used to point at `/`,
+ * - **The wordmark goes home** (SH-122, D109) — the front door, or Home for
+ *   somebody signed in, as on every public page now. It used to point at `/`,
  *   which was not a route: the catch-all sent an anonymous visitor to
  *   `/dashboard` and from there to a sign-in page for an account they have not
  *   got. `/` is the front door now (PUB-11, D62), so the one link on this page
@@ -34,25 +35,21 @@
 import { useEffect } from "react";
 import { useParams } from "react-router";
 import { Banner, Busy, Button, Chip, Icon, useAsync } from "../ui/index.js";
-import { PublicPage } from "../shell/PublicPage.jsx";
+import { PublicPage, Wordmark } from "../shell/PublicPage.jsx";
 import { fetchPublicAnalytics } from "../api/campaigns.js";
 import "./PublicAnalytics.css";
 
 const EYEBROW = "Campaign analytics";
 
 /**
- * The wordmark, as a way back to the front door (SH-122).
+ * The wordmark, as a way home (SH-122, D109).
  *
  * The frame's own crumb head would say "Quest Board › Campaign analytics" and
  * take the eyebrow with it; the drawing keeps the eyebrow over the campaign's
- * name, where it names what you are reading. So this is the frame's wordmark
- * with an href on it, drawn exactly as the wordmark is.
+ * name, where it names what you are reading. So this is the frame's wordmark,
+ * which since D109 is a link on every public page rather than on this one.
  */
-const HEAD = (
-  <a className="pbrand" href="/">
-    Quest <b>Board</b>
-  </a>
-);
+const HEAD = <Wordmark />;
 
 /* ── Pieces ───────────────────────────────────────────────────────────────── */
 

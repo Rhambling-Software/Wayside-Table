@@ -187,55 +187,75 @@ test.describe("J1 a GM's first campaign", () => {
     //
     // See the header for what this can and cannot walk against a seeded stack.
     // Every step is an address, so the wizard is reachable whether or not the
-    // offer was made — which is itself the point of `IS-258`: what was left
-    // undone has to stay reachable afterwards.
-    await page.goto("/setup?step=you");
-    await expect(page.getByRole("heading", { level: 1, name: "You" })).toBeVisible();
-    const steps = page.getByRole("list", { name: "The steps of setting up" });
-    await expect(steps.getByRole("link")).toHaveCount(7);
-    await axe();
+    // offer was made — until setup is finished (D108, R1-8): from then on
+    // every address of it goes to Admin, and what was skipped waits there with
+    // a link to the tab that does it. The three projects share one database,
+    // so only the first of them finds setup unfinished; the later ones walk
+    // the closed half instead.
+    const setupState = await (await page.request.get("/api/setup/state")).json();
+    if (setupState.completed_at) {
+      await page.goto("/setup?step=you");
+      await page.waitForURL(/\/admin$/);
+      // The first project skipped backups, and nothing has set them up since.
+      const waiting = page.getByRole("alert").filter({ hasText: "This server is not finished" });
+      await expect(waiting.getByRole("link", { name: "Set up backups" })).toHaveAttribute(
+        "href",
+        "/admin?tab=backup",
+      );
+      await expect(page.locator('a[href^="/setup"]')).toHaveCount(0);
+      await axe();
+      await page.goto("/dashboard");
+    } else {
+      await page.goto("/setup?step=you");
+      await expect(page.getByRole("heading", { level: 1, name: "You" })).toBeVisible();
+      const steps = page.getByRole("list", { name: "The steps of setting up" });
+      await expect(steps.getByRole("link")).toHaveCount(7);
+      await axe();
 
-    // The outcome of a step is recorded as the person leaves it, not at the
-    // end — which is what makes a closed tab cost nothing.
-    await page.getByRole("button", { name: "Next: backups" }).press("Enter");
-    await page.waitForURL(/\/setup\?step=backups/);
-    await expect(page.getByRole("heading", { level: 1, name: "Backups" })).toBeVisible();
-    await expect(steps.getByRole("link", { name: "You, done" })).toBeVisible();
+      // The outcome of a step is recorded as the person leaves it, not at the
+      // end — which is what makes a closed tab cost nothing.
+      await page.getByRole("button", { name: "Next: backups" }).press("Enter");
+      await page.waitForURL(/\/setup\?step=backups/);
+      await expect(page.getByRole("heading", { level: 1, name: "Backups" })).toBeVisible();
+      await expect(steps.getByRole("link", { name: "You, done" })).toBeVisible();
 
-    // Every step can be skipped and every skip is remembered (D70). Nothing
-    // refuses, and the strip says so from here on.
-    await page.getByRole("button", { name: "Skip for now" }).press("Enter");
-    await page.waitForURL(/\/setup\?step=key/);
-    await expect(steps.getByRole("link", { name: "Backups, skipped" })).toBeVisible();
+      // Every step can be skipped and every skip is remembered (D70). Nothing
+      // refuses, and the strip says so from here on.
+      await page.getByRole("button", { name: "Skip for now" }).press("Enter");
+      await page.waitForURL(/\/setup\?step=key/);
+      await expect(steps.getByRole("link", { name: "Backups, skipped" })).toBeVisible();
 
-    // The key step shows no key material of any kind, and says the one thing
-    // that matters instead. Its way on says why it will not fire yet.
-    await expect(
-      page.getByText(/A backup restored without it cannot read any of them/),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Copy" })).toHaveCount(0);
-    await expect(page.locator("body")).not.toContainText("SECRET_KEY=");
-    const onward = page.getByRole("button", { name: "Next: what is kept" });
-    await expect(onward).toHaveAttribute("aria-disabled", "true");
-    await page.getByRole("checkbox", { name: /I have kept a copy somewhere safe/ }).press(" ");
-    await expect(onward).not.toHaveAttribute("aria-disabled", "true");
-    await axe();
+      // The key step shows no key material of any kind, and says the one thing
+      // that matters instead. Its way on says why it will not fire yet.
+      await expect(
+        page.getByText(/A backup restored without it cannot read any of them/),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Copy" })).toHaveCount(0);
+      await expect(page.locator("body")).not.toContainText("SECRET_KEY=");
+      const onward = page.getByRole("button", { name: "Next: what is kept" });
+      await expect(onward).toHaveAttribute("aria-disabled", "true");
+      await page.getByRole("checkbox", { name: /I have kept a copy somewhere safe/ }).press(" ");
+      await expect(onward).not.toHaveAttribute("aria-disabled", "true");
+      await axe();
 
-    // Ready is reached with a step outstanding, never refuses because of it,
-    // and lists what is waiting with the way back to it (`IS-257`, `IS-258`).
-    await page.goto("/setup?step=ready");
-    await expect(page.getByRole("heading", { level: 1, name: "Ready" })).toBeVisible();
-    await expect(page.getByText("Backups are not set up.")).toBeVisible();
-    await expect(page.getByRole("link", { name: "Set them up" })).toHaveAttribute(
-      "href",
-      "/setup?step=backups",
-    );
-    await axe();
+      // Ready is reached with a step outstanding, never refuses because of it,
+      // and lists what is waiting with the way back to it (`IS-257`, `IS-258`).
+      await page.goto("/setup?step=ready");
+      await expect(page.getByRole("heading", { level: 1, name: "Ready" })).toBeVisible();
+      await expect(page.getByText("Backups are not set up.")).toBeVisible();
+      // Reaching Ready finished setup, so the way to a skipped step is the
+      // Admin tab that does it, not back into the wizard (D108).
+      await expect(page.getByRole("link", { name: "Set them up" })).toHaveAttribute(
+        "href",
+        "/admin?tab=backup",
+      );
+      await axe();
 
-    // And out of it the way the drawing leaves it: the first campaign.
-    await page.getByRole("link", { name: "Make the first campaign" }).press("Enter");
-    await page.waitForURL(/\/campaigns\/new$/);
-    await page.goto("/dashboard");
+      // And out of it the way the drawing leaves it: the first campaign.
+      await page.getByRole("link", { name: "Make the first campaign" }).press("Enter");
+      await page.waitForURL(/\/campaigns\/new$/);
+      await page.goto("/dashboard");
+    }
 
     const main = page.getByRole("main").first();
     const another = main.getByRole("link", { name: "New campaign" });

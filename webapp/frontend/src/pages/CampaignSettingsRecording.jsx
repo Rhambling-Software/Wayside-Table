@@ -1207,6 +1207,109 @@ const ATTENDANCE = [
   { value: "off", label: "Leave it alone" },
 ];
 
+/**
+ * The languages a campaign may pin transcription to, from the server's answer
+ * (R1-5).
+ *
+ * `GET /api/campaigns/transcription-languages` answers `{ detect, languages }`
+ * — an object with the list inside it — and the page used to map over the
+ * whole answer, which threw "map is not a function" on every campaign the
+ * moment the answer landed. Only an array is a list; anything else is no list,
+ * and the select still offers "Work it out", which is always a valid answer.
+ */
+export function languageList(answer) {
+  const list = answer?.languages;
+  return Array.isArray(list) ? list : [];
+}
+
+/**
+ * "After a session": the switches, who was there, the language and the quotes.
+ *
+ * Its own component rather than JSX written inline in the form, and that is
+ * the point of it (R1-5). A `SectionBoundary` catches what its *children*
+ * throw while they render, and JSX written in the form is evaluated in the
+ * form's render — so a throw in it (as `langs.map` was) went straight past the
+ * section's boundary and took the whole route down. Drawn here, a throw fails
+ * this section alone, and the retention and the models below it carry on.
+ */
+function AfterSession({ form, set, languages }) {
+  const langs = languages.status === "done" ? languageList(languages.result) : [];
+  return (
+    <Section first title={<><Icon name="recap" /> After a session</>}>
+      {/* The form's own column, inside the section: `.form`'s gap falls
+          between the *sections*, so without this the rows here sit flush
+          against one another. */}
+      <div className="qb-set__rows">
+        <Toggle
+          label="Email everyone a recap"
+          hint="Reaches only the people who have also asked for recap emails in their own settings."
+          checked={form.recapEmail}
+          onChange={(recapEmail) => set({ recapEmail })}
+        />
+        <Toggle
+          label="Open the next session with “previously on”"
+          hint="Skipped until a session has been approved, so the first one never opens with a blank."
+          checked={form.previously}
+          onChange={(previously) => set({ previously })}
+        />
+        <Toggle
+          label="Players can add loot and XP"
+          hint="Each of them can only change their own entries. Yours stay yours."
+          checked={form.loot}
+          onChange={(loot) => set({ loot })}
+        />
+
+        <div className="form__row">
+          <span className="form__lab">Who was there</span>
+          <Segmented
+            label="Who was there"
+            options={ATTENDANCE}
+            value={form.attendance}
+            onChange={(attendance) => set({ attendance })}
+          />
+          <p className="form__hint">
+            Worked out from who spoke. “Fill it in” never overwrites attendance you set
+            yourself.
+          </p>
+        </div>
+
+        <FormTwo>
+          <Select
+            label="Spoken at the table"
+            value={form.language}
+            onChange={(e) => set({ language: e.target.value })}
+            hint="Working it out goes wrong on short sessions. Say so if you know."
+          >
+            <option value="">Work it out</option>
+            {langs.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.name}
+              </option>
+            ))}
+          </Select>
+          <Field
+            label="Quotes kept per session"
+            type="number"
+            min="0"
+            max="20"
+            inputMode="numeric"
+            value={form.quotes}
+            onChange={(e) => set({ quotes: e.target.value })}
+            hint="Up to 20. Zero turns quotes off."
+          />
+        </FormTwo>
+
+        <Toggle
+          label="Put one in the Discord recap"
+          hint="The best-scoring quote from the session, posted alongside it."
+          checked={form.quoteInDiscord}
+          onChange={(quoteInDiscord) => set({ quoteInDiscord })}
+        />
+      </div>
+    </Section>
+  );
+}
+
 function RecordingForm({ campaignId, campaign, onSaved }) {
   const [start, setStart] = useState(() => seed(campaign));
   const [form, setForm] = useState(start);
@@ -1339,86 +1442,11 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     });
   });
 
-  // The server answers `{ detect, languages: [...] }`, not a bare list; reading
-  // the object as a list threw on render and took the whole page down.
-  const langs = languages.status === "done" ? (languages.result?.languages ?? []) : [];
-
   return (
     <>
       <Form onSubmit={() => submit.run()}>
         <SectionBoundary name="After a session">
-          <Section first title={<><Icon name="recap" /> After a session</>}>
-            {/* The form's own column, inside the section: `.form`'s gap falls
-                between the *sections*, so without this the rows here sit flush
-                against one another. */}
-            <div className="qb-set__rows">
-              <Toggle
-                label="Email everyone a recap"
-                hint="Reaches only the people who have also asked for recap emails in their own settings."
-                checked={form.recapEmail}
-                onChange={(recapEmail) => set({ recapEmail })}
-              />
-              <Toggle
-                label="Open the next session with “previously on”"
-                hint="Skipped until a session has been approved, so the first one never opens with a blank."
-                checked={form.previously}
-                onChange={(previously) => set({ previously })}
-              />
-              <Toggle
-                label="Players can add loot and XP"
-                hint="Each of them can only change their own entries. Yours stay yours."
-                checked={form.loot}
-                onChange={(loot) => set({ loot })}
-              />
-
-              <div className="form__row">
-                <span className="form__lab">Who was there</span>
-                <Segmented
-                  label="Who was there"
-                  options={ATTENDANCE}
-                  value={form.attendance}
-                  onChange={(attendance) => set({ attendance })}
-                />
-                <p className="form__hint">
-                  Worked out from who spoke. “Fill it in” never overwrites attendance you set
-                  yourself.
-                </p>
-              </div>
-
-              <FormTwo>
-                <Select
-                  label="Spoken at the table"
-                  value={form.language}
-                  onChange={(e) => set({ language: e.target.value })}
-                  hint="Working it out goes wrong on short sessions. Say so if you know."
-                >
-                  <option value="">Work it out</option>
-                  {langs.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.name}
-                    </option>
-                  ))}
-                </Select>
-                <Field
-                  label="Quotes kept per session"
-                  type="number"
-                  min="0"
-                  max="20"
-                  inputMode="numeric"
-                  value={form.quotes}
-                  onChange={(e) => set({ quotes: e.target.value })}
-                  hint="Up to 20. Zero turns quotes off."
-                />
-              </FormTwo>
-
-              <Toggle
-                label="Put one in the Discord recap"
-                hint="The best-scoring quote from the session, posted alongside it."
-                checked={form.quoteInDiscord}
-                onChange={(quoteInDiscord) => set({ quoteInDiscord })}
-              />
-            </div>
-          </Section>
+          <AfterSession form={form} set={set} languages={languages} />
         </SectionBoundary>
 
         <SectionBoundary name="How long it is kept">

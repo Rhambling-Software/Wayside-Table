@@ -107,7 +107,7 @@ describe("the index (SH-092)", () => {
   it("is reachable from the front door and the sign-in page's crumb (D62)", () => {
     renderAt("/help");
 
-    expect(screen.getByRole("link", { name: "Quest Board" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Quest Board, home" })).toHaveAttribute("href", "/");
   });
 });
 

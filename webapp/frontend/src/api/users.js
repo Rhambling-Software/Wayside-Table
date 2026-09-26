@@ -31,6 +31,39 @@ export const removePlatformLink = (platform) =>
 export const fetchAttention = (options = {}) =>
   request("/api/me/attention", options);
 
+/**
+ * The writes that can change what `fetchAttention` answers (R1-1, #727).
+ *
+ * Every row in Needs you is answered somewhere else — a vote on the session
+ * page, "Are you in?", "Does this look right?", approving on Review, a wiki
+ * suggestion taken or dismissed, a join request settled — and the count beside
+ * "Needs you" lives in the frame, which outlives every one of those pages. So
+ * the frame reads the list again after any of these writes, through the same
+ * `onApiWrite` announcement the campaign list uses (B11).
+ *
+ * - **Any write to a session but its notes.** Four of the five kinds are about
+ *   a session, and the ways to answer them are spread across a dozen routes
+ *   (vote, rsvp, attendance, attendance-proposals, approve, confirm, cancel,
+ *   complete…). Naming each would be a list that goes stale the first time a
+ *   lane adds one. The notes are left out because they autosave as you type.
+ * - **A session made** (it can open a vote or ask who is in).
+ * - **A wiki entry approved, edited or deleted**, which is how a suggestion is
+ *   taken or dismissed; and a join request approved or declined.
+ *
+ * Anything that changes the campaign list — archiving, leaving, joining,
+ * restoring — changes this too, since Needs you is drawn from the campaigns
+ * you are in. That rule is `changesCampaignList`, and a reader asks both.
+ */
+const ATTENTION_WRITES = [
+  /^\/api\/sessions\/[^/?]+(?:\/(?!notes(?:[/?]|$))[^?]*)?(?:\?.*)?$/,
+  /^\/api\/campaigns\/[^/?]+\/sessions(?:\?.*)?$/,
+  /^\/api\/campaigns\/[^/?]+\/lore\/[^/?]+(?:\/approve)?(?:\?.*)?$/,
+  /^\/api\/campaigns\/[^/?]+\/join-requests\/[^/?]+\/(?:approve|decline)(?:\?.*)?$/,
+];
+
+/** Whether a successful write to `path` can have changed what needs you. */
+export const changesAttention = (path) => ATTENTION_WRITES.some((re) => re.test(path));
+
 // ── Home's campaigns (#727, HOME-1 and HOME-4) ────────────────────────────────
 //
 // One read for the whole page: a card per active campaign with what is

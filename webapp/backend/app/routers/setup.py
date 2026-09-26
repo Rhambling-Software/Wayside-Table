@@ -59,6 +59,25 @@ async def get_setup_state(
     return _to_response(await settings_service.get_setup_state(db))
 
 
+ALREADY_SET_UP = (
+    "This server is already set up. Anything that was skipped is finished in Admin."
+)
+
+
+async def _refuse_once_set_up(db: AsyncSession) -> None:
+    """D108: the wizard closes once setup is finished (R1-8).
+
+    The page redirects to Admin, but a page is only a page: the two writes are
+    refused here too, 409 with the usual ``{"detail": ...}``. Nothing Admin
+    uses is closed — Admin reads ``GET /setup/state`` for its list of what was
+    skipped, and its own saves take a skipped step off that list
+    (``settings_service.settle_setup_step``), so the list still empties (D70).
+    """
+    state = await settings_service.get_setup_state(db)
+    if state.completed_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_SET_UP)
+
+
 class SetupStepRequest(BaseModel):
     outcome: str  # "done" | "skipped" — validated in the service, not here, so
     # an invalid value reaches the client as this file's plain {"detail": "..."}
@@ -79,8 +98,10 @@ async def record_setup_step(
     audits and encrypts it. This only tracks the wizard's own progress, so an
     administrator who comes back and does a step they had skipped sees it
     leave the skipped list (D70 — that list has to be able to empty, or it
-    becomes a nag nobody can satisfy).
+    becomes a nag nobody can satisfy). Once setup is finished that happens in
+    Admin instead, and this refuses (D108).
     """
+    await _refuse_once_set_up(db)
     try:
         state = await settings_service.record_setup_step(db, step, data.outcome)
     except ValueError as exc:
@@ -104,7 +125,9 @@ async def finish_setup(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> SetupStateResponse:
-    """Mark setup finished. Never refuses because a step was skipped (D70)."""
+    """Mark setup finished. Never refuses because a step was skipped (D70),
+    and refuses a second time (D108): finishing again would move the date."""
+    await _refuse_once_set_up(db)
     state = await settings_service.finish_setup(db)
 
     from app.services import audit_service

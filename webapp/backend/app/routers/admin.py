@@ -437,6 +437,10 @@ async def set_retention_policy(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
 
+    # Saying what is kept is the setup step "what is kept", done (D108).
+    from app.services.settings_service import settle_setup_step
+
+    await settle_setup_step(db, "retention")
     return _retention_payload(await get_retention_defaults(db))
 
 
@@ -558,6 +562,10 @@ async def set_backup_config_endpoint(
         },
     )
     await db.commit()
+    # Backups set up here are the setup step of the same name done (D108).
+    from app.services.settings_service import settle_setup_step
+
+    await settle_setup_step(db, "backups")
     return {
         "enabled": data.enabled,
         "destination_path": normalized_destination,
