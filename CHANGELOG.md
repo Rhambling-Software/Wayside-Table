@@ -1502,6 +1502,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A pending wiki proposal is no longer readable before a GM has seen it**
+  (#836). `GET /api/campaigns/{id}/lore/{entry_id}` and its `/versions` history only
+  excluded trashed entries, not unaccepted bot proposals, so any campaign member who
+  knew or guessed a proposal's id could read its full body — and confirm it
+  exists — before a GM ever reviewed it. Both endpoints, and the approved-relationships
+  list filtered by an entry id, now treat a pending proposal as not found for anyone
+  but a GM, with the same 404 body as a missing id.
 - **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
   pinned card off a later session's shelf deleted it, and the next read of the shelf —
   the page polls every 20 seconds — found the pin with no card and made the card again;
