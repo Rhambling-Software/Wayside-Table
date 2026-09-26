@@ -1501,13 +1501,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   names what is kept (the address and model of each side, never a key's
   value) instead of showing one panel worded to cover both (`IS-314`).
 
-**Fixed**
-- **[webapp] `record/start`'s session-status commit confirmed to land before the
-  response** (#845). Investigated a report that `GET /api/sessions/{id}` could
-  still read "confirmed" right after `POST …/record/start` returned 200.
-  `session_service.start_by_recording` already calls `db.commit()` itself before
-  returning, rather than relying on the `get_db` dependency's post-yield commit —
-  no code changed. Added a regression test (two independent connections) to catch
   it if that ever stops being true.
 - **[webapp] Two quick votes on the same slot no longer race into a 500** (#844).
   `PUT …/timeslots/{id}/vote` read the existing vote and then inserted or updated,
