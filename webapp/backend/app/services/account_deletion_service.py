@@ -85,6 +85,16 @@ class LastAdminError(Exception):
     """Raised when deleting ``user`` would leave zero administrators (#835)."""
 
 
+class ServerOwnerError(Exception):
+    """Raised when ``user`` is the server's owner (D68).
+
+    Unlike ``LastAdminError`` this fires regardless of how many other
+    administrators exist — the owner is a narrower role than "an
+    administrator", and the remedy is to hand the server on, not to promote
+    someone else.
+    """
+
+
 async def _ensure_tombstone(db: AsyncSession) -> User:
     """Return the reserved tombstone user, creating it if absent (idempotent).
 
@@ -249,6 +259,15 @@ async def delete_user_account(
         raise SystemUserDeletionError("The reserved system user cannot be deleted.")
 
     uid = user.id
+
+    # ── Server-owner gate (D68) — before any mutation, and before the ──────────
+    # last-administrator gate: the owner's remedy is to hand the server on,
+    # which the more generic "make someone else an administrator" message
+    # would not tell them to do.
+    if user.is_server_owner:
+        raise ServerOwnerError(
+            "The server's owner cannot be deleted. Hand the server on first."
+        )
 
     # ── Last-administrator gate (#835) — before any mutation. ──────────────────
     if user.is_admin:

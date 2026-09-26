@@ -27,6 +27,7 @@ from app.auth.dependencies import require_admin
 from app.database import get_db
 from app.retention import permanent_deletion_at
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_ai_settings import CampaignAiSettings
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.schemas.campaign import AdminOwnerUpdate
@@ -1326,6 +1327,18 @@ class AdminCampaignListItem(BaseModel):
     # failed, it is unknown, and that distinction belongs on the campaign page
     # rather than in a one-line operator inventory.
     discord_delivery_failing: bool
+    # When the last failure was recorded (the status blob's own ``at``), so
+    # the page can say "Posts failing since Friday" rather than only that they
+    # are. Null unless ``discord_delivery_failing`` is true.
+    delivery_failing_since: datetime | None
+    # The owner's ``users.last_login_at`` — "has not been here for seven
+    # months" (IS-397's hand-on dialog). Null if they have never signed in.
+    owner_last_seen_at: datetime | None
+    # Whether a ``campaign_ai_settings`` row gives this campaign its own LLM or
+    # ASR endpoint, independent of the instance-level
+    # ``allow_campaign_ai_overrides`` switch — the point is "who is this
+    # campaign billing", not whether the override is currently in effect.
+    uses_own_ai: bool
     # Only the retention fields this campaign actually overrides (#119, #427);
     # ``{}`` means it inherits the instance default for all four. Unset fields
     # are dropped rather than serialised as null so the object reads as exactly
@@ -1347,6 +1360,19 @@ _RETENTION_OVERRIDE_FIELDS = (
 def _delivery_is_failing(status_blob: dict | None) -> bool:
     """Whether the bot's last word on this campaign's channel was a failure."""
     return isinstance(status_blob, dict) and status_blob.get("state") == "failing"
+
+
+def _delivery_failing_since(status_blob: dict | None) -> datetime | None:
+    """The status blob's own ``at``, parsed, when it is failing — else None."""
+    if not _delivery_is_failing(status_blob):
+        return None
+    at = status_blob.get("at")
+    if not at:
+        return None
+    try:
+        return datetime.fromisoformat(at)
+    except (TypeError, ValueError):
+        return None
 
 
 @router.get("/admin/campaigns", response_model=list[AdminCampaignListItem])
@@ -1398,12 +1424,26 @@ async def list_all_campaigns(
         .correlate(Campaign)
         .scalar_subquery()
     )
+    uses_own_ai = (
+        select(func.count())
+        .select_from(CampaignAiSettings)
+        .where(
+            CampaignAiSettings.campaign_id == Campaign.id,
+            (CampaignAiSettings.llm_endpoint_url.is_not(None))
+            & (CampaignAiSettings.llm_endpoint_url != "")
+            | (CampaignAiSettings.asr_endpoint_url.is_not(None))
+            & (CampaignAiSettings.asr_endpoint_url != ""),
+        )
+        .correlate(Campaign)
+        .scalar_subquery()
+    )
 
     stmt = select(
         Campaign,
         member_count.label("member_count"),
         gm_count.label("gm_count"),
         session_count.label("session_count"),
+        uses_own_ai.label("uses_own_ai"),
         User,
     ).join(User, User.id == Campaign.owner_id)
     if not include_deleted:
@@ -1449,6 +1489,11 @@ async def list_all_campaigns(
             discord_delivery_failing=_delivery_is_failing(
                 campaign.discord_delivery_status
             ),
+            delivery_failing_since=_delivery_failing_since(
+                campaign.discord_delivery_status
+            ),
+            owner_last_seen_at=owner.last_login_at,
+            uses_own_ai=bool(own_ai),
             retention_overrides={
                 field: getattr(campaign, field)
                 for field in _RETENTION_OVERRIDE_FIELDS
@@ -1458,7 +1503,53 @@ async def list_all_campaigns(
             created_at=campaign.created_at,
             deleted_at=campaign.deleted_at,
         )
-        for campaign, n_members, n_gms, n_sessions, owner in rows
+        for campaign, n_members, n_gms, n_sessions, own_ai, owner in rows
+    ]
+
+
+class AdminCampaignMember(BaseModel):
+    """One member, for the hand-on picker (IS-397). Metadata only — see the
+    section note above; this is not the campaign's own member list."""
+
+    user_id: uuid.UUID
+    display_name: str
+    role: str
+    joined_at: datetime
+
+
+@router.get(
+    "/admin/campaigns/{campaign_id}/members",
+    response_model=list[AdminCampaignMember],
+)
+async def list_campaign_members_for_admin(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[AdminCampaignMember]:
+    """A campaign's members, metadata only, for the "hand it on" picker.
+
+    404 on an unknown campaign; a campaign with no members yet (or none left)
+    returns an empty list rather than erroring, same as the other admin lists.
+    """
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+    rows = await db.execute(
+        select(CampaignMember, User)
+        .join(User, User.id == CampaignMember.user_id)
+        .where(CampaignMember.campaign_id == campaign_id)
+        .order_by(CampaignMember.joined_at, User.id)
+    )
+    return [
+        AdminCampaignMember(
+            user_id=user.id,
+            display_name=user.effective_display_name,
+            role=member.role.value,
+            joined_at=member.joined_at,
+        )
+        for member, user in rows
     ]
 
 
@@ -1502,4 +1593,89 @@ async def reassign_campaign_owner(
     await db.commit()
     return AdminOwnerResponse(
         campaign_id=campaign.id, owner_id=body.user_id, previous_owner_id=previous
+    )
+
+
+# ── The index (D21, §2.1, lane 9 A) ──────────────────────────────────────────
+
+
+class SkippedSetupStepResponse(BaseModel):
+    step: str
+    section: str
+
+
+class AdminOverviewResponse(BaseModel):
+    """Everything Admin's index shows a status line for, in one request.
+
+    See ``app.services.admin_overview_service`` for what is and is not cheap
+    enough to include here.
+    """
+
+    user_count: int
+    admin_count: int
+    owner_name: str | None
+    campaign_count: int
+    campaign_failing_count: int
+    recordings_on_disk: int
+    recordings_failed: int
+    last_backup_status: str | None
+    last_backup_at: datetime | None
+    pack_count: int
+    pack_failed_count: int
+    pack_importing_count: int
+    open_notices: int
+    asr_configured: bool
+    llm_configured: bool
+    ai_gap_counts: dict[str, int]
+    usage_runs_this_month: int
+    email_configured: bool
+    email_from_address: str | None
+    any_secret_unreadable: bool
+    ai_queue_backed_up: bool
+    audit_total: int
+    skipped_setup_steps: list[SkippedSetupStepResponse]
+    # None when no bot URL is configured at all — distinct from False, which
+    # means one is set and did not answer in time.
+    bot_reachable: bool | None
+    bot_key_ok: bool | None
+
+
+@router.get("/admin/overview", response_model=AdminOverviewResponse)
+async def get_admin_overview(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> AdminOverviewResponse:
+    """The index's status lines, in one request (§2.1) rather than fourteen."""
+    from app.services import admin_overview_service
+
+    counts = await admin_overview_service.get_overview(db)
+    return AdminOverviewResponse(
+        user_count=counts.user_count,
+        admin_count=counts.admin_count,
+        owner_name=counts.owner_name,
+        campaign_count=counts.campaign_count,
+        campaign_failing_count=counts.campaign_failing_count,
+        recordings_on_disk=counts.recordings_on_disk,
+        recordings_failed=counts.recordings_failed,
+        last_backup_status=counts.last_backup_status,
+        last_backup_at=counts.last_backup_at,
+        pack_count=counts.pack_count,
+        pack_failed_count=counts.pack_failed_count,
+        pack_importing_count=counts.pack_importing_count,
+        open_notices=counts.open_notices,
+        asr_configured=counts.asr_configured,
+        llm_configured=counts.llm_configured,
+        ai_gap_counts=counts.ai_gap_counts,
+        usage_runs_this_month=counts.usage_runs_this_month,
+        email_configured=counts.email_configured,
+        email_from_address=counts.email_from_address,
+        any_secret_unreadable=counts.any_secret_unreadable,
+        ai_queue_backed_up=counts.ai_queue_backed_up,
+        audit_total=counts.audit_total,
+        skipped_setup_steps=[
+            SkippedSetupStepResponse(step=s.step, section=s.section)
+            for s in counts.skipped_setup_steps
+        ],
+        bot_reachable=counts.bot_reachable,
+        bot_key_ok=counts.bot_key_ok,
     )

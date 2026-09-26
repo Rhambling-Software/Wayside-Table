@@ -186,12 +186,16 @@ Returns the currently authenticated user's profile.
   "pronouns": "string | null",
   "timezone": "string | null",
   "is_admin": false,
+  "is_server_owner": false,
   "recap_email_opt_in": false,
   "calendar_invite_opt_in": false,
   "last_login_at": "datetime | null",
   "created_at": "datetime"
 }
 ```
+
+`is_server_owner` (D68, IS-397) is `true` for at most one account on the whole
+instance — narrower than `is_admin`. See "The server's own owner" under Admin.
 
 `pronouns` is free text of at most 40 characters, or `null` for "not said"
 (#653). It is shown wherever the person is named.
@@ -238,7 +242,9 @@ Refused while the user **owns** any campaign, trashed ones included (#644) —
 ownership has to move first, by transfer or by
 `PUT /api/admin/campaigns/{id}/owner`. Before #644 the block was being a
 campaign's *only GM*; that no longer blocks, and the campaign is simply left
-with no GM.
+with no GM. Also refused while the user is the only administrator (#835), or
+is the server's owner (D68) — the owner has to hand the server on first (see
+"The server's own owner" below), whether or not another administrator exists.
 
 **Response `204 No Content`**
 
@@ -250,6 +256,8 @@ with no GM.
     "campaigns": [{ "id": "uuid", "name": "string" }]
   }
   ```
+- `409` — The user is the only administrator, or is the server's owner. Body:
+  `{ "detail": "string" }`
 
 ---
 
@@ -4312,6 +4320,12 @@ Grants or revokes admin status for a user.
 
 **Response `200`:** Updated `UserResponse`.
 
+**Error responses:**
+- `409` — Revoking would leave zero administrators (#835), or the target is
+  the server's owner (D68) — the owner cannot stop being an administrator
+  without first handing the server on, whether or not another administrator
+  exists
+
 ---
 
 ### `GET /api/admin/users/{user_id}/details`
@@ -4375,6 +4389,9 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
     "has_guild": true,
     "has_notification_channel": true,
     "discord_delivery_failing": false,
+    "delivery_failing_since": "datetime | null",
+    "owner_last_seen_at": "datetime | null",
+    "uses_own_ai": false,
     "retention_overrides": { "audio_retention_mode": "retain_days", "audio_retention_days": 90 },
     "is_archived": false,
     "created_at": "datetime",
@@ -4390,6 +4407,9 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 | `session_count` | Every session in the campaign, cancelled ones included |
 | `has_guild` / `has_notification_channel` | Booleans, not IDs — this answers "is it wired up", not "to what" |
 | `discord_delivery_failing` | `true` only when the bot's last delivery report was `state: "failing"`. A campaign nothing has been tried against yet reads `false` — untested is not the same as failing |
+| `delivery_failing_since` | The failing status blob's own timestamp; `null` unless `discord_delivery_failing` is `true` |
+| `owner_last_seen_at` | The owner's `users.last_login_at`; `null` if they have never signed in |
+| `uses_own_ai` | `true` when a `campaign_ai_settings` row gives this campaign its own LLM or ASR endpoint, independent of whether `allow_campaign_ai_overrides` currently makes that endpoint effective |
 | `retention_overrides` | Only the per-campaign retention fields that are actually set (`audio_retention_mode`, `audio_retention_days`, `transcript_retention_mode`, `transcript_retention_months`). `{}` means the campaign inherits the instance defaults |
 | `deleted_at` | Always present; `null` unless `include_deleted` surfaced a trashed campaign |
 
@@ -4398,13 +4418,33 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
 ---
 
+### `GET /api/admin/campaigns/{campaign_id}/members`
+
+A campaign's members, metadata only, for the "hand it on" picker (IS-397). Not
+the campaign's own member list — no content, no private notes, just who
+belongs to it.
+
+**Response `200`:**
+```json
+[
+  { "user_id": "uuid", "display_name": "string", "role": "gm | player", "joined_at": "datetime" }
+]
+```
+
+**Error responses:**
+- `403` — Caller is not an admin
+- `404` — No such campaign
+
+---
+
 ### `PUT /api/admin/campaigns/{campaign_id}/owner`
 
 Recovery for a campaign whose owner has disappeared (#644): hands ownership to
 another member without an offer. The target must already be a member, so this
 never gives a campaign to someone outside its group. Any open ownership offer is
-cancelled, and the change is written to the audit log
-(`campaign.owner.reassigned`). Reaches trashed campaigns too.
+cancelled, both the previous and new owner are notified (`campaign_handed_on`),
+and the change is written to the audit log (`campaign.owner.reassigned`).
+Reaches trashed campaigns too.
 
 **Request body:** `{ "user_id": "uuid" }`
 
@@ -4419,6 +4459,222 @@ cancelled, and the change is written to the audit log
 - `404` — No such campaign
 
 API only; there is no admin UI control for it yet.
+
+---
+
+### The server's own owner (D68, IS-397)
+
+Exactly one account (or none) may be the server's owner — narrower than being
+an administrator: an owner cannot be demoted, deleted, or delete their own
+account without first handing the server on. See `docs/OPERATIONS.md`'s admin
+section for what a self-hoster does when the owner has vanished.
+
+#### `GET /api/admin/server-owner`
+
+**Response `200`:**
+```json
+{
+  "owner_id": "uuid | null",
+  "owner_name": "string | null",
+  "open_offer": {
+    "id": "uuid",
+    "from_user_id": "uuid",
+    "to_user_id": "uuid",
+    "created_at": "datetime",
+    "expires_at": "datetime"
+  }
+}
+```
+`open_offer` is `null` when there is none, or once a stale one is resolved as
+expired by this read.
+
+#### `POST /api/admin/server-owner/offers`
+
+Offer the server to another administrator. Owner only.
+
+**Request body:** `{ "to_user_id": "uuid" }`
+
+**Response `201`:** the offer, in the same shape as `open_offer` above.
+
+**Error responses:**
+- `400` — The target is not an administrator, or is the caller
+- `403` — Caller is not the server's owner
+- `409` — An offer is already pending
+
+#### `DELETE /api/admin/server-owner/offers/{offer_id}`
+
+The owner withdraws the pending offer.
+
+**Response `204`.**
+
+**Error responses:**
+- `403` — Caller is not the server's owner
+- `404` — No pending offer with that id
+
+#### `POST /api/admin/server-owner/offers/{offer_id}/accept`
+
+The recipient accepts. `is_server_owner` moves in the same transaction.
+
+**Response `200`:** the accepting `UserResponse`.
+
+**Error responses:**
+- `404` — No pending offer for the caller with that id
+- `409` — The offer expired, the caller is no longer an administrator, or the
+  offer was made by someone who no longer owns the server
+
+#### `POST /api/admin/server-owner/offers/{offer_id}/decline`
+
+The recipient declines. The owner is unchanged.
+
+**Response `204`.**
+
+---
+
+### `GET|PUT /api/admin/settings/about`
+
+About this server (ADMIN-15, IS-389) — the front door's identity and the
+administrator's own words above the standard privacy text.
+
+**`PUT` request body:**
+```json
+{
+  "server_name": "string",
+  "operator_name": "string",
+  "contact": "an email address, or a link",
+  "blurb": "string",
+  "privacy_words": "string",
+  "show_numbers": true
+}
+```
+`contact` is filed into `contact_email` unless it contains `://`, in which case
+it goes into `contact_url` instead — the drawing has one field; storage keeps
+the two apart. An empty string clears both.
+
+**Response `200`** (both verbs):
+```json
+{
+  "server_name": "string",
+  "operator_name": "string",
+  "contact_email": "string",
+  "contact_url": "string",
+  "blurb": "string",
+  "privacy_words": "string",
+  "show_numbers": true
+}
+```
+Every field defaults to empty (or `true` for `show_numbers`) on a fresh server.
+Saving resets the public front door's cached numbers, so a changed
+`show_numbers` takes effect immediately rather than after the cache's minute-
+long TTL. Audited as `admin.about.updated`.
+
+---
+
+### `PUT /api/admin/settings/member-search-scope`
+
+Who a GM's member search can find (D56, IS-382).
+
+**Request body:** `{ "scope": "anyone" | "played_with" }`
+
+**Response `200`:** `{ "scope": "anyone" | "played_with" }`
+
+**Error responses:**
+- `400` — Unknown scope value
+
+Audited as `admin.member_search_scope.updated`.
+
+---
+
+### `GET /api/admin/overview`
+
+Everything Admin's index shows a status line for, in one request (§2.1 of the
+lane 9 design) — cheap reads only, plus the bot's own status, which is cached
+for 60 seconds behind a 2-second timeout so the index never waits on a dead
+bot.
+
+**Response `200`:**
+```json
+{
+  "user_count": 12,
+  "admin_count": 2,
+  "owner_name": "string | null",
+  "campaign_count": 5,
+  "campaign_failing_count": 1,
+  "recordings_on_disk": 3,
+  "recordings_failed": 1,
+  "last_backup_status": "success | failed | pending | null",
+  "last_backup_at": "datetime | null",
+  "pack_count": 4,
+  "pack_failed_count": 0,
+  "pack_importing_count": 0,
+  "open_notices": 2,
+  "asr_configured": true,
+  "llm_configured": true,
+  "ai_gap_counts": { "moderate": 1 },
+  "usage_runs_this_month": 40,
+  "email_configured": true,
+  "email_from_address": "string | null",
+  "any_secret_unreadable": false,
+  "ai_queue_backed_up": false,
+  "audit_total": 812,
+  "skipped_setup_steps": [ { "step": "backups", "section": "backup" } ],
+  "bot_reachable": true,
+  "bot_key_ok": true
+}
+```
+`bot_reachable`/`bot_key_ok` are `null` when no bot URL is configured at all —
+distinct from `false`, which means one is set and did not answer (or answered
+with the wrong key) within the timeout.
+
+---
+
+### `GET /api/admin/audit-log`
+
+Newest first, paginated. The total matching count (ignoring `limit`/`offset`)
+comes back in the `X-Total-Count` response header.
+
+**Query parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `event` | string | Prefix-match on the event name, e.g. `admin.role` |
+| `actor_id` | uuid | Exact match on who performed the action |
+| `campaign_id` | uuid | Exact match on the scoped campaign |
+| `actor` | string | Case-insensitive contains-match on the actor's current name (AD-134) |
+| `campaign` | string | Case-insensitive contains-match on the campaign's current name |
+| `category` | string | One of `accounts`, `content`, `retention_and_backup`, `settings` — omit for "Anything" |
+| `since` / `until` | datetime | Inclusive bounds on `created_at` |
+| `limit` | integer | Default 200, max 1000 |
+| `offset` | integer | Rows to skip |
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "created_at": "datetime",
+    "actor_id": "uuid | null",
+    "actor_name": "string",
+    "event": "string",
+    "description": "string",
+    "context": {},
+    "campaign_id": "uuid | null",
+    "campaign_name": "string | null",
+    "target_type": "string | null",
+    "target_id": "string | null",
+    "target_label": "string | null"
+  }
+]
+```
+`actor_name` is `"The system"` when `actor_id` is null, `"Deleted user"` when
+it is set but no longer resolves (`actor_id` is not a foreign key, on purpose —
+a hard-deleted account must not break the log), and otherwise the actor's
+current display name. `target_label` resolves the same way when `target_type`
+is `"user"` or `"campaign"`; `null` for any other target type or an
+unresolvable id. Both are resolved per page — two queries regardless of how
+many rows are on it — not stored.
+
+**Error responses:**
+- `403` — Caller is not an admin
 
 ---
 

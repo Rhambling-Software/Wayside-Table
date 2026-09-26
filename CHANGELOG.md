@@ -12,6 +12,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] The server has an owner (D68, IS-397, lane 9 A).** Exactly one
+  account (or none) may hold `is_server_owner` — narrower than being an
+  administrator: the owner cannot be demoted, deleted, or delete their own
+  account without first handing the server on. Migration `f1a3c5e7b9d2`
+  backfills it from the earliest `admin.setup.finished` actor if still an
+  administrator, otherwise the earliest-created administrator, otherwise
+  nobody. Handing it on works like a campaign's own offer —
+  `POST/DELETE /api/admin/server-owner/offers`, `…/{id}/accept|decline`, a
+  bell notification, and the previous owner told of the outcome — and the CLI
+  `set_owner` is the only way to move it without one, for an owner who has
+  vanished (see `docs/OPERATIONS.md`). No UI yet — lane 9's pages PR draws it.
+  - `GET|PUT /api/admin/settings/about` (ADMIN-15, IS-389): the front door's
+    name, operator, contact (an email or a link, split on save), blurb,
+    privacy words and numbers toggle, all previously stored but unwritable.
+  - `PUT /api/admin/settings/member-search-scope` (D56, IS-382): who a GM's
+    member search can find.
+  - The campaign list (`GET /api/admin/campaigns`) gains
+    `delivery_failing_since`, `owner_last_seen_at` and `uses_own_ai`, and
+    `GET /api/admin/campaigns/{id}/members` supports the hand-on picker.
+    Reassigning a campaign's owner without an offer now tells both the
+    previous and new owner (`campaign_handed_on`).
+  - The audit log gains name filters (`actor`, `campaign`, `category`) beside
+    the id ones, and every entry's `actor_name`, `campaign_name` and
+    `target_label` are resolved per page rather than left as bare ids.
+  - `GET /api/admin/overview`: one cheap request for everything Admin's future
+    index will show a status line for, including the bot's own status, cached
+    60 seconds behind a 2-second timeout so the index never waits on a dead
+    bot.
 - **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
   concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
   - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
