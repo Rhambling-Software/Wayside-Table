@@ -247,6 +247,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   projects. J4 found two faults in lane 5, both fixed: Find's preview of a wiki entry read
   the article view's wrapper and drew "Untitled", and a card whose body overflowed
   scrolled out of the keyboard's reach (a scrolling body is now a focusable region).
+- **[repo] Lane 5's rows in the dev demo seed** (#731, #821): six scenes (one reused
+  across two sessions, one made in prep and empty, one deleted with a card still filed
+  in it) and two pins that carry their scene; on Session 24's shelf, three rules cards
+  from the house rules pack (one with player text, two without), three notes written
+  with a title and text (one text alone), a card taken off and restorable, and cards
+  placed far to the right so the canvas's edge counts show; Session 23's GMs' note ends
+  with the quick note's stamped lines (and one unstamped); Session 23's `started_at`, and
+  The Tuesday Tide's Session 4 **in progress**; The Amberwake Accord's recording window
+  at 45 minutes. The README's coverage table says so, and lists what lane 5 deferred by
+  decision (the shared screen, another recording source, "Out of AI credits", the
+  Foundry map mark).
 - **[repo] J0w walks the wide-screen layout** on the public pages at 2560×1440 (the
   guide's sections beside it, the root at 20px, a section followed from the keyboard and
   marked current, nothing scrolling sideways, WCAG and landmark scans clean) and on a

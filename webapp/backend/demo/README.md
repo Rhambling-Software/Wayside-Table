@@ -67,6 +67,12 @@ and session scripts still to write.
   poller never falls back to an instance webhook) and the at-risk session its warning; retention is "keep
   indefinitely"; the weekly series is complete (`count` reached), so it materialises nothing new; no session is
   left `processing`; the invented people have every external notification channel explicitly off.
+- **The session being played changes by itself.** The Tuesday Tide's Session 4 is in progress with no end
+  time, so the lifecycle poller marks it played eight hours after it started. That is a database write and
+  nothing more: the campaign has no Discord, so the poller's "session completed" notice is never sent, and it
+  has no shelf cards whose notes would be harvested. `--reset` puts it back in progress.
+- **Nothing is recording.** No recording status is written to Redis, so Table mode's bar and the session
+  page's recording panel say "Not recording" for the session in progress, and nothing appears live.
 - The invented people appear in admin user lists and member search on dev. That is the price of a realistic
   campaign; `--reset` removes them with it.
 
@@ -89,6 +95,8 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | … after-states | `sessions` | approved with audio deleted (18); **awaiting the GM's review** (23: transcribed, summary draft, answers from the table, pending corrections, wiki suggestions, attendance proposals, an unmatched speaker); audio still **in the bin** (22); **rewritten after corrections** (2); erasure notes (1–6) |
 | Sessions: cancelled past | `sessions` | 2 (5, 9) with reasons (D101) |
 | Sessions: upcoming | `sessions` | confirmed (24, reinstated after a cancellation, D101); confirmed **at risk below quorum** (25); **vote** (26); **pencilled in** with soft answers (27); **cancelled with a reason and notes to move** (28) |
+| Sessions: being played (D116) | `sessions.status`, `sessions.started_at` | 1: The Tuesday Tide's Session 4, **in progress** since 40 minutes before the run, `started_at` three minutes after its time and no end time; and Session 23's `started_at`, six minutes late, which its quick-note stamps count from |
+| The recording start window (D123) | `campaigns.recording_start_window_minutes` | The Amberwake Accord's is **45** minutes; The Tuesday Tide keeps the default 30 |
 | Weekly series | `session_series` | 1, weekly, 8 occurrences: Sessions 18–25 were made by it |
 | Time slots, votes | `time_slots`, `votes` | 35 slots; 32 votes on Session 26's four evenings: a tie on the first two, clashes from time away, and **your vote left open** |
 | RSVPs, attendance | `session_attendance` | 202: who was there for every played session, RSVPs (yes/maybe/no) on upcoming ones; **yours left open** on 24 and 25 |
@@ -101,7 +109,8 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | Highlights | `session_highlights` | quotes (players' and the GM's) and moments, approved and awaiting approval, one GM-edited |
 | Star and wish | `session_feedback` | 82: signed, unsigned, "not this time"; **none from you on Session 23**, which is inside the 36-hour window so you see the prompt |
 | "Does this look right?" | `transcript_feedback` | 15: accurate / issues / wrong; **none from you on Session 23** |
-| Notes (D97, D98, D106) | `session_notes`, `session_note_versions` | 91 notes, 72 versions: players' private notes (yours too), the table note with history, the GM-only note |
+| Notes (D97, D98, D106) | `session_notes`, `session_note_versions` | 91 notes, 73 versions: players' private notes (yours too), the table note with history, the GM-only note |
+| The quick note (IS-381, D112) | `session_notes` (the GMs'), `session_note_versions.source = quick_note` | Session 23's GMs' note ends with 5 lines from Table mode: 4 stamped with the time into the recording (`[0:12:40] …`, all inside its hour) and 1 written before the recording started, unstamped; one `quick_note` version |
 | Usage | `session_usage` | 1 per scripted session (estimated costs) |
 | Loot | `loot_entries` | 34: weapons, armour, consumables, treasure and **custom/homebrew** (5+ each), party-held and member-held (yours too), one deleted |
 | Gold | `gold_ledger_entries` | 31: income and spend per session, gp and sp, party and member |
@@ -118,7 +127,8 @@ articles, 3 scripts); rows that come from scripts or articles grow as writers ad
 | Aliases, owners, appearances, links | `lore_entry_aliases`, `lore_entry_owners`, `lore_session_appearances`, `lore_relationships` | from the articles; relationships appear as both ends are written |
 | GM-only wiki content | `gm_notes`, sidebar and timeline visibility | GM notes, `gm` and `private` sidebar fields and timeline events on every written article |
 | Stat blocks (#139) | `lore_entries.stats` | from `## Stats` in npc and creature articles (2 now) |
-| The shelf | `shelf_cards`, `shelf_pins`, `shelf_reveals` | 12 cards (Session 24's prepared shelf: lore, generated, note), 5 carry-forward pins (open and closed), 6 reveals (one taken back) |
+| Scenes (#689, D33) | `scenes`, `shelf_cards.scene_id`, `shelf_pins.scene_id` | 6: four the cards are filed in ("The Provost's Door" on **two sessions'** cards, 23's and 24's), one **made in prep and empty** (D126), one **deleted** with a card still filed in it (it reads as Unfiled); 2 pins carry their scene, so a carried card arrives filed |
+| The shelf (TABLE-1) | `shelf_cards`, `shelf_pins`, `shelf_reveals` | 19 cards. Session 24's shelf has 13: lore (3), generated (2), **rules cards from the house rules pack** (3, IS-177: one with its player text written, two without, so Show the table's "nothing here for the players yet" is reachable), **notes written on the shelf** (3, D119: a title and text, text alone, one in the deleted scene) and the GM's older note, and one **taken off** (`removed_at`, D12: restorable, never brought back by a pin). They sit where a GM put them (D37), two **far to the right** (x 1680 and 2480), so the canvas's edge counts and Whole board have something to do. Plus 5 carry-forward pins (open and closed) and 6 reveals (one taken back), each from a card on that night's shelf |
 | Workbench | `generation_results` | 6: names, read-aloud, rumours, random table, instant NPCs, session prep; pinned and not |
 | Reference entries | `content_packs`, `reference_entries` | 1 campaign pack (Amberwake house rules), 6 entries: rule, condition, action, item, hazard, feat |
 | Invites (#643) | `campaign_invites`, `invite_redemptions`, `campaign_join_requests` | 5 invites (**never expires**, D92; active; used up; expired; revoked), 7 redemptions, 2 join requests waiting |
@@ -156,10 +166,21 @@ one adds it here and to the seed.
 | Handouts as their own page | lane 8, The wiki | #734 (#123) — seeded meanwhile as `document` articles |
 | Quest objectives, givers and rewards; the party page | lane 8, The wiki | #734 (#593) |
 | The in-world calendar and dates | lane 8, The wiki | #734 |
-| Table mode's shared screen | lane 5, The table | #731 (#542) |
 | Planning for the whole campaign | lane 6, Prep and Planning | #732 (D41) |
 | Character sheets | lane 11, Stat blocks and character sheets | #737 |
 | Plan and billing | later | #642 |
+
+### Deferred by decision
+
+Drawn in lane 5 (#731), and deferred by the owner rather than built (D113, D115): nothing is drawn in their
+place, so there is nothing to seed until their home issue builds them.
+
+| Feature | Row | Home | Decision |
+|---|---|---|---|
+| Table mode's shared screen, and the reveal's third target | IS-016, IS-324 | #542 | D115 |
+| A recording source other than Discord ("Record from") | IS-015 | #542 | D115 |
+| "Out of AI credits" on the recording panel | IS-365 | #642 | D115 |
+| The Foundry map mark on a scene, and "Pair a Foundry map" | IS-321, CAMP-16 | v5.0.0 (#5, #6) | D113 |
 
 ## Sample content packs, to import by hand
 
