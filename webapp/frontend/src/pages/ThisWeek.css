@@ -23,7 +23,7 @@
    being a column and becomes the end of the page. */
 .doc__grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) var(--aside);
   gap: var(--sp-6) var(--sp-7);
   align-items: start;
   margin-top: var(--sp-5);
@@ -161,7 +161,7 @@
   margin-top: var(--sp-4);
 }
 .qb-week__say {
-  max-width: 60ch;
+  max-width: var(--measure);
   margin-bottom: var(--sp-3);
 }
 /* The in-progress card wears the live colour as well as the word, because on

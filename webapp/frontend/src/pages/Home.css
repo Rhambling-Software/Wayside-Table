@@ -43,3 +43,16 @@
 .qb-home .fold h3 ~ h3 {
   margin-top: var(--sp-4);
 }
+
+/* Needs you, two to a line on a big screen (D110): one row stretched across
+   2,000px puts its button a long way from what it is for. `--two-up` is a
+   token the side-column breakpoint sets, so this page never writes the
+   breakpoint. The list draws its rules as a 1px gap over its own background,
+   so a grid keeps them, and an odd last row takes the whole line rather than
+   leaving half a row of rule. */
+.qb-home__needs {
+  grid-template-columns: var(--two-up);
+}
+.qb-home__needs > li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}

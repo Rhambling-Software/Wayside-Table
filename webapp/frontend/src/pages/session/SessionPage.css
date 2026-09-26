@@ -23,7 +23,7 @@
 }
 .sess__desc {
   margin: var(--sp-2) 0;
-  max-width: 62ch;
+  max-width: var(--measure);
   color: var(--ink-soft);
   font-style: italic;
 }
@@ -52,7 +52,7 @@
   color: var(--warn);
 }
 .sess__empty {
-  max-width: 60ch;
+  max-width: var(--measure);
   margin: 0;
 }
 .sess__said {
@@ -445,7 +445,7 @@ p.sess__said {
 /* ── Cancelled (SESS-5) ───────────────────────────────────────────────────── */
 .sess__reason {
   margin: 0;
-  max-width: 62ch;
+  max-width: var(--measure);
   white-space: pre-wrap;
 }
 .sess__by {
@@ -523,7 +523,7 @@ p.sess__said {
 /* The summary, as a plate of reading text. */
 .sess-plate {
   margin-top: var(--sp-4);
-  max-width: 64ch;
+  max-width: var(--measure);
 }
 .qb .sess-plate__p {
   margin: 0;
@@ -651,7 +651,7 @@ p.sess__said {
   border-left: 3px solid var(--rule-strong);
   padding-left: var(--sp-4);
   margin: 0 0 var(--sp-4);
-  max-width: 60ch;
+  max-width: var(--measure);
 }
 .sess-hl .quote cite {
   display: flex;
@@ -665,7 +665,7 @@ p.sess__said {
 }
 .sess-hl .moment {
   margin: 0 0 var(--sp-4);
-  max-width: 60ch;
+  max-width: var(--measure);
   padding-left: var(--sp-4);
   border-left: 3px dotted var(--rule-strong);
   font: var(--step-1) / 1.5 var(--serif);

@@ -44,6 +44,8 @@ export { Meter } from "./Meter/index.jsx";
 export { Fold } from "./Fold/index.jsx";
 export { PersonDisc, Person } from "./PersonDisc/index.jsx";
 export { Doc, Section, KV, StatRow } from "./Doc/index.jsx";
+export { Columns } from "./Columns/index.jsx";
+export { OnThisPage, slug } from "./OnThisPage/index.jsx";
 export { Table } from "./Table/index.jsx";
 export { NotifyGrid, EMAIL_CHOICES } from "./NotifyGrid/index.jsx";
 

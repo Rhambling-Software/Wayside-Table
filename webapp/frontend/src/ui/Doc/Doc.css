@@ -3,7 +3,20 @@
    in the book uses. */
 .doc {
   padding: var(--sp-6) var(--sp-7) var(--sp-7);
-  max-width: 1240px;
+  /* The frame (D110): up to 96rem, centred in what the rail leaves, so a big
+     screen is not all left-hand page and right-hand blank. `width` because
+     the Book's legacy wrapper is a flex column, and an item with auto margins
+     there shrinks to its content instead of stretching. */
+  max-width: var(--frame);
+  width: 100%;
+  margin-inline: auto;
+}
+/* The whole width, and the long measure: the combined treatment the owner
+   chose for This week (D110), which has an aside to fill the room beside it. */
+.doc--full {
+  max-width: none;
+  --measure: var(--measure-long);
+  --form: var(--measure-long);
 }
 .doc > .label {
   display: block;
@@ -15,7 +28,7 @@
 .doc__lead {
   font: var(--step-1) / 1.5 var(--serif);
   color: var(--ink-soft);
-  max-width: 64ch;
+  max-width: var(--measure);
   margin-bottom: var(--sp-2);
 }
 .doc__meta {

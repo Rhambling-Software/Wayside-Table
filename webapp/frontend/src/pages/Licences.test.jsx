@@ -9,7 +9,7 @@
  * works when the server has said nothing at all.
  */
 
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import Licences, { noticeWay } from "./Licences.jsx";
 
@@ -70,8 +70,9 @@ describe("Licences and notices", () => {
     expect(screen.getByText(/Quest Board does not come with game rules/)).toBeInTheDocument();
     await screen.findByRole("link", { name: "notices@amberwake.example" });
 
-    // The reversal is the page: no list, no packs, no publishers.
-    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    // The reversal is the page: no list, no packs, no publishers. (The page,
+    // not "On this page" beside it, which is a list of its two sections.)
+    expect(within(screen.getByRole("main")).queryByRole("list")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/pack/i);
   });
 

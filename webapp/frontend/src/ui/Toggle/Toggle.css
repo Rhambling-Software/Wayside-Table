@@ -8,6 +8,9 @@
   gap: var(--sp-3);
   padding: var(--sp-3) 0;
   border-top: 1px solid var(--rule);
+  /* A setting is read with its switch: no wider than a form's column, or on a
+     big screen the switch ends up a monitor's width from its words (D110). */
+  max-width: var(--form);
 }
 .tog:first-of-type {
   border-top: 0;

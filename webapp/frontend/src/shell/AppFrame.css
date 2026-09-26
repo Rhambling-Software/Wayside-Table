@@ -35,6 +35,14 @@
 .qb-legacy {
   min-height: 100%;
 }
+/* …but around a rebuilt page it is paper (D110). Its `bg-white` used to show
+   as a white band beside any document narrower than the Book, which on a wide
+   screen was most of the window; now the document is centred, it would be a
+   band on both sides. The old pages keep their white, and this goes with the
+   wrapper. Un-layered, so it beats the utility classes on the same element. */
+.qb-legacy:has(.doc) {
+  background: var(--paper);
+}
 
 /* Where focus is put after a change of page (`useRouteFocus.js`, #780): the
    page's heading, which takes focus so that it is read out and so the next Tab

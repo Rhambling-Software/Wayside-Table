@@ -375,6 +375,18 @@ test.describe("J6 a player finds out what happened", () => {
     await expect(story).toContainText(canon.recaps.past);
     await expect(story).toContainText("Written from the recaps");
 
+    // The way round it (D110): every chapter, and the jump to the timeline,
+    // which the owner asked for at every width. Followed from the keyboard,
+    // so the keyboard project walks it too, and it lands on the timeline.
+    const chapterList = page.getByRole("navigation", { name: "Chapters" });
+    await expect(chapterList.getByRole("link", { name: /^Chapter \d+: / })).toHaveCount(
+      PLAYED.length,
+    );
+    const jump = chapterList.getByRole("link", { name: "Jump to the timeline" });
+    await jump.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 2, name: "The timeline" })).toBeInViewport();
+
     // Nothing on this page is a player's to write, and D36 says a target is
     // drawn only where it would work — so none of the GM's three is drawn.
     for (const gmOnly of ["Edit", "Add a chapter", "Rewrite it all…", "Add a milestone"]) {

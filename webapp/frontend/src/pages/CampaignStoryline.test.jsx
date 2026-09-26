@@ -11,7 +11,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
-import CampaignStoryline, { chapters, dateInstant, rowSub } from "./CampaignStoryline.jsx";
+import CampaignStoryline, {
+  chapterHeads,
+  chapters,
+  dateInstant,
+  rowSub,
+} from "./CampaignStoryline.jsx";
 import { campaignContents } from "../shell/useContents.js";
 import { routes } from "../App.jsx";
 
@@ -236,6 +241,78 @@ describe("Storyline · the story (WK-021, WK-025)", () => {
     expect(inTheStory().getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a chapter" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Rewrite it all…" })).toBeInTheDocument();
+  });
+});
+
+describe("Storyline · the way round it (D110)", () => {
+  const chaptersNav = () => screen.getByRole("navigation", { name: "Chapters" });
+
+  it("lists the chapters, each linked to its own heading", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: /Chapter 1/ });
+
+    const links = within(chaptersNav()).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "#chapter-1",
+      "#chapter-2",
+      "#chapter-3",
+      "#chapter-4",
+      "#timeline",
+    ]);
+    // Read with its number, drawn with it in a disc.
+    expect(links[1]).toHaveAccessibleName("Chapter 2: The Accord");
+    expect(screen.getByRole("heading", { name: "Chapter 2 — The Accord" })).toHaveAttribute(
+      "id",
+      "chapter-2",
+    );
+  });
+
+  it("jumps to the timeline", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: /Chapter 1/ });
+
+    const jump = within(chaptersNav()).getByRole("link", { name: "Jump to the timeline" });
+    expect(jump).toHaveAttribute("href", "#timeline");
+    expect(screen.getByRole("heading", { level: 2, name: "The timeline" }).closest("section")).toHaveAttribute(
+      "id",
+      "timeline",
+    );
+  });
+
+  it("comes before the story, so it is met first", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: /Chapter 1/ });
+
+    const story = screen.getByRole("heading", { level: 2, name: "The story" });
+    expect(
+      chaptersNav().compareDocumentPosition(story) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("is not drawn when there is no story yet", async () => {
+    api.fetchStoryline.mockRejectedValue(missing());
+    renderPage();
+    await screen.findByText(/No story yet/);
+    expect(screen.queryByRole("navigation", { name: "Chapters" })).toBeNull();
+  });
+
+  it("anchors a chapter by its own number, which survives the chapters around it", () => {
+    expect(
+      chapterHeads(
+        ["Chapter 3 — The Ledger Room", "Words.", "Chapter 7 — Low tide"].join("\n\n"),
+      ).map((h) => [h.id, h.n, h.title]),
+    ).toEqual([
+      ["chapter-3", "3", "The Ledger Room"],
+      ["chapter-7", "7", "Low tide"],
+    ]);
+  });
+
+  it("never gives two chapters one anchor, even when a number is written twice", () => {
+    expect(
+      chapterHeads(
+        ["Chapter 2 — One", "Chapter 2 — Two", "Chapter 2 — Three"].join("\n\n"),
+      ).map((h) => h.id),
+    ).toEqual(["chapter-2", "chapter-2-2", "chapter-2-3"]);
   });
 });
 
