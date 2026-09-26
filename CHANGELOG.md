@@ -12,6 +12,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] What goes into a prep sheet, its pins, and its plan** (lane 6 PR 1b, #732,
+  D38, D39). Server only; the page follows. No migration.
+  - **Insert into sheet** (`POST /api/sessions/{id}/prep/items`) keeps a finished run, a
+    wiki article, a content pack's record or a note in the sheet for good: a run under
+    Generated, a record under Rules & bestiary, an article under its own **Wiki** section
+    (P10). One item per source per sheet. **Remove** has an undo
+    (`DELETE /api/prep-items/{id}`, `…/restore`); a pinned item leaves only this sheet.
+  - **Keep for later** (`POST /api/campaigns/{id}/prep/later`, P11) keeps something for
+    no session yet; `PATCH /api/prep-items/{id} {session_id}` moves it onto a sheet.
+  - **Pin** (`POST /api/prep-items/{id}/pin`) makes one pin shared with the shelf (D39):
+    it rides every later sheet, and the shelves only from where the item reached one
+    (P3). **Add to shelf**, into a scene, from an item or a Carried forward block, starts
+    the pin's shelves there; **Unpin** and **Pin again** work on the same pin, from the
+    item or from a later sheet (`/api/sessions/{id}/prep/pins/{pin}/…`).
+  - **The plan** (`POST /api/sessions/{id}/prep/plan`) queues `session_prep` steered by
+    "What I want", and **the worker writes the plan into the sheet**, so closing the tab
+    loses nothing; a redraft replaces the run the sheet names. `…/plan/use` is "Use this
+    draft", and `…/plan/shelf` puts one scene, secret or NPC on the shelf (an NPC in the
+    wiki as its wiki card, anything else as a note). The sheet now reads `plan_run`,
+    `items`, and each plan part's `on_shelf`.
+  - A change to what the GM wants or the beats **while the plan is drafting** now leaves
+    it stale when it lands: the plan is dated by when the worker began.
 - **[webapp] A prep sheet for each session** (lane 6, #732, D38–D40). Server only; the
   page follows. `GET` and `PATCH /api/sessions/{id}/prep`, for every GM of the campaign
   (P7), read and save "What I want from this session" and the beats under the sheet's own
