@@ -11,6 +11,8 @@ shared ``db`` session rather than opening a second client.
 """
 
 import uuid
+
+import pytest
 from datetime import datetime, timedelta, timezone
 
 from httpx import AsyncClient
@@ -501,3 +503,44 @@ async def test_overview_lists_skipped_setup_steps_with_sections(
 async def test_a_non_admin_cannot_reach_the_overview(player_client: AsyncClient):
     resp = await player_client.get("/api/admin/overview")
     assert resp.status_code == 403
+
+
+@pytest.mark.parametrize("new_owner_sorts_first", [True, False])
+async def test_a_handover_succeeds_whichever_owner_sorts_first(
+    db: AsyncSession, new_owner_sorts_first: bool
+):
+    """A single flush writes both rows in primary-key order, and the one-owner
+    index is checked row by row, so accepting must clear the old owner first.
+    Both id orders are forced here — the order random UUIDs happen to fall in
+    is exactly what let this pass locally and fail in CI."""
+    low = uuid.UUID("00000000-0000-4000-8000-000000000001")
+    high = uuid.UUID("ffffffff-ffff-4fff-bfff-fffffffffff1")
+    old_id, new_id = (high, low) if new_owner_sorts_first else (low, high)
+    old = User(
+        id=old_id,
+        oidc_sub=f"old-{old_id}",
+        oidc_issuer="http://test-issuer",
+        display_name="Dana Whitlock",
+        email=f"dana-{old_id}@test.example",
+        is_admin=True,
+        is_server_owner=True,
+    )
+    new = User(
+        id=new_id,
+        oidc_sub=f"new-{new_id}",
+        oidc_issuer="http://test-issuer",
+        display_name="Tomás Reyes",
+        email=f"tomas-{new_id}@test.example",
+        is_admin=True,
+    )
+    db.add_all([old, new])
+    await db.flush()
+
+    await ownership_service.create_server_offer(db, old, new.id)
+    await ownership_service.accept_server_offer(db, new)
+    await db.flush()
+
+    await db.refresh(old)
+    await db.refresh(new)
+    assert old.is_server_owner is False
+    assert new.is_server_owner is True
