@@ -15,7 +15,7 @@ is not recoverable, and does not need to be: the filing it held is in
 ``scene_id``.
 
 Revision ID: e5f7a9b1c3d4
-Revises: d4e6f8a0b2c3
+Revises: 7e5afe7a1b2c
 Create Date: 2026-09-26
 
 """
@@ -24,7 +24,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "e5f7a9b1c3d4"
-down_revision = "d4e6f8a0b2c3"
+down_revision = "7e5afe7a1b2c"
 branch_labels = None
 depends_on = None
 

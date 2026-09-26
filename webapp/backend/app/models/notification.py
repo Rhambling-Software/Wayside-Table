@@ -79,6 +79,10 @@ class NotificationKind(str, enum.Enum):
     # a notice in the campaign's Discord channel; it is the GM's to act on, so
     # it is theirs to hear about. Widened into the CHECK by ``d6e7f8a9b1c2``.
     transcript_failed = "transcript_failed"
+    # Something anonymous is waiting in Table rules & safety (#121, lane 7).
+    # GM-only, and never written with an actor: see ``app.routers.safety``.
+    # Widened into the CHECK by ``7e5afe7a1b2c``.
+    safety_waiting = "safety_waiting"
 
 
 class NotificationCategory(str, enum.Enum):
@@ -112,7 +116,7 @@ class NotificationChannel(str, enum.Enum):
 
 #: Must match the CHECKs in migration ``f5a6b7c8d9eb`` — a test compares them.
 #: ``NOTIFICATION_CATEGORIES`` matches ``b8c9d0e1f2a3``'s widened CHECK instead,
-#: and ``NOTIFICATION_KINDS`` matches ``d6e7f8a9b1c2``'s, the ones in force.
+#: and ``NOTIFICATION_KINDS`` matches ``7e5afe7a1b2c``'s, the ones in force.
 NOTIFICATION_KINDS: tuple[str, ...] = tuple(k.value for k in NotificationKind)
 NOTIFICATION_CATEGORIES: tuple[str, ...] = tuple(c.value for c in NotificationCategory)
 NOTIFICATION_CHANNELS: tuple[str, ...] = tuple(c.value for c in NotificationChannel)

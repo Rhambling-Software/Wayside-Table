@@ -5126,7 +5126,11 @@ async def regenerate_session_title_suggestions(
 # its text is the ``table`` note. An older Quest Board would read the new values
 # as private notes, so the version says so rather than letting it guess. The
 # import still takes 2–10's private/public notes and ``session_notes``.
-EXPORT_SCHEMA_VERSION = "11"
+#
+# 12 (#121): ``table_rules``, the campaign's lines and veils. Additive — an
+# older Quest Board ignores the key — but it is bumped so an archive says it
+# carries them. Nothing waiting in the anonymous queue is ever exported.
+EXPORT_SCHEMA_VERSION = "12"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -5175,6 +5179,7 @@ async def export_campaign(
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
     from app.models.user import User as UserModel
+    from app.services import safety_service
     from app.services.image_service import get_entry_image_path
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
@@ -5702,6 +5707,14 @@ async def export_campaign(
                 "created_at": _iso(entry.created_at),
             }
             for entry in gold_entries_data
+        ],
+        # The table's lines and veils (#121, v12), in their order. Standing
+        # entries only: a removed one is an undo, not a rule. What is waiting
+        # in the queue is never exported — it is anonymous and transient, and
+        # an archive is exactly the kind of copy nobody can take back.
+        "table_rules": [
+            {"kind": entry.kind, "text": entry.text, "sort": entry.sort}
+            for entry in await safety_service.list_entries(db, campaign_id)
         ],
     }
 
