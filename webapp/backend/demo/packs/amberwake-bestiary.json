@@ -1,0 +1,90 @@
+[
+  {
+    "kind": "creature",
+    "name": "Blackfen adder",
+    "slug": "blackfen-adder",
+    "level": 3,
+    "traits": ["animal", "amphibious", "poison"],
+    "summary": "A small amphibious snake of the Blackfen. Poison, then patience.",
+    "body": "A grey-green snake nearly invisible in reed water. It drops from the reeds, bites once, and waits.\n\n**Blackfen venom** (poison) Saving Throw DC 19 Fortitude; Maximum Duration 4 rounds; Stage 1 1d6 poison and clumsy 1 (1 round); Stage 2 1d6 poison and slowed 1 (1 round)."
+  },
+  {
+    "kind": "creature",
+    "name": "Tide-wraith",
+    "slug": "tide-wraith",
+    "level": 6,
+    "traits": ["undead", "water", "incorporeal"],
+    "summary": "The drowned who were never buried, walking the tide-gates at low water.",
+    "body": "Tide-wraiths rise when a tide-gate is opened out of turn. They are cold to the touch and colder to be near, and they cannot cross dry stone.\n\n**Undertow** (reaction) Trigger a creature within 10 feet moves away from the tide-wraith. Effect the creature must succeed at a DC 23 Athletics check or be pulled 10 feet toward it."
+  },
+  {
+    "kind": "creature",
+    "name": "Reed-stalker",
+    "slug": "reed-stalker",
+    "level": 4,
+    "traits": ["beast", "amphibious"],
+    "summary": "A heron-legged ambusher of the Sallow reed-beds.",
+    "body": "Tall enough to look over the reeds and patient enough not to. A reed-stalker spears from above and is gone before the splash settles."
+  },
+  {
+    "kind": "creature",
+    "name": "Fog-drinker",
+    "slug": "fog-drinker",
+    "level": 1,
+    "traits": ["animal", "swarm"],
+    "summary": "A pale moth the size of a hand that follows lanterns into the fog.",
+    "body": "Harmless alone. In a swarm they put out lanterns, and the fog does the rest."
+  },
+  {
+    "kind": "creature",
+    "name": "Drowned sexton",
+    "slug": "drowned-sexton",
+    "level": 5,
+    "traits": ["undead", "mindless"],
+    "summary": "A tide-gate's keeper, still ringing a bell nobody hears.",
+    "body": "They ring the hours for gates that have not been opened in a century. Stop the bell and they notice you."
+  },
+  {
+    "kind": "creature",
+    "name": "Salt mephit",
+    "slug": "salt-mephit",
+    "level": 1,
+    "traits": ["elemental", "earth"],
+    "summary": "A spiteful mote of brine that gathers in customs house cellars.",
+    "body": "Salt mephits sour barrels, crack seals and are very hard to prove anything against."
+  },
+  {
+    "kind": "hazard",
+    "name": "Turning tide",
+    "slug": "turning-tide",
+    "level": 6,
+    "traits": ["environmental", "water"],
+    "summary": "When slack water ends, the sluice refills over three rounds.",
+    "body": "Each creature inside the sluice must Swim (Athletics DC 24) at the end of each round or be carried 20 feet toward the gate."
+  },
+  {
+    "kind": "item",
+    "name": "Blackfen antidote",
+    "slug": "blackfen-antidote",
+    "level": 1,
+    "traits": ["alchemical", "consumable", "elixir"],
+    "summary": "A +2 item bonus to saves against poison for 6 hours. Tastes of liquorice and regret.",
+    "body": "Sold at the Wendle Cross shrine. The shrine will not say what is in it."
+  },
+  {
+    "kind": "condition",
+    "name": "Name-bound",
+    "slug": "name-bound",
+    "traits": ["homebrew"],
+    "summary": "You owe the Tidewright a name, and it can call on it once.",
+    "body": "While **name-bound**, you cannot lie about your own name, and the Tidewright knows where you are while you stand in the Blackfen."
+  },
+  {
+    "kind": "action",
+    "name": "Read the Ledger",
+    "slug": "read-the-ledger",
+    "traits": ["concentrate", "homebrew"],
+    "summary": "Two actions: a DC 22 Society check to read one page of Tidewatch shorthand.",
+    "body": "On a critical success you also learn which landing the page describes."
+  }
+]
