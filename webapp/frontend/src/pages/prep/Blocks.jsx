@@ -42,13 +42,16 @@ export const OnTheShelf = () => (
 );
 
 export function Block({ label, src, title, text, href, routed, extra, actions, carried = false }) {
+  const lines = Boolean(text && text.includes("\n"));
   return (
     <div className={cx("ins", carried && "ins--carried")}>
       <div className="ins__head">
         <span className="label">{label}</span>
         {src && <span className="ins__src">{src}</span>}
       </div>
-      <div className="ins__out">
+      {/* A tool's output of several lines starts under its title, not
+          after a dash on the title's line. */}
+      <div className={cx("ins__out", lines && "ins__out--lines")}>
         {title &&
           (href ? (
             <a className="ins__title" {...routed(href)}>
@@ -57,7 +60,7 @@ export function Block({ label, src, title, text, href, routed, extra, actions, c
           ) : (
             <b>{title}</b>
           ))}
-        {title && text ? " — " : null}
+        {title && text && !lines ? " — " : null}
         {text}
       </div>
       {extra}

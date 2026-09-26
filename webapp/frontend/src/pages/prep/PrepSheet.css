@@ -6,7 +6,10 @@
    until then; the measure keeps the prose readable on a wide screen. */
 .qb-prep .prep {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  /* The sheet is prose: capped at the measure, so a section's heading and
+     its note line up with the blocks under them rather than with the far
+     edge of the frame. 4b's margin takes the room beside it. */
+  grid-template-columns: minmax(0, var(--measure));
   gap: var(--sp-6) var(--sp-7);
   align-items: start;
   margin-top: var(--sp-5);
@@ -54,6 +57,8 @@
    the line of the list, so it carries no box of its own until it is
    focused. */
 .qb-prep .beats {
+  /* Numbered: Tailwind's preflight takes every list's markers away. */
+  list-style: decimal;
   margin: 0 0 var(--sp-2);
   padding-left: 1.5rem;
   max-width: var(--measure);
@@ -122,6 +127,12 @@
 .qb-prep .ins__out {
   font: var(--step-1) / 1.55 var(--serif);
   overflow-wrap: anywhere;
+  /* A tool's output is lines (a table's rolls, a list of names). */
+  white-space: pre-line;
+}
+.qb-prep .ins__out--lines .ins__title,
+.qb-prep .ins__out--lines b {
+  display: block;
 }
 .qb-prep a.ins__title {
   font-weight: 700;
@@ -192,6 +203,12 @@
   margin: 0;
   padding-left: 1.4rem;
   font: var(--step-0) / 1.55 var(--serif);
+}
+ol.plan__list {
+  list-style: decimal;
+}
+ul.plan__list {
+  list-style: disc;
 }
 .qb-prep .plan__list li {
   padding-left: 0.2rem;

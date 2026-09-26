@@ -155,7 +155,7 @@ describe("the sheet", () => {
     expect(screen.getByText("Sessions · Session 14 · Prep sheet")).toBeInTheDocument();
     // P7: every GM of the campaign can open it.
     expect(screen.getByText("GMs only")).toBeInTheDocument();
-    expect(await screen.findByText("1 coming · Nix maybe")).toBeInTheDocument();
+    expect(await screen.findByText(/ · 1 coming · Nix maybe$/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open the table/ })).toHaveAttribute("href", "/sessions/s-14/table");
     const sections = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(sections).toEqual([

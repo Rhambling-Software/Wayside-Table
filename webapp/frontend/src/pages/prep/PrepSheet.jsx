@@ -618,13 +618,12 @@ function Sheet({ sessionId }) {
       meta={
         <>
           <Chip icon="lock">GMs only</Chip>
-          <span>{whenLine(session)}</span>
-          {tally && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{tally}</span>
-            </>
-          )}
+          {/* One run of text, so on a phone the dot wraps with the tally
+              rather than being left at the end of a line on its own. */}
+          <span>
+            {whenLine(session)}
+            {tally ? ` · ${tally}` : ""}
+          </span>
           <span className="grow" />
           <SheetSave state={state} dirty={sheet.dirty.length > 0} />
           {session.status !== "cancelled" && (

@@ -40,6 +40,9 @@ describe("the leave guard's callers", () => {
       'pages/Notifications.jsx: dirty, "your notifications"',
       'pages/Profile.jsx: dirty, "your profile"',
       'pages/SessionForm.jsx: dirty, editing ? "this session" : "the new session"',
+      // The prep sheet saves itself (D40): it asks only when a save failed or
+      // met another window, the drawing's "the one time it asks first".
+      'pages/prep/useSheet.js: state.save === "failed" || state.save === "conflict", "this sheet"',
       // The GM's Review tab (D22): the summary, the transcript, and a
       // rewording of an event still being typed — one guard for the page,
       // because the router consults only one.
