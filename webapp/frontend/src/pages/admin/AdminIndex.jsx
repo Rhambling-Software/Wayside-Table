@@ -107,7 +107,7 @@ function statusFor(id, o) {
 /** D141: "Dana is offering you this server", accept or decline. Shown only to
  *  the recipient — the owner sees their own open offer on Users instead
  *  (IS-397's "Hand the server on…"), not this banner. */
-function OwnerOffer({ offer, onResolved }) {
+function OwnerOffer({ offer, ownerName, onResolved }) {
   const { user } = useAuth();
   const accept = useAsync(async () => {
     await acceptServerOwnershipOffer(offer.id);
@@ -122,7 +122,10 @@ function OwnerOffer({ offer, onResolved }) {
     <div className="offerbox">
       <Banner
         kind="warn"
-        title="You have been offered this server"
+        // The offer's own `from_user_id` is who is offering — but the offer
+        // has not resolved yet, so the overview's still-current `owner_name`
+        // names the same person without a second request.
+        title={ownerName ? `${ownerName} is offering you this server` : "You have been offered this server"}
         actions={
           <>
             <Button size="sm" variant="primary" busy={accept.busy} onClick={() => accept.run()}>
@@ -192,7 +195,7 @@ export default function AdminIndex() {
   return (
     <AdminDoc index lead="Everything about this server rather than any one campaign. Only its administrators see it.">
       {owner.status === "done" && owner.result.open_offer && (
-        <OwnerOffer offer={owner.result.open_offer} onResolved={reload} />
+        <OwnerOffer offer={owner.result.open_offer} ownerName={owner.result.owner_name} onResolved={reload} />
       )}
 
       {overview.failed && (
