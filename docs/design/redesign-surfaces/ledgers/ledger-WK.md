@@ -227,7 +227,7 @@ Scope read: every line of the assigned files.
 | WK-146 | Sidebar field row: Label, Value | GM | `pages/WikiNewEntry.jsx:411-427` | | WIKI-8 |
 | WK-147 | Sidebar field row: related-entry link, visibility (Public/Player private/GM only), start session, end session, Remove | GM | `pages/WikiNewEntry.jsx:428-478` | GM-only visibility option only offered to GM (always true here) | WIKI-8 |
 | WK-148 | Character Timeline builder: "+ Event" | GM | `pages/WikiNewEntry.jsx:484-497` | player_character only; "No timeline events yet." empty state | WIKI-8 |
-| WK-149 | Timeline event row: title, related entry, details | GM | `pages/WikiNewEntry.jsx:504-529` | | WIKI-8 |
+| WK-149 | Timeline event row: title, related entry, details | GM | `pages/WikiNewEntry.jsx:504-529` | the in-world date column deferred to #126 (D169) | WIKI-8 |
 | WK-150 | Timeline event row: source session, source milestone, visibility, effective-from/until sessions, Remove | GM | `pages/WikiNewEntry.jsx:530-590` | | WIKI-8 |
 | WK-151 | Create error display | GM | `pages/WikiNewEntry.jsx:598` | | WIKI-8 |
 | WK-152 | Cancel link / "Create article" submit, creating state | GM | `pages/WikiNewEntry.jsx:600-614` | on success, navigates straight to the new article | WIKI-8 |
