@@ -27,7 +27,7 @@ const AMBERWAKE = {
   contact_url: null,
   privacy_words: null,
   retention: {
-    audio_mode: "trash_after_processing",
+    audio_mode: "trash_after_approval",
     audio_days: 7,
     transcript_mode: "retain_indefinitely",
     transcript_months: 12,
@@ -162,7 +162,7 @@ describe("Privacy", () => {
 
 describe("for how long, read from the server", () => {
   it("audio: binned once the summary is approved", async () => {
-    api.fetchPublicPolicies.mockResolvedValue(withRetention({ audio_mode: "trash_after_processing" }));
+    api.fetchPublicPolicies.mockResolvedValue(withRetention({ audio_mode: "trash_after_approval" }));
     renderPage();
 
     expect(await howLong()).toHaveTextContent(
@@ -288,8 +288,8 @@ describe("nobody can keep more", () => {
 
   it("is decided by both halves, not one", () => {
     const capped = {
-      audio_mode: "trash_after_processing",
-      max_audio_mode: "trash_after_processing",
+      audio_mode: "trash_after_approval",
+      max_audio_mode: "trash_after_approval",
       transcript_mode: "retain_months",
       transcript_months: 6,
       max_transcript_mode: "retain_months",

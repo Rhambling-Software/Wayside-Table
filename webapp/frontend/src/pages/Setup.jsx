@@ -526,7 +526,7 @@ function KeyStep({ foot }) {
 /* ── What is kept (IS-254) ────────────────────────────────────────────────── */
 
 const AUDIO_MODES = [
-  { value: "trash_after_processing", label: "Bin it once approved" },
+  { value: "trash_after_approval", label: "Bin it once approved" },
   { value: "retain_days", label: "Keep for" },
   { value: "retain_indefinitely", label: "Keep it" },
 ];

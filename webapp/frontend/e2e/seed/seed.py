@@ -729,24 +729,21 @@ def write_recording(session_id: str) -> Path:
 
 
 def expected_audio_status(dana: httpx.Client, campaign_id: str) -> str:
-    """What the recording's status should be once it is processed, and why.
+    """What the recording's status should be right after it is processed (#834).
 
-    "Bin once transcribed" (`trash_after_processing`, the instance default)
-    moves the audio to the bin the moment the transcript is saved (#427) —
-    `trashed`, with the bytes still on disk until the sweep. Every other mode
-    keeps it — `ready`. Worked out from what the campaign and the instance say
-    rather than assumed, so a change to the default says so here.
+    Always `ready`, under every mode. Binning no longer happens the moment a
+    transcript is saved — the default (`trash_after_approval`) waits for the
+    GM to approve the summary, `retain_days` counts from transcription
+    regardless of approval but only the nightly sweep acts on that, and
+    `retain_indefinitely` never bins on its own. So J5 always gets a `ready`
+    recording to review, with no campaign override needed to arrange it —
+    unlike before #834, when the instance default bound this the instant
+    `process_audio` finished and the campaign had to be given its own
+    `retain_days` window (`RECORDING["audio_retention"]`, since removed) just
+    to get a `ready` session to test approval against.
     """
-    policy = expect(dana.get(f"{APP}/api/admin/settings/retention"), 200)
-    campaign = expect(dana.get(f"{APP}/api/campaigns/{campaign_id}"), 200)
-    mode = campaign.get("audio_retention_mode") or policy.get("audio_mode")
-    trash = {"trash_after_processing", "delete_after_processing"}
-    binned = mode in trash or policy.get("max_audio_mode") in trash
-    log(
-        f"audio retention is {mode!r} (cap {policy.get('max_audio_mode')!r}), so the "
-        f"recording should end {'trashed' if binned else 'ready'}"
-    )
-    return "trashed" if binned else "ready"
+    del dana, campaign_id  # kept for call-site stability; nothing to check live
+    return "ready"
 
 
 def wait_for_processing(
@@ -868,29 +865,6 @@ def check_review_material(dana: httpx.Client, session: dict) -> None:
     log(f"attendance: proposed {proposed}, unmatched {unmatched}")
 
 
-def keep_recordings_until_approved(dana: httpx.Client, campaign_id: str) -> None:
-    """The campaign keeps its recordings for a month (`audio_retention`).
-
-    What J5 reviews is the case D95 exists for: audio still `ready`, so that
-    approving it is what moves it to the bin, and the one question says so.
-    Under the instance default the pipeline bins it the moment the transcript
-    is saved, and the question would have no bin to name. Set through the
-    GM's own settings endpoint, as she would; the instance cap allows it.
-    """
-    keep = RECORDING["audio_retention"]
-    expect(
-        dana.patch(
-            f"{APP}/api/campaigns/{campaign_id}",
-            json={
-                "audio_retention_mode": keep["mode"],
-                "audio_retention_days": int(keep["days"]),
-            },
-        ),
-        200,
-    )
-    log(f"the campaign keeps recordings: {keep['mode']}, {keep['days']} days")
-
-
 def seed_recording(
     clients: dict[str, httpx.Client], ids: dict[str, str], campaign_id: str
 ) -> list[dict]:
@@ -938,13 +912,15 @@ def seed_recording(
             key = track["key"]
             link_discord(clients[key], key, track["discord_user_id"], ids[key])
 
-    keep_recordings_until_approved(dana, campaign_id)
+    # Left `ready` by every mode now (#834) — no campaign override needed to
+    # arrange it. Still checked, so a regression that reintroduces binning on
+    # transcription fails here with a clear reason rather than as a mystery in
+    # J5, which needs `ready` audio to review before it approves anything.
     expected = expected_audio_status(dana, campaign_id)
     if expected != "ready":
         fail(
             "the recordings would be binned on transcription, so J5 would have no "
-            "audio waiting on its GM — the instance cap overrides the campaign's "
-            "`audio_retention` (identities.json)"
+            "audio waiting on its GM"
         )
 
     # The evenings themselves, all made before any is recorded: made after

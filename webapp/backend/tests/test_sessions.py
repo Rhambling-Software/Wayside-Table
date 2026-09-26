@@ -932,6 +932,7 @@ async def test_approve_content_trashes_audio_when_ready(
     db: AsyncSession,
     gm_user: User,
 ):
+    """Under the instance default (trash_after_approval, #834)."""
     resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
     assert resp.status_code == 200
 
@@ -940,6 +941,59 @@ async def test_approve_content_trashes_audio_when_ready(
     assert ready_audio_session.audio_processing_status == AudioProcessingStatus.trashed
     assert ready_audio_session.audio_trashed_at is not None
     assert ready_audio_session.audio_trashed_by_id == gm_user.id
+
+
+async def test_approve_content_leaves_audio_alone_under_retain_days(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """#834, A1: "Keep for N days" keeps it N days from transcription whether
+    or not anyone approves — approval must not bin it early any more.
+
+    Before #834 this endpoint trashed the audio under *every* mode whenever it
+    was still `ready`, which made "Keep for 30 days" mean "30 days or
+    approval, whichever comes first". The nightly sweep still bins it on its
+    own schedule (`retention.audio_window_catches`); this only checks that
+    approving does not.
+    """
+    from app.services.settings_service import AUDIO_RETENTION_RETAIN_DAYS
+
+    campaign.audio_retention_mode = AUDIO_RETENTION_RETAIN_DAYS
+    campaign.audio_retention_days = 30
+    await db.flush()
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+    assert resp.status_code == 200
+
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.content_approved_at is not None
+    assert ready_audio_session.audio_processing_status == AudioProcessingStatus.ready
+    assert ready_audio_session.audio_trashed_at is None
+    assert ready_audio_session.audio_trashed_by_id is None
+
+
+async def test_approve_content_leaves_audio_alone_under_retain_indefinitely(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """#834, A1: "Keep it" keeps it until somebody removes it — approval
+    must not be a removal."""
+    from app.services.settings_service import AUDIO_RETENTION_RETAIN_INDEFINITELY
+
+    campaign.audio_retention_mode = AUDIO_RETENTION_RETAIN_INDEFINITELY
+    await db.flush()
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+    assert resp.status_code == 200
+
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.content_approved_at is not None
+    assert ready_audio_session.audio_processing_status == AudioProcessingStatus.ready
+    assert ready_audio_session.audio_trashed_at is None
 
 
 async def test_approve_content_publishes_highlights_and_fires_bot_event(

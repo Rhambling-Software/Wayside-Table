@@ -171,25 +171,36 @@ KEY_MEMBER_SEARCH_SCOPE = "member_search_scope"
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
 #
-# ``trash_after_processing`` was called ``delete_after_processing`` until #427,
-# when it stopped deleting anything. The old name is still accepted on read —
-# it is written into app_settings rows and campaigns.audio_retention_mode on
-# every install that predates the rename — and is normalised through
-# :func:`normalise_audio_retention_mode`. A mode literally named "delete" that
-# does not delete is the kind of drift that costs a session, so the stored
-# value is migrated on read rather than left to mean two things at once.
-AUDIO_RETENTION_TRASH_AFTER_PROCESSING = "trash_after_processing"
+# This mode has been renamed twice, and both renames changed what it *does*,
+# not just what it is called — so both old names are still accepted on read
+# and normalised through :func:`normalise_audio_retention_mode`.
+#
+# ``delete_after_processing`` (until #427) actually deleted the audio the
+# moment a transcript was written. #427 renamed it ``trash_after_processing``
+# and changed it to move the audio to the trash instead, where it survives a
+# grace period.
+#
+# ``trash_after_processing`` (until #834) still binned on a schedule nobody
+# asked for: the moment `process_audio` succeeded, before any GM had read the
+# summary. #834 renamed it ``trash_after_approval`` and moved the trigger to
+# the GM's approval of the summary (``POST /sessions/{id}/approve``) — the
+# thing the setup wizard's "Bin it once approved" and the Privacy page always
+# claimed it did. A mode whose name promises one thing and does another is the
+# kind of drift that costs a session, so the stored value is migrated on read
+# rather than left to mean two things at once.
+AUDIO_RETENTION_TRASH_AFTER_APPROVAL = "trash_after_approval"
 AUDIO_RETENTION_RETAIN_DAYS = "retain_days"
 AUDIO_RETENTION_RETAIN_INDEFINITELY = "retain_indefinitely"
 
-# Legacy value → canonical value. Read-side only; nothing writes the old name.
+# Legacy value → canonical value. Read-side only; nothing writes the old names.
 _LEGACY_AUDIO_RETENTION_MODES = {
-    "delete_after_processing": AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+    "delete_after_processing": AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
+    "trash_after_processing": AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
 }
 
 AUDIO_RETENTION_MODES = frozenset(
     {
-        AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+        AUDIO_RETENTION_TRASH_AFTER_APPROVAL,
         AUDIO_RETENTION_RETAIN_DAYS,
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
     }
@@ -199,9 +210,10 @@ AUDIO_RETENTION_MODES = frozenset(
 def normalise_audio_retention_mode(mode):
     """Map a stored audio-retention mode to its canonical name, or ``None``.
 
-    Accepts the legacy ``delete_after_processing`` spelling so an install that
-    predates #427 keeps working without a data migration. Returns ``None`` for
-    anything unrecognised, which callers treat as "fall back to the default".
+    Accepts the legacy ``delete_after_processing`` and ``trash_after_processing``
+    spellings so an install that predates #427 or #834 keeps working without a
+    data migration. Returns ``None`` for anything unrecognised, which callers
+    treat as "fall back to the default".
     """
     if mode in AUDIO_RETENTION_MODES:
         return mode
@@ -232,7 +244,7 @@ TRANSCRIPT_RETENTION_MODES = frozenset(
 # "within the cap" means "does not sort above it" on how long the thing is
 # actually kept:
 #
-#     audio:      trash_after_processing < retain_days(N) < retain_indefinitely
+#     audio:      trash_after_approval < retain_days(N) < retain_indefinitely
 #     transcript:                          retain_months(N) < retain_indefinitely
 #
 # There is exactly **one comparator per side** and every caller goes through
@@ -251,7 +263,7 @@ TRANSCRIPT_RETENTION_MODES = frozenset(
 # one outcome this must not have.
 
 _AUDIO_RETENTION_ORDER = {
-    AUDIO_RETENTION_TRASH_AFTER_PROCESSING: 0,
+    AUDIO_RETENTION_TRASH_AFTER_APPROVAL: 0,
     AUDIO_RETENTION_RETAIN_DAYS: 1,
     AUDIO_RETENTION_RETAIN_INDEFINITELY: 2,
 }
@@ -271,11 +283,12 @@ def compare_audio_retention(a_mode, a_days, b_mode, b_days) -> int:
 
     Returns ``-1`` if *a* keeps it for less time than *b*, ``0`` if the two
     keep it for the same time, ``+1`` if *a* keeps it longer. The legacy
-    ``delete_after_processing`` spelling is accepted on either side.
+    ``delete_after_processing`` and ``trash_after_processing`` spellings are
+    accepted on either side.
 
     The day counts are compared only when **both** sides are ``retain_days``;
     in every other pairing the mode decides, because a mode that bins on
-    success is shorter than any window and an indefinite one is longer than
+    approval is shorter than any window and an indefinite one is longer than
     all of them.
 
     Raises :class:`ValueError` for a mode neither name resolves. Guessing at an
@@ -329,15 +342,15 @@ def clamp_audio_retention(mode, days, max_mode, max_days):
     a 30-day cap reads as 30 days, not as "for good with a different number".
 
     The second branch is the one that is easy to miss.
-    ``trash_after_processing`` sorts below every ``retain_days`` window, but it
+    ``trash_after_approval`` sorts below every ``retain_days`` window, but it
     still carries a day count: the nightly sweep uses ``audio_days`` as the
-    window for a run whose *processing failed* (that audio never reaches the
-    trash on the success path, so pass 2 is what eventually bins it — see
-    ``reminder_tasks._enforce_retention_async``). A campaign binning on success
-    with a 90-day debug grace would therefore outlive a 30-day cap in exactly
-    the case where the audio is the only record of the session.
+    debug-grace window for a run whose *processing failed* (a failed run is
+    never approved, so it never reaches the trash any other way — see
+    ``reminder_tasks._enforce_retention_async``). A campaign binning on
+    approval with a 90-day debug grace would therefore outlive a 30-day cap in
+    exactly the case where the audio is the only record of the session.
 
-    A cap whose mode carries no number (``trash_after_processing``,
+    A cap whose mode carries no number (``trash_after_approval``,
     ``retain_indefinitely``) leaves the day count where it was: there is no
     number in the cap to replace it with, and dropping it to ``None`` would
     hand the sweep nothing to compute a window from.
@@ -385,8 +398,8 @@ def _plural(n: int, word: str) -> str:
 def describe_audio_retention(mode, days) -> str:
     """How long this pair keeps audio, as a phrase following "keeps them"."""
     canonical = normalise_audio_retention_mode(mode)
-    if canonical == AUDIO_RETENTION_TRASH_AFTER_PROCESSING:
-        return "only until the session is transcribed"
+    if canonical == AUDIO_RETENTION_TRASH_AFTER_APPROVAL:
+        return "only until the GM approves the summary"
     if canonical == AUDIO_RETENTION_RETAIN_DAYS:
         return f"for {_plural(int(days), 'day')}"
     return "for good"
@@ -468,9 +481,10 @@ _DEFAULT_BACKUP_ENABLED = True
 _DEFAULT_AUDIT_LOG_RETENTION_YEARS = 2
 
 # Recommended posture: keep transcripts, and move raw audio to the trash once
-# it has been processed — where it stays recoverable for the grace period
-# rather than being destroyed the instant a transcript exists (#427).
-_DEFAULT_AUDIO_RETENTION_MODE = AUDIO_RETENTION_TRASH_AFTER_PROCESSING
+# the GM approves the summary (#834) — where it stays recoverable for the
+# grace period rather than being destroyed outright. Audio stays `ready`
+# until then, so a GM can still catch a bad transcript before approving it.
+_DEFAULT_AUDIO_RETENTION_MODE = AUDIO_RETENTION_TRASH_AFTER_APPROVAL
 _DEFAULT_AUDIO_RETENTION_DAYS = 7
 _DEFAULT_TRANSCRIPT_RETENTION_MODE = TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY
 _DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
@@ -1574,9 +1588,10 @@ async def set_audio_retention_policy(
 ) -> None:
     """Persist the instance-default audio retention policy, and its cap (D24).
 
-    The legacy ``delete_after_processing`` spelling is accepted and stored under
-    its canonical name, so an older client (or a saved Admin form) cannot write
-    the old value back after #427 renamed it.
+    The legacy ``delete_after_processing`` and ``trash_after_processing``
+    spellings are accepted and stored under the canonical name, so an older
+    client (or a saved Admin form) cannot write an old value back after #427 or
+    #834 renamed it.
 
     Raises :class:`ValueError` if the default would outlive the cap — named on
     both sides, rather than quietly adjusting one of them to fit the other.
@@ -1688,10 +1703,9 @@ async def get_effective_retention(db: AsyncSession, campaign) -> dict:
 
     Then the result is **narrowed to the instance cap**, and this is the clamp
     that matters: every consumer that deletes anything reads its policy from
-    here — ``apply_post_processing_audio_retention`` at the end of
-    ``process_audio``, and the nightly ``enforce_retention`` sweep — so a
-    campaign whose stored override outlives a cap set after it was written is
-    swept at the cap.
+    here — the approval path in ``app.routers.sessions``, and the nightly
+    ``enforce_retention`` sweep — so a campaign whose stored override outlives
+    a cap set after it was written is swept at the cap.
 
     The campaign row is **not** rewritten. Such rows certainly exist, because
     no cap existed before D24, and the GM's stated preference is worth keeping

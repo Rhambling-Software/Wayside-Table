@@ -126,7 +126,7 @@ beforeEach(() => {
   api.triggerBackup.mockResolvedValue({ detail: "Backup queued." });
   api.verifyBackup.mockResolvedValue({ verified: true });
   api.fetchRetentionPolicy.mockResolvedValue({
-    audio_mode: "trash_after_processing",
+    audio_mode: "trash_after_approval",
     audio_days: 7,
     transcript_mode: "retain_indefinitely",
     transcript_months: 12,

@@ -218,11 +218,11 @@
       "session, and a recap that is still unreviewed must not become the one",
       "every other journey reads.",
       "",
-      "**Kept until the GM approves it** (`audio_retention`): the campaign keeps",
-      "its recordings for a month, so the audio is `ready` when J5 opens it and",
-      "approving is what bins it — the case D95 names every consequence of,",
-      "the bin among them. Under the instance default (\"bin once transcribed\")",
-      "the audio would already be in the bin and there would be nothing to say.",
+      "**Kept until the GM approves it.** The instance default now bins audio",
+      "on approval, not on transcription (#834), so the audio is `ready` when",
+      "J5 opens it with no campaign override needed to arrange that — and",
+      "approving is what bins it, the case D95 names every consequence of, the",
+      "bin among them.",
       "",
       "Lines start at `at` seconds and last 0.4 s a word (the fake's own rate);",
       "the starts are spaced so no two lines overlap. `beats[].cite` is a phrase",
@@ -254,7 +254,6 @@
         "days_ago": 10
       }
     ],
-    "audio_retention": { "mode": "retain_days", "days": 30 },
     "duration_seconds": 80,
     "tracks": [
       {
