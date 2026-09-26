@@ -23,7 +23,7 @@ Example, `changelog.d/851-changelog-fragments.changed.md`:
 
 ```markdown
 - **[repo] Changelog entries are now fragments in `changelog.d/`, gathered
-  into `CHANGELOG.md` at release (#851).** Direct edits to `[Unreleased]`
+  into `CHANGELOG.md` at release.** Direct edits to `[Unreleased]`
   used to clash between PRs merged close together; see
   `changelog.d/README.md`.
 ```

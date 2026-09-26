@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gather `changelog.d/` fragments into `CHANGELOG.md` (#851).
+"""Gather `changelog.d/` fragments into `CHANGELOG.md`.
 
 Every PR used to add its bullet directly at the top of the same
 `**Added**`/`**Changed**`/`**Fixed**` list under `## [Unreleased]` in
