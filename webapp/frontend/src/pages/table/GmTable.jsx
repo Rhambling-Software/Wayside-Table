@@ -774,6 +774,8 @@ export function GmTable({ session, routed, title, onSessionChanged }) {
           onReveal={(card) => setDialog({ kind: "reveal", card })}
           record={recordButton({ size: null, block: true })}
           onSweep={() => setDialog({ kind: "sweep" })}
+          campaignId={campaignId}
+          waitingCount={waiting}
         />
         {dialogs}
       </TableFrame>

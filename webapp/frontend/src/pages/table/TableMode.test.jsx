@@ -144,6 +144,62 @@ describe("the flag, in Table mode", () => {
   });
 });
 
+/* ── The same quiet count, under a phone GM's stage (T15) ────────────────── */
+
+describe("the flag, in Table mode — on a phone", () => {
+  let restoreMedia;
+  beforeEach(() => {
+    const before = window.matchMedia;
+    window.matchMedia = (q) => ({
+      matches: q === "(max-width: 640px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+    });
+    restoreMedia = () => {
+      window.matchMedia = before;
+    };
+    shelfApi.fetchShelf.mockResolvedValue([
+      {
+        id: "c-1",
+        session_id: "s-14",
+        position: {},
+        tonight_notes: "",
+        pinned: false,
+        pin_origin_session_id: null,
+        revealed: false,
+        player_text: null,
+        scene_id: null,
+        created_at: "2026-09-25T00:00:00Z",
+        updated_at: "2026-09-25T00:00:00Z",
+        card_kind: "note",
+        snapshot: { kind: "note", title: "A note" },
+      },
+    ]);
+  });
+  afterEach(() => restoreMedia());
+
+  it("puts the same quiet count under the stage, with the same words (T15)", async () => {
+    safetyApi.fetchSafetyWaiting.mockResolvedValue({ waiting: 2 });
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    const stage = await screen.findByRole("region", { name: "The stage" }, FIRST);
+    const link = await screen.findByRole("link", { name: /2 waiting in Table rules & safety/ });
+    expect(link).toHaveAttribute("href", "/campaigns/camp-1/safety");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(stage.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("says nothing under the phone GM's stage when nothing waits", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    await screen.findByRole("region", { name: "The stage" }, FIRST);
+    await waitFor(() => expect(safetyApi.fetchSafetyWaiting).toHaveBeenCalledWith("camp-1"));
+    expect(screen.queryByText(/waiting in Table rules/)).not.toBeInTheDocument();
+  });
+});
+
 describe("/sessions/:id/table (D111)", () => {
   it("is the GM's board for a GM of the campaign", async () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });

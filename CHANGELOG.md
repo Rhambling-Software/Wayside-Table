@@ -82,7 +82,8 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     These are a player's; the flag goes to the GMs.
   - **Table mode's GM face** shows a quiet "2 waiting in Table rules & safety ↗" where
     the drawing had a flag button (T4(a)), polled while the tab is visible and opening
-    the page in a new tab. Nothing when none wait.
+    the page in a new tab. Nothing when none wait. On a phone, the same line sits under
+    the stage, since a phone GM has no side panel (T15).
   - No GM is ever named (T10(b), D174): "the GM" with one, "the GMs" with more than one.
 - **[webapp] Discussions tell people, reach Needs you, and become canon** (lane 7,
   #733, #654). Server only.
