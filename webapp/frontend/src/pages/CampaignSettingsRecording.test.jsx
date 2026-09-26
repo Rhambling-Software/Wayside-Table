@@ -173,10 +173,16 @@ beforeEach(() => {
   api.fetchCampaigns.mockResolvedValue([{ id: CAMPAIGN, my_role: "gm" }]);
   api.fetchCampaign.mockResolvedValue(campaign());
   api.updateCampaign.mockImplementation(async (_id, body) => campaign(body));
-  api.fetchTranscriptionLanguages.mockResolvedValue([
-    { code: "en", name: "English" },
-    { code: "fr", name: "Français" },
-  ]);
+  // The server's own shape (`GET /api/campaigns/transcription-languages`):
+  // an object, not a bare list. A bare list here once hid the page crashing on
+  // every real server (found by the D110 render sweep).
+  api.fetchTranscriptionLanguages.mockResolvedValue({
+    detect: { value: null, label: "Detect automatically", description: "…" },
+    languages: [
+      { code: "en", name: "English" },
+      { code: "fr", name: "Français" },
+    ],
+  });
   api.fetchCampaignAiSettings.mockResolvedValue(aiSettings());
   api.saveCampaignAiSettings.mockImplementation(async () => aiSettings());
   api.clearCampaignAiSettings.mockResolvedValue(undefined);

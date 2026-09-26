@@ -1339,7 +1339,9 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
     });
   });
 
-  const langs = languages.status === "done" ? (languages.result ?? []) : [];
+  // The server answers `{ detect, languages: [...] }`, not a bare list; reading
+  // the object as a list threw on render and took the whole page down.
+  const langs = languages.status === "done" ? (languages.result?.languages ?? []) : [];
 
   return (
     <>
