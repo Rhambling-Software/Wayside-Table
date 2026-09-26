@@ -323,7 +323,7 @@ All twelve are recorded here with the rest.
 | [HOME-3](#home-3) | Join with a code or invite link | 4 | 0 | 1 | 0 |
 | [HOME-4](#home-4) | Archived and deleted campaigns (restore) | 5 | 0 | 1 | 1 |
 | [HOME-5](#home-5) | Profile | 42 | 0 | 2 | 1 |
-| [HOME-6](#home-6) | Notification settings | 0 | 0 | 6 | 2 |
+| [HOME-6](#home-6) | Notification settings | 0 | 0 | 8 | 2 |
 | [HOME-7](#home-7) | Plan & billing | 0 | 0 | 12 | 2 |
 | [CAMP-1](#camp-1) | This week | 7 | 0 | 2 | 14 |
 | [CAMP-2](#camp-2) | Sessions list | 21 | 0 | 0 | 3 |
@@ -336,8 +336,8 @@ All twelve are recorded here with the rest.
 | [CAMP-9](#camp-9) | Settings: General | 16 | 0 | 3 | 4 |
 | [CAMP-10](#camp-10) | Settings: Invites & joining | 8 | 0 | 0 | 5 |
 | [CAMP-11](#camp-11) | Settings: Ownership | 1 | 0 | 1 | 8 |
-| [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 0 | 5 |
-| [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 4 | 3 |
+| [CAMP-12](#camp-12) | Settings: Discord | 7 | 0 | 1 | 5 |
+| [CAMP-13](#camp-13) | Settings: Recording, retention & AI | 26 | 0 | 9 | 3 |
 | [CAMP-14](#camp-14) | Settings: Wiki | 0 | 0 | 2 | 2 |
 | [CAMP-15](#camp-15) | Settings: Content packs | 26 | 0 | 5 | 4 |
 | [CAMP-16](#camp-16) | Settings: Foundry | 0 | 0 | 5 | 0 |
@@ -346,7 +346,7 @@ All twelve are recorded here with the rest.
 | [CAMP-19](#camp-19) | Discussions board | 0 | 0 | 5 | 3 |
 | [CAMP-20](#camp-20) | Discussion thread | 0 | 0 | 8 | 5 |
 | [SESS-1](#sess-1) | Session: proposed (voting on a time) | 31 | 1 | 2 | 10 |
-| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 5 | 16 |
+| [SESS-2](#sess-2) | Session: confirmed (before play) | 23 | 0 | 6 | 16 |
 | [SESS-3](#sess-3) | Session: after (reading view) | 25 | 0 | 1 | 14 |
 | [SESS-4](#sess-4) | Session: after, GM review mode | 48 | 4 | 18 | 16 |
 | [SESS-5](#sess-5) | Session: cancelled | 0 | 0 | 0 | 7 |
@@ -355,7 +355,7 @@ All twelve are recorded here with the rest.
 | [TABLE-1](#table-1) | Table mode: GM face | 86 | 0 | 26 | 32 |
 | [TABLE-2](#table-2) | Table mode: player face | 16 | 0 | 1 | 4 |
 | [TABLE-3](#table-3) | Table mode: shared screen | 0 | 0 | 2 | 1 |
-| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 3 | 5 |
+| [TABLE-4](#table-4) | Recording controls and source | 21 | 0 | 4 | 6 |
 | [TABLE-5](#table-5) | End-of-session sweep | 8 | 0 | 1 | 1 |
 | [PREP-1](#prep-1) | Prep sheet for a session | 53 | 0 | 15 | 5 |
 | [PREP-2](#prep-2) | Prep tools (the margin's drawers) | 73 | 0 | 9 | 32 |
@@ -395,12 +395,12 @@ All twelve are recorded here with the rest.
 | [ADMIN-13](#admin-13) | Content notices & takedowns | 0 | 6 | 0 | 1 |
 | [ADMIN-14](#admin-14) | Instance health | 0 | 2 | 0 | 0 |
 | [ADMIN-15](#admin-15) | About this server | 0 | 0 | 3 | 4 |
-| [EXT-1](#ext-1) | Discord: slash commands and their replies | 13 | 0 | 2 | 1 |
-| [EXT-2](#ext-2) | Discord: channel posts and embeds | 20 | 0 | 0 | 1 |
+| [EXT-1](#ext-1) | Discord: slash commands and their replies | 13 | 0 | 2 | 2 |
+| [EXT-2](#ext-2) | Discord: channel posts and embeds | 20 | 0 | 2 | 2 |
 | [EXT-3](#ext-3) | Discord: voting | 3 | 0 | 0 | 5 |
-| [EXT-4](#ext-4) | Discord: direct messages | 0 | 0 | 2 | 6 |
-| [EXT-5](#ext-5) | Email | 5 | 0 | 1 | 0 |
-| [EXT-6](#ext-6) | Calendar feed and invite content | 2 | 0 | 0 | 4 |
+| [EXT-4](#ext-4) | Discord: direct messages | 0 | 0 | 2 | 8 |
+| [EXT-5](#ext-5) | Email | 5 | 0 | 3 | 0 |
+| [EXT-6](#ext-6) | Calendar feed and invite content | 2 | 0 | 0 | 5 |
 | [EXT-7](#ext-7) | Installed app (PWA) | 6 | 0 | 0 | 0 |
 | [EXT-8](#ext-8) | Foundry VTT (content Quest Board writes there) | 0 | 0 | 0 | 0 |
 | [DEV-1](#dev-1) | Design system reference | 0 | 0 | 1 | 0 |
@@ -1274,7 +1274,7 @@ _Today:_ new (#655); today recap-email and calendar-invite opt-ins on Profile
 - **Watch for:** the old weekly-digest opt-in (#11) is explicitly absorbed as a delivery option inside this settings model — don't design it as a separate standalone toggle on Profile.
 - **Decided (D48, 2026-09-18):** **a grid** of category against channel; a channel appears only when it can work; in-app is always on; the digest is an email option; per-campaign mutes below. `IS-361`.
 
-**Planned** (6)
+**Planned** (8)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1284,6 +1284,8 @@ _Today:_ new (#655); today recap-email and calendar-invite opt-ins on Profile
 | IS-166 | Existing recap-email opt-in carried over as a setting in the new model, unchanged on ship day | user | #655 | — |
 | IS-169 | Weekly digest as a delivery *option* within notification settings ("email me a weekly digest instead of each alert"), not its own opt-in column | user | #11, superseded/absorbed by #655; v5.4.0 | — |
 | IS-361 | Notification settings as a grid of category against channel; a channel appears only when it can work (email if the instance sends mail, Discord DM once linked); in-app always on | user | #659 lanes 1b/2c (D48) | no mail on this instance; Discord not linked; everything available |
+| IS-453 | The notification grid's Discord DM column, shown once the bot can send direct messages and the account is linked; GM tasks × Discord DM starts on for a GM who links Discord (D151); "One star, one wish" as the player's own line under Sessions, by email or DM, with Home asking in the bell's place (D161) | user | lane 10 PR 0 (D36, D48, D151, D161) | — · also: EXT-4 |
+| IS-454 | "Discord can't reach you" on the notification grid: the last direct message was refused because DMs are closed to the server's members, or because the person no longer shares a server with the bot; the switches stay as they were, and the next message that gets through clears it | user | lane 10 PR 0 (`lane10-survey` §3.2) | DMs closed; no shared server; on a phone |
 
 **Also shown or reached here** (2): SH-132 (HOME-5), SH-133 (HOME-5)
 
@@ -1792,6 +1794,12 @@ _Today:_ CampaignDetail Discord channel and test rows
 | CA-061 | Vote-notification mode buttons: Disabled / On each vote / When all voted | GM | `CampaignDetail.jsx:2466-2478` |  |
 | EX-038 | Silent delivery-failure recording (no visible post, but changes what the campaign page shows) | GM (surfaces on CAMP-12) | `notifications.py:154-192, 396-567` | when a configured channel can't be reached, the bot records *why* (invalid ID format / channel not found / forbidden / not a text channel / can't post there) against the campaign rather than silently dropping every future notification; clears automatically on the next successful post \| NO FIT → surfaces as a banner on CAMP-12 (Settings: Discord); listed here because the wording a GM eventually sees is authored in the bot |
 
+**Planned** (1)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-455 | "Voice channel" in Settings → Discord, beside the server and the channel: a channel ID like theirs, which the bot confirms by name; it gives posts, DMs and calendar events their Where and is the channel a recording started from Quest Board joins; blank leaves Where out and the bot joins the busiest channel, as today | GM | lane 10 PR 0 (D159) | set, and seen by the bot; blank; not a voice channel the bot can see |
+
 **Also shown or reached here** (5): CA-008 (SH-8), CA-013 (CAMP-1), CA-060 (CAMP-9), CA-068 (CAMP-13), IS-395 (ADMIN-2)
 
 <a id="camp-13"></a>
@@ -1842,7 +1850,7 @@ _Today:_ CampaignAiSettings, retention overrides, recap/journal toggles
 | CA-090 | "Clear all and use instance defaults" (drops endpoints and keys for both sides) | GM | `CampaignAiSettings.jsx:460-468,182-198` |  |
 | CA-091 | "Save AI settings" submit, success/error banners | GM | `CampaignAiSettings.jsx:469-476,154-180` | busy "Saving…" |
 
-**Planned** (4)
+**Planned** (9)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -1850,6 +1858,11 @@ _Today:_ CampaignAiSettings, retention overrides, recap/journal toggles
 | IS-313 | Shortening a retention window asks first, naming how much it would destroy and whether that is recoverable — audio goes to a trash with a grace period, a transcript is gone (#680) | GM | #659 lane 2b scoping; D12; today the change is silent and the nightly sweep acts on it | nothing old enough to be affected (no prompt); audio only; transcripts only; both |
 | IS-314 | When an admin turns per-campaign AI overrides off instance-wide, the panel says the campaign's own endpoints and keys are kept and will apply again if it is turned back on — rather than vanishing and leaving a GM to conclude their configuration was lost | GM | #659 lane 2b scoping; `campaign_ai_settings` makes overrides inert without deleting them, and `CA-076` removes the panel entirely | never configured (no panel); configured then switched off (the new state); switched back on |
 | IS-440 | How early recording may start: a minutes-before-confirmed-start field in Recording, retention & AI, default 30, ranging 0–1440; an in-progress session is never blocked, whichever door the start comes through (the web panel, Table mode, or Discord's `/record start`) | GM | #731 lane 5 scoping (D123, amending D116); before lane 5 nothing checked this at all, so a "test" start days early attached audio, a transcript and a draft summary to a game not yet played | at the default; a campaign that opens the window wider or to zero; the refusal, naming when it opens |
+| IS-443 | "Test the bot" in campaign Settings → Recording, retention & AI, under the start window in "Starting a recording": one line of what it does, a fixed 30-second sample in the campaign's voice channel, "Afterwards: Delete the results when I close them" (the default) or "Keep them as a test run", and Test the bot; the audio is always deleted once transcribed; not in Table mode, not in Admin | GM | #824, #736 lane 10 PR 0 (D124, D146, D149, D150); drawn in `lane8.html?only=testbot` | ready; keeping the results; asking the bot; the section in its page; on a phone |
+| IS-444 | Test the bot's refusals, said in words: no Discord server for the campaign, the bot not set up on this server, or too old to run a test (the button off, naming who runs the server, D146); nobody in the voice channel; the bot already recording a session or a test in this Discord server; the bot didn't answer | GM | #824 lane 10 PR 0 (D124, D146) | each drawn as the foot of the box |
+| IS-445 | A test running, as four stages that fill in: Recording "0:18 of 0:30" with who is heard, who is in the channel and silent, and anyone not linked to Quest Board, with Stop early; Handing over; Transcribing, "2 of 3 voices"; Summarising; the GM can leave the page and it carries on; D171's warning when the announcement couldn't be posted | GM | #824 lane 10 PR 0 (D124, D150, D171) | recording; transcribing; summarising; the announcement not posted |
+| IS-446 | A test's result: each stage ticked, or marked where it stopped, with its time; what it heard, voice by voice; the summary; a failure in plain words naming who can fix it — the GM for the campaign's own models, the server's administrators for the server's (D146); "Deleted when you close this" or "Kept in Test runs below"; Stop early still transcribes and summarises what was heard | GM | #824 lane 10 PR 0 (D124, D146, D150) | worked; worked and kept; stopped at transcription; stopped at the summary; nothing heard; stopped early |
+| IS-447 | Test runs: the tests a GM chose to keep, each with when, who ran it, how many voices or where it stopped, Worked or Stopped, Open (the result again) and Delete; Delete confirms that the transcript and summary go for good (D12); a run belongs to no session: no number, not in analytics or exports | GM | #824 lane 10 PR 0 (D150) | three kept; none kept; deleting one |
 
 **Also shown or reached here** (3): AD-075 (ADMIN-4), CA-072 (CAMP-6), IS-311 (ADMIN-5)
 
@@ -2197,7 +2210,7 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | SE-150 | Add to Calendar panel gate | member | `SessionDetail.jsx:2520` | shown whenever `confirmed_time` is set, with no status check — see Notes (a cancelled session that had a confirmed time keeps this panel) · also: SESS-5, CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
 | SH-007 | Legacy URL redirect: `/sessions/:id/recording` forwards to `/sessions/:id#recording` (kept because it's bookmarked/linked from Discord) | user | `App.jsx:68-71,163` | invisible redirect · also: TABLE-4 |
 
-**Planned** (5)
+**Planned** (6)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
@@ -2206,6 +2219,7 @@ _Today:_ SessionDetail: RSVP, Previously on, notes, calendar, reschedule, cancel
 | IS-092 | Session records its in-world start and end date | GM | #593 | — · also: SESS-3 |
 | IS-210 | "Flag a concern to the GM" from the session page, anonymous free text | member | #121 | — · also: CAMP-18 |
 | IS-231 | Pronoun shown in the "Are you in?" roster | member | #653 | — · also: CAMP-1 · **placement:** Design A screen 2 draws This week WITH the next session's `Are you in?` control, its roster and its Add-to-Calendar panel; CAMP-1's own summary says so and SESS-2's says the screens overlap, but the ledger placed these on the session page alone. Added to CAMP-1 as well so This week can be drawn from its own rows (found while scoping lane 2, #659). |
+| IS-449 | The session page's recording panel offers Test the bot, opening the section in Settings, only while Start is refused because the start window hasn't opened ("Recording opens at 7:30 PM."); once it opens the offer goes; while a test holds the bot, Start is off and says who started it and how long it has left | GM | #824 lane 10 PR 0 (D149, D123) | before the window opens, in its page and alone; once it has opened; a test running · also: TABLE-4 |
 
 **Also shown or reached here** (16): CA-146 (CAMP-2), IS-003 (CAMP-1), IS-156 (WIKI-3), IS-267 (TABLE-1), IS-368 (CAMP-4), IS-378 (SESS-1), SE-003 (PREP-1), SE-005 (TABLE-2), SE-011 (CAMP-3), SE-023 (SESS-1), SE-024 (CAMP-4), SE-114 (SESS-1), SE-116 (SESS-1), SE-132 (SESS-7), SH-043 (HOME-1), SH-065 (HOME-1)
 
@@ -2728,15 +2742,16 @@ _Today:_ RecordingPanel; recording source (#542)
 | SE-047 | `#recording` deep link scrolls the panel into view | GM | `RecordingPanel.jsx:199-205` | used by the shelf's mid-session "Recording" link; guarded for environments with no `scrollIntoView` |
 | SE-157 | Recording panel has no lifecycle gate at all | GM | `RecordingPanel.jsx:207` | renders (and Start/Stop remain live) on a session of *any* status, including completed and cancelled — see Notes · also: SESS-5 |
 
-**Planned** (3)
+**Planned** (4)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-001 | Recording panel's honesty: last known state, "connection lost, showing the reading from … ago" | GM | `shell.html:219-227` (must survive); #542 | live; stale/connection-lost |
 | IS-015 | Recording panel: a recording-source selector (Discord voice / this device's microphone / an uploaded file) | GM | `CONCEPTS.md:614-623`; #542 | Discord-only today; source choice is new |
 | IS-260 | Recording panel's SSE stream opens on every GM session-page view, not gated by status; revisit if a deployment grows | GM | #534 (remaining; #386) | negligible at self-hosted scale today |
+| IS-450 | A recording announcement nobody could post (D171): the bot tries the campaign's channel, then the voice channel's own chat; if neither takes it, it records anyway and warns the GM — "Recording — but I couldn't post the announcement. Tell the table it's being recorded." — on the recording panel while it records, and privately in Discord after `/record start`, whose private reply also says when the voice chat was used instead | GM | #853, #842 (D171; built before it was drawn) | on the session page; the panel; posted in the voice channel's chat; the two private replies · also: EXT-1, EXT-2 |
 
-**Also shown or reached here** (5): IS-306 (SH-6), IS-323 (TABLE-1), IS-365 (HOME-7), SH-007 (SESS-2), TB-008 (TABLE-1)
+**Also shown or reached here** (6): IS-306 (SH-6), IS-323 (TABLE-1), IS-365 (HOME-7), IS-449 (SESS-2), SH-007 (SESS-2), TB-008 (TABLE-1)
 
 <a id="table-5"></a>
 ### TABLE-5 · End-of-session sweep
@@ -4530,7 +4545,7 @@ _Today:_ bot cogs
 | IS-289 | Matrix bot mirroring Discord's linking, notifications, reaction-voting and attendance flows (speculative) | member | #17 | — · also: EXT-3, EXT-4 |
 | IS-290 | Investigate recording via Element Call or a bridge (speculative, investigation only) | n/a | #17 | — · also: EXT-4 · **placement:** Research only (#17): no screen unless Matrix support goes ahead. |
 
-**Also shown or reached here** (1): EX-016 (TABLE-4)
+**Also shown or reached here** (2): EX-016 (TABLE-4), IS-450 (TABLE-4)
 
 <a id="ext-2"></a>
 ### EXT-2 · Discord: channel posts and embeds
@@ -4571,7 +4586,14 @@ _Today:_ bot notifications
 | EX-036 | Channel post: connectivity test | GM (triggered from Admin/campaign settings "Send test message") | `notifications.py:1334-1345`, `main.py:400-465` | embed "✅ Quest Board is connected"; the triggering web UI gets a synchronous ok/fail verdict with the specific reason (invalid ID / not found / forbidden / not a text channel / can't send / unknown) rather than reporting success on a fire-and-forget publish |
 | EX-037 | Channel post: vote tally update | member (public channel) | `notifications.py:1347-1378` | embed "🗳️ Vote Update", one field per slot showing ✅/🤔/❌ counts, Quest Board link field; also sent as a plain-text webhook fallback ("🗳️ All players have voted…" / "🗳️ **Name** voted…") when the campaign has no bot/guild configured |
 
-**Also shown or reached here** (1): TB-048 (TABLE-1)
+**Planned** (2)
+
+| Ref | Feature | Who | Issue | States, variants, notes |
+|---|---|---|---|---|
+| IS-448 | A test in Discord: "● Recording a test · The Amberwake Accord — Dana is testing the bot in 🔊 The Accord (voice) for 30 seconds. Nothing from a test reaches the table.", posted wherever a recording's announcement would be (D171), and afterwards "Test finished · The results are with Dana in Quest Board." | GM; members in the channel | #824 lane 10 PR 0 (D124, D171) | announced; finished |
+| IS-456 | "Where" on the confirmation and reminder posts, a DM and a calendar event: the campaign's voice channel, as a Discord channel mention in Discord and as the event's location in a calendar; left out rather than guessed when no voice channel is set | member | lane 10 PR 0 (D159) | a post; a DM; a calendar event; no voice channel set · also: EXT-4, EXT-6 |
+
+**Also shown or reached here** (2): IS-450 (TABLE-4), TB-048 (TABLE-1)
 
 <a id="ext-3"></a>
 ### EXT-3 · Discord: voting
@@ -4618,7 +4640,7 @@ _Today:_ account linking, errors, #121 /concern, #122, #655
 | IS-167 | Delivery via Discord DM through the bot | user | #655 | — |
 | IS-211 | Optional bot DM `/concern` command | member | #121 | — |
 
-**Also shown or reached here** (6): EX-008 (EXT-1), EX-047 (PUB-9), EX-048 (PUB-9), IS-213 (HOME-1), IS-289 (EXT-1), IS-290 (EXT-1)
+**Also shown or reached here** (8): EX-008 (EXT-1), EX-047 (PUB-9), EX-048 (PUB-9), IS-213 (HOME-1), IS-289 (EXT-1), IS-290 (EXT-1), IS-453 (HOME-6), IS-456 (EXT-2)
 
 <a id="ext-5"></a>
 ### EXT-5 · Email
@@ -4644,11 +4666,13 @@ _Today:_ recap email, calendar invites, #655 alerts, #11 digest
 | EX-042 | Calendar invite email (iTIP REQUEST/CANCEL) | campaign member who opted in (`calendar_invite_opt_in`) and has an email | `email.py:95-140`, `reminder_tasks.py:262-393` | sent on session confirmed/rescheduled (method REQUEST) and on session cancelled (method CANCEL); subject "[Quest Board] Session {Confirmed/Cancelled} — {title}"; HTML body with heading (📅 Calendar Invite / ❌ Session Cancelled), campaign, session, When, action sentence, unsubscribe hint (uncheck "Email me calendar invites" in Profile); message is multipart with an inline iMIP calendar part (renders Accept/Decline UI in Gmail/Apple Mail/Outlook) *and* an `invite.ics` attachment for clients that only honour attachments; no-ops silently without SMTP or without an opted-in recipient · also: EXT-6 |
 | EX-043 | Test email (admin "Send test email") | admin (triggered from Admin UI) | `email.py:142-153`, `reminder_tasks.py:495-508` | subject "[Quest Board] Test Email"; body "✅ Quest Board Email Test — SMTP is configured correctly."; raises (surfaced to the admin) if SMTP isn't configured at all |
 
-**Planned** (1)
+**Planned** (3)
 
 | Ref | Feature | Who | Issue | States, variants, notes |
 |---|---|---|---|---|
 | IS-168 | Delivery via email (existing SMTP path) | user | #655 | — |
+| IS-451 | "Stop these emails" (`/email/stop`), a page outside sign-in opened from an email's footer: it names the one kind the email was — sessions, recaps or calendar invites — and the address, with one Stop button (opening it never acts, because mail scanners open links), then Undo; it never touches Discord or the bell; a run-out or made-up link says so plainly; the mail app's own one-click Unsubscribe (the List-Unsubscribe header) stops the kind with no page | recipient, signed out | lane 10 PR 0 (D154) | stop; stopping; stopped, with Undo; undone; from a recap; run out; on a phone |
+| IS-452 | "Are you in?" (`/email/answer`), a page outside sign-in opened from a session email's I'm in / Maybe / I can't: the session, its time in the reader's zone and Where, the answer chosen from the button, and Confirm, which records it the way the session page does; it works until the session starts; a time vote's email opens the session instead, since a vote is several answers | recipient, signed out | lane 10 PR 0 (D155) | from I'm in; confirmed; already answered; didn't go through; the session has started; cancelled; run out; on a phone |
 
 <a id="ext-6"></a>
 ### EXT-6 · Calendar feed and invite content
@@ -4671,7 +4695,7 @@ _Today:_ webcal feed, .ics
 | EX-044 | Per-session calendar download (.ics) | member of the session's campaign | `webapp/backend/app/routers/sessions.py:1346-1380` | available once the session has a scheduled time (any status, including completed/cancelled — a cancelled session's file carries `STATUS:CANCELLED` so the client drops it); 400 with an explanatory message if there's no scheduled time yet; downloaded filename derived from the session title |
 | EX-045 | Subscribable per-user calendar feed (webcal/.ics) | the token's owner (unauthenticated URL — token is the credential) | `webapp/backend/app/routers/calendar.py:21-45`, `calendar_service.py:191-238` | one VEVENT per confirmed/in-progress/completed/cancelled session across every campaign the user belongs to, from the last 90 days forward (proposed sessions excluded — no reliable time yet); unknown/revoked token returns a bare 404 (not 403) so it doesn't confirm which tokens exist; each event's SUMMARY is "{title} — {campaign}"; SEQUENCE increments on every session edit so calendar clients know to refresh |
 
-**Also shown or reached here** (4): EX-042 (EXT-5), EX-046 (HOME-5), SH-133 (HOME-5), SH-161 (HOME-5)
+**Also shown or reached here** (5): EX-042 (EXT-5), EX-046 (HOME-5), IS-456 (EXT-2), SH-133 (HOME-5), SH-161 (HOME-5)
 
 <a id="ext-7"></a>
 ### EXT-7 · Installed app (PWA)
@@ -4926,12 +4950,12 @@ Generated from the ledgers when this file was built. Every row must be placed on
 | API | 27 | 27 |
 | CA | 243 | 243 |
 | EX | 55 | 55 |
-| IS | 442 | 442 |
+| IS | 456 | 456 |
 | PR | 158 | 158 |
 | SE | 157 | 157 |
 | SH | 167 | 167 |
 | TB | 112 | 112 |
 | WK | 199 | 199 |
-| **Total** | **1711** | **1711** |
+| **Total** | **1725** | **1725** |
 
 Surfaces with nothing placed on them yet: EXT-8. Each says why in its summary.
