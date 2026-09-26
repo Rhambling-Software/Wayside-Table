@@ -177,7 +177,7 @@ export function retentionProposal(form) {
 
 /** How long this pair keeps audio, as a phrase following "keeps recordings". */
 export function describeAudio(mode, days) {
-  if (mode === "trash_after_processing") return "only until the session is transcribed";
+  if (mode === "trash_after_approval") return "only until the summary is approved";
   if (mode === "retain_days") return plural(Number(days), "day");
   return "for good";
 }
@@ -193,7 +193,7 @@ export function describeTranscripts(mode, months) {
  *
  * A cap whose mode carries no number has no amount to name, so it gets its own
  * sentence rather than being forced through this one — "up to only until the
- * session is transcribed" is the shape that falls out of pretending otherwise.
+ * summary is approved" is the shape that falls out of pretending otherwise.
  */
 function capAmount(mode, quantity) {
   if (mode === "retain_days") return plural(Number(quantity), "day");
@@ -207,9 +207,11 @@ function capAmount(mode, quantity) {
  *
  * This is the app's whole model of "which of two settings keeps it longer",
  * and it is derived from the thing the ordering is *about* rather than
- * restated as a rank table: binning on success catches everything already
- * transcribed (so, now), a window of N days catches everything older than
- * that, and keeping it for good catches nothing. That reproduces
+ * restated as a rank table: binning on approval (#834) is treated as "now" —
+ * a campaign with nothing approved yet has nothing this cutoff would catch,
+ * which is the case the one caller here actually asks about — a window of N
+ * days catches everything older than that, and keeping it for good catches
+ * nothing. That reproduces
  * `settings_service.compare_audio_retention`'s order by construction, where a
  * second copy of the rank table would reproduce it only until one of the two
  * was edited — and the copy that matters is the one the nightly sweep reads.
@@ -220,7 +222,7 @@ function capAmount(mode, quantity) {
  */
 export function audioCutoff(mode, days, now) {
   if (mode === "retain_indefinitely") return null;
-  if (mode === "trash_after_processing") return now;
+  if (mode === "trash_after_approval") return now;
   const n = Number(days);
   return Number.isFinite(n) && n > 0 ? now - n * DAY_MS : null;
 }
@@ -292,7 +294,7 @@ function AudioRetention({ form, set, caps, fallback }) {
 
   const options = [
     { value: "", label: "The instance’s" },
-    { value: "trash_after_processing", label: "Bin it once transcribed" },
+    { value: "trash_after_approval", label: "Bin it once approved" },
     { value: "retain_days", label: "Keep for" },
     // CA-073's fourth choice. Only where the instance sets no cap: offering
     // "keep it for good" under a cap would be offering something the server
@@ -309,7 +311,7 @@ function AudioRetention({ form, set, caps, fallback }) {
       A campaign may keep its own for up to <b>{room}</b>.
     </>
   ) : (
-    <>A campaign here must bin recordings as soon as they are transcribed.</>
+    <>A campaign here must bin recordings once their summary is approved.</>
   );
 
   // IS-312's three states, each naming the room the GM has. "At the cap" is
@@ -483,11 +485,11 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
   const { audio, transcripts } = ask;
   const both = audio && transcripts;
 
-  // Binning on success has no window to name, so it is said as what it does
+  // Binning on approval has no window to name, so it is said as what it does
   // rather than as "keep them only until…". Keeping something for good takes
   // nothing, so it never reaches here. A window the page cannot name — the
   // instance's, while its default is still unread — is asked about plainly.
-  const binning = audio && audio.mode === "trash_after_processing";
+  const binning = audio && audio.mode === "trash_after_approval";
   const days = audio && audio.mode === "retain_days" && Number(audio.days) > 0;
   const months = transcripts && Number(transcripts.quantity) > 0;
   const title = both
@@ -497,7 +499,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
         ? `Keep transcripts for ${plural(Number(transcripts.quantity), "month")}?`
         : "Change how long transcripts are kept?"
       : binning
-        ? "Bin recordings once they are transcribed?"
+        ? "Bin recordings once they are approved?"
         : days
           ? `Keep recordings for ${plural(Number(audio.days), "day")}?`
           : "Change how long recordings are kept?";
@@ -510,7 +512,7 @@ function ShortenAsk({ ask, campaign, busy, onCancel, onConfirm }) {
         ? `Keep for ${plural(Number(transcripts.quantity), "month")}`
         : "Save it"
       : binning
-        ? "Bin them once transcribed"
+        ? "Bin them once approved"
         : days
           ? `Keep for ${plural(Number(audio.days), "day")}`
           : "Save it";
@@ -1473,14 +1475,14 @@ function RecordingForm({ campaignId, campaign, onSaved }) {
           transcriptCutoff(wasTrMode, wasTrMonths, now),
           transcriptCutoff(nowTrMode, nowTrMonths, now),
         );
-      // Binning on success has no "that old": it takes every transcribed
-      // recording at once (#778), so nothing going means none is still kept.
-      const binning = audioChanged && nowAudioMode === "trash_after_processing";
+      // Binning on approval has no "that old": it takes every approved
+      // recording at once (#834), so nothing going means none is still kept.
+      const binning = audioChanged && nowAudioMode === "trash_after_approval";
       setNothingWent(
         !shorter
           ? null
           : binning
-            ? "No transcribed recording is still being kept, so nothing goes."
+            ? "No approved recording is still being kept, so nothing goes."
             : "Nothing this campaign holds is that old yet, so nothing goes.",
       );
       await save.run();

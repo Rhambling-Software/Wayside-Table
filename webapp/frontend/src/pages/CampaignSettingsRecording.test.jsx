@@ -138,13 +138,13 @@ const CAUGHT = [
 const NOTHING = { audio: [], transcripts: [] };
 
 /**
- * A stand-in for the sweep: a window of 60 days or less, binning on success,
+ * A stand-in for the sweep: a window of 60 days or less, binning on approval,
  * or 12 months or less reaches the three 2019 sessions above; anything longer
  * reaches nothing. It answers from the pair alone — never from today's date.
  */
 function sweepStandIn(_campaignId, pair) {
   const audio =
-    pair.audio_mode === "trash_after_processing" ||
+    pair.audio_mode === "trash_after_approval" ||
     (pair.audio_mode === "retain_days" && pair.audio_days <= 60);
   const words = pair.transcript_mode === "retain_months" && pair.transcript_months <= 12;
   return Promise.resolve({ audio: audio ? CAUGHT : [], transcripts: words ? CAUGHT : [] });
@@ -206,7 +206,7 @@ describe("Recording · retention is a pair, not a number", () => {
   const NOW = Date.UTC(2026, 8, 23);
 
   it("orders the three audio modes the way the server does", () => {
-    const bin = audioCutoff("trash_after_processing", null, NOW);
+    const bin = audioCutoff("trash_after_approval", null, NOW);
     const days = audioCutoff("retain_days", 30, NOW);
     const forGood = audioCutoff("retain_indefinitely", null, NOW);
     // Later cutoff = less kept.
@@ -219,10 +219,10 @@ describe("Recording · retention is a pair, not a number", () => {
   });
 
   it("counts a change of mode as a shortening, not only a smaller number", () => {
-    // 90 days to "bin it once transcribed" is the same number of days and a
+    // 90 days to "bin it once approved" is the same number of days and a
     // much shorter life.
     expect(
-      isShorter(audioCutoff("retain_days", 90, NOW), audioCutoff("trash_after_processing", 90, NOW)),
+      isShorter(audioCutoff("retain_days", 90, NOW), audioCutoff("trash_after_approval", 90, NOW)),
     ).toBe(true);
   });
 
@@ -546,7 +546,7 @@ describe("Recording · Keep it, where there is no cap (CA-073)", () => {
     await settled();
 
     expect(audioModes().getByRole("radio", { name: "The instance’s" })).toBeInTheDocument();
-    expect(audioModes().getByRole("radio", { name: "Bin it once transcribed" })).toBeInTheDocument();
+    expect(audioModes().getByRole("radio", { name: "Bin it once approved" })).toBeInTheDocument();
     // Not disabled — absent. An instance with a cap must not offer keeping
     // audio for good as though it would work.
     expect(audioModes().queryByRole("radio", { name: "Keep it" })).toBeNull();
@@ -736,31 +736,31 @@ describe("Recording · shortening asks first (IS-313, D12)", () => {
     renderPage();
     await settled();
 
-    await user.click(audioModes().getByRole("radio", { name: "Bin it once transcribed" }));
+    await user.click(audioModes().getByRole("radio", { name: "Bin it once approved" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     const ask = await screen.findByRole("dialog", {
-      name: "Bin recordings once they are transcribed?",
+      name: "Bin recordings once they are approved?",
     });
     expect(ask).toHaveTextContent(
       "One session’s audio goes to the bin — Kettlebridge. It goes the next time the nightly clean-up runs.",
     );
   });
 
-  it("says nothing goes when binning on success finds nothing transcribed still kept", async () => {
+  it("says nothing goes when binning on approval finds nothing approved still kept", async () => {
     const user = userEvent.setup();
     api.previewRetention.mockResolvedValue(NOTHING);
     renderPage();
     await settled();
 
-    await user.click(audioModes().getByRole("radio", { name: "Bin it once transcribed" }));
+    await user.click(audioModes().getByRole("radio", { name: "Bin it once approved" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
     expect(screen.queryByRole("dialog")).toBeNull();
-    // Not "that old": the mode has no age, it takes every transcribed one (#778).
+    // Not "that old": the mode has no age, it takes every approved one (#834).
     expect(
-      await screen.findByText("No transcribed recording is still being kept, so nothing goes."),
+      await screen.findByText("No approved recording is still being kept, so nothing goes."),
     ).toBeInTheDocument();
   });
 
