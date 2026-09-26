@@ -1051,9 +1051,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the live bar at once; the response adds `session: {status, started_at}`. A start the
   bot refuses changes nothing. The lifecycle poller stamps `started_at` with the confirmed
   time when it flips a session, and its eight-hour safety net now counts from
-  `started_at`. Putting a session back to a vote clears it. A recording started from
-  Discord's `/record start` does not go through here and still leaves the session as it
-  was.
+  `started_at`. Putting a session back to a vote clears it.
+- **[bot] Discord's `/record start` follows the same rules (D10, D116, #731).** Before it
+  joins the voice channel, the bot calls the new, additive
+  `POST /api/bot/sessions/{id}/recording-started {guild_id}`, which refuses a session that
+  is not confirmed or being played (409, shown to the GM in the backend's words) and makes
+  a confirmed one live. A session not bound to the server is refused as not found. A
+  backend without the endpoint (FastAPI's bare 404 "Not Found") is logged once at info
+  and the recording goes ahead as before; so does one that cannot be reached, because
+  capture cannot be redone later. No contract bump.
 - **[webapp] GMs can now read every session note, including notes that were private
   before (D97, D106).** A session's notes are now one model with three audiences (lane 4,
   D30). A player writes for **Just me and the GM** or **The table**; a GM writes for

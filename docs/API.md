@@ -4844,6 +4844,29 @@ Despite the endpoint's name this is the Discord **RSVP** path, so it writes both
 
 ---
 
+### `POST /api/bot/sessions/{session_id}/recording-started`
+
+Discord's `/record start` is about to capture this session (#731). Called
+before the bot joins the voice channel. The same rules as the web page's
+`POST /api/sessions/{session_id}/record/start`: only a confirmed or in-progress
+session can be recorded (D10), and a confirmed one becomes `in_progress`,
+stamped `started_at` (D116); an in-progress one keeps its start. Additive — an
+older backend answers FastAPI's bare `404 {"detail": "Not Found"}`, which the
+bot reads as "record as before".
+
+**Request body:** `{ "guild_id": "string" }`
+
+**Response `200`:**
+```json
+{ "session_id": "uuid", "status": "in_progress", "started_at": "datetime | null" }
+```
+
+**Error responses:**
+- `404` — `"Session not found"`: no such session, or its campaign is not bound to `guild_id`
+- `409` — `"Recording is only for a session that is confirmed or being played."`
+
+---
+
 ### `POST /api/bot/sessions/{session_id}/audio`
 
 Notifies the backend that audio files for this session are ready on the shared `audio_temp` volume. Queues a Celery task that transcribes each speaker's WAV with Whisper, merges an attributed transcript, summarises with the configured LLM, and saves the result to the session.

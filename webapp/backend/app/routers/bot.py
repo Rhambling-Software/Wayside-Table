@@ -29,6 +29,7 @@ from app.services import (
     attendance_service,
     discord_delivery_service,
     game_system_service,
+    session_service,
 )
 from app.services.discord_summary import (
     summary_cleared_for_discord,
@@ -1219,6 +1220,58 @@ async def bot_create_note(
             db, session, audience, data.note, actor_id=link.user_id
         )
     return {"detail": "Note saved"}
+
+
+# ── Recording started (D10, D116, #731) ────────────────────────────────────────
+
+
+class RecordingStartedRequest(BaseModel):
+    guild_id: str = Field(max_length=30)
+
+
+class RecordingStartedResponse(BaseModel):
+    session_id: uuid.UUID
+    status: SessionStatus
+    started_at: datetime | None
+
+
+@router.post(
+    "/bot/sessions/{session_id}/recording-started",
+    response_model=RecordingStartedResponse,
+)
+@limiter.limit("30/minute")
+async def bot_recording_started(
+    request: Request,
+    session_id: uuid.UUID,
+    data: RecordingStartedRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> RecordingStartedResponse:
+    """Discord's ``/record start`` is about to capture this session.
+
+    The same rules as the web page's Start (``POST /sessions/{id}/record/
+    start``): a session that is not confirmed or being played is a 409 whose
+    ``detail`` the bot shows as it is (D10), and a confirmed one becomes
+    ``in_progress``, stamped ``started_at`` (D116). A session not bound to
+    *guild_id* is the same 404 as one that does not exist.
+
+    Additive (no contract bump). A bot that meets an older backend gets
+    FastAPI's bare 404 "Not Found" and records as it did before.
+    """
+    session = await _get_guild_owned_session(db, session_id, data.guild_id)
+    if session.status not in session_service.RECORDABLE_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=session_service.RECORDING_NEEDS_A_PLAYABLE_SESSION,
+        )
+    state = await session_service.start_by_recording(db, session_id)
+    if state is None:  # pragma: no cover — deleted between the two reads
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    return RecordingStartedResponse(
+        session_id=session_id, status=state[0], started_at=state[1]
+    )
 
 
 # ── Audio upload ───────────────────────────────────────────────────────────────

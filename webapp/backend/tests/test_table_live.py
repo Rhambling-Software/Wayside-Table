@@ -426,6 +426,125 @@ async def test_going_back_to_a_vote_forgets_the_start(
     assert fresh.started_at is None
 
 
+# ── Discord's /record start, through the backend (D10, D116) ─────────────────
+
+
+def _started_url(session) -> str:
+    return f"/api/bot/sessions/{session.id}/recording-started"
+
+
+async def test_discords_record_start_makes_a_confirmed_session_live(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    await _bot_ready(db, campaign)
+    before = datetime.now(timezone.utc)
+
+    resp = await bot_client.post(
+        _started_url(confirmed_session), json={"guild_id": "guild-731"}
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    fresh = await _fresh(db, confirmed_session)
+    assert fresh.status == SessionStatus.in_progress
+    assert fresh.started_at >= before
+    assert body == {
+        "session_id": str(confirmed_session.id),
+        "status": "in_progress",
+        "started_at": body["started_at"],
+    }
+    assert datetime.fromisoformat(body["started_at"]) == fresh.started_at
+
+
+async def test_discords_record_start_keeps_a_live_sessions_start(
+    bot_client: AsyncClient, db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    await _bot_ready(db, campaign)
+    began = datetime.now(timezone.utc) - timedelta(minutes=40)
+    live = await _session(
+        db, campaign, gm_user, SessionStatus.in_progress, started_at=began
+    )
+
+    resp = await bot_client.post(_started_url(live), json={"guild_id": "guild-731"})
+
+    assert resp.status_code == 200
+    assert (await _fresh(db, live)).started_at == began
+
+
+async def test_discords_record_start_is_refused_for_a_proposed_session(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    vote_session: Session,
+):
+    """D10 in the backend's words, which the bot shows as they are."""
+    await _bot_ready(db, campaign)
+
+    resp = await bot_client.post(
+        _started_url(vote_session), json={"guild_id": "guild-731"}
+    )
+
+    assert resp.status_code == 409
+    assert resp.json() == {
+        "detail": "Recording is only for a session that is confirmed or being played."
+    }
+    assert (await _fresh(db, vote_session)).status == SessionStatus.proposed
+
+
+async def test_discords_record_start_cannot_reach_another_servers_session(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """The same 404 as no session at all, so a guild cannot probe for others'."""
+    await _bot_ready(db, campaign)
+
+    resp = await bot_client.post(
+        _started_url(confirmed_session), json={"guild_id": "some-other-guild"}
+    )
+
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Session not found"}
+    assert (await _fresh(db, confirmed_session)).status == SessionStatus.confirmed
+
+
+async def test_a_missing_bot_route_says_not_found_and_nothing_else(
+    bot_client: AsyncClient,
+):
+    """How the bot tells an older backend (no recording-started) from a 404
+    about a session: FastAPI's bare "Not Found" for a route it does not have.
+    Pinned here so a custom 404 handler cannot quietly change it."""
+    resp = await bot_client.post(
+        "/api/bot/sessions/7f1d6c52-0000-4000-8000-000000000000/no-such-route",
+        json={},
+    )
+
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Not Found"}
+
+
+async def test_discords_record_start_needs_the_bot_key(
+    anon_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    await _bot_ready(db, campaign)
+
+    resp = await anon_client.post(
+        _started_url(confirmed_session),
+        json={"guild_id": "guild-731"},
+        headers={"X-Bot-Key": "not-the-key"},
+    )
+
+    assert resp.status_code == 401
+    assert (await _fresh(db, confirmed_session)).status == SessionStatus.confirmed
+
+
 # ── "here" (D120) ────────────────────────────────────────────────────────────
 
 
