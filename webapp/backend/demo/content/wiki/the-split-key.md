@@ -13,7 +13,7 @@ In Session 11 [[Petronella Vay]] found a half-mark pressed into the seal of the 
 
 ## The key itself
 
-Petronella gave Nix the key in Session 20, in two halves, "in case you need to prove anything else". Nix carries it.
+Petronella gave Nix the key that same night, in two halves, "in case you need to prove anything else". Nix carries it.
 
 In Session 23 the party found that the Provost's Door under [[The sea wall]] has two keyholes, side by side, one assay-scale apart. The split-key was never only a mark. It is half a lock.
 

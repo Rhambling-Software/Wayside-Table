@@ -184,7 +184,7 @@ The party lies low above the Drowned Lantern at Lowmoor, where Orla Brennock kep
 
 *Empty crates, full manifest.*
 
-A dockside rumour from Wick sends the party into a Tidewatch warehouse on the Amberwake quay at night. Every crate is empty; the manifest says every crate is full. Keir finds the tally marks on the beams, Aldous talks down a watchman, and they leave with a manifest nobody else wanted and the first proper sight of the wren-and-key seal in gilt.
+A dockside rumour from Wick sends the party into a Tidewatch warehouse on the Amberwake quay at night. Every crate is empty; the manifest says every crate is full. Quill finds the tally marks on the beams, Aldous talks down a watchman, and they leave with a manifest nobody else wanted and the first proper sight of the wren-and-key seal in gilt.
 
 - **At the table:** Ossian Vale, Wren Halloway, Bastian Crowe, Nix Tallow, Sister Quill, Brother Aldous Penn, Hollis Fenwright; absent: Keir Ashdown
 - **Who shines:** Brother Aldous Penn, Hollis Fenwright

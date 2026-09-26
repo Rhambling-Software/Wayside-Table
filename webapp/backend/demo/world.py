@@ -1021,7 +1021,7 @@ PLAYED: tuple[Played, ...] = (
         3,
         "The Quiet Warehouse",
         "Empty crates, full manifest.",
-        "A dockside rumour from Wick sends the party into a Tidewatch warehouse on the Amberwake quay at night. Every crate is empty; the manifest says every crate is full. Keir finds the tally marks on the beams, Aldous talks down a watchman, and they leave with a manifest nobody else wanted and the first proper sight of the wren-and-key seal in gilt.",
+        "A dockside rumour from Wick sends the party into a Tidewatch warehouse on the Amberwake quay at night. Every crate is empty; the manifest says every crate is full. Quill finds the tally marks on the beams, Aldous talks down a watchman, and they leave with a manifest nobody else wanted and the first proper sight of the wren-and-key seal in gilt.",
         absent=("keir",),
         shines=("aldous", "hollis"),
         xp=100,
