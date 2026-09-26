@@ -1577,6 +1577,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no contract bump.
 
 **Fixed**
+- **[webapp] A rule's Find result says its level too** (lane 5, #731). `kindOf()` already
+  put a creature's or spell's level on the shelf card's own badge ("Creature 2",
+  a567348a), but Find and the app-bar search read a rules hit's line from a
+  separate, server-composed field that carried the kind alone. `search.py`'s
+  rules line now shows "creature 2 · …", the same shape, so a hit reads the same
+  word as the card it opens into.
 - **[webapp] A route's write is committed before it answers** (#851). The request's
   database session committed when FastAPI closed its dependencies, and FastAPI closes a
   yield-dependency at its default scope *after* the response has been sent. So a route

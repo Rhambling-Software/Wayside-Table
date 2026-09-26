@@ -358,6 +358,30 @@ async def test_a_loaded_pack_is_searchable_as_a_rule(
     assert hit["href"] is None
 
 
+async def test_a_rule_with_a_level_shows_it_in_the_line(
+    db: AsyncSession, gm_client: AsyncClient, dnd5e_campaign: Campaign
+):
+    """The owner's "add the level everywhere" (lane 5, #731): a Find hit reads the
+    same word as the card it opens into — "creature 2", not "creature"."""
+    pack = await make_pack(db, key="emberhollow-bestiary")
+    await make_entry(
+        db,
+        pack,
+        slug="marsh-stalker",
+        name="Marsh Stalker",
+        kind="creature",
+        level=2,
+        summary="Waits in the reeds.",
+    )
+    body = (
+        await gm_client.get(
+            f"/api/campaigns/{dnd5e_campaign.id}/search-all", params={"q": "marsh"}
+        )
+    ).json()
+    hit = next(item for item in body["items"] if item["kind"] == "rule")
+    assert hit["line"].startswith("creature 2 · ")
+
+
 async def _gloomfen(db: AsyncSession, campaign: Campaign, player: User) -> str:
     db.add(
         CampaignMember(
