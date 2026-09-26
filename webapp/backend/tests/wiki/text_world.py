@@ -14,7 +14,9 @@ from app.services.audience_service import Character, Person, Roster
 CAMPAIGN = uuid.UUID(int=100)
 U = {
     name: uuid.UUID(int=i + 1)
-    for i, name in enumerate(["dana", "joss", "priya", "marcus", "tomas", "ines", "ade"])
+    for i, name in enumerate(
+        ["dana", "joss", "priya", "marcus", "tomas", "ines", "ade"]
+    )
 }
 GMS = {"dana", "joss"}
 C = {
@@ -41,9 +43,7 @@ def roster(extra_characters: dict | None = None) -> Roster:
     return Roster(
         campaign_id=CAMPAIGN,
         people={
-            uid: Person(
-                user_id=uid, name=NAMES[name], pronouns=None, is_gm=name in GMS
-            )
+            uid: Person(user_id=uid, name=NAMES[name], pronouns=None, is_gm=name in GMS)
             for name, uid in U.items()
         },
         characters={

@@ -147,9 +147,7 @@ def private_header(
         return ":::for " + ", ".join(names)
     member_keys = [_key(n) for n in member_names.values() if n]
     people = sorted(member_names.get(uid) or "" for uid in owner_ids)
-    if people and all(
-        _nameable(n) and member_keys.count(_key(n)) == 1 for n in people
-    ):
+    if people and all(_nameable(n) and member_keys.count(_key(n)) == 1 for n in people):
         return ":::for " + ", ".join(f"@{n}" for n in people)
     return ":::gm"
 
@@ -300,9 +298,7 @@ def move_notes_into_the_text(bind) -> dict:
             if not _needs_work(row):
                 continue
             header = headers.get(row.entry_id, ":::gm")
-            new_body = compose(
-                row.gm_notes, row.body, row.player_private_notes, header
-            )
+            new_body = compose(row.gm_notes, row.body, row.player_private_notes, header)
             if new_body == (row.body or ""):
                 continue
             bind.execute(

@@ -183,7 +183,9 @@ def test_a_player_cannot_write_a_gm_block():
 
 
 def test_a_player_writes_blocks_only_for_audiences_including_them():
-    wt.check_writable(":::for Ossian Vale, Wren Halloway\nx\n:::", ROSTER, viewer("priya"))
+    wt.check_writable(
+        ":::for Ossian Vale, Wren Halloway\nx\n:::", ROSTER, viewer("priya")
+    )
     wt.check_writable(":::for @Priya\nx\n:::", ROSTER, viewer("priya"))
     wt.check_writable(":::party\nx\n:::", ROSTER, viewer("priya"))
     with pytest.raises(wt.WikiTextError):
@@ -340,9 +342,7 @@ def test_escaping_makes_any_text_inert():
 
 def test_the_resolved_audiences():
     assert wt._resolve(wt.parse_header("gm"), ROSTER)[0] == Audience(AUDIENCE_GM)
-    audience, problems = wt._resolve(
-        wt.parse_header("for Ossian Vale, @Ines"), ROSTER
-    )
+    audience, problems = wt._resolve(wt.parse_header("for Ossian Vale, @Ines"), ROSTER)
     assert problems == []
     assert audience.kind == AUDIENCE_CHOSEN
     assert audience.character_ids == {C["Ossian Vale"][0]}

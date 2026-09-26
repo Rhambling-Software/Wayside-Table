@@ -399,9 +399,7 @@ def escape_markers(text: str | None) -> str:
 def unescape_markers(text: str | None) -> str:
     """The inverse of :func:`escape_markers`, for a block's content read back
     into a notes box."""
-    return "\n".join(
-        ESCAPED.sub(r"\1\2", line) for line in normalise(text).split("\n")
-    )
+    return "\n".join(ESCAPED.sub(r"\1\2", line) for line in normalise(text).split("\n"))
 
 
 # ── Writing ──────────────────────────────────────────────────────────────────
@@ -430,9 +428,7 @@ def check_writable(
         if problem == "unknown":
             detail = _resolve(Header(KIND_UNKNOWN), roster)[1][0]
             raise WikiTextError(f"Line {index + 1}: {detail}", line=index + 1)
-        raise WikiTextError(
-            _PROBLEM_TEXT[problem].format(n=index + 1), line=index + 1
-        )
+        raise WikiTextError(_PROBLEM_TEXT[problem].format(n=index + 1), line=index + 1)
     for block in scan.blocks:
         audience, problems = _resolve(block.header, roster)
         raw = lines[block.start].strip()
@@ -585,9 +581,9 @@ def merge_edit(
         if render_for(merged, viewer, roster) == target and _all_kept(merged, placed):
             return merged
     for merged in layouts:
-        if _prose(render_for(merged, viewer, roster)) == _prose(
-            target
-        ) and _all_kept(merged, placed):
+        if _prose(render_for(merged, viewer, roster)) == _prose(target) and _all_kept(
+            merged, placed
+        ):
             return merged
     raise WikiTextError(
         "Couldn't keep the parts of this page you can't see, so nothing "

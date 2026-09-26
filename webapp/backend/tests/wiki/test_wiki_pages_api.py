@@ -138,8 +138,7 @@ async def test_a_gm_sees_a_page_as_a_player_sees_it(api, world):
     as_nix = await api(
         "dana",
         "GET",
-        _lore(world, page["id"])
-        + f"?as_character={world.characters['Nix Tallow'].id}",
+        _lore(world, page["id"]) + f"?as_character={world.characters['Nix Tallow'].id}",
     )
     assert as_nix.json()["viewing_as"]["name"] == "Ines"
     assert "Ossian's mother" not in as_nix.json()["entry"]["text"]

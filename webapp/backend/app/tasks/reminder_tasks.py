@@ -1345,7 +1345,11 @@ def lore_match_category(
                 approved = await lore_service.list_lore_entries(db, session.campaign_id)
                 same_type = [e for e in approved if e.entry_type == lore_type]
                 existing_for_prompt = [
-                    {"id": str(e.id), "title": e.title, "body": wiki_audience.table_text(e)[:800]}
+                    {
+                        "id": str(e.id),
+                        "title": e.title,
+                        "body": wiki_audience.table_text(e)[:800],
+                    }
                     for e in same_type
                 ]
 
@@ -6112,7 +6116,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         llm_cfg,
                     )
 
-                markdown = wiki_text.escape_markers(result.get("markdown") or "").strip()
+                markdown = wiki_text.escape_markers(
+                    result.get("markdown") or ""
+                ).strip()
                 draft.current_body = (
                     f"{base_body}\n\n{markdown}" if base_body else markdown
                 )

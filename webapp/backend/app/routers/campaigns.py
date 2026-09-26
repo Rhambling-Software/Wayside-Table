@@ -3866,7 +3866,7 @@ async def _as_someone(
     as_user: uuid.UUID | None,
     as_character: uuid.UUID | None,
 ) -> _PageReader:
-    """"See it as…" (IS-128): a GM reading a page as a player reads it —
+    """ "See it as…" (IS-128): a GM reading a page as a player reads it —
     the player, or whoever plays the character now."""
     if as_user is None and as_character is None:
         return reader

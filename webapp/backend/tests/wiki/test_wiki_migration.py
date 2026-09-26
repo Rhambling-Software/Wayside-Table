@@ -133,12 +133,15 @@ def test_the_frozen_header_rule_is_the_live_one():
             member_names=names,
         )
         assert live == frozen, (owners, linked)
-    assert module.private_header(
-        owner_ids=[U["priya"]],
-        owner_characters=[("Wren", U["priya"])],
-        character_names=["Wren", "wren"],
-        member_names={U["priya"]: "Priya", U["ines"]: "priya"},
-    ) == ":::gm", "a name two share never names anyone"
+    assert (
+        module.private_header(
+            owner_ids=[U["priya"]],
+            owner_characters=[("Wren", U["priya"])],
+            character_names=["Wren", "wren"],
+            member_names={U["priya"]: "Priya", U["ines"]: "priya"},
+        )
+        == ":::gm"
+    ), "a name two share never names anyone"
 
 
 # ── The data step, on real rows ─────────────────────────────────────────────
@@ -242,9 +245,7 @@ async def _bodies(db) -> dict:
     return {row.title: row.body for row in rows}
 
 
-async def test_the_notes_move_into_the_text_for_the_people_who_read_them(
-    db, world
-):
+async def test_the_notes_move_into_the_text_for_the_people_who_read_them(db, world):
     page, loner, orphan, plain = await _seed(db, world)
     counts = await _run(
         db, "", fn=lambda module, conn: module.move_notes_into_the_text(conn)

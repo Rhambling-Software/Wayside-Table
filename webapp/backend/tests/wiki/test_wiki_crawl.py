@@ -248,8 +248,7 @@ async def test_what_the_ai_and_the_transcriber_are_given(api, world, db):
             assert _m(key) not in context, key
 
     terms = " ".join(
-        c.term
-        for c in await vocabulary_service._lore_candidates(db, cid, fetch=200)
+        c.term for c in await vocabulary_service._lore_candidates(db, cid, fetch=200)
     )
     assert "The Tidewatch Ledger" in terms
     assert "Mercy Adlam" not in terms and _m("partypage") not in terms

@@ -164,7 +164,9 @@ def _readers_of_each_token(text: str) -> dict[str, frozenset[str]]:
 def _valid(text: str) -> bool:
     """Well formed. A name nobody has is allowed: it is what a block for a
     character renamed since looks like."""
-    known = frozenset(line.strip() for line in text.split("\n") if wt.MARKER.match(line))
+    known = frozenset(
+        line.strip() for line in text.split("\n") if wt.MARKER.match(line)
+    )
     try:
         wt.check_writable(text, ROSTER, VIEWERS["dana"], known_headers=known)
     except wt.WikiTextError:
@@ -235,7 +237,12 @@ def _check_merge(seed: int, text: str, name: str, edited: str) -> None:
         # 4. Nothing hidden is lost…
         assert token in after, (token, *case)
         # 5. …and nobody new can read it.
-        assert after[token] <= before[token], (token, before[token], after[token], *case)
+        assert after[token] <= before[token], (
+            token,
+            before[token],
+            after[token],
+            *case,
+        )
     # The writer's hidden blocks never nest inside anything of the writer's.
     if _valid(text):
         assert _valid(merged), case
@@ -274,7 +281,9 @@ def test_hostile_edits_never_reach_a_hidden_block(seed):
         for _ in range(gen.rng.randint(1, 4)):
             view.insert(
                 gen.rng.randint(0, len(view)),
-                gen.rng.choice([":::", ":::gm", ":::party", ":::for Ossian Vale", "```"]),
+                gen.rng.choice(
+                    [":::", ":::gm", ":::party", ":::for Ossian Vale", "```"]
+                ),
             )
         _check_merge(seed, text, name, "\n".join(view))
 

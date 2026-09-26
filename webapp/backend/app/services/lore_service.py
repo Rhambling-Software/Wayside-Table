@@ -899,9 +899,7 @@ async def create_lore_entry(
     if (gm_notes or "").strip() or (player_private_notes or "").strip():
         body = wiki_text.compose_legacy(gm_notes, body)
         if (player_private_notes or "").strip():
-            body = wiki_text.compose_legacy(
-                None, body, player_private_notes, ":::gm"
-            )
+            body = wiki_text.compose_legacy(None, body, player_private_notes, ":::gm")
     entry = LoreEntry(
         id=uuid.uuid4(),
         campaign_id=campaign_id,

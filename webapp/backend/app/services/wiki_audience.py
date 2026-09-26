@@ -329,20 +329,28 @@ async def private_notes_header(db: AsyncSession, entry: LoreEntry) -> str:
 
     roster = await load_roster(db, entry.campaign_id)
     owner_ids = (
-        await db.execute(
-            select(LoreEntryOwner.user_id).where(
-                LoreEntryOwner.lore_entry_id == entry.id,
-                LoreEntryOwner.owner_role == LoreEntryOwnerRole.primary,
+        (
+            await db.execute(
+                select(LoreEntryOwner.user_id).where(
+                    LoreEntryOwner.lore_entry_id == entry.id,
+                    LoreEntryOwner.owner_role == LoreEntryOwnerRole.primary,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     linked = (
-        await db.execute(
-            select(CampaignCharacter.id).where(
-                CampaignCharacter.lore_entry_id == entry.id
+        (
+            await db.execute(
+                select(CampaignCharacter.id).where(
+                    CampaignCharacter.lore_entry_id == entry.id
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return private_header_for(entry.id, list(owner_ids), set(linked), roster)
 
 

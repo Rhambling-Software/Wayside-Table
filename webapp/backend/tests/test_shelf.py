@@ -38,6 +38,7 @@ def _gm_notes(entry: LoreEntry) -> str | None:
     lane 8, where the harvest writes."""
     return wiki_text.split_legacy(entry.body, foot=False).gm_notes
 
+
 _NAMES = [
     {"name": "Blackwake", "description": "A drowned smuggler's cove."},
     {"name": "Saltreach", "description": ""},

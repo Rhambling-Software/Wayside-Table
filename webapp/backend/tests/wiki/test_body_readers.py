@@ -91,7 +91,11 @@ NOT_A_PAGE = {
     ("services/lore_service.py", "approve_lore_proposal", "entry"),  # a proposal
     ("services/wiki_text.py", "append_gm_note", "split"),
     ("services/wiki_text.py", "replace_legacy", "split"),
-    ("tasks/reminder_tasks.py", "_generate_session_title_suggestions_async", "storyline"),
+    (
+        "tasks/reminder_tasks.py",
+        "_generate_session_title_suggestions_async",
+        "storyline",
+    ),
     ("tasks/reminder_tasks.py", "run_lore_entry_draft_generation", "proposal"),
 }
 
