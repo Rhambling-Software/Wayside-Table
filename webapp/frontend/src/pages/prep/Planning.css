@@ -81,15 +81,31 @@
 .qb-history .hist__where .qi {
   color: var(--warn);
 }
+.qb-history .hist__acts:empty {
+  display: none;
+}
 .qb-history .hist__acts {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-2);
 }
+/* A phone: a row's actions go under what they act on, rather than squeezing
+   it into a one-word column (the render check, on the first arc). */
 @container app (max-width: 640px) {
   .qb-history .list > li,
   .qb-planning .list > li {
     flex-wrap: wrap;
+  }
+  .qb-prep .arcs .list__main,
+  .qb-history .list__main {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .qb-prep .arcs__end,
+  .qb-history .hist__acts {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-left: 0;
   }
 }
