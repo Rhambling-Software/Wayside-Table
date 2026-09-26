@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import TableMode from "./TableMode.jsx";
+import { EVERYTHING, UNFILED, sceneToAddInto } from "./SceneBar.jsx";
 import * as shelfApi from "../../api/shelf.js";
 import * as sessionsApi from "../../api/sessions.js";
 import * as campaignsApi from "../../api/campaigns.js";
@@ -173,6 +174,19 @@ describe("the board's cards", () => {
     const adder = cardNamed("Blackfen adder");
     expect(within(adder).getByText("From the wiki")).toBeInTheDocument();
     expect(within(adder).getByText("AC 19 · HP 45")).toBeInTheDocument();
+  });
+
+  it("says a rules card's level with its kind, on the board and the stage, as drawn", async () => {
+    const viper = card("c-viper", {
+      card_kind: "rule",
+      snapshot: { kind: "rule", title: "Marsh viper", entry_kind: "creature", level: 2, summary: "Poisonous." },
+    });
+    renderBoard({ cards: [ODILE, viper] });
+    await loaded();
+    expect(within(cardNamed("Marsh viper")).getByText("Creature 2 · Hidden")).toBeInTheDocument();
+    await userEvent.click(within(cardNamed("Marsh viper")).getByRole("button", { name: /^Spotlight/ }));
+    const stage = screen.getByRole("region", { name: "The stage" });
+    expect(await within(stage).findByText(/Creature 2 · Hidden from players/)).toBeInTheDocument();
   });
 
   it("keeps an NPC's secret for Show more (TB-095), with tonight's notes", async () => {
@@ -716,6 +730,12 @@ describe("the quick note", () => {
 /* ── Add a card (D119) ────────────────────────────────────────────────── */
 
 describe("Add a card", () => {
+  it("files into the scene being shown, and into none from Everything or Unfiled (D130)", () => {
+    expect(sceneToAddInto("sc-kettle")).toBe("sc-kettle");
+    expect(sceneToAddInto(EVERYTHING)).toBeNull();
+    expect(sceneToAddInto(UNFILED)).toBeNull();
+  });
+
   it("writes a note card with a title and its text", async () => {
     shelfApi.addShelfCard.mockResolvedValue(
       card("c-heron", { card_kind: "note", snapshot: { kind: "note", title: "Ask about the heron", summary: "Twice." } }),
@@ -750,6 +770,33 @@ describe("Add a card", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Title" }), "Scales");
     await userEvent.click(within(dialog).getByRole("button", { name: "Put it on the shelf" }));
     expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s-14", { card_kind: "note", title: "Scales", scene_id: "sc-kettle" });
+  });
+
+  it("files a Find result added from the preview where a note would go (D130), the preview heading the aside", async () => {
+    searchApi.searchCampaign.mockResolvedValue({
+      items: [{ id: "w-heron", kind: "wiki", title: "The grey heron", line: "Creature" }],
+    });
+    campaignsApi.fetchLoreEntry.mockResolvedValue({ id: "w-heron", entry_type: "creature", title: "The grey heron", summary: "" });
+    shelfApi.addShelfCard.mockResolvedValue(
+      card("c-heron", { card_kind: "lore", scene_id: "sc-kettle", snapshot: { kind: "lore", entry_type: "creature", title: "The grey heron" } }),
+    );
+    renderBoard();
+    await loaded();
+    await userEvent.click(screen.getByRole("tab", { name: /Kettlebridge/ }));
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await userEvent.type(await screen.findByRole("combobox", { name: "Find" }), "heron");
+    await userEvent.click(await screen.findByRole("option", { name: /The grey heron/ }));
+    const aside = screen.getByRole("complementary", { name: "Beside the table" });
+    const add = await within(aside).findByRole("button", { name: /Add to the shelf/ });
+    // The drawing's order: the preview first, the quick note after it.
+    const note = within(aside).getByRole("region", { name: "Quick note" });
+    expect(add.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(add);
+    expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s-14", {
+      card_kind: "lore",
+      lore_entry_id: "w-heron",
+      scene_id: "sc-kettle",
+    });
   });
 
   it("will not add an empty note, and says why", async () => {

@@ -89,7 +89,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rule newly added says its players will see only what you write for it (IS-177). Replaces
   the `ShelfPalette` stub, and 4a's "Add a card → Find something…" opens it. The preview
   sits at the top of the aside, above what is shown and the quick note; a card added from
-  it and a note written both file by one rule (`sceneToAddInto`).
+  it and a note written both file by one rule (`sceneToAddInto`). A rules card says its
+  level with its kind wherever it has one — "Creature 2", as drawn, not "Creature" — on
+  the board, the stage, Find, the preview, the sweep and the phone.
 - **[webapp] The frozen `shelf_cards.scene` text column is dropped** (#689, #731,
   migration `e5f7a9b1c3d4`). Nothing has read it since scenes became rows; the page that
   wrote it is gone. A downgrade puts it back holding each card's live scene's name.

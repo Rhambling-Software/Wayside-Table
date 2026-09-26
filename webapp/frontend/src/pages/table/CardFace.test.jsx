@@ -103,6 +103,17 @@ describe("what a card is, and where it came from (TB-024)", () => {
     expect(kindOf({ snapshot: { kind: "note" } })).toBe("Note");
   });
 
+  it("says a rule's level with its kind, as the drawing does, whenever the snapshot has one", () => {
+    expect(kindOf({ snapshot: { kind: "rule", entry_kind: "creature", level: 2 } })).toBe("Creature 2");
+    // 0 and −1 are real levels, not missing ones.
+    expect(kindOf({ snapshot: { kind: "rule", entry_kind: "creature", level: 0 } })).toBe("Creature 0");
+    expect(kindOf({ snapshot: { kind: "rule", entry_kind: "creature", level: -1 } })).toBe("Creature -1");
+    expect(kindOf({ snapshot: { kind: "rule", entry_kind: "spell", level: null } })).toBe("Spell");
+    expect(kindOf({ snapshot: { kind: "rule", level: 3 } })).toBe("Rule 3");
+    // Only the rules carry a level; a wiki creature is its type alone.
+    expect(kindOf({ snapshot: { kind: "lore", entry_type: "creature", level: 3 } })).toBe("Creature");
+  });
+
   it("says where it came from", () => {
     expect(sourceOf({ snapshot: { kind: "lore" } }).label).toBe("From the wiki");
     expect(sourceOf({ snapshot: { kind: "generation" } }).label).toBe("Generated");
