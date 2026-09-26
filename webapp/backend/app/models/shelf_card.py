@@ -1,14 +1,21 @@
 """ORM model for the Session Reference Shelf (#235 / #239).
 
 A ``ShelfCard`` is one card on a session's reference shelf — a per-session,
-glanceable surface a GM keeps open during live play. A card references either a
-GM Workbench ``GenerationResult`` or a wiki ``LoreEntry`` (or, later, a free
-``note``), and always carries a self-sufficient ``snapshot`` captured at add
+glanceable surface a GM keeps open during live play. A card references a GM
+Workbench ``GenerationResult``, a wiki ``LoreEntry`` or a content pack's
+``ReferenceEntry`` (a ``rule`` card, lane 5), or is a ``note`` the GM writes by
+hand (D119), and always carries a self-sufficient ``snapshot`` captured at add
 time. The source foreign keys are ``ON DELETE SET NULL`` (not CASCADE) so the
-card survives retention pruning of an unpinned ``GenerationResult`` or deletion
-of a ``LoreEntry`` — the snapshot keeps it renderable, the FK is a live link
-that degrades to null. The card owns its board ``position`` (never
-auto-reflowed), any ``tonight_notes``, and the ``Scene`` it is filed in (#689).
+card survives retention pruning of an unpinned ``GenerationResult``, deletion
+of a ``LoreEntry`` or a pack's re-import — the snapshot keeps it renderable,
+the FK is a live link that degrades to null. The card owns its board
+``position`` (never auto-reflowed), any ``tonight_notes``, and the ``Scene``
+it is filed in (#689).
+
+Taking a card off the shelf is a soft delete (``removed_at``, D12): a removed
+card is off the shelf everywhere it is read, but still stands for its pin on
+this session, so carry-forward never puts it back, and the undo restores it
+as it was.
 
 Follows the JSONB/UUID conventions in ``models/generation_result.py``.
 ``card_kind`` is a TEXT column + CHECK (not a PG enum) so a new kind needs no
@@ -27,11 +34,16 @@ from app.database import Base
 SHELF_CARD_KIND_GENERATION = "generation"
 SHELF_CARD_KIND_LORE = "lore"
 SHELF_CARD_KIND_NOTE = "note"
+SHELF_CARD_KIND_RULE = "rule"
 SHELF_CARD_KINDS = (
     SHELF_CARD_KIND_GENERATION,
     SHELF_CARD_KIND_LORE,
     SHELF_CARD_KIND_NOTE,
+    SHELF_CARD_KIND_RULE,
 )
+
+#: The CHECK on ``card_kind``, shared by cards, pins and the migration.
+SHELF_CARD_KIND_CHECK_SQL = "card_kind IN ('generation', 'lore', 'note', 'rule')"
 
 
 class ShelfCard(Base):
@@ -60,6 +72,14 @@ class ShelfCard(Base):
         UUID(as_uuid=True),
         ForeignKey("lore_entries.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    # A rule card's record (lane 5, IS-177). SET NULL, and indexed because a
+    # pack's re-import deletes every one of its records at once.
+    reference_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("reference_entries.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     # Self-sufficient content captured at add time (e.g. {title, summary, kind}).
     snapshot: Mapped[dict] = mapped_column(
@@ -104,6 +124,10 @@ class ShelfCard(Base):
     notes_harvested_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Taken off the shelf (D12). Null while it is on it.
+    removed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -120,10 +144,7 @@ class ShelfCard(Base):
     )
 
     __table_args__ = (
-        CheckConstraint(
-            "card_kind IN ('generation', 'lore', 'note')",
-            name="ck_shelf_cards_card_kind",
-        ),
+        CheckConstraint(SHELF_CARD_KIND_CHECK_SQL, name="ck_shelf_cards_card_kind"),
         # At most one card per wiki entry per session (#254) — manual adds and
         # carry-forward both respect it. Generated cards (null lore_entry_id)
         # are exempt via the partial predicate.
@@ -133,5 +154,14 @@ class ShelfCard(Base):
             "lore_entry_id",
             unique=True,
             postgresql_where=text("lore_entry_id IS NOT NULL"),
+        ),
+        # The same for a pack's record (lane 5): Find's "add, then act" adds
+        # what may already be on the shelf.
+        Index(
+            "uq_shelf_cards_session_reference",
+            "session_id",
+            "reference_entry_id",
+            unique=True,
+            postgresql_where=text("reference_entry_id IS NOT NULL"),
         ),
     )

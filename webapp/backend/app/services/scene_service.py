@@ -101,6 +101,7 @@ async def list_scenes(
             .where(
                 ShelfCard.session_id == session_id,
                 ShelfCard.scene_id.in_([s.id for s in scenes]),
+                ShelfCard.removed_at.is_(None),
             )
             .group_by(ShelfCard.scene_id)
         )

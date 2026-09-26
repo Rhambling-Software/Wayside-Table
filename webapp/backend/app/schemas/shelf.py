@@ -8,22 +8,45 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.models.shelf_card import (
     SHELF_CARD_KIND_GENERATION,
     SHELF_CARD_KIND_LORE,
+    SHELF_CARD_KIND_NOTE,
+    SHELF_CARD_KIND_RULE,
     SHELF_CARD_KINDS,
 )
 from app.models.shelf_reveal import REVEAL_TARGET_PLAYERS, REVEAL_TARGETS
 
 
+#: A written note's title and text (D119). Generous: the text is the GM's own.
+NOTE_TITLE_MAX = 200
+NOTE_TEXT_MAX = 10_000
+
+
 class ShelfCardCreate(BaseModel):
-    """Add a card to a session's shelf. The server captures the snapshot."""
+    """Add a card to a session's shelf. The server captures the snapshot.
+
+    * ``generation`` needs ``generation_result_id``, or ``generation_tool_id``
+      + ``generation_output`` for a draw-pool item.
+    * ``lore`` needs ``lore_entry_id``; ``rule`` needs ``reference_entry_id``
+      (a content pack's record, from Find's rules lookup). Both are one card
+      per session: adding one already on the shelf returns that card.
+    * ``note`` is written by the GM (D119): ``title`` and ``text``, both
+      optional. They are for notes only.
+
+    ``scene_id`` files the new card in one of the campaign's live scenes (the
+    scene the GM added it from); leave it out for Unfiled.
+    """
 
     card_kind: str
     generation_result_id: uuid.UUID | None = None
     lore_entry_id: uuid.UUID | None = None
+    reference_entry_id: uuid.UUID | None = None
     # Inline generation content for #155 draw-pool items (e.g. Instant NPC),
     # which have no persisted GenerationResult — added by raw output instead.
     generation_tool_id: str | None = None
     generation_output: dict | None = None
     position: dict | None = None
+    title: str | None = Field(default=None, max_length=NOTE_TITLE_MAX)
+    text: str | None = Field(default=None, max_length=NOTE_TEXT_MAX)
+    scene_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _require_source(self) -> "ShelfCardCreate":
@@ -39,6 +62,12 @@ class ShelfCardCreate(BaseModel):
             )
         if self.card_kind == SHELF_CARD_KIND_LORE and not self.lore_entry_id:
             raise ValueError("lore cards require lore_entry_id")
+        if self.card_kind == SHELF_CARD_KIND_RULE and not self.reference_entry_id:
+            raise ValueError("rule cards require reference_entry_id")
+        if self.card_kind != SHELF_CARD_KIND_NOTE and (
+            self.title is not None or self.text is not None
+        ):
+            raise ValueError("Only a note card is written with a title and text.")
         return self
 
 
@@ -52,6 +81,9 @@ class ShelfCardUpdate(BaseModel):
     ``scene`` is the old way to file a card, by name, kept while the old page
     uses it: a name files the card in the campaign's scene of that name (made
     if there is none), and an empty string unfiles it (#244).
+
+    ``title`` and ``text`` rewrite a note card (D119); blank clears either.
+    Any other kind of card refuses them (422).
     """
 
     position: dict | None = None
@@ -59,6 +91,8 @@ class ShelfCardUpdate(BaseModel):
     scene_id: uuid.UUID | None = None
     scene: str | None = None
     player_text: str | None = None
+    title: str | None = Field(default=None, max_length=NOTE_TITLE_MAX)
+    text: str | None = Field(default=None, max_length=NOTE_TEXT_MAX)
 
     @model_validator(mode="after")
     def _one_way_to_file(self) -> "ShelfCardUpdate":
@@ -168,8 +202,13 @@ class ShelfCardOut(BaseModel):
     card_kind: str
     generation_result_id: uuid.UUID | None
     lore_entry_id: uuid.UUID | None
-    # For lore cards this is the *live* entry content; generated cards stay
-    # frozen to the snapshot captured at add time (#254).
+    # A rule card's record; null once the pack is re-imported or removed (the
+    # snapshot keeps the card readable).
+    reference_entry_id: uuid.UUID | None = None
+    # For lore cards this is the *live* entry content (with the entry's
+    # ``pronouns`` and ``stats``); generated and rule cards stay frozen to the
+    # snapshot captured at add time (#254). A note's is ``{kind, title?,
+    # summary?}``: its text is ``summary``, the key a wiki card's text has.
     snapshot: dict
     position: dict
     tonight_notes: str | None

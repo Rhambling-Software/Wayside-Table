@@ -1,7 +1,9 @@
 """Business logic for the Session Reference Shelf (#239, carry-forward #254).
 
 A shelf is the set of ``ShelfCard`` rows for a session. Adding a card captures a
-self-sufficient snapshot from the referenced GenerationResult or LoreEntry.
+self-sufficient snapshot from the referenced GenerationResult, LoreEntry or
+content pack record (a rule card), or from what the GM wrote (a note, D119).
+Taking a card off is a soft delete with an undo (D12).
 
 Carry-forward (#254): a ``ShelfPin`` is a campaign-level interval over the
 session timeline (ordered by scheduled date). Reading a session's shelf lazily
@@ -28,6 +30,7 @@ from app.models.shelf_card import (
     SHELF_CARD_KIND_GENERATION,
     SHELF_CARD_KIND_LORE,
     SHELF_CARD_KIND_NOTE,
+    SHELF_CARD_KIND_RULE,
     ShelfCard,
 )
 from app.models.shelf_pin import ShelfPin
@@ -41,14 +44,37 @@ from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate, ShelfRevealCreat
 _SUMMARY_MAX = 500
 
 
-async def list_cards(db: AsyncSession, session_id: uuid.UUID) -> list[ShelfCard]:
-    """Return a session's shelf cards, oldest first."""
-    result = await db.execute(
-        select(ShelfCard)
-        .where(ShelfCard.session_id == session_id)
-        .order_by(ShelfCard.created_at)
-    )
+async def list_cards(
+    db: AsyncSession, session_id: uuid.UUID, *, include_removed: bool = False
+) -> list[ShelfCard]:
+    """Return a session's shelf cards, oldest first.
+
+    A card taken off the shelf (D12) is left out unless *include_removed*:
+    only carry-forward and the copy's dedupe need to see it, because a removed
+    card still stands for its source on this session.
+    """
+    query = select(ShelfCard).where(ShelfCard.session_id == session_id)
+    if not include_removed:
+        query = query.where(ShelfCard.removed_at.is_(None))
+    result = await db.execute(query.order_by(ShelfCard.created_at))
     return list(result.scalars().all())
+
+
+async def _card_on_shelf(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    card_id: uuid.UUID,
+    *,
+    include_removed: bool = False,
+) -> ShelfCard | None:
+    """The card, if it is on this session's shelf (or was, with
+    *include_removed*); else ``None``, which the routes make a 404."""
+    card = await db.get(ShelfCard, card_id)
+    if card is None or card.session_id != session_id:
+        return None
+    if card.removed_at is not None and not include_removed:
+        return None
+    return card
 
 
 def _generation_snapshot_fields(tool_id: str | None, output) -> dict:
@@ -82,7 +108,70 @@ def _lore_snapshot(entry: LoreEntry) -> dict:
         "entry_type": entry_type,
         "title": entry.title,
         "summary": summary[:_SUMMARY_MAX],
+        # The card face's pronouns and stat block (IS-235). The shelf is the
+        # GM's alone, so the whole stat envelope goes, its visibility with it;
+        # a reveal shows only the player-safe text, never these.
+        "pronouns": entry.pronouns,
+        "stats": entry.stats,
     }
+
+
+async def _rule_snapshot(
+    db: AsyncSession, session: Session, reference_entry_id: uuid.UUID, user_id
+) -> dict:
+    """A rule card's snapshot, from a content pack's record (IS-177).
+
+    Who may add a record is decided as ``GET /reference/{id}`` decides it
+    (``search_service.get_entry``), narrowed to what Find offers this campaign:
+    the instance's packs and this campaign's own. Raises ``ValueError`` (422)
+    for anything else, without saying which, as ``/reference`` does.
+    """
+    from app.models.content_pack import ContentPack
+    from app.models.game_system import GameSystem
+    from app.models.reference_entry import ReferenceEntry
+    from app.models.user import User
+    from app.reference import search_service
+
+    user = await db.get(User, user_id) if user_id else None
+    record = await search_service.get_entry(
+        db, reference_entry_id, user=user, campaign_id=session.campaign_id
+    )
+    pack = await db.get(ContentPack, record["source"]["pack_id"]) if record else None
+    if (
+        record is None
+        or pack is None
+        or (pack.scope == "campaign" and pack.campaign_id != session.campaign_id)
+    ):
+        raise ValueError("Rule not found for this campaign.")
+    entry = await db.get(ReferenceEntry, reference_entry_id)
+    system = await db.get(GameSystem, entry.system_id)
+    summary = (record["summary"] or record["body_md"] or "").strip()
+    return {
+        "kind": "rule",
+        "title": record["name"],
+        "summary": summary[:_SUMMARY_MAX],
+        "entry_kind": record["kind"],
+        "level": record["level"],
+        "traits": record["traits"],
+        "stats": record["stats"],
+        "system": system.short_name if system is not None else None,
+        "source": pack.name,
+        # A pack's re-import replaces its records, which nulls the card's link;
+        # the pack and slug are what find the record again.
+        "pack_id": str(pack.id),
+        "slug": record["slug"],
+    }
+
+
+def _note_snapshot(title: str | None, text: str | None) -> dict:
+    """A written note (D119). Its text is ``summary``, the key a wiki card's
+    text has, so one card face reads both. Blank parts are left out."""
+    snapshot = {"kind": "note"}
+    if (title or "").strip():
+        snapshot["title"] = title.strip()
+    if (text or "").strip():
+        snapshot["summary"] = text.strip()
+    return snapshot
 
 
 # ── Session timeline ordering ────────────────────────────────────────────────
@@ -142,6 +231,7 @@ def _view(
         "card_kind": card.card_kind,
         "generation_result_id": card.generation_result_id,
         "lore_entry_id": card.lore_entry_id,
+        "reference_entry_id": card.reference_entry_id,
         "snapshot": snapshot,
         "position": card.position,
         "tonight_notes": card.tonight_notes,
@@ -241,6 +331,11 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
     boundary). A pin covers the session when its interval — by scheduled-date
     order — contains it. New cards dedupe against existing manual cards by
     source, adopting them into the pin instead of inserting a duplicate.
+
+    A card the GM took off this shelf (D12) still counts, both as the pin's
+    card here and as a manual card of its source: the pin must never put back
+    what the GM removed. That was the bug where a removed carried card came
+    back on the next poll.
     """
     if session.status == SessionStatus.cancelled:
         return
@@ -263,9 +358,10 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
     if not pins:
         return
 
-    cards = await list_cards(db, session.id)
+    cards = await list_cards(db, session.id, include_removed=True)
     have_pin = {c.pin_id for c in cards if c.pin_id}
     by_lore = {c.lore_entry_id: c for c in cards if c.lore_entry_id}
+    by_rule = {c.reference_entry_id: c for c in cards if c.reference_entry_id}
     by_gen = {c.generation_result_id: c for c in cards if c.generation_result_id}
 
     changed = False
@@ -285,6 +381,12 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
                 card.pin_id = pin.id
                 changed = True
             continue
+        if pin.reference_entry_id and pin.reference_entry_id in by_rule:
+            card = by_rule[pin.reference_entry_id]
+            if card.pin_id is None:
+                card.pin_id = pin.id
+                changed = True
+            continue
         if pin.generation_result_id and pin.generation_result_id in by_gen:
             card = by_gen[pin.generation_result_id]
             if card.pin_id is None:
@@ -297,6 +399,7 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
             card_kind=pin.card_kind,
             generation_result_id=pin.generation_result_id,
             lore_entry_id=pin.lore_entry_id,
+            reference_entry_id=pin.reference_entry_id,
             snapshot=pin.snapshot,
             position={},
             # Filed where the pin says (#689). A manual card adopted above
@@ -309,6 +412,8 @@ async def reconcile_pins(db: AsyncSession, session: Session) -> None:
         have_pin.add(pin.id)
         if pin.lore_entry_id:
             by_lore[pin.lore_entry_id] = new_card
+        if pin.reference_entry_id:
+            by_rule[pin.reference_entry_id] = new_card
         if pin.generation_result_id:
             by_gen[pin.generation_result_id] = new_card
         changed = True
@@ -326,10 +431,38 @@ async def add_card(
     """Add a card to *session*'s shelf, capturing a self-sufficient snapshot.
 
     Raises ``ValueError`` if the referenced source is missing or belongs to a
-    different campaign than the session. Adding a wiki entry already on this
-    session's shelf is idempotent — the existing card is returned (one wiki
-    card per session).
+    different campaign than the session, or for a scene the card can't be
+    filed in. Adding a wiki entry or a rule already on this session's shelf is
+    idempotent — the existing card is returned (one card per source per
+    session). If the GM had taken that card off the shelf, adding it again
+    puts it back as it was (filed in ``scene_id`` when one is given).
     """
+    scene_id = await _scene_to_add_into(db, session, payload.scene_id)
+
+    existing = None
+    if payload.card_kind == SHELF_CARD_KIND_LORE and payload.lore_entry_id:
+        existing = await db.scalar(
+            select(ShelfCard).where(
+                ShelfCard.session_id == session.id,
+                ShelfCard.lore_entry_id == payload.lore_entry_id,
+            )
+        )
+    elif payload.card_kind == SHELF_CARD_KIND_RULE and payload.reference_entry_id:
+        existing = await db.scalar(
+            select(ShelfCard).where(
+                ShelfCard.session_id == session.id,
+                ShelfCard.reference_entry_id == payload.reference_entry_id,
+            )
+        )
+    if existing is not None:
+        if existing.removed_at is not None:
+            existing.removed_at = None
+            if payload.scene_id is not None:
+                existing.scene_id = scene_id
+            await db.commit()
+            await db.refresh(existing)
+        return existing
+
     if payload.card_kind == SHELF_CARD_KIND_GENERATION:
         if payload.generation_result_id is not None:
             gen = await db.get(GenerationResult, payload.generation_result_id)
@@ -347,31 +480,42 @@ async def add_card(
         entry = await db.get(LoreEntry, payload.lore_entry_id)
         if entry is None or entry.campaign_id != session.campaign_id:
             raise ValueError("Lore entry not found for this campaign.")
-        existing = await db.scalar(
-            select(ShelfCard).where(
-                ShelfCard.session_id == session.id,
-                ShelfCard.lore_entry_id == payload.lore_entry_id,
-            )
-        )
-        if existing is not None:
-            return existing
         snapshot = _lore_snapshot(entry)
-    else:  # note
-        snapshot = {"kind": "note"}
+    elif payload.card_kind == SHELF_CARD_KIND_RULE:
+        snapshot = await _rule_snapshot(
+            db, session, payload.reference_entry_id, user_id
+        )
+    else:  # note (D119)
+        snapshot = _note_snapshot(payload.title, payload.text)
 
     card = ShelfCard(
         session_id=session.id,
         card_kind=payload.card_kind,
         generation_result_id=payload.generation_result_id,
         lore_entry_id=payload.lore_entry_id,
+        reference_entry_id=payload.reference_entry_id,
         snapshot=snapshot,
         position=payload.position or {},
+        scene_id=scene_id,
         created_by=user_id,
     )
     db.add(card)
     await db.commit()
     await db.refresh(card)
     return card
+
+
+async def _scene_to_add_into(
+    db: AsyncSession, session: Session, scene_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The live scene of this campaign a new card is filed in, or ``None``.
+    Raises ``ValueError`` (422) as filing an existing card does."""
+    if scene_id is None:
+        return None
+    files, filed_in = await _scene_to_file_in(
+        db, session, ShelfCardUpdate(scene_id=scene_id), None
+    )
+    return filed_in if files else None
 
 
 async def _scene_to_file_in(
@@ -423,14 +567,25 @@ async def update_card(
     payload: ShelfCardUpdate,
     user_id: uuid.UUID | None = None,
 ) -> ShelfCard | None:
-    """Patch a card's position / tonight-notes / scene. None if not on this shelf.
+    """Patch a card's position / tonight-notes / scene, or a note's title and
+    text. None if not on this shelf.
 
-    Raises ``ValueError`` for a scene the card can't be filed in.
+    Raises ``ValueError`` for a scene the card can't be filed in, or a title
+    or text for a card that isn't a note.
     """
-    card = await db.get(ShelfCard, card_id)
-    if card is None or card.session_id != session.id:
+    card = await _card_on_shelf(db, session.id, card_id)
+    if card is None:
         return None
+    rewrites = payload.title is not None or payload.text is not None
+    if rewrites and card.card_kind != SHELF_CARD_KIND_NOTE:
+        raise ValueError("Only a note card's title and text can be edited here.")
     files, scene_id = await _scene_to_file_in(db, session, payload, user_id)
+    if rewrites:
+        current = card.snapshot or {}
+        card.snapshot = _note_snapshot(
+            current.get("title") if payload.title is None else payload.title,
+            current.get("summary") if payload.text is None else payload.text,
+        )
     if payload.position is not None:
         card.position = payload.position
     if payload.tonight_notes is not None:
@@ -455,13 +610,36 @@ async def update_card(
 async def delete_card(
     db: AsyncSession, session_id: uuid.UUID, card_id: uuid.UUID
 ) -> bool:
-    """Remove a card from the shelf. False if it is not on this session's shelf."""
-    card = await db.get(ShelfCard, card_id)
-    if card is None or card.session_id != session_id:
+    """Take a card off the shelf (D12). False if it was never on this shelf.
+
+    A soft delete: the row stays, stamped ``removed_at``, so the undo
+    (:func:`restore_card`) puts it back exactly as it was, and a pin covering
+    this session sees its card is here and doesn't make another. Removing a
+    removed card changes nothing. The sweep's "Let it go" is this too.
+    """
+    card = await _card_on_shelf(db, session_id, card_id, include_removed=True)
+    if card is None:
         return False
-    await db.delete(card)
-    await db.commit()
+    if card.removed_at is None:
+        card.removed_at = datetime.now(timezone.utc)
+        await db.commit()
     return True
+
+
+async def restore_card(
+    db: AsyncSession, session_id: uuid.UUID, card_id: uuid.UUID
+) -> ShelfCard | None:
+    """Undo a removal (D12): the card is back where it was, with its place,
+    notes, scene, player text and pin. None if it was never on this shelf;
+    restoring a card on the shelf changes nothing."""
+    card = await _card_on_shelf(db, session_id, card_id, include_removed=True)
+    if card is None:
+        return None
+    if card.removed_at is not None:
+        card.removed_at = None
+        await db.commit()
+        await db.refresh(card)
+    return card
 
 
 # ── Pin / unpin ──────────────────────────────────────────────────────────────
@@ -471,8 +649,8 @@ async def pin_card(
     db: AsyncSession, session: Session, card_id: uuid.UUID, user_id: uuid.UUID
 ) -> ShelfCard | None:
     """Pin a card from *session* forward. None if the card is not on this shelf."""
-    card = await db.get(ShelfCard, card_id)
-    if card is None or card.session_id != session.id:
+    card = await _card_on_shelf(db, session.id, card_id)
+    if card is None:
         return None
     if card.pin_id:
         existing = await db.get(ShelfPin, card.pin_id)
@@ -484,6 +662,7 @@ async def pin_card(
         card_kind=card.card_kind,
         generation_result_id=card.generation_result_id,
         lore_entry_id=card.lore_entry_id,
+        reference_entry_id=card.reference_entry_id,
         snapshot=card.snapshot,
         scene_id=card.scene_id,
         start_session_id=session.id,
@@ -506,8 +685,8 @@ async def unpin_card(
     Sessions after this one lose the card; any wiki notes on those dropped cards
     are swept into the entry's GM notes. None if not on this shelf.
     """
-    card = await db.get(ShelfCard, card_id)
-    if card is None or card.session_id != session.id:
+    card = await _card_on_shelf(db, session.id, card_id)
+    if card is None:
         return None
     if not card.pin_id:
         return card
@@ -631,10 +810,12 @@ async def copy_cards_from(
 ) -> list[dict]:
     """Copy a source session's cards onto *target_session* as one-off cards.
 
-    Same-campaign only. Respects the one-wiki-card-per-session rule and skips a
-    generation already present. Copies carry their notes but not their pin (a
-    copy is a fresh card — pin it again to carry it forward). Commits and returns
-    the target's enriched shelf.
+    Same-campaign only. Respects the one-card-per-wiki-entry and per-rule rule
+    and skips a generation already present. Copies carry their notes but not
+    their pin (a copy is a fresh card — pin it again to carry it forward).
+    Cards taken off the source shelf are not copied, and a source the GM took
+    off the *target* shelf stays off it: a bulk copy doesn't undo a removal.
+    Commits and returns the target's enriched shelf.
 
     Raises ``ValueError`` if the source is missing, in another campaign, or the
     target itself.
@@ -646,12 +827,15 @@ async def copy_cards_from(
         raise ValueError("Cannot copy a session's shelf onto itself.")
 
     source_cards = await list_cards(db, source_session_id)
-    existing = await list_cards(db, target_session.id)
+    existing = await list_cards(db, target_session.id, include_removed=True)
     have_lore = {c.lore_entry_id for c in existing if c.lore_entry_id}
+    have_rule = {c.reference_entry_id for c in existing if c.reference_entry_id}
     have_gen = {c.generation_result_id for c in existing if c.generation_result_id}
 
     for sc in source_cards:
         if sc.lore_entry_id and sc.lore_entry_id in have_lore:
+            continue
+        if sc.reference_entry_id and sc.reference_entry_id in have_rule:
             continue
         if sc.generation_result_id and sc.generation_result_id in have_gen:
             continue
@@ -661,6 +845,7 @@ async def copy_cards_from(
                 card_kind=sc.card_kind,
                 generation_result_id=sc.generation_result_id,
                 lore_entry_id=sc.lore_entry_id,
+                reference_entry_id=sc.reference_entry_id,
                 snapshot=sc.snapshot,
                 position=sc.position or {},
                 tonight_notes=sc.tonight_notes,
@@ -670,6 +855,8 @@ async def copy_cards_from(
         )
         if sc.lore_entry_id:
             have_lore.add(sc.lore_entry_id)
+        if sc.reference_entry_id:
+            have_rule.add(sc.reference_entry_id)
         if sc.generation_result_id:
             have_gen.add(sc.generation_result_id)
 
@@ -850,7 +1037,9 @@ def default_player_text(card: ShelfCard) -> str:
             if str(output.get(field) or "").strip()
         ]
         return "\n\n".join(parts)
-    return ""  # note cards carry GM scratch text; never auto-safe
+    # Note cards carry GM scratch text, and a rule card is shown to the players
+    # as its name and what the GM writes (IS-177): neither is ever auto-safe.
+    return ""
 
 
 async def _dispatch_players(
@@ -926,8 +1115,8 @@ async def reveal_card(
     An explicit ``player_text`` is saved back onto the card, so the GM's redaction
     is authored once and reused by later reveals.
     """
-    card = await db.get(ShelfCard, card_id)
-    if card is None or card.session_id != session.id:
+    card = await _card_on_shelf(db, session.id, card_id)
+    if card is None:
         return None
 
     if payload.player_text is not None:
@@ -1200,8 +1389,8 @@ async def promote_card(
     # future import-order changes (draft_service pulls in the reminder task).
     from app.services import draft_service, lore_service
 
-    card = await db.get(ShelfCard, card_id)
-    if card is None or card.session_id != session.id:
+    card = await _card_on_shelf(db, session.id, card_id)
+    if card is None:
         return None
 
     # Tonight's notes are the GM's live-play observations — the "what happened"

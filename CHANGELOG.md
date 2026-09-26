@@ -12,6 +12,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Rules cards, written notes, and pronouns and stat blocks on the shelf's
+  cards** (lane 5, #731). Server only; the Table mode pages that use them follow.
+  - A **rule card** (`card_kind: "rule"`, IS-177) holds a content pack's record (a rule,
+    condition, spell or creature) from Find's rules lookup:
+    `POST /api/sessions/{id}/shelf {card_kind: "rule", reference_entry_id}`. It may be any
+    record the GM can read in an active pack that is the instance's or this campaign's
+    own, is one per session (adding it again returns the card), rides pins and copies,
+    and shows the players only its name and what the GM writes. Its snapshot keeps the
+    title, text, kind, level, traits, stat block, system and pack, and the pack and slug
+    that find the record again after a re-import (which nulls the link).
+  - A **note card** is written by the GM (D119, IS-439): `title` and `text` on add, and
+    on `PATCH` for notes only. The text is the snapshot's `summary`, as a wiki card's is.
+  - `POST /shelf` takes **`scene_id`**, filing the new card in the scene it was added
+    from ("Add a card to it", Find's "Add to the shelf").
+  - A **wiki card's snapshot** carries the entry's `pronouns` and its whole `stats`
+    envelope (IS-235), live, so cards already on a shelf show them with no backfill.
+  - `ShelfCard` gains `reference_entry_id`. Migration `c3d5e7f9a1b2` adds the kind,
+    `reference_entry_id` on cards and pins (SET NULL, indexed for a pack's re-import) and
+    one card per record per session; its downgrade turns rule cards into notes that keep
+    their title and text.
 - **[webapp] Scenes are things of the campaign now, not a tag on each card** (lane 5,
   #731, #689, D33). A new `scenes` table (migration `b2c4d6e8f0a1`) files a session's
   shelf cards: a scene is made once and files cards on every session, can exist empty
@@ -1206,6 +1226,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   value) instead of showing one panel worded to cover both (`IS-314`).
 
 **Fixed**
+- **[webapp] A carried card taken off the shelf stays off it** (lane 5, #731). Taking a
+  pinned card off a later session's shelf deleted it, and the next read of the shelf —
+  the page polls every 20 seconds — found the pin with no card and made the card again;
+  the sweep's "Let it go" did the same. Taking a card off is now a soft delete
+  (`shelf_cards.removed_at`, migration `c3d5e7f9a1b2`) that the pin respects, and
+  `POST /api/sessions/{id}/shelf/{card}/restore` is its undo (D12): the card comes back
+  with its place, notes, scene, player text, pin and reveal. The pin still carries the
+  card to later sessions. A reveal of a card taken off keeps naming it. Adding a wiki
+  entry or rule already taken off tonight's shelf brings the same card back. A card taken
+  off leaves tonight's scene counts, This week's prep count and the cold open's carried
+  count, and a copy from another session neither copies one nor puts one back.
 - **[webapp] Home tells the GM about a summary to review when the audio was binned on
   transcription** (#730, found by J5). "Needs you" listed "A transcript to review" only
   while a recording's audio was `ready`. "Bin once transcribed" — the instance default

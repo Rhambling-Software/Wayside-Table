@@ -8,8 +8,9 @@ it was unpinned; null means still carried). Coverage of a given session is
 computed live by scheduled-date order, so rescheduling a boundary session moves
 the interval naturally.
 
-The pin holds the same content reference as a card (a ``GenerationResult`` or a
-``LoreEntry``, plus a self-sufficient ``snapshot``). Materialized cards link
+The pin holds the same content reference as a card (a ``GenerationResult``, a
+``LoreEntry`` or a pack's ``ReferenceEntry``, plus a self-sufficient
+``snapshot``). Materialized cards link
 back via ``ShelfCard.pin_id``. Deleting the origin session removes the pin
 (``start_session`` CASCADE); its already-materialized cards survive as plain
 one-off cards (``ShelfCard.pin_id`` is SET NULL).
@@ -23,6 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
+from app.models.shelf_card import SHELF_CARD_KIND_CHECK_SQL
 
 
 class ShelfPin(Base):
@@ -49,6 +51,13 @@ class ShelfPin(Base):
         UUID(as_uuid=True),
         ForeignKey("lore_entries.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    # A rule card's record (lane 5), as on the card.
+    reference_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("reference_entries.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     # Frozen fallback content (generated cards render from this; lore cards
     # render live from the entry and fall back here if it is gone).
@@ -99,8 +108,5 @@ class ShelfPin(Base):
     )
 
     __table_args__ = (
-        CheckConstraint(
-            "card_kind IN ('generation', 'lore', 'note')",
-            name="ck_shelf_pins_card_kind",
-        ),
+        CheckConstraint(SHELF_CARD_KIND_CHECK_SQL, name="ck_shelf_pins_card_kind"),
     )
