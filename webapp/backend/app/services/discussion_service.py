@@ -88,7 +88,6 @@ from app.services import discussion_telling as telling
 from app.services import safety_service
 from app.services.audience_service import (
     AUDIENCE_MINE,
-    AUDIENCE_PARTY,
     AUDIENCE_TABLE,
     Audience,
     AudienceError,
@@ -112,9 +111,13 @@ ABOUT_FOR_KIND: dict[str, tuple[tuple[str, ...], bool]] = {
 WRITERS_EDIT_OWN_POSTS = True
 #: Its starter may widen a thread; only a GM narrows one.
 STARTER_MAY_NARROW = False
-#: T7(a): what can be made canon now — what the table or the party can read.
-#: Narrower answers wait for the wiki lane's visibility blocks (IS-148).
-CANON_AUDIENCES = (AUDIENCE_TABLE, AUDIENCE_PARTY)
+#: T7(a): what can be made canon now — only what everyone at the table can
+#: read. A canon answer goes into a wiki page the whole table reads, and the
+#: wiki has no audience-scoped blocks yet, so a party thread's answer would
+#: reach members outside the party (found by the lane 8 survey). Lane 8's
+#: party and visibility blocks (IS-148) widen this again: the party, then
+#: narrower audiences, each as a block with the thread's audience.
+CANON_AUDIENCES = (AUDIENCE_TABLE,)
 #: The picker's defaults, when a new thread names no audience.
 DEFAULT_AUDIENCE = {"player": AUDIENCE_MINE, "gm": AUDIENCE_TABLE}
 
@@ -1288,10 +1291,10 @@ async def make_canon(
     article, or as a new section of one (recorded as a version, through the
     wiki's own paths). Returns the article's id.
 
-    T7(a): only what the whole table or the party can read
-    (:data:`CANON_AUDIENCES`). A narrower answer has to go in as a visibility
-    block with the same audience (IS-148), which is the wiki lane's; until
-    then it is refused rather than made public.
+    T7(a): only what the whole table can read (:data:`CANON_AUDIENCES`). Any
+    narrower answer — the party's included — has to go in as a block with the
+    same audience (IS-148), which is the wiki lane's; until then it is refused
+    rather than made public.
     """
     from app.models.lore_entry import LoreType
     from app.services import lore_service
@@ -1310,8 +1313,8 @@ async def make_canon(
         )
     if thread.audience_kind not in CANON_AUDIENCES or post.audience_kind is not None:
         raise _invalid(
-            "Only an answer everyone at the table or the party can read can be "
-            "made canon for now."
+            "Only an answer everyone at the table can read can be made canon "
+            "for now."
         )
     if post.canon_lore_entry_id is not None:
         raise DiscussionError(409, "This is canon already.")

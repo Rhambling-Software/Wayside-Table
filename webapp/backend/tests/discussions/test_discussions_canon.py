@@ -1,8 +1,9 @@
 """Making an answer canon (IS-146, T7(a); lane 7 PR 2).
 
-T7(a): canon now for what the table or the party can read; a narrower answer
-waits for the wiki lane's visibility blocks (IS-148), so it is refused rather
-than made public.
+T7(a): canon now only for what everyone at the table can read. A narrower
+answer — the party's included, since the wiki page it would land in is read by
+the whole table — waits for the wiki lane's party and visibility blocks
+(IS-148), so it is refused rather than made public.
 """
 
 from __future__ import annotations
@@ -144,16 +145,17 @@ async def test_a_confirmed_rumour_is_canon_able(api):
 
 async def test_what_cannot_be_made_canon(api):
     w = api.world
-    # A narrower answer waits for the wiki lane (T7(a)).
-    _, private = await _answered(api, audience={"kind": "mine"})
+    # A narrower answer waits for the wiki lane (T7(a)) — the party's too: a
+    # canon answer lands in a page the whole table reads, and Ines and Ade,
+    # outside the party, would read it there (the lane 8 survey's leak).
     body = {"target": "new", "title": "T", "entry_type": "concept"}
-    response = await api(
-        "dana", "POST", f"/api/discussion-posts/{private['id']}/canon", json=body
-    )
-    assert response.status_code == 422
-    assert (
-        "everyone" in response.json()["detail"] or "party" in response.json()["detail"]
-    )
+    for audience in ({"kind": "mine"}, {"kind": "party"}):
+        _, narrower = await _answered(api, audience=audience)
+        response = await api(
+            "dana", "POST", f"/api/discussion-posts/{narrower['id']}/canon", json=body
+        )
+        assert response.status_code == 422, audience
+        assert "everyone at the table" in response.json()["detail"]
 
     thread, answer = await _answered(api)
     other = await api.reply("marcus", thread["id"], "Not the answer.")

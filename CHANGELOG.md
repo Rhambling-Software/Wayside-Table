@@ -91,8 +91,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - **Needs you (IS-152):** "A question for you" and "A question for the party" for a
     player; rumours to decide and players' unanswered questions for a GM.
   - **Make it canon (IS-146, T7(a)):** a marked answer or a confirmed rumour becomes a
-    new article or a new section of one (with a version), for threads the table or the
-    party can read; narrower answers wait for the wiki lane.
+    new article or a new section of one (with a version), for threads everyone at the
+    table can read. The party's answers wait for the wiki lane with the narrower ones:
+    the article is read by the whole table, so a party answer made canon would reach
+    members outside the party (found by the lane 8 survey; lane 8's blocks widen it).
   - `talk-counts` carries `safety_waiting` for a GM.
   - **Account deletion:** posts and threads stay as "Deleted user"; follows, reads and
     audience rows naming the account go. **Export** schema 13 carries `discussions`;

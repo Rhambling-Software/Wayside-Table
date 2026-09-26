@@ -3791,9 +3791,10 @@ A GM makes a marked answer, or a confirmed rumour's opening post, canon (IS-146)
 through the wiki's own path. **Response `201`:** `{ "lore_entry_id": "uuid" }`;
 the post then carries `canon`.
 
-**T7(a):** only a thread the whole table or the party can read (`audience.kind`
-`table` or `party`). A narrower answer has to go in as a visibility block with
-the same audience (IS-148), which is the wiki lane's, so until then it is a
+**T7(a):** only a thread the whole table can read (`audience.kind` `table`). The
+article is read by everyone at the table, so a party answer would reach members
+outside the party: the party's, and anything narrower, have to go in as a block
+with the same audience (IS-148), which is the wiki lane's, so until then it is a
 **`422`** rather than made public. **`422`** also for anything that isn't a
 marked answer or a confirmed rumour, a missing title or heading, or an article
 that isn't a live one of this campaign; **`409`** when it is canon already;

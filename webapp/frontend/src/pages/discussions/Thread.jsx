@@ -302,7 +302,10 @@ export default function Thread() {
   const locked = thread.locked;
   const asker = thread.started_by_you;
   const about = thread.about;
-  const wide = thread.audience?.kind === "table" || thread.audience?.kind === "party";
+  // What may be made canon: the server's `CANON_AUDIENCES`, table-wide only
+  // (T7(a)). A party thread's answer would land in a wiki page the whole table
+  // reads; lane 8's party blocks widen it again, on both sides.
+  const wide = thread.audience?.kind === "table";
   const shownAudience = draft ?? thread.audience;
 
   const can = {

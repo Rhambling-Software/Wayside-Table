@@ -345,4 +345,20 @@ describe("the GM", () => {
     expect(await screen.findByText("The answer")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Make it canon" })).not.toBeInTheDocument();
   });
+
+  // The party's answer would land in a page the whole table reads, so it waits
+  // for lane 8's party blocks as the server does (CANON_AUDIENCES).
+  it("offers no canon on a party thread either", async () => {
+    api.fetchThread.mockResolvedValue(
+      thread({
+        you_are_gm: true,
+        state: "answered",
+        audience: { kind: "party", user: null, people: [], by: "players", gms: GMS },
+        posts: [post({ id: "p0", is_opening: true }), post({ id: "p1", author: author(DANA), is_answer: true })],
+      }),
+    );
+    renderThread();
+    expect(await screen.findByText("The answer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make it canon" })).not.toBeInTheDocument();
+  });
 });
