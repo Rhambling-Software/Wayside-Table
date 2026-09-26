@@ -462,7 +462,6 @@ function BotSettings() {
       .catch((e) => setCapabilitiesError(e?.message || "Request failed"));
 
   const [form, setForm] = useState({
-    bot_token: "",
     bot_url: "",
     whisper_endpoint_url: "",
     whisper_api_key: "",
@@ -539,7 +538,7 @@ function BotSettings() {
       const updated = await saveBotSettings(form);
       setSettings(updated);
       setSuccess("Settings saved.");
-      setForm((f) => ({ ...f, bot_token: "", whisper_api_key: "", llm_api_key: "" }));
+      setForm((f) => ({ ...f, whisper_api_key: "", llm_api_key: "" }));
       // The panel describes the saved configuration, so it is stale the moment
       // a save lands — including when the save is what fixed a gap.
       refreshCapabilities();
@@ -671,26 +670,6 @@ function BotSettings() {
             )
           )}
         </div>
-      </div>
-
-      {/* Discord bot token */}
-      <div>
-        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-2">
-          Discord Bot Token
-          {settings?.bot_token_configured && (
-            <span className="ml-2 rounded-full bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-400 px-2 py-0.5 normal-case font-normal">
-              Configured
-            </span>
-          )}
-        </p>
-        <input
-          type="password"
-          value={form.bot_token}
-          onChange={(e) => setForm((f) => ({ ...f, bot_token: e.target.value }))}
-          placeholder={settings?.bot_token_configured ? "Leave blank to keep current" : "Discord bot token"}
-          autoComplete="new-password"
-          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        />
       </div>
 
       {/* Whisper */}
@@ -1579,6 +1558,7 @@ function BackupSection() {
         retention_count: parseInt(form.retention_count, 10) || 5,
         remote: form.remote ?? "",
         include_audio: !!form.include_audio,
+        include_media: !!form.include_media,
       });
       setConfig(updated);
       setSuccess("Backup settings saved.");
@@ -1719,6 +1699,24 @@ function BackupSection() {
                   transcription failed has its audio as the only record it
                   happened. Off by default because audio is much larger than a
                   dump &mdash; check your disk before enabling.
+                </span>
+              </span>
+            </label>
+
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!form.include_media}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, include_media: e.target.checked }))
+                }
+                className="mt-0.5 rounded border-gray-300 dark:border-gray-700"
+              />
+              <span>
+                Include uploaded media
+                <span className="block text-xs text-gray-500 dark:text-gray-500">
+                  Scene images and other uploaded files are not in the database
+                  dump. On by default.
                 </span>
               </span>
             </label>

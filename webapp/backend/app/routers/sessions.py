@@ -131,7 +131,7 @@ async def list_sessions(
     response: Response,
     page: Pagination = Depends(pagination),
     _: User = Depends(require_campaign_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SessionListItem]:
     """List sessions for a campaign, newest first (members only, paginated)."""
     total = await session_service.count_campaign_sessions(db, campaign_id)
@@ -157,7 +157,7 @@ async def create_session(
     campaign_id: uuid.UUID,
     data: SessionCreate,
     current_user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Create a new session (GM only).
 
@@ -177,7 +177,7 @@ async def get_session(
     session_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     _: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     session = await session_service.get_session_with_slots(db, session_id)
     if session is None:
@@ -269,7 +269,7 @@ async def update_session(
     data: SessionUpdate,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     # #403 — a full-field update, so two GMs editing the same summary (or a GM
     # editing while process_audio finishes) used to resolve to whoever
@@ -295,7 +295,7 @@ async def reschedule_preview(
     session_id: uuid.UUID,
     to: datetime = Query(..., description="The time the session would move to"),
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RipplePreview:
     """What moving this session to *to* would do, before the GM saves (GM only).
 
@@ -330,7 +330,7 @@ async def cancel_session(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Cancel a session (GM only), without a reason.
 
@@ -346,7 +346,7 @@ async def cancel_session_with_reason(
     body: CancelRequest | None = None,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Cancel a session (GM only), optionally saying why (D101).
 
@@ -365,7 +365,7 @@ async def confirm_session(
     session_id: uuid.UUID,
     body: ConfirmRequest,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Confirm a proposed session (GM only).
 
@@ -383,7 +383,7 @@ async def reopen_session_for_voting(
     session_id: uuid.UUID,
     body: ReopenForVotingRequest,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Put a session to a fresh vote (GM only).
 
@@ -410,7 +410,7 @@ async def reopen_session_for_voting(
 async def complete_session(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Mark a confirmed or in-progress session as completed (GM only)."""
     try:
@@ -424,7 +424,7 @@ async def uncomplete_session(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Move a completed session back to confirmed (GM only) — undoes a mis-click.
 
@@ -454,7 +454,7 @@ async def uncancel_session(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Reinstate a cancelled session (GM only).
 
@@ -487,7 +487,7 @@ async def uncancel_session(
 async def generate_lore_proposals(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Queue async lore proposal generation for a session (GM only).
 
@@ -581,7 +581,7 @@ async def generate_name_options(
     data: NameGenerationRequest,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NameGenerationResponse:
     """Generate candidate names for a session-scoped concept (GM only).
 
@@ -633,7 +633,7 @@ async def select_canonical_name(
     session_id: uuid.UUID,
     data: CanonicalNameSelectRequest,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionResponse:
     """Persist a canonical name choice (GM only).
 
@@ -716,7 +716,7 @@ async def get_my_notes(
     session_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SessionNoteResponse]:
     """The reader's notes as the old page knows them: private, and for a GM
     public. See the mapping above."""
@@ -740,7 +740,7 @@ async def upsert_my_note(
     data: SessionNoteUpsert,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionNoteResponse:
     """Replace one of the reader's notes, as the old page names them.
 
@@ -800,7 +800,7 @@ async def create_session_feedback(
     data: SessionFeedbackCreate,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Answer this session's star-and-wish prompt. Members only, once each.
 
@@ -832,7 +832,7 @@ async def create_session_feedback(
 async def dismiss_session_feedback(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Not this time — the row that stops the asking. Idempotent.
 
@@ -852,7 +852,7 @@ async def dismiss_session_feedback(
 async def list_session_feedback(
     session_id: uuid.UUID,
     _: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionFeedbackListResponse:
     """What the table said about this session. GM of the campaign only.
 
@@ -906,7 +906,7 @@ async def set_my_transcript_feedback(
     data: TranscriptFeedbackUpsert,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TranscriptFeedbackMine:
     """Answer "Does this look right?" for this session's summary. Any member.
 
@@ -948,7 +948,7 @@ async def set_my_transcript_feedback(
 async def clear_my_transcript_feedback(
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Take back the caller's answer. Idempotent while the question is open.
 
@@ -978,7 +978,7 @@ async def clear_my_transcript_feedback(
 async def get_attendance(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AttendanceEntry]:
     """Return attendance status for all campaign members (any member can view)."""
     return await attendance_service.get_session_attendance(
@@ -995,7 +995,7 @@ async def set_attendance(
     user_id: uuid.UUID,
     data: AttendanceUpsert,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AttendanceEntry:
     """Mark a member as attended or not attended (GM only).
 
@@ -1075,7 +1075,7 @@ def _rsvp_is_open(session: Session) -> bool:
 async def get_rsvps(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[RsvpEntry]:
     """Return the RSVP roster for every campaign member (any member can view).
 
@@ -1098,7 +1098,7 @@ async def set_my_rsvp(
     data: RsvpUpsert,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RsvpEntry:
     """Set the signed-in member's own RSVP for this session.
 
@@ -1132,7 +1132,7 @@ async def set_my_rsvp(
 async def get_attendance_proposals(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AttendanceProposalsResponse:
     """Return the current auto-generated attendance proposals (GM only).
 
@@ -1175,7 +1175,7 @@ async def get_attendance_proposals(
 async def apply_attendance_proposals(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ApplyAttendanceProposalsResponse:
     """Apply all current proposals as attendance rows (GM only).
 
@@ -1214,7 +1214,7 @@ async def apply_attendance_proposals(
 async def dismiss_attendance_proposals(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Discard all proposals and the unmatched-speaker banner (GM only)."""
     from app.models.attendance_proposal import AttendanceProposal
@@ -1235,7 +1235,7 @@ async def approve_session_content(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """GM signs off on the session's transcript/summary content.
 
@@ -1418,7 +1418,7 @@ async def unapprove_session_content(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Withdraw a content approval so the summary can be corrected (#416).
 
@@ -1478,7 +1478,7 @@ async def approve_audio(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Deprecated: use POST /sessions/{id}/approve instead.
 
@@ -1503,7 +1503,7 @@ async def list_session_highlights(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[HighlightResponse]:
     """List a session's highlights.
 
@@ -1540,7 +1540,7 @@ async def create_session_highlight(
     data: HighlightCreate,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HighlightResponse:
     """GM manually adds a highlight to a session."""
     from app.models.session_highlight import SessionHighlight
@@ -1571,7 +1571,7 @@ async def update_session_highlight(
     data: HighlightUpdate,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HighlightResponse:
     """GM edits an existing highlight's text/speaker/kind/timestamp_ref."""
     from app.models.session_highlight import SessionHighlight
@@ -1608,7 +1608,7 @@ async def delete_session_highlight(
     session_id: uuid.UUID,
     highlight_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """GM deletes a highlight."""
     from app.models.session_highlight import SessionHighlight
@@ -1631,7 +1631,7 @@ async def delete_session_highlight(
 async def retry_audio(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Re-queue the audio processing task for a failed session (GM or admin).
 
@@ -1716,7 +1716,7 @@ async def retry_audio(
 async def download_ics(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """Download a .ics calendar file for a session that has a scheduled time.
 
@@ -1756,7 +1756,7 @@ async def download_ics(
 async def session_record_live(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Proxy the bot's live recording state for this session's guild.
 
@@ -1828,7 +1828,7 @@ async def session_record_stream(
     session_id: uuid.UUID,
     request: Request,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> StreamingResponse:
     """Stream live recording updates for this session's guild via SSE.
 
@@ -1933,7 +1933,7 @@ NO_CHANNEL_FOR_AN_OLDER_BOT = (
 async def session_record_start(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Tell the bot to start recording the session's voice channel (GM only).
 
@@ -2025,7 +2025,7 @@ async def session_record_start(
 async def session_record_stop(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Tell the bot to stop the active recording (GM only)."""
     from app.services.settings_service import get_bot_api_key, get_bot_url
@@ -2073,7 +2073,7 @@ async def session_record_stop(
 @router.get("/sessions/{session_id}/loot", response_model=list[LootResponse])
 async def list_session_loot(
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[LootResponse]:
     entries = await loot_service.list_loot(
         db, session.campaign_id, session_id=session.id
@@ -2084,7 +2084,7 @@ async def list_session_loot(
 @router.get("/sessions/{session_id}/xp", response_model=list[XpResponse])
 async def list_session_xp(
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[XpResponse]:
     awards = await loot_service.list_xp(db, session.campaign_id, session_id=session.id)
     return [XpResponse.model_validate(a) for a in awards]
@@ -2093,7 +2093,7 @@ async def list_session_xp(
 @router.get("/sessions/{session_id}/gold", response_model=list[GoldResponse])
 async def list_session_gold(
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GoldResponse]:
     entries = await loot_service.list_gold(
         db, session.campaign_id, session_id=session.id
@@ -2108,7 +2108,7 @@ async def list_session_gold(
 async def list_session_character_overrides(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SessionCharacterPin]:
     """Who each member played at this session, and who they could have (GM only).
 
@@ -2138,7 +2138,7 @@ async def set_session_character_override(
     user_id: uuid.UUID,
     data: SessionCharacterOverrideUpdate,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Pin (or clear) which character a member was running for this session (#330).
 
@@ -2174,7 +2174,7 @@ async def set_session_character_override(
 async def list_summarisation_runs(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SummarisationRunResponse]:
     """Every summarisation of this session, newest first, with its beats.
 
@@ -2198,7 +2198,7 @@ async def list_summarisation_runs(
 async def get_latest_summarisation_run(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SummarisationRunResponse:
     """The run behind the summary currently on the session.
 
@@ -2225,7 +2225,7 @@ async def get_session_event_log(
     session_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SessionEventLogResponse:
     """Every verified event of this session's latest summarisation (#568).
 
@@ -2288,7 +2288,7 @@ async def recompose_summary(
     body: RecomposeRequest,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> SummaryRecomposeStatusResponse:
     """Correct a run's events and compose the summary again from them (GM only).
 
@@ -2449,7 +2449,7 @@ async def restore_previous_summary(
     run_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     """Put back the summary a recompose replaced (GM only, #424).
 
@@ -2499,7 +2499,7 @@ async def restore_previous_summary(
 async def get_speaker_transcript_stats(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[SpeakerTranscriptStats]:
     """Per-speaker transcript stats for this session's persisted rows (#335).
 

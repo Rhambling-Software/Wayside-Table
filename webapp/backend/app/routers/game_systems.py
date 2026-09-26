@@ -42,7 +42,7 @@ class GameSystemSchemaResponse(BaseModel):
 @router.get("/game-systems", response_model=list[GameSystemListItem])
 async def list_game_systems(
     _: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[GameSystemListItem]:
     """Return all active game systems in the registry."""
     return await game_system_service.list_active_systems(db)
@@ -52,7 +52,7 @@ async def list_game_systems(
 async def get_game_system_schema(
     system_id: uuid.UUID,
     _: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> GameSystemSchemaResponse:
     """Return the active stat schema for a game system, or 404 if none (#139).
 

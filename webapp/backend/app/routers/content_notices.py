@@ -131,6 +131,11 @@ class NoticeContactResponse(BaseModel):
     #: should say "no contact has been published" rather than print five empty
     #: fields.
     is_set: bool
+    #: Keeps the address stored while hiding it from the public read (§3.2).
+    #: The public ``GET`` answers as fully withdrawn (every field blank,
+    #: ``is_set: false``) whenever this is ``false`` — the admin read/write
+    #: below is the only place the address itself is seen once unpublished.
+    published: bool = True
 
 
 class NoticeContactRequest(BaseModel):
@@ -139,6 +144,7 @@ class NoticeContactRequest(BaseModel):
     url: str = Field(default="", max_length=2000)
     postal_address: str = Field(default="", max_length=2000)
     instructions: str = Field(default="", max_length=4000)
+    published: bool = True
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -168,6 +174,9 @@ def _contact_response(
     contact: settings_service.ContentNoticeContact,
 ) -> NoticeContactResponse:
     return NoticeContactResponse(**contact.as_dict(), is_set=contact.is_set)
+
+
+_WITHDRAWN_CONTACT = settings_service.ContentNoticeContact(published=False)
 
 
 def _aware(when: datetime | None) -> datetime | None:
@@ -201,12 +210,37 @@ async def _notice_or_404(db: AsyncSession, notice_id: uuid.UUID) -> ContentNotic
 )
 async def get_notice_contact(
     _: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NoticeContactResponse:
     """Where to send a notice about content on this instance.
 
     Any signed-in user, because the whole point of publishing an address is
-    that people can find it. Empty until an operator sets one.
+    that people can find it. Empty until an operator sets one — and answered
+    as fully withdrawn (every field blank, ``is_set: false``) whenever an
+    operator has unpublished it (§3.2): the address stays in storage, kept
+    for `GET/PUT /api/admin/content-notices/contact` below, but a licences
+    page reading this route never sees it.
+    """
+    contact = await settings_service.get_content_notice_contact(db)
+    if not contact.published:
+        return _contact_response(_WITHDRAWN_CONTACT)
+    return _contact_response(contact)
+
+
+@router.get(
+    "/admin/content-notices/contact",
+    response_model=NoticeContactResponse,
+    tags=["content-packs"],
+)
+async def get_notice_contact_admin(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> NoticeContactResponse:
+    """The rightsholder-notice contact as stored, published or not (§3.2).
+
+    Admin's own form needs the real values to edit even while unpublished —
+    the public ``GET`` above answers as withdrawn instead, which would erase
+    the address from the one place meant to let an operator get it back.
     """
     return _contact_response(await settings_service.get_content_notice_contact(db))
 
@@ -219,15 +253,22 @@ async def get_notice_contact(
 async def set_notice_contact(
     body: NoticeContactRequest,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NoticeContactResponse:
-    """Publish the rightsholder-notice contact. An all-empty body withdraws it."""
+    """Publish the rightsholder-notice contact. An all-empty body withdraws it.
+
+    ``published`` (§3.2) keeps the address stored while hiding it from the
+    public read — for the case where an operator wants to stop the address
+    being shown without losing what they typed. Defaults ``true``, so a body
+    that predates this field publishes exactly as it always did.
+    """
     contact = settings_service.ContentNoticeContact(
         name=body.name.strip(),
         email=body.email.strip(),
         url=body.url.strip(),
         postal_address=body.postal_address.strip(),
         instructions=body.instructions.strip(),
+        published=body.published,
     )
     await settings_service.set_content_notice_contact(db, contact)
     return _contact_response(contact)
@@ -245,7 +286,7 @@ async def set_notice_contact(
 async def create_notice(
     body: NoticeCreateRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentNoticeResponse:
     """File a notice. Recording it commits the operator to nothing."""
     notice = await notice_service.create_notice(
@@ -272,7 +313,7 @@ async def list_notices(
     status_filter: str | None = Query(default=None, alias="status"),
     limit: int = Query(default=200, ge=1, le=500),
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ContentNoticeResponse]:
     """Notices, most recently received first. **Admin only.**"""
     if status_filter is not None and status_filter not in NOTICE_STATUSES:
@@ -292,7 +333,7 @@ async def list_notices(
 async def get_notice(
     notice_id: uuid.UUID,
     _: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentNoticeResponse:
     """One notice, with everything done about it so far. **Admin only.**"""
     return _notice_response(await _notice_or_404(db, notice_id))
@@ -307,7 +348,7 @@ async def update_notice(
     notice_id: uuid.UUID,
     body: NoticeUpdateRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ContentNoticeResponse:
     """Move a notice along: its status, notes, reviewer or counter-notice.
 
@@ -362,7 +403,7 @@ async def apply_notice_actions(
     notice_id: uuid.UUID,
     body: NoticeActionsRequest,
     current_user: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> NoticeActionsResponse:
     """Act on a notice, across every scope on the instance. **Admin only.**
 

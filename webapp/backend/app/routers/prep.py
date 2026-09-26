@@ -63,7 +63,7 @@ def _not_here(what: str) -> HTTPException:
 @router.get("/sessions/{session_id}/prep", response_model=PrepSheetOut)
 async def get_prep_sheet(
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """The session's prep sheet. ``version`` 0 means nobody has saved it yet."""
     return await prep_service.sheet_view(db, session)
@@ -77,7 +77,7 @@ async def get_prep_sheet(
 async def update_prep_sheet(
     payload: PrepSheetUpdate,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Autosave (D40): the fields sent, on the version the page loaded."""
@@ -108,7 +108,7 @@ async def update_prep_sheet(
 async def insert_prep_item(
     payload: PrepItemCreate,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Insert into sheet: kept for good, in the kind's section (P10)."""
@@ -130,7 +130,7 @@ async def keep_for_later(
     campaign_id: uuid.UUID,
     payload: PrepItemCreate,
     user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Keep for later (P11): kept for no session yet, on Planning."""
     try:
@@ -144,7 +144,7 @@ async def keep_for_later(
 async def list_for_later(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """What is kept For later, oldest first."""
     return await prep_service.item_views(
@@ -158,7 +158,7 @@ async def list_for_later(
 async def get_item_for_gm(
     item_id: uuid.UUID,
     user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PrepItem:
     """The item, if the caller is a GM of its campaign (404, then 403)."""
     item = await db.get(PrepItem, item_id)
@@ -177,7 +177,7 @@ def _live(item: PrepItem) -> PrepItem:
 @router.delete("/prep-items/{item_id}", response_model=PrepItemOut)
 async def remove_prep_item(
     item: PrepItem = Depends(get_item_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Remove, with an undo. A pinned item leaves this sheet only."""
     await prep_service.remove_item(db, item)
@@ -187,7 +187,7 @@ async def remove_prep_item(
 @router.post("/prep-items/{item_id}/restore", response_model=PrepItemOut)
 async def restore_prep_item(
     item: PrepItem = Depends(get_item_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Remove's undo."""
     await prep_service.restore_item(db, item)
@@ -198,7 +198,7 @@ async def restore_prep_item(
 async def move_prep_item(
     payload: PrepItemMove,
     item: PrepItem = Depends(get_item_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Move to a session's sheet, from For later."""
     target = await db.scalar(select(Session).where(Session.id == payload.session_id))
@@ -214,7 +214,7 @@ async def move_prep_item(
 @router.post("/prep-items/{item_id}/pin", response_model=PrepItemOut)
 async def pin_prep_item(
     item: PrepItem = Depends(get_item_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Pin (or Pin again): it rides every later sheet; the shelves from where
@@ -231,7 +231,7 @@ async def pin_prep_item(
 @router.post("/prep-items/{item_id}/unpin", response_model=PrepItemOut)
 async def unpin_prep_item(
     item: PrepItem = Depends(get_item_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Unpin at the item's own sheet."""
     try:
@@ -247,7 +247,7 @@ async def unpin_prep_item(
 async def shelve_prep_item(
     payload: ShelveBody,
     item: PrepItem = Depends(get_item_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Add to shelf, in a scene: a pinned item's pin rides the shelves from
@@ -270,7 +270,7 @@ async def shelve_prep_item(
 async def unpin_on_sheet(
     pin_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Unpin here: it stays on this sheet and the ones before it."""
     try:
@@ -286,7 +286,7 @@ async def unpin_on_sheet(
 async def pin_again_on_sheet(
     pin_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Pin again, and Unpin's undo: the same pin, open-ended."""
     try:
@@ -303,7 +303,7 @@ async def shelve_on_sheet(
     pin_id: uuid.UUID,
     payload: ShelveBody,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Add to shelf on a carried block: the pin rides the shelves from here."""
@@ -328,7 +328,7 @@ async def shelve_on_sheet(
 )
 async def draft_plan(
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """Draft the plan (Redraft, Try again). The worker writes it into the
@@ -346,7 +346,7 @@ async def draft_plan(
 async def use_draft(
     payload: PlanUseBody,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Use this draft: an earlier finished draft of this sheet's plan."""
     try:
@@ -360,7 +360,7 @@ async def use_draft(
 async def plan_part_to_shelf(
     payload: PlanShelfBody,
     session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     user: User = Depends(get_current_user),
 ):
     """One scene, secret or NPC of the plan onto the shelf (IS-330)."""

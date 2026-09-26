@@ -196,7 +196,6 @@ def configure_instance(admin: httpx.Client) -> None:
             f"{APP}/api/admin/settings/bot",
             json={
                 "bot_url": FAKEBOT,
-                "bot_token": "e2e-no-discord-gateway-is-used",
                 "whisper_endpoint_url": FAKE_AI,
                 "asr_provider": "local_whisper",
                 "llm_endpoint_url": FAKE_AI,
@@ -212,6 +211,16 @@ def configure_instance(admin: httpx.Client) -> None:
         200,
     )
     log(f"bot → {FAKEBOT}, ASR + LLM → {FAKE_AI}")
+
+    # D139/A2: there is no bot token to set any more. The setup "Discord" step
+    # settles on a successful identity check instead
+    # (``admin_bot_identity``) — the fake bot's own ``/identity`` already
+    # answers ready, so asking is what settles it here, the same as a real
+    # bot signing in would.
+    identity = expect(admin.get(f"{APP}/api/admin/settings/bot/identity"), 200)
+    if not (identity.get("key_ok") and identity.get("discord") == "ready"):
+        fail(f"the fake bot did not report itself ready: {identity}")
+    log("bot identity check settled the setup 'discord' step")
 
     # The bot API key is deliberately *not* set here. There is nowhere to type
     # one — the admin panel only offers "regenerate", which mints a value

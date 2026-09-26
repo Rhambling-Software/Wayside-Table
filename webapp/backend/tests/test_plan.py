@@ -366,3 +366,112 @@ async def test_a_payment_that_failed_and_a_payment_coming_back(
     assert body["payment"]["failed_at"].startswith(failed_at.strftime("%Y-%m-%d"))
     assert body["payment"]["grace_until"] > body["payment"]["failed_at"]
     assert body["return"] == "confirming"
+
+
+# ── Admin: plan pricing (A7, D144, IS-398) ─────────────────────────────────────
+#
+# What Admin → Plans & entitlements writes and the plan page reads (D71: never
+# typed twice). The GET answers on every instance, since reading defaults back
+# is not a request to price anything; the PUT is hosted only.
+
+
+async def test_get_plan_pricing_reports_d49s_defaults_on_a_fresh_instance(
+    admin_client: AsyncClient,
+):
+    resp = await admin_client.get("/api/admin/settings/plan-pricing")
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "slot_price_monthly": 4.0,
+        "credit_block_price": 1.0,
+        "credit_block_size": 60,
+        "credits_per_hour": 60,
+    }
+
+
+async def test_put_plan_pricing_is_501_on_a_self_hosted_instance(
+    admin_client: AsyncClient,
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/plan-pricing",
+        json={
+            "slot_price_monthly": 5.0,
+            "credit_block_price": 1.5,
+            "credit_block_size": 60,
+            "credits_per_hour": 60,
+        },
+    )
+    assert resp.status_code == 501
+    assert resp.json() == {"detail": NOT_HOSTED}
+
+
+async def test_put_plan_pricing_writes_all_four_fields_and_is_read_back(
+    admin_client: AsyncClient, hosted: FakeHostedProvider, db: AsyncSession
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/plan-pricing",
+        json={
+            "slot_price_monthly": 6.0,
+            "credit_block_price": 2.0,
+            "credit_block_size": 100,
+            "credits_per_hour": 80,
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "slot_price_monthly": 6.0,
+        "credit_block_price": 2.0,
+        "credit_block_size": 100,
+        "credits_per_hour": 80,
+    }
+
+    pricing = await settings_service.get_plan_pricing(db)
+    assert pricing.slot_price_monthly == 6.0
+    assert pricing.credit_block_price == 2.0
+    assert pricing.credit_block_size == 100
+    assert pricing.credits_per_hour == 80
+
+    read_back = await admin_client.get("/api/admin/settings/plan-pricing")
+    assert read_back.json() == resp.json()
+
+
+async def test_put_plan_pricing_is_audited(
+    admin_client: AsyncClient, hosted: FakeHostedProvider, db: AsyncSession
+):
+    from sqlalchemy import select
+
+    from app.models.audit_log import AuditLog
+
+    resp = await admin_client.put(
+        "/api/admin/settings/plan-pricing",
+        json={
+            "slot_price_monthly": 6.0,
+            "credit_block_price": 2.0,
+            "credit_block_size": 100,
+            "credits_per_hour": 80,
+        },
+    )
+    assert resp.status_code == 200
+
+    row = (
+        await db.execute(
+            select(AuditLog).where(
+                AuditLog.event == "admin.settings.plan_pricing.updated"
+            )
+        )
+    ).scalar_one()
+    assert row.context["slot_price_monthly"] == 6.0
+
+
+async def test_plan_pricing_endpoints_are_admin_only(gm_client: AsyncClient):
+    assert (await gm_client.get("/api/admin/settings/plan-pricing")).status_code == 403
+    assert (
+        await gm_client.put(
+            "/api/admin/settings/plan-pricing",
+            json={
+                "slot_price_monthly": 1.0,
+                "credit_block_price": 1.0,
+                "credit_block_size": 1,
+                "credits_per_hour": 1,
+            },
+        )
+    ).status_code == 403

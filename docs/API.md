@@ -188,12 +188,16 @@ Returns the currently authenticated user's profile.
   "pronouns": "string | null",
   "timezone": "string | null",
   "is_admin": false,
+  "is_server_owner": false,
   "recap_email_opt_in": false,
   "calendar_invite_opt_in": false,
   "last_login_at": "datetime | null",
   "created_at": "datetime"
 }
 ```
+
+`is_server_owner` (D68, IS-397) is `true` for at most one account on the whole
+instance — narrower than `is_admin`. See "The server's own owner" under Admin.
 
 `pronouns` is free text of at most 40 characters, or `null` for "not said"
 (#653). It is shown wherever the person is named.
@@ -240,7 +244,9 @@ Refused while the user **owns** any campaign, trashed ones included (#644) —
 ownership has to move first, by transfer or by
 `PUT /api/admin/campaigns/{id}/owner`. Before #644 the block was being a
 campaign's *only GM*; that no longer blocks, and the campaign is simply left
-with no GM.
+with no GM. Also refused while the user is the only administrator (#835), or
+is the server's owner (D68) — the owner has to hand the server on first (see
+"The server's own owner" below), whether or not another administrator exists.
 
 **Response `204 No Content`**
 
@@ -252,6 +258,8 @@ with no GM.
     "campaigns": [{ "id": "uuid", "name": "string" }]
   }
   ```
+- `409` — The user is the only administrator, or is the server's owner. Body:
+  `{ "detail": "string" }`
 
 ---
 
@@ -745,6 +753,29 @@ All three actions answer **`501`** on a self-hosted instance:
 `{ "detail": "This instance is not a hosted one." }`. Not `404` — the route
 exists and is documented — and not `403`, because nobody is being refused;
 there is simply nothing there to do.
+
+### `GET /api/admin/settings/plan-pricing` / `PUT /api/admin/settings/plan-pricing`
+
+The prices `GET /api/me/plan` and the plan page quote (A7, D144, IS-398).
+Admin-only. The `GET` answers on every instance, hosted or not, with D49's
+provisional defaults for anything unset — reading them back is not a request
+to price anything. The `PUT` is hosted only: `501` (the same body as the three
+actions above) on a self-hosted instance, so a self-hoster cannot set a price
+nobody will ever read.
+
+**Request/response body (both directions):**
+```json
+{
+  "slot_price_monthly": 4.0,
+  "credit_block_price": 1.0,
+  "credit_block_size": 60,
+  "credits_per_hour": 60
+}
+```
+
+All four fields are written together — D71's whole point is that these numbers
+live in one place. `PUT` is audited
+(`admin.settings.plan_pricing.updated`).
 
 ---
 
@@ -4912,6 +4943,12 @@ Grants or revokes admin status for a user.
 
 **Response `200`:** Updated `UserResponse`.
 
+**Error responses:**
+- `409` — Revoking would leave zero administrators (#835), or the target is
+  the server's owner (D68) — the owner cannot stop being an administrator
+  without first handing the server on, whether or not another administrator
+  exists
+
 ---
 
 ### `GET /api/admin/users/{user_id}/details`
@@ -4975,6 +5012,9 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
     "has_guild": true,
     "has_notification_channel": true,
     "discord_delivery_failing": false,
+    "delivery_failing_since": "datetime | null",
+    "owner_last_seen_at": "datetime | null",
+    "uses_own_ai": false,
     "retention_overrides": { "audio_retention_mode": "retain_days", "audio_retention_days": 90 },
     "is_archived": false,
     "created_at": "datetime",
@@ -4990,6 +5030,9 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 | `session_count` | Every session in the campaign, cancelled ones included |
 | `has_guild` / `has_notification_channel` | Booleans, not IDs — this answers "is it wired up", not "to what" |
 | `discord_delivery_failing` | `true` only when the bot's last delivery report was `state: "failing"`. A campaign nothing has been tried against yet reads `false` — untested is not the same as failing |
+| `delivery_failing_since` | The failing status blob's own timestamp; `null` unless `discord_delivery_failing` is `true` |
+| `owner_last_seen_at` | The owner's `users.last_login_at`; `null` if they have never signed in |
+| `uses_own_ai` | `true` when a `campaign_ai_settings` row gives this campaign its own LLM or ASR endpoint, independent of whether `allow_campaign_ai_overrides` currently makes that endpoint effective |
 | `retention_overrides` | Only the per-campaign retention fields that are actually set (`audio_retention_mode`, `audio_retention_days`, `transcript_retention_mode`, `transcript_retention_months`). `{}` means the campaign inherits the instance defaults |
 | `deleted_at` | Always present; `null` unless `include_deleted` surfaced a trashed campaign |
 
@@ -4998,13 +5041,33 @@ deletion); soft-deleted ones are excluded unless `include_deleted` is set.
 
 ---
 
+### `GET /api/admin/campaigns/{campaign_id}/members`
+
+A campaign's members, metadata only, for the "hand it on" picker (IS-397). Not
+the campaign's own member list — no content, no private notes, just who
+belongs to it.
+
+**Response `200`:**
+```json
+[
+  { "user_id": "uuid", "display_name": "string", "role": "gm | player", "joined_at": "datetime" }
+]
+```
+
+**Error responses:**
+- `403` — Caller is not an admin
+- `404` — No such campaign
+
+---
+
 ### `PUT /api/admin/campaigns/{campaign_id}/owner`
 
 Recovery for a campaign whose owner has disappeared (#644): hands ownership to
 another member without an offer. The target must already be a member, so this
 never gives a campaign to someone outside its group. Any open ownership offer is
-cancelled, and the change is written to the audit log
-(`campaign.owner.reassigned`). Reaches trashed campaigns too.
+cancelled, both the previous and new owner are notified (`campaign_handed_on`),
+and the change is written to the audit log (`campaign.owner.reassigned`).
+Reaches trashed campaigns too.
 
 **Request body:** `{ "user_id": "uuid" }`
 
@@ -5019,6 +5082,222 @@ cancelled, and the change is written to the audit log
 - `404` — No such campaign
 
 API only; there is no admin UI control for it yet.
+
+---
+
+### The server's own owner (D68, IS-397)
+
+Exactly one account (or none) may be the server's owner — narrower than being
+an administrator: an owner cannot be demoted, deleted, or delete their own
+account without first handing the server on. See `docs/OPERATIONS.md`'s admin
+section for what a self-hoster does when the owner has vanished.
+
+#### `GET /api/admin/server-owner`
+
+**Response `200`:**
+```json
+{
+  "owner_id": "uuid | null",
+  "owner_name": "string | null",
+  "open_offer": {
+    "id": "uuid",
+    "from_user_id": "uuid",
+    "to_user_id": "uuid",
+    "created_at": "datetime",
+    "expires_at": "datetime"
+  }
+}
+```
+`open_offer` is `null` when there is none, or once a stale one is resolved as
+expired by this read.
+
+#### `POST /api/admin/server-owner/offers`
+
+Offer the server to another administrator. Owner only.
+
+**Request body:** `{ "to_user_id": "uuid" }`
+
+**Response `201`:** the offer, in the same shape as `open_offer` above.
+
+**Error responses:**
+- `400` — The target is not an administrator, or is the caller
+- `403` — Caller is not the server's owner
+- `409` — An offer is already pending
+
+#### `DELETE /api/admin/server-owner/offers/{offer_id}`
+
+The owner withdraws the pending offer.
+
+**Response `204`.**
+
+**Error responses:**
+- `403` — Caller is not the server's owner
+- `404` — No pending offer with that id
+
+#### `POST /api/admin/server-owner/offers/{offer_id}/accept`
+
+The recipient accepts. `is_server_owner` moves in the same transaction.
+
+**Response `200`:** the accepting `UserResponse`.
+
+**Error responses:**
+- `404` — No pending offer for the caller with that id
+- `409` — The offer expired, the caller is no longer an administrator, or the
+  offer was made by someone who no longer owns the server
+
+#### `POST /api/admin/server-owner/offers/{offer_id}/decline`
+
+The recipient declines. The owner is unchanged.
+
+**Response `204`.**
+
+---
+
+### `GET|PUT /api/admin/settings/about`
+
+About this server (ADMIN-15, IS-389) — the front door's identity and the
+administrator's own words above the standard privacy text.
+
+**`PUT` request body:**
+```json
+{
+  "server_name": "string",
+  "operator_name": "string",
+  "contact": "an email address, or a link",
+  "blurb": "string",
+  "privacy_words": "string",
+  "show_numbers": true
+}
+```
+`contact` is filed into `contact_email` unless it contains `://`, in which case
+it goes into `contact_url` instead — the drawing has one field; storage keeps
+the two apart. An empty string clears both.
+
+**Response `200`** (both verbs):
+```json
+{
+  "server_name": "string",
+  "operator_name": "string",
+  "contact_email": "string",
+  "contact_url": "string",
+  "blurb": "string",
+  "privacy_words": "string",
+  "show_numbers": true
+}
+```
+Every field defaults to empty (or `true` for `show_numbers`) on a fresh server.
+Saving resets the public front door's cached numbers, so a changed
+`show_numbers` takes effect immediately rather than after the cache's minute-
+long TTL. Audited as `admin.about.updated`.
+
+---
+
+### `PUT /api/admin/settings/member-search-scope`
+
+Who a GM's member search can find (D56, IS-382).
+
+**Request body:** `{ "scope": "anyone" | "played_with" }`
+
+**Response `200`:** `{ "scope": "anyone" | "played_with" }`
+
+**Error responses:**
+- `400` — Unknown scope value
+
+Audited as `admin.member_search_scope.updated`.
+
+---
+
+### `GET /api/admin/overview`
+
+Everything Admin's index shows a status line for, in one request (§2.1 of the
+lane 9 design) — cheap reads only, plus the bot's own status, which is cached
+for 60 seconds behind a 2-second timeout so the index never waits on a dead
+bot.
+
+**Response `200`:**
+```json
+{
+  "user_count": 12,
+  "admin_count": 2,
+  "owner_name": "string | null",
+  "campaign_count": 5,
+  "campaign_failing_count": 1,
+  "recordings_on_disk": 3,
+  "recordings_failed": 1,
+  "last_backup_status": "success | failed | pending | null",
+  "last_backup_at": "datetime | null",
+  "pack_count": 4,
+  "pack_failed_count": 0,
+  "pack_importing_count": 0,
+  "open_notices": 2,
+  "asr_configured": true,
+  "llm_configured": true,
+  "ai_gap_counts": { "moderate": 1 },
+  "usage_runs_this_month": 40,
+  "email_configured": true,
+  "email_from_address": "string | null",
+  "any_secret_unreadable": false,
+  "ai_queue_backed_up": false,
+  "audit_total": 812,
+  "skipped_setup_steps": [ { "step": "backups", "section": "backup" } ],
+  "bot_reachable": true,
+  "bot_key_ok": true
+}
+```
+`bot_reachable`/`bot_key_ok` are `null` when no bot URL is configured at all —
+distinct from `false`, which means one is set and did not answer (or answered
+with the wrong key) within the timeout.
+
+---
+
+### `GET /api/admin/audit-log`
+
+Newest first, paginated. The total matching count (ignoring `limit`/`offset`)
+comes back in the `X-Total-Count` response header.
+
+**Query parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `event` | string | Prefix-match on the event name, e.g. `admin.role` |
+| `actor_id` | uuid | Exact match on who performed the action |
+| `campaign_id` | uuid | Exact match on the scoped campaign |
+| `actor` | string | Case-insensitive contains-match on the actor's current name (AD-134) |
+| `campaign` | string | Case-insensitive contains-match on the campaign's current name |
+| `category` | string | One of `accounts`, `content`, `retention_and_backup`, `settings` — omit for "Anything" |
+| `since` / `until` | datetime | Inclusive bounds on `created_at` |
+| `limit` | integer | Default 200, max 1000 |
+| `offset` | integer | Rows to skip |
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "created_at": "datetime",
+    "actor_id": "uuid | null",
+    "actor_name": "string",
+    "event": "string",
+    "description": "string",
+    "context": {},
+    "campaign_id": "uuid | null",
+    "campaign_name": "string | null",
+    "target_type": "string | null",
+    "target_id": "string | null",
+    "target_label": "string | null"
+  }
+]
+```
+`actor_name` is `"The system"` when `actor_id` is null, `"Deleted user"` when
+it is set but no longer resolves (`actor_id` is not a foreign key, on purpose —
+a hard-deleted account must not break the log), and otherwise the actor's
+current display name. `target_label` resolves the same way when `target_type`
+is `"user"` or `"campaign"`; `null` for any other target type or an
+unresolvable id. Both are resolved per page — two queries regardless of how
+many rows are on it — not stored.
+
+**Error responses:**
+- `403` — Caller is not an admin
 
 ---
 
@@ -5066,12 +5345,35 @@ Updates notification settings. Blank SMTP password preserves the existing stored
 
 ### `POST /api/admin/settings/notifications/test-email`
 
-Queues a test email to the current admin's email address.
+Sends a test email to the current admin's email address, inline (A10, D147). An
+absent body tests the stored config. A body tests exactly what is typed in the
+form, saved or not:
 
-**Response `202`:** `{ "detail": "Test email queued for <email>" }`
+```json
+{
+  "host": "string",
+  "port": 587,
+  "username": "string",
+  "password": "string",
+  "from_address": "string",
+  "use_tls": true
+}
+```
+
+The stored password is only reused when `host` is unchanged from what is
+stored; with a different host, a blank `password` sends **no password at
+all** rather than falling back to the stored one — the send is still
+attempted, keyless, the way a self-hosted relay with no auth in front of it
+actually is. The response then carries an extra
+`"detail": "No key was sent — type it to test this address."`, whether the
+send succeeds or fails.
+
+**Response `200`:** `{ "sent": true, "error": null }`, or
+`{ "sent": false, "error": "<reason, including the SMTP server's own reply>" }`
+— either with `"detail"` added when a stored password was withheld.
 
 **Error responses:**
-- `400` — Admin has no email address, or SMTP is not configured
+- `400` — Admin has no email address, or (with no body) SMTP is not configured
 
 ---
 
@@ -5082,7 +5384,7 @@ Returns bot configuration status. Secrets are never returned — only presence f
 **Response `200`:**
 ```json
 {
-  "bot_token_configured": false,
+  "bot_url": "string",
   "whisper_endpoint_url": "string",
   "whisper_configured": false,
   "llm_endpoint_url": "string",
@@ -5101,7 +5403,7 @@ Updates bot settings. Blank fields preserve existing stored secrets.
 **Request body:**
 ```json
 {
-  "bot_token": "string",
+  "bot_url": "string",
   "whisper_endpoint_url": "string",
   "whisper_api_key": "string",
   "llm_endpoint_url": "string",
@@ -5109,6 +5411,11 @@ Updates bot settings. Blank fields preserve existing stored secrets.
   "llm_model": "string"
 }
 ```
+
+There is no `bot_token` field (D139): the bot signs in with its own
+environment, never with anything Admin stores. `GET/POST
+/api/admin/settings/bot/identity` is how Admin proves the bot is actually
+signed in — see below.
 
 **Response `200`:** Updated `BotSettingsResponse`.
 
@@ -5147,6 +5454,52 @@ bot's own authenticated internal `/identity` route (`X-Bot-Key`, 5 s timeout);
 - The bot answered `401` (it does not hold this server's key): `{"reachable": true, "key_ok": false, "detail": "The bot answered but does not have this server's key."}`
 - The bot answered `404` (an older bot with no `/identity` route): `{"reachable": true, "key_ok": null, "detail": "This bot is older than the server."}`
 
+A successful check (`key_ok: true, discord: "ready"`) settles first-run setup's
+"Discord" step (D139/A2) — there is no token any more, so this is what settling
+reads instead.
+
+---
+
+### `POST /api/admin/settings/llm/test`
+
+Probes an LLM and reports what it can and cannot do (#358, #484). An absent
+body probes the stored config, as before. A body probes exactly what is typed
+in the form, saved or not (A10, D147):
+
+```json
+{
+  "endpoint_url": "string",
+  "provider": "string",
+  "model": "string",
+  "api_key": "string"
+}
+```
+
+The saving URL policy and SSRF guard apply to `endpoint_url` the same way they
+do on `PUT /api/admin/settings/bot`. The stored key is only reused when
+`endpoint_url` is unchanged from what is stored; with a different address, a
+blank `api_key` sends **no key at all** rather than falling back to the stored
+one — the probe still runs, keyless, since that is what a self-hosted Ollama
+or llama.cpp server usually is. The response then carries an extra
+`"detail": "No key was sent — type it to test this address."`, on success and
+on failure alike, so a GM testing a fresh address is told why rather than
+being refused the test outright.
+
+**Response `200`:** `{ "ok": true, "response": "string", "elapsed_ms": integer, "provider": "string", "provider_pinned": boolean, "gaps": [...], "detail": "string" }` (the last field only present when a stored key was withheld), or the same shape with `"error"` in place of `"response"`/`"elapsed_ms"` on failure.
+
+---
+
+### `POST /api/admin/settings/whisper/test`
+
+Sends a 1-second silent clip through an ASR adapter (#128, #488). Same shape
+and rules as `POST /api/admin/settings/llm/test` above — an absent body probes
+the stored config, a body probes what is typed, and a different typed address
+withholds the stored key the same way (probed keyless, with the same `detail`
+note).
+
+**Response `200`:** the probe's own shape (`ok`, and either a transcript or an
+`error`) plus `provider`, `gaps`, and `detail` when a stored key was withheld.
+
 ---
 
 ### `GET /api/admin/ai/queue`
@@ -5165,7 +5518,9 @@ still answers when a provider is what has gone wrong.
     "limit": 1,
     "in_use": 1,
     "waiting": 3,
-    "estimated_wait_seconds": 1800
+    "estimated_wait_seconds": 1800,
+    "last_finished_at": "2026-09-26T10:00:00Z",
+    "verdict": "free | busy | stuck"
   }
 ]
 ```
@@ -5173,8 +5528,14 @@ still answers when a provider is what has gone wrong.
 `limit` is null for a provider that declares no cap of its own (Anthropic,
 OpenAI), where rate limiting is the provider's own and a 429 is backed off
 rather than pre-empted. An empty list means nothing has run against any provider
-recently, not that the queue is empty. See docs/OPERATIONS.md → "AI Concurrency
-Caps".
+recently, not that the queue is empty. `last_finished_at` is null until a lease
+against that endpoint has been released at least once. `verdict` is computed
+server-side (ADMIN-14, §3.2): `free` when nothing is in use or waiting,
+`stuck` when something is in use or waiting *and* something has finished
+before, more than 40 minutes ago, and `busy` otherwise — including a provider
+that has never yet finished anything, so a first-ever request in flight is
+never reported stuck for lack of history. See docs/OPERATIONS.md → "AI
+Concurrency Caps".
 
 **Error responses:**
 - `503` — Redis is unreachable, so the queue cannot be described
@@ -5195,9 +5556,13 @@ Returns the current database backup configuration.
   "remote": "string",
   "credentials_set": false,
   "include_audio": false,
+  "include_media": true,
   "rclone_available": true
 }
 ```
+
+`include_media` (#795, IS-396, A6) defaults to `true`, unlike `include_audio` —
+see `settings_service.get_backup_config` for why the two defaults differ.
 
 **`remote` is write-only for its credentials (#795), the same pattern as the
 per-campaign AI keys.** If the configured remote carries an inline connection
@@ -5212,9 +5577,9 @@ credentials live in rclone's own config) reports `false` even though a remote
 
 ### `PUT /api/admin/backup/config`
 
-Updates the database backup configuration. `remote` and `include_audio` are
-**additive and optional** (#414): an older client that omits them leaves
-whatever is stored unchanged rather than clearing it.
+Updates the database backup configuration. `remote`, `include_audio` and
+`include_media` are **additive and optional** (#414, #795): an older client
+that omits them leaves whatever is stored unchanged rather than clearing it.
 
 **`remote` write-only round-trip (#795):**
 - Omitted (`null`) — keep the stored value.
@@ -5232,7 +5597,8 @@ whatever is stored unchanged rather than clearing it.
   "destination_path": "string",
   "retention_count": 5,
   "remote": "string | null",
-  "include_audio": true
+  "include_audio": true,
+  "include_media": true
 }
 ```
 
@@ -5264,6 +5630,7 @@ The 20 most recent backup log entries, newest first.
     "destination": "string | null",
     "remote_destination": "string | null",
     "audio_archive_path": "string | null",
+    "media_archive_path": "string | null",
     "error_message": "string | null"
   }
 ]
@@ -5274,6 +5641,7 @@ The 20 most recent backup log entries, newest first.
 | `destination` | The dump's local path on this server, or `null` for a failed run, or a shipped backup recorded before #753 |
 | `remote_destination` | Where it was shipped, already redacted. Not a path |
 | `audio_archive_path` | Where the audio snapshot landed, if this run made one (#795, IS-396). `null` when `include_audio` was off, or for a row from before this column existed |
+| `media_archive_path` | Where the uploaded-media snapshot landed, if this run made one (#795, IS-396, A6). `null` when `include_media` was off, or for a row from before this column existed |
 
 ---
 
@@ -5306,7 +5674,11 @@ means the newest successful backup.
   "audio_archive_path": "string | null",
   "audio_archive_size_bytes": 654321,
   "audio_archive_files": 12,
-  "audio_archive_detail": "string | null"
+  "audio_archive_detail": "string | null",
+  "media_archive_path": "string | null",
+  "media_archive_size_bytes": 654321,
+  "media_archive_files": 12,
+  "media_archive_detail": "string | null"
 }
 ```
 
@@ -5314,14 +5686,18 @@ means the newest successful backup.
 sentence explaining a `false` — never `pg_restore`'s raw stderr or the
 archive's real filesystem path.
 
-**The audio archive fields are independent of the dump's own (#795):** a row
-can have a fine dump and a missing archive, or vice versa. All four are `null`
-when there is nothing to find — the common case, since `include_audio` is off
-by default — which is not itself an error. `audio_archive_path` is read from
-`audio_archive_path` on the row when present; a row from before that column
-existed has it derived from the dump's own name instead
-(`questboard_audio_<timestamp>.tar.gz`), and a dump not named on that scheme
-(a manual backup) resolves to nothing rather than guessing.
+**The audio and media archive fields are each independent of the dump's own,
+and of each other (#795, IS-396, A6):** a row can have a fine dump and a
+missing archive, or vice versa, for either side. All four fields on a side are
+`null` when there is nothing to find for it — the common case for audio, since
+`include_audio` is off by default — which is not itself an error.
+`audio_archive_path` is read from the row's own column when present; a row
+from before that column existed has it derived from the dump's own name
+instead (`questboard_audio_<timestamp>.tar.gz`), and a dump not named on that
+scheme (a manual backup) resolves to nothing rather than guessing.
+`media_archive_path` is read from its own column the same way, but is never
+derived — a media snapshot did not exist before that column did, so there is
+no older naming scheme to reverse-engineer.
 
 ---
 
@@ -5723,23 +6099,41 @@ Where a rightsholder should write about content on this instance. Readable by
   "url": "https://example.org/licences",
   "postal_address": "",
   "instructions": "Say which pack, and how we can check.",
-  "is_set": true
+  "is_set": true,
+  "published": true
 }
 ```
 
-Every field is `""` and `is_set` is `false` until an administrator publishes
-one. Quest Board never sends mail here and never validates it; it is a string
-the operator chose to publish.
+Every field is `""`, `is_set` is `false` and `published` is `true` until an
+administrator publishes one. Quest Board never sends mail here and never
+validates it; it is a string the operator chose to publish.
+
+**`published: false` (§3.2) answers this route as fully withdrawn** — every
+field blank, `is_set: false` — while keeping the address in storage. The two
+admin routes below always see the real values; this is the only route that
+masks them.
+
+---
+
+### `GET /api/admin/content-notices/contact`
+
+The rightsholder-notice contact as stored, published or not. **Admin only.**
+Same response shape as the public `GET` above, but never masked by
+`published` — this is where an admin form reads the address back even while
+it is hidden from `GET /api/content-packs/notice-contact`.
 
 ---
 
 ### `PUT /api/admin/content-notices/contact`
 
-Publish the notice contact. **Admin only.** Sending `{}` withdraws it.
+Publish the notice contact. **Admin only.** Sending `{}` withdraws it (every
+field defaults empty).
 
 **Request body:** any of `name`, `email`, `url`, `postal_address`,
-`instructions`. Missing fields are stored empty — this is a replace, not a
-merge.
+`instructions`, `published`. Missing fields are stored empty (or, for
+`published`, `true`) — this is a replace, not a merge. `published: false`
+keeps the address stored but hides it from the public `GET` above, for an
+operator who wants to stop showing it without retyping it later.
 
 **Response `200`:** As `GET /api/content-packs/notice-contact`.
 

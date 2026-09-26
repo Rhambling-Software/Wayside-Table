@@ -32,18 +32,20 @@ def _module():
 
 
 def test_this_migration_is_still_in_the_chain():
-    """The "one head" pin follows the newest migration (see test_notifications).
+    """Where this revision sits.
 
-    It moved here from ``test_backup_archive_paths_migration`` when this landed
-    on top of ``a2c4e6f8b0d1`` (re-chained at merge: it was written on top of
-    ``e5f7a9b1c3d4``), and on to ``test_prep_sheets_migration`` when lane 6's
-    ``b8c0d2e4f6a7`` was re-chained on top of this.
+    The "one head" pin follows the newest migration (see test_notifications).
+    It lived here while this was the tip — having moved here from
+    ``test_backup_archive_paths_migration`` when this landed on top of
+    ``a2c4e6f8b0d1`` (re-chained at merge: it was written on top of
+    ``e5f7a9b1c3d4``) — and moved on to ``test_server_owner_migration`` when
+    ``f1a3c5e7b9d2`` (lane 9 A, D68) landed on top of this.
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
-    assert scripts.get_revision("b8c0d2e4f6a7").down_revision == "c4e6a8b0d2f1"
+    assert scripts.get_revision("f1a3c5e7b9d2").down_revision == "c4e6a8b0d2f1"
     assert scripts.get_revision("c4e6a8b0d2f1").down_revision == "a2c4e6f8b0d1"
 
 

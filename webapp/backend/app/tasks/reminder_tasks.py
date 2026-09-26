@@ -503,22 +503,6 @@ def send_session_confirmed(
 
 @celery_app.task(
     bind=True,
-    max_retries=1,
-    default_retry_delay=5,
-    name="app.tasks.reminder_tasks.send_test_email",
-)
-def send_test_email(self, to_address: str) -> None:
-    """Send a test email to verify SMTP configuration (triggered from admin UI)."""
-    try:
-        email_backend.send_test(to_address=to_address)
-    except Exception as exc:
-        raise self.retry(
-            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
-        )
-
-
-@celery_app.task(
-    bind=True,
     max_retries=2,
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.send_recap_email",
@@ -5625,6 +5609,10 @@ _SCHEDULED_BACKUP_NAMES = (
         "questboard_audio_*.tar.gz",
         _re.compile(r"^questboard_audio_\d{8}T\d{6}Z\.tar\.gz$"),
     ),
+    (
+        "questboard_media_*.tar.gz",
+        _re.compile(r"^questboard_media_\d{8}T\d{6}Z\.tar\.gz$"),
+    ),
 )
 
 
@@ -5752,10 +5740,10 @@ async def _run_backup_async(*, force: bool = False) -> None:
             # Snapshot the audio volume (#414). The dump cannot contain it —
             # the recordings are files, and only their metadata is in Postgres.
             if config.include_audio:
-                from app.services.backup_offsite_service import snapshot_audio_volume
+                from app.services.backup_offsite_service import snapshot_directory
 
                 audio_archive = dest_dir / f"questboard_audio_{timestamp}.tar.gz"
-                audio_size = snapshot_audio_volume(
+                audio_size = snapshot_directory(
                     Path(settings.audio_temp_dir), audio_archive
                 )
                 if audio_size:
@@ -5765,6 +5753,24 @@ async def _run_backup_async(*, force: bool = False) -> None:
                     # it without deriving the name from the dump's timestamp
                     # (#795, IS-396).
                     log.audio_archive_path = str(audio_archive)
+
+            # Snapshot the uploaded-media volume (#795, IS-396, A6). On by
+            # default, unlike the audio snapshot above — see
+            # settings_service.get_backup_config for why. A scene image or a
+            # handout is product content someone put there on purpose, and
+            # losing it silently to an unbacked-up volume is worse than the
+            # disk this costs.
+            if config.include_media:
+                from app.services.backup_offsite_service import snapshot_directory
+
+                media_archive = dest_dir / f"questboard_media_{timestamp}.tar.gz"
+                media_size = snapshot_directory(
+                    Path(settings.media_root), media_archive
+                )
+                if media_size:
+                    artefacts.append(media_archive)
+                    size += media_size
+                    log.media_archive_path = str(media_archive)
 
             # Enforce retention: keep only the N most recent backups. Applied
             # before shipping so a run that prunes then fails to ship still

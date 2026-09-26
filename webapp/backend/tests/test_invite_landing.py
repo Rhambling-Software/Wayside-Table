@@ -111,11 +111,11 @@ async def test_records_sessions_false_with_neither_guild_nor_bot(
     assert body["records_sessions"] is False
 
 
-async def test_records_sessions_false_with_a_guild_but_no_bot_token(
+async def test_records_sessions_false_with_a_guild_but_no_bot_url(
     anon_client, db, campaign
 ):
     """A connected Discord server alone is not enough: this instance also
-    needs a bot token configured, or recording cannot actually happen."""
+    needs a bot configured to talk to, or recording cannot actually happen."""
     campaign.guild_id = "123456789012345678"
     await _with_code(db, campaign, "guild-only-code")
 
@@ -124,26 +124,30 @@ async def test_records_sessions_false_with_a_guild_but_no_bot_token(
     assert body["records_sessions"] is False
 
 
-async def test_records_sessions_false_with_a_bot_token_but_no_guild(
+async def test_records_sessions_false_with_a_bot_url_but_no_guild(
     anon_client, db, campaign
 ):
-    """A bot token means nothing for a campaign with no Discord server connected."""
+    """A configured bot means nothing for a campaign with no Discord server
+    connected."""
     await settings_service.set_setting(
-        db, settings_service.KEY_BOT_TOKEN, {"token": "a-bot-token"}
+        db, settings_service.KEY_BOT_URL, {"url": "http://bot:8080"}
     )
-    await _with_code(db, campaign, "token-only-code")
+    await _with_code(db, campaign, "url-only-code")
 
-    body = (await anon_client.get("/api/invites/token-only-code")).json()
+    body = (await anon_client.get("/api/invites/url-only-code")).json()
 
     assert body["records_sessions"] is False
 
 
-async def test_records_sessions_true_with_both_a_guild_and_a_bot_token(
+async def test_records_sessions_true_with_both_a_guild_and_a_bot_url(
     anon_client, db, campaign
 ):
+    """D139/A2: the instance-wide token is gone. A bot URL is what stands in
+    for "a bot exists" now, since the token never proved the bot could reach
+    Discord at all (headline 2)."""
     campaign.guild_id = "123456789012345678"
     await settings_service.set_setting(
-        db, settings_service.KEY_BOT_TOKEN, {"token": "a-bot-token"}
+        db, settings_service.KEY_BOT_URL, {"url": "http://bot:8080"}
     )
     await _with_code(db, campaign, "both-code")
 

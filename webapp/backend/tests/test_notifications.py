@@ -149,13 +149,17 @@ def test_the_widened_kind_check_is_the_list_in_the_model():
 
     ``d6e7f8a9b1c2``'s list was the one in force until ``7e5afe7a1b2c`` widened
     it again with ``safety_waiting`` (lane 7); ``test_safety_migration`` holds
-    that one to the model now. This one is a historical fact: the model's list
-    as it was, without the kinds added since.
+    that one to the model now, and ``test_server_owner_migration`` holds
+    ``f1a3c5e7b9d2``'s widening (lane 9 A) to the model after that. This one is
+    a historical fact: the model's list as it was, without any kind added
+    since.
     """
     widened = _failed_kind_migration_module()
 
     assert _values(widened.KINDS_SQL) == tuple(
-        k for k in NOTIFICATION_KINDS if k != "safety_waiting"
+        k
+        for k in NOTIFICATION_KINDS
+        if k not in ("safety_waiting", "server_ownership_offer", "campaign_handed_on")
     )
     # What a downgrade narrows back to is exactly what the older one wrote.
     assert _values(widened.KINDS_SQL_BEFORE) == _values(_migration_module().KINDS_SQL)
@@ -197,8 +201,12 @@ def test_this_migration_is_still_in_the_chain():
     ``test_backup_archive_paths_migration`` with ``a2c4e6f8b0d1`` (#795), and on
     to ``test_discord_webhook_fallback_removal_migration`` with ``c4e6a8b0d2f1``
     (lane 9 B1, D67, re-chained at merge), and on to
-    ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6, re-chained
-    onto ``e5f7a9b1c3d4`` and then onto ``c4e6a8b0d2f1`` at merges), and on to
+    ``test_server_owner_migration`` with ``f1a3c5e7b9d2`` (lane 9 A, D68), and
+    on to ``test_media_archive_path_and_bot_token_removal_migration`` with
+    ``b3d5f7a9c1e4`` (lane 9 B2, #795, IS-396, D139, A2, re-chained at merge),
+    and on to ``test_prep_sheets_migration`` with ``b8c0d2e4f6a7`` (lane 6,
+    re-chained onto ``e5f7a9b1c3d4``, then ``c4e6a8b0d2f1`` and then
+    ``b3d5f7a9c1e4`` at merges), and on to
     ``test_generation_history_migration`` with ``f6a8b0c2d4e5`` (lane 6 PR 2),
     and on to ``test_planning_migration`` with ``a7b9c1d3e5f6`` (lane 6 PR 3),
     and on to ``test_drop_generation_pinned_migration`` with ``d6f8b0c2e4a7``

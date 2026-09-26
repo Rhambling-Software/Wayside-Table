@@ -39,14 +39,15 @@ def test_this_migration_is_still_in_the_chain():
     ``test_generation_history_migration`` when ``f6a8b0c2d4e5`` (lane 6 PR 2)
     landed on top of this. Written on top of ``c3d5e7f9a1b2``, it was
     re-chained onto ``e5f7a9b1c3d4`` (lane 5 PR 4b) when it met main, and onto
-    ``c4e6a8b0d2f1`` (lane 9 B1) when it met main again.
+    ``c4e6a8b0d2f1`` (lane 9 B1) when it met main again, and onto
+    ``b3d5f7a9c1e4`` (lane 9 B2) in the merge train (#855, #859, #858).
     """
     config = Config(str(BACKEND_ROOT / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     scripts = ScriptDirectory.from_config(config)
 
     assert scripts.get_revision("f6a8b0c2d4e5").down_revision == REVISION
-    assert scripts.get_revision(REVISION).down_revision == "c4e6a8b0d2f1"
+    assert scripts.get_revision(REVISION).down_revision == "b3d5f7a9c1e4"
 
 
 def test_the_migration_follows_the_house_style():

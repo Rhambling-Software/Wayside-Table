@@ -1121,8 +1121,14 @@ docker compose exec backend alembic upgrade head
   `make backup-now`. This is the authoritative record. Retention applies to the
   scheduled dumps only; `make backup-now`'s `questboard_manual_*.dump` files are
   yours and are never pruned, so delete old ones yourself.
-- **`media` volume** — uploaded lore/character images. Permanent user data, but
-  **not** captured by the DB dump. Back it up separately (below).
+- **`media` volume** — uploaded lore/character images. Permanent user data, and
+  **not** captured by the DB dump — but covered by the built-in backup by
+  default since #795/A6 (`include_media`, on unless you turn it off). Upgrading
+  from before that: the `worker` service needs `media:/app/media:ro` added to
+  its volumes (already in `docker-compose.yml`; a customised
+  `docker-compose.override.yml` that redefines `worker`'s volumes needs it
+  added by hand), or the snapshot silently does nothing rather than failing —
+  `snapshot_directory` logs and skips a volume that is not mounted.
 - **`audio_temp` volume** — **not** transient, despite the name, and covered by
   the built-in backup only if you turn it on (below). Recordings here are
   frequently the only copy of something:
@@ -1150,10 +1156,12 @@ docker compose exec backend alembic upgrade head
 > **`SECRET_KEY` is part of the backup set. A database dump alone is not a
 > recoverable system.**
 >
-> Sensitive settings — the Whisper and LLM endpoints and keys, the Discord bot
-> token, the SMTP password, the bot API key — are encrypted at rest with a key
-> derived from `SECRET_KEY`. That value lives in `.env`, which is **not** in the
-> database and therefore **not** in any database dump.
+> Sensitive settings — the Whisper and LLM endpoints and keys, the SMTP
+> password, the bot API key — are encrypted at rest with a key derived from
+> `SECRET_KEY`. That value lives in `.env`, which is **not** in the database
+> and therefore **not** in any database dump. (There is no stored Discord bot
+> token any more, D139 — the bot signs in with its own environment's
+> `DISCORD_BOT_TOKEN`, which was never one of these.)
 >
 > Restore onto a host whose `SECRET_KEY` differs and every one of those settings
 > becomes permanently unreadable. Since #430 the application degrades gracefully
@@ -1810,6 +1818,35 @@ docker compose exec backend python -m app.cli set_admin \
   --oidc-sub abc123 \
   --oidc-issuer https://auth.example.com/application/o/quest-board-dev/
 ```
+
+### The server's owner has vanished
+
+One account on the instance may hold `is_server_owner` (D68, IS-397) — narrower
+than being an administrator. The owner cannot be demoted, deleted, or delete
+their own account without first handing the server on to another
+administrator from Admin, and that hand-on needs the owner to still be around
+to start it.
+
+If the owner's account is genuinely gone (left the group, lost their OIDC
+identity, the works), the only way to move ownership is this command, run on
+the server itself — nothing in the app can take ownership on its own:
+
+```bash
+docker compose exec backend python -m app.cli set_owner \
+  --email user@example.com
+```
+
+or, for the two-rows-share-an-email case above, `--oidc-sub`/`--oidc-issuer`
+the same way `set_admin` takes them. The target must already be an
+administrator — `set_owner` refuses otherwise, rather than silently granting
+both flags at once, since a server with no administrators needs `set_admin`
+first.
+
+A fresh instance backfills its owner automatically the first time this
+migration runs: whoever finished first-run setup, if they are still an
+administrator, otherwise the earliest-created administrator, otherwise nobody
+— and nobody is a legitimate state. The next `set_owner` on such a server
+makes its first one.
 
 ### Bot never comes online and the log names a privileged gateway intent
 

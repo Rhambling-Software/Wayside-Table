@@ -36,7 +36,7 @@ def _pin_not_found() -> HTTPException:
 async def get_planning(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Planning: the sessions ahead and their sheets, everything pinned, the
     scenes, the arcs, the open quests and For later. Reading it writes
@@ -56,7 +56,7 @@ async def unpin_from_planning(
     campaign_id: uuid.UUID,
     pin_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Unpin (P8(a)): it stops at the last session played or being played.
     ``stopped_at`` is that session, for the undo banner. A pin that has
@@ -78,7 +78,7 @@ async def pin_again_from_planning(
     campaign_id: uuid.UUID,
     pin_id: uuid.UUID,
     _user: User = Depends(require_gm),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Unpin's Undo: the same pin, carried forward again."""
     try:

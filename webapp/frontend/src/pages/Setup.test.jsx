@@ -32,7 +32,7 @@ const api = vi.hoisted(() => ({
   updateRetentionPolicy: vi.fn(),
   fetchBotSettings: vi.fn(),
   fetchSecretsHealth: vi.fn(),
-  pingBot: vi.fn(),
+  getBotIdentity: vi.fn(),
   regenerateBotApiKey: vi.fn(),
   saveBotSettings: vi.fn(),
   testLlm: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock("../api/sessions.js", () => ({
 vi.mock("../api/users.js", () => ({
   fetchBotSettings: api.fetchBotSettings,
   fetchSecretsHealth: api.fetchSecretsHealth,
-  pingBot: api.pingBot,
+  getBotIdentity: api.getBotIdentity,
   regenerateBotApiKey: api.regenerateBotApiKey,
   saveBotSettings: api.saveBotSettings,
   testLlm: api.testLlm,
@@ -133,7 +133,6 @@ beforeEach(() => {
   });
   api.updateRetentionPolicy.mockResolvedValue({});
   api.fetchBotSettings.mockResolvedValue({
-    bot_token_configured: false,
     bot_url: "http://bot:8081",
     whisper_endpoint_url: "http://whisper:9000",
     llm_endpoint_url: "http://ollama:11434/v1",
@@ -147,7 +146,14 @@ beforeEach(() => {
   });
   api.saveBotSettings.mockResolvedValue({});
   api.regenerateBotApiKey.mockResolvedValue({ api_key: "abc123" });
-  api.pingBot.mockResolvedValue({ reachable: true, latency_ms: 42 });
+  api.getBotIdentity.mockResolvedValue({
+    reachable: true,
+    key_ok: true,
+    discord: "ready",
+    user: "QuestBoard#0420",
+    guild_count: 2,
+    detail: null,
+  });
   api.testWhisper.mockResolvedValue({ ok: true, elapsed_ms: 1400, gaps: [] });
   api.testLlm.mockResolvedValue({ ok: true, elapsed_ms: 900, gaps: [] });
   // The footer's version is the frame's business and tested there; left
@@ -519,7 +525,6 @@ describe("the bot's key", () => {
 
   it("warns before replacing a key the running bot is using", async () => {
     api.fetchBotSettings.mockResolvedValue({
-      bot_token_configured: true,
       bot_url: "http://bot:8081",
       whisper_endpoint_url: "",
       llm_endpoint_url: "",
@@ -528,6 +533,60 @@ describe("the bot's key", () => {
     renderSetup("/setup?step=discord");
     expect(await screen.findByRole("button", { name: "Make a new key" })).toBeInTheDocument();
     expect(screen.getByText(/stops the running bot until its environment/)).toBeInTheDocument();
+  });
+});
+
+describe("Discord, since D139 dropped the token field", () => {
+  it("has no token field, and checks the bot is signed in instead", async () => {
+    const user = userEvent.setup();
+    renderSetup("/setup?step=discord");
+    await screen.findByLabelText(/Where the bot runs/);
+
+    expect(screen.queryByLabelText(/Discord token/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Check the bot is signed in" }));
+
+    expect(await screen.findByText(/Signed in as QuestBoard#0420, in 2 servers/)).toBeInTheDocument();
+  });
+
+  it("reports when the bot answered but is not signed in", async () => {
+    api.getBotIdentity.mockResolvedValue({
+      reachable: true,
+      key_ok: true,
+      discord: "disabled",
+      user: null,
+      guild_count: null,
+      detail: null,
+    });
+    const user = userEvent.setup();
+    renderSetup("/setup?step=discord");
+    await screen.findByLabelText(/Where the bot runs/);
+
+    await user.click(screen.getByRole("button", { name: "Check the bot is signed in" }));
+
+    expect(
+      await screen.findByText(/The bot answered, but it is not signed in to Discord\./),
+    ).toBeInTheDocument();
+  });
+
+  it("names a wrong key rather than saying the bot did not answer", async () => {
+    api.getBotIdentity.mockResolvedValue({
+      reachable: true,
+      key_ok: false,
+      discord: null,
+      user: null,
+      guild_count: null,
+      detail: "The bot answered but does not have this server's key.",
+    });
+    const user = userEvent.setup();
+    renderSetup("/setup?step=discord");
+    await screen.findByLabelText(/Where the bot runs/);
+
+    await user.click(screen.getByRole("button", { name: "Check the bot is signed in" }));
+
+    expect(
+      await screen.findByText("The bot answered but does not have this server's key."),
+    ).toBeInTheDocument();
   });
 });
 

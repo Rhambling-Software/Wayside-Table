@@ -27,7 +27,7 @@ async def list_votes(
     response: Response,
     page: Pagination = Depends(pagination),
     session: Session = Depends(get_session_for_member),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Return votes cast across all time slots of the session (paginated)."""
     total = await vote_service.count_session_votes(db, session.id)
@@ -51,7 +51,7 @@ async def submit_vote(
     body: VoteSubmit,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Create or update the current user's vote for a specific time slot."""
     if session.scheduling_mode != SchedulingMode.vote:
@@ -76,6 +76,9 @@ async def submit_vote(
             detail="Time slot not found",
         )
     vote = await vote_service.upsert_vote(db, slot, current_user.id, body.availability)
+    # Committed before the notification is queued: the bot reads the tally
+    # back from the API when it gets one (#851).
+    await db.commit()
 
     # The same notification the Discord reaction path fires (#371). It used to
     # live inline here and nowhere else, which is why a vote cast in Discord
@@ -98,7 +101,7 @@ async def remove_vote(
     slot_id: uuid.UUID,
     session: Session = Depends(get_session_for_member),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Remove the current user's vote for a specific time slot."""
     slot = await db.scalar(
