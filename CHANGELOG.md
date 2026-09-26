@@ -44,6 +44,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   phone (the strip kept, the side column gone, the root at 16px). J6 follows Storyline's
   "Jump to the timeline" from the keyboard.
 
+- **[repo] The dev demo campaign seed** (#821): `webapp/backend/demo/`, run on dev with
+  `python -m demo.seed --member-user-id <uuid> [--reset] [--dry-run]` in a one-off backend
+  container (never in an image). It writes **The Amberwake Accord**, the prototype's fiction,
+  with the owner's dev account as one of eight players: twenty-one played hour-long
+  sessions (transcripts, events, recaps, versions, corrections, notes, highlights, star and
+  wish, one awaiting review), upcoming sessions in every state (a vote with a tie and
+  clashes, pencilled, confirmed, at risk, cancelled), a weekly series, loot, gold, XP,
+  quests and rumours, NPCs, milestones, arcs, the storyline, the shelf, the workbench,
+  house rules, invites, ownership offers and the bell — and a small second campaign the
+  owner's account owns and plays in (D93). Ids are deterministic and dates relative, so
+  `--reset` rebuilds identically; every door out (SMTP, the bot, Celery, HTTP) is
+  tripwired while it runs. `BIBLE.md` fixes the world, the cast and 106 wiki articles;
+  `CONTENT.md` is the format writers fill in (ten articles and three session scripts are
+  written). Sample content packs to import by hand sit in `demo/packs/`.
+  `tests/test_demo_seed.py` keeps it building. The build plan's working agreements now say
+  a lane that adds a feature extends the seed in the same series.
 - **[repo] J5, after the session; and J6 reaches the Read tab** (lane 4, #730, #726).
   J5 is executable on all three projects. Priya is told the recap is ready, reads the
   summary on Read before it is approved, and answers **Accurate** to "Does this look

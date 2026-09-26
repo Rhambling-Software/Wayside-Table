@@ -1,0 +1,6 @@
+kind,name,level,traits,summary,body
+item,Survey warrant,,document;homebrew,"A Company warrant; +2 circumstance bonus to Deception while you hold one.","Signed, sealed and dated three weeks from now."
+item,Fog-glass,3,magical;homebrew,"Once per day, see through natural fog for 1 minute.","A monocle of smoked glass from a temple of the Lady of Low Water."
+trinket,Assay weight,,homebrew,"A jade weight from the Kettlebridge Assay Office.","This row's kind is not one the importer knows, so it arrives as 'other' with a warning."
+item,Fog-glass,3,magical;homebrew,"The same name twice.","A second item with the same name: the importer keeps both and renames this one, with a warning."
+rule,Slack water,,homebrew,"Tide-gates open only in the hour either side of the turn.","Outside it, the sluice refills in 3 rounds."

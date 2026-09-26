@@ -41,6 +41,11 @@ webapp/frontend/e2e/playwright-report
 **/.ruff_cache
 **/.mypy_cache
 
+# The dev demo seed (#821): a tool run against the dev database with the
+# package bind-mounted in (see webapp/backend/demo/README.md). Never part of an
+# image — backend-prod's `COPY webapp/backend/ .` would otherwise ship it.
+webapp/backend/demo
+
 # Local environment and secrets — must never be baked into an image
 .env
 .env.*

@@ -1,0 +1,195 @@
+# The dev demo campaign seed (#821)
+
+One rich, invented campaign — **The Amberwake Accord**, the prototype's fiction — written into the **dev**
+database so the redesign can be reviewed against data that looks like a real table's: twenty-one played
+hour-long sessions with transcripts, recaps and events, upcoming sessions in every state, loot, gold, XP,
+quests, 106 wiki articles (as they are written), the shelf, the bell, invites and the rest. The owner's own
+dev account is one of the eight players.
+
+Alongside it, a small second campaign, **The Tuesday Tide**, which the owner's account **owns** and plays in
+(D93: a player-owner sees Settings with only Ownership, and Archive, export & delete).
+
+Everything is fiction. The invented people have `@demo.invalid` addresses and the `demo-seed` issuer, so none
+can ever sign in. No audio exists anywhere.
+
+| File | What |
+|---|---|
+| `seed.py` | The CLI: `python -m demo.seed`. |
+| `engine.py` | Writes every row, through the ORM, in foreign-key order. |
+| `world.py` | The structured half of the bible: cast, sessions and their states, loot, gold, XP, quests, NPC cards, milestones, arcs, storyline, shelf, invites, notifications. |
+| `content/` | The writers' files: `wiki/<slug>.md`, `sessions/session-NN.md`. See `CONTENT.md`. |
+| `filler.py` | Expands a 25–40 line scene script into an hour of table talk, deterministically. |
+| `tripwires.py` | Makes every door out of the process raise while the seed runs. |
+| `bible.py` | Regenerates the session and wiki lists in `BIBLE.md` from `world.py`. |
+| `packs/` | Sample content packs for the owner to import by hand (below). |
+| `BIBLE.md`, `CONTENT.md` | The fiction, and the file formats, for writers. |
+
+It lives outside `app/` and the root `.dockerignore` excludes it, so it is **never in an image**; on dev it is
+bind-mounted into a one-off backend container.
+
+## Running it on dev
+
+Back up the dev database first (Admin → Backups, or `make backup`). Then, from the repo on the dev host
+(`/home/claude/projects/Quest-Board`), with the stack up:
+
+```sh
+docker compose run --rm --no-deps \
+  -v "$PWD/webapp/backend/demo:/app/demo:ro" \
+  backend python -m demo.seed --member-user-id <your-user-uuid>
+```
+
+- `backend` is the production-safe default service (`backend-prod`, `WORKDIR /app`, `.env` for the database);
+  `--no-deps` uses the running database rather than starting anything.
+- Your user id: Admin → Users, or `docker compose exec db psql -U questboard -c "select id, email from users"`.
+- `--reset` deletes both demo campaigns and the invented people, then rebuilds them. Re-run with `--reset` to
+  move the calendar: dates are relative to the run, so upcoming sessions are upcoming again and the most
+  recent session is back inside the 36-hour star-and-wish window.
+- `--dry-run` builds everything in a transaction and rolls it back, printing what it would have written.
+- Without `--reset`, if the campaign exists it says so and exits 0.
+
+The run prints the rows it wrote per table, the tripwires armed (and attempts: always 0), and the wiki articles
+and session scripts still to write.
+
+### What it touches, and what it never does
+
+- It writes two campaigns and eleven invented people. It **reads** your user row to check it exists and **never
+  modifies it** (name, pronouns, timezone, availability, preferences). For you it adds only memberships, a
+  character in each campaign, and campaign-scoped rows about you: RSVPs, attendance, notes, loot you hold, XP,
+  notifications addressed to you, your character's wiki page, and the Tuesday campaign's ownership.
+- It never reads, writes or joins any other user or campaign. `--reset` refuses if an invented person has been
+  added to a real campaign since.
+- **Nothing outbound.** SMTP, the bot (its HTTP client, the `qb:bot:events` stream, Redis), Celery
+  (`apply_async`, `delay`, `send_task`) and every HTTP client (the AI, Whisper, webhooks) raise while it runs.
+  It calls no service that notifies; the only app code it calls is pure (`series_service`'s date helpers,
+  `audio_service.render_transcript_from_rows`).
+- **Nothing outbound afterwards either**, as far as the live beat tasks go: the campaigns have no Discord guild,
+  channel or webhook; every future confirmed session already has its reminder rows marked sent (so the reminder
+  poller never falls back to an instance webhook) and the at-risk session its warning; retention is "keep
+  indefinitely"; the weekly series is complete (`count` reached), so it materialises nothing new; no session is
+  left `processing`; the invented people have every external notification channel explicitly off.
+- The invented people appear in admin user lists and member search on dev. That is the price of a realistic
+  campaign; `--reset` removes them with it.
+
+## Coverage
+
+Every feature with a model, and what the seed writes for it. Counts are with the thin slice written (10
+articles, 3 scripts); rows that come from scripts or articles grow as writers add them.
+
+### Seeded
+
+| Feature | Model(s) | Seeded |
+|---|---|---|
+| Campaigns | `campaigns` | 2: The Amberwake Accord (Dana owns and runs it; you play) and The Tuesday Tide (you own it and play; Dana runs it) |
+| Members and roles | `campaign_members` | 13: 1 GM + 8 players, and 1 GM + 3 players |
+| Characters | `campaign_characters` | 12, including a **retired** one (Brother Aldous Penn, inactive) and a second character for the same player |
+| Character pins (#422) | `session_character_overrides` | 13: Aldous pinned for Sessions 1–15 |
+| Invented people | `users` | 11 (GM, 7 players, a former player, 2 applicants); pronouns, timezones |
+| Weekly availability, time away | `user_weekly_availability`, `user_absences` | 23 windows, 5 absences, placed so the vote shows clash names |
+| Sessions: played | `sessions` | **21 played**, hour-long (60 min, transcripts 0–3600 s), weekly into the past, numbered (D86) |
+| … after-states | `sessions` | approved with audio deleted (18); **awaiting the GM's review** (23: transcribed, summary draft, answers from the table, pending corrections, wiki suggestions, attendance proposals, an unmatched speaker); audio still **in the bin** (22); **rewritten after corrections** (2); erasure notes (1–6) |
+| Sessions: cancelled past | `sessions` | 2 (5, 9) with reasons (D101) |
+| Sessions: upcoming | `sessions` | confirmed (24, reinstated after a cancellation, D101); confirmed **at risk below quorum** (25); **vote** (26); **pencilled in** with soft answers (27); **cancelled with a reason and notes to move** (28) |
+| Weekly series | `session_series` | 1, weekly, 8 occurrences: Sessions 18–25 were made by it |
+| Time slots, votes | `time_slots`, `votes` | 35 slots; 32 votes on Session 26's four evenings: a tie on the first two, clashes from time away, and **your vote left open** |
+| RSVPs, attendance | `session_attendance` | 202: who was there for every played session, RSVPs (yes/maybe/no) on upcoming ones; **yours left open** on 24 and 25 |
+| Attendance proposals | `attendance_proposals` | 7 on Session 23 (spoke, in channel but silent) |
+| Reminders sent, at-risk warned | `session_reminders_sent`, `session_at_risk_notified` | 6 and 1 (written so the live pollers stay quiet) |
+| Transcripts | `transcript_segments`, `sessions.transcript` | ~330 per scripted session, per speaker, attributed; 997 for 3 scripts |
+| Events (beats) and runs | `summarisation_runs`, `session_beats` | per scripted session: a run and 10–12 events of several kinds, a `table_admin` one, one that **failed verification**, repairs; Session 2 has a **recomposed** run with struck, rewritten, relabelled and emphasised events |
+| Corrections waiting (D31) | `session_pending_corrections` | 3 on Session 23: strike, rewrite, relabel |
+| Summaries and versions | `session_summary_versions` | every played session; pipeline, GM edit, and Session 2's rewrite "after two corrections"; summaries cite transcript times through their events (D104) |
+| Highlights | `session_highlights` | quotes (players' and the GM's) and moments, approved and awaiting approval, one GM-edited |
+| Star and wish | `session_feedback` | 82: signed, unsigned, "not this time"; **none from you on Session 23**, which is inside the 36-hour window so you see the prompt |
+| "Does this look right?" | `transcript_feedback` | 15: accurate / issues / wrong; **none from you on Session 23** |
+| Notes (D97, D98, D106) | `session_notes`, `session_note_versions` | 91 notes, 72 versions: players' private notes (yours too), the table note with history, the GM-only note |
+| Usage | `session_usage` | 1 per scripted session (estimated costs) |
+| Loot | `loot_entries` | 34: weapons, armour, consumables, treasure and **custom/homebrew** (5+ each), party-held and member-held (yours too), one deleted |
+| Gold | `gold_ledger_entries` | 31: income and spend per session, gp and sp, party and member |
+| XP | `xp_awards` | 33: party per session, member awards (yours too) |
+| Quests and rumours | `plot_threads` | 29: 10 completed, 8 in progress, 6 **rumored**, 1 failed, 2 abandoned; visible and hidden; linked to wiki entries and to introducing and resolving sessions |
+| NPC cards | `npcs`, `npc_appearances` | 16 and 27 |
+| Milestones | `milestones` | 9, across the marks (people, lore, xp, good, loot, map, places) |
+| Arcs | `campaign_arcs` | 5: concluded, active, planned |
+| Storyline | `campaign_storylines` | 1 per campaign (the model's limit), five chapters |
+| Wiki articles | `lore_entries` | **one per written article** (10 now, 106 when done), across 13 kinds; plus a trashed one and the proposals below |
+| Wiki versions | `lore_entry_versions` | 1–3 earlier versions per article |
+| Wiki suggestions | `lore_entries` (proposed) | 6 from Session 23: new entries and updates to existing ones |
+| Wiki drafts | `lore_entry_drafts` | 5: ready (rephrase, expand backstory, promote), failed, generating |
+| Aliases, owners, appearances, links | `lore_entry_aliases`, `lore_entry_owners`, `lore_session_appearances`, `lore_relationships` | from the articles; relationships appear as both ends are written |
+| GM-only wiki content | `gm_notes`, sidebar and timeline visibility | GM notes, `gm` and `private` sidebar fields and timeline events on every written article |
+| Stat blocks (#139) | `lore_entries.stats` | from `## Stats` in npc and creature articles (2 now) |
+| The shelf | `shelf_cards`, `shelf_pins`, `shelf_reveals` | 12 cards (Session 24's prepared shelf: lore, generated, note), 5 carry-forward pins (open and closed), 6 reveals (one taken back) |
+| Workbench | `generation_results` | 6: names, read-aloud, rumours, random table, instant NPCs, session prep; pinned and not |
+| Reference entries | `content_packs`, `reference_entries` | 1 campaign pack (Amberwake house rules), 6 entries: rule, condition, action, item, hazard, feat |
+| Invites (#643) | `campaign_invites`, `invite_redemptions`, `campaign_join_requests` | 5 invites (**never expires**, D92; active; used up; expired; revoked), 7 redemptions, 2 join requests waiting |
+| Ownership offers (#644) | `campaign_ownership_offers` | 5: accepted, declined, cancelled, expired, one open |
+| The bell (#655) | `notifications` | 19 rows, 13 kinds; **yours**: confirmed, "are you in?" ×2, vote opened, scheduled, cancelled, recap ready, calendar invite (6 unread) |
+| Notification settings, mutes | `notification_settings`, `campaign_mutes` | 33 settings (all external channels off, invented people only), 1 mute |
+| Audit trail | `audit_logs` | 7 campaign-scoped events |
+| Title suggestions | `campaigns.next_session_title_suggestions` | 3 |
+
+**Things waiting on you** (the bell and Home's *Needs you*): Session 26's vote, "Are you in?" for Sessions 24
+and 25, Session 23's "Does this look right?" and its star and wish, and six unread bell rows.
+
+### Deliberately not seeded
+
+| Model | Why |
+|---|---|
+| `platform_links` | A Discord link routes bot actions (DMs, reactions) to an account. The transcripts use obviously fake track ids instead. |
+| `campaign_ai_settings` | A campaign-level AI endpoint would send "Try again" and every Workbench tool to it. Dev's instance AI settings apply. |
+| `notification_deliveries` | The proof that an email or DM went out. Nothing went out. |
+| `unlinked_members`, `unlinked_lore_entry_owners` | Only an import makes them, and they would sit in the GM's queue as "pending assignment". |
+| `lore_extract_cache` | A pipeline cache with no surface. |
+| `app_settings`, `backup_logs`, `content_notices`, `game_systems`, `game_system_schemas` | Instance-level, not the campaign's. The seed reads `game_systems` (pf2e) and writes none of them. |
+
+### Not built yet
+
+The owner asked for these; they have no model, so the seed writes nothing for them. The lane that builds each
+one adds it here and to the seed.
+
+| Feature | Lane | Issue |
+|---|---|---|
+| Discussions (the board, threads, the Talk tabs) | lane 7, Talking | #733 (#654) |
+| Lines and veils, table rules and safety | lane 7, Talking | #733 (#121) |
+| Per-paragraph GM and player blocks in wiki bodies, GM-only articles | lane 8, The wiki | #734 |
+| The wiki map | lane 8, The wiki | #734 (#593) |
+| Handouts as their own page | lane 8, The wiki | #734 (#123) — seeded meanwhile as `document` articles |
+| Quest objectives, givers and rewards; the party page | lane 8, The wiki | #734 (#593) |
+| The in-world calendar and dates | lane 8, The wiki | #734 |
+| Table mode's shared screen | lane 5, The table | #731 (#542) |
+| Planning for the whole campaign | lane 6, Prep and Planning | #732 (D41) |
+| Character sheets | lane 11, Stat blocks and character sheets | #737 |
+| Plan and billing | later | #642 |
+
+## Sample content packs, to import by hand
+
+In `packs/`. Download them from Forgejo and import each through **Settings → Content packs** (choose Pathfinder 2e
+if asked). The seed does not import them.
+
+| File | What happens |
+|---|---|
+| `amberwake-bestiary.json` | Imports cleanly: 10 records (6 creatures, a hazard, an item, a condition, an action), no warnings. |
+| `amberwake-oddities.csv` | Imports with **2 warnings**: an unknown kind (`trinket`, stored as `other`) and a repeated name (renamed). |
+| `broken-pack.json` | **Refused**: "Record 4 has no name." Nothing is imported. |
+
+The seed's own campaign pack (Amberwake house rules) has a different key, so importing these never collides with it.
+
+## How a lane extends the seed
+
+A lane that adds or changes a feature extends this seed **in the same PR series**, and updates the coverage
+table above (build plan §7).
+
+1. **Model the data in `world.py`** if it is structured (a list of tuples or a small dataclass, as the rest are),
+   or add a section to the content format if writers should write it (update `content.py`, `CONTENT.md` and a
+   worked example).
+2. **Write the rows in `engine.py`**: one method, called from `main_campaign()` (or `tuesday_campaign()`), using
+   `self.add(...)` and ids from `did("<kind>:<stable key>")`. Never call a service that notifies; write rows.
+   Random choices go through `rng("<purpose>")`. Dates are relative to `self.now` / `self.start_of(n)`.
+3. **At least five rows**, across the feature's types and states, and at least one about the owner's account
+   where the feature is per-person (always a campaign-scoped row; never their own user row).
+4. **Extend `tests/test_demo_seed.py`** with the feature's count, and run it.
+5. **Move the feature from "Not built yet" to "Seeded"** above, with its count.
+6. If the feature can reach the outside world after the seed has run (a beat task, a reminder), make sure the
+   seeded rows cannot trigger it, and say how in "What it touches".
+
+Run the test locally: `pytest tests/test_demo_seed.py` in the backend test image (it takes a few seconds).
