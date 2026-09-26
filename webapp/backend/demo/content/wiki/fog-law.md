@@ -5,7 +5,7 @@ summary: The bell-keepers' rule that nothing said in the fog can be held against
 aliases: the fog rule
 sessions: 15
 ---
-Fog law is the rule kept by [[The bell-keepers|the bell-keepers of Fogshore]]: nothing said while the fog is down — properly down, thick enough that you cannot see the person you are speaking to — can be held against the speaker afterward, by the bell-house, by the chapel, or by anyone else who happens to overhear. It is not a law any magistrate recognises. It is the only law [[Fogshore]] actually enforces.
+Fog law is the rule kept by [[The bell-keepers of Fogshore|the bell-keepers of Fogshore]]: nothing said while the fog is down — properly down, thick enough that you cannot see the person you are speaking to — can be held against the speaker afterward, by the bell-house, by the chapel, or by anyone else who happens to overhear. It is not a law any magistrate recognises. It is the only law [[Fogshore]] actually enforces.
 
 ## What it protects
 
@@ -28,6 +28,6 @@ In Session 15, Sabine explained the rule to the party partly to reassure them an
 - s15 | public | Sabine Roe explains fog law to the party | At the bell-house, after the crate's delivery.
 
 ## Relationships
-- kept by | [[The bell-keepers]] | keeps
+- kept by | [[The bell-keepers of Fogshore]] | keeps
 - observed at | [[Fogshore]] | observed in
 - upheld by | [[Sabine Roe]] | upholds
