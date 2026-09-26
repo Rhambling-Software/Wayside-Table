@@ -80,6 +80,10 @@ from app.models.generation_result import (
     GenerationResult as GenerationResult,
 )  # noqa: F401
 from app.models.scene import Scene as Scene  # noqa: F401
+from app.models.safety import (
+    SafetyEntry as SafetyEntry,
+    SafetySubmission as SafetySubmission,
+)  # noqa: F401
 from app.models.shelf_card import ShelfCard as ShelfCard  # noqa: F401
 from app.models.shelf_pin import ShelfPin as ShelfPin  # noqa: F401
 from app.models.shelf_reveal import ShelfReveal as ShelfReveal  # noqa: F401

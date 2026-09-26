@@ -92,6 +92,170 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   until the GM puts it on one, and then only from that session on, so earlier shelves,
   played ones included, never gain a card. Its downgrade deletes sheet-only pins and
   starts a later-shelved pin at its shelf start, so no shelf changes.
+=======
+- **[webapp] Table rules & safety: lines, veils, and anonymous suggestions and
+  concerns** (lane 7, #733, #121). Server only; the page and the flag's doors follow.
+  - A campaign's **lines** and **veils**, read by everyone in it and written by its GMs,
+    with Remove and its undo (`/api/campaigns/{id}/safety`, `…/safety/entries`).
+  - **One anonymous queue.** Anyone in the campaign can suggest a line or a veil, say
+    they're not sure, or flag a concern about a session
+    (`POST …/safety/submissions`). The row has **no user column and no timestamp** —
+    only the day it was sent — and the request is kept out of uvicorn's, slowapi's and
+    the frontend nginx's logs. A GM adds it (in their own words) or dismisses it; it is
+    deleted either way, and nothing else ever deletes it.
+  - The GMs' bell gets `safety_waiting`, "Something is waiting in Table rules &
+    safety", with nothing of what was sent and no actor. `GET …/safety/waiting` is the
+    bare count for Table mode's GM screen.
+  - The campaign export (schema **12**) carries the lines and veils as `table_rules`,
+    and never the queue. Migration `7e5afe7a1b2c`.
+  - **Operators:** a reverse proxy of your own logs the anonymous request unless you
+    turn that off for its path. See `docs/OPERATIONS.md` → "Anonymous submissions and
+    your logs".
+- **[frontend] Table mode, and the GM's board in it** (lane 5, #731, TABLE-1).
+  - **One address for the table (D111).** `/sessions/:id/table` is Table mode for
+    everyone: a GM of the campaign gets the board, anyone else the players' face (redrawn
+    below). The GM's **Players' view ↗** opens `?view=players` in a new
+    tab, which shows the players' face even to a GM. `/sessions/:id/shelf` redirects there,
+    keeping its query, and "Sweep the shelf" opens the sweep with `?sweep=1`. Every "Open
+    the table" and "Back to the table" built in lanes 1–4 now lands a GM on the board
+    rather than on the players' read-only list.
+  - **Table mode replaces the Book.** No Contents, footer or live bar; its own bar says
+    whether the bot is recording (in a word beside the dot), names the session, and has
+    Find (Ctrl K), Players' view, Start or Stop recording, End of session…, the keys (?) and
+    Leave. It keeps the skip link, and coming here from another page puts focus on the
+    bar's heading (#780) — as does coming back out.
+  - **The board, as drawn.** Previously on; the stage with ‹ › ×, Show the table and Next
+    card and the card's notes; the shelf's head with Add a card and Copy from another
+    session…; the scene bar (every scene of the campaign, an empty one dashed, Unfiled
+    when needed); and cards that each carry their number, an always-visible row of
+    controls (spotlight, show the table, Pin as a word, a menu), pronouns, a face shaped
+    by what made it (an NPC's glance with its secret held for Show more, rumours with
+    their truth in a word, a random table as rows, loot with quantity and value,
+    read-aloud with its one-liner, a prep sheet, today's stat block on a wiki card) and a
+    foot saying what it is, whether it is on the table, whether it was carried and where
+    it came from.
+  - **A card's menu** files it in a scene, makes a new one typed in place (a taken name
+    files into the scene that has it), and **takes it off the shelf at once, with Undo**
+    (D12, the server's restore).
+  - **Add a card (D119):** Find something… (today's Find until its redraw) or Write a
+    note, a card with a title and text, filed into the scene on show.
+  - **Showing a card offers only the targets that work (D36):** the players' screens, and
+    Discord when the campaign has a server and a channel.
+  - **Without a mouse (D117, WCAG 2.5.7 and 2.1.4).** A card's menu has Move and Resize:
+    the arrow keys nudge it 8 px (40 with Shift), Enter drops and saves, Escape puts it
+    back, and each step is announced; with a pointer, Move and then a click on the board
+    places it. The keys 1–9, `[`, `]`, the arrows and Escape work only while focus is on
+    the board or the stage — never while typing — and Ctrl K works anywhere. The keys
+    sheet says both.
+  - **The board scales with the type (D118).** Card positions and sizes are stored in
+    pixels as before and drawn in rems, so a board prepped at 1440 reads the same at 2560
+    with nothing moved.
+- **[frontend] Scenes, the canvas and the quick note in Table mode** (lane 5 PR 4b, #731,
+  TABLE-1).
+  - **Scenes in this campaign (IS-318, IS-319).** "Scenes…" at the end of the scene bar
+    (there before the first scene exists) makes a scene empty in prep, renames one in
+    place (saved on Enter or on leaving the field; a taken name says so in the server's
+    words), puts them in the bar's order with ↑ and ↓, and deletes one **at once, with
+    Undo** (D12): its cards keep their places and read as Unfiled — "Sallow Reach ferry is
+    deleted. Its two cards are in Unfiled." — and the undo files them back. Each scene
+    says how many of tonight's cards it holds, or "Empty". No Foundry pairing (D113).
+  - **The board is a canvas (D37, IS-325 to IS-327).** It scrolls within itself, both
+    ways; on a desktop the page no longer scrolls, so the bar, the stage and the aside stay
+    put. Cards past either side are counted at that edge ("2 cards", read as "2 cards
+    further right"), and pressing the count scrolls that way. Dragging a card to the edge
+    scrolls on under it and grows the board to hold it, the new room marked while the card
+    is in hand; Move from the keyboard (D117) scrolls after the card too. **Whole board**
+    shows the board scaled to fit with what the screen showed outlined: a click goes
+    there at 1:1, and Back to 1:1 (or Escape) returns to where you were. The board still
+    scales with the type (D118).
+  - **The quick note (IS-381, D54 as amended by D112).** Beside the table: a line kept with
+    Enter goes to the end of the session's GMs' notes — "Kept in the GMs' notes for
+    Session 14." — stamped by the server with the time into the recording while it
+    records, and with nothing otherwise, which the box says before you type. The log is
+    the end of that note, stamps in their own column, and refreshes with the shelf. Not
+    on a phone (D122).
+  - The notes history has a word for each version's source, `quick_note` included
+    ("Quick notes at the table"), in `vocabulary.js`.
+- **[frontend] Find, with a preview beside the table (D53, IS-380, lane 5, #731).** Ctrl K
+  from anywhere in Table mode, and the bar's and the shelf head's Find, open one combobox
+  over three sections: tonight's shelf, matched locally and at once; then the wiki and the
+  rules, from `GET /campaigns/{id}/search-all?kinds=wiki,rule` once two letters are typed.
+  Arrows move, Enter opens the highlighted row, Escape closes. A shelf hit goes straight to
+  the stage; a wiki or a rules hit opens its whole face beside the table instead — the
+  article, or the rules card — with **Spotlight**, **Show the table** and **Add to the
+  shelf**. All three add-then-act: the first one used turns the source into a card, filed
+  into the scene being shown (D130), and the panel says "On the shelf" from then on; a
+  rule newly added says its players will see only what you write for it (IS-177). Replaces
+  the `ShelfPalette` stub, and 4a's "Add a card → Find something…" opens it. The preview
+  sits at the top of the aside, above what is shown and the quick note; a card added from
+  it and a note written both file by one rule (`sceneToAddInto`). A rules card says its
+  level with its kind wherever it has one — "Creature 2", as drawn, not "Creature" — on
+  the board, the stage, Find, the preview, the sweep and the phone.
+- **[webapp] The frozen `shelf_cards.scene` text column is dropped** (#689, #731,
+  migration `e5f7a9b1c3d4`). Nothing has read it since scenes became rows; the page that
+  wrote it is gone. A downgrade puts it back holding each card's live scene's name.
+- **[frontend] Table mode's other faces, the sweep and the recording** (lane 5, #731,
+  TABLE-2, TABLE-4, TABLE-5).
+  - **The players' face, as drawn (TABLE-2, D121).** What the GM has shown, newest first,
+    each with when; Previously on, which folds away and comes back (remembered on the
+    device, apart from the GM's ×); whether the session is being recorded; and, when the
+    connection drops, the list kept with how old it is. One column at every width.
+    Nothing it did not draw: no notes, no look-up. It replaces the old players' page.
+  - **The GM on a phone (D34, IS-322).** The stage with ‹ and ›, tonight's cards to tap
+    onto it, Start or Stop, and End of session…. No board, Find, notes or scenes.
+  - **Start and Stop in Table mode's bar (TB-008, IS-323, D35),** read from the
+    recording's own stream, with the clock and "4 of 5 here" (D120, never "0 of 5" for
+    want of data). Start is there only on a confirmed session or one being played (D10);
+    it waits for the campaign's start window, saying "Recording opens at 6:30 PM" (D123),
+    and while the bot is recording another session, saying which. Starting makes the
+    session in progress, and the table reads it again (D116). The bar's "Recording…"
+    link to the session page is gone.
+  - **The sweep, redrawn (TB-057 to TB-063).** What to keep from tonight: Keep in the
+    wiki ("Writing the draft…", then "Draft made — review it"), Next time ("Carried to
+    Session 15"), or Let it go, with Undo. A refusal stays on its row with Open it and
+    Next time; any other failure is said once at the top with Try again. On a phone the
+    rows stack.
+  - **The recording panel on the session page, redrawn (TABLE-4).** A dot and a word for
+    the state — "Status unknown" until the recorder answers — the clock, who is speaking
+    and for how long, who is in the channel and silent, a track falling behind, the other
+    session the bot is busy with, named ("The bot is recording Session 9 for Tomás's
+    campaign"), and "End the session when I stop", now on by default. Start waits for
+    the start window as the bar's does; a refusal shows the server's sentence.
+  - **How early recording can start (IS-440, D123)** is a field in Settings → Recording,
+    retention & AI: minutes before a session's start, 30 by default, 0 to 1440.
+  - This week no longer promises what is not true (D121): the table "is here while the
+    session is being played", and a player is told to "open it to see what the GM
+    shows". A session being played says when it actually began (D116).
+- **[webapp] Promote's 422 says which entry is in the way** (`{detail, entry_id}`), and
+  the sweep's row offers to open it. The shelf's notes harvested into the wiki name their
+  session "Session 14" (D86).
+- **[webapp] Table mode's quick note, on the server (IS-381, D112, lane 5, #731).**
+  `POST /api/sessions/{id}/notes/quick {text}` adds one line to the end of a note: a GM's
+  to the GMs' note (D54 as amended by D97 — a GM has no "just me" note, and the bot's
+  `/note` already sends a GM there), a player's to their own. **The server stamps it**:
+  while the bot is recording this session, the line starts `[1:12:40] `, the time into
+  the recording read from the bot's status; otherwise it has no stamp. It returns the
+  line, the seconds (or null), where it went and the whole note. A run of quick notes by
+  one person within half an hour of each other is one version of the note (source
+  `quick_note`) rather than one per line; any other save in between ends the run.
+- **[webapp] "4 of 5 here" and "Already recording …" on the recording status (D120,
+  SE-033, #731).** `GET /api/sessions/{id}/record/live` and the `/record/stream` SSE add
+  `here: {players_present, players_total}` — the campaign's players in the voice channel,
+  matched through verified Discord links, only while this session is being recorded and
+  only when a player is linked — and, when the bot is recording a different session in
+  the same Discord server, `other: {number, title, campaign_name, owner_name}`. That
+  names another campaign's session to this GM, because the two share the server's one
+  bot. No contract bump.
+- **[bot] The recording status says which speakers are still in the voice channel**
+  (D120, #731). Each entry in `speakers` — everyone heard this recording — now carries
+  `in_channel`, read from the channel's members on every two-second rebuild, so "here"
+  stops counting someone who spoke and went home. Left off while the voice client has no
+  channel (mid-reconnect), which the backend reads as still here. Additive, in the Redis
+  status payload rather than `/api/bot/*`.
+- **[webapp] `sessions.started_at` (D116, #731, migration `d4e6f8a0b2c3`).** When a
+  session began to be played, on `GET /api/sessions/{id}` and as the live bar's
+  `started_at`. The migration gives sessions in progress their confirmed time and
+  leaves everything else empty.
 - **[webapp] Rules cards, written notes, and pronouns and stat blocks on the shelf's
   cards** (lane 5, #731). Server only; the Table mode pages that use them follow.
   - A **rule card** (`card_kind: "rule"`, IS-177) holds a content pack's record (a rule,
@@ -129,8 +293,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Upgrading:** each campaign's existing scene names become scenes, and names that
   differ only in case or spacing ("The docks", "the  Docks") are **merged into one**
   (D114) — lossless, since cards keep their session and position; rename one if you meant
-  two. The old `shelf_cards.scene` text column stays, frozen, until the new Table mode
-  replaces the shelf page. A downgrade writes each card's filing back as a name.
+  two. The old `shelf_cards.scene` text column stayed, frozen, until Table mode replaced
+  the shelf page, and is now dropped (`e5f7a9b1c3d4`, above). A downgrade writes each
+  card's filing back as a name.
 - **[frontend] The wide-screen layout the owner chose (D110, supersedes D90).** On a
   big monitor the product scales up and gains columns rather than leaving 40% of the
   window blank. The root type is fluid — 16px up to a 1440px window, growing to 20px at
@@ -1166,6 +1331,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Starting the recording starts the session, and only a confirmed or live
+  session can be recorded (D10, D116, lane 5, #731).** `POST /api/sessions/{id}/record/start`
+  is a 409 ("Recording is only for a session that is confirmed or being played.") for a
+  proposed, completed or cancelled session, before the bot is asked — the old test
+  recording on a proposed session is gone. A successful start makes a confirmed session
+  **in progress**, stamped `started_at`, so a GM who starts at 7:50 for an 8:00 session has
+  the live bar at once; the response adds `session: {status, started_at}`. A start the
+  bot refuses changes nothing. The lifecycle poller stamps `started_at` with the confirmed
+  time when it flips a session, and its eight-hour safety net now counts from
+  `started_at`. Putting a session back to a vote clears it.
+- **[webapp] A recording opens 30 minutes before the session, not any time (D123,
+  #731).** Both ways to start one — the web page's Start and Discord's `/record start`
+  (through `recording-started`) — refuse a confirmed session earlier than its campaign's
+  new `recording_start_window_minutes` (default 30, 0–1440, GM-editable on
+  `PATCH /api/campaigns/{id}` and returned on the campaign; migration `d4e6f8a0b2c3`).
+  The 409 says when it opens in the campaign's zone — "Session 14 starts at 7:00 PM CDT.
+  Recording opens at 6:30 PM CDT." — with `starts_at` and `opens_at` as ISO times beside
+  it. A session being played can always record; a confirmed one with no time is refused
+  with its own sentence. The setting copies with "from one of yours". No page yet.
+- **[bot] Discord's `/record start` follows the same rules (D10, D116, #731).** Before it
+  joins the voice channel, the bot calls the new, additive
+  `POST /api/bot/sessions/{id}/recording-started {guild_id}`, which refuses a session that
+  is not confirmed or being played (409, shown to the GM in the backend's words) and makes
+  a confirmed one live. A session not bound to the server is refused as not found. A
+  backend without the endpoint (FastAPI's bare 404 "Not Found") is logged once at info
+  and the recording goes ahead as before; so does one that cannot be reached, because
+  capture cannot be redone later. No contract bump.
 - **[webapp] Every public page's wordmark is a way home** (R1-4, D109, #728).
   Accessibility, Privacy, Licences & notices, the invitation and the stops had no way
   back into Quest Board but the browser's own button. The wordmark is a link on all of

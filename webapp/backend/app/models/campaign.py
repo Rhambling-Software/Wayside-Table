@@ -34,6 +34,11 @@ from app.models.content_pack import _in_list
 #: the house rule, and a test compares this against the migration's CHECK.
 DEFAULT_SCHEDULING_MODES: tuple[str, ...] = ("vote", "direct", "tentative")
 
+#: How early before a session's confirmed start a recording may begin (D123),
+#: unless the campaign says otherwise, and the most it may say: a day.
+RECORDING_START_WINDOW_DEFAULT_MINUTES = 30
+RECORDING_START_WINDOW_MAX_MINUTES = 1440
+
 
 class MemberRole(str, enum.Enum):
     """Role a user holds within a campaign."""
@@ -59,6 +64,11 @@ class Campaign(Base):
             "default_scheduling_mode IS NULL OR "
             + _in_list("default_scheduling_mode", DEFAULT_SCHEDULING_MODES),
             name="ck_campaigns_default_scheduling_mode",
+        ),
+        CheckConstraint(
+            "recording_start_window_minutes BETWEEN "
+            f"0 AND {RECORDING_START_WINDOW_MAX_MINUTES}",
+            name="ck_campaigns_recording_start_window_minutes",
         ),
     )
 
@@ -238,6 +248,16 @@ class Campaign(Base):
     transcript_retention_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
     transcript_retention_months: Mapped[int | None] = mapped_column(
         Integer, nullable=True
+    )
+    # How many minutes before a session's confirmed start a recording may
+    # begin (D123, lane 5, #731), from the web page's Start or Discord's
+    # ``/record start``. A session already in progress can always record. 0
+    # means "not before the start"; at most a day.
+    recording_start_window_minutes: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=RECORDING_START_WINDOW_DEFAULT_MINUTES,
+        server_default=text(str(RECORDING_START_WINDOW_DEFAULT_MINUTES)),
     )
     # The number the campaign's next session gets (#760, D86). A counter rather
     # than ``max(number) + 1``: deleting the newest session must not hand its

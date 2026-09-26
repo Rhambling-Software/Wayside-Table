@@ -27,7 +27,7 @@ vi.mock("../../api/sessions.js", () => ({
   saveSessionNote: vi.fn(),
 }));
 vi.mock("../../api/campaigns.js", () => ({ fetchMembers: vi.fn() }));
-vi.mock("../../components/RecordingPanel.jsx", () => ({
+vi.mock("./RecordingPanel.jsx", () => ({
   default: () => <div>The recording panel</div>,
 }));
 
@@ -64,6 +64,13 @@ it("says it is being played, in words, and when it started (D17)", async () => {
   // Who is present is Table mode's (lane 5): no head count is claimed.
   expect(lead).not.toHaveTextContent("at the table");
   expect(liveLead({ confirmed_time: null })).toBeNull();
+});
+
+it("says when play actually began, once the server has stamped it (D116)", () => {
+  const stamped = liveLead({ confirmed_time: "2026-09-26T01:00:00Z", started_at: "2026-09-26T00:52:00Z" });
+  const scheduled = liveLead({ confirmed_time: "2026-09-26T01:00:00Z" });
+  expect(stamped).toMatch(/^Started at /);
+  expect(stamped).not.toBe(scheduled);
 });
 
 it("takes a player to the table first, and asks nobody whether they are in", async () => {

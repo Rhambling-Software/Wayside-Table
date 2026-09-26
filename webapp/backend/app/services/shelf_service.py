@@ -232,8 +232,17 @@ def _started_here(pin: ShelfPin, session_id: uuid.UUID) -> bool:
 
 
 def _session_label(session: Session | None) -> str:
+    """How the shelf's harvest blocks name a session: "Session 14" (D86).
+
+    The number, because it is the name that does not change: a title can be
+    edited after the notes were written into the wiki, and a date is not how
+    anybody at the table refers to an evening. The title and then the date
+    are the fallbacks for a session that somehow has no number.
+    """
     if session is None:
         return "a later session"
+    if session.number is not None:
+        return f"Session {session.number}"
     if session.title:
         return session.title
     if session.confirmed_time is not None:
@@ -1747,6 +1756,19 @@ def _infer_entry_type(card: ShelfCard) -> str:
     return "concept"  # note
 
 
+class PromoteBlocked(ValueError):
+    """A promote that cannot go ahead (422), and the entry it is about.
+
+    ``entry_id`` is the wiki entry whose open draft is in the way, so the
+    sweep's row can offer to open it rather than only saying no. It is None
+    when there is no entry to point at (a wiki card whose entry has gone).
+    """
+
+    def __init__(self, message: str, entry_id: uuid.UUID | None = None):
+        super().__init__(message)
+        self.entry_id = entry_id
+
+
 async def promote_card(
     db: AsyncSession, session: Session, card_id: uuid.UUID, user_id: uuid.UUID
 ) -> dict | None:
@@ -1754,7 +1776,9 @@ async def promote_card(
 
     Returns ``{"entry_id", "draft_id"}`` on success, or ``None`` if the card is
     not on this session's shelf (the router turns that into a 404). Raises
-    ``ValueError`` when the target entry already has an open draft (422).
+    ``PromoteBlocked`` (a ``ValueError``, 422) when the target entry already
+    has an open draft, carrying that entry's id, or when a wiki card's entry
+    has gone, carrying none.
 
     Decision:
       * lore card → draft into its own entry (pure clean-up, no new material);
@@ -1780,7 +1804,7 @@ async def promote_card(
     if card.card_kind == SHELF_CARD_KIND_LORE and card.lore_entry_id:
         target = await db.get(LoreEntry, card.lore_entry_id)
         if target is None:
-            raise ValueError("This wiki card's entry no longer exists.")
+            raise PromoteBlocked("This wiki card's entry no longer exists.")
         # The entry is already canon; the new material to merge is tonight's notes.
         source_text = session_notes
     else:
@@ -1808,8 +1832,9 @@ async def promote_card(
             source_text = ""
 
     if await draft_service.get_draft_for_entry(db, target.id) is not None:
-        raise ValueError(
-            "This wiki entry already has an open draft. Resolve it before promoting."
+        raise PromoteBlocked(
+            "This wiki entry already has an open draft. Resolve it before promoting.",
+            entry_id=target.id,
         )
 
     draft = await draft_service.start_promote_draft(

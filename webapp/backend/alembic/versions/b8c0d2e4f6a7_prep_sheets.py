@@ -33,7 +33,7 @@ rode on the sheets before it reached a shelf. The beats are on the session and
 are untouched.
 
 Revision ID: b8c0d2e4f6a7
-Revises: c3d5e7f9a1b2
+Revises: e5f7a9b1c3d4
 Create Date: 2026-09-26
 
 """
@@ -42,7 +42,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "b8c0d2e4f6a7"
-down_revision = "c3d5e7f9a1b2"
+down_revision = "e5f7a9b1c3d4"
 branch_labels = None
 depends_on = None
 

@@ -322,6 +322,42 @@ describe("Recording · the language list, as the server sends it (R1-5)", () => 
   });
 });
 
+describe("Recording · starting a recording (IS-440, D123)", () => {
+  it("shows the campaign's window, 30 by default", async () => {
+    renderPage();
+    await settled();
+    expect(screen.getByLabelText("How early recording can start")).toHaveValue(30);
+    expect(screen.getByRole("heading", { name: /Starting a recording/ })).toBeInTheDocument();
+  });
+
+  it("shows a window the campaign has set, and saves a new one", async () => {
+    const user = userEvent.setup();
+    api.fetchCampaign.mockResolvedValue(campaign({ recording_start_window_minutes: 90 }));
+    renderPage();
+    await settled();
+    const field = screen.getByLabelText("How early recording can start");
+    expect(field).toHaveValue(90);
+    await user.clear(field);
+    await user.type(field, "0");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateCampaign).toHaveBeenCalled());
+    expect(api.updateCampaign.mock.calls[0][1]).toMatchObject({ recording_start_window_minutes: 0 });
+  });
+
+  it("refuses a window outside 0–1440 before anything is sent", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await settled();
+    const field = screen.getByLabelText("How early recording can start");
+    await user.clear(field);
+    await user.type(field, "2000");
+    fireEvent.submit(field.closest("form"));
+    expect(await screen.findByText("A whole number of minutes, from 0 to 1440.")).toBeInTheDocument();
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(api.updateCampaign).not.toHaveBeenCalled();
+  });
+});
+
 describe("Recording · after a session", () => {
   it("is the three switches, who was there, the language and the quotes", async () => {
     renderPage();

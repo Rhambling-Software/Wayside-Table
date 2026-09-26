@@ -1,13 +1,14 @@
 """Session and time-slot business logic."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.campaign import Campaign
+from app.models.campaign import RECORDING_START_WINDOW_DEFAULT_MINUTES, Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
 from app.models.timeslot import TimeSlot
@@ -388,6 +389,7 @@ async def build_session_response(
         uncancelled_at=session.uncancelled_at,
         recorded_seconds=session.recorded_seconds,
         audio_deleted_at=session.audio_deleted_at,
+        started_at=session.started_at,
     )
 
 
@@ -1001,6 +1003,138 @@ async def cancel_session(
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 
+#: D10 on the server (#731): the 409 for starting a recording on a session that
+#: is neither confirmed nor being played.
+RECORDING_NEEDS_A_PLAYABLE_SESSION = (
+    "Recording is only for a session that is confirmed or being played."
+)
+
+#: Where a recording may start (D10).
+RECORDABLE_STATUSES = (SessionStatus.confirmed, SessionStatus.in_progress)
+
+
+@dataclass(frozen=True)
+class RecordingRefusal:
+    """Why a recording may not start yet (D10, D123): the 409's body.
+
+    ``detail`` is the sentence a GM reads — on the web page, or in Discord,
+    where the bot shows it as it is. ``starts_at`` and ``opens_at`` are the
+    same moments as ISO times, for a page that wants to count down or say them
+    in the reader's own zone; null when the session has no start time.
+    """
+
+    detail: str
+    starts_at: datetime | None = None
+    opens_at: datetime | None = None
+
+    def body(self) -> dict:
+        return {
+            "detail": self.detail,
+            "starts_at": self.starts_at.isoformat() if self.starts_at else None,
+            "opens_at": self.opens_at.isoformat() if self.opens_at else None,
+        }
+
+
+def _session_name(session: Session) -> str:
+    """ "Session 14" (D86), or the title for a session somehow without one."""
+    if session.number is not None:
+        return f"Session {session.number}"
+    return session.title or "This session"
+
+
+def _moment(moment: datetime, zone, now: datetime) -> str:
+    """ "7:00 PM CDT", with the day as well when it is not today there: "7:00
+    PM CDT on Fri 3 Oct". The bell's own clock and day (``notification_
+    service``), so the product says a time one way; the zone's abbreviation
+    because this sentence may be read in Discord by someone elsewhere (D17)."""
+    from app.services.notification_service import _clock, _day
+
+    local = moment.astimezone(zone)
+    said = f"{_clock(moment, zone)} {local.tzname()}"
+    if local.date() != now.astimezone(zone).date():
+        said = f"{said} on {_day(moment, zone)}"
+    return said
+
+
+def recording_refusal(
+    session: Session, campaign: Campaign | None, now: datetime
+) -> RecordingRefusal | None:
+    """Whether a recording of *session* may start at *now*, and if not, why.
+
+    * **D10** — only a confirmed session, or one being played.
+    * **D123** — a confirmed one only from ``recording_start_window_minutes``
+      before its confirmed time (default 30); from exactly that minute on, it
+      may. A session being played can always record. A confirmed session with
+      no confirmed time cannot be in any window, so it is refused too.
+
+    The one check both ways in use — the web page's Start and Discord's
+    ``/record start`` — so they cannot say different things.
+    """
+    if session.status not in RECORDABLE_STATUSES:
+        return RecordingRefusal(RECORDING_NEEDS_A_PLAYABLE_SESSION)
+    if session.status == SessionStatus.in_progress:
+        return None
+    name = _session_name(session)
+    if session.confirmed_time is None:
+        return RecordingRefusal(
+            f"{name} has no start time yet, so recording has not opened. "
+            "Set its time first."
+        )
+    minutes = (
+        campaign.recording_start_window_minutes
+        if campaign is not None
+        else RECORDING_START_WINDOW_DEFAULT_MINUTES
+    )
+    starts = session.confirmed_time
+    if starts.tzinfo is None:
+        starts = starts.replace(tzinfo=timezone.utc)
+    opens = starts - timedelta(minutes=minutes)
+    if now >= opens:
+        return None
+    from app.services.notification_service import _zone
+
+    zone = _zone(campaign.timezone if campaign is not None else None)
+    return RecordingRefusal(
+        f"{name} starts at {_moment(starts, zone, now)}. "
+        f"Recording opens at {_moment(opens, zone, now)}.",
+        starts_at=starts,
+        opens_at=opens,
+    )
+
+
+async def start_by_recording(
+    db: AsyncSession, session_id: uuid.UUID
+) -> tuple[SessionStatus, datetime | None] | None:
+    """Starting the recording starts the session (D116, #731).
+
+    A confirmed session becomes ``in_progress``, stamped ``started_at`` now; a
+    session already in progress keeps the start it has. One conditional
+    ``UPDATE``, so a session cancelled or completed while the bot was being
+    asked is never pulled back into play. Commits.
+
+    Returns the session's status and start afterwards, or None if it is gone.
+    """
+    now = datetime.now(timezone.utc)
+    await db.execute(
+        update(Session)
+        .where(Session.id == session_id, Session.status == SessionStatus.confirmed)
+        .values(
+            status=SessionStatus.in_progress,
+            started_at=func.coalesce(Session.started_at, now),
+        )
+        # "fetch": a Session already loaded in this unit of work (the request's
+        # own, from ``get_session_for_gm``) is brought up to date too.
+        .execution_options(synchronize_session="fetch")
+    )
+    await db.commit()
+    row = (
+        await db.execute(
+            select(Session.status, Session.started_at).where(Session.id == session_id)
+        )
+    ).first()
+    return (row[0], row[1]) if row is not None else None
+
+
 async def complete_session(
     db: AsyncSession,
     session: Session,
@@ -1246,6 +1380,9 @@ async def reopen_session_for_voting(
     session.scheduling_mode = SchedulingMode.vote
     session.status = SessionStatus.proposed
     session.confirmed_time = None
+    # Back to a vote means it has not been played after all (D116): a start
+    # stamped by an early recording must not outlive the time it was for.
+    session.started_at = None
     await db.flush()
 
     campaign = await db.get(Campaign, session.campaign_id)

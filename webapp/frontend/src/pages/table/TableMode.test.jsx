@@ -1,0 +1,286 @@
+/**
+ * Table mode's address (D111): one place, two faces, and the old one kept.
+ */
+
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Link, RouterProvider, createMemoryRouter, useLocation } from "react-router";
+import TableMode from "./TableMode.jsx";
+import ShelfRedirect from "./ShelfRedirect.jsx";
+import * as shelfApi from "../../api/shelf.js";
+import * as sessionsApi from "../../api/sessions.js";
+import * as campaignsApi from "../../api/campaigns.js";
+import * as scenesApi from "../../api/scenes.js";
+import { ApiError } from "../../api/client.js";
+
+vi.mock("../../api/shelf.js", () => ({
+  fetchShelf: vi.fn(),
+  fetchSessionReveals: vi.fn(),
+  fetchShelfColdOpen: vi.fn(),
+  addShelfCard: vi.fn(),
+  updateShelfCard: vi.fn(),
+  deleteShelfCard: vi.fn(),
+  restoreShelfCard: vi.fn(),
+  pinShelfCard: vi.fn(),
+  unpinShelfCard: vi.fn(),
+  copyShelfFrom: vi.fn(),
+  promoteShelfCard: vi.fn(),
+  revealShelfCard: vi.fn(),
+  revokeSessionReveal: vi.fn(),
+}));
+vi.mock("../../api/sessions.js", () => ({
+  fetchSession: vi.fn(),
+  fetchSessions: vi.fn(),
+  fetchSessionNotes: vi.fn(),
+  addQuickNote: vi.fn(),
+  fetchRecordingLive: vi.fn(),
+  startRecording: vi.fn(),
+  stopRecording: vi.fn(),
+  completeSession: vi.fn(),
+}));
+vi.mock("../../api/campaigns.js", () => ({
+  fetchCampaign: vi.fn(),
+  fetchCampaignLive: vi.fn(),
+  fetchLoreEntry: vi.fn(),
+}));
+vi.mock("../../api/scenes.js", () => ({ fetchScenes: vi.fn(), createScene: vi.fn() }));
+vi.mock("../../api/search.js", () => ({ searchCampaign: vi.fn(() => Promise.resolve({ items: [] })) }));
+vi.mock("../../api/contentPacks.js", () => ({ fetchReferenceEntry: vi.fn() }));
+
+/** The first draw of the board, which a loaded runner can take a while over. */
+const FIRST = { timeout: 10_000 };
+
+const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress" };
+
+function Where() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="where">{pathname + search}</p>;
+}
+
+function renderAt(path) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/sessions/:id/table",
+        element: (
+          <>
+            <TableMode />
+            <Where />
+          </>
+        ),
+      },
+      { path: "/sessions/:id/shelf", element: <ShelfRedirect /> },
+      { path: "/sessions/:id", element: <p>The session page</p> },
+      { path: "/dashboard", element: <p>Home</p> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  shelfApi.fetchShelf.mockResolvedValue([]);
+  shelfApi.fetchSessionReveals.mockResolvedValue([]);
+  shelfApi.fetchShelfColdOpen.mockResolvedValue({ previously_on: null, open_loops: [], carried_count: 0 });
+  sessionsApi.fetchSessions.mockResolvedValue([]);
+  sessionsApi.fetchSessionNotes.mockResolvedValue({ gm: null, players: null, mine: null, table: null });
+  campaignsApi.fetchCampaign.mockResolvedValue({ id: "camp-1", name: "The Amberwake Accord" });
+  campaignsApi.fetchCampaignLive.mockResolvedValue({ session: null, recording: { state: "none" } });
+  scenesApi.fetchScenes.mockResolvedValue([]);
+  sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+});
+
+describe("/sessions/:id/table (D111)", () => {
+  it("is the GM's board for a GM of the campaign", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByRole("heading", { name: /Shelf/ }, FIRST)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Session 14" })).toBeInTheDocument();
+    // Asked for in an effect after the board first paints, so waited for
+    // rather than asserted straight after the heading (a race on a busy runner).
+    await waitFor(() => expect(shelfApi.fetchShelf).toHaveBeenCalledWith("s-14"));
+  });
+
+  it("names the campaign in the tab title, as every other page does (#796)", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    await waitFor(() =>
+      expect(document.title).toBe("Session 14 · Table mode · The Amberwake Accord · Quest Board"),
+    );
+  });
+
+  it("is the players' face for anyone else in it", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "player" });
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText(/Nothing has been shown to the table yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Shelf/ })).not.toBeInTheDocument();
+    // The GM's shelf is never asked for on a player's behalf.
+    expect(shelfApi.fetchShelf).not.toHaveBeenCalled();
+    // The players' bar: the session and Leave, not the GM's tools.
+    expect(screen.getByRole("heading", { level: 1, name: "Session 14" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Find/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Leave/ })).toHaveAttribute("href", "/sessions/s-14");
+  });
+
+  it("shows even a GM the players' face with ?view=players", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table?view=players");
+    expect(await screen.findByText(/Nothing has been shown to the table yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Shelf/ })).not.toBeInTheDocument();
+  });
+
+  it("gives the GM a Players' view that opens that face in a new tab", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    const view = await screen.findByRole("link", { name: /Players’ view/ });
+    expect(view).toHaveAttribute("href", "/sessions/s-14/table?view=players");
+    expect(view).toHaveAttribute("target", "_blank");
+    expect(view).toHaveAccessibleName(/opens in a new tab/);
+  });
+
+  it("has no Contents, footer or live bar — its own bar, and one main", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    await screen.findByRole("heading", { name: /Shelf/ }, FIRST);
+    expect(screen.getAllByRole("main")).toHaveLength(1);
+    expect(screen.queryByRole("navigation", { name: /Contents/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Skip to the page" })).toHaveAttribute("href", "#table-main");
+  });
+
+  it("says the session is not here on a 404, with the way out", async () => {
+    sessionsApi.fetchSession.mockRejectedValue(new ApiError("Not found", 404));
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText("This session is not here.")).toBeInTheDocument();
+  });
+
+  it("says it would not open on anything else, and tries again", async () => {
+    sessionsApi.fetchSession.mockRejectedValueOnce(new ApiError("Boom", 500));
+    sessionsApi.fetchSession.mockResolvedValueOnce({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    const again = await screen.findByRole("button", { name: "Try again" });
+    again.click();
+    expect(await screen.findByRole("heading", { name: /Shelf/ }, FIRST)).toBeInTheDocument();
+  });
+});
+
+describe("the players' face (TABLE-2)", () => {
+  const PLAYER = { ...SESSION, my_role: "player" };
+  const REVEALS = [
+    { id: "r-1", title: "The coast road", player_text: "Fog to the knee.", revealed_at: "2026-09-26T01:32:00Z" },
+    { id: "r-2", title: "Surveyor’s warrant", player_text: "Signed, sealed.", revealed_at: "2026-09-26T01:46:00Z" },
+  ];
+  const RECAP = {
+    previously_on: {
+      session_id: "s-13",
+      number: 13,
+      title: "The Drowned Halls",
+      summary: "x",
+      closing_paragraphs: ["They came out of the Drowned Halls onto a shore none of them knew."],
+    },
+    open_loops: [],
+    carried_count: 0,
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionsApi.fetchSession.mockResolvedValue(PLAYER);
+  });
+
+  it("lists what has been shown, newest first, with when (TB-102, TB-109)", async () => {
+    shelfApi.fetchSessionReveals.mockResolvedValue(REVEALS);
+    renderAt("/sessions/s-14/table");
+    const cards = await screen.findAllByRole("article");
+    expect(cards[0]).toHaveAccessibleName("Surveyor’s warrant");
+    expect(cards[1]).toHaveAccessibleName("The coast road");
+    expect(cards[1]).toHaveTextContent("Fog to the knee.");
+    expect(screen.getByText("2 shown")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "On the table" })).toBeInTheDocument();
+  });
+
+  it("says the session is being recorded, from the live read", async () => {
+    campaignsApi.fetchCampaignLive.mockResolvedValue({
+      session: { id: "s-14", number: 14, status: "in_progress" },
+      recording: { state: "recording", since: "2026-09-26T00:00:00Z" },
+    });
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText("Being recorded")).toBeInTheDocument();
+    // The GM's stream is not a player's to open.
+    expect(sessionsApi.fetchRecordingLive).not.toHaveBeenCalled();
+  });
+
+  it("keeps the list when a poll fails, and says how old it is (TB-104)", async () => {
+    shelfApi.fetchSessionReveals.mockResolvedValueOnce(REVEALS);
+    renderAt("/sessions/s-14/table");
+    await screen.findAllByRole("article");
+    shelfApi.fetchSessionReveals.mockRejectedValue(new ApiError("down", 502));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(await screen.findByText("Connection lost — retrying.")).toBeInTheDocument();
+    expect(screen.getByText(/What you see is from a few seconds ago/)).toBeInTheDocument();
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+  });
+
+  it("says when nothing has loaded yet, and keeps trying (TB-107)", async () => {
+    shelfApi.fetchSessionReveals.mockRejectedValue(new ApiError("down", 502));
+    renderAt("/sessions/s-14/table");
+    expect(
+      await screen.findByText(/Could not reach Quest Board. Nothing has loaded yet — trying again./),
+    ).toBeInTheDocument();
+  });
+
+  it("folds Previously on away and brings it back, remembering (TB-098, TB-099, TB-100)", async () => {
+    shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByText(/onto a shore none of them knew/)).not.toBeInTheDocument();
+    expect(localStorage.getItem("qb.coldopen.collapsed.s-14")).toBe("1");
+    await userEvent.click(screen.getByRole("button", { name: /Previously on — show/ }));
+    expect(screen.getByText(/onto a shore none of them knew/)).toBeInTheDocument();
+  });
+
+  it("says the recap would not load, with Try again and no Hide (TB-101)", async () => {
+    shelfApi.fetchShelfColdOpen.mockRejectedValueOnce(new ApiError("down", 502));
+    shelfApi.fetchShelfColdOpen.mockResolvedValueOnce(RECAP);
+    renderAt("/sessions/s-14/table");
+    expect(await screen.findByText(/Last session’s recap would not load/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/onto a shore none of them knew/)).toBeInTheDocument();
+  });
+});
+
+describe("arriving (#780)", () => {
+  it("puts focus on the bar's heading when you come from another page", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    const router = createMemoryRouter(
+      [
+        { path: "/sessions/:id/table", element: <TableMode /> },
+        { path: "/sessions/:id", element: <Link to="/sessions/s-14/table">Open the table</Link> },
+      ],
+      { initialEntries: ["/sessions/s-14"] },
+    );
+    render(<RouterProvider router={router} />);
+    await userEvent.click(screen.getByRole("link", { name: "Open the table" }));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Session 14" })).toHaveFocus());
+  });
+
+  it("leaves focus alone when the page is loaded fresh", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/table");
+    await screen.findByRole("heading", { name: /Shelf/ }, FIRST);
+    expect(screen.getByRole("heading", { level: 1, name: "Session 14" })).not.toHaveFocus();
+  });
+});
+
+describe("/sessions/:id/shelf, the old address", () => {
+  it("brings you to the table, keeping its query", async () => {
+    sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "gm" });
+    renderAt("/sessions/s-14/shelf?sweep=1");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/sessions/s-14/table?sweep=1"));
+  });
+});

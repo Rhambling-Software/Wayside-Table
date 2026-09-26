@@ -1,0 +1,289 @@
+/**
+ * The recording panel on the session page (TABLE-4, lane 5): its states as
+ * drawn, Start and Stop, D123's start window, D116's "starting starts it",
+ * and the words shared with Table mode's bar (`recording.js`).
+ */
+
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import RecordingPanel from "./RecordingPanel.jsx";
+import * as sessionsApi from "../../api/sessions.js";
+import * as campaignsApi from "../../api/campaigns.js";
+import { ApiError } from "../../api/client.js";
+import {
+  behindBy,
+  describe as describeLive,
+  hereLine,
+  opensAt,
+  otherSentence,
+  speech,
+  startProblem,
+  tracksOf,
+} from "./recording.js";
+
+const eventSources = [];
+
+class MockEventSource {
+  constructor(url) {
+    this.url = url;
+    this.listeners = {};
+    this.close = vi.fn();
+    eventSources.push(this);
+  }
+
+  addEventListener(type, callback) {
+    this.listeners[type] = callback;
+  }
+
+  emit(type, payload) {
+    this.listeners[type]?.({ data: JSON.stringify(payload) });
+  }
+}
+
+vi.mock("../../api/sessions.js", () => ({
+  completeSession: vi.fn(),
+  fetchRecordingLive: vi.fn(),
+  startRecording: vi.fn(),
+  stopRecording: vi.fn(),
+}));
+vi.mock("../../api/campaigns.js", () => ({ fetchCampaign: vi.fn() }));
+
+const SESSION = { id: "s-14", campaign_id: "camp-1", number: 14, title: "The coast road", status: "in_progress" };
+const CAMPAIGN = { id: "camp-1", name: "The Amberwake Accord", guild_id: "g-1", recording_start_window_minutes: 30 };
+
+const LIVE = {
+  active: true,
+  session_id: "s-14",
+  session_title: "The coast road",
+  elapsed_seconds: 42 * 60,
+  speakers: [
+    { user_id: "1", display_name: "Dana", seconds_captured: 41 * 60, track_seconds: 42 * 60, in_channel: true },
+    { user_id: "2", display_name: "Priya", seconds_captured: 28 * 60, track_seconds: 42 * 60, in_channel: true },
+  ],
+  uncaptured_members: [{ user_id: "5", display_name: "Ines" }],
+  here: { players_present: 3, players_total: 4 },
+};
+
+function renderPanel({ session = SESSION, onChanged = vi.fn() } = {}) {
+  render(<RecordingPanel session={session} onChanged={onChanged} />);
+  return { onChanged };
+}
+
+beforeEach(() => {
+  eventSources.length = 0;
+  global.EventSource = MockEventSource;
+  sessionsApi.fetchRecordingLive.mockResolvedValue(LIVE);
+  campaignsApi.fetchCampaign.mockResolvedValue(CAMPAIGN);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+  delete global.EventSource;
+});
+
+describe("while it records", () => {
+  it("says so in a word, with the clock, who is speaking and who has said nothing yet", async () => {
+    renderPanel();
+    expect(await screen.findByText("Recording")).toBeInTheDocument();
+    expect(screen.getByText(/^0:4[12]:\d\d$/)).toBeInTheDocument();
+    const who = screen.getByRole("list", { name: "Who is being recorded" });
+    expect(who).toHaveTextContent("Dana");
+    expect(who).toHaveTextContent("41m of speech");
+    expect(who).toHaveTextContent("Priya");
+    expect(who).toHaveTextContent("Ines");
+    expect(who).toHaveTextContent("in the channel, nothing heard yet");
+    expect(screen.getByRole("button", { name: /Stop/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start recording/ })).not.toBeInTheDocument();
+  });
+
+  it("ends the session when it stops, by default (SE-040)", async () => {
+    sessionsApi.stopRecording.mockResolvedValue({ stopped: true });
+    sessionsApi.completeSession.mockResolvedValue({});
+    const { onChanged } = renderPanel();
+    expect(screen.getByRole("switch", { name: "End the session when I stop" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(await screen.findByRole("button", { name: /Stop/ }));
+    await waitFor(() => expect(sessionsApi.completeSession).toHaveBeenCalledWith("s-14"));
+    expect(sessionsApi.stopRecording).toHaveBeenCalledWith("s-14");
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+
+  it("only stops, with the switch turned off", async () => {
+    sessionsApi.stopRecording.mockResolvedValue({ stopped: true });
+    renderPanel();
+    await userEvent.click(screen.getByRole("switch", { name: "End the session when I stop" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Stop/ }));
+    await waitFor(() => expect(sessionsApi.stopRecording).toHaveBeenCalled());
+    expect(sessionsApi.completeSession).not.toHaveBeenCalled();
+  });
+
+  it("says nothing has been heard when nobody has spoken (SE-038)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ ...LIVE, speakers: [], uncaptured_members: [] });
+    renderPanel();
+    expect(await screen.findByText("No audio captured yet — waiting for speakers.")).toBeInTheDocument();
+  });
+
+  it("names a track falling behind (SE-035)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      ...LIVE,
+      speakers: [
+        ...LIVE.speakers,
+        { user_id: "3", display_name: "Marcus", seconds_captured: 1100, track_seconds: 42 * 60 - 80, in_channel: true },
+      ],
+    });
+    renderPanel();
+    expect(await screen.findByText("Marcus’s track is falling behind")).toBeInTheDocument();
+    expect(screen.getByText(/About 80 seconds behind the others/)).toBeInTheDocument();
+    expect(screen.getByText("behind")).toBeInTheDocument();
+  });
+
+  it("keeps the last reading when the connection drops, and says so (SE-032)", async () => {
+    renderPanel();
+    await screen.findByText("Recording");
+    sessionsApi.fetchRecordingLive.mockRejectedValue(new ApiError("down", 502));
+    await act(async () => {
+      eventSources[0].onerror();
+    });
+    expect(await screen.findByText("Connection lost — retrying")).toBeInTheDocument();
+    expect(screen.getByText(/Showing the last reading, from under a minute ago/)).toBeInTheDocument();
+    // Still recording, as far as anyone knows.
+    expect(screen.getByText("Recording")).toBeInTheDocument();
+  });
+
+  it("asks the page to re-read the session when the recording stops under it", async () => {
+    const { onChanged } = renderPanel();
+    await screen.findByText("Recording");
+    await waitFor(() => expect(eventSources).toHaveLength(1));
+    act(() => eventSources[0].emit("recording", { active: false }));
+    expect(await screen.findByText("Not recording")).toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalled();
+  });
+});
+
+describe("before it starts", () => {
+  it("does not know until the recorder answers, and Start waits (SE-031)", async () => {
+    sessionsApi.fetchRecordingLive.mockReturnValue(new Promise(() => {}));
+    renderPanel();
+    expect(screen.getByText("Status unknown")).toBeInTheDocument();
+    expect(screen.getByText(/Nothing has been heard from the recorder yet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
+  });
+
+  it("starts, and tells the page the session has moved on (D116)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+    sessionsApi.startRecording.mockResolvedValue({ started: true, session: { status: "in_progress" } });
+    const { onChanged } = renderPanel({ session: { ...SESSION, status: "confirmed", confirmed_time: new Date().toISOString() } });
+    expect(await screen.findByText("Not recording")).toBeInTheDocument();
+    expect(screen.getByText(/Join a voice channel in Discord first/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: /Start recording/ })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: /Start recording/ }));
+    await waitFor(() => expect(sessionsApi.startRecording).toHaveBeenCalledWith("s-14"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ started: true })));
+  });
+
+  it("holds Start until the start window opens, and says when (D123)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+    const later = new Date(Date.now() + 3 * 3600_000);
+    renderPanel({ session: { ...SESSION, status: "confirmed", confirmed_time: later.toISOString() } });
+    // The campaign's window arrives after the first draw, and the button is
+    // redrawn with its reason beside it: ask for it afresh each time.
+    const start = () => screen.getByRole("button", { name: /Start recording/ });
+    await waitFor(() => expect(start()).toHaveAttribute("aria-disabled", "true"));
+    expect(screen.getByText(/^Recording opens at /)).toBeInTheDocument();
+    expect(start()).toHaveAccessibleDescription(/Recording opens at/);
+  });
+
+  it("shows the server's sentence when a start is refused anyway", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+    sessionsApi.startRecording.mockRejectedValue(
+      new ApiError("Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT.", 409, {
+        detail: "x",
+        opens_at: "2026-09-26T23:30:00Z",
+      }),
+    );
+    renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: /Start recording/ }));
+    expect(await screen.findByText("Recording did not start")).toBeInTheDocument();
+    expect(screen.getByText("Session 14 starts at 7:00 PM CDT. Recording opens at 6:30 PM CDT.")).toBeInTheDocument();
+    // A refusal is not something another press would change.
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("says the bot did not answer, with Try again (SE-039)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+    sessionsApi.startRecording.mockRejectedValue(new ApiError("Could not reach the bot: timed out", 503));
+    renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: /Start recording/ }));
+    expect(await screen.findByText("The bot did not answer. Nothing is being recorded.")).toBeInTheDocument();
+    sessionsApi.startRecording.mockResolvedValue({ started: true });
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(sessionsApi.startRecording).toHaveBeenCalledTimes(2));
+  });
+
+  it("names the other session the bot is busy with, and holds Start (SE-033)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      active: true,
+      session_id: "s-other",
+      session_title: "Hollow & Ash",
+      other: { number: 9, title: "Hollow & Ash", campaign_name: "The Lantern Road", owner_name: "Tomás" },
+    });
+    renderPanel({ session: { ...SESSION, status: "confirmed", confirmed_time: new Date().toISOString() } });
+    expect(await screen.findByText("The bot is recording Session 9 for Tomás’s campaign")).toBeInTheDocument();
+    expect(screen.getByText("It can only record one at a time.")).toBeInTheDocument();
+    expect(screen.getByText("Not recording")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
+  });
+
+  it("says there is no Discord server, and holds Start", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+    campaignsApi.fetchCampaign.mockResolvedValue({ ...CAMPAIGN, guild_id: null });
+    renderPanel();
+    expect(await screen.findByText("No Discord server is set up for this campaign.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start recording/ })).toBeDisabled();
+    expect(screen.queryByText(/Join a voice channel/)).not.toBeInTheDocument();
+  });
+});
+
+describe("the words (recording.js)", () => {
+  it("names the other session as well as the server could", () => {
+    expect(otherSentence({ number: 9, owner_name: "Tomás" })).toBe("The bot is recording Session 9 for Tomás’s campaign");
+    expect(otherSentence({ title: "Hollow & Ash" })).toBe("The bot is recording Hollow & Ash");
+    expect(otherSentence({ number: 13, campaign_name: "Amber", owner_name: "Dana" }, "Amber")).toBe(
+      "The bot is recording Session 13 of this campaign",
+    );
+    expect(otherSentence(null)).toBe("The bot is recording another session");
+  });
+
+  it("says who is here only when the server did (D120)", () => {
+    expect(hereLine({ players_present: 4, players_total: 5 })).toBe("4 of 5 here");
+    expect(hereLine(null)).toBeNull();
+    expect(hereLine({ players_present: 0, players_total: 0 })).toBeNull();
+  });
+
+  it("works out when the start window opens (D123)", () => {
+    const now = Date.parse("2026-09-26T20:00:00Z");
+    const s = { status: "confirmed", confirmed_time: "2026-09-27T00:00:00Z" };
+    expect(opensAt(s, { recording_start_window_minutes: 30 }, now)).toBe(Date.parse("2026-09-26T23:30:00Z"));
+    expect(opensAt(s, { recording_start_window_minutes: 1440 }, now)).toBeNull();
+    expect(opensAt({ ...s, status: "in_progress" }, {}, now)).toBeNull();
+    // Without the campaign nothing is held on a guess.
+    expect(opensAt(s, null, now)).toBeNull();
+  });
+
+  it("reads a reading", () => {
+    const r = describeLive(LIVE, "s-14", 1_000_000);
+    expect(r.isLive).toBe(true);
+    expect(r.since).toBe(1_000_000 - 42 * 60 * 1000);
+    expect(describeLive(null, "s-14").known).toBe(false);
+    expect(describeLive({ active: true, session_id: "x" }, "s-14").other).toEqual({ title: null });
+  });
+
+  it("says amounts in words", () => {
+    expect(speech(41 * 60 + 5)).toBe("41m of speech");
+    expect(speech(40)).toBe("40s of speech");
+    expect(speech(3700)).toBe("1h 01m of speech");
+    expect(behindBy(42)).toBe("40 seconds");
+    expect(behindBy(200)).toBe("3 minutes");
+    expect(tracksOf([{ display_name: "Marcus" }, { display_name: "Ines" }])).toBe("Marcus’s and Ines’s tracks");
+    expect(startProblem(new TypeError("fetch failed")).text).toMatch(/Quest Board could not be reached/);
+  });
+});

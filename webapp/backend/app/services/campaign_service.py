@@ -152,6 +152,7 @@ SETTINGS_COPIED_FROM_TEMPLATE: tuple[str, ...] = (
     "audio_retention_days",
     "transcript_retention_mode",
     "transcript_retention_months",
+    "recording_start_window_minutes",
 )
 
 #: The settings ``CampaignCreate`` declares. All ten are applied when the
@@ -299,6 +300,7 @@ async def to_campaign_response(
         # moving the test of it onto this builder for #644).
         transcription_language=campaign.transcription_language,
         recap_in_reminder=campaign.recap_in_reminder,
+        recording_start_window_minutes=campaign.recording_start_window_minutes,
         audio_retention_mode=campaign.audio_retention_mode,
         audio_retention_days=campaign.audio_retention_days,
         transcript_retention_mode=campaign.transcript_retention_mode,

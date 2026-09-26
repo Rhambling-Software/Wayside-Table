@@ -58,6 +58,17 @@ export const listPacks = ({ scope = "instance", campaignId = null } = {}, option
 export const getPack = (packId, { campaignId = null } = {}, options = {}) =>
   request(`${packBase(campaignId)}/${packId}`, { cache: false, ...options });
 
+/**
+ * One reference entry in full (Find's preview, IS-177, IS-380). `campaignId`
+ * narrows visibility the way the campaign's own Find does — a GM-only record
+ * in a pack the campaign has not loaded 404s, the same as `/reference/{id}`
+ * with no campaign at all.
+ */
+export const fetchReferenceEntry = (entryId, { campaignId, signal } = {}) => {
+  const params = campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : "";
+  return request(`/api/reference/${entryId}${params}`, { signal });
+};
+
 // ── Import ────────────────────────────────────────────────────────────────────
 
 /**

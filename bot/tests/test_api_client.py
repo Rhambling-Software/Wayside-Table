@@ -12,7 +12,9 @@ from questboard_bot.api_client import (
     LinkStatusResponse,
     NextSessionResponse,
     PlatformLinkResponse,
+    QuestBoardApiError,
     QuestBoardClient,
+    RecordingStarted,
     SessionSummaryResponse,
     SessionTimeslotsResponse,
     UpcomingSession,
@@ -370,3 +372,44 @@ async def test_context_manager():
     async with c as entered:
         assert entered is c
     c._http.aclose.assert_called_once()
+
+
+# ── post_recording_started (#731) ─────────────────────────────────────────────
+
+
+async def test_post_recording_started_parses_the_session(client, http):
+    http.post.return_value = _mock_resp(200, {
+        "session_id": str(SESSION_UUID),
+        "status": "in_progress",
+        "started_at": NOW,
+    })
+    result = await client.post_recording_started(SESSION_UUID, "guild-1")
+    http.post.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/recording-started",
+        json={"guild_id": "guild-1"},
+    )
+    assert isinstance(result, RecordingStarted)
+    assert result.status == "in_progress"
+
+
+async def test_post_recording_started_is_none_on_an_older_backend(client, http):
+    """FastAPI's bare "Not Found" is a route the backend does not have yet."""
+    http.post.return_value = _mock_resp(404, {"detail": "Not Found"})
+    assert await client.post_recording_started(SESSION_UUID, "guild-1") is None
+
+
+async def test_post_recording_started_raises_for_a_session_it_does_not_know(client, http):
+    http.post.return_value = _mock_resp(404, {"detail": "Session not found"})
+    with pytest.raises(QuestBoardApiError) as caught:
+        await client.post_recording_started(SESSION_UUID, "guild-1")
+    assert caught.value.status_code == 404
+
+
+async def test_post_recording_started_raises_the_d10_refusal(client, http):
+    http.post.return_value = _mock_resp(409, {
+        "detail": "Recording is only for a session that is confirmed or being played."
+    })
+    with pytest.raises(QuestBoardApiError) as caught:
+        await client.post_recording_started(SESSION_UUID, "guild-1")
+    assert caught.value.status_code == 409
+    assert caught.value.detail.startswith("Recording is only for")

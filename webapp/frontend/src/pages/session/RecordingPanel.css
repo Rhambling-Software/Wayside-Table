@@ -1,0 +1,126 @@
+/* The recording panel on the session page (TABLE-4; lane 5, #731), from the
+   prototype's shell.css "TABLE-4 · the full recording panel". On paper, not
+   the table's midnight: this is the Book's session page. */
+
+.recp {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-3);
+  max-width: var(--form, 46rem);
+}
+.recp__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.recp__line {
+  margin: 0;
+  display: flex;
+  gap: var(--sp-2);
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.recp__line .qi {
+  align-self: center;
+}
+
+/* The state: a dot and a word, never the dot alone (SE-030, IS-295). */
+.recp .rec {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font: 600 var(--step-0) / 1 var(--sans);
+  color: var(--live);
+  white-space: nowrap;
+}
+.recp .rec--idle,
+.recp .rec--unknown {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.recp .recdot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--ink-faint);
+  flex: none;
+}
+.recp .recdot--live {
+  background: var(--live);
+  animation: recp-pulse 1.6s ease-out infinite;
+}
+@keyframes recp-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(229, 83, 75, 0.55);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 0.5rem rgba(229, 83, 75, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recp .recdot--live {
+    animation: none;
+  }
+}
+.recp .clock {
+  font: 600 var(--step-1) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+/* Stop is a stop: the live colour on its edge and its word. */
+.recp .btn--stop {
+  border-color: var(--live);
+  color: var(--live);
+}
+
+/* Who is being recorded (SE-036, SE-037). */
+.recp__who {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+/* One row per person at every width: the name gives way before the figure,
+   and a long figure wraps within its own column. */
+.recp__who li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.recp__who .who__disc {
+  flex: none;
+}
+.recp__n {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+  font-weight: 500;
+  display: inline-flex;
+  gap: var(--sp-2);
+  align-items: center;
+}
+.recp__quiet .recp__n {
+  color: var(--ink-soft);
+}
+/* Inline, not flex: a figure that wraps keeps its dot at the start of its
+   first line rather than stranded beside the name. */
+.recp__end {
+  display: inline-block;
+  flex: 0 1 auto;
+  text-align: right;
+  font-size: var(--step--1);
+  color: var(--ink-soft);
+}
+.recp__end .dot {
+  margin-right: var(--sp-2);
+}
+.recp > .tog {
+  padding-bottom: 0;
+}
