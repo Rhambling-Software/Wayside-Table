@@ -245,7 +245,7 @@ describe("flagging a concern about the session", () => {
     renderPage("/sessions/s-13");
     await chipSays("Played");
     await userEvent.click(screen.getByRole("button", { name: "Flag a concern" }));
-    const dialog = screen.getByRole("dialog", { name: "Flag something to Dana" });
+    const dialog = screen.getByRole("dialog", { name: "Flag something to the GM" });
     expect(dialog).toHaveTextContent("About Session 13. No name is stored with it.");
     await userEvent.type(within(dialog).getByRole("textbox"), "The drowning scene went on.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Send it" }));

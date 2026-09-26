@@ -1,11 +1,12 @@
 /**
  * The words Table rules & safety says about people and days (lane 7, #733).
  *
- * **Every GM is named (T10(a)).** The drawing names one GM — "Not even Dana
- * can see who sent it", "Flag something to Dana" — and a campaign may have
- * two. Someone deciding whether to send something is deciding who will read
- * it, so a sentence that leaves a co-GM out is wrong in the way that matters.
- * One GM is named, two are both named, and beyond two it is "the GMs".
+ * **No GM is ever named (T10(b), D174).** Every GM can read a flag or a
+ * suggestion, so naming one is wrong the moment a campaign has a second — and
+ * on this page in particular, naming the GM beside a promise of anonymity
+ * ("not even Dana can see who sent it") reads oddly personal for a page that
+ * is otherwise about nobody in particular. It is always "the GM" with one,
+ * "the GMs" with more than one.
  *
  * **A day, never a time (T3(a)).** A submission is stored with the day it was
  * sent and nothing finer, and the queue says exactly that: "Tuesday", "8
@@ -15,7 +16,9 @@
 /** A member's first name, the way the drawing says "Dana". */
 export const firstName = (name) => (name ?? "").trim().split(/\s+/)[0] || null;
 
-/** The campaign's GMs' first names, in the member list's order. */
+/** The campaign's GMs' first names, in the member list's order — a count in
+ * disguise now (T10(b)): nothing here reads a name into the page any more,
+ * but `names.length` still says how many there are. */
 export function gmNamesOf(members, { except = null } = {}) {
   return (members ?? [])
     .filter((m) => m.role === "gm" && m.user_id !== except)
@@ -23,22 +26,19 @@ export function gmNamesOf(members, { except = null } = {}) {
     .filter(Boolean);
 }
 
-/** "Dana", "Dana and Tomás", "the GMs" — or null when nobody runs it. */
+/** "the GM", "the GMs" — never a name (T10(b), D174) — or null when nobody runs it. */
 export function gmsAnd(names) {
   if (!names?.length) return null;
-  if (names.length === 1) return names[0];
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  return "the GMs";
+  return names.length === 1 ? "the GM" : "the GMs";
 }
 
-/** "Dana", "Dana or Tomás", "the GMs": for "Not even … can see who sent it". */
+/** Same word, for "Not even … can see who sent it" — no "or" needed once
+ * nothing is named. */
 export function gmsOr(names) {
-  if (!names?.length) return null;
-  if (names.length === 2) return `${names[0]} or ${names[1]}`;
   return gmsAnd(names);
 }
 
-/** The dialog's title: "Flag something to Dana". */
+/** The dialog's title: "Flag something to the GM". */
 export function flagTitle(names) {
   return `Flag something to ${gmsAnd(names) ?? "the GMs"}`;
 }
@@ -52,18 +52,18 @@ export function nobodyCanSee(names) {
 }
 
 /**
- * Who changes the lists, for the lead: "only Dana changes it" to a player,
- * "you change it" to the GM — and "you and Tomás change it" to one of two.
+ * Who changes the lists, for the lead: "only the GM changes it" to a player,
+ * "you change it" to the sole GM — and "you and the GM change it" to one of
+ * two.
  */
 export function whoChangesIt({ gm, names }) {
+  const n = names?.length ?? 0;
   if (gm) {
-    const others = gmsAnd(names);
-    if (!others) return "you change it";
-    return others === "the GMs" ? "you and the other GMs change it" : `you and ${others} change it`;
+    if (n === 0) return "you change it";
+    return n === 1 ? "you and the GM change it" : "you and the GMs change it";
   }
-  const who = gmsAnd(names);
-  if (!who) return "only a GM can change it";
-  return names.length === 1 ? `only ${who} changes it` : `only ${who} change it`;
+  if (n === 0) return "only a GM can change it";
+  return n === 1 ? "only the GM changes it" : "only the GMs change it";
 }
 
 const DAY = 86_400_000;

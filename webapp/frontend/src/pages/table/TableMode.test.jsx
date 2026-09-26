@@ -108,7 +108,7 @@ describe("the flag, in Table mode", () => {
     sessionsApi.fetchSession.mockResolvedValue({ ...SESSION, my_role: "player" });
     renderAt("/sessions/s-14/table");
     await userEvent.click(await screen.findByRole("button", { name: "Flag something quietly" }));
-    const dialog = await screen.findByRole("dialog", { name: "Flag something to Dana" });
+    const dialog = await screen.findByRole("dialog", { name: "Flag something to the GM" });
     expect(dialog).toHaveTextContent("About Session 14. No name is stored with it.");
     await userEvent.type(screen.getByRole("textbox", { name: "What you want to flag" }), "Too long in the water.");
     await userEvent.click(screen.getByRole("button", { name: "Send it" }));

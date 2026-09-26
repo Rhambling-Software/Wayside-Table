@@ -100,7 +100,7 @@ describe("a player's page", () => {
     renderPage();
     expect(await screen.findByText("Harm to children")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Table rules & safety" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(/Everyone can read it; only Dana changes it\./)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Everyone can read it; only the GM changes it\./)).toBeInTheDocument());
     expect(within(section("Lines")).getAllByRole("listitem")).toHaveLength(3);
     expect(within(section("Veils")).getAllByRole("listitem")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /Edit|Remove|Add a line/ })).not.toBeInTheDocument();
@@ -120,9 +120,9 @@ describe("a player's page", () => {
     safetyApi.sendToTheGms.mockResolvedValue({ sent: true });
     renderPage();
     await screen.findByText("Harm to children");
-    // The drawn promise, with the GM named (T3(a), T10(a)).
+    // The drawn promise, with the GM never named (T3(a), T10(b)).
     await waitFor(() =>
-      expect(screen.getByText("No name is stored with it, ever. Not even Dana can see who sent it.")).toBeInTheDocument(),
+      expect(screen.getByText("No name is stored with it, ever. Not even the GM can see who sent it.")).toBeInTheDocument(),
     );
     const kinds = screen.getByRole("radiogroup", { name: "What it is" });
     expect(within(kinds).getByRole("radio", { name: "A veil" })).toHaveAttribute("aria-checked", "true");
@@ -303,14 +303,14 @@ describe("the GM's page", () => {
     expect(screen.getByRole("button", { name: "+ Add a veil" })).toHaveFocus();
   });
 
-  it("names a co-GM in the lead", async () => {
+  it("never names a co-GM in the lead (T10(b))", async () => {
     asGm({ waiting: [] });
     campaignsApi.fetchMembers.mockResolvedValue([
       ...MEMBERS,
       { user_id: "u-tomas", display_name: "Tomás Ferreira", role: "gm" },
     ]);
     renderPage();
-    expect(await screen.findByText(/Everyone can read it; you and Tomás change it\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Everyone can read it; you and the GM change it\./)).toBeInTheDocument();
   });
 });
 

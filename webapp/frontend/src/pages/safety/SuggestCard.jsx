@@ -2,9 +2,9 @@
  * "Suggest something, anonymously" (IS-208), and what it says once it is sent
  * (IS-017).
  *
- * The promise under the heading is the drawing's, kept word for word as T3(a)
- * settled it — "Not even Dana can see who sent it" — with every GM named
- * (T10(a)). It is true because the server keeps no name, no address and no
+ * The promise under the heading is close to the drawing's, adapted for T3(a)
+ * and T10(b) — "Not even the GM can see who sent it" — never naming a GM
+ * (D174). It is true because the server keeps no name, no address and no
  * time for what is sent, only the day (#121).
  *
  * A line, a veil or "Not sure" is one choice of three, so it is a radio

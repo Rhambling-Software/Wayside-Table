@@ -24,8 +24,9 @@
  * the reason somebody presses Send — so the lead, the promise on the card and
  * the foot are all kept as drawn.
  *
- * **Every GM is named (T10(a))**, from the member list; a failure there only
- * loses the names ("the GMs"), never the page.
+ * **No GM is ever named (T10(b), D174)**, only counted, from the member
+ * list; a failure to read that list only loses the count ("the GMs"), never
+ * the page.
  */
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";

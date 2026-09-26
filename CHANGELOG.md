@@ -16,9 +16,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   7, #733, #726, #821).
   - **J2's question:** on the session she has just said yes to, Priya opens **Talk**
     (T1(a): a session not yet played has one too), starts a question that defaults to
-    "Just you and Dana" — asserted, since that default is the easy one to invert — opens
-    the picker (a dialog; Escape hands focus back to the pill), and asks. Dana is told in
-    the bell, sees who can see it, and replies; the reply box says exactly who reads it.
+    "Just you and the GM" (T10(b), D174: never a GM's name) — asserted, since that
+    default is the easy one to invert — opens the picker (a dialog; Escape hands focus
+    back to the pill), and asks. Dana is told in the bell, sees who can see it, and
+    replies; the reply box says exactly who reads it.
     Priya is told, marks the reply as the answer, and the thread reads **Answered**.
   - **J2's Table rules & safety (#121):** in a campaign of its own, Priya suggests a veil
     with no name on it and is told **Sent**; Dana's Contents says **Table rules & safety
@@ -38,15 +39,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **[webapp] Discussions, on the page** (lane 7, #733, #654; CAMP-19, CAMP-20, WIKI-4,
   SESS-6).
   - **Who can see this, in the kit:** `AudienceControl`, a pill that opens a dialog with
-    a sentence per choice, a Players | Characters switch and a checklist, and "Dana, as
-    GM, is always included" at its foot. Every GM is named (T10(a)); the dialog keeps
+    a sentence per choice, a Players | Characters switch and a checklist, and "The GM is
+    always included" at its foot. No GM is ever named (T10(b), D174) — always "the GM"
+    or "the GMs", so an added co-GM never makes an old sentence wrong; the dialog keeps
     Tab inside it, and Enter or Escape gives focus back to the pill. Lanes 8 and 11
     reuse it.
   - **The board** (`/campaigns/:id/discussions`): questions, discussions and rumours,
     filtered by the address, with "N new" on unread rows and the audience on anything
-    narrower than the party. Its opening sentence shows only while it is empty
-    (T12(a)). **Starting a thread**: a player starts at "Just you and Dana", a GM at the
-    table; a rumour hangs on a quest; anything else may be about a session or an article.
+    narrower than the party. Its opening sentence shows only while it is empty, in
+    place of a separate empty line (T12(a), D176). **Starting a thread**: a player
+    starts at "Just you and the GM", a GM at the table; a rumour hangs on a quest;
+    anything else may be about a session or an article.
   - **A thread**: posts oldest first with each person's pronouns and character; mark
     the answer (whoever asked, or a GM); Confirm it / Deny it; Follow; a GM's note for
     fewer people, refused before posting when it would reach outside the thread;
@@ -62,8 +65,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   CAMP-18).
   - **The page** at `/campaigns/:id/safety`, with its Contents entry (IS-204): the
     lines and the veils for everyone. A player gets "Suggest something, anonymously"
-    — a line, a veil or not sure — with the drawn promise, "Not even Dana can see who
-    sent it" (T3(a)), and a Sent card that says a spoken word counts as much (IS-017).
+    — a line, a veil or not sure — with the drawn promise, "Not even the GM can see who
+    sent it" (T3(a), T10(b)), and a Sent card that says a spoken word counts as much
+    (IS-017).
   - **The GM's page** adds Edit, Remove (at once, with Undo) and "+ Add" on both
     lists, and "Waiting for you": the one queue of suggestions and concerns, each with
     what it is, which session and only the day it came. Adding one opens its wording
@@ -71,7 +75,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     deletes it. The GM's Contents entry counts what waits (IS-212), from the same
     `…/talk-counts` read as Discussions' count; a player is never shown, or sent, a
     number.
-  - **"Flag something to Dana"**, one dialog behind the doors: This week's Table rules
+  - **"Flag something to the GM"**, one dialog behind the doors: This week's Table rules
     & safety card (IS-205, about no session), a quiet "Flag a concern" at the foot of
     a live or played session's page (T2(a), IS-210, "About Session 13"), and "Flag
     something quietly" at the foot of Table mode's players' face (lane 5's redraw).
@@ -79,7 +83,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - **Table mode's GM face** shows a quiet "2 waiting in Table rules & safety ↗" where
     the drawing had a flag button (T4(a)), polled while the tab is visible and opening
     the page in a new tab. Nothing when none wait.
-  - Every GM is named where one is (T10(a)): "Dana and Tomás", or "the GMs" beyond two.
+  - No GM is ever named (T10(b), D174): "the GM" with one, "the GMs" with more than one.
 - **[webapp] Discussions tell people, reach Needs you, and become canon** (lane 7,
   #733, #654). Server only.
   - **The bell:** `thread_started` to everyone who can see a new thread (T5(a)),

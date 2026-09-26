@@ -11,10 +11,11 @@
  *
  *   { kind, user?, people: [{ user_id | character_id, name, played_by? }], by, gms: [{ user_id, name }] }
  *
- * `gms` is every GM, always included. The words name them (T10(a)): "Just you
- * and Dana" with one GM, "Just you, Dana and Tomás" with two, and "the GMs"
- * beyond that, so a player writing to "just you and Dana" is never wrong about
- * who reads it when Tomás co-runs the game.
+ * `gms` is every GM, always included. The words never name one (T10(b),
+ * D174): "Just you and the GM" with one GM, "Just you and the GMs" beyond
+ * that — a campaign that adds a second GM never makes an old sentence wrong
+ * by naming the wrong one, and a reader who is themself a GM still reads
+ * "you" rather than their own name.
  *
  * `me` is the reader's user id, which is what turns a name into "you".
  */
@@ -34,16 +35,22 @@ export function listWords(words) {
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
+/** Whether the reader is one of the GMs. */
+function isGM(gms, me) {
+  return gms.some((g) => g.user_id === me);
+}
+
 /**
- * The GMs as words: each by name, "you" for the reader, and "the GMs" once
- * there are more than two (T10(a)) — or "you and the other GMs" when the
- * reader is one of them.
+ * The GM(s) other than the reader, as one generic word — never a name
+ * (T10(b), D174): "the GM" for one, "the GMs" beyond that, or nothing left
+ * to say when the reader is the only GM. It is always the last word in a
+ * list, after any named people and after "you", so "Tomás, Ines, you and the
+ * GM" reads as the reader (a co-GM) plus the one GM it doesn't name.
  */
-export function gmWords(gms = [], me = null) {
-  if (gms.length > 2) {
-    return gms.some((g) => g.user_id === me) ? ["you", "the other GMs"] : ["the GMs"];
-  }
-  return gms.map((g) => (g.user_id === me ? "you" : g.name));
+export function gmSuffix(gms = [], me = null) {
+  const others = isGM(gms, me) ? gms.length - 1 : gms.length;
+  if (others <= 0) return null;
+  return others === 1 ? "the GM" : "the GMs";
 }
 
 /** A name, or "you" when it is the reader's. A character is its own name. */
@@ -68,11 +75,12 @@ function withYouLast(words) {
 
 /**
  * The audience as a label: "Everyone at the table", "The party", "Just you and
- * Dana", "Tomás, Ines and you", "GMs only".
+ * the GM", "Tomás, Ines and you", "GMs only".
  */
 export function audienceText(aud, { me = null } = {}) {
   if (!aud) return "";
   const gms = aud.gms ?? [];
+  const suffix = gmSuffix(gms, me);
   switch (aud.kind) {
     case "table":
       return "Everyone at the table";
@@ -82,13 +90,23 @@ export function audienceText(aud, { me = null } = {}) {
       return "GMs only";
     case "mine": {
       const who = aud.user;
-      if (who && who.user_id === me) return `Just ${listWords(["you", ...gmWords(gms, me)])}`;
-      return cap(listWords(withYouLast([who?.name ?? "One player", ...gmWords(gms, me)])));
+      if (who && who.user_id === me) {
+        return `Just ${listWords(suffix ? ["you", suffix] : ["you"])}`;
+      }
+      const words = [who?.name ?? "One player"];
+      if (isGM(gms, me)) words.push("you");
+      const ordered = withYouLast(words);
+      if (suffix) ordered.push(suffix);
+      return cap(listWords(ordered));
     }
     case "chosen": {
       const people = (aud.people ?? []).map((p) => nameOf(p, me));
       if (!people.length) return "Chosen people";
-      return cap(listWords(withYouLast([...people, ...gmWords(gms, me)])));
+      const words = [...people];
+      if (isGM(gms, me) && !words.includes("you")) words.push("you");
+      const ordered = withYouLast(words);
+      if (suffix) ordered.push(suffix);
+      return cap(listWords(ordered));
     }
     default:
       return "";
@@ -106,12 +124,9 @@ export function audiencePhrase(aud, opts) {
   return lower ? s[0].toLowerCase() + s.slice(1) : s;
 }
 
-/** The picker's foot: "Dana, as GM, is always included." (T10(a)). */
+/** The picker's foot: "The GM is always included." (T10(b), D174: never a name). */
 export function alwaysIncluded(gms = []) {
-  if (gms.length === 0) return "The GM is always included.";
-  if (gms.length === 1) return `${gms[0].name}, as GM, is always included.`;
-  if (gms.length === 2) return `${gms[0].name} and ${gms[1].name}, as GMs, are always included.`;
-  return "Every GM is always included.";
+  return gms.length === 1 ? "The GM is always included." : "The GMs are always included.";
 }
 
 /**

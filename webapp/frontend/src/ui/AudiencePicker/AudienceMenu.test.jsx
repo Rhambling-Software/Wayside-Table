@@ -26,22 +26,22 @@ const roster = (me, gms = [DANA]) => ({
 });
 const aud = (kind, over = {}) => ({ kind, people: [], by: "players", gms: [DANA], ...over });
 
-describe("audienceText (T10(a): every GM named)", () => {
+describe("audienceText (T10(b), D174: never a GM's name)", () => {
   it("says the wide ones in the drawing's words", () => {
     expect(audienceText(aud("table"))).toBe("Everyone at the table");
     expect(audienceText(aud("party"))).toBe("The party");
     expect(audienceText(aud("gm"))).toBe("GMs only");
   });
 
-  it("names the one GM to the player who chose it, and the player to the GM", () => {
+  it("never names the GM to the player who chose it, and names the player to the GM", () => {
     const mine = aud("mine", { user: PRIYA });
-    expect(audienceText(mine, { me: "p" })).toBe("Just you and Dana");
+    expect(audienceText(mine, { me: "p" })).toBe("Just you and the GM");
     expect(audienceText(mine, { me: "d" })).toBe("Priya and you");
   });
 
-  it("names both GMs when there are two, and says “the GMs” beyond that", () => {
+  it("says “the GMs” with two GMs, and still with more than two — one GM only with one", () => {
     expect(audienceText(aud("mine", { user: PRIYA, gms: [DANA, TOMAS_GM] }), { me: "p" })).toBe(
-      "Just you, Dana and Tomás",
+      "Just you and the GMs",
     );
     expect(
       audienceText(aud("mine", { user: PRIYA, gms: [DANA, TOMAS_GM, { user_id: "o", name: "Odile" }] }), {
@@ -50,21 +50,27 @@ describe("audienceText (T10(a): every GM named)", () => {
     ).toBe("Just you and the GMs");
   });
 
-  it("lists chosen people with “you” last", () => {
+  it("a co-GM reading a colleague's audience reads “you” for themself, never the other's name", () => {
+    // Dana and Tomás both GM; Tomás reads a thread chosen for other players.
+    const chosen = aud("chosen", { people: [{ user_id: "m", name: "Marcus" }], gms: [DANA, TOMAS_GM] });
+    expect(audienceText(chosen, { me: "t" })).toBe("Marcus, you and the GM");
+  });
+
+  it("lists chosen people with “you” last, and the GM after that", () => {
     const chosen = aud("chosen", { people: [{ user_id: "t2", name: "Tomás" }, { user_id: "i", name: "Ines" }] });
     expect(audienceText(chosen, { me: "d" })).toBe("Tomás, Ines and you");
-    expect(audienceText(chosen, { me: "i" })).toBe("Tomás, Dana and you");
+    expect(audienceText(chosen, { me: "i" })).toBe("Tomás, you and the GM");
   });
 
   it("lower-cases the generic ones mid-sentence and leaves names alone", () => {
     expect(audiencePhrase(aud("party"))).toBe("the party");
-    expect(audiencePhrase(aud("mine", { user: PRIYA }), { me: "p" })).toBe("just you and Dana");
+    expect(audiencePhrase(aud("mine", { user: PRIYA }), { me: "p" })).toBe("just you and the GM");
     expect(audiencePhrase(aud("mine", { user: PRIYA }), { me: "d" })).toBe("Priya and you");
   });
 
-  it("says who is always included", () => {
-    expect(alwaysIncluded([DANA])).toBe("Dana, as GM, is always included.");
-    expect(alwaysIncluded([DANA, TOMAS_GM])).toBe("Dana and Tomás, as GMs, are always included.");
+  it("says who is always included, one GM or more, never by name", () => {
+    expect(alwaysIncluded([DANA])).toBe("The GM is always included.");
+    expect(alwaysIncluded([DANA, TOMAS_GM])).toBe("The GMs are always included.");
   });
 
   it("sends only ids, and compares by who", () => {
@@ -77,23 +83,23 @@ describe("audienceText (T10(a): every GM named)", () => {
 });
 
 describe("AudiencePill", () => {
-  it("says who can see it, with the narrow ones in the GM tint", () => {
+  it("says who can see it, with the narrow ones in the GM tint, never a GM's name", () => {
     render(<AudiencePill audience={aud("mine", { user: PRIYA })} me="p" />);
-    const pill = screen.getByText("Just you and Dana").closest(".audpill");
+    const pill = screen.getByText("Just you and the GM").closest(".audpill");
     expect(pill).toHaveClass("audpill--mine");
-    expect(pill).toHaveTextContent("Who can see it: Just you and Dana");
+    expect(pill).toHaveTextContent("Who can see it: Just you and the GM");
   });
 });
 
 describe("AudienceMenu", () => {
-  it("gives a player four choices, the narrow one naming the GM", () => {
+  it("gives a player four choices, the narrow one never naming the GM", () => {
     render(<AudienceMenu value={aud("mine", { user: PRIYA })} roster={roster(PRIYA)} />);
     const dialog = screen.getByRole("dialog", { name: "Who can see this" });
     const radios = within(dialog).getAllByRole("radio");
     expect(radios).toHaveLength(4);
-    expect(within(dialog).getByRole("radio", { name: /Just you and Dana/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /Just you and the GM/ })).toBeChecked();
     expect(within(dialog).queryByRole("radio", { name: /GMs only/ })).not.toBeInTheDocument();
-    expect(dialog).toHaveTextContent("Dana, as GM, is always included.");
+    expect(dialog).toHaveTextContent("The GM is always included.");
   });
 
   it("gives a GM GMs only in place of just-you", () => {
@@ -141,7 +147,7 @@ describe("AudienceControl", () => {
 
   it("is a button that says it opens a dialog, and what it chooses", () => {
     render(<Host />);
-    const pill = screen.getByRole("button", { name: "Who can see this: Just you and Dana" });
+    const pill = screen.getByRole("button", { name: "Who can see this: Just you and the GM" });
     expect(pill).toHaveAttribute("aria-haspopup", "dialog");
     expect(pill).toHaveAttribute("aria-expanded", "false");
   });
@@ -152,7 +158,7 @@ describe("AudienceControl", () => {
     const pill = screen.getByRole("button", { name: /Who can see this/ });
     await userEvent.click(pill);
     expect(pill).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("radio", { name: /Just you and Dana/ })).toHaveFocus();
+    expect(screen.getByRole("radio", { name: /Just you and the GM/ })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(pill).toHaveFocus();
@@ -188,7 +194,7 @@ describe("AudienceControl", () => {
         ],
       }),
     );
-    expect(screen.getByRole("button", { name: "Who can see this: Marcus, Dana and you" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Who can see this: Marcus, you and the GM" })).toBeInTheDocument();
   });
 
   it("keeps Tab inside the dialog while it is open", async () => {

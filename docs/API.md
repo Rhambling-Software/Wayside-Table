@@ -3603,8 +3603,8 @@ post's. A player chooses from `table`, `party`, `mine` and `chosen`; a GM from
 { "kind": "chosen", "people": [{ "user_id": "uuid" }, { "character_id": "uuid" }], "by": "players | characters" }
 ```
 
-**`Audience`** (what a page reads — `gms` is every GM, always included, so the
-page can name them: "Just you and Dana", T10):
+**`Audience`** (what a page reads — `gms` is every GM, always included, but
+never named in the words a page shows: "Just you and the GM", T10(b), D174):
 ```json
 {
   "kind": "chosen",

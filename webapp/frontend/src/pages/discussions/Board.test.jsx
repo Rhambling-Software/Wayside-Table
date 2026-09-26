@@ -7,7 +7,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import Board, { BOARD_LEAD } from "./Board.jsx";
-import { CAMPAIGN, GMS, MEMBERS, MINE, PRIYA, row } from "./testData.js";
+import { CAMPAIGN, MEMBERS, MINE, PRIYA, row } from "./testData.js";
 
 const api = vi.hoisted(() => ({
   fetchThreads: vi.fn(),
@@ -106,7 +106,7 @@ describe("the rows", () => {
     renderBoard();
     const mine = (await screen.findByRole("link", { name: "Ossian’s debt: how much, and to whom?" })).closest("li");
     expect(mine).toHaveTextContent(/^.*You · /);
-    expect(within(mine).getByText("Just you and Dana")).toBeInTheDocument();
+    expect(within(mine).getByText("Just you and the GM")).toBeInTheDocument();
     // A table-wide thread wears no pill.
     const open = screen.getByRole("link", { name: "Did anyone actually keep the brass split-key?" }).closest("li");
     expect(open.querySelector(".audpill")).toBeNull();
@@ -150,29 +150,17 @@ describe("the filters", () => {
 describe("nothing yet", () => {
   beforeEach(() => api.fetchThreads.mockResolvedValue({ threads: [], next_cursor: null }));
 
-  it("tells a player who will see a first thread, naming the GM (T10(a))", async () => {
+  it("shows only the page's sentence to a player, with no separate empty line (D176)", async () => {
     renderBoard();
-    expect(
-      await screen.findByText(
-        "Nothing yet. Ask Dana something — only the two of you will see it unless you say otherwise.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText(BOARD_LEAD)).toBeInTheDocument();
+    expect(await screen.findByText(BOARD_LEAD)).toBeInTheDocument();
+    expect(screen.queryByText(/^Nothing yet\./)).not.toBeInTheDocument();
   });
 
-  it("names both GMs when there are two", async () => {
-    api.fetchMembers.mockResolvedValue([...MEMBERS, { user_id: "u-odile", display_name: "Odile", role: "gm", characters: [] }]);
-    renderBoard();
-    expect(await screen.findByText(/Ask Dana and Odile something/)).toBeInTheDocument();
-    expect(GMS).toHaveLength(1);
-  });
-
-  it("gives the GM the GM's line", async () => {
+  it("shows only the page's sentence to a GM too, with no separate empty line (D176)", async () => {
     asGm();
     renderBoard();
-    expect(
-      await screen.findByText("Nothing yet. Ask the table something, or start a rumour on a quest."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(BOARD_LEAD)).toBeInTheDocument();
+    expect(screen.queryByText(/^Nothing yet\./)).not.toBeInTheDocument();
   });
 
   it("says a filter found nothing without the page's sentence", async () => {

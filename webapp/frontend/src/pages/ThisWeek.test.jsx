@@ -946,8 +946,8 @@ describe("This week · Table rules & safety", () => {
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Flag a concern" }));
-    const dialog = screen.getByRole("dialog", { name: "Flag something to Dana" });
-    expect(dialog).toHaveTextContent(/^Flag something to DanaNo name is stored with it\./);
+    const dialog = screen.getByRole("dialog", { name: "Flag something to the GM" });
+    expect(dialog).toHaveTextContent(/^Flag something to the GMNo name is stored with it\./);
     const box = within(dialog).getByRole("textbox", { name: "What you want to flag" });
     expect(box).toHaveFocus();
     await userEvent.type(box, "The bell scene, please not again.");
@@ -973,7 +973,7 @@ describe("This week · Table rules & safety", () => {
     renderPage();
 
     await userEvent.click(await screen.findByRole("button", { name: "Flag a concern" }));
-    const dialog = screen.getByRole("dialog", { name: "Flag something to Dana" });
+    const dialog = screen.getByRole("dialog", { name: "Flag something to the GM" });
     await userEvent.type(within(dialog).getByRole("textbox"), "Something");
     await userEvent.click(within(dialog).getByRole("button", { name: "Send it" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(

@@ -143,11 +143,8 @@ export function useTalkCount(campaignId, about) {
   return state.key === key ? state.open : null;
 }
 
-/** "Dana", "Dana and Tomás", "the GMs" — who a player asks (T10(a)). */
+/** "the GM", "the GMs" — who a player asks — never by name (T10(b), D174). */
 export function gmNames(roster) {
   const gms = roster?.gms ?? [];
-  if (gms.length === 0) return "the GM";
-  if (gms.length === 1) return gms[0].name;
-  if (gms.length === 2) return `${gms[0].name} and ${gms[1].name}`;
-  return "the GMs";
+  return gms.length <= 1 ? "the GM" : "the GMs";
 }

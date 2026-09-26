@@ -317,10 +317,11 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
         "true",
       );
       await expect(priya.page.getByRole("button", { name: "Not about this" })).toBeVisible();
-      // …and seen by just Priya and Dana. A player starts at the narrowest,
-      // which is the default CAMP-19 warns is the easy one to invert.
+      // …and seen by just Priya and the GM (T10(b), D174: never a GM's name).
+      // A player starts at the narrowest, which is the default CAMP-19 warns
+      // is the easy one to invert.
       const pill = priya.page.getByRole("button", {
-        name: `Who can see this: Just you and ${people.dana.name}`,
+        name: "Who can see this: Just you and the GM",
       });
       await expect(pill).toBeVisible();
 
@@ -329,7 +330,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await activate(project, pill);
       const picker = priya.page.getByRole("dialog", { name: "Who can see this" });
       await expect(picker).toBeVisible();
-      const justUs = picker.getByRole("radio", { name: new RegExp(`^Just you and ${people.dana.name}`) });
+      const justUs = picker.getByRole("radio", { name: /^Just you and the GM/ });
       await expect(justUs).toBeChecked();
       await expect(justUs).toBeFocused();
       await scan(priya.page);
@@ -347,7 +348,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       const threadPath = new URL(priya.page.url()).pathname;
       await expect(priya.page.getByRole("heading", { level: 1, name: question })).toBeVisible();
       await expect(
-        priya.page.getByText(`Just you and ${people.dana.name}`, { exact: true }),
+        priya.page.getByText("Just you and the GM", { exact: true }),
       ).toBeVisible();
       await settled(priya.page);
       await scan(priya.page);
@@ -542,7 +543,6 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
     // backend's schema test, not a journey's.
     test("Table rules & safety: Priya suggests a veil with no name on it, and Dana adds it", async () => {
       const project = test.info().project.name;
-      const dana1 = people.dana.name.split(" ")[0];
 
       // A campaign of the spec's own. The count is per campaign, and three
       // projects sending into the seeded one would each count the others'.
@@ -565,7 +565,7 @@ test.describe("J2 a player is notified, votes, RSVPs", () => {
       await expect(
         priya.page.getByRole("radiogroup", { name: "What it is" }).getByRole("radio", { name: "A veil" }),
       ).toHaveAttribute("aria-checked", "true");
-      await expect(priya.page.getByText(`Not even ${dana1} can see who sent it.`, { exact: false })).toBeVisible();
+      await expect(priya.page.getByText("Not even the GM can see who sent it.", { exact: false })).toBeVisible();
       const suggestion = "Being trapped underwater, played out in detail";
       await priya.page.getByRole("textbox", { name: /Suggest something, anonymously/ }).fill(suggestion);
       await settled(priya.page);

@@ -5,11 +5,11 @@
  * page, "Flag something quietly" in Table mode, as drawn — and the dialog is
  * the same one everywhere (`FlagDialog`).
  *
- * `gmNames` is who the dialog names (T10(a)). A page that already has the
- * member list passes them; one that has not (Table mode's players' face)
- * leaves it out, and the door reads the list itself — once, from the shared
- * client's cache when the frame has just asked for it. Until it answers, or if
- * it fails, the dialog says "the GMs".
+ * `gmNames` is only ever counted, never shown by name (T10(b), D174). A page
+ * that already has the member list passes them; one that has not (Table
+ * mode's players' face) leaves it out, and the door reads the list itself —
+ * once, from the shared client's cache when the frame has just asked for it.
+ * Until it answers, or if it fails, the dialog says "the GMs".
  */
 
 import { useEffect, useState } from "react";

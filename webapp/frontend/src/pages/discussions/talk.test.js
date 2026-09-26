@@ -39,8 +39,18 @@ describe("the roster and the default audience", () => {
     expect(r.gms).toEqual([{ user_id: "u-dana", name: "Dana" }]);
     expect(r.players.find((p) => p.name === "Marcus").character.name).toBe("Wren Halloway");
     expect(r.characters.map((c) => c.name)).toContain("Bastian Crowe");
-    expect(r.outsideParty).toEqual(["Dana"]);
     expect(r.total).toBe(4);
+  });
+
+  it("never counts the GM as outside the party — every player here has a character (T10(b))", () => {
+    const r = rosterFromMembers(MEMBERS, "u-priya");
+    expect(r.outsideParty).toEqual([]);
+  });
+
+  it("names a player between characters as outside the party, never a GM", () => {
+    const between = MEMBERS.map((m) => (m.user_id === "u-marcus" ? { ...m, characters: [] } : m));
+    const r = rosterFromMembers(between, "u-priya");
+    expect(r.outsideParty).toEqual(["Marcus"]);
   });
 
   it("starts a player at just them and the GMs, and a GM at the table (CAMP-19)", () => {

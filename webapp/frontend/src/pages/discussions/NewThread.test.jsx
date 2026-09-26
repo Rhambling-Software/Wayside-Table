@@ -58,9 +58,9 @@ afterEach(() => vi.clearAllMocks());
 
 it("starts a player at the narrowest audience, and says what that means", async () => {
   renderForm();
-  expect(await screen.findByRole("button", { name: "Who can see this: Just you and Dana" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Who can see this: Just you and the GM" })).toBeInTheDocument();
   expect(
-    screen.getByText("The narrowest, to start. You or Dana can widen it later; narrowing it later hides what was already said."),
+    screen.getByText("The narrowest, to start. You or the GM can widen it later; narrowing it later hides what was already said."),
   ).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "A question" })).toHaveAttribute("aria-checked", "true");
   expect(screen.getByRole("button", { name: "Ask" })).toBeInTheDocument();

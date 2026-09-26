@@ -114,8 +114,8 @@ export default {
       ),
     },
     {
-      name: "Two GMs, named (T10)",
-      note: "Every GM is inside every audience, so the words name them all; beyond two, “the GMs”.",
+      name: "Two or more GMs, never named (T10(b), D174)",
+      note: "Every GM is inside every audience, but the words never name one — “the GMs” whether there are two or three, so an added co-GM never makes an old sentence wrong.",
       render: () => (
         <div className="row-wrap">
           <AudiencePill audience={{ ...A.mine, gms: [DANA, TOMAS] }} me="u-priya" />

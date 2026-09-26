@@ -1,6 +1,6 @@
 /**
- * "Flag something to Dana" — the one dialog behind all four doors (IS-210,
- * IS-205; lane 7, #733).
+ * "Flag something to the GM" — the one dialog behind all four doors (IS-210,
+ * IS-205; lane 7, #733). Never a GM's name (T10(b), D174).
  *
  * This week's "Flag a concern", a live or played session's page (T2(a)) and
  * Table mode's players' face ("Flag something quietly") all open this, and

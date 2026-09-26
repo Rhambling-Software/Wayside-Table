@@ -57,9 +57,8 @@ export function possessive(pronouns) {
 function readersOf(audience, gmNames) {
   if (audience === "table") return "Everyone in the campaign can read this, and change it.";
   if (audience === "gm") return "Yours, and any other GM of this campaign.";
-  // `mine`: the writer and the campaign's GMs — by name, so "the GM" is a
-  // person and not a role the reader has to resolve.
-  const who = gmNames.length ? gmNames.join(" and ") : "the campaign’s GMs";
+  // `mine`: the writer and the campaign's GMs — never a name (T10(b), D174).
+  const who = gmNames.length === 1 ? "the GM" : gmNames.length > 1 ? "the GMs" : "the campaign’s GMs";
   return `You and ${who} can read this. Nobody else at the table can.`;
 }
 

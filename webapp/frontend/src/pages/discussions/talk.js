@@ -110,8 +110,11 @@ export function authorMeta(author) {
  * Who the picker can choose, and who the GMs are, from the campaign's member
  * list (`GET /api/campaigns/{id}/members`).
  *
- * The party is the members with an active character, and everyone outside it
- * is named in "The party"'s sentence ("Here that is everyone but Dana").
+ * The party is the players with an active character, and everyone else among
+ * them is named in "The party"'s sentence ("Here that is everyone but
+ * Priya"). A GM is never in that list: not having a character is what a GM
+ * is, not an exception to the party, and naming one there would be naming a
+ * GM in an audience sentence (T10(b), D174).
  */
 export function rosterFromMembers(members, meId) {
   const list = members ?? [];
@@ -132,7 +135,7 @@ export function rosterFromMembers(members, meId) {
       const c = active(m);
       return c ? [{ character_id: c.id, name: c.name, played_by: person(m) }] : [];
     });
-  const outsideParty = list.filter((m) => !active(m)).map((m) => m.display_name);
+  const outsideParty = list.filter((m) => m.role !== "gm" && !active(m)).map((m) => m.display_name);
   const meRow = list.find((m) => m.user_id === meId);
   return {
     me: meRow ? person(meRow) : meId ? { user_id: meId, name: "You" } : null,
