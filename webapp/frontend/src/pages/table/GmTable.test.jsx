@@ -1144,6 +1144,20 @@ describe("the recording in the bar", () => {
     expect(sessionsApi.completeSession).not.toHaveBeenCalled();
   });
 
+  it("warns when nobody could be told the recording had started (D171)", async () => {
+    sessionsApi.fetchRecordingLive.mockResolvedValue({
+      active: true,
+      session_id: "s-14",
+      elapsed_seconds: 10,
+      announced_in: null,
+    });
+    renderBoard();
+    await loaded();
+    await within(bar()).findByText("Recording");
+    expect(await screen.findByText("Recording — but I couldn’t post the announcement.")).toBeInTheDocument();
+    expect(screen.getByText("Tell the table it’s being recorded.")).toBeInTheDocument();
+  });
+
   it("never says 0 of N for want of data (D120)", async () => {
     sessionsApi.fetchRecordingLive.mockResolvedValue({ active: true, session_id: "s-14", elapsed_seconds: 10 });
     renderBoard();

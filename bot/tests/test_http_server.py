@@ -418,6 +418,23 @@ async def test_record_start_without_a_channel_passes_none(client, mock_bot, body
     )
 
 
+async def test_record_start_relays_a_null_announced_in_when_nobody_could_be_told(client, mock_bot):
+    """D171: a successful start with no announcement is a 200, not a 409 —
+    `announced_in` carries the null through for the recording panel to warn on."""
+    _recording_cog(mock_bot, {"voice_channel": "The Lantern Room", "announced_in": None})
+
+    resp = await client.post(
+        "/record/start",
+        json={"session_id": str(uuid.uuid4()), "guild_id": "777666555444333222"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 200
+    body = await resp.json()
+    assert body["started"] is True
+    assert body["announced_in"] is None
+
+
 async def test_record_start_passes_a_real_channel_through(client, mock_bot):
     cog = _recording_cog(mock_bot, {"voice_channel": "Tavern", "announced_in": "channel"})
     session_id = str(uuid.uuid4())
@@ -438,8 +455,12 @@ async def test_record_start_passes_a_real_channel_through(client, mock_bot):
     )
 
 
-async def test_record_start_relays_an_unannounced_refusal_as_409(client, mock_bot):
-    refusal = "I couldn't announce the recording, so I haven't started it."
+async def test_record_start_relays_a_runtime_error_as_409(client, mock_bot):
+    """`start_from_api` still raises for failures that have nothing to do with
+    the announcement (D171 stopped it raising for that one) — no guild, no one
+    in voice, the join itself refused — and this is the generic relay for all
+    of those."""
+    refusal = "No one is in a voice channel. Join a voice channel first, then start the recording."
     _recording_cog(mock_bot, error=RuntimeError(refusal))
 
     resp = await client.post(
