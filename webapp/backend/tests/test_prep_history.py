@@ -9,7 +9,6 @@ sheet's own History section lists what was made for it and not kept.
 Every name here is invented for this file.
 """
 
-import uuid
 from datetime import datetime, timedelta, timezone
 
 from httpx import AsyncClient
@@ -140,7 +139,7 @@ async def test_a_run_kept_for_later_has_no_session(
 async def test_a_pinned_item_shows_its_span(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
-    """"In Session 8's sheet · pinned, Sessions 8–11"."""
+    """ "In Session 8's sheet · pinned, Sessions 8–11"."""
     first = await _session(db, campaign, gm_user, days=7)
     last = await _session(db, campaign, gm_user, days=28)
     run = await _run(db, campaign, session=first)
@@ -190,12 +189,14 @@ async def test_a_run_taken_out_of_a_sheet_clears_thirty_days_after_that(
 async def test_the_sheets_plan_is_kept_and_a_replaced_one_says_so(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
 ):
-    """"Replaced · clears in 30 days" (PR-150)."""
+    """ "Replaced · clears in 30 days" (PR-150)."""
     session = await _session(db, campaign, gm_user)
     replaced = await _run(
         db, campaign, tool_id="session_prep", params={}, session=session, days_ago=1
     )
-    current = await _run(db, campaign, tool_id="session_prep", params={}, session=session)
+    current = await _run(
+        db, campaign, tool_id="session_prep", params={}, session=session
+    )
     db.add(
         PrepSheet(
             campaign_id=campaign.id,
@@ -343,7 +344,9 @@ async def test_the_sweep_spares_what_is_kept(
     for_later = await _run(db, campaign, days_ago=40)
     removed_long_ago = await _run(db, campaign, session=session, days_ago=80)
     removed_lately = await _run(db, campaign, session=session, days_ago=80)
-    plan = await _run(db, campaign, tool_id="session_prep", session=session, days_ago=40)
+    plan = await _run(
+        db, campaign, tool_id="session_prep", session=session, days_ago=40
+    )
     legacy_pin = await _run(db, campaign, days_ago=40, pinned=True)
     recent = await _run(db, campaign, days_ago=2)
     deleted_lately = await _run(db, campaign, days_ago=2)

@@ -25,9 +25,7 @@ from sqlalchemy import text
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 REVISION = "f6a8b0c2d4e5"
-MIGRATION = (
-    BACKEND_ROOT / "alembic" / "versions" / f"{REVISION}_generation_history.py"
-)
+MIGRATION = BACKEND_ROOT / "alembic" / "versions" / f"{REVISION}_generation_history.py"
 
 
 def _module():
@@ -111,22 +109,52 @@ async def _in_scratch(engine, steps, check) -> None:
                 " updated_at TIMESTAMPTZ NOT NULL DEFAULT now())",
             ):
                 await conn.execute(text(ddl))
-            await conn.execute(text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN})
+            await conn.execute(
+                text("INSERT INTO campaigns VALUES (:c)"), {"c": CAMPAIGN}
+            )
             for session in (S1, S2):
                 await conn.execute(
                     text("INSERT INTO sessions VALUES (:s)"), {"s": session}
                 )
             runs = (
-                (FOR_S1, "description", "ready", True, S1, 5,
-                 {"one_liner": "Lamps sway.", "paragraph": "Scales creak."}),
-                (NO_SESSION, "names", "ready", True, None, 4,
-                 {"options": [{"name": "Blackwake", "description": ""}]}),
+                (
+                    FOR_S1,
+                    "description",
+                    "ready",
+                    True,
+                    S1,
+                    5,
+                    {"one_liner": "Lamps sway.", "paragraph": "Scales creak."},
+                ),
+                (
+                    NO_SESSION,
+                    "names",
+                    "ready",
+                    True,
+                    None,
+                    4,
+                    {"options": [{"name": "Blackwake", "description": ""}]},
+                ),
                 (FAILED, "loot_parcel", "failed", True, S1, 3, None),
                 (LOOSE, "rumor", "ready", False, S1, 2, {"rumors": []}),
-                (ALREADY, "instant_npc", "ready", True, S2, 1,
-                 {"name": "Halvard Crane"}),
-                (LATER_S1, "random_table", "ready", True, S1, 0,
-                 {"die_size": 6, "entries": []}),
+                (
+                    ALREADY,
+                    "instant_npc",
+                    "ready",
+                    True,
+                    S2,
+                    1,
+                    {"name": "Halvard Crane"},
+                ),
+                (
+                    LATER_S1,
+                    "random_table",
+                    "ready",
+                    True,
+                    S1,
+                    0,
+                    {"die_size": 6, "entries": []},
+                ),
             )
             for run_id, tool, status, pinned, session, days_ago, output in runs:
                 await conn.execute(
@@ -264,9 +292,7 @@ async def test_upgrade_twice_moves_nothing_twice(engine):
 def _soft_delete_loose(module):
     from alembic import op
 
-    op.execute(
-        f"UPDATE generation_results SET deleted_at = now() WHERE id = '{LOOSE}'"
-    )
+    op.execute(f"UPDATE generation_results SET deleted_at = now() WHERE id = '{LOOSE}'")
 
 
 async def test_downgrade_keeps_every_kept_run_by_pinning_it(engine):

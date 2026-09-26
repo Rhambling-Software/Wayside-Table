@@ -89,13 +89,27 @@ async def test_the_generic_path_sends_the_tools_schema():
     assert transport.call_args.kwargs["json_schema"] == tool.output_schema
 
 
-async def test_names_sends_its_schema_and_parses_a_minimal_answer():
+async def test_names_sends_its_schema():
+    """Names runs through its own runner, and still sends the schema.
+
+    Its answer is not "anything minimal", though: names refuses fewer than two
+    usable options, and a minimal instance has one. So the e2e fake needs a
+    script for names (as the survey planned for the plan and read-aloud); a
+    ``minItems`` would say it in the schema, but not every provider accepts one
+    above 1 in strict mode.
+    """
     from app.services import audio_service
 
     tool = GENERATOR_TOOLS["names"]
+    answer = {
+        "options": [
+            {"name": "Blackwake", "description": "A drowned smuggler's cove."},
+            {"name": "Saltreach", "description": "A ferry town on stilts."},
+        ]
+    }
     with patch(
         "app.services.audio_service.generate_structured_text",
-        new=AsyncMock(return_value=json.dumps(_instance(tool.output_schema))),
+        new=AsyncMock(return_value=json.dumps(answer)),
     ) as transport:
         options = await audio_service.generate_name_options(
             category="settlement",
@@ -105,4 +119,4 @@ async def test_names_sends_its_schema_and_parses_a_minimal_answer():
             target=_LLM_CFG,
         )
     assert transport.call_args.kwargs["json_schema"] == tool.output_schema
-    assert options == [{"name": _SENTENCE, "description": _SENTENCE}]
+    assert options == answer["options"]

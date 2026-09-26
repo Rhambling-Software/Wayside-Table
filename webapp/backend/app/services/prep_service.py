@@ -49,7 +49,7 @@ from app.models.shelf_card import (
 from app.models.shelf_pin import ShelfPin
 from app.schemas.prep import PrepItemCreate, PrepSheetUpdate
 from app.schemas.shelf import ShelfCardCreate
-from app.services import shelf_service, text_versions
+from app.services import history_service, shelf_service, text_versions
 
 #: The tool that drafts the plan.
 PLAN_TOOL_ID = "session_prep"
@@ -71,12 +71,31 @@ SHELF_PARTS = ("scenes", "secrets", "npcs")
 
 
 class SheetChanged(Exception):
-    """A save made on a version the sheet has moved on from."""
+    """A save made on a version the sheet has moved on from, or a plan edit
+    made on a draft that has since been replaced."""
 
-    detail = (
+    moved_on = (
         "This sheet changed in another window since you opened it. "
         "Nothing was saved over it."
     )
+    redrafted = (
+        "A new draft of the plan arrived while you were editing it. "
+        "Nothing was saved over it."
+    )
+
+    def __init__(self, detail: str | None = None):
+        super().__init__(detail or self.moved_on)
+        self.detail = detail or self.moved_on
+
+
+def _stored_plan(sheet: PrepSheet | None) -> dict | None:
+    """The stored plan, in the shape an edit is written in, to tell whether an
+    edit changes anything."""
+    if sheet is None or sheet.plan is None:
+        return None
+    from app.schemas.prep import PrepPlanIn
+
+    return PrepPlanIn.model_validate(sheet.plan).model_dump(mode="json")
 
 
 class Refused(ValueError):
@@ -193,6 +212,7 @@ async def sheet_view(db: AsyncSession, session: Session) -> dict:
         "where_we_left": await shelf_service.previously_on(db, session),
         "items": await item_views(db, list(items.all()), live_cards=live_cards),
         "carried": await shelf_service.carried_onto_sheet(db, session),
+        "history": await history_service.sheet_history(db, session),
     }
 
 
@@ -237,9 +257,22 @@ async def update_sheet(
     if payload.expected_version != current:
         raise SheetChanged
 
+    plan = None
+    if "plan" in sent:
+        # A plan edit names the draft it was made on. A draft that landed
+        # since doesn't move the version (it isn't the GM's typing), so this
+        # is what keeps the edit from writing over it.
+        drafted_at = sheet.plan_drafted_at if sheet is not None else None
+        if _aware(payload.plan_drafted_at) != _aware(drafted_at):
+            raise SheetChanged(SheetChanged.redrafted)
+        plan = (
+            payload.plan.model_dump(mode="json") if payload.plan is not None else None
+        )
+
     want_changed = "want" in sent and payload.want != (sheet.want if sheet else None)
     beats_changed_ = "beat_notes" in sent and payload.beat_notes != session.beat_notes
-    if not (want_changed or beats_changed_):
+    plan_changed = "plan" in sent and plan != _stored_plan(sheet)
+    if not (want_changed or beats_changed_ or plan_changed):
         return
 
     now = datetime.now(timezone.utc)
@@ -253,7 +286,10 @@ async def update_sheet(
         # The old beat-notes editor's token is the session's ``updated_at``;
         # move it, so that editor meets this save as a conflict too.
         session.updated_at = now
-    _moved(sheet, now, user_id, inputs=True)
+    if plan_changed:
+        # Not a change to what the plan was drafted from, so not "stale".
+        sheet.plan = plan
+    _moved(sheet, now, user_id, inputs=want_changed or beats_changed_)
     try:
         await db.flush()
     except IntegrityError:

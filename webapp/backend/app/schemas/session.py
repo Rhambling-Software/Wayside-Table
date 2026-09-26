@@ -460,6 +460,9 @@ class NameGenerationRequest(BaseModel):
 
 class NameGenerationResponse(BaseModel):
     options: list[NameOption]
+    # The ``names`` run these options are (lane 6, #693), so the set can be
+    # inserted into a sheet and found in History.
+    result_id: uuid.UUID | None = None
 
 
 class CanonicalNameSelectRequest(BaseModel):

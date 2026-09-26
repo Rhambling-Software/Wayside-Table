@@ -112,6 +112,7 @@ from app.schemas.loot import (
 )
 from app.schemas.availability import AvailabilityGridResponse, MemberAvailability
 from app.schemas.highlight import CampaignQuoteResponse
+from app.schemas.prep import GenerationResultResponse
 from app.schemas.this_week import ThisWeekResponse
 from app.schemas.timeline import MILESTONE_MARKS, TIMELINE_KINDS, TimelineEntry
 
@@ -5933,14 +5934,40 @@ async def trigger_name_prefetch(
     return {"detail": "Name pre-generation queued."}
 
 
+async def _run_session_or_404(
+    db: AsyncSession, campaign_id: uuid.UUID, session_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """A run's optional session, which must be this campaign's."""
+    if session_id is None:
+        return None
+    from app.models.session import Session as SessionModel
+
+    owner = await db.scalar(
+        sel(SessionModel.campaign_id).where(SessionModel.id == session_id)
+    )
+    if owner != campaign_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session not found for this campaign.",
+        )
+    return session_id
+
+
 @router.get("/{campaign_id}/planning/names/{category}")
 async def get_cached_name_options(
     campaign_id: uuid.UUID,
     category: str,
+    session_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Return cached name options for a category, generating synchronously if the cache is cold (GM only)."""
+    """Return cached name options for a category, generating synchronously if the cache is cold (GM only).
+
+    Either way the set served is a ``names`` run (#693, lane 6): a cached set
+    is recorded with no tokens spent, so it can be inserted into a sheet,
+    pinned and found in History. ``result_id`` names it; ``session_id`` is the
+    sheet it was made for.
+    """
     import json
 
     import redis.asyncio as aioredis
@@ -5958,6 +5985,7 @@ async def get_cached_name_options(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unknown category: {category}",
         )
+    session_id = await _run_session_or_404(db, campaign_id, session_id)
 
     cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
 
@@ -5965,7 +5993,18 @@ async def get_cached_name_options(
         cached = await r.get(cache_key)
 
     if cached:
-        return {"options": json.loads(cached), "cached": True}
+        options = json.loads(cached)
+        row = await generation_result_service.create_result(
+            db,
+            campaign_id=campaign_id,
+            tool_id="names",
+            params={"category": category, "prompt": None},
+            status=GENERATION_STATUS_READY,
+            output={"options": options},
+            session_id=session_id,
+            created_by=user.id,
+        )
+        return {"options": options, "cached": True, "result_id": str(row.id)}
 
     # Cache miss — generate synchronously via the workbench names tool.
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
@@ -5988,6 +6027,7 @@ async def get_cached_name_options(
         tool=tool,
         params={"category": category, "prompt": None},
         llm_cfg=llm_cfg,
+        session_id=session_id,
         created_by=user.id,
     )
     if row.status != GENERATION_STATUS_READY:
@@ -6000,7 +6040,7 @@ async def get_cached_name_options(
     async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
         await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
 
-    return {"options": options, "cached": False}
+    return {"options": options, "cached": False, "result_id": str(row.id)}
 
 
 # ── Arc board ──────────────────────────────────────────────────────────────────
@@ -6833,33 +6873,39 @@ async def get_ledger_totals(
 # belongs to another campaign 404s rather than leaking across campaigns.
 
 
-class GenerationResultResponse(BaseModel):
-    id: uuid.UUID
-    tool_id: str
-    params: dict
-    output: dict | None
-    status: str
-    error: str | None
-    pinned: bool
-    session_id: uuid.UUID | None
-    created_at: datetime
-    token_usage: dict | None
-    model_config = {"from_attributes": True}
+# ``GenerationResultResponse`` lives in ``app.schemas.prep`` since lane 6, which
+# reads the same rows as a sheet's History section.
 
 
 async def _get_owned_generation_result(
-    db: AsyncSession, campaign_id: uuid.UUID, result_id: uuid.UUID
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    *,
+    include_deleted: bool = False,
 ):
-    """Fetch a generation result, 404ing unless it belongs to *campaign_id*."""
+    """Fetch a generation result, 404ing unless it belongs to *campaign_id*
+    (and, unless *include_deleted*, hasn't been deleted from History)."""
     from app.services import generation_result_service
 
     result = await generation_result_service.get_result(db, result_id)
-    if result is None or result.campaign_id != campaign_id:
+    if (
+        result is None
+        or result.campaign_id != campaign_id
+        or (result.deleted_at is not None and not include_deleted)
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Generation result not found.",
         )
     return result
+
+
+async def _history_row(db: AsyncSession, result) -> GenerationResultResponse:
+    from app.services import history_service
+
+    (view,) = await history_service.run_views(db, [result])
+    return GenerationResultResponse(**view)
 
 
 @router.get(
@@ -6868,17 +6914,24 @@ async def _get_owned_generation_result(
 )
 async def list_workbench_history(
     campaign_id: uuid.UUID,
-    tool_id: str | None = Query(default=None),
+    tool_id: list[str] | None = Query(default=None),
     pinned: bool | None = Query(default=None),
+    session_id: uuid.UUID | None = Query(default=None),
     _user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> list[GenerationResultResponse]:
-    from app.services import generation_result_service
+    """History, newest first. ``tool_id`` may repeat (History's groups,
+    PR-149); ``session_id`` narrows to one session's runs. Each row says where
+    the run lives and when it clears (PR-150)."""
+    from app.services import generation_result_service, history_service
 
     rows = await generation_result_service.list_results(
-        db, campaign_id, tool_id=tool_id, pinned=pinned
+        db, campaign_id, tool_id=tool_id, pinned=pinned, session_id=session_id
     )
-    return [GenerationResultResponse.model_validate(r) for r in rows]
+    return [
+        GenerationResultResponse(**view)
+        for view in await history_service.run_views(db, rows)
+    ]
 
 
 @router.get(
@@ -6897,7 +6950,7 @@ async def get_workbench_result(
     gets a ``pending`` row, then polls this until it flips to ``ready``/``failed``.
     """
     result = await _get_owned_generation_result(db, campaign_id, result_id)
-    return GenerationResultResponse.model_validate(result)
+    return await _history_row(db, result)
 
 
 @router.post(
@@ -6944,10 +6997,38 @@ async def delete_workbench_result(
     _user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    """Delete from History (IS-344): soft, with ``…/restore`` as its undo; the
+    sweep purges it a day later. A run a prep sheet keeps (an item, For later,
+    or its plan) is removed from the sheet instead: 409."""
+    from app.services import generation_result_service, history_service
+
+    result = await _get_owned_generation_result(db, campaign_id, result_id)
+    if await history_service.is_kept(db, result):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This is kept in a prep sheet. Remove it from the sheet instead.",
+        )
+    await generation_result_service.soft_delete(db, result)
+
+
+@router.post(
+    "/{campaign_id}/workbench/history/{result_id}/restore",
+    response_model=GenerationResultResponse,
+)
+async def restore_workbench_result(
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> GenerationResultResponse:
+    """Delete's undo, within the day before the sweep purges it."""
     from app.services import generation_result_service
 
-    await _get_owned_generation_result(db, campaign_id, result_id)
-    await generation_result_service.delete_result(db, result_id)
+    result = await _get_owned_generation_result(
+        db, campaign_id, result_id, include_deleted=True
+    )
+    await generation_result_service.restore(db, result)
+    return await _history_row(db, result)
 
 
 # ── GM Workbench generation endpoint (#136) ────────────────────────────────────
@@ -7064,6 +7145,9 @@ async def run_workbench_tool(
 class WorkbenchDrawResponse(BaseModel):
     item: dict | None
     cached: bool
+    # The one-item run the drawn item is (#693, lane 6), so it can be inserted
+    # into a sheet, pinned and found in History. Null when nothing was drawn.
+    result_id: uuid.UUID | None = None
 
 
 def _require_prefetchable_tool(tool_id: str):
@@ -7112,6 +7196,7 @@ async def trigger_workbench_prefetch(
 async def draw_workbench_item(
     campaign_id: uuid.UUID,
     tool_id: str,
+    session_id: uuid.UUID | None = Query(default=None),
     user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> WorkbenchDrawResponse:
@@ -7120,6 +7205,10 @@ async def draw_workbench_item(
     Pops the next buffered item with no LLM wait; when the pool runs low it
     queues a background refill. If the pool is cold, it generates a batch inline,
     returns one, buffers the rest, and kicks off a refill.
+
+    Every draw leaves a one-item run (#693, lane 6), with no tokens spent, named
+    by ``result_id``; ``session_id`` is the sheet it was drawn for. A cold draw's
+    batch stays recorded too, as the run that spent the tokens.
     """
     from app.models.generation_result import GENERATION_STATUS_READY
     from app.services import (
@@ -7131,14 +7220,32 @@ async def draw_workbench_item(
     from app.tasks.planning_tasks import prefetch_workbench_pool
 
     tool = _require_prefetchable_tool(tool_id)
+    session_id = await _run_session_or_404(db, campaign_id, session_id)
     cid = str(campaign_id)
+
+    async def _served(drawn: dict) -> uuid.UUID:
+        row = await generation_result_service.create_result(
+            db,
+            campaign_id=campaign_id,
+            tool_id=tool_id,
+            params=tool.input_model(count=1).model_dump()
+            if "count" in tool.input_model.model_fields
+            else {},
+            status=GENERATION_STATUS_READY,
+            output={tool.pool_field: [drawn]},
+            session_id=session_id,
+            created_by=user.id,
+        )
+        return row.id
 
     item = await workbench_pool_service.draw_from_pool(cid, tool_id)
     if item is not None:
         remaining = await workbench_pool_service.pool_size(cid, tool_id)
         if remaining <= workbench_pool_service.REFILL_THRESHOLD:
             prefetch_workbench_pool.delay(cid, tool_id)
-        return WorkbenchDrawResponse(item=item, cached=True)
+        return WorkbenchDrawResponse(
+            item=item, cached=True, result_id=await _served(item)
+        )
 
     # Cold pool — generate a batch inline, return one, buffer the rest, refill.
     llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
@@ -7171,7 +7278,9 @@ async def draw_workbench_item(
     if len(items) > 1:
         await workbench_pool_service.fill_pool(cid, tool_id, items[1:])
     prefetch_workbench_pool.delay(cid, tool_id)
-    return WorkbenchDrawResponse(item=items[0], cached=False)
+    return WorkbenchDrawResponse(
+        item=items[0], cached=False, result_id=await _served(items[0])
+    )
 
 
 # ── Per-campaign AI providers (bring your own) ────────────────────────────────

@@ -87,7 +87,9 @@ async def _setting(db: AsyncSession, campaign: Campaign, gm_user: User) -> Sessi
                 version=1,
             ),
             CampaignArc(
-                campaign_id=campaign.id, title="The forged warrant", status=ArcStatus.active
+                campaign_id=campaign.id,
+                title="The forged warrant",
+                status=ArcStatus.active,
             ),
             PlotThread(
                 campaign_id=campaign.id,
@@ -134,7 +136,10 @@ async def test_it_proposes_one_beat_from_the_sheet(
         "Who cut the bridge chain",
     ):
         assert read in prompt, read
-    assert llm.call_args.kwargs["json_schema"] == GENERATOR_TOOLS["next_beat"].output_schema
+    assert (
+        llm.call_args.kwargs["json_schema"]
+        == GENERATOR_TOOLS["next_beat"].output_schema
+    )
     # Nothing goes into Beats without Add.
     await db.refresh(session)
     assert session.beat_notes == "1. The ferry is late.\n2. The Duchess's barge."
@@ -153,7 +158,9 @@ async def test_a_run_is_left_like_any_tools(
 ):
     session = await _setting(db, campaign, gm_user)
     body = (
-        await gm_client.post(_url(campaign, session), json={"session_id": str(session.id)})
+        await gm_client.post(
+            _url(campaign, session), json={"session_id": str(session.id)}
+        )
     ).json()
     run = await db.get(GenerationResult, uuid.UUID(body["id"]))
     assert run.tool_id == "next_beat"

@@ -73,6 +73,45 @@ class PinSpanOut(BaseModel):
     pinned: bool
 
 
+class HistoryKeptBy(BaseModel):
+    """What keeps a run (lane 6, D39, PR-150): an item in a sheet (``session``
+    null for For later; ``pin`` its span), or the plan a sheet names."""
+
+    as_: str = Field(alias="as", serialization_alias="as")
+    item_id: uuid.UUID | None = None
+    session: SessionRef | None = None
+    pin: "PinSpanOut | None" = None
+
+    model_config = {"populate_by_name": True}
+
+
+class GenerationResultResponse(BaseModel):
+    """A Workbench run, as History and a tool's own response read it.
+
+    ``label``, ``kept_by``, ``clears_at`` and ``replaced`` say what it was,
+    where it lives and when it clears (lane 6, PR-150); History's reads fill
+    them (``history_service.run_views``), and a tool's own response leaves
+    them at their defaults.
+    """
+
+    id: uuid.UUID
+    tool_id: str
+    params: dict
+    output: dict | None
+    status: str
+    error: str | None
+    pinned: bool
+    session_id: uuid.UUID | None
+    created_at: datetime
+    token_usage: dict | None
+    deleted_at: datetime | None = None
+    label: str = ""
+    kept_by: HistoryKeptBy | None = None
+    clears_at: datetime | None = None
+    replaced: bool = False
+    model_config = {"from_attributes": True}
+
+
 class PrepItemOut(BaseModel):
     """Something kept in a prep sheet, or For later (``session_id`` null).
 
@@ -166,6 +205,33 @@ class PrepPlanOut(BaseModel):
     loose_ends: list[str] = Field(default_factory=list)
 
 
+_PART_MAX = 2000
+_PARTS_MAX = 50
+
+
+class PlanPartIn(BaseModel):
+    text: str = Field(default="", max_length=_PART_MAX)
+    shelf_card_id: uuid.UUID | None = None
+
+
+class PlanNpcIn(BaseModel):
+    name: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=_PART_MAX)
+    lore_entry_id: uuid.UUID | None = None
+    shelf_card_id: uuid.UUID | None = None
+
+
+class PrepPlanIn(BaseModel):
+    """The plan as the GM edits it: the same five parts. A part's card (and an
+    NPC's article) are kept as the page sends them back."""
+
+    strong_start: str = Field(default="", max_length=_PART_MAX)
+    scenes: list[PlanPartIn] = Field(default_factory=list, max_length=_PARTS_MAX)
+    secrets: list[PlanPartIn] = Field(default_factory=list, max_length=_PARTS_MAX)
+    npcs: list[PlanNpcIn] = Field(default_factory=list, max_length=_PARTS_MAX)
+    loose_ends: list[str] = Field(default_factory=list, max_length=_PARTS_MAX)
+
+
 class PlanRunOut(BaseModel):
     """The run the sheet names for its plan: ``pending`` is drafting,
     ``failed`` is "The plan could not be drafted"."""
@@ -216,6 +282,8 @@ class PrepSheetOut(BaseModel):
     where_we_left: ColdOpenRecap | None = None
     items: list[PrepItemOut] = Field(default_factory=list)
     carried: list[CarriedPinOut] = Field(default_factory=list)
+    # "Made for this sheet and not kept", newest first (PR 2).
+    history: list[GenerationResultResponse] = Field(default_factory=list)
 
 
 class PrepSheetUpdate(BaseModel):
@@ -228,6 +296,13 @@ class PrepSheetUpdate(BaseModel):
 
     want: str | None = Field(default=None, max_length=WANT_MAX)
     beat_notes: str | None = None
+    # The GM's edit of the plan (D38): the GM's typing, so it saves under the
+    # version. It names the draft it was made on, ``plan_drafted_at`` as the
+    # page read it (null for a plan written by hand): a draft that lands
+    # meanwhile doesn't move the version, and this is what stops the edit
+    # writing over it.
+    plan: PrepPlanIn | None = None
+    plan_drafted_at: datetime | None = None
     expected_version: int = Field(ge=0)
 
     @field_validator("want")
@@ -235,6 +310,16 @@ class PrepSheetUpdate(BaseModel):
     def _clean_want(cls, v: str | None) -> str | None:
         v = (v or "").strip()
         return v or None
+
+    @model_validator(mode="after")
+    def _plan_names_its_draft(self) -> "PrepSheetUpdate":
+        if "plan" in self.model_fields_set and (
+            "plan_drafted_at" not in self.model_fields_set
+        ):
+            raise ValueError(
+                "A plan edit says which draft it was made on (plan_drafted_at)."
+            )
+        return self
 
 
 class PrepConflictResponse(BaseModel):

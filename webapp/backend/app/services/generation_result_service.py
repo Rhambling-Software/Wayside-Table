@@ -3,8 +3,10 @@
 The persistence + async-status layer the whole Workbench polls. Workbench tools
 (#136) create a row in ``pending`` state, run their generation asynchronously,
 then transition it to ``ready`` (with output) or ``failed`` (with an error) —
-the same shape the lore draft pipeline uses. GMs can pin rows they want to keep
-(pinned rows are never auto-deleted), unpin, delete, and list/filter history.
+the same shape the lore draft pipeline uses. A run is kept by being in a prep
+sheet (lane 6, D39); everything else clears after 30 days. GMs can delete
+(softly, with an undo) and list/filter history; the old keep-pin still works
+until the old History panel goes.
 
 Router endpoints (``routers/campaigns.py``) and the daily retention beat task
 (``tasks/reminder_tasks.py``) call these; keep DB access here, out of routers.
@@ -148,20 +150,29 @@ async def list_results(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     *,
-    tool_id: str | None = None,
+    tool_id: str | list[str] | None = None,
     pinned: bool | None = None,
+    session_id: uuid.UUID | None = None,
     limit: int = 50,
 ) -> list[GenerationResult]:
     """List a campaign's results, newest first, optionally filtered.
 
-    ``tool_id`` narrows to one tool; ``pinned`` (when not None) narrows to
-    pinned or unpinned rows.
+    ``tool_id`` narrows to one tool, or to any of a list (History's groups,
+    PR-149); ``pinned`` (when not None) narrows to pinned or unpinned rows;
+    ``session_id`` to the runs made for one session. A deleted run is left out.
     """
-    stmt = select(GenerationResult).where(GenerationResult.campaign_id == campaign_id)
-    if tool_id is not None:
+    stmt = select(GenerationResult).where(
+        GenerationResult.campaign_id == campaign_id,
+        GenerationResult.deleted_at.is_(None),
+    )
+    if isinstance(tool_id, str):
         stmt = stmt.where(GenerationResult.tool_id == tool_id)
+    elif tool_id:
+        stmt = stmt.where(GenerationResult.tool_id.in_(tool_id))
     if pinned is not None:
         stmt = stmt.where(GenerationResult.pinned.is_(pinned))
+    if session_id is not None:
+        stmt = stmt.where(GenerationResult.session_id == session_id)
     stmt = stmt.order_by(
         GenerationResult.created_at.desc(), GenerationResult.id.desc()
     ).limit(limit)
@@ -192,18 +203,74 @@ async def delete_result(db: AsyncSession, result_id: uuid.UUID) -> bool:
     return True
 
 
-async def delete_expired(db: AsyncSession, *, older_than_days: int = 30) -> int:
-    """Delete UNPINNED rows older than the cutoff. NEVER deletes pinned rows.
+#: How long a run no sheet keeps stays in History (D39), and how long a
+#: deleted one waits for its undo.
+RETENTION_DAYS = 30
+DELETED_GRACE = timedelta(days=1)
 
-    Returns the number of rows deleted. Idempotent — rows already outside the
-    window on a prior run are gone, so a re-run deletes nothing further.
+
+async def soft_delete(db: AsyncSession, result: GenerationResult) -> None:
+    """History's Delete (IS-344): gone from every read, back with restore."""
+    if result.deleted_at is None:
+        result.deleted_at = datetime.now(timezone.utc)
+        await db.commit()
+
+
+async def restore(db: AsyncSession, result: GenerationResult) -> None:
+    if result.deleted_at is not None:
+        result.deleted_at = None
+        await db.commit()
+
+
+def kept_clause(cutoff: datetime):
+    """SQL: the run is kept (lane 6, D39).
+
+    Kept is: in a sheet or For later (a live item holds it), or taken out of
+    one after *cutoff* (it clears 30 days after its removal, not its making),
+    or the plan a sheet names, or still carrying History's retired keep-pin.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=older_than_days)
-    result = await db.execute(
-        delete(GenerationResult).where(
-            GenerationResult.pinned.is_(False),
+    from sqlalchemy import exists, or_
+
+    from app.models.prep_item import PrepItem
+    from app.models.prep_sheet import PrepSheet
+
+    return or_(
+        GenerationResult.pinned.is_(True),
+        exists().where(
+            PrepItem.generation_result_id == GenerationResult.id,
+            or_(PrepItem.removed_at.is_(None), PrepItem.removed_at >= cutoff),
+        ),
+        exists().where(PrepSheet.plan_result_id == GenerationResult.id),
+    )
+
+
+async def delete_expired(
+    db: AsyncSession, *, older_than_days: int = RETENTION_DAYS
+) -> int:
+    """The daily sweep: delete what nothing keeps, once it has had its time.
+
+    * A run older than the cutoff that nothing keeps (:func:`kept_clause`): a
+      live prep item, a removal within the window, a sheet's plan, or the
+      retired pin. NEVER a pinned row, and never a run in a sheet.
+    * A run deleted from History more than a day ago, kept or not: its undo
+      has lapsed.
+
+    Returns the number of rows deleted. Idempotent.
+    """
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=older_than_days)
+    expired = await db.execute(
+        delete(GenerationResult)
+        .where(
             GenerationResult.created_at < cutoff,
+            ~kept_clause(cutoff),
         )
+        .execution_options(synchronize_session=False)
+    )
+    purged = await db.execute(
+        delete(GenerationResult)
+        .where(GenerationResult.deleted_at < now - DELETED_GRACE)
+        .execution_options(synchronize_session=False)
     )
     await db.commit()
-    return result.rowcount or 0
+    return (expired.rowcount or 0) + (purged.rowcount or 0)
